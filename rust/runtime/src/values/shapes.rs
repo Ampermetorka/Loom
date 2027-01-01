@@ -37,7 +37,7 @@ impl Arena {
         if keys.is_empty() {
             return None;
         }
-        let last = self.records.last().map(|&(shape, _)| shape);
+        let last = self.records.last().map(|record| record.shape);
         last.into_iter()
             .chain(self.shapes.recent)
             .find(|shape| shape.count as usize == keys.len() && shape.slice(&self.keys) == Some(keys))
@@ -63,7 +63,7 @@ impl Arena {
         }
         let record = self.record(constants, keys, values)?;
         if (1..=WIDTH).contains(&keys.len())
-            && let Some(&(shape, _)) = self.records.last()
+            && let Some(shape) = self.records.last().map(|record| record.shape)
             && shape.count as usize == keys.len()
             && let Some(names) = shape.slice(&self.keys)
         {
@@ -96,7 +96,7 @@ impl Arena {
         self.items.extend(items);
         let id = DYNAMIC | self.records.len() as u32;
         room(&mut self.records, 1);
-        self.records.push((shape, values));
+        self.records.push(super::RecordRange::new(shape, values));
         Ok(Value::Record(id))
     }
 

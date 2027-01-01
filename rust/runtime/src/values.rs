@@ -247,6 +247,23 @@ struct Copies {
     records: Vec<u32>,
 }
 
+#[derive(Clone, Copy)]
+struct RecordRange {
+    shape: TableRange,
+    first_value: u32,
+}
+
+impl RecordRange {
+    fn new(shape: TableRange, values: TableRange) -> Self {
+        debug_assert_eq!(shape.count, values.count);
+        Self { shape, first_value: values.start }
+    }
+
+    fn parts(self) -> (TableRange, TableRange) {
+        (self.shape, TableRange { start: self.first_value, count: self.shape.count })
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Arena {
     copies: Copies,
@@ -272,7 +289,7 @@ pub(crate) struct Arena {
     ends: Vec<u32>,
     items: Vec<Value>,
     keys: Vec<StringId>,
-    records: Vec<(TableRange, TableRange)>,
+    records: Vec<RecordRange>,
     bytes: usize,
     sweep_scratch: Option<Box<sweep::SweepScratch>>,
 }
@@ -532,13 +549,8 @@ impl Arena {
         self.items.extend_from_slice(values);
         let id = DYNAMIC | self.records.len() as u32;
         room(&mut self.records, 1);
-        self.records.push((
-            shape,
-            TableRange {
-                start,
-                count: values.len() as u32,
-            },
-        ));
+        debug_assert_eq!(shape.count as usize, values.len());
+        self.records.push(RecordRange { shape, first_value: start });
         Value::Record(id)
     }
 
@@ -550,6 +562,9 @@ impl Arena {
     ) -> Result<Value> {
         if count > COLLECTION_LIMIT {
             return Err(Error::Limit("input value"));
+        }
+        if shape.is_some_and(|shape| shape.count as usize != count) {
+            return Err(Error::InvalidReference);
         }
         self.charge(count * size_of::<Value>())?;
         let start = self.items.len();
@@ -567,7 +582,7 @@ impl Arena {
             self.charge(size_of::<(TableRange, TableRange)>())?;
             let id = DYNAMIC | self.records.len() as u32;
             room(&mut self.records, 1);
-            self.records.push((shape, range));
+            self.records.push(RecordRange::new(shape, range));
             Ok(Value::Record(id))
         } else {
             Ok(Value::List(TableRange {
@@ -761,7 +776,7 @@ impl Arena {
         self.orders.keys = ordered;
         self.orders.items = items;
         if made.is_ok() {
-            self.orders.known[found].shape = self.records.last().map(|&(shape, _)| shape);
+            self.orders.known[found].shape = self.records.last().map(|record| record.shape);
         }
         made
     }
@@ -821,7 +836,7 @@ impl Arena {
         self.pending.truncate(from);
         let id = DYNAMIC | self.records.len() as u32;
         room(&mut self.records, 1);
-        self.records.push((shape, values));
+        self.records.push(RecordRange::new(shape, values));
         Ok(Some(Value::Record(id)))
     }
 
@@ -913,7 +928,7 @@ impl Arena {
         constants: &Constants<'_>,
         names: impl ExactSizeIterator<Item = Result<&'s str>>,
     ) -> Result<Option<TableRange>> {
-        let Some(&(range, _)) = self.records.last() else {
+        let Some(range) = self.records.last().map(|record| record.shape) else {
             return Ok(None);
         };
         if range.count as usize != names.len() {
@@ -1004,7 +1019,7 @@ impl Arena {
             return self.with_lazy_fields(id, changed);
         }
         let known = id.checked_sub(DYNAMIC).and_then(|id| self.records.get(id as usize));
-        let &(shape, fields) = known.ok_or(Error::InvalidReference)?;
+        let (shape, fields) = known.ok_or(Error::InvalidReference)?.parts();
         let mut fields = fields.slice(&self.items).ok_or(Error::InvalidReference)?.to_vec();
         for &(at, value) in changed {
             *fields.get_mut(at).ok_or(Error::InvalidReference)? = value;
@@ -1174,7 +1189,7 @@ impl Arena {
         self.items.extend_from_slice(items);
         let id = DYNAMIC | self.records.len() as u32;
         room(&mut self.records, 1);
-        self.records.push((shape, values));
+        self.records.push(RecordRange::new(shape, values));
         Ok(Value::Record(id))
     }
 }
@@ -1268,7 +1283,8 @@ impl<'a> Values<'a> {
             .arena
             .records
             .get((id - DYNAMIC) as usize)
-            .ok_or(Error::InvalidReference)?;
+            .ok_or(Error::InvalidReference)?
+            .parts();
         Ok((
             keys.slice(&self.arena.keys)
                 .ok_or(Error::InvalidReference)?,
@@ -1623,11 +1639,12 @@ impl Values<'_> {
             return into.shaped(shape, items);
         }
         let from_at = if !is_lazy(id) {
-            let &(from, _) = self
+            let from = self
                 .arena
                 .records
                 .get((id - DYNAMIC) as usize)
-                .ok_or(Error::InvalidReference)?;
+                .ok_or(Error::InvalidReference)?
+                .shape;
             let at = from.start as usize;
             if let Some(&start) = into.moved.get(at) {
                 let shape = TableRange {
@@ -1655,13 +1672,13 @@ impl Values<'_> {
             .collect::<Result<Vec<_>>>()?;
         let made = into.record_ordered(self.constants, &keys, items)?;
         if let Some(at) = from_at
-            && let Some(&(shape, _)) = into.records.last()
+            && let Some(record) = into.records.last()
         {
             if into.moved.len() <= at {
                 into.moved
                     .resize(self.arena.keys.len().max(at + 1), u32::MAX);
             }
-            into.moved[at] = shape.start;
+            into.moved[at] = record.shape.start;
         }
         Ok(made)
     }
@@ -1721,7 +1738,7 @@ impl Arena {
     }
 
     pub(crate) fn last_shape(&self) -> Option<TableRange> {
-        self.records.last().map(|r| r.0)
+        self.records.last().map(|record| record.shape)
     }
 
     pub(crate) fn same_shape(&self, prior: Option<TableRange>) -> bool {
@@ -2008,10 +2025,11 @@ impl Arena {
             return self.lookup_lazy_record_field(constants, rec_id, field_id);
         }
         if rec_id >= DYNAMIC && field_id.0 < DYNAMIC {
-            let &(keys_range, vals_range) = self
+            let (keys_range, vals_range) = self
                 .records
                 .get((rec_id - DYNAMIC) as usize)
-                .ok_or(Error::InvalidReference)?;
+                .ok_or(Error::InvalidReference)?
+                .parts();
             if keys_range.count == 0 {
                 constants.string(field_id).ok_or(Error::InvalidReference)?;
                 return Ok(Value::Null);
@@ -2093,6 +2111,7 @@ impl Arena {
         (rec_id >= DYNAMIC && rec_id < LAZY_BASE)
             .then(|| self.records.get((rec_id - DYNAMIC) as usize).copied())
             .flatten()
+            .map(RecordRange::parts)
     }
 
     #[inline]
@@ -2301,6 +2320,30 @@ mod tests {
         *seed ^= *seed >> 7;
         *seed ^= *seed << 17;
         (*seed % below as u64) as usize
+    }
+
+    #[test]
+    fn record_ranges_share_the_count_but_keep_independent_offsets() {
+        assert_eq!(size_of::<RecordRange>(), 3 * size_of::<u32>());
+        let mut arena = Arena::default();
+        let Value::Record(first) = import(&mut arena, false, &["a", "b"], 1).unwrap() else {
+            panic!()
+        };
+        let (keys, values) = arena.dynamic_record_parts(first).unwrap();
+        let Value::Record(second) = arena.with_fields(first, &[(1, Value::Int(42))]).unwrap() else {
+            panic!()
+        };
+        let (same_keys, changed) = arena.dynamic_record_parts(second).unwrap();
+        assert_eq!(keys.start, same_keys.start);
+        assert_eq!((keys, values.count), (same_keys, 2));
+        assert_eq!((same_keys.count, changed.count), (2, 2));
+        assert_ne!(values.start, changed.start);
+        assert_eq!(arena.items[values.start as usize + 1], Value::Int(11));
+        assert_eq!(arena.items[changed.start as usize + 1], Value::Int(42));
+        assert!(matches!(
+            arena.import_items(Some(keys), 1, |_, _| Ok(Value::Null)),
+            Err(Error::InvalidReference)
+        ));
     }
 
     #[test]
