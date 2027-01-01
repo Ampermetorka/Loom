@@ -724,6 +724,9 @@ impl Codegen<'_> {
         if name == crate::syntax::PX_CALL {
             return px();
         }
+        if scope.lookup_local(name).is_some() || scope.lookup_param(name).is_some() {
+            return LoomType::Unknown;
+        }
         if self.infers_types() {
             let units: Vec<LoomType> = arguments.iter().map(infer).collect();
             let lengths = !units.is_empty() && units.iter().all(is_length);

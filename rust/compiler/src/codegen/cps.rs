@@ -997,6 +997,7 @@ impl Codegen<'_> {
             }
             return Err(error(format!("unknown function {name}"), Some(loc)));
         };
+        self.inlined_actions.insert(af.name.clone());
         if af.is_async && !awaited {
             return Err(error(format!("{name} is async; call it with `await`"), Some(loc)));
         }

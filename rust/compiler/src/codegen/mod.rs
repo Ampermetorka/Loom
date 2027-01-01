@@ -546,9 +546,11 @@ pub(crate) struct Codegen<'a> {
     joint_sources: HashMap<crate::PropValue, Vec<(Ast, Scope)>>,
     voxel_cache: HashMap<String, Value>,
     inlining: HashSet<String>,
+    start_warnings: Vec<(i32, Location, String)>,
     inline_depth: usize,
     inline_enabled: bool,
     resolved_action_functions: BTreeMap<String, ActionFunction>,
+    inlined_actions: HashSet<String>,
     pending_cps: Vec<CpsWorkItem>,
     generated_action_count: usize,
     async_temp_counter: usize,
@@ -1032,9 +1034,11 @@ impl<'a> Codegen<'a> {
             joint_sources: HashMap::new(),
             voxel_cache: HashMap::new(),
             inlining: HashSet::new(),
+            start_warnings: Vec::new(),
             inline_depth: 0,
             inline_enabled: true,
             resolved_action_functions: BTreeMap::new(),
+            inlined_actions: HashSet::new(),
             pending_cps: Vec::new(),
             generated_action_count: 0,
             async_temp_counter: 0,
@@ -1435,6 +1439,14 @@ impl<'a> Codegen<'a> {
             let kept = std::mem::take(&mut self.scalar_key_warnings).into_iter().filter(|(slot, _)| !written.contains(slot));
             self.warnings.extend(kept.map(|(_, warning)| warning));
         }
+        if !self.start_warnings.is_empty() {
+            let written = written_slots(&self.actions);
+            for (slot, at, message) in std::mem::take(&mut self.start_warnings) {
+                if !written.contains(&slot) {
+                    self.push_input(message, at, &Scope::root(0), false, Some("bad-constant"));
+                }
+            }
+        }
         if self.performance_checks || !self.dynamic_repeat_warnings.is_empty() {
             let written = if self.dynamic_repeat_warnings.is_empty() { HashSet::new() } else { written_slots(&self.actions) };
             let growing = self.prelude_value("growingLists").and_then(Value::as_list)
@@ -1458,6 +1470,9 @@ impl<'a> Codegen<'a> {
                     pending.extend(node.children.iter().copied());
                 }
             }
+        }
+        if self.lints {
+            self.check_uncalled_actions()?;
         }
         let exprs = std::mem::take(&mut self.exprs);
         state.extend(self.scale_state());
@@ -1495,6 +1510,42 @@ impl<'a> Codegen<'a> {
         self.textures.layers(&document.nodes, &mut document.meta);
         Expr::link(&mut document.exprs);
         Ok(document)
+    }
+
+    fn check_uncalled_actions(&mut self) -> Result<()> {
+        let mut uncalled: Vec<_> = self.resolved_action_functions.values().cloned().collect();
+        uncalled.sort_by_key(|action| action.loc.offset);
+        let (exprs, actions, functions) = (self.exprs.len(), self.actions.len(), self.functions.len());
+        let (focus, pixels, lengths) = (self.uses_focus, self.uses_pixels, self.lengths.len());
+        let generated = self.generated_action_count;
+        use crate::syntax::Stmt;
+        for action in uncalled {
+            if self.inlined_actions.contains(&action.name) {
+                continue;
+            }
+            let types = self.file.function_types.get(&action.name).map(|t| t.parameters.clone()).unwrap_or_default();
+            let scope = Scope::root(0);
+            for (index, name) in action.params.iter().enumerate() {
+                scope.set_local(name, index as i32);
+                scope.set_type(name, types.get(name).cloned());
+            }
+            scope.set_local_count(action.params.len() as i32);
+            let (name, loc) = (action.name.clone(), action.loc);
+            let args = action.params.iter().map(|param| Ast::Ident(param.clone(), loc)).collect();
+            let call = if action.is_async {
+                Stmt::Await { name, args, timeout: None, loc }
+            } else {
+                Stmt::CallAction { name, args, loc }
+            };
+            self.action(&[call], &scope, false)?;
+            self.generated_action_count = generated;
+        }
+        self.exprs.truncate(exprs);
+        self.actions.truncate(actions);
+        self.functions.truncate(functions);
+        (self.uses_focus, self.uses_pixels) = (focus, pixels);
+        self.lengths.truncate(lengths);
+        Ok(())
     }
 
     fn calls_action<'f>(&'f self, first: &'f str, known: &mut HashMap<&'f str, bool>) -> bool {

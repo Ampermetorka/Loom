@@ -5,6 +5,7 @@ use crate::{BinaryOp, Builtin, EachOp, Expr, Instr, PropValue, Value};
 
 use super::value_lint::advice;
 use super::{CODE_LIMIT, Codegen, LITERAL_CHUNK, MAX_LOCALS, Result, Scope, error, refuse};
+use crate::documentation::reference::DEFAULT_COLORS;
 use crate::features::{self, Kind, Status};
 use crate::libraries::FunctionKind;
 use crate::ops::method_owner;
@@ -71,7 +72,7 @@ pub(super) fn condition_text(e: &Ast) -> Option<String> {
     }
 }
 
-fn path_text(e: &Ast) -> Option<String> {
+pub(super) fn path_text(e: &Ast) -> Option<String> {
     match e {
         Ast::Ident(name, _) => Some(name.clone()),
         Ast::Field(base, field, _) => Some(format!("{}.{field}", path_text(base)?)),
@@ -151,6 +152,8 @@ fn conversion_hint(name: &str) -> &'static str {
         _ => "",
     }
 }
+
+pub(super) const LENGTH_OF_TEXT: &str = ".length is nil on text and lists, so nothing shows; write .count";
 
 impl Codegen<'_> {
     pub(super) fn prop_value(&mut self, e: &Ast, scope: &Scope) -> Result<PropValue> {
@@ -519,6 +522,7 @@ impl Codegen<'_> {
             }
             Ast::Field(base, name, loc) => self.emit_field(base, name, *loc, scope, code)?,
             Ast::Index(base, i) => {
+                self.lint_outside_index(base, i, scope);
                 if self.checks_types()
                     && let Ast::Literal(Value::String(field)) = &**i
                 {
@@ -551,6 +555,17 @@ impl Codegen<'_> {
         if code.len() > CODE_LIMIT { Err(error("expression too long", None)) } else { Ok(()) }
     }
 
+    fn lint_length(&mut self, base: &Ast, at: Location, scope: &Scope) {
+        let text_or_list = |ty: &LoomType| matches!(ty, LoomType::List(_)) || *ty == LoomType::Named("string".into());
+        if text_or_list(self.type_of(base, scope, 0).unwrapped()) {
+            self.push_input(LENGTH_OF_TEXT.to_owned(), at, scope, false, Some("bad-constant"));
+        } else if let Ast::Ident(name, _) | Ast::Binding(name, _) = base
+            && matches!(self.state_start(name, scope), Some(Ast::List(_) | Ast::Literal(Value::String(_))))
+        {
+            self.start_warnings.extend(self.slots.get(name).map(|&slot| (slot, at, LENGTH_OF_TEXT.to_owned())));
+        }
+    }
+
     fn emit_field(
         &mut self,
         base: &Ast,
@@ -571,6 +586,22 @@ impl Codegen<'_> {
             if self.is_module_alias(prefix, scope.module()) {
                 return Err(error(format!("{prefix} exports no constant {name}"), loc.or(Some(*at))));
             }
+        }
+        if let Ast::Ident(owner, at) = base
+            && owner == "Color"
+            && DEFAULT_COLORS.contains(&name)
+            && self.theme.is_none_or(|theme| name == "clear" || theme.colors.contains(name))
+            && scope.lookup_local(owner).is_none()
+            && scope.lookup_param(owner).is_none()
+            && !self.declares_name(owner, scope.module())
+        {
+            let message = format!("write .{name} for a colour; Color.{name} is not a value here");
+            return Err(error(message, loc.or(Some(*at))));
+        }
+        if name == "length"
+            && let Some(at) = loc.or_else(|| location_of(base))
+        {
+            self.lint_length(base, at, scope);
         }
         if name == "allCases"
             && let Some(enum_name) = self.enum_reference(base, scope)

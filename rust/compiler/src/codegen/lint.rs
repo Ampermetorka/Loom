@@ -1,8 +1,9 @@
 use crate::document::PROP_ALIASES;
-use crate::{BinaryOp, ColorRef, EachOp, NodeKind, Prop, PropKey, PropValue, Value};
+use crate::{BinaryOp, ColorRef, EachOp, NodeKind, Prop, PropKey, PropValue, UnaryOp, Value};
 
+use super::exprs::{location_of, path_text};
 use super::{Codegen, PRELUDE_BASE, Scope, error};
-use crate::syntax::{ArgValue, Expr as Ast, Location, Modifier};
+use crate::syntax::{ArgValue, Expr as Ast, Location, LoomType, Modifier};
 
 const THEME_COLOR_KEYS: [PropKey; 12] = [
     PropKey::Background,
@@ -308,6 +309,47 @@ impl Codegen<'_> {
         let Some((method @ ("findIndex" | "indexOf"), _, loc)) = self.function_call(call, scope) else { return };
         let message = format!("{method}() gives -1 when nothing is found and nil only when it has no list or text to search; compare with -1");
         self.push_input(message, loc, scope, false, Some("bad-constant"));
+    }
+
+    pub(super) fn lint_outside_index(&mut self, base: &Ast, index: &Ast, scope: &Scope) {
+        let (Some(name), Some(loc)) = (path_text(base), location_of(base)) else { return };
+        let ty = self.type_of(base, scope, 0);
+        let typed = matches!(ty.unwrapped(), LoomType::List(_)) || *ty.unwrapped() == LoomType::Named("string".into());
+        let started = matches!(base, Ast::Ident(state, _) | Ast::Binding(state, _)
+            if matches!(self.state_start(state, scope), Some(Ast::List(_) | Ast::Literal(Value::String(_)))));
+        if !typed && !started {
+            return;
+        }
+        let last = matches!(index, Ast::Literal(Value::Int(-1)))
+            || matches!(index, Ast::Unary(UnaryOp::Neg, one) if matches!(&**one, Ast::Literal(Value::Int(1))));
+        let written = if last {
+            "-1".to_owned()
+        } else {
+            let counted = match index {
+                Ast::Field(list, field, _) if field == "count" => path_text(list),
+                Ast::Call(callee, args, _)
+                    if !self.user_functions.contains_key(&self.symbol("count", scope.module()))
+                        && self.closure(&Ast::Ident("count".into(), loc), scope).is_none() =>
+                {
+                    match args.as_slice() {
+                        [] => callee.strip_suffix(".count").map(str::to_owned),
+                        [list] if callee == "count" => path_text(list),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            };
+            if counted.as_deref() != Some(name.as_str()) {
+                return;
+            }
+            format!("count({name})")
+        };
+        let message = format!("{name}[{written}] is always nil, as positions run from 0 to count({name}) - 1; write last({name}) for the last item of a list");
+        if typed {
+            self.push_input(message, loc, scope, false, Some("bad-constant"));
+        } else if let Ast::Ident(state, _) | Ast::Binding(state, _) = base {
+            self.start_warnings.extend(self.slots.get(state).map(|&slot| (slot, loc, message)));
+        }
     }
 
     pub(super) fn lint_pattern(&mut self, name: &str, expr: &Ast, scope: &Scope, loc: Location) {

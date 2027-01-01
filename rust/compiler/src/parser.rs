@@ -59,6 +59,79 @@ fn curve_in_with_animation(mut error: CompileError, source: &str) -> CompileErro
     error
 }
 
+fn foreign_statement(source: &str, error: &CompileError) -> Option<&'static str> {
+    if !error.message.starts_with("expected ") && !error.message.starts_with("a view block lists views") {
+        return None;
+    }
+    let tokens = Lexer::new(source, 0, 1).read_tokens(true).ok()?;
+    let at = tokens.iter().position(|t| (t.loc.line, t.loc.column) == (error.line, error.column))?;
+    let word = |index: usize| match tokens.get(index).map(|t| &t.kind) {
+        Some(TokenKind::Ident(word)) => Some(word.as_str()),
+        _ => None,
+    };
+    let sign = |index: usize| match tokens.get(index).map(|t| &t.kind) {
+        Some(TokenKind::Symbol(sign)) => Some(*sign),
+        _ => None,
+    };
+    let line = tokens[at].loc.line;
+    let on_line = |index: usize| tokens.get(index).is_some_and(|t| t.loc.line == line);
+    let doubled = sign(at)
+        .filter(|first| sign(at + 1) == Some(first) && tokens[at + 1].loc.offset == tokens[at].loc.offset + 1);
+    if doubled == Some("+") {
+        return Some("there is no ++: write += 1");
+    }
+    if doubled == Some("-") {
+        return Some("there is no --: write -= 1");
+    }
+    let constant = |i: usize| word(i) == Some("const") && on_line(i) && word(i + 1).is_some();
+    if (1..=2).any(|back| at.checked_sub(back).is_some_and(constant)) {
+        return Some("write let instead of const");
+    }
+    let before = at.checked_sub(1).and_then(word);
+    if sign(at) == Some("(") && before == Some("ForEach") {
+        return Some("there is no ForEach: write for item in items { ... }");
+    }
+    if sign(at) == Some("(") && before == Some("for") {
+        return Some("write for item in items { ... } without parentheses");
+    }
+    let opens_tag = sign(at) == Some("<")
+        && (word(at + 1).is_some() || sign(at + 1) == Some("/"))
+        && tokens[at + 1].loc.offset == tokens[at].loc.offset + 1;
+    if opens_tag && !(before.is_some() && on_line(at - 1)) {
+        return Some("there are no tags: write a view by its name, as in Text(\"...\") or VStack { ... }");
+    }
+    let switched = (0..=at).rev().find(|&i| word(i) == Some("switch")).is_some_and(|i| {
+        (i + 1..tokens.len())
+            .find(|&open| sign(open) == Some("{"))
+            .filter(|&open| matches!(word(open + 1), Some("case" | "default")))
+            .is_some_and(|open| {
+                let mut depth = 0usize;
+                (open..at).all(|i| {
+                    match sign(i) {
+                        Some("{") => depth += 1,
+                        Some("}") => depth = depth.saturating_sub(1),
+                        _ => {}
+                    }
+                    depth > 0 || i < open
+                })
+            })
+    });
+    if switched {
+        return Some("there is no switch: write if and else if");
+    }
+    let view = |i: usize| word(i).is_some_and(|name| name.starts_with(char::is_uppercase));
+    if tokens.iter().position(|t| t.loc.line == line).is_some_and(view) {
+        return None;
+    }
+    let joined = (at..tokens.len()).take_while(|&i| on_line(i)).find(|&i| {
+        matches!(sign(i), Some("&&" | "||" | "?")) && view(i + 1) && matches!(sign(i + 2), Some("(" | "{"))
+    })?;
+    match sign(joined) {
+        Some("?") => Some("a view takes no ? and : : write if condition { ... } else { ... }"),
+        _ => Some("a view takes no && or || in front: write if condition { ... }"),
+    }
+}
+
 pub(crate) fn document(source: &str, lints: bool, record_spans: bool) -> Result<(FileAst, Vec<CompileError>, usize, bool)> {
     let mut lexer = Lexer::new(source, 0, 1);
     lexer.collect_warnings = lints;
@@ -83,7 +156,14 @@ pub(crate) fn document(source: &str, lints: bool, record_spans: bool) -> Result<
         }
     }
     warnings.append(&mut parser.warnings);
-    Ok((result.map_err(|e| parser.unit_named(parser.explained(e)))?, warnings, parser.tokens.len(), parser.completing))
+    let result = result.map_err(|e| {
+        let mut error = parser.explained(e);
+        if let Some(message) = foreign_statement(source, &error) {
+            error.message = message.into();
+        }
+        parser.unit_named(error)
+    });
+    Ok((result?, warnings, parser.tokens.len(), parser.completing))
 }
 
 pub fn syntax_errors(source: &str, in_prelude: bool) -> Vec<CompileError> {

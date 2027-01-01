@@ -763,6 +763,35 @@ impl Codegen<'_> {
                         self.scalar_key_warnings.extend(self.warnings.drain(before..).map(|warning| (slot, warning)));
                     }
                 }
+                if let (Some(crate::syntax::Expr::Literal(value)), Ast::Ident(name, _)) = (key, items)
+                    && *value != Value::Null
+                    && scope.module() == 0
+                    && self.slots.contains_key(name)
+                    && scope.lookup_local(name).is_none()
+                    && scope.lookup_param(name).is_none()
+                    && !self.file.constant_names.contains(name)
+                    && matches!(self.file.state.iter().find(|s| s.0 == *name).map(|s| &s.1), Some(Ast::List(_)))
+                    && self.subtree_nodes(&children).iter().any(|n| matches!(n.kind, NodeKind::Scroll | NodeKind::Hscroll))
+                {
+                    self.push_input(
+                        format!(
+                            "the key of this loop is the same for every row, so rows are told apart by their order only: when a row is inserted or removed before another, the scroll position inside a row stays at its place, not with its value; key by a value that differs from row to row, as in key {item}.id"
+                        ),
+                        loc,
+                        scope,
+                        false,
+                        Some("constant-key"),
+                    );
+                }
+                if matches!(self.type_of(items, scope, 0).unwrapped(), LoomType::Named(name) if name == "string") {
+                    self.push_input(
+                        "a for loop reads a text as a number, so \"3\" gives 3 rows and a text that is not a number gives none; for the characters of a text, loop over range(count(text)) and use substring(text, i, i + 1)".to_owned(),
+                        loc,
+                        scope,
+                        false,
+                        Some("string-loop"),
+                    );
+                }
             }
         }
         Ok(vec![index_node])

@@ -164,6 +164,8 @@ impl<'a> Lexer<'a> {
         let word = &rest[..rest.find(|c: char| !c.is_ascii_alphanumeric()).unwrap_or(rest.len())];
         if matches!(word.len(), 3 | 6 | 8) && word.bytes().all(|b| b.is_ascii_hexdigit()) {
             format!("unexpected character '#': write a colour in quotes, as \"#{word}\"")
+        } else if rest.starts_with([' ', '\t']) && rest.lines().next().is_some_and(|text| !text.trim().is_empty()) {
+            "unexpected character '#': a comment starts with //".to_owned()
         } else {
             "unexpected character '#'".to_owned()
         }
