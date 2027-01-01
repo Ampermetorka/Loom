@@ -461,11 +461,15 @@ impl Session<'_> {
         let mut active = Set::with_capacity_and_hasher(self.frame.views.len(), Default::default());
         let mut views = Vec::new();
         let mut entering = Vec::new();
+        let facts = self.document.facts();
         for (i, item) in self.instances().iter().enumerate() {
             let props = item
                 .properties
                 .slice(self.properties())
                 .ok_or(Error::InvalidReference)?;
+            if !facts.may_appear(item.node) {
+                continue;
+            }
             let mut enter = false;
             let mut leave = None;
             for p in props {

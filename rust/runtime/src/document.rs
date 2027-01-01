@@ -129,6 +129,7 @@ pub(crate) struct BlendPath {
 pub(crate) struct DocumentFacts {
     pub(crate) heard: crate::display::PhysicsHeard,
     pub(crate) has_appearance: bool,
+    appearance_nodes: Box<[u64]>,
     pub(crate) has_token_fields: bool,
     pub(crate) has_search_fields: bool,
     pub(crate) loads_more: bool,
@@ -152,6 +153,13 @@ pub(crate) struct DocumentFacts {
     pub(crate) blend_paths: std::sync::Arc<[BlendPath]>,
     /// The actions of the drags whose blocks read `button`.
     pub(crate) button_drags: Vec<ActionId>,
+}
+
+impl DocumentFacts {
+    pub(crate) fn may_appear(&self, node: NodeId) -> bool {
+        let i = node.0 as usize;
+        self.appearance_nodes.get(i / 64).is_some_and(|word| word & (1 << (i % 64)) != 0)
+    }
 }
 
 #[derive(Debug, Default)]
@@ -276,7 +284,18 @@ impl Document<'_> {
             let mut has_segments = false;
             let mut has_media = false;
             let mut button_drags = Vec::new();
-            for node in &self.tree.nodes {
+            let mut appearance_nodes = if has_appearance {
+                vec![0u64; self.tree.nodes.len().div_ceil(64)].into_boxed_slice()
+            } else {
+                Box::default()
+            };
+            for (i, node) in self.tree.nodes.iter().enumerate() {
+                if has_appearance
+                    && let Some(props) = node.properties.slice(&self.tree.properties)
+                    && props.iter().any(|p| matches!(p.key, 267 | 268))
+                {
+                    appearance_nodes[i / 64] |= 1 << (i % 64);
+                }
                 if reads_drag_button
                     && let Some(props) = node.properties.slice(&self.tree.properties)
                     && props.iter().any(|p| p.key == 296)
@@ -316,6 +335,7 @@ impl Document<'_> {
             DocumentFacts {
                 heard: crate::display::PhysicsHeard::of(self),
                 has_appearance,
+                appearance_nodes,
                 has_token_fields,
                 has_search_fields,
                 loads_more,
@@ -1108,6 +1128,23 @@ mod tests {
         ));
         let e = program(&[1, 1, 4, 1, 1, 7, 0, 1, 3, 0, 1, 99]).unwrap_err();
         assert_eq!((e.message.as_str(), e.offset), ("bad action op", 20));
+    }
+
+    #[test]
+    fn appearance_checks_only_nodes_with_either_handler() {
+        let bytes = b"LOOM\x01\0\x01\0\0\0\0\0\x01\0\0\0\0\0";
+        let plain = decode(bytes, DecodeProfile::Standard).unwrap();
+        assert!(plain.facts().appearance_nodes.is_empty());
+        let mut doc = decode(bytes, DecodeProfile::Standard).unwrap();
+        doc.tree.nodes.resize(130, doc.tree.nodes[0]);
+        for (i, key) in [(0, 267), (62, 266), (63, 268), (64, 267), (129, 268)] {
+            let start = doc.tree.properties.len() as u32;
+            doc.tree.properties.push(Property { key, value: PropertyValue::Action(ActionId(0)) });
+            doc.tree.nodes[i].properties = TableRange { start, count: 1 };
+        }
+        let facts = doc.facts();
+        let marked: Vec<_> = (0..130).filter(|&i| facts.may_appear(NodeId(i))).collect();
+        assert_eq!(marked, [0, 63, 64, 129]);
     }
 
     #[test]
