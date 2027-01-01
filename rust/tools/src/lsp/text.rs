@@ -16,7 +16,7 @@ pub struct Text {
     text: String,
     lines: Vec<Line>,
     units: usize,
-    has_bare_cr: bool,
+    bare_crs: usize,
     editor: bool,
 }
 
@@ -26,7 +26,7 @@ impl Text {
             text,
             lines: Vec::new(),
             units: 0,
-            has_bare_cr: false,
+            bare_crs: 0,
             editor: false,
         };
         this.index();
@@ -42,7 +42,7 @@ impl Text {
 
     fn index(&mut self) {
         self.lines.clear();
-        self.has_bare_cr = false;
+        self.bare_crs = 0;
         let mut current = Line::default();
         let mut offset = 0;
         let mut chars = self.text.char_indices().peekable();
@@ -51,7 +51,7 @@ impl Text {
                 current.end = offset;
                 self.lines.push(current);
                 let crlf = c == '\r' && chars.next_if(|(_, next)| *next == '\n').is_some();
-                self.has_bare_cr |= c == '\r' && !crlf;
+                self.bare_crs += usize::from(c == '\r' && !crlf);
                 offset += 1 + usize::from(crlf);
                 current = Line {
                     start: offset,
@@ -89,7 +89,7 @@ impl Text {
     }
 
     pub(super) fn diagnostic_line(&self, row: usize) -> (usize, &str) {
-        let line = if self.has_bare_cr {
+        let line = if self.bare_crs != 0 {
             self.lines
                 .iter()
                 .filter(|l| l.byte == 0 || self.text.as_bytes()[l.byte - 1] == b'\n')
@@ -178,11 +178,26 @@ impl Text {
     ) -> usize {
         let mut current = self.lines[first];
         let suffix = self.lines.len() - last;
-        let breaks = new.split_inclusive('\n').filter_map(|part| {
-            let content = part.strip_suffix('\n')?;
+        let mut parts = new
+            .split_inclusive('\r')
+            .flat_map(|part| part.split_inclusive('\n'))
+            .peekable();
+        let breaks = std::iter::from_fn(|| {
+            let part = parts.next()?;
+            if !part.ends_with(['\r', '\n']) {
+                return None;
+            }
             byte += part.len();
             offset += part.encode_utf16().count();
-            current.end = offset - 1 - usize::from(content.ends_with('\r'));
+            current.end = offset - 1;
+            if part.ends_with('\r') {
+                if parts.next_if_eq(&"\n").is_some() {
+                    byte += 1;
+                    offset += 1;
+                } else {
+                    self.bare_crs += 1;
+                }
+            }
             let line = current;
             current.byte = byte;
             current.start = offset;
@@ -227,6 +242,13 @@ impl Text {
                 .replace_range(a..after, &String::from_utf16_lossy(&units));
             self.index();
         } else {
+            let large_cut = self.bare_crs != 0 && last - line > self.lines.len() / 2;
+            if self.bare_crs != 0 && line != last && !large_cut {
+                self.bare_crs -= self.lines[line + 1..=last]
+                    .iter()
+                    .filter(|l| self.text.as_bytes()[l.byte - 1] == b'\r')
+                    .count();
+            }
             self.text.replace_range(a..b, new);
             let units = new.encode_utf16().count();
             let removed = end - start;
@@ -235,9 +257,10 @@ impl Text {
                 && self.lines[line].end - self.lines[line].start + units > removed
             {
                 line
-            } else if self.has_bare_cr
+            } else if large_cut
                 || new.len() >= self.text.len() / 2
-                || new.split('\r').skip(1).any(|part| !part.starts_with('\n'))
+                || self.text[..a].ends_with('\r') && self.text[a..].starts_with('\n')
+                || new.ends_with('\r') && self.text[a + new.len()..].starts_with('\n')
             {
                 self.index();
                 return true;

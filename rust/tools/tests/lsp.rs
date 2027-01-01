@@ -423,6 +423,31 @@ fn inserting_and_joining_lines_keeps_the_surrounding_positions() {
 }
 
 #[test]
+fn edits_that_form_crlf_at_either_edge_keep_the_next_line_editable() {
+    for (before, after, replacement, line) in [
+        ("a\r", "b", "\n", 2),
+        ("a", "\nb", "\r", 2),
+        ("a\r", "\nb", "", 2),
+        ("a\r", "\nb", "\n🙂\r", 3),
+        ("a", "b", "\r🙂\r\n", 3),
+    ] {
+        let mut text = Text::new(format!("{before}x{after}\r\nlast line"));
+        let start = before.encode_utf16().count();
+        let from = text.position(start);
+        let to = text.position(start + 1);
+        assert!(text.replace(from, to, replacement));
+        check_positions(&text);
+        let pos = |character| Position { line, character };
+        assert!(text.replace(pos(0), pos(4), "next"));
+        assert_eq!(
+            text.as_str(),
+            format!("{before}{replacement}{after}\r\nnext line")
+        );
+        check_positions(&text);
+    }
+}
+
+#[test]
 fn diagnostic_ranges_survive_edits_to_unicode_and_line_endings() {
     let mut server = Server::default();
     let source = concat!(
