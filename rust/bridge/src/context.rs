@@ -17,6 +17,8 @@ fn dispatch(packet: &[u8]) -> Option<Vec<u8>> {
         0 => bitmap::render_packet(&mut reader),
         1 => query_state(&mut reader),
         2 => crate::picture_layer::context::batch(&mut reader),
+        3 => crate::picture_layer::draw_packet(&mut reader),
+        4 => crate::picture_layer::host::finish(&mut reader),
         _ => None,
     }
 }

@@ -1,26 +1,15 @@
-use super::{Cap, Join, with_layer};
+use super::{Cap, Join, path_ok, with_layer};
 use loom_render::{
     context::{
         bitmap::decode_path,
         codec::{Reader, Writer},
     },
-    picture_layer::{
-        Element,
-        context::{Command, Mode, Shape, Source},
-    },
+    picture_layer::context::{Command, Mode, Shape, Source},
 };
 
 fn color(reader: &mut Reader<'_>) -> Option<[f32; 4]> {
     let [b, g, r, a] = reader.color_f64()?;
     Some(loom_pixels::premultiplied([b as f32, g as f32, r as f32, a as f32]))
-}
-
-fn path_ok(elements: &[Element]) -> bool {
-    elements.iter().all(|e| match *e {
-        Element::Move(p) | Element::Line(p) => p[0].is_finite() && p[1].is_finite(),
-        Element::Curve(a, b, c) => [a, b, c].into_iter().flatten().all(f64::is_finite),
-        Element::Close => true,
-    })
 }
 
 pub(crate) fn batch(reader: &mut Reader<'_>) -> Option<Vec<u8>> {

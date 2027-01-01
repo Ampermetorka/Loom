@@ -3456,16 +3456,15 @@ extern "C" fn loom_picture_host_area(
 extern "C" fn loom_picture_host_draw(
     host: u64,
     read: crate::picture_layer::host::Read,
-    draw: crate::picture_layer::host::Draw,
     canvas: u64,
     placement: crate::picture_layer::Rect,
     scale: f64,
     opacity: f32,
     capture: bool,
     snapshot: bool,
-) -> bool {
-    guard(false, || {
-        crate::picture_layer::host::draw(host, read, draw, canvas, placement, scale, opacity, capture, snapshot)
+) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || {
+        crate::picture_layer::host::draw(host, read, canvas, placement, scale, opacity, capture, snapshot)
     })
 }
 
@@ -3501,84 +3500,6 @@ extern "C" fn loom_picture_context_render(packet: *const u8, length: usize) -> L
 #[unsafe(no_mangle)]
 extern "C" fn loom_picture_layer_open(frame: crate::picture_layer::Rect, requested: f64, fit: bool) -> crate::picture_layer::Canvas {
     guard(None, || crate::picture_layer::open(frame, fit.then_some(requested))).unwrap_or_default()
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_picture_layer_border(
-    id: u64,
-    transform: crate::picture_layer::Transform,
-    outer: crate::picture_layer::Corners,
-    width: f64,
-    color: crate::picture_layer::Pixel,
-) -> bool {
-    guard(false, || {
-        crate::picture_layer::border(id, transform, outer, width, color)
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_picture_layer_gradient(
-    id: u64,
-    transform: crate::picture_layer::Transform,
-    clip: crate::picture_layer::Corners,
-    line: crate::picture_layer::GradientLine,
-    rgba: *const f32,
-    components: usize,
-    places: *const f64,
-    stops: usize,
-) -> bool {
-    guard(false, || {
-        lend(readable_empty(rgba, components), components, |colors| {
-            lend(readable_empty(places, stops), stops, |places| {
-                colors.zip(places).is_some_and(|(colors, places)| {
-                    crate::picture_layer::gradient(id, transform, clip, line, colors, places)
-                })
-            })
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_picture_layer_path(
-    id: u64,
-    transform: crate::picture_layer::Transform,
-    style: crate::picture_layer::PathStyle,
-    program: *const f64,
-    count: usize,
-) -> bool {
-    guard(false, || {
-        lend(readable_empty(program, count), count, |program| {
-            program.is_some_and(|p| crate::picture_layer::path(id, transform, style, p))
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_picture_layer_pixels(
-    id: u64,
-    rows: crate::picture::Rows,
-    pixels: *const u8,
-    length: usize,
-    frame: crate::picture_layer::Rect,
-    transform: crate::picture_layer::Transform,
-    flags: u32,
-    tint: crate::picture_layer::Pixel,
-    clip: crate::picture_layer::Corners,
-    opacity: f32,
-) -> bool {
-    guard(false, || {
-        lend(pixels, length, |bytes| {
-            bytes
-                .and_then(|data| {
-                    loom_pixels::Image::new(data, rows.width, rows.height, rows.stride)
-                })
-                .is_some_and(|image| {
-                    crate::picture_layer::image_pixels(
-                        id, image, frame, transform, flags, tint, clip, opacity,
-                    )
-                })
-        })
-    })
 }
 
 

@@ -1,12 +1,17 @@
-use super::{Corners, Pixel, Rect, Transform, change};
+use super::{
+    Pixel, Rect, Transform, decode_gradient, decode_path_draw, read_color, read_image, with_layer,
+};
+use crate::{DONE, LoomBridgeAnswer, REFUSED_ANSWER, bytes, find, keep};
 use loom_render::{
     Frame,
+    context::codec::{Reader, Writer},
     geometry::Affine,
     picture_layer::{
-        CornerClip,
+        CornerClip, PictureLayer,
         host::{self, Blend, Content, Layer, Surface},
     },
 };
+use std::{cell::RefCell, sync::Mutex};
 
 #[repr(C)]
 pub(crate) struct Node {
@@ -53,26 +58,7 @@ pub(crate) struct Area {
     has_page: bool,
 }
 
-#[repr(C)]
-pub(crate) struct Paint {
-    transform: Transform,
-    clip: Corners,
-    frame: Rect,
-    scale: f64,
-    kind: u32,
-    clipped: bool,
-    nearest: bool,
-}
-
 pub(crate) type Read = extern "C" fn(u64, usize, bool) -> Node;
-pub(crate) type Draw = extern "C" fn(u64, usize, Paint);
-
-struct Host {
-    id: u64,
-    canvas: u64,
-    read: Read,
-    draw: Option<Draw>,
-}
 
 impl From<Frame> for Rect {
     fn from(f: Frame) -> Self {
@@ -85,157 +71,194 @@ impl From<Frame> for Rect {
     }
 }
 
-impl From<CornerClip> for Corners {
-    fn from(c: CornerClip) -> Self {
-        let bits = c
-            .corners
-            .iter()
-            .enumerate()
-            .fold(0, |b, (i, v)| b | u32::from(*v) << i);
-        Self {
-            frame: c.frame.into(),
-            radius: c.radius,
-            bits,
-        }
+fn to_layer(n: Node) -> Layer {
+    Layer {
+        frame: n.frame.into(),
+        anchor: [n.anchor_x, n.anchor_y],
+        transform: n.transform.into(),
+        motion: (n.played.width != 1.
+            || n.played.height != 1.
+            || n.played.x != 0.
+            || n.played.y != 0.
+            || n.slide_x != 0.
+            || n.slide_y != 0.)
+            .then(|| {
+                host::motion(
+                    n.frame.into(),
+                    [n.anchor_x, n.anchor_y],
+                    n.transform.into(),
+                    [n.slide_x, n.slide_y],
+                    n.played.into(),
+                )
+            }),
+        scroll: [n.scroll_x, n.scroll_y],
+        children: n.first..n.first.saturating_add(n.count),
+        mask: (n.mask != 0).then_some(n.mask),
+        opacity: n.opacity as f32,
+        hidden: n.hidden,
+        protected: n.protected,
+        clips: n.clips,
+        hard: n.hard,
+        radius: n.radius,
+        corners: std::array::from_fn(|i| n.corners & (1 << i) != 0),
+        fill: n.has_fill.then(|| n.fill.channels()),
+        border: n.has_border.then(|| n.border.channels()),
+        width: n.width,
+        gradient: n.gradient,
+        path: n.has_path.then(|| n.path.into()),
+        picture: n.has_picture.then_some(n.picture),
+        page: n.has_page.then(|| n.page.into()),
+        previous: n.has_previous.then(|| (n.previous.into(), n.part as f32)),
     }
 }
 
-impl From<Affine> for Transform {
-    fn from(t: Affine) -> Self {
-        Self {
-            a: t.a,
-            b: t.b,
-            c: t.c,
-            d: t.d,
-            tx: t.tx,
-            ty: t.ty,
-        }
-    }
+struct Measurer {
+    id: u64,
+    read: Read,
 }
 
-impl Surface for Host {
+impl Surface for Measurer {
     fn layer(&self, index: usize, measuring: bool) -> Layer {
-        let n = (self.read)(self.id, index, measuring);
-        Layer {
-            frame: n.frame.into(),
-            anchor: [n.anchor_x, n.anchor_y],
-            transform: n.transform.into(),
-            motion: (n.played.width != 1.
-                || n.played.height != 1.
-                || n.played.x != 0.
-                || n.played.y != 0.
-                || n.slide_x != 0.
-                || n.slide_y != 0.)
-                .then(|| {
-                    host::motion(
-                        n.frame.into(),
-                        [n.anchor_x, n.anchor_y],
-                        n.transform.into(),
-                        [n.slide_x, n.slide_y],
-                        n.played.into(),
-                    )
-                }),
-            scroll: [n.scroll_x, n.scroll_y],
-            children: n.first..n.first.saturating_add(n.count),
-            mask: (n.mask != 0).then_some(n.mask),
-            opacity: n.opacity as f32,
-            hidden: n.hidden,
-            protected: n.protected,
-            clips: n.clips,
-            hard: n.hard,
-            radius: n.radius,
-            corners: std::array::from_fn(|i| n.corners & (1 << i) != 0),
-            fill: n.has_fill.then(|| n.fill.channels()),
-            border: n.has_border.then(|| n.border.channels()),
-            width: n.width,
-            gradient: n.gradient,
-            path: n.has_path.then(|| n.path.into()),
-            picture: n.has_picture.then_some(n.picture),
-            page: n.has_page.then(|| n.page.into()),
-            previous: n.has_previous.then(|| (n.previous.into(), n.part as f32)),
-        }
+        to_layer((self.read)(self.id, index, measuring))
     }
+    fn fill(&self, _: Affine, _: CornerClip, _: Option<CornerClip>, _: [f32; 4]) {}
+    fn paint(&self, _: usize, _: Affine, _: Content) {}
+    fn begin(&self) -> bool { false }
+    fn end(&self, _: Blend) {}
+    fn clip(&self, _: Affine, _: CornerClip) {}
+}
 
-    fn paint(&self, index: usize, t: Affine, content: Content) {
-        let Some(draw) = self.draw else { return };
-        let mut paint = Paint {
-            transform: t.into(),
-            clip: Corners {
-                frame: Rect::default(),
-                radius: 0.,
-                bits: 0,
-            },
-            frame: Rect::default(),
-            scale: 1.,
-            kind: 0,
-            clipped: false,
-            nearest: false,
-        };
-        match content {
-            Content::Gradient(clip) => paint.clip = clip.into(),
-            Content::Path => paint.kind = 1,
-            Content::Page(frame, scale) => {
-                paint.kind = 2;
-                paint.frame = frame.into();
-                paint.scale = scale;
-            }
-            Content::Picture(frame, clip, nearest) => {
-                paint.kind = 3;
-                paint.frame = frame.into();
-                paint.nearest = nearest;
-                if let Some(clip) = clip {
-                    paint.clipped = true;
-                    paint.clip = clip.into();
-                }
-            }
-            Content::Previous(frame) => {
-                paint.kind = 4;
-                paint.frame = frame.into();
-            }
-        }
-        draw(self.id, index, paint);
-    }
+enum Op {
+    Begin,
+    End(Blend),
+    Fill(Affine, CornerClip, Option<CornerClip>, [f32; 4]),
+    Clip(Affine, CornerClip),
+    Paint(usize, Affine, Content),
+}
 
-    fn begin(&self) -> bool {
-        change(self.canvas, |stack| {
-            let child = stack.last()?.empty();
-            stack.push(child);
-            Some(())
-        })
-    }
+struct Plan {
+    canvas: u64,
+    capture: bool,
+    paints: u32,
+    ops: Vec<Op>,
+}
 
-    fn end(&self, operation: Blend) {
-        let (code, alpha) = match operation {
-            Blend::Over(alpha) => (1, alpha),
-            Blend::Mask => (2, 1.),
-            Blend::Cross(part) => (3, part),
-        };
-        super::group(self.canvas, code, alpha);
+struct Planner {
+    id: u64,
+    read: Read,
+    ops: RefCell<Vec<Op>>,
+    paints: RefCell<u32>,
+}
+
+impl Surface for Planner {
+    fn layer(&self, index: usize, measuring: bool) -> Layer {
+        to_layer((self.read)(self.id, index, measuring))
     }
 
     fn fill(&self, t: Affine, outer: CornerClip, hole: Option<CornerClip>, color: [f32; 4]) {
-        change(self.canvas, |stack| {
-            stack.last_mut()?.fill_round(outer, hole, t, color).ok()
-        });
+        self.ops.borrow_mut().push(Op::Fill(t, outer, hole, color));
+    }
+
+    fn paint(&self, index: usize, t: Affine, content: Content) {
+        self.ops.borrow_mut().push(Op::Paint(index, t, content));
+        let mut count = self.paints.borrow_mut();
+        *count = count.saturating_add(1);
+    }
+
+    fn begin(&self) -> bool {
+        self.ops.borrow_mut().push(Op::Begin);
+        true
+    }
+
+    fn end(&self, operation: Blend) {
+        self.ops.borrow_mut().push(Op::End(operation));
     }
 
     fn clip(&self, t: Affine, clip: CornerClip) {
-        super::keep_round(
-            self.canvas,
-            loom_render::picture_layer::context::inverse(t).into(),
-            t.magnitude(),
-            clip.into(),
-        );
+        self.ops.borrow_mut().push(Op::Clip(t, clip));
     }
 }
 
+fn execute(
+    stack: &mut Vec<PictureLayer>,
+    ops: &[Op],
+    mut payloads: Option<&mut Reader<'_>>,
+    capture: bool,
+) -> Option<bool> {
+    for op in ops {
+        match op {
+            Op::Begin => {
+                let child = stack.last()?.empty();
+                stack.push(child);
+            }
+            Op::End(blend) => {
+                let (top, others) = stack.split_last_mut()?;
+                let parent = others.last_mut()?;
+                match *blend {
+                    Blend::Over(alpha) => parent.composite(top, alpha).ok()?,
+                    Blend::Mask => parent.keep_alpha(top).ok()?,
+                    Blend::Cross(part) => parent.cross(top, part).ok()?,
+                }
+                stack.pop();
+            }
+            Op::Fill(t, outer, hole, color) => {
+                let _ = stack.last_mut()?.fill_round(*outer, *hole, *t, *color);
+            }
+            Op::Clip(t, clip) => {
+                let canvas = stack.last_mut()?.ink().canvas_mut();
+                let inv = loom_render::picture_layer::context::inverse(*t);
+                let place = loom_pixels::Place {
+                    a: inv.a,
+                    b: inv.b,
+                    c: inv.c,
+                    d: inv.d,
+                    tx: inv.tx,
+                    ty: inv.ty,
+                };
+                let round = clip.coverage(t.magnitude());
+                let mask = loom_pixels::round_coverage(canvas.whole(), &place, &round, None);
+                canvas.keep(&mask);
+            }
+            Op::Paint(_, t, content) => {
+                let r = payloads.as_deref_mut()?;
+                if !r.bool()? {
+                    continue;
+                }
+                let layer = stack.last_mut()?;
+                match *content {
+                    Content::Gradient(clip) => {
+                        let gradient = decode_gradient(r)?;
+                        let _ = gradient.draw(layer, clip, *t);
+                    }
+                    Content::Path => {
+                        let path = decode_path_draw(r)?;
+                        let _ = path.draw(layer, *t);
+                    }
+                    Content::Page(frame, _) | Content::Previous(frame) => {
+                        let image = read_image(r)?;
+                        if frame.width > 0. && frame.height > 0. {
+                            let _ = layer.draw_pixels(image, frame, *t, false, None, None);
+                        }
+                    }
+                    Content::Picture(frame, clip, nearest) => {
+                        let image = read_image(r)?;
+                        let tint = if r.bool()? { Some(read_color(r)?) } else { None };
+                        if frame.width > 0. && frame.height > 0. {
+                            let _ = layer.draw_pixels(image, frame, *t, nearest, tint, clip);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if let Some(r) = payloads && r.remaining() != 0 {
+        return None;
+    }
+    Some(!capture || !stack.last_mut()?.ink().canvas().is_clear())
+}
+
 pub(crate) fn area(id: u64, read: Read, snapshot: bool, visible: Rect, scale: f64) -> Area {
-    let host = Host {
-        id,
-        canvas: 0,
-        read,
-        draw: None,
-    };
+    let host = Measurer { id, read };
     host::area(&host, (!snapshot).then(|| visible.into()), scale)
         .map(|(frame, has_page)| Area {
             frame: frame.into(),
@@ -247,19 +270,21 @@ pub(crate) fn area(id: u64, read: Read, snapshot: bool, visible: Rect, scale: f6
 pub(crate) fn draw(
     id: u64,
     read: Read,
-    draw: Draw,
     canvas: u64,
     placement: Rect,
     scale: f64,
     alpha: f32,
     capture: bool,
     snapshot: bool,
-) -> bool {
-    let host = Host {
+) -> LoomBridgeAnswer {
+    if with_layer(canvas, |stack| (!stack.is_empty()).then_some(())).is_none() {
+        return REFUSED_ANSWER;
+    }
+    let planner = Planner {
         id,
-        canvas,
         read,
-        draw: Some(draw),
+        ops: RefCell::new(Vec::new()),
+        paints: RefCell::new(0),
     };
     let transform = Affine {
         a: placement.width * scale,
@@ -268,8 +293,162 @@ pub(crate) fn draw(
         ty: placement.y * scale,
         ..Affine::IDENTITY
     };
-    host::draw(&host, transform, alpha, capture, snapshot);
-    !capture || change(canvas, |stack| {
-        (!stack.last_mut()?.ink().canvas().is_clear()).then_some(())
+    host::draw(&planner, transform, alpha, capture, snapshot);
+    let ops = planner.ops.into_inner();
+    let paints = planner.paints.into_inner();
+    if paints == 0 {
+        return bytes(|| {
+            let ok = with_layer(canvas, |stack| execute(stack, &ops, None, capture))?;
+            Some(vec![u8::from(ok)])
+        });
+    }
+    bytes(|| {
+        let mut requests = Writer::with_capacity(13 + paints as usize * 13);
+        for op in &ops {
+            if let Op::Paint(index, _, content) = *op {
+                requests.u32(u32::try_from(index).ok()?);
+                match content {
+                    Content::Gradient(_) => requests.u8(0),
+                    Content::Path => requests.u8(1),
+                    Content::Page(_, page_scale) => {
+                        requests.u8(2);
+                        requests.f64(page_scale);
+                    }
+                    Content::Picture(_, _, _) => requests.u8(3),
+                    Content::Previous(_) => requests.u8(4),
+                }
+            }
+        }
+        let plan = Plan { canvas, capture, paints, ops };
+        let held = keep(|_: &Mutex<Option<Plan>>| 0, || Some(Mutex::new(Some(plan))));
+        if held.state != DONE || held.id == 0 {
+            return None;
+        }
+        let tail = requests.into_bytes();
+        let mut out = Writer::with_capacity(13 + tail.len());
+        out.u8(2);
+        out.u64(held.id);
+        out.u32(paints);
+        let mut packet = out.into_bytes();
+        packet.extend_from_slice(&tail);
+        Some(packet)
     })
+}
+
+pub(crate) fn finish(reader: &mut Reader<'_>) -> Option<Vec<u8>> {
+    let plan_id = reader.u64()?;
+    let count = reader.u32()?;
+    let plan = find::<Mutex<Option<Plan>>>(plan_id)?.lock().ok()?.take()?;
+    if count != plan.paints {
+        return None;
+    }
+    let ok = with_layer(plan.canvas, |stack| {
+        execute(stack, &plan.ops, Some(reader), plan.capture)
+    })?;
+    Some(vec![u8::from(ok)])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{free, picture_layer::{open, read}};
+
+    extern "C" fn read_tree(_: u64, index: usize, _: bool) -> Node {
+        let mut n = Node {
+            frame: Rect { x: 0., y: 0., width: 4., height: 4. },
+            played: Rect { x: 0., y: 0., width: 1., height: 1. },
+            picture: host::Picture { width: 0., height: 0., scale: 1., gravity: 0, minify_nearest: false, magnify_nearest: false },
+            path: Rect::default(),
+            page: Rect::default(),
+            previous: Rect::default(),
+            transform: Transform { a: 1., b: 0., c: 0., d: 1., tx: 0., ty: 0. },
+            fill: Pixel { blue: 0., green: 0., red: 0., alpha: 0. },
+            border: Pixel { blue: 0., green: 0., red: 0., alpha: 0. },
+            anchor_x: 0.5, anchor_y: 0.5,
+            slide_x: 0., slide_y: 0., scroll_x: 0., scroll_y: 0.,
+            radius: 0., width: 0., opacity: 1., part: 0.,
+            first: 0, count: 0, mask: 0, corners: 15,
+            hidden: false, protected: false, clips: false, hard: false,
+            gradient: false, has_fill: false, has_border: false,
+            has_picture: false, has_path: false, has_page: false, has_previous: false,
+        };
+        if index == 0 {
+            n.has_fill = true;
+            n.fill = Pixel { blue: 1., green: 0., red: 0., alpha: 1. };
+            n.mask = 1;
+        } else {
+            n.has_picture = true;
+            n.picture = host::Picture { width: 1., height: 1., scale: 1., gravity: 0, minify_nearest: true, magnify_nearest: true };
+        }
+        n
+    }
+
+    #[test]
+    fn host_plan_draws_mask_and_picture_without_draw_callback() {
+        let canvas = open(Rect { x: 0., y: 0., width: 4., height: 4. }, None).unwrap();
+        let ans = draw(0, read_tree, canvas.answer.id, Rect { x: 0., y: 0., width: 1., height: 1. }, 1., 1., true, false);
+        assert_eq!(ans.state, DONE);
+        let mut resp = vec![0u8; ans.length];
+        assert!(crate::with::<Vec<u8>, _>(ans.id, |b| crate::read(b, &mut resp)).unwrap_or(false));
+        assert!(free(ans.id));
+
+        let mut r = Reader::new(&resp);
+        assert_eq!(r.u8(), Some(2));
+        let plan_id = r.u64().unwrap();
+        assert_eq!(r.u32(), Some(1));
+        assert_eq!(r.u32(), Some(1));
+        assert_eq!(r.u8(), Some(3));
+        assert_eq!(r.remaining(), 0);
+
+        let mut req = Writer::new();
+        req.u64(plan_id);
+        req.u32(1);
+        req.bool(true);
+        req.u32(1); req.u32(1); req.u32(4); req.bytes_slice(&[0, 0, 0, 128]);
+        req.bool(false);
+        let done = finish(&mut Reader::new(&req.into_bytes())).unwrap();
+        assert_eq!(done, vec![1]);
+        assert!(free(plan_id));
+
+        let mut pixels = [0u8; 64];
+        assert!(read(canvas.answer.id, |b| crate::read(b, &mut pixels)));
+        assert_eq!(&pixels[0..4], &[128, 0, 0, 128]);
+        assert!(free(canvas.answer.id));
+    }
+
+    extern "C" fn read_solid(_: u64, _: usize, _: bool) -> Node {
+        Node {
+            frame: Rect { x: 0., y: 0., width: 2., height: 2. },
+            played: Rect { x: 0., y: 0., width: 1., height: 1. },
+            picture: host::Picture { width: 0., height: 0., scale: 1., gravity: 0, minify_nearest: false, magnify_nearest: false },
+            path: Rect::default(),
+            page: Rect::default(),
+            previous: Rect::default(),
+            transform: Transform { a: 1., b: 0., c: 0., d: 1., tx: 0., ty: 0. },
+            fill: Pixel { blue: 0., green: 1., red: 0., alpha: 1. },
+            border: Pixel { blue: 0., green: 0., red: 0., alpha: 0. },
+            anchor_x: 0.5, anchor_y: 0.5,
+            slide_x: 0., slide_y: 0., scroll_x: 0., scroll_y: 0.,
+            radius: 0., width: 0., opacity: 1., part: 0.,
+            first: 0, count: 0, mask: 0, corners: 15,
+            hidden: false, protected: false, clips: false, hard: false,
+            gradient: false, has_fill: true, has_border: false,
+            has_picture: false, has_path: false, has_page: false, has_previous: false,
+        }
+    }
+
+    #[test]
+    fn host_plan_without_paints_completes_in_one_call() {
+        let canvas = open(Rect { x: 0., y: 0., width: 2., height: 2. }, None).unwrap();
+        let ans = draw(0, read_solid, canvas.answer.id, Rect { x: 0., y: 0., width: 1., height: 1. }, 1., 1., true, false);
+        assert_eq!(ans.state, DONE);
+        let mut resp = vec![0u8; ans.length];
+        assert!(crate::with::<Vec<u8>, _>(ans.id, |b| crate::read(b, &mut resp)).unwrap_or(false));
+        assert!(free(ans.id));
+        assert_eq!(resp, vec![1]);
+        let mut pixels = [0u8; 16];
+        assert!(read(canvas.answer.id, |b| crate::read(b, &mut pixels)));
+        assert_eq!(&pixels[0..4], &[0, 255, 0, 255]);
+        assert!(free(canvas.answer.id));
+    }
 }
