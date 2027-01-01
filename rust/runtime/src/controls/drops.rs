@@ -250,10 +250,7 @@ pub fn scrollable_ancestor(
     targets: &[Target],
     from: u32,
 ) -> Option<InstanceId> {
-    let mut next = nodes
-        .get(from as usize)?
-        .parent
-        .filter(|&parent| parent < from);
+    let mut next = Some(from);
     while let Some(index) = next {
         let (Some(node), Some(target)) = (nodes.get(index as usize), targets.get(index as usize))
         else {

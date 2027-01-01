@@ -648,3 +648,62 @@ fn a_busy_scroll_view_stops_a_pending_file_drag_autoscroll() {
         }
     }
 }
+
+#[test]
+fn a_list_scrolls_under_a_drag_over_a_row_that_refuses_it_and_over_a_gap() {
+    let offset = |p: &Page<'_>, id: &str| {
+        let s = p.snapshot().unwrap();
+        let at = (0..s.session.instances().len()).find(|&i| s.layout.instance_has_id(s.session, i as u32, id).unwrap()).unwrap();
+        let offset = s.layout.layout.tree.offset(s.layout.element(at).unwrap());
+        (offset.x, offset.y)
+    };
+    let hover = r#".dropKinds("app").onDropHover { seen = hovering ? "in" : "out" }"#;
+    let list = |axis: &str, spacing: u32, rows: u32, rest: &str| {
+        let (kind, stack, size) = match axis {
+            "x" => (".horizontal", "HStack", "width: 100, height: 40"),
+            _ => ("", "VStack", "width: 100, height: 100"),
+        };
+        format!(r#"ScrollView({kind}) {{ {stack}(spacing: {spacing}) {{ for i in range({rows}) key i {{
+            ZStack {{ Rect() ; ZStack {{}}.fillWidth().fillHeight().dropKinds("app").onDrop {{ seen = "drop" }}.disabled(i > 0) }}.frame(width: 40, height: 40)
+        }} }} }}.frame({size}).id("list"){hover}{rest}"#)
+    };
+    let nested = |rows: u32| {
+        let inner = list("x", 0, rows, "").replace(r#""list""#, r#""inner""#);
+        format!(r#"ScrollView {{ VStack(spacing: 0) {{ Rect().frame(width: 100, height: 60) ; {inner} ; Rect().frame(width: 100, height: 400) }} }}.frame(width: 100, height: 100).id("list"){hover}"#)
+    };
+    let cases = [
+        ("left to right", list("x", 0, 12, ""), false, (95., 20.), "list", true),
+        ("right to left", list("x", 0, 12, ""), true, (305., 20.), "list", true),
+        ("vertical", list("y", 0, 12, ""), false, (20., 95.), "list", true),
+        ("a gap across", list("x", 10, 12, ""), false, (95., 20.), "list", true),
+        ("a gap across, right to left", list("x", 10, 12, ""), true, (305., 20.), "list", true),
+        ("a gap down", list("y", 10, 12, ""), false, (50., 95.), "list", true),
+        ("the middle", list("y", 0, 12, ""), false, (50., 50.), "list", false),
+        ("a busy list", list("y", 0, 12, ".busy(true)"), false, (50., 95.), "list", false),
+        ("all rows fit", list("y", 0, 2, ""), false, (50., 95.), "list", false),
+        ("a strip that fits in a list", nested(2), false, (60., 95.), "list", true),
+        ("a strip that scrolls in a list", nested(12), false, (95., 80.), "inner", true),
+    ];
+    for (name, source, right_to_left, (x, y), moving, moves) in cases {
+        let source = format!("state seen = \"\"\nZStack(alignment: .topLeading) {{ {source} }}.frame(width: 400, height: 300, alignment: .topLeading)");
+        let mut p = page(&source, Trust::App);
+        let at = |now: f64| Surface { now, right_to_left, ..surface() };
+        p.step(&[], &[], at(0.), &mut Room).unwrap();
+        let drag = app_drag();
+        let before = (offset(&p, moving), offset(&p, "list"));
+        assert!(!p.drag_over(Point { x, y }, &drag, at(0.1), &mut Room).unwrap(), "{name}");
+        assert_eq!(seen(&p), if name == "a busy list" { "" } else { "in" }, "{name}");
+        assert_eq!(p.own_deadline().is_some(), moves, "{name}");
+        p.step(&[], &[], at(0.5), &mut Room).unwrap();
+        let first = offset(&p, moving);
+        p.step(&[], &[], at(0.6), &mut Room).unwrap();
+        let second = offset(&p, moving);
+        assert_eq!((first != before.0, second != first), (moves, moves), "{name}: {before:?} {first:?} {second:?}");
+        if moving != "list" {
+            assert_eq!(offset(&p, "list"), before.1, "{name}");
+        }
+        assert!(!p.drop_at(Point { x, y }, &drag, at(0.7), &mut Room).unwrap(), "{name}");
+        assert_ne!(seen(&p), "drop", "{name}");
+        assert_eq!(p.own_deadline(), None, "{name}");
+    }
+}

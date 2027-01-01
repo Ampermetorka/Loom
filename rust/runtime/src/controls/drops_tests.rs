@@ -241,7 +241,8 @@ fn drop_scroll_resolves_nearest_scrollable_ancestor_and_follows_patience_and_int
         sticks_to_bottom: false,
     });
     assert_eq!(scrollable_ancestor(&nodes, &targets, LEAF), Some(id(OUTER)));
-    assert_eq!(scrollable_ancestor(&nodes, &targets, OUTER), None);
+    assert_eq!(scrollable_ancestor(&nodes, &targets, INNER), Some(id(OUTER)));
+    assert_eq!(scrollable_ancestor(&nodes, &targets, OUTER), Some(id(OUTER)));
     let mut held = DropTargets::default();
     let files = DropContents::new(vec!["/a".into()], false, None, String::new());
     let area = frame(0., 0., 400., 300.);
