@@ -62,7 +62,6 @@ public extension LoomView {
     }
     func rowIndex(of key: Value, in list: Element, hint: Int? = nil) -> Int? { runtime.lazyIndex(of: key, in: list, hint: hint) }
     func rowKey(of row: Element) -> Value? { runtime.rowKey(of: row) }
-    func setKeyedListSnapshot(_ name: String, _ value: Value) { runtime.set(name, value) }
     @discardableResult func applyListOps(_ slot: String, field: String, _ ops: [LoomListOp]) -> Bool {
         runtime.applyListOps(slot, field: field, ops)
     }

@@ -57,13 +57,6 @@ public extension LoomView {
         if let id { return element(id: id).map { RenderedInspection.elements(in: $0, limit: limit, where: match) } ?? [] }
         return RenderedInspection.elements(in: runtime.root, limit: limit, where: match)
     }
-
-    func deepestRenderedElement(at point: CGPoint, where match: (Element) -> Bool) -> Element? {
-        #if os(macOS) && !LOOM_PORTABLE
-        wakeSwiftLayout()
-        #endif
-        return RenderedInspection.hit(in: runtime.root, at: point, frame: renderedFrame, isRendered: isRendered, where: match)
-    }
 }
 
 protocol InspectionOutlineLayer: LoomHostLayer {
@@ -84,16 +77,6 @@ enum RenderedInspection {
         }
         _ = visit(root)
         return out
-    }
-
-    static func hit(in root: Element, at point: CGPoint, frame: (Element) -> CGRect, isRendered: (Element) -> Bool = \.rendered, where match: (Element) -> Bool) -> Element? {
-        func visit(_ element: Element) -> Element? {
-            if element.style.hidden { return nil }
-            for child in element.children.reversed() { if let hit = visit(child) { return hit } }
-            guard !element.kind.isTransparent, element === root || isRendered(element), match(element) else { return nil }
-            return frame(element).contains(point) ? element : nil
-        }
-        return visit(root)
     }
 
     static func childBounds(_ element: Element, frame: (Element) -> CGRect) -> CGRect? {

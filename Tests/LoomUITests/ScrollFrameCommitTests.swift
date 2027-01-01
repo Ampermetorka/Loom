@@ -173,8 +173,8 @@ final class ScrollFrameCommitTests: LoomUITestCase {
         view.updateNow()
         let scroll = try XCTUnwrap(view.firstScroll())
         XCTAssertEqual(nativeCount(view), 0)
-        LoomView.beginFrameBatching()
-        defer { LoomView.endFrameBatching() }
+        LoomFrameCommit.beginFrames()
+        defer { LoomFrameCommit.endFrames() }
         for step in 1 ... 3 {
             CATransaction.flush()
             LoomFrameCommit.deliver { probe.mark() }
@@ -218,8 +218,8 @@ final class ScrollFrameCommitTests: LoomUITestCase {
             }
             return row
         }
-        LoomView.beginFrameBatching()
-        defer { LoomView.endFrameBatching() }
+        LoomFrameCommit.beginFrames()
+        defer { LoomFrameCommit.endFrames() }
         CATransaction.flush()
         view.scroll(scroll, by: 3000)
         CATransaction.flush()

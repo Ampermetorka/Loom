@@ -3,10 +3,6 @@ import LoomCore
 import LoomCoreAnimation
 
 extension LoomView {
-    public static func beginFrameBatching() { LoomFrameCommit.beginFrames() }
-
-    public static func endFrameBatching() { LoomFrameCommit.endFrames() }
-
     public static func performOnScrollFrame(_ action: @escaping () -> Void) { LoomFrameCommit.perform(action) }
 }
 

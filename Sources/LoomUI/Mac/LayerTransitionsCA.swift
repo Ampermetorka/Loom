@@ -25,10 +25,6 @@ final class LoomRippleLayer: CALayer {
 
     override func action(forKey event: String) -> CAAction? { nil }
 
-    static func radius(from point: CGPoint, in bounds: CGRect) -> CGFloat {
-        LoomRippleGeometry.radius(from: point, in: bounds)
-    }
-
     static func grow(in host: CALayer, at point: CGPoint, color: CGColor) -> LoomRippleLayer? {
         let bounds = host.bounds
         guard let waveRect = LoomRippleGeometry.waveFrame(from: point, in: bounds) else { return nil }

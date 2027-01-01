@@ -108,12 +108,6 @@ final class RippleTests: LoomUITestCase {
         XCTAssertEqual(host.backgroundColor, highlight)
     }
 
-    func testRadiusReachesTheFarthestCorner() {
-        let bounds = CGRect(x: 0, y: 0, width: 200, height: 40)
-        XCTAssertEqual(LoomRippleLayer.radius(from: CGPoint(x: 30, y: 10), in: bounds), hypot(170, 30), accuracy: 0.0001)
-        XCTAssertEqual(LoomRippleLayer.radius(from: CGPoint(x: 100, y: 20), in: bounds), hypot(100, 20), accuracy: 0.0001)
-    }
-
     func testPressGrowsAClippedWaveFromThePointBelowTheContentAndReleaseFadesIt() throws {
         let window = window()
         let view = try pressableRow(".hoverColor(.highlight).ripple(.accent)", window: window)
@@ -135,7 +129,7 @@ final class RippleTests: LoomUITestCase {
         let expected = ripple.convert(point, from: view.layer)
         XCTAssertEqual(center.x, expected.x, accuracy: 0.5)
         XCTAssertEqual(center.y, expected.y, accuracy: 0.5)
-        XCTAssertEqual(disk.frame.width / 2, LoomRippleLayer.radius(from: expected, in: ripple.bounds), accuracy: 0.5)
+        XCTAssertEqual(disk.frame.width / 2, LoomRippleGeometry.radius(from: expected, in: ripple.bounds), accuracy: 0.5)
         let shown = try layers(view)
         let index = try XCTUnwrap(shown.firstIndex(of: ripple))
         XCTAssertTrue(shown.prefix(index).allSatisfy { LoomLayerOrder.isUnderlay($0) })

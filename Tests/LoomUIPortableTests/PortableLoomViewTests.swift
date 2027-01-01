@@ -877,8 +877,6 @@ final class PortableLoomViewTests: HeldMotionTestCase {
         XCTAssertTrue(try rect("turned").insetBy(dx: 0.01, dy: 0.01).contains(CGRect(x: 5.1, y: -4.9, width: 9.8, height: 19.8)))
         XCTAssertEqual(try rect("turned").width, 10, accuracy: 0.001)
         let moved = try XCTUnwrap(view.element(id: "moved"))
-        XCTAssertTrue(view.deepestRenderedElement(at: CGPoint(x: 40, y: 50)) { $0 === moved } === moved)
-        XCTAssertNil(view.deepestRenderedElement(at: CGPoint(x: 5, y: 5)) { $0 === moved })
         XCTAssertIdentical(view.interactiveElement(at: CGPoint(x: 40, y: 50)), moved)
         XCTAssertNil(view.interactiveElement(at: CGPoint(x: 5, y: 5)))
     }

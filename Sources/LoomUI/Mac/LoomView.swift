@@ -1271,7 +1271,6 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
         return true
     }
 
-    var rustOnly: Bool { true }
     func refuseSwift(_ reason: String, _ caller: StaticString = #function, id: String = "") -> Bool {
         runtime.document.refused(reason, caller, id.isEmpty ? runtime.root?.style.id ?? "" : id)
         return true

@@ -397,14 +397,14 @@ final class PortableLayerAnimationsTests: XCTestCase {
         (gradient.colors, gradient.locations, gradient.startPoint, gradient.endPoint) = ([black, white], [0, 1], .zero, CGPoint(x: 1, y: 0))
         (layer.borderWidth, layer.borderColor, layer.backgroundColor) = (2, black, black)
         for other in [shape, gradient] { host.hosted.addSublayer(other) }
-        for (path, to) in [("path", square.scaled(by: 3)), ("fillColor", white), ("strokeColor", white), ("lineWidth", CGFloat(4)), ("miterLimit", CGFloat(20)), ("strokeStart", CGFloat(0.5)), ("strokeEnd", CGFloat(0.5))] as [(String, Any)] {
+        for (path, to) in [("path", square.mapped { CGPoint(x: $0.x * 3, y: $0.y * 3) }), ("fillColor", white), ("strokeColor", white), ("lineWidth", CGFloat(4)), ("miterLimit", CGFloat(20)), ("strokeStart", CGFloat(0.5)), ("strokeEnd", CGFloat(0.5))] as [(String, Any)] {
             shape.apply(linear, keyPath: path, to: to)
         }
         for (path, to) in [("colors", [white, white]), ("locations", [0.5, 1.0]), ("startPoint", CGPoint(x: 1, y: 1)), ("endPoint", CGPoint(x: 1, y: 1))] as [(String, Any)] { gradient.apply(linear, keyPath: path, to: to) }
         for (path, to) in [("borderWidth", CGFloat(4)), ("borderColor", white), ("backgroundColor", white), ("cornerRadius", CGFloat(8)), ("bounds.size", CGSize(width: 80, height: 40))] as [(String, Any)] { layer.apply(linear, keyPath: path, to: to) }
         wait(0.5)
         let look = try XCTUnwrap(shape.look), ramp = gradient.look
-        XCTAssertEqual(look.path, square.scaled(by: 2))
+        XCTAssertEqual(look.path, square.mapped { CGPoint(x: $0.x * 2, y: $0.y * 2) })
         XCTAssertEqual([look.fill, look.stroke], [gray, gray])
         XCTAssertEqual([look.lineWidth, look.miterLimit, look.strokeStart, look.strokeEnd], [3, 15, 0.25, 0.75])
         XCTAssertEqual([ramp.colors, [layer.shownBackground, layer.shownBorderColor].compactMap { $0 }], [[gray, white], [gray, gray]])

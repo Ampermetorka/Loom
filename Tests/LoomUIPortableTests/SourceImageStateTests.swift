@@ -127,15 +127,6 @@ final class SourceImageStateTests: XCTestCase {
         }
     }
 
-    func testAPictureFromAnOlderLayerCountsAsTheFirstAndTakesTheFade() {
-        var state = shown(key("one"))
-        _ = start(&state, key("two"), crossfade: 0.4)
-        XCTAssertEqual(state.takeOver(), 0.4)
-        XCTAssertNil(state.takeOver())
-        XCTAssertEqual(state.arrive(Picture(), animated: true, holdsFirst: true), .held)
-        XCTAssertEqual(state.arrive(Picture(), animated: false, holdsFirst: false), .shown(fade: nil))
-    }
-
     func testAReleasedPictureReturnsBehindItsThumbnail() {
         var state = shown(key())
         let small = Picture()
@@ -171,11 +162,6 @@ final class SourceImageStateTests: XCTestCase {
         var state = State()
         XCTAssertEqual(state.turn(of: key(), hasPicture: true), .loads)
         XCTAssertEqual(state.turn(of: key(), hasPicture: false), .dependsOnHandoff)
-        state.borrow(key("alias", 60), for: key())
-        XCTAssertEqual(state.key, key("alias", 0))
-        XCTAssertTrue(state.wait(for: key()))
-        XCTAssertEqual(state.postponed?.resized, true)
-        XCTAssertEqual(state.turn(of: key("alias"), hasPicture: true), .waits)
     }
 
     func testAWaitingPictureJoinsOnceAndFollowsTheLastSize() {

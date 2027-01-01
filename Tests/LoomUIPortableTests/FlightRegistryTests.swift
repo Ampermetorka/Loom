@@ -251,31 +251,6 @@ final class FlightRegistryTests: XCTestCase {
         XCTAssertEqual(try LoomRecordFields(arrivals.first)["content"], box(4, 5, 20, 10))
     }
 
-    func testAConcealedElementShowsAfterItsLastFlight() throws {
-        let (host, _) = try page("""
-        VStack {
-            Rect().flightSource("send").id("source")
-            Rect().flightTarget("send").id("first")
-            Rect().flightTarget("send").id("second")
-        }
-        """)
-        let root = try XCTUnwrap(host.root)
-        let source = try XCTUnwrap(root.descendant(id: "source"))
-        let first = try XCTUnwrap(root.descendant(id: "first")), second = try XCTUnwrap(root.descendant(id: "second"))
-        var registry = LoomFlightRegistry<Landing>()
-        let a = registry.launch(launch("a"), in: window, known: [], concealedElement: source)
-        let b = registry.launch(launch("b"), in: window, known: [], concealedElement: source)
-        XCTAssertTrue(registry.holdsConcealed(source))
-        registry.take(a)
-        XCTAssertTrue(registry.holdsConcealed(source))
-        registry.take(b)
-        let landing = Landing(b)
-        registry.add(landing)
-        XCTAssertTrue(registry.holdsConcealed(source))
-        XCTAssertTrue(registry.finish(landing))
-        XCTAssertFalse(registry.holdsConcealed(source))
-    }
-
     func testPrepareValidatesSourceVisibilityAndFrame() throws {
         let (host, page) = try page("""
         ZStack(alignment: .topLeading) {

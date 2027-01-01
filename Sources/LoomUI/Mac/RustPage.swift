@@ -2363,8 +2363,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
         return (item.style, layers.count == 1 ? layers.first : nil)
     }
 
-    func hasControl(at point: CGPoint) -> Bool? { hits("control", at: point)?.firstFlag }
-
     func cursor(at p: CGPoint, buttons: Bool, hidden: Bool, action: String?, link: Bool, field: Bool, selectable: Bool) -> String? {
         var reader = answer([.string("cursor"), .double(p.x), .double(p.y), .bool(buttons), .bool(hidden), action.map(Value.string) ?? .null, .bool(link), .bool(field), .bool(selectable)], geometry: true, awake: true)
         let name = reader?.text()

@@ -8,7 +8,7 @@ final class HostedDocumentTests: XCTestCase {
     private struct Poses: LoomHitWalkHost {
         static var poses: [String: LoomTransform3D] = [:]
         static func localPose(_ e: Element) -> LoomTransform3D? { poses[e.style.id] }
-        static func inHitShape(_ e: Element, _ p: CGPoint) -> Bool { !e.style.roundHit || inHitCircle(e.frame.size, p) }
+        static func inHitShape(_ e: Element, _ p: CGPoint) -> Bool { !e.style.roundHit || Element.inHitCircle(e.frame.size, p) }
         let runtime: LoomRustSession
         func hit(_ e: Element, _ p: CGPoint, _ match: (Element) -> Bool) -> (Element, CGPoint)? { runtime.pageHit(p, match).map { ($0.element, $0.local) } }
     }

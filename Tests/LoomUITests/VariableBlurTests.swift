@@ -112,11 +112,11 @@ final class GlassAncestorPressTests: XCTestCase {
         }
         """)
         let hit = try XCTUnwrap(find(root, "hit"))
-        XCTAssertTrue(LoomGlassTouch.target(hit) === find(root, "glass"))
+        XCTAssertTrue(LoomGlassTouchPlan.target(hit) === find(root, "glass"))
         let row = try XCTUnwrap(find(root, "row"))
-        XCTAssertNil(LoomGlassTouch.target(row))
+        XCTAssertNil(LoomGlassTouchPlan.target(row))
         let glass = try XCTUnwrap(find(root, "glass"))
-        XCTAssertTrue(LoomGlassTouch.target(glass) === glass)
+        XCTAssertTrue(LoomGlassTouchPlan.target(glass) === glass)
     }
 }
 

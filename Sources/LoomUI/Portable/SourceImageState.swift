@@ -94,11 +94,6 @@ package struct LoomSourceImageState<Image: AnyObject> {
         return joins
     }
 
-    mutating func borrow(_ older: LoomSourceImageKey, for next: LoomSourceImageKey) {
-        firstName = next.name
-        key = older.resized(to: .zero)
-    }
-
     func change(to next: LoomSourceImageKey, hasPicture: Bool, sameContent: Bool, crossfade: Double?) -> Change {
         let blurs = next.hasBakedBlur && key?.hasBakedBlur != true
         let resamples = sameContent && !blurs && key?.scale != next.scale
@@ -115,19 +110,6 @@ package struct LoomSourceImageState<Image: AnyObject> {
         firstName = change.firstName
         swapFade = change.fade
         resamples = change.resamples
-    }
-
-    package func loading(_ name: String, size: CGSize, scale: CGFloat, showsSameContent: Bool) -> Self {
-        var next = self
-        next.start(change(to: LoomSourceImageKey(name: name, width: size.width, height: size.height, scale: scale, options: nil), hasPicture: showsSameContent, sameContent: showsSameContent, crossfade: nil))
-        return next
-    }
-
-    mutating func takeOver() -> Double? {
-        firstName = key?.name
-        guard swapFade > 0 else { return nil }
-        defer { swapFade = 0 }
-        return swapFade
     }
 
     package mutating func accept(hasImage: Bool, animated: Bool) -> Bool? {

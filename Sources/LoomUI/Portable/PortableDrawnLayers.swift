@@ -191,8 +191,6 @@ extension LoomShapePath {
         }.joined()
     }
 
-    func scaled(by scale: CGFloat) -> LoomShapePath { mapped { CGPoint(x: $0.x * scale, y: $0.y * scale) } }
-
     func moved(to other: LoomShapePath, by part: CGFloat) -> LoomShapePath? {
         guard elements.count == other.elements.count else { return nil }
         func mix(_ a: CGPoint, _ b: CGPoint) -> CGPoint { CGPoint(x: a.x + (b.x - a.x) * part, y: a.y + (b.y - a.y) * part) }

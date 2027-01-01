@@ -127,7 +127,6 @@ public struct LoomFlightRegistry<Landing: LoomFlightLandingEntry> {
     package func usesOverlay(of window: AnyObject) -> Bool { pending.contains { $0.window === window && $0.parked != nil } || landings.contains { $0.record.window === window } }
 
     public func holdsConcealed(_ layer: LoomHostLayer) -> Bool { pending.contains { $0.launch.conceals === layer } || landings.contains { $0.record.launch.conceals === layer } }
-    public func holdsConcealed(_ element: Element) -> Bool { pending.contains { $0.concealedElement === element } || landings.contains { $0.record.concealedElement === element } }
     public func revealed(by record: LoomFlightRecord) -> LoomHostLayer? { record.launch.conceals.flatMap { holdsConcealed($0) ? nil : $0 } }
 
     @discardableResult

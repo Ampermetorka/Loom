@@ -476,7 +476,7 @@ final class RustPageChangeTests: XCTestCase {
                     try publish { view.runtime.set("rows", .list((40..<128).map(record))) }
                     view.setScrollPosition(nil)
                 }
-                if i == 6 { try publish { view.setKeyedListSnapshot("rows", .list((40..<168).map(record))) } }
+                if i == 6 { try publish { view.runtime.set("rows", .list((40..<168).map(record))) } }
                 try check(y, shift: i < 2 ? 0 : i < 4 ? 1760 : 1600)
                 XCTAssertEqual(last, scroll.scrollPosition); XCTAssertEqual(view.runtime.value(of: "seen")?.asDouble, Double(scroll.scrollPosition))
             }
@@ -521,7 +521,7 @@ final class RustPageChangeTests: XCTestCase {
                 let before = Set(pieces(content))
                 reports.removeAll()
                 if frame == 2 { XCTAssertTrue(view.applyListOps("rows", field: "rest", (0..<40).map { .insert(at: $0, record: record($0)) })) }
-                if frame == 4 { view.setKeyedListSnapshot("rows", snapshot(0..<140)) }
+                if frame == 4 { view.runtime.set("rows", snapshot(0..<140)) }
                 view.updateNow(); flush(view)
                 if frame == 2 { XCTAssertEqual(reports, [scroll.scrollPosition]) }
                 XCTAssertEqual(view.runtime.value(of: "seen")?.asDouble, Double(scroll.scrollPosition)); XCTAssertEqual(top(), start + CGFloat(frame * 7))
@@ -1670,13 +1670,12 @@ final class RustPageChangeTests: XCTestCase {
                 set("wide", .bool(wide), in: page)
                 let frame = try XCTUnwrap(page.frame(ofElement: "target"))
                 XCTAssertEqual(frame.size, CGSize(width: wide ? 120 : 40, height: 30))
-                if page.rustOnly { XCTAssertEqual(page.element(id: "target")?.frame.size, frame.size) }
+                XCTAssertEqual(page.element(id: "target")?.frame.size, frame.size)
                 XCTAssertEqual(frame, try swiftDrawing("wide-\(wide)"))
                 XCTAssertEqual(page.renderedImage(ofElement: "target", scale: 2)?.frame, frame)
                 XCTAssertEqual(page.visualStyle(ofElement: "target")?.opacity, (wide ? 0.75 : 0.25))
                 for x in [frame.minX - 2, frame.midX, frame.maxX + 2] {
                     let point = CGPoint(x: x, y: frame.midY)
-                    XCTAssertEqual(page.rustPage?.hasControl(at: point), frame.contains(point))
                     XCTAssertEqual(page.hasControl(at: point), frame.contains(point))
                 }
                 XCTAssertTrue(page.rustDeferredLayout)
@@ -1732,7 +1731,7 @@ final class RustPageChangeTests: XCTestCase {
         for (theme, locked) in [(LoomTheme.light, false), (.light, true), (.dark, false), (.dark, true)] {
             apply(theme, to: view)
             set("locked", .bool(locked), in: view)
-            let child = view.rustOnly ? view.element(id: "child") : view.rustPage?.lendRow([.string("child")])
+            let child = view.element(id: "child")
             XCTAssertEqual(child?.style.disabled, locked)
             XCTAssertEqual(view.pageRect(id: "child"), CGRect(x: 85, y: 35, width: 30, height: 10))
             XCTAssertNotNil(view.attachmentLayer(id: "child"))
@@ -3490,7 +3489,7 @@ final class RustPageChangeTests: XCTestCase {
         try withPageDisplay(source, state: [:], size: CGSize(width: 420, height: 500)) { view, isRust in
             let fields = view.fields.values.map { $0.convert($0.bounds, to: view) }.sorted { $0.minY < $1.minY }
             XCTAssertEqual(fields.count, 2, "rust \(isRust)"); frames.append(fields)
-            if view.rustOnly { XCTAssertEqual(view.element(id: "g")?.frame.size, view.frame(ofElement: "g")?.size) }
+            XCTAssertEqual(view.element(id: "g")?.frame.size, view.frame(ofElement: "g")?.size)
             for field in fields { XCTAssertTrue(view.hitTest(view.convert(CGPoint(x: field.midX, y: field.midY), to: view.superview)) is NSTextField, "rust \(isRust)") }
         }
         let reference: [CGRect] = try swiftDrawing("field-frames")

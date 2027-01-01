@@ -146,7 +146,7 @@ final class KeyframeGeometryTests: LoomUITestCase {
             22.625, -13.375, 3.5, 1.0,
         ]
         let view = try loomView("state matrix = []\nRect().frame(width: 10, height: 10)", width: 10, height: 10, state: ["matrix": .list(values.map(Value.double))], trust: .app)
-        let matrix = try XCTUnwrap(view.runtime.value(of: "matrix").flatMap(LoomSurfaceValues.matrix))
+        let matrix = try XCTUnwrap(view.runtime.value(of: "matrix").flatMap { CATransform3D(loom: $0) })
         XCTAssertEqual(
             [matrix.m11, matrix.m12, matrix.m13, matrix.m14, matrix.m21, matrix.m22, matrix.m23, matrix.m24,
              matrix.m31, matrix.m32, matrix.m33, matrix.m34, matrix.m41, matrix.m42, matrix.m43, matrix.m44],

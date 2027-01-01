@@ -39,29 +39,6 @@ final class RenderedInspectionTests: XCTestCase {
         XCTAssertTrue(RenderedInspection.elements(in: root, limit: 0, where: named).isEmpty)
     }
 
-    func testHitPrefersLastRenderedChildAndAdmitsRoot() throws {
-        let root = try root("""
-        ZStack {
-            Rect().id("back")
-            Rect().id("front")
-            Rect().hidden(true)
-        }
-        """)
-        let back = try XCTUnwrap(root.children.first)
-        let front = try XCTUnwrap(root.children.first { $0.style.id == "front" })
-        for child in root.children { child.rendered = true }
-        let rect = CGRect(x: 30, y: 10, width: 20, height: 15)
-        func hit(_ point: CGPoint) -> Element? {
-            RenderedInspection.hit(in: root, at: point, frame: { _ in rect }, where: { _ in true })
-        }
-        XCTAssertTrue(hit(rect.origin) === front)
-        front.rendered = false
-        XCTAssertTrue(hit(rect.origin) === back)
-        back.rendered = false
-        XCTAssertTrue(hit(rect.origin) === root)
-        XCTAssertNil(hit(.zero))
-    }
-
     func testLazyRowUnitesDrawnChildrenAndIgnoresEmptyFrames() throws {
         let document = try LoomCompiler.compile("""
         List(spacing: 0) {

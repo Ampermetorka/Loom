@@ -170,7 +170,6 @@ extension LoomSpring {
 
 enum LoomGlassTouch {
     static let key = LoomGlassTouchPolicy.animationKey
-    static func target(_ e: Element) -> Element? { LoomGlassTouchPlan.target(e) }
 
     static func transform(size: CGSize, tracking: Bool, stretch: CGPoint, lift: Double = 4) -> CATransform3D {
         transform(LoomGlassTouchPlan.stretch(size: size, tracking: tracking, delta: stretch, lift: lift))

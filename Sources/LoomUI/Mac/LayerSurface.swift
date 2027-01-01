@@ -30,8 +30,6 @@ extension LoomLayer {
 }
 
 extension LoomSurfaceValues {
-    static func matrix(_ v: Value) -> CATransform3D? { CATransform3D(loom: v) }
-
     static func lineCap(_ s: String) -> CAShapeLayerLineCap { LoomStrokeCap(named: s).layerCap }
     static func lineJoin(_ s: String) -> CAShapeLayerLineJoin { LoomStrokeJoin(named: s).layerJoin }
 }
