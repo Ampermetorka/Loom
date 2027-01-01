@@ -1071,6 +1071,7 @@ impl Parser {
             }
             self.next();
             choices.push((self.expr()?, self.pure_branch(chain)?));
+            self.else_joined()?;
             if !self.is_ident("else") {
                 continue;
             }
@@ -1201,11 +1202,22 @@ impl Parser {
         let condition = self.expr()?;
         let then = self.view_block()?;
         let mut otherwise = None;
+        self.else_joined()?;
         if self.is_ident("else") {
             self.next();
             otherwise = Some(if self.is_ident("if") { vec![self.view()?] } else { self.view_block()? });
         }
         Ok(View::Conditional(condition, then, otherwise))
+    }
+
+    fn else_joined(&self) -> Result<()> {
+        if (self.is_ident("elseif") || self.is_ident("elif") || self.is_ident("elsif"))
+            && let line = self.loc().line
+            && self.tokens[self.p..].iter().take_while(|t| t.loc.line == line).any(|t| t.kind == TokenKind::Symbol("{"))
+        {
+            return Err(self.error("write else if"));
+        }
+        Ok(())
     }
 
     #[inline(never)]
@@ -1644,6 +1656,7 @@ impl Parser {
         let condition = self.expr()?;
         let then = self.action_block()?;
         let mut otherwise = Vec::new();
+        self.else_joined()?;
         if self.is_ident("else") {
             self.next();
             otherwise = if self.is_ident("if") { vec![self.statement()?] } else { self.action_block()? };
