@@ -2,8 +2,6 @@ import Foundation
 import LoomCoreAnimation
 
 public struct LoomContentTransition: Hashable {
-    public enum Picture { case none, plain, hosted }
-
     public let move: LoomSwapMove
     public let duration: Double
     public let easesOut: Bool

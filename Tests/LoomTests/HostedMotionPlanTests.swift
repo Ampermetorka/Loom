@@ -33,7 +33,10 @@ final class HostedMotionPlanTests: XCTestCase {
         func track(_ kind: UInt8, _ rows: [[Double]]) -> [UInt8] {
             [kind] + [10, 0.4, 0, 1, -1].flatMap(double) + count(rows.count) + count(rows[0].count - 1) + rows.joined().flatMap(double)
         }
-        func fields(_ list: [(String, [UInt8])]) -> [UInt8] { [7] + count(list.count) + list.flatMap { count($0.0.utf8.count) + Array($0.0.utf8) + $0.1 } }
+        func fields(_ list: [(String, [UInt8])]) -> [UInt8] {
+            let entries = list.flatMap { key, bytes in count(key.utf8.count) + Array(key.utf8) + bytes }
+            return [7] + count(list.count) + entries
+        }
         func packed(_ value: Value) -> [UInt8] { Array(LoomRustPacket(value).bytes.dropFirst(4)) }
         let grown = [0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 1, 0, -7, 12, 0, 1], still = [1.0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
         let points: [Value] = [3, 1000, 500, 0.5].map(Value.double)

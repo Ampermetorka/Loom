@@ -37,7 +37,5 @@ public protocol LoomFrameScreen: AnyObject {
 public protocol LoomAnimatedLayer: LoomHostLayer {
     func pauseAnimations()
     func resumeAnimations()
-    func resetAnimations()
-    func holdAnimations(at time: Double)
     func timingTracks(for keys: [String]) -> [LoomAnimationTimingTrack]
 }

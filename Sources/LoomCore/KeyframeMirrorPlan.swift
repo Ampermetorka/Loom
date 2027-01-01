@@ -34,7 +34,7 @@ public struct LoomKeyframeMirrorPlan {
             track(.cornerRadius, limited(.cornerRadius)),
             track(.blur, options.maximumBlur > 0 ? k.playedBlur(maximumBlur: options.maximumBlur) : nil),
         ].compactMap { $0 }
-        frames = LoomMotionLimits(duration: options.maximumDuration, repeats: options.maximumRepeats).limited(k)
+        frames = options.limited(k)
         begin = k.delay > 0 || k.since != nil ? (k.since, frames.delay) : nil
     }
 }

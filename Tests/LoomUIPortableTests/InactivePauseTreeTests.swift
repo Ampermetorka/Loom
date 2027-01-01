@@ -26,8 +26,6 @@ private class StubPausableLayer: LoomPausableLayer {
         pauses += 1
     }
     func resumeAnimations() { holdsAnimations = false }
-    func resetAnimations() { holdsAnimations = false }
-    func holdAnimations(at time: Double) { holdsAnimations = true }
     func timingTracks(for keys: [String]) -> [LoomAnimationTimingTrack] { [] }
     func pausableAnimation(named name: String) -> LoomPausableAnimation? { animations[name] }
     func removeAnimation(named name: String) { animations[name] = nil }

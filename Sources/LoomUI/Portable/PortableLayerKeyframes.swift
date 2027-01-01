@@ -49,7 +49,7 @@ final class LoomLayerKeyframes: LoomHostMotionPlayer, LoomPlayedLayer {
     private let changed: () -> Void, ended: () -> Void
 
     init(_ frames: LoomKeyframes, _ options: LoomKeyframeMirrorOptions, on layer: SimpleLayer, completion: (() -> Void)?, changed: @escaping () -> Void, ended: @escaping () -> Void) {
-        let frames = LoomMotionLimits(duration: options.maximumDuration, repeats: options.maximumRepeats).limited(frames)
+        let frames = options.limited(frames)
         let now = LoomHostMotion.now(), start = (frames.since ?? now) + frames.delay, duration = max(0.001, frames.duration)
         let size = layer.bounds.size, hasMask = frames.hasMask, flip = hasMask && layer.hasFlippedSublayers
         let plan = hasMask && layer.mask == nil ? LoomKeyframeMaskPlan(frames, bounds: CGRect(origin: .zero, size: size), ySign: flip ? -1 : 1, limit: LoomKeyframes.farthest) : nil

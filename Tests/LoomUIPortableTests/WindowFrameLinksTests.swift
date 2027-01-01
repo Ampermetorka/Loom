@@ -179,6 +179,7 @@ final class WindowFrameLinksTests: XCTestCase {
         (host.links["b"], host.links["e"]) = (nil, nil)
         XCTAssertEqual(host.trace(2), [" 0.6", "c7-9 c9-11 3.6"])
         host.links = [:]
+        XCTAssertEqual(host.asked.last, .infinity)
     }
 
     func testALinkChangesTheRateOfOthersInItsStep() {
@@ -190,6 +191,7 @@ final class WindowFrameLinksTests: XCTestCase {
         host.add("c", 20)
         XCTAssertEqual(host.trace(6), ["a1-2 b1-2 c1-2 1.6", " 0.6", "b2-4 c2-4 0.0", "a2-5 0.6", "b4-6 c4-6 0.6", "a5-7 0.6"])
         host.links = [:]
+        XCTAssertEqual(host.asked.last, .infinity)
     }
 
     func testALinkSlowsTheNextOneInItsStep() {
@@ -203,6 +205,7 @@ final class WindowFrameLinksTests: XCTestCase {
             }
             XCTAssertEqual(seen, [1, 61], "\(always)")
             host.links = [:]
+            XCTAssertEqual(host.asked.last, .infinity)
         }
     }
 
@@ -220,6 +223,7 @@ final class WindowFrameLinksTests: XCTestCase {
         }
         end()
         host.links = [:]
+        XCTAssertEqual(host.asked.last, .infinity)
     }
 
     func testLinksFollowTheRateOfTheScreen() {

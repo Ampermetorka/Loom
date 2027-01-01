@@ -17,9 +17,8 @@ public struct LoomFlightDrop {
         package let keyPath: String, to: CGFloat, curve: LoomCurve
     }
 
-    private var curveKind: LoomCurve.Kind { spring ? .spring(mass: 3, stiffness: 1000, damping: 500, springDuration: 0.5) : .timing("easeInOut") }
-
     package var tracks: [Track] {
+        let curveKind = spring ? LoomSlideMotion.curve(over: duration).kind : .timing("easeInOut")
         let fade = Track(keyPath: "opacity", to: 0, curve: LoomCurve(kind: curveKind, duration: fadeDuration, delay: 0))
         return scale == 1 ? [fade] : [fade, Track(keyPath: "transform.scale", to: scale, curve: LoomCurve(kind: curveKind, duration: duration, delay: 0))]
     }

@@ -5,9 +5,8 @@ import LoomGeometry
 
 package struct LoomNativeMotion: StylePart {
     static let defaults = LoomNativeMotion()
-    package static let appearKey = "loom.appear", appearSlideKey = "loom.appearSlide", appearOpacityKey = "loom.appearOpacity"
-    package static let retireKey = "loom.retire", retireScaleKey = "loom.retireScale", retireSlideKey = "loom.retireSlide"
-    package static let appearKeys = [appearKey, appearSlideKey, appearOpacityKey], exitKeys = [retireScaleKey, retireSlideKey, retireKey]
+    package static let appearKeys = ["loom.appear", "loom.appearSlide", "loom.appearOpacity"]
+    package static let exitKeys = ["loom.retireScale", "loom.retireSlide", "loom.retire"]
     static let property = UInt64(0x3fff)
 
     package fileprivate(set) var enter: [LoomSlotTrack] = [], move: LoomCurve?, level: Double?, exit: [UInt64]?
@@ -29,10 +28,9 @@ package struct LoomNativeMotion: StylePart {
         }
     }
 
-    package static func scaledTransform(_ factor: CGFloat, size: CGSize, anchor: CGPoint, pivot: CGPoint? = nil) -> LoomTransform3D {
+    package static func scaledTransform(_ factor: CGFloat, size: CGSize, anchor: CGPoint, pivot: CGPoint?) -> LoomTransform3D {
         let pivot = pivot ?? CGPoint(x: size.width * 0.5, y: size.height * 0.5)
-        let x = pivot.x - size.width * anchor.x, y = pivot.y - size.height * anchor.y
-        return LoomTransform3D.identity.translatedBy(x: x, y: y, z: 0).scaledBy(x: factor, y: factor, z: 1).translatedBy(x: -x, y: -y, z: 0)
+        return .scale(factor, about: CGPoint(x: pivot.x - size.width * anchor.x, y: pivot.y - size.height * anchor.y))
     }
 }
 

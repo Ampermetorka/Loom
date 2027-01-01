@@ -60,8 +60,6 @@ private final class StubLayer: LoomAnimatedLayer {
     func removeFromSuperlayer() {}
     func pauseAnimations() { paused = true }
     func resumeAnimations() { paused = false }
-    func resetAnimations() { paused = false }
-    func holdAnimations(at time: Double) { paused = true }
     func timingTracks(for keys: [String]) -> [LoomAnimationTimingTrack] { tracks }
 }
 

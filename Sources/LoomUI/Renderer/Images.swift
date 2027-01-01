@@ -471,8 +471,6 @@ public final class Images {
 
     func picture(_ name: String) -> UInt32? { lookup(name).map(open) }
 
-    func kind(_ name: String) -> LoomContentTransition.Picture { name.isEmpty ? .none : lookup(name) != nil || art(name) == nil ? .hosted : .plain }
-
     func maskArt(_ name: String) -> Art? { picture(name).map { .bitmap($0, scale: 1) } ?? themeArt(name) }
 
     func size(_ name: String) -> CGSize? { size(name, mask: false) }
