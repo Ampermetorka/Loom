@@ -12,7 +12,7 @@ final class FixedAlphaColorTests: XCTestCase {
     }
 
     private func value(_ expression: String) throws -> Value {
-        let view = try loomView("import time\nstate amount = 1\nstate c = nil\non run { c = \(expression) }\nText(\"\")", width: 10, height: 10, trust: .app)
+        let view = try openPage("import time\nstate amount = 1\nstate c = nil\non run { c = \(expression) }\nText(\"\")", width: 10, height: 10, trust: .app)
         XCTAssertTrue(view.runtime.handle("run", []))
         return view.runtime.value(of: "c") ?? .null
     }

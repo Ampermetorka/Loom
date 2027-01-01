@@ -27,7 +27,7 @@ final class ShaderStillTests: XCTestCase {
         return pixels(try XCTUnwrap(LoomShaders.readBack(texture)))
     }
 
-    private func state(_ view: LoomView, _ id: String) throws -> LoomShaderState {
+    private func state(_ view: LoomMacPageView, _ id: String) throws -> LoomShaderState {
         try XCTUnwrap(view.mountedLayer(id)?.shader)
     }
 
@@ -42,7 +42,7 @@ final class ShaderStillTests: XCTestCase {
             MetalView("gradient", "#FF0000", "#0000FF", angle).frame(width: 24, height: 12).id("c")
         }
         """##, trust: .user)
-        let view = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: 24, height: 36), trust: .user)
+        let view = openPage(document: document, frame: CGRect(x: 0, y: 0, width: 24, height: 36), trust: .user)
         let window = makeWindow(view)
         view.updateNow()
         settle()
@@ -91,7 +91,7 @@ final class ShaderStillTests: XCTestCase {
             MetalView("gradient", "#FF0000", "#0000FF", 90, still: true, passes: [["blur": 6, "edge": "extend"]]).frame(width: 32, height: 8).id("soft")
         }
         """##, trust: .user)
-        let view = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: 64, height: 8), trust: .user)
+        let view = openPage(document: document, frame: CGRect(x: 0, y: 0, width: 64, height: 8), trust: .user)
         let window = makeWindow(view)
         view.updateNow()
         settle()

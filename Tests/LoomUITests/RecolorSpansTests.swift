@@ -60,7 +60,7 @@ final class RecolorSpansTests: XCTestCase {
     func testAHiddenTextShownAfterTheChangeHasTheNewColours() throws {
         for font in fonts {
             let view = try stage(tokens, font, dark: false, opacity: 0)
-            view.theme = try theme(true)
+            view.replaceTheme(try theme(true))
             view.runtime.set("op", .double(1))
             view.updateNow()
             XCTAssertEqual(try pixels(view), try pixels(stage(tokens, font, dark: true)), font)

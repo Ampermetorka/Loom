@@ -5,14 +5,14 @@ import XCTest
 @testable import LoomUI
 
 final class VariableBlurTests: XCTestCase {
-    private func render(_ source: String) throws -> (LoomView, NSWindow) {
-        let view = try loomView(source, width: 300, height: 300, encoded: true)
+    private func render(_ source: String) throws -> (LoomMacPageView, NSWindow) {
+        let view = try openPage(source, width: 300, height: 300, encoded: true)
         let window = makeWindow(view, style: [.titled])
         view.updateNow()
         return (view, window)
     }
 
-    private func layer(_ view: LoomView, id: String) throws -> LoomLayer { try XCTUnwrap(view.runtime.root.descendant(id: id)?.renderObject as? LoomLayer) }
+    private func layer(_ view: LoomMacPageView, id: String) throws -> LoomLayer { try XCTUnwrap(view.tree.descendant(id: id)?.renderObject as? LoomLayer) }
 
     private func alpha(_ image: CGImage, row: Int) -> CGFloat {
         var pixel = [UInt8](repeating: 0, count: 4)

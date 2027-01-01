@@ -15,7 +15,7 @@ final class RedrawMarksTests: XCTestCase {
     private var windows: [NSWindow] = []
 
     override func tearDown() {
-        LoomView.showsRedraws = false
+        LoomMacPageView.showsRedraws = false
         windows.forEach { $0.orderOut(nil) }
         super.tearDown()
     }
@@ -50,7 +50,7 @@ final class RedrawMarksTests: XCTestCase {
 
     func testOnlyWhatChangedIsMarkedInItsOwnWindow() throws {
         let (first, second) = (window(), window())
-        LoomView.showsRedraws = true
+        LoomMacPageView.showsRedraws = true
         settle()
         XCTAssertNil(marked(first.window), "switching on changes nothing by itself")
         settle { first.blocks[5].backgroundColor = CGColor(gray: 0.2, alpha: 1) }
@@ -65,7 +65,7 @@ final class RedrawMarksTests: XCTestCase {
 
     func testAPageAtRestAndCoreAnimationGetNoNewMarks() throws {
         let page = window()
-        LoomView.showsRedraws = true
+        LoomMacPageView.showsRedraws = true
         settle { page.blocks[1].opacity = 0.5 }
         let path = try XCTUnwrap(marks(page.window)?.path)
         let turning = CABasicAnimation(keyPath: "transform.rotation")
@@ -105,11 +105,11 @@ final class RedrawMarksTests: XCTestCase {
         let before = layers()
         settle { page.blocks[0].opacity = 0.5 }
         XCTAssertEqual(layers(), before, "nothing is added while it is off")
-        LoomView.showsRedraws = true
+        LoomMacPageView.showsRedraws = true
         settle { page.blocks[0].opacity = 0.6 }
         XCTAssertEqual(layers().count, before.count + 1)
         XCTAssertEqual(page.window.accessibilityChildren()?.count ?? 0, 0)
-        LoomView.showsRedraws = false
+        LoomMacPageView.showsRedraws = false
         XCTAssertEqual(layers(), before)
         settle { page.blocks[0].opacity = 0.7 }
         XCTAssertEqual(layers(), before)

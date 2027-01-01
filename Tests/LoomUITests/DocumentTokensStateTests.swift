@@ -29,7 +29,7 @@ final class DocumentTokensStateTests: XCTestCase {
     }
 
     func testInitialStateColoursTheFirstFrame() throws {
-        let view = LoomView(document: try document(source), theme: .dark, initialState: ["palette": .record(["surface": .string("red")])],
+        let view = openPage(document: try document(source), theme: .dark, initialState: ["palette": .record(["surface": .string("red")])],
                             frame: NSRect(x: 0, y: 0, width: 100, height: 100))
         view.updateNow()
         XCTAssertEqual(try fill(view, "surface"), LoomTheme.dark.colorOrNil(.token("red")))
@@ -57,7 +57,7 @@ final class DocumentTokensStateTests: XCTestCase {
     }
 
     func testAStateChangeRecoloursAndFollowsThemeChanges() throws {
-        let view = LoomView(document: try document(source), theme: .light, frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+        let view = openPage(document: try document(source), theme: .light, frame: NSRect(x: 0, y: 0, width: 100, height: 100))
         view.updateNow()
         XCTAssertEqual(try fill(view, "surface"), LoomTheme.light.colorOrNil(.token("accent")))
         XCTAssertEqual(try fill(view, "card"), LoomTheme.light.colorOrNil(.token("card")))
@@ -65,7 +65,7 @@ final class DocumentTokensStateTests: XCTestCase {
         view.updateNow()
         XCTAssertEqual(try fill(view, "card"), LoomTheme.light.colorOrNil(ColorRef(string: "#123456")!))
         XCTAssertEqual(try fill(view, "surface"), LoomTheme.light.colorOrNil(.token("accent")))
-        view.theme = .dark
+        view.replaceTheme(.dark)
         view.updateNow()
         XCTAssertEqual(try fill(view, "card"), LoomTheme.dark.colorOrNil(ColorRef(string: "#123456")!))
         XCTAssertEqual(try fill(view, "surface"), LoomTheme.dark.colorOrNil(.token("accent")))

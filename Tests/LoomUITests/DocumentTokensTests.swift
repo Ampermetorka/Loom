@@ -14,8 +14,8 @@ final class DocumentTokensTests: XCTestCase {
     }
     """
 
-    private func view(_ text: String, theme: LoomTheme) throws -> LoomView {
-        return try rendered(text, width: 100, height: 100, theme: theme, encoded: true)
+    private func view(_ text: String, theme: LoomTheme) throws -> LoomMacPageView {
+        return try openPage(text, width: 100, height: 100, theme: theme, encoded: true)
     }
 
     func testDocumentTokensOverrideTheThemeForThisViewAndFollowThemeChanges() throws {
@@ -27,7 +27,7 @@ final class DocumentTokensTests: XCTestCase {
         XCTAssertEqual(view.theme.colors["accent"], LoomTheme.light.colors["accent"])
         XCTAssertNil(view.theme.applyingDocumentTokens(view.runtime.document.meta).colors["broken"])
 
-        view.theme = .dark
+        view.replaceTheme(.dark)
         view.updateNow()
         XCTAssertEqual(try fill(view, "gray"), LoomTheme.dark.colorOrNil(.token("secondary")))
         XCTAssertEqual(try fill(view, "highlight"), LoomTheme.dark.colorOrNil(ColorRef(string: "background@0.25")))

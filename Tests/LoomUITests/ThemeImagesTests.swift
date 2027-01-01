@@ -72,13 +72,13 @@ final class ThemeImagesTests: XCTestCase {
     }
     """
 
-    private func view(_ theme: LoomTheme) throws -> LoomView {
-        return try rendered(source, width: 300, height: 400, theme: theme)
+    private func view(_ theme: LoomTheme) throws -> LoomMacPageView {
+        return try openPage(source, width: 300, height: 400, theme: theme)
     }
 
-    private func imageLayers(_ view: LoomView) -> [(CGRect, CGImage?)] {
+    private func imageLayers(_ view: LoomMacPageView) -> [(CGRect, CGImage?)] {
         var out: [(CGRect, CGImage?)] = []
-        view.runtime.root.forEachDescendant { element in
+        view.tree.forEachDescendant { element in
             guard element.kind == .image else { return }
             let layer = element.renderObject as? CALayer
             out.append((element.frame, layer?.contents.map { $0 as! CGImage }))

@@ -42,13 +42,13 @@ final class LinearGrayTests: XCTestCase {
         return try XCTUnwrap(CGImage(width: side, height: side, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: side * 4, space: LoomRasterSpace.sRGB, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
     }
 
-    private func picture(_ view: LoomView) throws -> CGImage {
+    private func picture(_ view: LoomMacPageView) throws -> CGImage {
         let layer = try XCTUnwrap(view.element(id: "i")?.renderObject as? ImageLayer)
         return try XCTUnwrap(layer.contents) as! CGImage
     }
 
-    private func stage(_ image: String, theme: LoomTheme = .light, images: LoomImageSource? = nil) throws -> LoomView {
-        return try rendered("state gray = true\nstate mode = \"original\"\nVStack { \(image).id(\"i\") }", width: 100, height: 100, theme: theme, images: images, trust: .app)
+    private func stage(_ image: String, theme: LoomTheme = .light, images: LoomImageSource? = nil) throws -> LoomMacPageView {
+        return try openPage("state gray = true\nstate mode = \"original\"\nVStack { \(image).id(\"i\") }", width: 100, height: 100, theme: theme, images: images, trust: .app)
     }
 
     func testEveryPixelFollowsTheLinearLightFormula() throws {
