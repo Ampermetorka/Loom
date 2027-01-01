@@ -13,6 +13,7 @@ mod wayland;
 mod x11;
 
 const RULES: &str = "/usr/share/X11/xkb/rules/evdev.xml";
+const EXTRAS: &str = "/usr/share/X11/xkb/rules/evdev.extras.xml";
 
 const CODES: &str = "
 aar aa  abk ab  afr af  aka ak  amh am  ara ar  arg an  asm as  ava av  ave ae  aym ay  aze az  bak ba  bam bm  bel be  ben bn  bis bi
@@ -78,7 +79,17 @@ impl Keyboard {
 }
 
 static KEYBOARD: Mutex<Keyboard> = Mutex::new(Keyboard { names: Vec::new(), selected: String::new() });
-static LANGUAGES: LazyLock<Languages> = LazyLock::new(|| fs::read_to_string(RULES).map(|rules| languages(&rules)).unwrap_or_default());
+static LANGUAGES: LazyLock<Languages> = LazyLock::new(|| installed_languages(|path| fs::read_to_string(path).ok()));
+
+fn installed_languages(read: impl Fn(&str) -> Option<String>) -> Languages {
+    let mut found = Languages::new();
+    for path in [EXTRAS, RULES] {
+        if let Some(rules) = read(path) {
+            found.extend(languages(&rules));
+        }
+    }
+    found
+}
 
 thread_local! {
     static WATCH: Cell<Option<Watch>> = const { Cell::new(None) };
@@ -233,6 +244,40 @@ mod tests {
         }
         let words: Vec<_> = CODES.split_whitespace().collect();
         assert!(words.chunks(2).all(|pair| [pair[0].len(), pair[1].len()] == [3, 2]) && words.chunks(2).is_sorted());
+    }
+
+    #[test]
+    fn extra_variants_supplement_the_main_keyboard_rules() {
+        let extra = r#"<xkbConfigRegistry><layoutList><layout>
+<configItem><description>German</description><languageList><iso639Id>deu</iso639Id></languageList></configItem>
+<variantList>
+<variant><configItem><description>German (Neo, QWERTZ)</description></configItem></variant>
+<variant><configItem><description>Russian (Germany, transliteration)</description><languageList><iso639Id>rus</iso639Id></languageList></configItem></variant>
+</variantList></layout>
+<layout><configItem><description>English (US)</description></configItem></layout>
+</layoutList></xkbConfigRegistry>"#;
+        let found = installed_languages(|path| match path {
+            super::RULES => Some(RULES.into()),
+            EXTRAS => Some(extra.into()),
+            _ => None,
+        });
+        assert_eq!(found["German (Neo, QWERTZ)"], ["de"]);
+        assert_eq!(found["Russian (Germany, transliteration)"], ["ru"]);
+        assert_eq!(found["English (US)"], ["en"]);
+        for extra in [None, Some("<broken>".into())] {
+            let found = installed_languages(|path| if path == EXTRAS { extra.clone() } else { Some(RULES.into()) });
+            assert_eq!(found, languages(RULES));
+        }
+    }
+
+    #[test]
+    fn a_keyboard_from_the_extra_rules_supplies_the_search_language() {
+        let Ok(extra) = fs::read_to_string(EXTRAS) else { return };
+        let selected = "Russian (Germany, transliteration)";
+        if extra.contains(selected) {
+            let keyboard = Keyboard { names: vec![selected.into()], selected: selected.into() };
+            assert_eq!(keyboard.languages(&LANGUAGES), (vec!["ru".into()], Some("ru".into())));
+        }
     }
 
     #[test]
