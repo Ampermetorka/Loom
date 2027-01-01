@@ -17,12 +17,6 @@ public struct LoomGlyphCluster: Equatable {
 
 public typealias LoomReadingPart = LoomBidiPart
 
-extension LoomBidiPart: @retroactive Equatable {
-    public static func == (lhs: Self, rhs: Self) -> Bool {
-        (lhs.end, lhs.level, lhs.paragraph) == (rhs.end, rhs.level, rhs.paragraph)
-    }
-}
-
 public protocol LoomTextShaper: AnyObject {
     func clusters(of text: String, style: LoomClusterStyle) -> [LoomGlyphCluster]
     func readingParts(of text: String) -> [LoomReadingPart]
@@ -55,7 +49,7 @@ public struct LoomTextMask {
 }
 
 extension LoomTextShaper {
-    public func readingParts(of text: String) -> [LoomReadingPart] { LoomEstimatedTextShaper.readingParts(of: text) }
+    public func readingParts(of text: String) -> [LoomReadingPart] { [] }
     public func mask(of text: String, font: LoomFont, scale: CGFloat, x: CGFloat) -> LoomTextMask? { nil }
     public func face(of font: LoomFont) -> LoomShapedFace? { nil }
 }
