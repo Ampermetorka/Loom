@@ -27,17 +27,19 @@ struct LoomLayerCanvas {
     let layer: LoomBridgeObject
     var device: LoomTransform { LoomTransform(scaleX: layout.scale, y: layout.scale) }
 
-    init?(covering frame: CGRect, scale: CGFloat? = nil) {
-        layout = loom_picture_layer_open(LoomPictureRect(frame), scale ?? 1, scale != nil)
-        guard let opened = try? LoomBridgeObject(layout.answer) else { return nil }
-        layer = opened
-    }
-
     func image() -> LoomPixelImage? {
         let width = layout.width, height = layout.height
         var bytes = [UInt8](repeating: 0, count: width * height * 4)
         guard layer.use({ loom_bridge_read($0, &bytes, bytes.count) }) else { return nil }
         return LoomBitmap.image(bytes, width: width, height: height, bytesPerRow: width * 4, space: LoomRasterSpace.sRGB)
+    }
+}
+
+extension LoomLayerCanvas {
+    init?(covering frame: CGRect, scale: CGFloat? = nil) {
+        layout = loom_picture_layer_open(LoomPictureRect(frame), scale ?? 1, scale != nil)
+        guard let opened = try? LoomBridgeObject(layout.answer) else { return nil }
+        layer = opened
     }
 }
 
@@ -49,17 +51,6 @@ final class LoomLayerRaster {
     }
     private var layers: [SimpleLayer] = []
     private(set) var canvas: LoomLayerCanvas!
-
-    private func use<T>(_ root: SimpleLayer, _ work: (UInt64) -> T) -> T {
-        let id = UInt64(UInt(bitPattern: ObjectIdentifier(self)))
-        layers.append(root)
-        Self.lock.withLock { Self.hosts[id] = self }
-        defer {
-            Self.lock.withLock { Self.hosts[id] = nil }
-            layers.removeAll(keepingCapacity: true)
-        }
-        return work(id)
-    }
 
     private func node(_ index: Int, measuring: Bool) -> LoomPictureHostLayer {
         let layer = layers[index], scroll = layer.playedScroll ?? .zero
@@ -114,6 +105,7 @@ final class LoomLayerRaster {
             n.previous = LoomPictureRect(old.frame)
             n.part = old.part
         }
+        if index == 0, layers.count > 1 { layers.removeSubrange(1...) }
         n.first = layers.count
         if let children = layer.sublayers {
             layers.append(contentsOf: measuring ? children : layer.paintedSublayers)
@@ -159,47 +151,62 @@ final class LoomLayerRaster {
         _ = canvas.layer.use { id in var b: [UInt8] = [3]; LoomBitmapContext.int(id, into: &b); b.append(op); write(&b); return LoomBitmapContext.render(b) }
     }
 
-    static func measure(_ layer: SimpleLayer, scale: CGFloat, visible: CGRect?) -> LoomPictureHostArea {
-        LoomLayerRaster().use(layer) { loom_picture_host_area($0, read, visible == nil, LoomPictureRect(visible ?? .zero), scale) }
-    }
-
-    func render(_ layer: SimpleLayer, scale: CGFloat, origin: CGPoint = .zero, stretch: CGSize = CGSize(width: 1, height: 1), opacity: Float = 1, capture: Bool = false, snapshot: Bool = false) -> Bool {
-        canvas.layer.use { id in
-            use(layer) { host in
-                guard let bytes = try? loom_picture_host_draw(host, Self.read, id, LoomPictureRect(x: origin.x, y: origin.y, width: stretch.width, height: stretch.height), scale, opacity, capture, snapshot).bytes() else { return false }
-                var r = LoomRustReader(bytes)
-                guard let tag = r.byte() else { return false }
-                if tag < 2 { return tag == 1 }
-                guard tag == 2, let plan = r.integer(8), let count = r.count() else { return false }
-                defer { _ = loom_bridge_free(plan) }
-                var b: [UInt8] = [4]; LoomBitmapContext.int(plan, into: &b); LoomBitmapContext.int(UInt32(count), into: &b)
-                func put(_ image: LoomPixelImage?) -> Bool {
-                    guard let image, let grid = LoomPixelGrid(image) else { b.append(0); return false }
-                    b.append(1); LoomBitmapContext.grid(grid, into: &b); return true
-                }
-                for _ in 0 ..< count {
-                    guard let index = r.count(), let kind = r.byte(), layers.indices.contains(index) else { return false }
-                    let node = layers[index]
-                    switch kind {
-                    case 0: Self.gradientBody(node as? LoomGradientLayer, into: &b)
-                    case 1: Self.pathBody(node as? LoomShapeLayer, into: &b)
-                    case 2: guard let s = r.double() else { return false }; let v = (node as? LoomLayerHostRootLayer)?.host?.view; _ = put(capture ? v?.capture(scale: s) : v?.nextPicture(scale: s))
-                    case 3: if put(node.picture) { if let tint = node.contentsTint { b.append(1); Self.color(tint, into: &b) } else { b.append(0) } }
-                    case 4: _ = put(node.runs?.pose.transition?.image)
-                    default: return false
-                    }
-                }
-                return LoomBitmapContext.render(b) == [1]
+    func render(_ layer: SimpleLayer, scale: CGFloat, origin: CGPoint = .zero, stretch: CGSize = CGSize(width: 1, height: 1), opacity: Float = 1, capture: Bool = false, snapshot: Bool = false, visible: CGRect = .zero, cached: CGRect = .zero) -> LoomPictureDrawingResult? {
+        let host = UInt64(UInt(bitPattern: ObjectIdentifier(self)))
+        layers.append(layer)
+        Self.lock.withLock { Self.hosts[host] = self }
+        defer {
+            Self.lock.withLock { Self.hosts[host] = nil }
+            layers.removeAll(keepingCapacity: true)
+        }
+        let placement = LoomPictureRect(x: origin.x, y: origin.y, width: stretch.width, height: stretch.height)
+        let drawing = loom_picture_host_draw(host, Self.read, canvas?.layer.id ?? 0, placement, scale, opacity, capture, snapshot, LoomPictureRect(visible), LoomPictureRect(cached))
+        if drawing.reused { return drawing }
+        if canvas == nil {
+            guard let opened = try? LoomBridgeObject(drawing.canvas.answer) else { return nil }
+            canvas = LoomLayerCanvas(layout: drawing.canvas, layer: opened)
+        }
+        guard drawing.plan != 0 else { return drawing.requests.state == LOOM_BRIDGE_DONE ? drawing : nil }
+        defer { _ = loom_bridge_free(drawing.plan) }
+        guard let bytes = try? drawing.requests.bytes() else { return nil }
+        var r = LoomRustReader(bytes)
+        var b: [UInt8] = [4]
+        LoomBitmapContext.int(drawing.plan, into: &b)
+        LoomBitmapContext.int(drawing.count, into: &b)
+        func put(_ image: LoomPixelImage?) -> Bool {
+            guard let image, let grid = LoomPixelGrid(image) else { b.append(0); return false }
+            b.append(1); LoomBitmapContext.grid(grid, into: &b); return true
+        }
+        for _ in 0 ..< drawing.count {
+            guard let index = r.count(), let kind = r.byte(), layers.indices.contains(index) else { return nil }
+            let node = layers[index]
+            switch kind {
+            case 0: Self.gradientBody(node as? LoomGradientLayer, into: &b)
+            case 1: Self.pathBody(node as? LoomShapeLayer, into: &b)
+            case 2: guard let s = r.double() else { return nil }; let v = (node as? LoomLayerHostRootLayer)?.host?.view; _ = put(capture ? v?.capture(scale: s) : v?.nextPicture(scale: s))
+            case 3: if put(node.picture) { if let tint = node.contentsTint { b.append(1); Self.color(tint, into: &b) } else { b.append(0) } }
+            case 4: _ = put(node.runs?.pose.transition?.image)
+            default: return nil
             }
         }
+        return LoomBitmapContext.render(b) == [1] ? drawing : nil
     }
 
-    static func flattened(_ layer: SimpleLayer, area: CGRect, scale: CGFloat, forCapture: Bool = false, snapshot: Bool = false) -> (image: LoomPixelImage, frame: CGRect)? {
-        guard let canvas = LoomLayerCanvas(covering: area, scale: scale) else { return nil }
+    static func flattened(_ layer: SimpleLayer, area: CGRect? = nil, scale: CGFloat, visible: CGRect = .zero, forCapture: Bool = false, snapshot: Bool = false) -> (image: LoomPixelImage, frame: CGRect)? {
+        let cacheable = !snapshot && !forCapture && area == nil
+        let place = cacheable ? layer.runFrame : .zero
+        let cached = cacheable && layer.flat?.scale == scale && layer.flat?.place == place ? layer.flat : nil
+        if let cached, cached.visible == visible { return cached.content }
         let raster = LoomLayerRaster()
-        raster.canvas = canvas
-        guard raster.render(layer, scale: canvas.layout.scale, capture: forCapture, snapshot: snapshot) else { return nil }
-        return canvas.image().map { ($0, canvas.layout.frame.rect) }
+        if let area { raster.canvas = LoomLayerCanvas(covering: area, scale: scale) }
+        if area != nil, raster.canvas == nil { return nil }
+        guard let drawing = raster.render(layer, scale: raster.canvas?.layout.scale ?? scale, capture: forCapture, snapshot: snapshot, visible: visible, cached: cached?.area ?? .zero) else { return nil }
+        if drawing.reused { return cached?.content }
+        let content = raster.canvas.image().map { (image: $0, frame: raster.canvas.layout.frame.rect) }
+        if cacheable {
+            layer.flat = drawing.hasPage ? nil : LoomFlatLayer(scale: scale, visible: visible, area: drawing.area.rect, place: place, content: content)
+        }
+        return content
     }
 
     private init() {}
@@ -212,8 +219,7 @@ final class LoomLayerRaster {
     }
 
     static func snapshot(_ layer: SimpleLayer) -> (image: LoomPixelImage, frame: CGRect)? {
-        let area = measure(layer, scale: 1, visible: nil).frame.rect
-        return flattened(layer, area: area, scale: max(1, SimpleLayer.screenScale), snapshot: true)
+        flattened(layer, scale: max(1, SimpleLayer.screenScale), snapshot: true)
     }
 
     static func draw(_ picture: LoomPixelImage, in frame: CGRect, into canvas: LoomLayerCanvas, _ transform: LoomTransform, nearest: Bool, opacity: Float = 1) {
@@ -255,14 +261,7 @@ public extension SimpleLayer {
     }
 
     func flattened(scale: CGFloat, visible: CGRect) -> (image: LoomPixelImage, frame: CGRect)? {
-        let place = runFrame
-        if let flat, flat.scale == scale, flat.visible == visible, flat.place == place { return flat.content }
-        let bounds = LoomLayerRaster.measure(self, scale: scale, visible: visible)
-        guard !bounds.frame.rect.isEmpty else { return nil }
-        if let flat, flat.scale == scale, flat.area == bounds.frame.rect, flat.place == place { return flat.content }
-        let content = LoomLayerRaster.flattened(self, area: bounds.frame.rect, scale: scale)
-        flat = bounds.hasPage ? nil : LoomFlatLayer(scale: scale, visible: visible, area: bounds.frame.rect, place: place, content: content)
-        return content
+        LoomLayerRaster.flattened(self, scale: scale, visible: visible)
     }
 }
 

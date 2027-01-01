@@ -3148,19 +3148,6 @@ mod picture_tests {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_picture_host_area(
-    host: u64,
-    read: crate::picture_layer::host::Read,
-    snapshot: bool,
-    visible: crate::picture_layer::Rect,
-    scale: f64,
-) -> crate::picture_layer::host::Area {
-    guard(Default::default(), || {
-        crate::picture_layer::host::area(host, read, snapshot, visible, scale)
-    })
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_picture_host_draw(
     host: u64,
     read: crate::picture_layer::host::Read,
@@ -3170,9 +3157,11 @@ extern "C" fn loom_picture_host_draw(
     opacity: f32,
     capture: bool,
     snapshot: bool,
-) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        crate::picture_layer::host::draw(host, read, canvas, placement, scale, opacity, capture, snapshot)
+    visible: crate::picture_layer::Rect,
+    cached: crate::picture_layer::Rect,
+) -> crate::picture_layer::host::Drawing {
+    guard(Default::default(), || {
+        crate::picture_layer::host::draw(host, read, canvas, placement, scale, opacity, capture, snapshot, visible, cached)
     })
 }
 
