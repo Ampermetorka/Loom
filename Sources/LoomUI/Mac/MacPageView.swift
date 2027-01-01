@@ -74,6 +74,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     package var reusableMedia: [String: [LoomNativeControl]] = [:]
     private let followedOpacity = LoomFollowedOpacity(), followedTargets = LoomFollowTargets()
     private let mediaPlaces = NSMapTable<NSNumber, CALayer>.strongToWeakObjects()
+    private let panes = NSMapTable<NSNumber, LoomLayer>.strongToWeakObjects()
     package var overlayEffects: LoomOverlayEffectFactory?
     var overlayState: LoomOverlayEffects?
     var effectsHost: CALayer? { layer }
@@ -199,7 +200,9 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
                 }
                 if resource == .glass || resource == .glassGroup {
                     guard let rows = reader.rows() else { return nil }
-                    let pane = renderer.pageSurface(rows, frame, group: resource == .glassGroup, scale: text.scale)
+                    let key = NSNumber(value: identity << 8 | UInt64(resource.rawValue))
+                    let pane = renderer.pageSurface(rows, frame, group: resource == .glassGroup, scale: text.scale, reusing: panes.object(forKey: key))
+                    panes.setObject(pane, forKey: key)
                     pane?.surface?.page = renderer
                     return pane
                 }

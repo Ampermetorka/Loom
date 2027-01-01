@@ -694,6 +694,35 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
+    func testAPaneOfGlassStaysWhenThePageChangesAroundIt() throws {
+        let document = try LoomCompiler.compile("""
+            state rows = ["Ada", "Alan"]
+            VStack(alignment: .leading, spacing: 0) {
+                for row in rows key row { Text(row) }
+                Text("\\(count(rows)) names").frame(width: 100, height: 30 + 10 * count(rows)).glass(radius: 14)
+            }
+            """)
+        let app = LoomApplicationPage(id: "pane", document: document, context: context(.light, nil), initialState: [:], frame: CGRect(x: 0, y: 0, width: 200, height: 120), trust: .app)
+        defer { app.page?.close() }
+        app.startSources()
+        func pane() throws -> LoomLayer {
+            app.platformView.updateNow()
+            var open = [try XCTUnwrap(app.platformView.layer)], found: [LoomLayer] = []
+            while let layer = open.popLast() {
+                if let pane = layer as? LoomLayer { found.append(pane) }
+                open += layer.sublayers ?? []
+            }
+            XCTAssertEqual(found.count, 1)
+            return try XCTUnwrap(found.first)
+        }
+        let first = try pane()
+        XCTAssertEqual(first.bounds.height, 50)
+        app.set(["rows": ["Ada", "Alan", "Grace"]])
+        let second = try pane()
+        XCTAssertTrue(second === first)
+        XCTAssertEqual(second.bounds.height, 60)
+    }
+
     func testDirectPageDrawsTheDigitsOfACounterWhereTheOriginalPageDoes() throws {
         let document = try LoomCompiler.compile(##"Text("1:07 of 11:48").font(size: 12).fontWeight(.medium).kerning(0.3).color("#ff0000").counter(reversed: true).padding(h: 8)"##)
         try assertBothPagesDrawAlike("counter", document, CGRect(x: 0, y: 0, width: 200, height: 24))
