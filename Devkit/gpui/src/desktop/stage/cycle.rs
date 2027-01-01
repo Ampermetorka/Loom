@@ -433,6 +433,22 @@ fn append_group_pairs(items: &[Item], open: &mut Vec<usize>, pairs: &mut Vec<(us
     }
 }
 
+fn before_mask(items: &[Item], at: usize) -> usize {
+    let start = match items.get(at).map(|item| &item.shape) {
+        Some(Shape::Group(Group::Mask, _)) if at >= 2 => at - 2,
+        Some(Shape::Quad(..)) if at >= 1 => at - 1,
+        _ => return at,
+    };
+    match items.get(start..start + 3) {
+        Some([
+            Item { shape: Shape::Group(Group::Keep { clears: true }, kept), .. },
+            Item { shape: Shape::Quad(..), clip, .. },
+            Item { shape: Shape::Group(Group::Mask, masked), .. },
+        ]) if kept == clip && masked == clip => start,
+        _ => at,
+    }
+}
+
 fn is_outer_shadow(item: &Item) -> bool {
     matches!(&item.shape, Shape::Shadow(_, _, shadow) if !shadow.inset)
 }
@@ -1181,12 +1197,12 @@ impl<'a> Cutter<'a> {
         let viewport = scene.frame.as_deref().map(|frame| frame.viewport).unwrap_or_default();
         for at in items.clone() {
             let is_wide = is_wide(&all[at], viewport, self.scale);
-            if is_wide && at > start && !is_outer_shadow(&all[at - 1]) {
+            if is_wide && at > start && !is_outer_shadow(&all[at - 1]) && before_mask(all, at) == at {
                 self.view(start..at, cx);
                 (start, held) = (at, 0);
             }
             held += work(&all[at]);
-            if (is_wide || held >= most) && !is_outer_shadow(&all[at]) {
+            if (is_wide || held >= most) && !is_outer_shadow(&all[at]) && before_mask(all, at + 1) == at + 1 {
                 self.view(start..at + 1, cx);
                 (start, held) = (at + 1, 0);
             }
@@ -1202,10 +1218,11 @@ impl<'a> Cutter<'a> {
             if end > run.start && end < items.end && is_outer_shadow(&self.scene.items()[end - 1]) {
                 end -= 1;
             }
-            let from = run.start.clamp(start, items.end);
+            let from = before_mask(self.scene.items(), run.start).max(start);
+            let end = before_mask(self.scene.items(), end).max(from);
             self.split(start..from, PIECE_WORK, cx);
-            self.split(from..end.max(from), SMALL_PIECE_WORK, cx);
-            start = end.max(from);
+            self.split(from..end, SMALL_PIECE_WORK, cx);
+            start = end;
         }
         self.split(start..items.end, PIECE_WORK, cx);
     }
@@ -1409,7 +1426,8 @@ impl Steps {
                 while runs.next_if(|run| run.old.end < piece.items.end).is_some() {}
                 let place = runs.peek().filter(|_| piece.view.is_some())?.place(&piece.items)?;
                 let is_still = moving.iter().all(|moving| moving.end <= place.start || moving.start >= place.end);
-                (is_still && cutter.hidden(&place) == piece.hidden).then_some(place)
+                (is_still && cutter.hidden(&place) == piece.hidden
+                    && before_mask(items, place.start) == place.start && before_mask(items, place.end) == place.end).then_some(place)
             }));
         }
         prune_torn_groups(shown.items(), items, kept_pieces, places, &mut scratch.groups);
@@ -2499,6 +2517,37 @@ mod diff_tests {
             counts[1..].iter().all(|&c| c <= 55),
             "shifted gradient pieces under !same_stops should stay cached: {counts:?}"
         );
+        reset();
+    }
+
+    #[test]
+    fn a_wide_round_mask_stays_in_one_piece_across_edits() {
+        let _guard = exclusive();
+        reset();
+        let record = |count: usize, color| {
+            let mut elems = vec![Elem::RoundOpen];
+            elems.extend((0..count).map(|i| Elem::Quad([(i % 12) as f32 * 10., (i / 12) as f32 * 10., 10., 10.], 0., color)));
+            elems.push(Elem::RoundClose([6., 6., 108., 78.], 8.));
+            record_scene(&elems, 1.)
+        };
+        let mut harness = Harness::new(record(61, 0xd23a57cb), 1.);
+        let mask_is_whole = |scene: &Scene, steps: &Steps| {
+            let items = scene.items();
+            let close = items.iter().position(|item| matches!(item.shape, Shape::Group(Group::Mask, _))).unwrap();
+            assert!(steps.pieces.iter().any(|piece| piece.visible().contains(&(close - 2)) && piece.visible().contains(&close)));
+        };
+        mask_is_whole(&harness.shown, harness.steps.as_ref().unwrap());
+        let mut scenes = Vec::new();
+        let mut pixels = Vec::new();
+        for count in [62, 63, 64, 65, 94, 95, 96, 61] {
+            let scene = record(count, 0x3181ffd0);
+            let (_, image) = harness.step(scene.clone(), false);
+            mask_is_whole(&scene, harness.steps.as_ref().unwrap());
+            scenes.push(scene);
+            pixels.push(image);
+        }
+        drop(harness);
+        verify_whole_frames(&scenes, &pixels, 1., "wide_mask");
         reset();
     }
 
