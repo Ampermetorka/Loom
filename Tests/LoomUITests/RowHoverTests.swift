@@ -8,9 +8,9 @@ final class RowHoverTests: RustPageTestCase {
 
     override func setUp() {
         super.setUp()
-        let isActive = LoomView.appIsActive
-        LoomView.appIsActive = { true }
-        addTeardownBlock { LoomView.appIsActive = isActive }
+        let isActive = LoomMacPageView.appIsActive
+        LoomMacPageView.appIsActive = { true }
+        addTeardownBlock { LoomMacPageView.appIsActive = isActive }
     }
 
     private func heard(look: String, _ play: (Hand) throws -> Void) throws -> [String] {
@@ -30,7 +30,7 @@ final class RowHoverTests: RustPageTestCase {
     }
 
     private func scroll(_ hand: Hand, by steps: [Int32]) {
-        let place = CGPoint(x: 100, y: 100), sign: Int32 = LoomView.isScrollInverted ? -1 : 1
+        let place = CGPoint(x: 100, y: 100), sign: Int32 = LoomMacPageView.isScrollInverted ? -1 : 1
         for (dy, phase) in [(Int32(0), CGScrollPhase.began)] + steps.map({ ($0, .changed) }) + [(0, .ended)] {
             hand.view.scrollWheel(with: wheel(dy: sign * dy, phase: Int64(phase.rawValue), at: ProcessInfo.processInfo.systemUptime), at: place)
             RunLoop.main.run(until: Date().addingTimeInterval(0.1))

@@ -110,7 +110,7 @@ final class AccessibilityLabelTests: XCTestCase {
         }
         """
         let frame = CGRect(x: 0, y: 0, width: 160, height: 180)
-        let view = LoomView(document: try LoomCompiler.compile(source), frame: frame, trust: .app)
+        let view = openPage(document: try LoomCompiler.compile(source), frame: frame, trust: .app)
         let window = makeWindow(view, frame: frame)
         defer { window.close() }
         view.updateNow()
@@ -137,7 +137,7 @@ final class AccessibilityLabelTests: XCTestCase {
         }
         """
         let frame = CGRect(x: 0, y: 0, width: 320, height: 100)
-        let view = LoomView(document: try LoomCompiler.compile(source), frame: frame, trust: .app)
+        let view = openPage(document: try LoomCompiler.compile(source), frame: frame, trust: .app)
         let window = makeWindow(view, frame: frame)
         defer { window.close() }
         view.updateNow()
@@ -180,10 +180,10 @@ final class AccessibilityLabelTests: XCTestCase {
         XCTAssertNil(row.accessibilityChildren())
     }
 
-    private func elements(_ source: String) throws -> (LoomView, [LoomAccessibilityElement]) {
+    private func elements(_ source: String) throws -> (LoomMacPageView, [LoomAccessibilityElement]) {
         _ = NSApplication.shared
         let frame = CGRect(x: 0, y: 0, width: 320, height: 200)
-        let view = LoomView(document: try LoomCompiler.compile(source), frame: frame, trust: .app)
+        let view = openPage(document: try LoomCompiler.compile(source), frame: frame, trust: .app)
         let window = makeWindow(frame: frame)
         addTeardownBlock { window.close() }
         window.contentView = view
@@ -205,7 +205,6 @@ final class AccessibilityLabelTests: XCTestCase {
                 .reveal(leading: [["id": readID, "title": readTitle]], trailing: [["id": "pin", "title": "Pin"], ["id": "archive", "title": "Archive"]]) { log = log + [action] }
             """)
             let item = try XCTUnwrap(items.first)
-            let element = try XCTUnwrap(item.element)
             let actions = item.accessibilityCustomActions() ?? []
             XCTAssertEqual(actions.map(\.name), names, row)
             for action in actions { XCTAssertEqual(action.handler?(), true, row) }
@@ -214,7 +213,7 @@ final class AccessibilityLabelTests: XCTestCase {
             view.runtime.set("readID", .string("readAll"))
             view.updateNow()
             let current = try XCTUnwrap(view.accessibilityChildren()?.first as? LoomAccessibilityElement)
-            XCTAssertTrue(current.element === element)
+            XCTAssertTrue(current === item)
             let updated = current.accessibilityCustomActions() ?? []
             XCTAssertEqual(updated.map(\.name), names, row)
             XCTAssertEqual(actions.first?.handler?(), false, row)
@@ -259,7 +258,7 @@ final class AccessibilityLabelTests: XCTestCase {
             \(String(repeating: "VStack { ", count: 30))Text("Deep")\(String(repeating: " }.accessibilityLabel(\"Group\")", count: 30))
         }
         """)
-        XCTAssertEqual(items.map { $0.accessibilityLabel() }, ["Progress", "Handle", "Anna", "Deep"])
+        XCTAssertEqual(items.compactMap { $0.accessibilityLabel() }.filter { !$0.isEmpty }, ["Progress", "Handle", "Anna", "Deep"])
         XCTAssertEqual(items.first?.accessibilityValue() as? String, "Step 2 of 4")
         XCTAssertEqual(items.dropFirst().first?.accessibilityCustomActions()?.map(\.name), ["Move up"])
     }

@@ -34,7 +34,7 @@ final class AccessibilityDisplayTests: XCTestCase {
             Text(env.reduceMotion ? "still" : "moving").id("motion")
         }.onChange(of: env.reduceMotion) { changes = changes + 1 }
         """
-        let view = try rendered(doc, width: 100, height: 60)
+        let view = try openPage(doc, width: 100, height: 60)
         XCTAssertEqual(view.element(id: "motion")?.style.text, "still")
         LoomAccessibilityDisplay.reduceMotion = { false }
         LoomAccessibilityDisplay.refresh()
@@ -74,11 +74,11 @@ final class AccessibilityDisplayTests: XCTestCase {
             var context = LoomUIContext(theme: .light, localize: { $0 })
             context.platform.directPage = id
             let app = LoomApplicationPage(id: "turned", document: document, context: context, initialState: [:], frame: CGRect(x: 0, y: 0, width: 100, height: 60), trust: .app)
-            defer { LoomView.setInterfaceRightToLeft(false); app.page?.close() }
+            defer { LoomMacPageView.setInterfaceRightToLeft(false); app.page?.close() }
             app.startSources()
             XCTAssertEqual(app.view == nil, id == "turned")
             places.append([false, true, false].map { on in
-                LoomView.setInterfaceRightToLeft(on)
+                LoomMacPageView.setInterfaceRightToLeft(on)
                 app.platformView.updateNow()
                 XCTAssertEqual(app.value(of: "env.rtl")?.isTruthy == true, on, id)
                 return app.platformView.pageRect(id: "first")?.minX

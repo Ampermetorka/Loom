@@ -5,13 +5,13 @@ import XCTest
 @testable import LoomUI
 
 final class HitThroughTests: LoomUITestCase {
-    private func makeView(_ source: String) throws -> (LoomView, NSView, FlippedContainer) {
+    private func makeView(_ source: String) throws -> (LoomMacPageView, NSView, FlippedContainer) {
         let size = NSSize(width: 300, height: 200)
         let doc = try LoomCompiler.compile(source)
         let container = FlippedContainer(frame: NSRect(origin: .zero, size: size))
         let below = NSView(frame: container.bounds)
         container.addSubview(below)
-        let view = LoomView(document: try Document(data: doc.encoded()), frame: container.bounds, trust: .app)
+        let view = openPage(document: try Document(data: doc.encoded()), frame: container.bounds, trust: .app)
         view.backgroundToken = "clear"
         view.passesThroughUnpainted = true
         view.media = { _, _ in EmptyControl() }

@@ -11,12 +11,12 @@ private final class PointingWindow: NSWindow {
 
 final class BusyModifierTests: LoomUITestCase {
     override func tearDown() {
-        LoomView.busyAnnouncementDelay = 0.25
+        LoomMacPageView.busyAnnouncementDelay = 0.25
         super.tearDown()
     }
 
-    private func makeView(_ body: String) throws -> LoomView {
-        return shown(try loomView("""
+    private func makeView(_ body: String) throws -> LoomMacPageView {
+        return shown(try openPage("""
         state taps = 0
         state rowTaps = 0
         state on = false
@@ -37,21 +37,21 @@ final class BusyModifierTests: LoomUITestCase {
     """
 
     func testAnnouncesLoadingAfterTheDelayAndDoneAtTheEnd() throws {
-        LoomView.busyAnnouncementDelay = 0.05
+        LoomMacPageView.busyAnnouncementDelay = 0.05
         let view = try makeView(row)
         var spoken: [String] = []
         view.busyAnnouncer = { spoken.append($0) }
         set(view, "pending", .bool(true))
         XCTAssertEqual(spoken, [])
         RunLoop.main.run(until: Date().addingTimeInterval(0.15))
-        XCTAssertEqual(spoken, [LoomView.busyLoadingText])
+        XCTAssertEqual(spoken, [LoomMacPageView.busyLoadingText])
         set(view, "pending", .bool(false))
-        XCTAssertEqual(spoken, [LoomView.busyLoadingText, LoomView.busyDoneText])
+        XCTAssertEqual(spoken, [LoomMacPageView.busyLoadingText, LoomMacPageView.busyDoneText])
     }
 
     @available(macOS 14.0, *)
     func testADirectPageAnnouncesLoadingAndDoneAndKeepsItsControlsFromMovingTheWindow() throws {
-        LoomView.busyAnnouncementDelay = 0.05
+        LoomMacPageView.busyAnnouncementDelay = 0.05
         let document = try LoomCompiler.compile("state rowTaps = 0\nstate taps = 0\nstate on = false\nstate pending = false\n" + row)
         let app = LoomApplicationPage(id: "busy", document: document, context: LoomUIContext(theme: .light, localize: { $0 }), initialState: [:],
                                       frame: CGRect(x: 0, y: 0, width: 400, height: 300), trust: .app)
@@ -66,7 +66,7 @@ final class BusyModifierTests: LoomUITestCase {
             app.set(["pending": .bool(pending)])
             page.updateNow()
             RunLoop.main.run(until: Date().addingTimeInterval(0.15))
-            XCTAssertEqual(spoken, pending ? [LoomView.busyLoadingText] : [LoomView.busyLoadingText, LoomView.busyDoneText])
+            XCTAssertEqual(spoken, pending ? [LoomMacPageView.busyLoadingText] : [LoomMacPageView.busyLoadingText, LoomMacPageView.busyDoneText])
         }
         XCTAssertTrue(page.mouseDownCanMoveWindow)
         window.pointer = CGPoint(x: 30, y: 184)
@@ -74,7 +74,7 @@ final class BusyModifierTests: LoomUITestCase {
     }
 
     func testAShortWaitAnnouncesNothing() throws {
-        LoomView.busyAnnouncementDelay = 0.2
+        LoomMacPageView.busyAnnouncementDelay = 0.2
         let view = try makeView(row)
         var spoken: [String] = []
         view.busyAnnouncer = { spoken.append($0) }

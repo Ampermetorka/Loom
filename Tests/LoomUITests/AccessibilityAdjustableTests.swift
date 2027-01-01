@@ -5,8 +5,8 @@ import XCTest
 @testable import LoomUI
 
 final class AccessibilityAdjustableTests: LoomUITestCase {
-    private func makeView(_ modifiers: String, extra: String = "") throws -> LoomView {
-        return shown(try loomView("""
+    private func makeView(_ modifiers: String, extra: String = "") throws -> LoomMacPageView {
+        return shown(try openPage("""
         state size = 0.5
         state off = false
         state increment = 7
@@ -23,12 +23,12 @@ final class AccessibilityAdjustableTests: LoomUITestCase {
 
     private let adjustable = ".accessibilityAdjustable(increment: { size = min(1, size + 0.1) }, decrement: { size = max(0, size - 0.1) })"
 
-    private func element(_ view: LoomView, _ label: String) throws -> LoomAccessibilityElement {
+    private func element(_ view: LoomMacPageView, _ label: String) throws -> LoomAccessibilityElement {
         let elements = (view.accessibilityChildren() ?? []).compactMap { $0 as? LoomAccessibilityElement }
         return try XCTUnwrap(elements.first { $0.accessibilityLabel() == label })
     }
 
-    private func size(_ view: LoomView) -> Double {
+    private func size(_ view: LoomMacPageView) -> Double {
         view.runtime.value(of: "size")?.asDouble ?? -1
     }
 

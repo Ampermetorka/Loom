@@ -5,26 +5,26 @@ import XCTest
 @testable import LoomUI
 
 final class SliderDirectionTests: StepSliderTestCase {
-    private func view(_ source: String, rtl: Bool) throws -> LoomView {
-        let view = try loomView(source, width: 400, height: 200, encoded: true)
+    private func view(_ source: String, rtl: Bool) throws -> LoomMacPageView {
+        let view = try openPage(source, width: 400, height: 200, encoded: true)
         if rtl { view.userInterfaceLayoutDirection = .rightToLeft }
         return shown(view)
     }
 
-    private func mouse(_ type: NSEvent.EventType, _ view: LoomView, _ e: Element, x: CGFloat) -> NSEvent {
+    private func mouse(_ type: NSEvent.EventType, _ view: LoomMacPageView, _ e: Element, x: CGFloat) -> NSEvent {
         let r = view.rect(of: e)
         let p = view.convert(NSPoint(x: r.minX + x, y: r.midY), to: nil)
         return NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: 0, windowNumber: view.window!.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)!
     }
 
-    private func click(_ view: LoomView, _ id: String, x: CGFloat) throws {
+    private func click(_ view: LoomMacPageView, _ id: String, x: CGFloat) throws {
         let e = try XCTUnwrap(view.element(id: id))
         view.mouseDown(with: mouse(.leftMouseDown, view, e, x: x))
         view.mouseUp(with: mouse(.leftMouseUp, view, e, x: x))
         view.updateNow()
     }
 
-    private func double(_ view: LoomView, _ name: String) -> Double { view.runtime.value(of: name)?.asDouble ?? .nan }
+    private func double(_ view: LoomMacPageView, _ name: String) -> Double { view.runtime.value(of: name)?.asDouble ?? .nan }
 
     private func sliders(_ extra: String) -> String {
         """
@@ -69,8 +69,8 @@ final class SliderDirectionTests: StepSliderTestCase {
 }
 
 final class ControlPaddingTests: StepSliderTestCase {
-    private func view(_ source: String, rtl: Bool = false) throws -> LoomView {
-        let view = try loomView(source, width: 400, height: 500)
+    private func view(_ source: String, rtl: Bool = false) throws -> LoomMacPageView {
+        let view = try openPage(source, width: 400, height: 500)
         if rtl { view.userInterfaceLayoutDirection = .rightToLeft }
         return shown(view)
     }

@@ -5,8 +5,8 @@ import XCTest
 @testable import LoomUI
 
 final class AnimateNextFlushTests: XCTestCase {
-    private func make() throws -> LoomView {
-        let view = try loomView(#"""
+    private func make() throws -> LoomMacPageView {
+        let view = try openPage(#"""
         state first = 40
         ScrollView {
             VStack(spacing: 0) {

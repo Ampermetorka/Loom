@@ -6,7 +6,7 @@ import XCTest
 
 final class RustPageRippleTests: RustPageTestCase {
     func testSegmentsAreMirroredAndClickedRightToLeftOnARustPage() throws {
-        LoomView.setInterfaceRightToLeft(true); defer { LoomView.setInterfaceRightToLeft(false) }
+        LoomMacPageView.setInterfaceRightToLeft(true); defer { LoomMacPageView.setInterfaceRightToLeft(false) }
         let points = stride(from: 30, to: 270, by: 4).flatMap { x in stride(from: 104, to: 136, by: 3).map { CGPoint(x: x, y: $0) } }
         try compareDrawing(#"state t = 0\#nVStack { Segments(titles: ["Media", "Old files"], binding: $t).frame(width: 240, height: 34) }"#, size: CGSize(width: 300, height: 240), at: points) { hand in
             for (x, index) in [(90, 1), (210, 0)] {

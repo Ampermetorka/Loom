@@ -12,7 +12,7 @@ private final class Box: LoomNativeControl {
 
 final class PassThroughTests: LoomUITestCase {
     static let behaviors = [
-        "1. Without passesThroughUnpainted a LoomView takes every click in its bounds (unchanged default)",
+        "1. Without passesThroughUnpainted a LoomMacPageView takes every click in its bounds (unchanged default)",
         "2. With it and a clear background, a point over no painted and no interactive element returns nil from hitTest, so the view below takes the click",
         "3. Painted leaves (rects, text), stacks with a fill, and anything with onTap, onDrag, onDoubleTap, onMenu or a drop handler keep their clicks; scrolls keep theirs so the wheel still scrolls them",
         "4. Hidden and zero-opacity elements, spacers and transparent stacks pass the click through",

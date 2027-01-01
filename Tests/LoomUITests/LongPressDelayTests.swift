@@ -9,18 +9,18 @@ final class LongPressDelayTests: LoomUITestCase {
     var savedSchedule: ((TimeInterval, DispatchWorkItem) -> Void)?
 
     override func setUp() {
-        savedSchedule = LoomView.scheduleLongPressWork
-        LoomView.scheduleLongPressWork = { [unowned self] delay, item in self.scheduled.append((delay, item)) }
+        savedSchedule = LoomMacPageView.scheduleLongPressWork
+        LoomMacPageView.scheduleLongPressWork = { [unowned self] delay, item in self.scheduled.append((delay, item)) }
     }
 
     override func tearDown() {
-        if let savedSchedule { LoomView.scheduleLongPressWork = savedSchedule }
+        if let savedSchedule { LoomMacPageView.scheduleLongPressWork = savedSchedule }
         scheduled = []
         super.tearDown()
     }
 
-    private func makeView(_ modifier: String = ".onLongPress(delay: 0.25) { holds += 1 }") throws -> LoomView {
-        return shown(try loomView("""
+    private func makeView(_ modifier: String = ".onLongPress(delay: 0.25) { holds += 1 }") throws -> LoomMacPageView {
+        return shown(try openPage("""
         state holds = 0
         state taps = 0
         state drags = []

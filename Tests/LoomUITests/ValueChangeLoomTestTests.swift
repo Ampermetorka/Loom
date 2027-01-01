@@ -50,7 +50,7 @@ test "restarts the alternation when the set changes" {
     }
 
     func testTheWatchingViewDoesNotTakeClicks() throws {
-        let view = try loomView("""
+        let view = try openPage("""
         state a = 0
         state taps = 0
         ZStack {

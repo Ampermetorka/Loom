@@ -5,15 +5,15 @@ import XCTest
 @testable import LoomUI
 
 final class LayerMotionTests: XCTestCase {
-    @MainActor private func host(_ source: String, width: CGFloat = 80, height: CGFloat = 80) throws -> (LoomView, NSWindow) {
+    @MainActor private func host(_ source: String, width: CGFloat = 80, height: CGFloat = 80) throws -> (LoomMacPageView, NSWindow) {
         let document = try LoomCompiler.compile(source, trust: .user)
-        let view = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: width, height: height), trust: .user)
+        let view = openPage(document: document, frame: CGRect(x: 0, y: 0, width: width, height: height), trust: .user)
         let window = makeWindow(view)
         view.updateNow()
         return (view, window)
     }
 
-    @MainActor private func layer(_ view: LoomView, _ id: String) throws -> CALayer {
+    @MainActor private func layer(_ view: LoomMacPageView, _ id: String) throws -> CALayer {
         try XCTUnwrap(view.attachmentLayers(id: id).first)
     }
 

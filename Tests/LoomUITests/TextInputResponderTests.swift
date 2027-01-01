@@ -13,7 +13,7 @@ final class TextInputResponderTests: XCTestCase {
     func testEditingActionsWithoutADocumentFieldPassToTheNextResponder() throws {
         let doc = try LoomCompiler.compile("Text(\"plain\")")
         let frame = NSRect(x: 0, y: 0, width: 300, height: 200)
-        let view = LoomView(document: doc, frame: frame)
+        let view = openPage(document: doc, frame: frame)
         for action in [#selector(NSResponder.selectAll(_:)), #selector(NSResponder.uppercaseWord(_:)), #selector(NSResponder.lowercaseWord(_:)), #selector(NSResponder.capitalizeWord(_:))] {
             _ = view.perform(action, with: nil)
         }
@@ -130,7 +130,7 @@ final class TextInputResponderTests: XCTestCase {
 
     func testScreensWithoutFieldsHaveNoTextInputResponder() throws {
         let doc = try LoomCompiler.compile(Self.fixture("field-free-screen"))
-        let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 300, height: 200))
+        let view = openPage(document: doc, frame: NSRect(x: 0, y: 0, width: 300, height: 200))
         view.updateNow()
         XCTAssertNil(view.firstTextInputResponder())
     }

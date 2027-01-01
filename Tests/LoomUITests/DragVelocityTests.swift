@@ -5,8 +5,8 @@ import XCTest
 @testable import LoomUI
 
 final class DragVelocityTests: LoomUITestCase {
-    private func makeView(_ extra: String = "") throws -> LoomView {
-        return shown(try loomView("""
+    private func makeView(_ extra: String = "") throws -> LoomMacPageView {
+        return shown(try openPage("""
         state vxs = []
         state vys = []
         state begins = []
