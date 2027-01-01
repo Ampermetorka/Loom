@@ -177,6 +177,102 @@ impl Canvas {
         self.change_runs(coverage, 1, |lut, _, _, value, out| over_color(out, times(source, value), Some(lut)));
     }
 
+    pub fn fill_rect(&mut self, area: &Area, source: [f32; 4]) {
+        if !(source[3] > 0.0) {
+            return;
+        }
+        self.change_with(area, 1, |lut: &mut Table, _, _, line| {
+            over_color(line, source, Some(lut));
+        });
+    }
+
+    pub fn fill_mask(&mut self, area: &Area, source: [f32; 4], mask: &[u8], stride: usize) {
+        if !(source[3] > 0.0) {
+            return;
+        }
+        let part = self.part(area);
+        if part.is_empty() {
+            return;
+        }
+        let Some(src_w) = area.columns.end.checked_sub(area.columns.start).and_then(|v| usize::try_from(v).ok()) else {
+            return;
+        };
+        let Some(src_h) = area.rows.end.checked_sub(area.rows.start).and_then(|v| usize::try_from(v).ok()) else {
+            return;
+        };
+        let valid = stride >= src_w
+            && src_h
+                .checked_sub(1)
+                .and_then(|last| last.checked_mul(stride))
+                .and_then(|base| base.checked_add(src_w))
+                .is_some_and(|end| end <= mask.len());
+        if !valid {
+            return;
+        }
+        let orig_left = area.columns.start;
+        let orig_top = area.rows.start;
+        let solid = (source[3] == 1.0).then(|| levels(times(source, 255.0)));
+        let rows_count = (part.rows.end - part.rows.start) as usize;
+        let cols_count = (part.columns.end - part.columns.start) as usize;
+        if rows_count < 2 || rows_count.saturating_mul(cols_count) < AREA_PER_WORKER.saturating_mul(2) {
+            let mut table = None;
+            let width = self.width();
+            let col_start = (part.columns.start - self.whole.columns.start) as usize;
+            let mut first_row = self.whole.rows.end;
+            let mut last_row = self.whole.rows.start;
+            let mut min_col = part.columns.end;
+            let mut max_col = part.columns.start;
+            let mut row_start = (part.rows.start - self.whole.rows.start) as usize * width;
+            for row in part.rows.clone() {
+                let line = &mut self.pixels[row_start + col_start..][..cols_count];
+                let mask_start = (row - orig_top) as usize * stride + (part.columns.start - orig_left) as usize;
+                if let Some((first_x, last_x)) =
+                    blend_mask_row(line, &mask[mask_start..mask_start + cols_count], source, solid, &mut table)
+                {
+                    first_row = first_row.min(row);
+                    last_row = row + 1;
+                    min_col = min_col.min(part.columns.start + first_x as i64);
+                    max_col = max_col.max(part.columns.start + last_x as i64);
+                }
+                row_start += width;
+            }
+            if first_row < last_row {
+                self.used = self.used.joined(&Area {
+                    columns: min_col..max_col,
+                    rows: first_row..last_row,
+                });
+            }
+            return;
+        }
+        let Some(min_cov) = (1u8..=255).find(|&c| source[3] * BYTE_PART[usize::from(c)] > 0.0) else {
+            return;
+        };
+        let mut active_rows = None::<Range<i64>>;
+        let mut min_col = part.columns.end;
+        let mut max_col = part.columns.start;
+        for row in part.rows.clone() {
+            let mask_start = (row - orig_top) as usize * stride + (part.columns.start - orig_left) as usize;
+            let mask_row = &mask[mask_start..mask_start + cols_count];
+            if let Some(first_nz) = mask_row.iter().position(|&b| b >= min_cov) {
+                let last_nz = mask_row.iter().rposition(|&b| b >= min_cov).unwrap();
+                min_col = min_col.min(part.columns.start + first_nz as i64);
+                max_col = max_col.max(part.columns.start + last_nz as i64 + 1);
+                active_rows = Some(match active_rows {
+                    Some(r) => r.start..row + 1,
+                    None => row..row + 1,
+                });
+            }
+        }
+        let Some(rows) = active_rows else {
+            return;
+        };
+        let tight = Area { columns: min_col..max_col, rows };
+        self.change_with(&tight, 1, |table: &mut Option<Table>, row, first, line| {
+            let mask_start = (row - orig_top) as usize * stride + (first - orig_left) as usize;
+            blend_mask_row(line, &mask[mask_start..mask_start + line.len()], source, solid, table);
+        });
+    }
+
     pub(crate) fn change_runs(
         &mut self,
         coverage: &Runs,
@@ -336,6 +432,87 @@ impl Table {
 }
 
 const TABLE_FROM: usize = 32;
+
+const BYTE_PART: [f32; 256] = {
+    let mut parts = [0.0; 256];
+    let mut i = 0;
+    while i < 256 {
+        parts[i] = i as f32 / 255.0;
+        i += 1;
+    }
+    parts
+};
+
+fn blend_mask_row(
+    line: &mut [Level],
+    mask_row: &[u8],
+    source: Color,
+    solid: Option<Level>,
+    table: &mut Option<Table>,
+) -> Option<(usize, usize)> {
+    let len = mask_row.len();
+    let mut x = 0;
+    let mut first = len;
+    let mut last = 0;
+    while x < len {
+        while let Some(chunk) = mask_row[x..].first_chunk::<8>() {
+            if u64::from_ne_bytes(*chunk) != 0 {
+                break;
+            }
+            x += 8;
+        }
+        while x < len && mask_row[x] == 0 {
+            x += 1;
+        }
+        if x >= len {
+            break;
+        }
+        let start = x;
+        let cov = mask_row[x];
+        x += 1;
+        let fill = u64::from_ne_bytes([cov; 8]);
+        while let Some(chunk) = mask_row[x..].first_chunk::<8>() {
+            if u64::from_ne_bytes(*chunk) != fill {
+                break;
+            }
+            x += 8;
+        }
+        while x < len && mask_row[x] == cov {
+            x += 1;
+        }
+        if cov == 255
+            && let Some(filled) = solid
+        {
+            line[start..x].fill(filled);
+            first = first.min(start);
+            last = x;
+        } else {
+            let color = if cov == 255 {
+                source
+            } else {
+                times(source, BYTE_PART[usize::from(cov)])
+            };
+            if color[3] > 0.0 {
+                let span = &mut line[start..x];
+                if color[3] == 1.0 {
+                    span.fill(levels(times(color, 255.0)));
+                } else if span.len() < LANES / 2 {
+                    for pixel in span {
+                        *pixel = over(color, *pixel);
+                    }
+                } else if span.len() < TABLE_FROM {
+                    over_color(span, color, None);
+                } else {
+                    let lut = table.get_or_insert_with(Table::default);
+                    over_color(span, color, Some(lut));
+                }
+                first = first.min(start);
+                last = x;
+            }
+        }
+    }
+    (first < last).then_some((first, last))
+}
 
 #[inline(always)]
 fn blocks_equal(a: &Levels, b: &Levels) -> bool {
@@ -986,5 +1163,133 @@ mod tests {
             assert_eq!(got.bytes(), want.bytes(), "pixel mismatch in case {case}");
             assert_eq!(got.used(), want.used(), "used area mismatch in case {case}");
         }
+    }
+
+    #[test]
+    fn byte_part_table_matches_exact_division() {
+        for i in 0..=255u8 {
+            assert_eq!(super::BYTE_PART[usize::from(i)].to_bits(), (f32::from(i) / 255.0).to_bits());
+        }
+    }
+
+    #[test]
+    fn fill_mask_and_fill_rect_match_fill_across_edges_and_coverage() {
+        use super::{Area, Canvas};
+        use crate::runs::{Run, Runs};
+
+        let fill_with_runs = |canvas: &mut Canvas, area: &Area, source: Color, mask: &[u8], stride: usize| {
+            let mut rows = Runs::default();
+            rows.top = area.rows.start;
+            let width = (area.columns.end - area.columns.start) as usize;
+            for y in area.rows.clone() {
+                let start = (y - area.rows.start) as usize * stride;
+                let row = &mask[start..start + width];
+                let mut x = area.columns.start;
+                for same in row.chunk_by(|a, b| a == b) {
+                    let end = x + same.len() as i64;
+                    if same[0] != 0 {
+                        rows.runs.push(Run { start: x, end, value: f32::from(same[0]) / 255.0 });
+                    }
+                    x = end;
+                }
+                rows.ends.push(rows.runs.len());
+            }
+            canvas.fill(source, &rows);
+        };
+
+        let mut seed: u64 = 0x9e37_79b9_7f4a_7c15;
+        let mut next = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            seed
+        };
+        for case in 0..80 {
+            let ox = (next() % 21) as i64 - 10;
+            let oy = (next() % 21) as i64 - 10;
+            let w = (next() % 64) as usize + 1;
+            let h = (next() % 48) as usize + 1;
+            let mut got = Canvas::new(ox, oy, w, h).unwrap();
+            let mut want = Canvas::new(ox, oy, w, h).unwrap();
+            if case % 3 != 0 {
+                let init: Vec<u8> = (0..w * h * 4).map(|_| (next() >> 32) as u8).collect();
+                got.replace_bytes(&init);
+                want.replace_bytes(&init);
+            }
+            let ax = ox + (next() % (w as u64 + 16)) as i64 - 8;
+            let ay = oy + (next() % (h as u64 + 16)) as i64 - 8;
+            let aw = (next() % 80) as usize + 1;
+            let ah = (next() % 48) as usize + 1;
+            let stride = aw + (next() % 9) as usize;
+            let mask: Vec<u8> = match case % 5 {
+                0 => vec![0; stride * ah],
+                1 => vec![255; stride * ah],
+                2 => (0..stride * ah).map(|i| (i % 256) as u8).collect(),
+                3 => (0..stride * ah).map(|i| if i % 13 < 9 { 0 } else { ((i * 37) % 256) as u8 }).collect(),
+                _ => (0..stride * ah).map(|_| (next() >> 40) as u8).collect(),
+            };
+            let a = match case % 4 {
+                0 => 0.0,
+                1 => 1.0,
+                _ => ((next() % 254) + 1) as f32 / 255.0,
+            };
+            let source = [
+                ((next() % 256) as f32 / 255.0) * a,
+                ((next() % 256) as f32 / 255.0) * a,
+                ((next() % 256) as f32 / 255.0) * a,
+                a,
+            ];
+            let area = Area { columns: ax..ax + aw as i64, rows: ay..ay + ah as i64 };
+            got.fill_mask(&area, source, &mask, stride);
+            fill_with_runs(&mut want, &area, source, &mask, stride);
+            assert_eq!(got.bytes(), want.bytes(), "fill_mask mismatch in case {case}");
+            if case % 3 == 0 && case % 5 == 0 {
+                assert!(got.used().is_empty(), "empty mask expanded used in case {case}");
+            }
+
+            let mut got_rect = Canvas::new(ox, oy, w, h).unwrap();
+            let mut want_rect = Canvas::new(ox, oy, w, h).unwrap();
+            let full_mask = vec![255u8; aw * ah];
+            got_rect.fill_rect(&area, source);
+            fill_with_runs(&mut want_rect, &area, source, &full_mask, aw);
+            assert_eq!(got_rect.bytes(), want_rect.bytes(), "fill_rect mismatch in case {case}");
+            assert_eq!(got_rect.used(), want_rect.used(), "fill_rect used mismatch in case {case}");
+        }
+
+        let area = Area { columns: 0..512, rows: 0..512 };
+        let mut big_got = Canvas::new(0, 0, 512, 512).unwrap();
+        let mut big_want = Canvas::new(0, 0, 512, 512).unwrap();
+        let mut big_mask = vec![0u8; 512 * 512];
+        for y in 16..496 {
+            for x in 20..492 {
+                big_mask[y * 512 + x] = ((x * 7 + y * 13) % 256) as u8;
+            }
+        }
+        let source = [0.2 * 0.6, 0.5 * 0.6, 0.9 * 0.6, 0.6];
+        big_got.fill_mask(&area, source, &big_mask, 512);
+        fill_with_runs(&mut big_want, &area, source, &big_mask, 512);
+        assert_eq!(big_got.bytes(), big_want.bytes());
+        assert_eq!(big_got.used(), &Area { columns: 20..492, rows: 16..496 });
+
+        let mut big_zero = Canvas::new(0, 0, 512, 512).unwrap();
+        big_zero.fill_mask(&area, source, &vec![0u8; 512 * 512], 512);
+        assert!(big_zero.used().is_empty());
+        assert!(big_zero.is_clear());
+
+        let par_area = Area { columns: 0..1024, rows: 0..512 };
+        let mut par_got = Canvas::new(0, 0, 1024, 512).unwrap();
+        let mut par_want = Canvas::new(0, 0, 1024, 512).unwrap();
+        let mut par_mask = vec![0u8; 1024 * 512];
+        for y in 12..500 {
+            for x in 24..1000 {
+                par_mask[y * 1024 + x] = ((x * 5 + y * 11) % 256) as u8;
+            }
+        }
+        par_got.fill_mask(&par_area, source, &par_mask, 1024);
+        fill_with_runs(&mut par_want, &par_area, source, &par_mask, 1024);
+        assert_eq!(par_got.bytes(), par_want.bytes());
+        assert_eq!(par_got.used(), &Area { columns: 24..1000, rows: 12..500 });
+
+        let mut extreme = Canvas::new(0, 0, 8, 8).unwrap();
+        extreme.fill_mask(&Area { columns: i64::MIN..i64::MAX, rows: 0..1 }, source, &[255; 8], 8);
+        assert!(extreme.used().is_empty());
     }
 }

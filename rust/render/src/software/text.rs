@@ -14,7 +14,7 @@ use crate::{
     turns::turned_scale,
     word_dust::{SIDE, specks, visible_words},
 };
-use loom_pixels::{Area, Element, Image, Outline, Place, Run, Runs};
+use loom_pixels::{Area, Element, Image, Outline, Place};
 
 fn faded(color: u32, opacity: f64) -> u32 {
     if opacity == 1. {
@@ -393,7 +393,6 @@ impl Painter<'_> {
         }
         let (visible, _, rate) = visible_words(words, transform, size);
         let rgb = packed(color, 1.) & !255;
-        let mut rows = Runs::default();
         for (index, word) in visible.enumerate() {
             specks(word, index as u64 + 1, rate, time, |x, y, alpha| {
                 remaining = remaining.checked_sub(1).ok_or(Error::Limit)?;
@@ -401,19 +400,12 @@ impl Painter<'_> {
                 if !part.positive() {
                     return Ok(());
                 }
-                let run = Run {
-                    start: part.left.round() as i64,
-                    end: part.right.round() as i64,
-                    value: 1.,
+                let area = Area {
+                    columns: part.left.round() as i64..part.right.round() as i64,
+                    rows: part.top.round() as i64..part.bottom.round() as i64,
                 };
-                rows.top = part.top.round() as i64;
-                let height = (part.bottom.round() as i64 - rows.top) as usize;
-                rows.runs.clear();
-                rows.runs.resize(height, run);
-                rows.ends.clear();
-                rows.ends.extend(1..=height);
                 let ink = rgb | u32::from((color[3] * (alpha * opacity) * 255.).round() as u8);
-                image.ink().canvas_mut().fill(bgra(ink), &rows);
+                image.ink().canvas_mut().fill_rect(&area, bgra(ink));
                 Ok(())
             })?;
         }
@@ -628,9 +620,8 @@ impl Painter<'_> {
         if !line.valid() {
             return Err(Error::Geometry.into());
         }
-        let mut runs = Runs::default();
         source.glyphs(line, self.scale as f32, &mut |glyph| match glyph {
-            Glyph::Mask(mask) => mask.paint(image, clip, &mut runs),
+            Glyph::Mask(mask) => mask.paint(image, clip),
             Glyph::Picture(picture) => picture.paint(image, clip),
         })
     }
@@ -675,7 +666,6 @@ impl GlyphMask<'_> {
         &self,
         image: &mut PictureLayer,
         clip: Edges,
-        rows: &mut Runs,
     ) -> Result<(), PaintError> {
         if self.width == 0
             || !self.coverage.len().is_multiple_of(self.width)
@@ -687,34 +677,16 @@ impl GlyphMask<'_> {
         let Some(area) = seen(self.origin, [self.width, height], clip)? else {
             return Ok(());
         };
-        let [left, top] = self.origin.map(i64::from);
-        let (first, last) = (area.columns.start, area.columns.end);
-        let (from, to) = (area.rows.start, area.rows.end);
-        rows.top = from;
-        rows.runs.clear();
-        rows.ends.clear();
-        for y in from..to {
-            let start = (y - top) as usize * self.width + (first - left) as usize;
-            let row = &self.coverage[start..start + (last - first) as usize];
-            let mut x = first;
-            for same in row.chunk_by(|a, b| a == b) {
-                let end = x + same.len() as i64;
-                if same[0] != 0 {
-                    rows.runs.push(Run {
-                        start: x,
-                        end,
-                        value: f32::from(same[0]) / 255.,
-                    });
-                }
-                x = end;
-            }
-            rows.ends.push(rows.runs.len());
-        }
         let [r, g, b, a] = self.rgba;
+        if a == 0. {
+            return Ok(());
+        }
+        let [left, top] = self.origin.map(i64::from);
+        let offset = (area.rows.start - top) as usize * self.width + (area.columns.start - left) as usize;
         image
             .ink()
             .canvas_mut()
-            .fill([b * a, g * a, r * a, a], rows);
+            .fill_mask(&area, [b * a, g * a, r * a, a], &self.coverage[offset..], self.width);
         Ok(())
     }
 }

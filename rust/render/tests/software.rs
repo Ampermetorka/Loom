@@ -4217,3 +4217,75 @@ fn a_shape_without_a_colour_draws_nothing_and_a_background_takes_the_corners_of_
         assert_eq!(alpha, [false, false, true, true, true, true], "{source}");
     }
 }
+
+#[test]
+fn glyph_masks_handle_coverage_opacity_clips_and_empty_bounds() {
+    struct Suite;
+    impl GlyphSource for Suite {
+        fn glyphs(
+            &self,
+            line: TextLine,
+            scale: f32,
+            draw: &mut dyn FnMut(Glyph<'_>) -> Result<(), PaintError>,
+        ) -> Result<(), PaintError> {
+            let ramp: Vec<u8> = (0..=255u8).collect();
+            let zero = [0u8; 16];
+            draw(GlyphMask { origin: [0, 0], width: 16, coverage: &ramp, rgba: [0.25, 0.5, 0.75, line.opacity] }.into())?;
+            draw(GlyphMask { origin: [-2, -2], width: 4, coverage: &[255; 16], rgba: [1., 0., 0., 1.] }.into())?;
+            draw(GlyphMask { origin: [14, 14], width: 4, coverage: &[200; 16], rgba: [0., 1., 0., 0.5] }.into())?;
+            draw(GlyphMask { origin: [2, 2], width: 4, coverage: &zero, rgba: [0., 0., 1., 1.] }.into())?;
+            draw(GlyphMask { origin: [2, 2], width: 4, coverage: &[], rgba: [1., 1., 1., 1.] }.into())?;
+            draw(GlyphMask { origin: [0, 0], width: 4, coverage: &[255; 16], rgba: [1., 1., 1., 0.] }.into())?;
+            draw(Glyph::Picture(GlyphPicture {
+                origin: [(line.x * scale) as i32 + 4, (line.baseline * scale) as i32 + 4],
+                width: 2,
+                bgra: &[10, 20, 30, 200, 40, 50, 60, 255, 70, 80, 90, 128, 100, 110, 120, 255],
+                opacity: 0.5,
+            }))
+        }
+    }
+
+    let surf = Surface { width: 16., height: 16., scale: 1., effects: true };
+    let frame = RuntimeFrame { display: &Display::default(), resources: &() };
+    let line = TextLine { block: 1, line: 0, x: 0., baseline: 0., scale: 1., opacity: 0.6, tint: None };
+    let list = DisplayList { commands: &[Command::Text(0)], text: &[line], ..Default::default() };
+    let image = paint_with_text(surf, list, frame, &Suite).unwrap();
+    let px = image.bgra().as_chunks::<4>().0;
+    assert_eq!(px[0], [0, 0, 255, 255]);
+    let ga = 0.5 * (200.0f32 / 255.0);
+    let under = [0.75f32 * 0.6, 0.5 * 0.6, 0.25 * 0.6, 0.6];
+    let over_green = [0.0f32, ga, 0.0, ga];
+    let expected_corner: [u8; 4] = std::array::from_fn(|i| ((over_green[i] + under[i] * (1.0 - ga)) * 255.0).round() as u8);
+    assert_eq!(px[15 * 16 + 15], expected_corner);
+    let c = 100.0f32 / 255.0;
+    let a = 0.6 * c;
+    assert_eq!(px[6 * 16 + 4], [(0.75 * a * 255.).round() as u8, (0.5 * a * 255.).round() as u8, (0.25 * a * 255.).round() as u8, (a * 255.).round() as u8]);
+    let clipped = DisplayList {
+        layers: &[Layer::RoundedClip(BoxShape {
+            frame: Frame { x: 0., y: 0., width: 16., height: 16. },
+            radii: [6.; 4],
+            smooth: false,
+        })],
+        commands: &[Command::Group { layer: 0, children: 1 }, Command::Text(0)],
+        text: &[line],
+        ..Default::default()
+    };
+    let round = paint_with_text(surf, clipped, frame, &Suite).unwrap();
+    assert_eq!(round.bgra().as_chunks::<4>().0[0], [0, 0, 0, 0]);
+    let faded = DisplayList {
+        layers: &[Layer::Opacity(0.5)],
+        commands: &[Command::Group { layer: 0, children: 1 }, Command::Text(0)],
+        text: &[line],
+        ..Default::default()
+    };
+    let half = paint_with_text(surf, faded, frame, &Suite).unwrap();
+    assert_eq!(half.bgra().as_chunks::<4>().0[0][3], 128);
+    let zero_layer = DisplayList {
+        layers: &[Layer::Clip(Frame { x: 0., y: 0., width: 0., height: 0. })],
+        commands: &[Command::Group { layer: 0, children: 1 }, Command::Text(0)],
+        text: &[line],
+        ..Default::default()
+    };
+    let empty = paint_with_text(surf, zero_layer, frame, &Suite).unwrap();
+    assert!(empty.bgra().iter().all(|&b| b == 0));
+}
