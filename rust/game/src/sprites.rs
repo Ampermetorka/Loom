@@ -128,6 +128,7 @@ struct FrameClock {
     frame_start: f64,
     frame_end: HoldTime,
     frames: u32,
+    clip_start: f64,
     rate: f32,
     holds: Arc<[f64]>,
 }
@@ -137,7 +138,7 @@ impl FrameClock {
         let frame_end = clip.hold(index);
         let frame_start = if frame_end.is_finite() { 0.0 } else { f64::NAN };
         let frame_end = HoldTime { seconds: frame_end, correction: 0.0 };
-        Self { seconds, error: 0.0, frame_start, frame_end, frames: 0, rate: clip.fps, holds: clip.holds.clone() }
+        Self { seconds, error: 0.0, frame_start, frame_end, frames: 0, clip_start: 0.0, rate: clip.fps, holds: clip.holds.clone() }
     }
 
     fn matches(&self, clip: &SpriteClip) -> bool {
@@ -152,13 +153,14 @@ impl FrameClock {
     }
 
     fn enter(&mut self, clip: &SpriteClip, index: usize) {
+        self.frame_start = self.frame_end.boundary();
         if clip.holds.is_empty() {
-            self.frame_start = self.frame_end.seconds;
-            self.frame_end.seconds = f64::from(self.frames + 1) / f64::from(clip.fps);
+            self.frame_end = HoldTime {
+                seconds: self.clip_start + f64::from(self.frames + 1) / f64::from(clip.fps),
+                correction: 0.0,
+            };
         } else {
-            let hold = clip.hold(index);
-            self.frame_end.add(hold);
-            self.frame_start = self.frame_end.seconds - hold;
+            self.frame_end.add(clip.hold(index));
         }
     }
 }
@@ -306,13 +308,12 @@ impl SpriteAnimator {
                 self.clock = None;
                 return before != (self.clip, self.index);
             }
-            let end = clock.frame_end.seconds;
-            if clock.seconds.next_up() < clock.frame_end.boundary() || end.is_nan() {
+            let end = clock.frame_end.boundary();
+            if clock.seconds.next_up() < end || end.is_nan() {
                 break;
             }
             clock.frames += 1;
             self.time = max(0.0, clock.seconds - end);
-            let mut same = true;
             if self.index + 1 < clip.frames.len() {
                 self.index += 1;
             } else if clip.repeats {
@@ -325,13 +326,15 @@ impl SpriteAnimator {
                     self.time = 0.0;
                     break;
                 };
-                same = false;
                 clip = &sheet.clips[next];
                 self.clip = next as i64;
                 self.index = 0;
-                *clock = FrameClock::start(clip, 0, self.time);
+                clock.frames = 0;
+                clock.clip_start = end;
+                clock.rate = clip.fps;
+                clock.holds = clip.holds.clone();
             }
-            if same {
+            if clip.is_animated() {
                 clock.enter(clip, self.index);
             }
             fire(clip, self.clip, self.index, &mut event);

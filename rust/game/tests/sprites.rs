@@ -302,6 +302,30 @@ fn holds_in_small_steps_match_one_big_step() {
 }
 
 #[test]
+fn a_chained_clip_enters_its_marked_frame_on_the_decimal_boundary() {
+    let land = SpriteClip {
+        repeats: false,
+        next: Some("idle".into()),
+        ..SpriteClip::new("land", &[0], 0.0).with_holds(&[0.1])
+    };
+    let idle = SpriteClip {
+        events: vec![event(1, "blink")],
+        ..SpriteClip::new("idle", &[1, 2], 20.0)
+    };
+    let sheet = SpriteSheet::new("hero", [8, 8], 3, vec![land, idle]);
+    let (mut player, mut heard) = (SpriteAnimator::default(), Heard::default());
+    advance(&mut player, 0.15, &sheet, &mut heard);
+    assert_eq!(heard.ends, [0]);
+    assert_eq!(heard.events, ["blink"]);
+    assert_eq!((player.clip(), player.index()), (1, 1));
+    advance(&mut player, 0.049, &sheet, &mut heard);
+    assert_eq!(player.index(), 1);
+    advance(&mut player, 0.001, &sheet, &mut heard);
+    assert_eq!(player.index(), 0);
+    assert_eq!(heard.events, ["blink"]);
+}
+
+#[test]
 fn holds_bring_events_and_the_next_clip() {
     let sheet = held(false, Some("idle"), vec![event(1, "step"), event(2, "land")]);
     let (mut animator, mut heard) = (SpriteAnimator::default(), Heard::default());
