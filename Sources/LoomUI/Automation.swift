@@ -40,8 +40,7 @@ extension LoomView {
 extension LoomView {
     @_spi(LoomTools) public func automationSelect(_ element: Element, index: Int) -> Bool {
         guard AutomationActionPolicy.canSelect(isSegments: element.kind == .segments, disabled: element.style.disabled, busy: isBusy(element)) else { return false }
-        let count = LoomSegmentOption.read(element.style.steps).count
-        pickSegment(element, index, changed: index != LoomSegmentSelection.index(of: element.style.value, count: count, overlapping: element.style.overlapping))
+        pickSegment(element, index, changed: Double(index) != element.style.value)
         return true
     }
 

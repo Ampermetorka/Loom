@@ -1722,8 +1722,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     public func pick(_ e: Element, _ index: Int) {
         hostActivation?(e)
-        let shown = LoomSegmentSelection.index(of: currentValue(e.style), count: LoomSegmentOption.read(e.style.steps).count, overlapping: e.style.overlapping)
-        if index != shown { change(e, .int(index)) }
+        if Double(index) != currentValue(e.style) { change(e, .int(index)) }
         if let action = e.style.onTap { runtime.perform(action: action, on: e, arguments: [.int(index)], directInput: true) }
     }
 
