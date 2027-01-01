@@ -1113,3 +1113,74 @@ fn a_layers_panel_takes_the_tap_of_its_view() {
     scene.click([100., 100.]);
     assert_eq!(scene.screen.take().len(), 1);
 }
+
+#[test]
+fn a_busy_scene_does_not_send_taps() {
+    for (own, around) in [(".busy(wait)", ""), ("", ".busy(wait)")] {
+        let source = format!(r#"
+            state wait = false
+            state taps = 0
+            state hovers = 0
+            on tap3d(id, x, y, z) {{ taps += 1 }}
+            on hover3d(id, x, y, z) {{ if id != "" {{ hovers += 1 }} }}
+            ZStack {{ {BOX}.frame(width: 200, height: 200){own} }}{around}
+        "#);
+        let mut scene = Scene::sized(&source, 200., 200.);
+        let point = [100., 100.];
+        scene.click(point);
+        assert_eq!(scene.state("taps"), "1");
+        scene.hover(point);
+        assert_eq!(scene.state("hovers"), "1");
+        scene.hover(AWAY);
+        scene.set("wait", Input::Bool(true));
+        scene.click(point);
+        scene.hover(point);
+        assert_eq!(scene.states(["taps", "hovers"]), ["1", "1"], "{own} {around}");
+        scene.hover(AWAY);
+        scene.set("wait", Input::Bool(false));
+        scene.down(point);
+        scene.set("wait", Input::Bool(true));
+        scene.up(point);
+        assert_eq!(scene.state("taps"), "1", "became busy while held: {own} {around}");
+        scene.set("wait", Input::Bool(false));
+        scene.click(point);
+        assert_eq!(scene.state("taps"), "2");
+    }
+}
+
+#[test]
+fn a_busy_foreground_scene_still_blocks_the_scene_behind_it() {
+    let mut scene = Scene::open(r#"
+        state wait = false
+        state taps = ""
+        state seen = ""
+        on tap3d(id, x, y, z) { taps = taps + "[" + id + "]" }
+        on hover3d(id, x, y, z) { if id != "" { seen = seen + "[" + id + "]" } }
+        ZStack(alignment: .topLeading) {
+            Scene3D(camera: .ortho(size: 4, position: [0, 0, 10])) {
+                Mesh(.box).size([7, 5, 1]).id("back")
+            }.frame(width: 400, height: 300)
+            Scene3D(camera: .ortho(size: 2, position: [0, 0, 5])) {
+                Mesh(.box).size(1).id("front")
+            }.frame(width: 120, height: 120).offset(x: 260, y: 160).busy(wait)
+        }.frame(width: 400, height: 300)
+    "#);
+    let front = [320., 220.];
+    let back = [200., 150.];
+    scene.click(front);
+    scene.hover(front);
+    assert_eq!(scene.states(["taps", "seen"]), ["[front]", "[front]"]);
+    scene.hover(AWAY);
+    scene.set("wait", Input::Bool(true));
+    scene.click(front);
+    scene.hover(front);
+    assert_eq!(scene.states(["taps", "seen"]), ["[front]", "[front]"]);
+    scene.click(back);
+    scene.hover(back);
+    assert_eq!(scene.states(["taps", "seen"]), ["[front][back]", "[front][back]"]);
+    scene.hover(AWAY);
+    scene.set("wait", Input::Bool(false));
+    scene.click(front);
+    scene.hover(front);
+    assert_eq!(scene.states(["taps", "seen"]), ["[front][back][front]", "[front][back][front]"]);
+}

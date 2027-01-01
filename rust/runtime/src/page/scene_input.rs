@@ -167,6 +167,9 @@ impl Page<'_> {
     fn held_point(&mut self, scene: u64, point: Point) -> Option<[f64; 2]> {
         let at = self.layout.mounted_instance(InstanceId(scene))?;
         let local = self.text_point(point, at)?;
+        if self.interaction.as_ref()?.view.targets().get(at as usize)?.control.busy {
+            return None;
+        }
         self.scene_point(at, local)
     }
 
@@ -195,7 +198,7 @@ impl Page<'_> {
             });
         let Some(hit) = hit else { return Ok(None) };
         let item = items[hit.instance as usize];
-        if item.kind != scene {
+        if item.kind != scene || view.targets[hit.instance as usize].control.busy {
             return Ok(None);
         }
         Ok(self
