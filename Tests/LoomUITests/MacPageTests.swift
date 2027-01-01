@@ -2028,6 +2028,26 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
 
+    func testBothPagesHoldARowForOneUpdateAndKeepNewRowsQuiet() throws {
+        try onBothPages("""
+            state rows = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+            ScrollView { List(spacing: 0) { for r in rows key r { Rect().fill(.accent).frame(height: 50).fillWidth().transition("fade/5") }.rowHeight(50) } }.fillWidth().fillHeight().id("feed")
+            """) { app, host, choice in
+            host.scrollRows(in: "feed", to: 110, animated: false)
+            let place = try XCTUnwrap(host.rowPosition(in: "feed"))
+            XCTAssertEqual(place.key, .int(3), choice)
+            host.holdRows(in: "feed", at: place, once: true, updatesNow: false)
+            XCTAssertEqual(host.scrollView("feed")?.scrollOffset.y, 110, choice)
+            app.set(["rows": .list((-1 ..< 13).map { .int($0) })])
+            host.updateQuietly()
+            XCTAssertEqual(host.scrollView("feed")?.scrollOffset.y, 210, choice)
+            let settled = try pixels(app)
+            app.set(["rows": .list((-3 ..< 13).map { .int($0) })])
+            host.updateQuietly()
+            XCTAssertEqual(host.scrollView("feed")?.scrollOffset.y, 310, choice)
+            XCTAssertEqual(try pixels(app), settled, choice)
+        }
+    }
 
 
     func testADirectPageTellsThePhasesOfALiveScroll() throws {
