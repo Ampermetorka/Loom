@@ -629,6 +629,9 @@ fn the_editor_shows_the_warnings_of_loomc_check() {
     let import = "import parts from \"./parts.loom\"\n";
     assert!(lines(&format!("{import}VStack {{ parts.Badge() }}"), &module).is_empty());
     assert_eq!(lines(&format!("{import}VStack {{ parts.Chip() }}"), &module), [4]);
+    let save = "component Save(id) {\n    Button(\"Save\") { emit(\"save\", id) }\n}";
+    let row = "VStack { Save(1); Save(2) }.accessibility(\"Ana\", role: \"row\")";
+    assert_eq!(lines(&format!("{save}\n{row}"), &page), [1]);
 }
 
 #[test]
