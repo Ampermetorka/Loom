@@ -128,38 +128,26 @@ impl Program {
         if self.lacks(text) {
             return Some(read(&mut |_| None));
         }
-        let mut is_over = false;
-        let mut check = |found: Result<Option<Match>, Exhausted>| {
-            is_over |= found.is_err();
-            found.ok().flatten()
-        };
         let mut scratch = Scratch::default();
-        let result = match &self.engine {
-            Engine::Invalid => return None,
+        match &self.engine {
+            Engine::Invalid => None,
+            Engine::Search(search) => Some(read(&mut |from| search.find(text, from, &mut scratch))),
+            Engine::Exact(exact) => Some(exact.read(text, read)),
             Engine::Sequence(sequence) => {
-                let mut budget = WORK_LIMIT.max(text.len() * 8);
-                read(&mut |from| check(sequence.find(text, from, &mut budget)))
-            }
-            Engine::Search(search) => read(&mut |from| check(search.within_budget(text, from, &mut scratch))),
-            Engine::Exact(exact) => return Some(exact.read(text, read)),
-        };
-        if !is_over {
-            return Some(result);
-        }
-        if let Engine::Sequence(_) = self.engine {
-            is_over = false;
-            let search = Search::new(Pattern::parse(&self.pattern)?, group);
-            let result = read(&mut |from| {
-                search.within_budget(text, from, &mut scratch).unwrap_or_else(|_| {
-                    is_over = true;
-                    None
-                })
-            });
-            if !is_over {
-                return Some(result);
+                let (mut budget, mut is_over) = (WORK_LIMIT.max(text.len() * 8), false);
+                let result = read(&mut |from| {
+                    sequence.find(text, from, &mut budget).unwrap_or_else(|_| {
+                        is_over = true;
+                        None
+                    })
+                });
+                if !is_over {
+                    return Some(result);
+                }
+                let search = Search::new(Pattern::parse(&self.pattern)?, group);
+                Some(read(&mut |from| search.find(text, from, &mut scratch)))
             }
         }
-        Some(Exact::new(Pattern::parse(&self.pattern)?, group).read(text, read))
     }
 
     pub fn extract<'a>(&self, text: &'a str) -> Option<&'a str> {

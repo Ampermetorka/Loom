@@ -112,19 +112,41 @@ fn refuses_groups_and_matches_over_the_limit() {
 }
 
 #[test]
-fn stops_when_the_work_is_used_up() {
+fn a_search_that_reads_to_the_end_loses_no_match() {
     let long = "a".repeat(INPUT_LIMIT);
-    for (text, pattern, count) in
-        [(&long[..], "a*b|a", 6), (&long, "(a*b)|a", 7), (&long, "(a?)*b|a", 3), (&long[..300], "(a?)*b|a", 25)]
-    {
-        assert_eq!(all(text, pattern).len(), count, "{pattern}");
+    for (text, pattern) in [(&long[..], "a*b|a"), (&long, "(a*b)|a"), (&long, "(a?)*b|a"), (&long[..300], "(a?)*b|a")] {
+        assert_eq!(all(text, pattern), ["a"; 64], "{pattern}");
     }
     assert_eq!(all(&(long[..4000].to_string() + "b"), "(a*)*b").len(), 1);
     let wide = "中".repeat(200) + &"ab".repeat(300);
-    assert_eq!(all(&wide, "([\0-Ж]*x中)|[\0-Ж]").len(), 36);
+    assert_eq!(all(&wide, "([\0-Ж]*x中)|[\0-Ж]"), ["a", "b"].repeat(32));
     assert_eq!(all(&"é".repeat(150), &"^".repeat(128)), [""]);
     let entered = ["(b?)*".repeat(6), "()+".repeat(20), "c|a".to_string()].concat();
-    assert_eq!(all(&long[..696], &entered).len(), 37);
+    assert_eq!(all(&long[..696], &entered), ["a"; 64]);
+}
+
+#[test]
+fn finds_every_match_in_a_long_text() {
+    assert_eq!(all(&"milk (2 ".repeat(431), r"\w+(\s*\([^)]*\))?"), ["milk", "2"].repeat(32));
+    assert_eq!(all(&"молоко (2 ".repeat(150), r"\p{L}+(\s*\([^)]*\))?"), ["молоко"; 64]);
+    assert_eq!(all("ёж", r"\p{L}*x|\p{L}"), ["ё", "ж"]);
+    assert_eq!(all("a", "(^a*)+"), ["a"]);
+    assert_eq!(all(&("a".repeat(1000) + " abc"), "a*bc"), ["abc"]);
+    assert_eq!(find_all(&"a".repeat(400), "(a?)*b|(a)", 64, 2).unwrap(), ["a"; 64]);
+}
+
+#[test]
+fn extracts_from_every_text_it_matches() {
+    let (text, pattern) = ("a".repeat(900) + "!", r"b*((\s*|(b*)*)*b*){2,}!");
+    assert_eq!(matches(&text, pattern), Some(true));
+    assert_eq!(extract(&text, pattern, 0), Some("!"));
+    assert_eq!(extract(&"a".repeat(4000), "a(a*)*^", 0), None);
+    let tail = ["(", &"|".repeat(58), ")*", &"a".repeat(62), "^"].concat();
+    assert_eq!(extract(&"a".repeat(511), &tail, 0), None);
+    let tail = ["(", &"|".repeat(58), ")(){29,}^"].concat();
+    assert_eq!(extract(&"a".repeat(535), &tail, 2), Some(""));
+    let text = "a".repeat(520);
+    assert_eq!(find_all(&text, "((|){39}a?)*", 64, 0), Some(vec![text.as_str(), ""]));
 }
 
 #[test]

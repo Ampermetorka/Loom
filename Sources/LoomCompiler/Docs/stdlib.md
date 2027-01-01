@@ -59,7 +59,7 @@ Functions can also use method syntax, for example `names.unique().join(", ")`.
 | Format a template | `format("{0} of {1}", current, total)` substitutes zero-based placeholders. It also accepts `%@`, `%d`, positional `%1$@`, and `%%`. |
 | Work with numbers | `min(a, b)`, `max(a, b)`, `clamp(value, 0, 100)`, `round(value)`, `abs(value)`, `pow(2, 8)`, `sqrt(16)` |
 | Encode and identify | `sha256("abc")` returns lowercase SHA-256 hex. `base64(text)` and `base64Decode(encoded)` use UTF-8 and return `nil` for invalid Base64 or UTF-8. `uuid("inbox:42")` derives a stable version-8 UUID from the seed string. |
-| Test a pattern | `regexMatches("ticket42", "^[a-z]+[0-9]+$")` returns a boolean, or `nil` for an unsupported pattern or an input over budget. `regexExtract(text, pattern, group?)` returns the first match (or a group of it), `regexFindAll(text, pattern, limit?, group?)` every match. |
+| Test a pattern | `regexMatches("ticket42", "^[a-z]+[0-9]+$")` returns a boolean, or `nil` for an unsupported pattern or an input over budget. `regexExtract(text, pattern, group?)` returns the first match (or a group of it), `regexFindAll(text, pattern, limit?, group?)` every match up to `limit`, which is 32 if you leave it out and is kept between 1 and 64. |
 
 `parseInt` and `parseDouble` skip trimming when the input starts and ends with printable nonspace ASCII. Other string inputs still trim whitespace and newlines before conversion.
 

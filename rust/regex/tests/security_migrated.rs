@@ -1,11 +1,10 @@
 #![forbid(unsafe_code)]
 
 use loom_regex::{extract, find_all, matches};
-use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 #[test]
-fn regex_work_budget_never_returns_a_cut_off_match() {
+fn regex_long_text_never_returns_a_cut_off_match() {
     let input = "a".repeat(3000);
     let pattern = "a*".repeat(8);
     assert_eq!(extract(&input, &pattern, 0), Some(input.as_str()));
@@ -13,10 +12,7 @@ fn regex_work_budget_never_returns_a_cut_off_match() {
     assert_eq!(extract("aaaa", &pattern, 0), Some("aaaa"));
 
     let repeated = "x<".repeat(1500);
-    let found = find_all(&repeated, "<.*>|x", 64, 0).unwrap();
-    let unique: HashSet<&str> = found.iter().copied().collect();
-    assert_eq!(unique, HashSet::from(["x"]));
-    assert!(found.len() < 64);
+    assert_eq!(find_all(&repeated, "<.*>|x", 64, 0), Some(vec!["x"; 64]));
 }
 
 #[test]

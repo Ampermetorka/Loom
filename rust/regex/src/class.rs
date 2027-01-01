@@ -206,7 +206,7 @@ impl Class {
         self.bytes[0] & other.bytes[0] != 0 || self.bytes[1] & other.bytes[1] != 0 || self.is_wide() && other.is_wide()
     }
 
-    pub(crate) fn starts(&self) -> [u64; 4] {
+    fn starts(&self) -> [u64; 4] {
         let wide = if self.is_wide() { !0 } else { 0 };
         [self.bytes[0], self.bytes[1], wide, wide]
     }

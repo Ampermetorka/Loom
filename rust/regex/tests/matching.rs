@@ -194,15 +194,14 @@ fn invalid_patterns_and_excessive_work_return_none() {
 }
 
 #[test]
-fn a_used_up_budget_never_returns_a_cut_off_match() {
+fn a_long_text_never_returns_a_cut_off_match() {
     let input = "a".repeat(3000);
     let pattern = "a*".repeat(8);
     assert_eq!(extract(&input, &pattern, 0), Some(input.as_str()));
     assert_eq!(find_all(&input, &pattern, 32, 0), Some(vec![input.as_str(), ""]));
     assert_eq!(extract("aaaa", &pattern, 0), Some("aaaa"));
     let cut = "x<".repeat(1500);
-    let found = find_all(&cut, "<.*>|x", 64, 0).unwrap();
-    assert!(!found.is_empty() && found.len() < 64 && found.iter().all(|part| *part == "x"), "{found:?}");
+    assert_eq!(find_all(&cut, "<.*>|x", 64, 0), Some(vec!["x"; 64]));
 }
 
 #[test]

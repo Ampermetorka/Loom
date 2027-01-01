@@ -1,8 +1,7 @@
-use crate::class::{Class, after, before, decode, find, scalars};
+use crate::class::{Class, after, before, decode, find};
 use crate::pattern::{Assertion, Node, Pattern};
-use crate::sequence::Exhausted;
 use crate::table::Reader;
-use crate::{MAX_GROUPS, Match, UNSET, WORK_LIMIT};
+use crate::{Match, UNSET};
 use std::sync::Mutex;
 
 pub(crate) type Place = u16;
@@ -32,14 +31,6 @@ pub(crate) struct Search {
     can_be_empty: bool,
     prefix: Vec<u8>,
     joins: Place,
-    cost: Cost,
-}
-
-#[derive(Clone, Copy, Default)]
-pub(crate) struct Cost {
-    classes: usize,
-    pushes: usize,
-    steps: usize,
 }
 
 enum Job {
@@ -54,7 +45,6 @@ pub(crate) struct Scratch {
     width: usize,
     jobs: Vec<Job>,
     far: usize,
-    work: usize,
 }
 
 struct First {
@@ -78,7 +68,7 @@ fn merged(node: &Node, classes: &[Class], group: usize) -> Option<Class> {
     }
 }
 
-pub(crate) fn literal_prefix(node: &Node, classes: &[Class], prefix: &mut Vec<u8>) -> bool {
+fn literal_prefix(node: &Node, classes: &[Class], prefix: &mut Vec<u8>) -> bool {
     match node {
         Node::Class(index) => classes[*index].literal.map(|byte| prefix.push(byte)).is_some(),
         Node::Group(_, body) => literal_prefix(body, classes, prefix),
@@ -88,42 +78,6 @@ pub(crate) fn literal_prefix(node: &Node, classes: &[Class], prefix: &mut Vec<u8
             (0..times).all(|_| literal_prefix(body, classes, prefix)) && *most == Some(*least)
         }
         _ => false,
-    }
-}
-
-impl Cost {
-    pub(crate) fn new(node: &Node) -> Cost {
-        let sum = |nodes: &[Node]| {
-            nodes.iter().map(Cost::new).fold(Cost::default(), |a, b| a.with(b.classes, b.pushes, b.steps))
-        };
-        match node {
-            Node::Class(_) => Cost { classes: 1, pushes: 0, steps: 1 },
-            Node::Assert(_) => Cost { classes: 0, pushes: 1, steps: 1 },
-            Node::Sequence(nodes) => sum(nodes),
-            Node::Either(nodes) => sum(nodes).with(0, 2 * (nodes.len() - 1), 2 * (nodes.len() - 1)),
-            Node::Group(index, body) if *index <= MAX_GROUPS => Cost::new(body).with(0, 2, 2),
-            Node::Group(_, body) => Cost::new(body),
-            Node::Repeat(body, least, most) => {
-                let entry = usize::from(*least > 0 && body.can_be_empty());
-                let body = Cost::new(body);
-                let times = most.unwrap_or((*least).max(1));
-                let (pushes, steps) = most.map_or((2, 1 + entry), |most| (2 * (most - least), 2 * (most - least)));
-                Cost { classes: body.classes * times, pushes: body.pushes * times, steps: body.steps * times }
-                    .with(0, pushes, steps)
-            }
-        }
-    }
-
-    fn with(self, classes: usize, pushes: usize, steps: usize) -> Cost {
-        Cost { classes: self.classes + classes, pushes: self.pushes + pushes, steps: self.steps + steps }
-    }
-
-    pub(crate) fn budget(self, text: &[u8]) -> usize {
-        WORK_LIMIT.max((scalars(text) + 1) * (self.steps + 4) * 2 + 1)
-    }
-
-    fn at_most(self, width: usize) -> usize {
-        (width + 1) * (self.pushes + 3) + width * (self.classes + self.pushes + 2)
     }
 }
 
@@ -146,7 +100,6 @@ impl Search {
             can_be_empty: false,
             prefix,
             joins: 0,
-            cost: Cost::new(&pattern.tree),
         };
         search.start = search.compile(&pattern.tree, 0);
         for index in 0..search.steps.len() {
@@ -356,12 +309,12 @@ impl Search {
         None
     }
 
-    fn find(&self, text: &[u8], from: usize, scratch: &mut Scratch) -> Option<Match> {
+    pub(crate) fn find(&self, text: &[u8], from: usize, scratch: &mut Scratch) -> Option<Match> {
         if self.anchored && from > 0 {
             return None;
         }
         let mut start = self.next_start(text, from)?;
-        scratch.prepare(usize::from(self.joins), text.len(), start);
+        scratch.prepare(usize::from(self.joins), text, start);
         loop {
             let found = self.attempt(text, start, scratch);
             if found.is_some() || self.anchored || start >= text.len() {
@@ -378,24 +331,12 @@ impl Search {
         known.unwrap_or_else(|| self.find(text, 0, &mut Scratch::default()).is_some())
     }
 
-    pub(crate) fn within_budget(
-        &self,
-        text: &[u8],
-        from: usize,
-        scratch: &mut Scratch,
-    ) -> Result<Option<Match>, Exhausted> {
-        let found = self.find(text, from, scratch);
-        scratch.work += self.cost.at_most(found.map_or(text.len(), |_| scratch.far) - from);
-        if scratch.work >= WORK_LIMIT && scratch.work >= self.cost.budget(text) { Err(Exhausted) } else { Ok(found) }
-    }
-
     fn attempt(&self, text: &[u8], start: usize, scratch: &mut Scratch) -> Option<Match> {
         let (mut place, mut at) = (self.start, start);
         let mut slots = (UNSET, UNSET);
         loop {
             match self.steps[usize::from(place)] {
                 Step::Accept => {
-                    scratch.far = scratch.far.max(at);
                     scratch.jobs.clear();
                     return Some(Match { start, end: at, group: if self.group == 0 { (start, at) } else { slots } });
                 }
@@ -418,7 +359,7 @@ impl Search {
                     continue;
                 }
                 Step::Split(join, first, second) => {
-                    if scratch.next_seen(join, at) != at {
+                    if !scratch.has_seen(join, at) {
                         scratch.visit(join, at, at);
                         scratch.jobs.push(Job::Go(second, at));
                         place = first;
@@ -443,7 +384,6 @@ impl Search {
                     }
                 }
             }
-            scratch.far = scratch.far.max(at);
             loop {
                 match scratch.jobs.pop()? {
                     Job::Slot(is_end, old) => *(if is_end { &mut slots.1 } else { &mut slots.0 }) = old,
@@ -466,17 +406,18 @@ impl Search {
 }
 
 impl Scratch {
-    fn prepare(&mut self, joins: usize, length: usize, from: usize) {
+    fn prepare(&mut self, joins: usize, text: &[u8], from: usize) {
         if self.width == 0 {
-            self.width = length / 64 + 1;
+            self.width = text.len() / 64 + 1;
             self.seen = vec![0; joins * self.width];
-        } else {
-            let (first, last) = (from / 64, self.far / 64);
-            if first <= last {
-                self.seen.chunks_mut(self.width).for_each(|row| row[first..=last].fill(0));
-            }
         }
-        self.far = from;
+        for at in from..after(text, from) {
+            self.seen.iter_mut().skip(at / 64).step_by(self.width).for_each(|word| *word &= !(1 << (at % 64)));
+        }
+    }
+
+    fn has_seen(&self, join: Place, at: usize) -> bool {
+        self.seen[usize::from(join) * self.width + at / 64] >> (at % 64) & 1 != 0
     }
 
     fn next_seen(&self, join: Place, at: usize) -> usize {
