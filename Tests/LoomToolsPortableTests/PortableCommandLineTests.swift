@@ -47,12 +47,6 @@ final class PortableCommandLineTests: XCTestCase {
         XCTAssertEqual(loaded.referencePrelude?(), silent)
     }
 
-    func testContractTestsNameTheToolThatRunsThem() {
-        XCTAssertThrowsError(try LoomPortableCommandLine.runShared("contract-test", arguments: [], currentDirectory: URL(fileURLWithPath: "."))) {
-            XCTAssertTrue(String(describing: $0).contains("loom-tools contract-test"), String(describing: $0))
-        }
-    }
-
     func testOnlyAFileWithTheNameOfACommandIsCompiled() throws {
         let folder = try temporaryFolder()
         try FileManager.default.createDirectory(at: folder.appendingPathComponent("test"), withIntermediateDirectories: false)
@@ -155,17 +149,5 @@ final class PortableCommandLineTests: XCTestCase {
         }
         try Data(whole.replacingOccurrences(of: "\"money\"", with: "\"cash\"").utf8).write(to: file)
         XCTAssertThrowsError(try LoomLibraryManifest.load(file)) { XCTAssertEqual("\($0)", "invalid function sensitivity cash") }
-    }
-
-    func testTheListOfDocsDoesNotBuildTheLibraries() throws {
-        let repo = try temporaryFolder()
-        var registryBuilds = 0
-        let lazyHost = LoomHostProfile(name: "Lazy", prelude: { nil }, libraries: {
-            registryBuilds += 1
-            return .standard
-        })
-        let outcome = try XCTUnwrap(LoomPortableCommandLine.runShared("docs", arguments: ["--repo", repo.path], host: lazyHost, currentDirectory: repo))
-        XCTAssertEqual(outcome.exitCode, 0)
-        XCTAssertEqual(registryBuilds, 0)
     }
 }

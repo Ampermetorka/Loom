@@ -62,28 +62,4 @@ public struct LoomProjectGraph {
         if index < ordered.count { result["next"] = index }
         return result
     }
-
-    public static func graph(
-        _ query: String,
-        root: URL,
-        profile: LoomHostProfile = .current,
-        libraries: [LoomLibrary] = [],
-        registry providedRegistry: LoomLibraries? = nil,
-        trust: LoomTrust = .app,
-        theme: LoomThemeVocabulary? = nil,
-        limit: Int = 80,
-        offset: Int = 0
-    ) throws -> [String: Any] {
-        let registry = providedRegistry ?? LoomPortableCheck.buildRegistry(profile: profile, libraries: libraries)
-        var request = try LoomToolRequest.environment(registry, prelude: profile.prelude)
-        request["query"] = query
-        request["directory"] = root.path
-        request["trust"] = trust.name
-        request["contracts"] = Array(profile.contractNames)
-        request["limit"] = limit
-        request["offset"] = offset
-        let data = try LoomToolRequest.run("graph", request)
-        guard let graph = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw LoomToolError("invalid graph") }
-        return graph
-    }
 }

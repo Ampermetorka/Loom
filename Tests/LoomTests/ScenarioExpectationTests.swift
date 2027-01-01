@@ -4,16 +4,6 @@ import LoomTools
 import XCTest
 
 final class ScenarioExpectationTests: XCTestCase {
-    func testCheckRejectsTokensAfterAScenarioExpectation() throws {
-        let folder = try makeFolder()
-        try #"{"actions": [{"expect": "true false"}]}"#.write(
-            to: folder.appendingPathComponent("status.mock.json"), atomically: true, encoding: .utf8
-        )
-        let result = LoomDeveloperCommand(currentDirectory: folder).run(["check", "status.loom"])
-        XCTAssertFalse(result.ok, result.message)
-        XCTAssertTrue(result.message.contains("unexpected token after test expression"), result.message)
-    }
-
     func testATapWithOneCoordinateFails() throws {
         let folder = try makeFolder()
         try #"test "half a point" { tap("title", x: 3) }"#.write(

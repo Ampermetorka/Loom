@@ -6,7 +6,7 @@ import LoomUI
 public struct LoomDeveloperCommand {
     public typealias Result = LoomPortableCommandLine.CommandOutcome
 
-    public static let commands = LoomPortableCommandLine.sharedCommands.union(["task", "previews", "record", "budget", "bench", "validate", "query", "test", "shot", "tree", "profile", "run", "help", "--help", "-h"])
+    public static let commands: Set<String> = ["task", "previews", "record", "budget", "bench", "validate", "query", "test", "shot", "tree", "profile", "run", "help", "--help", "-h"]
     public static func usage(_ program: String = "loomc") -> String {
         let usage = LoomToolRequest.usage(program, ["--host-prelude"], developer: true)
         return program == "loom" ? usage : usage.replacingOccurrences(
@@ -40,19 +40,13 @@ public struct LoomDeveloperCommand {
         case "test", "tree", "run", "budget", "profile", "validate", "query", "record", "shot", "bench":
             let message = "Run this command with loom-tools \(command)"
             return Result(ok: false, message: message, payload: ["error": message], exitCode: 2, isStderr: true)
+        case "new", "check", "contract-test", "graph", "diff", "find", "ast", "docs":
+            let message = "Use the Rust compiler for this command: loomc \(command)"
+            return Result(ok: false, message: message, payload: ["error": message], exitCode: 2, isStderr: true)
         default:
             break
         }
         let tail = Array(input.dropFirst())
-        if let outcome = try LoomPortableCommandLine.runShared(
-            command,
-            arguments: tail,
-            host: .current,
-            command: program,
-            currentDirectory: currentDirectory
-        ) {
-            return outcome
-        }
         let parsed = try LoomPortableCommandLine.parseSubcommand(command, arguments: tail, command: program)
         let env = try LoomPortableCommandLine.resolveEnvironment(parsed, host: .current, currentDirectory: currentDirectory)
         let positionals = parsed.positionals
@@ -98,13 +92,6 @@ public struct LoomDeveloperCommand {
         default:
             throw LoomToolError("unknown command \(command)")
         }
-    }
-
-    private func object<T: Encodable>(_ value: T) throws -> [String: Any] {
-        guard let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? [String: Any] else {
-            throw LoomToolError("invalid report")
-        }
-        return object
     }
 
     private func local(_ path: String) -> URL {

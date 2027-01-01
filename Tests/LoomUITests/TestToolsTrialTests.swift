@@ -89,15 +89,9 @@ final class TestToolsTrialTests: XCTestCase {
         for (_, error) in found { XCTAssertFalse(error?.contains("positional arguments") ?? false) }
     }
 
-    func testUnknownTestCommandsAndScenarioActionsListTheCommands() throws {
+    func testUnknownTestCommandsListTheCommands() throws {
         let found = try results("test \"drag\" { drag(\"row-1\") }\n")
         XCTAssertEqual(found["drag"] ?? nil, "unknown test command drag; commands: scenario, set, tap, select, menu, type, focus, key, scroll, swipe, move, handle, advance, expect, expectEvent, expectCall")
-        let url = try folder(tests: "test \"t\" { expect(true) }\n", mock: """
-        {"scenarios": {"moved": {"actions": [{"move": ["row-2", 2]}, {"focus": "row-1"}, {"key": "down"}, {"expect": true}]},
-                       "bad": {"actions": [{"handle": "move", "args": [1, 2]}]}}}
-        """)
-        let check = LoomDeveloperCommand(currentDirectory: url).run(["check", "r.mock.json"])
-        XCTAssertTrue(check.message.contains("bad: each scenario action is one command, such as {\"tap\": \"id\"}, {\"key\": \"down\"} or {\"handle\": {\"name\": \"move\", \"args\": [2, 5]}}; actions: advance, expect, expectCall, expectEvent, focus, handle, key, menu, move, scroll, select, set, swipe, tap, type"), check.message)
     }
 
     func testDocsLookupFindsHandlersTestCommandsAndConcepts() throws {

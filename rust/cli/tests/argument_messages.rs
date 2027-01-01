@@ -13,6 +13,7 @@ fn a_refused_option_says_what_is_wrong_with_it() {
         (&["check", "--bogus=1"], "unknown option --bogus=1 for loomc check"),
         (&["check", "--repo", ".", "--repo", "."], "--repo is given twice"),
         (&["check", "--repo"], "--repo requires one value"),
+        (&["check", "--trust", "app", "--trust", "app"], "--trust is given twice"),
     ] {
         let answer = loomc(&folder, args);
         assert_ne!(answer.code, Some(0), "{args:?}");

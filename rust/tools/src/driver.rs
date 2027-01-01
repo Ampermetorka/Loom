@@ -205,7 +205,7 @@ pub fn run_with_desktop(
         && matches!(cmd.as_str(), "tool" | "tools")
     {
         if matches!(
-            Arguments::for_host(cmd, args, "loomc", &[], true),
+            Arguments::for_host(cmd, args, "loomc", true),
             Ok((_, true))
         ) {
             eprint!("{}", loom_compiler::command::USAGE);

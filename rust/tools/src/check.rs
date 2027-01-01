@@ -275,10 +275,6 @@ impl Report {
         format!(r#"{{{},"report":{}}}"#, self.metadata_fields(fix, dry), self.json())
     }
 
-    pub fn host_packet(&self, fix: bool, dry: bool) -> String {
-        format!("{{{}}}\0{}", self.metadata_fields(fix, dry), self.json())
-    }
-
     fn formatted(&self, detailed: bool) -> String {
         let cost = match self.costs.len() {
             0 => String::new(),
@@ -946,22 +942,17 @@ mod host_tests {
     use loom_compiler::{json, language::Fields};
 
     #[test]
-    fn host_packet_keeps_cli_bytes_and_reports_counts_and_fixes() {
+    fn host_report_keeps_the_public_report_and_counts_issues_and_fixes() {
         let mut report = Report::default();
         let file = Path::new("a.loom");
         report.issues.push(Issue::new(file, "error", "a\0b"));
         report.issues.push(Issue::new(file, "skipped", "skipped"));
         report.issues.push(Issue::new(file, "warning", "first\nsecond"));
-        let wire = report.host_packet(false, false);
-        let (metadata, body) = wire.split_once('\0').unwrap();
-        assert_eq!(body, report.json());
-        let metadata = json::parse(metadata).unwrap();
         let full = json::parse(&report.host_report(false, false)).unwrap();
-        assert_eq!(full.field("report"), &json::parse(body).unwrap());
+        assert_eq!(full.field("report"), &json::parse(&report.json()).unwrap());
         for key in ["errors", "skipped", "warnings"] {
-            assert_eq!(metadata.integer(key), Some(1));
+            assert_eq!(full.integer(key), Some(1));
         }
-        assert_eq!(metadata.field("fixes").as_list().unwrap().len(), 3);
-        assert_eq!(full.field("details"), metadata.field("details"));
+        assert_eq!(full.field("fixes").as_list().unwrap().len(), 3);
     }
 }

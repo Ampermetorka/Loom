@@ -169,24 +169,6 @@ fn created(root: &Path, paths: &[PathBuf], full: impl Fn(&Path) -> String) -> St
     format!("Created {}", shown.join(", "))
 }
 
-pub fn hosted(root: &Path, words: &[&str]) -> Result<String, String> {
-    use crate::protocol::{encode, object};
-    use loom_compiler::Value;
-    let kind = words.first().ok_or("missing scaffold kind")?;
-    let paths = create(root, kind, words.get(1).copied())?;
-    let root = files::absolute(root).map_err(|error| error.to_string())?;
-    let format = crate::live::paths::path_text;
-    let names = paths.iter().map(|p| Value::string(&format(p))).collect();
-    Ok(encode(&object([
-        ("ok", Value::Bool(true)),
-        ("files", Value::list(names)),
-        (
-            "message",
-            Value::string(&created(existing_alias(&root), &paths, format)),
-        ),
-    ])))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

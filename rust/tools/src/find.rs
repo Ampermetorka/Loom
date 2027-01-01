@@ -179,31 +179,6 @@ pub fn find(
     host_paths: &[&str],
     json: bool,
 ) -> Result<(String, bool), String> {
-    search(root, query, table, host_paths, if json { Format::Json } else { Format::Text })
-}
-
-pub fn hosted(
-    root: &Path,
-    query: &str,
-    table: &HashMap<String, String>,
-    host_paths: &[&str],
-) -> Result<String, String> {
-    search(root, query, table, host_paths, Format::Hosted).map(|(report, _)| report)
-}
-
-enum Format {
-    Text,
-    Json,
-    Hosted,
-}
-
-fn search(
-    root: &Path,
-    query: &str,
-    table: &HashMap<String, String>,
-    host_paths: &[&str],
-    format: Format,
-) -> Result<(String, bool), String> {
     let found = matching(query, table, 15);
     let ok = !found.is_empty();
     let mut screens = vec![];
@@ -308,8 +283,8 @@ fn search(
     let mut matches = vec![];
     for (i, (key, text)) in found.into_iter().enumerate() {
         let linked = screens.iter().filter(|s| s.keys.contains(&i));
-        if !matches!(format, Format::Text) {
-            let rows = linked.clone()
+        if json {
+            let rows = linked
                 .map(|s| {
                     object([
                         ("id", Value::string(&s.id)),
@@ -325,8 +300,7 @@ fn search(
                 ("text", Value::string(text)),
                 ("screens", Value::list(rows)),
             ]))
-        }
-        if !matches!(format, Format::Json) {
+        } else {
             lines.push(format!("{key} — {text}"));
             for s in linked {
                 lines.push(format!("  {}", s.file));
@@ -339,15 +313,12 @@ fn search(
             }
         }
     }
-    let message = || if ok { lines.join("\n") } else { "No localization matches".into() };
-    let text = match format {
-        Format::Text => message(),
-        Format::Json => encode(&object([("matches", Value::list(matches)), ("ok", Value::Bool(ok))])),
-        Format::Hosted => encode(&object([
-            ("matches", Value::list(matches)),
-            ("ok", Value::Bool(ok)),
-            ("message", Value::string(&message())),
-        ])),
+    let text = if json {
+        encode(&object([("matches", Value::list(matches)), ("ok", Value::Bool(ok))]))
+    } else if ok {
+        lines.join("\n")
+    } else {
+        "No localization matches".into()
     };
     Ok((text, ok))
 }

@@ -61,11 +61,10 @@ impl<'a> Arguments<'a> {
         command: &str,
         args: &'a [String],
         program: &str,
-        flags: &[&str],
         usage: bool,
     ) -> Result<(Self, bool), String> {
         let mut options = vec!["--repo"];
-        let mut switches = flags.to_vec();
+        let mut switches = vec![];
         let extra: &[&str] = match command {
             "new" | "previews" => &[],
             "check" => {
@@ -372,33 +371,6 @@ impl Configured {
 }
 
 pub const OPTIONS: &[&str] = &["--repo", "--profile", "--prelude", "--library", "--trust"];
-pub fn file_command(
-    root: &Path,
-    name: &str,
-    args: &[String],
-    program: &str,
-    show_usage: bool,
-) -> Result<String, String> {
-    use crate::protocol::{encode, object};
-    use loom_compiler::Value;
-    let (parsed, usage) = Arguments::for_host(name, args, program, &[], show_usage)?;
-    match name {
-        "new" if usage => Ok(encode(&object([
-            ("ok", Value::Bool(false)),
-            ("exitCode", Value::Int(2)),
-            ("message", Value::string(&format!("{}\n", crate::scaffold::usage(program)))),
-        ]))),
-        "new" => crate::scaffold::hosted(root, &parsed.words),
-        "diff" => crate::elements::hosted(
-            root,
-            &parsed.words,
-            parsed.values.get("--points").copied().unwrap_or("0"),
-            parsed.values.get("--color").copied().unwrap_or("0"),
-        ),
-        _ => Err(format!("unknown file command {name}")),
-    }
-}
-
 pub fn launch(args: &[String], root: &Path, program: &str, flags: &[String]) -> Option<String> {
     use crate::protocol::{encode, object};
     use loom_compiler::Value;
@@ -420,7 +392,8 @@ pub fn launch(args: &[String], root: &Path, program: &str, flags: &[String]) -> 
         Some(command) => command,
     };
     let reason = match command {
-        "test" | "tree" | "validate" | "run" | "profile" | "budget" | "record" => {
+        "new" | "check" | "contract-test" | "graph" | "diff" | "find" | "ast" | "docs" | "test"
+        | "tree" | "validate" | "run" | "profile" | "budget" | "record" => {
             format!("Use the Rust compiler for this command: loomc {command}")
         }
         "shot" | "query" | "previews" => format!(
@@ -467,7 +440,7 @@ mod numeric_tests {
     #[test]
     fn host_defers_numeric_errors_until_each_option_is_used() {
         let args = ["screen", "--width", "-inf", "--tokens", "10.1"].map(str::to_owned);
-        let (options, _) = Arguments::for_host("tree", &args, "loom", &[], false).unwrap();
+        let (options, _) = Arguments::for_host("tree", &args, "loom", false).unwrap();
         let [_, bits, errors] = options.numeric_options();
         assert_eq!(
             bits.get("--width"),
@@ -478,7 +451,7 @@ mod numeric_tests {
             Some("--tokens takes an integer")
         );
         let args = ["screen", "--top", "0"].map(str::to_owned);
-        let (options, _) = Arguments::for_host("profile", &args, "loom", &[], false).unwrap();
+        let (options, _) = Arguments::for_host("profile", &args, "loom", false).unwrap();
         assert_eq!(
             options.integer("--top").unwrap_err(),
             "--top takes a positive number"
@@ -487,7 +460,7 @@ mod numeric_tests {
 }
 
 #[cfg(test)]
-mod file_command_tests {
+mod host_tests {
     use super::*;
     use loom_compiler::{json, language::Fields};
 
@@ -511,7 +484,7 @@ mod file_command_tests {
         assert_eq!(parsed.words, ["card.loom", "out.png"]);
         assert_eq!(parsed.libraries, ["a.json", "b.json"]);
         assert_eq!(parsed.flags, BTreeSet::from(["--dark", "--rtl"]));
-        let (host, usage) = Arguments::for_host("shot", &args, "loomc", &[], false).unwrap();
+        let (host, usage) = Arguments::for_host("shot", &args, "loomc", false).unwrap();
         assert!(!usage);
         assert_eq!(host.words, parsed.words);
         assert_eq!(host.libraries, parsed.libraries);
@@ -521,7 +494,7 @@ mod file_command_tests {
         let unknown = ["--bogus".to_owned()];
         for bad in [&repeated[..], &unknown[..]] {
             assert!(Arguments::parse("shot", bad, &["--scenario"], &[]).is_err());
-            assert!(Arguments::for_host("shot", bad, "loomc", &[], false).is_err());
+            assert!(Arguments::for_host("shot", bad, "loomc", false).is_err());
         }
     }
 
@@ -540,20 +513,11 @@ mod file_command_tests {
     }
 
     #[test]
-    fn usage_and_failures_keep_the_callers_program_name() {
-        let root = Path::new(".");
-        let command = |name, args: &[String], usage| file_command(root, name, args, "local", usage);
-        let usage = command("new", &[], true).unwrap();
-        let report = json::read(usage.as_bytes(), 128, 8, true).unwrap();
-        assert_eq!(report.integer("exitCode"), Some(2));
-        assert_eq!(report.string("message"), Some("Usage: local new <screen|component|plugin> [path] [--json]\n"));
-        assert_eq!(
-            command("new", &["--json".into()], false).unwrap_err(),
-            "wrong number of arguments for local new. Run local help."
-        );
-        assert_eq!(
-            command("diff", &["a".into()], true).unwrap_err(),
-            "wrong number of arguments for local diff. Run local help."
-        );
+    fn a_wrong_number_of_arguments_names_the_callers_program() {
+        for (command, args) in [("new", vec![]), ("diff", vec!["a".to_owned()])] {
+            let result = Arguments::for_host(command, &args, "local", false);
+            let message = format!("wrong number of arguments for local {command}. Run local help.");
+            assert_eq!(result.err(), Some(message));
+        }
     }
 }

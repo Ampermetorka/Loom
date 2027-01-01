@@ -3406,11 +3406,11 @@ fn host_response(root: &std::path::Path, args: &[&str]) -> loom_tools::Value {
 }
 
 #[test]
-fn host_redirects_seven_commands_and_names_the_remaining_desktop_options() {
+fn host_redirects_commands_and_names_the_remaining_desktop_options() {
     let dir = support::Folder::new();
     for name in [
         "test", "tree", "validate", "run", "profile", "budget", "record", "shot", "query",
-        "previews", "task", "bench",
+        "previews", "task", "bench", "new", "check", "contract-test", "graph", "diff", "find", "ast", "docs",
     ] {
         let reply = host_response(&dir, &[name, "screen.loom"]);
         let expected = match name {

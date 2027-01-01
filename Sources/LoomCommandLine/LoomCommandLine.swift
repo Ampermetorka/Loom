@@ -23,11 +23,10 @@ public struct LoomCommandLine {
     }
 
     let args: [String]
-    var host: Host
+    let host: Host
 
     public static func main(_ arguments: [String] = CommandLine.arguments, host: Host = Host()) -> Never {
-        var command = LoomCommandLine(args: arguments, host: host)
-        command.run()
+        LoomCommandLine(args: arguments, host: host).run()
     }
 
     private func repositoryRoot() -> URL? {
@@ -64,42 +63,18 @@ public struct LoomCommandLine {
         return directoryHost
     }
 
-    private mutating func applyProfileOptions() {
-        do {
-            host.profile = try LoomPortableCommandLine.applyProfileOptions(args: args, base: host.profile, preludeFlags: host.preludeFlags).profile
-            LoomHostProfile.current = host.profile
-        } catch {
-            FileHandle.standardError.write(Data("\(error)\n".utf8))
-            exit(1)
-        }
-    }
-
-    private mutating func run() -> Never {
+    private func run() -> Never {
         LoomHostProfile.current = host.profile
         LoomCompilation.useInProcessCompiler()
         if args.count > 1, ["lsp", "fuzz", "fuzz-run", "fuzz-input"].contains(args[1]) { exit(LoomLanguageServer.run(Array(args.dropFirst()), host: host.profile, command: host.command)) }
-        let docsWords = LoomPortableCommandLine.docsWords(in: args)
         let developerCLI = ProcessInfo.processInfo.environment["LOOM_DEVELOPER_CLI"] == "1"
-        let developerCommand = args.count > 1 && LoomDeveloperCommand.commands.contains(args[1]) &&
-            (args[1] != "docs" || args.contains("--json") || docsWords.first == "cli")
+        let developerCommand = args.count > 1 && LoomDeveloperCommand.commands.contains(args[1])
         if developerCLI || developerCommand {
             let result = LoomDeveloperCommand(program: developerCLI ? "loom" : host.command).run(Array(args.dropFirst()))
             LoomPortableCommandLine.exitWith(LoomPortableCommandLine.format(result, wantsJSON: args.contains("--json")))
         }
 
         switch args.dropFirst().first {
-        case "docs":
-            applyProfileOptions()
-            let directoryHost = makeHost()
-            let topic = docsWords.isEmpty ? nil : docsWords.joined(separator: " ")
-            LoomPortableCommandLine.exitWith(LoomPortableCommandLine.lookupDocs(
-                topic: topic,
-                profile: host.profile,
-                repositoryRoot: repositoryRoot(),
-                components: directoryHost.components(),
-                vocabulary: directoryHost.vocabulary,
-                libraries: directoryHost.libraries
-            ))
         case "tools":
             print(LoomAgentTools.schemas)
             exit(0)

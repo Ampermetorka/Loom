@@ -127,13 +127,6 @@ mod contracts;
 
 #[cfg(not(feature = "language-server"))]
 #[allow(dead_code)]
-#[path = "../../tools/src/check/discovery.rs"]
-mod discovery;
-#[cfg(feature = "language-server")]
-use loom_tools::check::discovery;
-
-#[cfg(not(feature = "language-server"))]
-#[allow(dead_code)]
 #[path = "../../tools/src/files.rs"]
 mod files;
 #[cfg(feature = "language-server")]
@@ -288,7 +281,7 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
                             return Some(result);
                         }
                         #[cfg(feature = "language-server")]
-                        return Some(hosted::call(&request, input));
+                        return Some(hosted::call(&request));
                         #[cfg(not(feature = "language-server"))]
                         None
                     })
@@ -313,7 +306,7 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
 #[cfg(feature = "language-server")]
 mod hosted {
     use super::runs::{environment, field};
-    use loom_compiler::{ThemeVocabulary, Value, command};
+    use loom_compiler::{Value, command};
     use loom_tools::protocol::{Fields, encode, object};
     use std::path::Path;
 
@@ -331,50 +324,15 @@ mod hosted {
             .collect()
     }
 
-    fn check_files(request: &Value, folder: &Path) -> Result<Vec<std::path::PathBuf>, String> {
-        if let Some(root) = request.string("repository") {
-            let mut files = Vec::new();
-            for screen in loom_tools::files::screens(Path::new(root), true).into_values() {
-                files.extend(super::discovery::input_files(&screen)?);
-            }
-            if files.is_empty() {
-                return Err(format!("no Loom screens in {root}"));
-            }
-            files.sort_by(|a, b| a.as_os_str().cmp(b.as_os_str()));
-            return Ok(files);
-        }
-        if !folder.exists() {
-            return Err(format!("no Loom sources in {}", folder.display()));
-        }
-        super::discovery::input_files(folder)
-    }
-
-    pub(super) fn call(request: &Value, input: &[u8]) -> Result<String, String> {
+    pub(super) fn call(request: &Value) -> Result<String, String> {
         let directory = || field(request, "directory").map(Path::new);
         match field(request, "operation")? {
-            "graph" => {
-                let report = loom_tools::runner::graph::hosted(
-                    field(request, "query")?,
-                    directory()?,
-                    &words(request, "contracts")?,
-                    request.integer("limit").unwrap_or(80),
-                    request.integer("offset").unwrap_or(0),
-                    || {
-                        let request = loom_compiler::json::read(input, 2_000_032, 52, true)
-                            .ok_or("invalid graph environment")?;
-                        environment(&request)
-                    },
-                )?;
-                Ok(encode(&report))
-            }
             "arguments" => {
                 use loom_tools::arguments::Arguments;
                 let args = words(request, "arguments")?;
                 let command = field(request, "command")?;
                 let program = field(request, "program")?;
-                let flags = words(request, "flags")?;
-                let switches: Vec<_> = flags.iter().map(String::as_str).collect();
-                let (parsed, _) = Arguments::for_host(command, &args, program, &switches, false)?;
+                let (parsed, _) = Arguments::for_host(command, &args, program, false)?;
                 let list =
                     |items: Vec<&str>| Value::list(items.into_iter().map(Value::string).collect());
                 let [integers, bits, issues] = parsed.numeric_options();
@@ -391,49 +349,7 @@ mod hosted {
                     ("issues", Value::Record(issues)),
                     ("values", Value::Record(values)),
                     ("libraries", list(parsed.libraries)),
-                    ("flags", list(parsed.flags.into_iter().collect())),
                 ])))
-            }
-            command @ ("new" | "diff") => loom_tools::arguments::file_command(
-                directory()?,
-                command,
-                &words(request, "arguments")?,
-                field(request, "program")?,
-                request.field("usage").is_truthy(),
-            ),
-            "find" => {
-                let paths = words(request, "sources")?;
-                loom_tools::find::hosted(
-                    directory()?,
-                    field(request, "query")?,
-                    &super::table(request)?,
-                    &paths.iter().map(String::as_str).collect::<Vec<_>>(),
-                )
-            }
-            "check" => {
-                let directory = directory()?;
-                let paths = check_files(request, directory)?;
-                let root = if let Some(root) = request.string("repository") {
-                    Path::new(root)
-                } else if paths.first().is_some_and(|path| path == directory) {
-                    directory.parent().unwrap_or(directory)
-                } else {
-                    directory
-                };
-                let env = environment(request)?;
-                let fix = matches!(request.field("fix"), Value::Bool(true));
-                let dry = matches!(request.field("dryRun"), Value::Bool(true));
-                let theme = if request.contains("colors") || request.contains("fonts") {
-                    Some(ThemeVocabulary {
-                        colors: words(request, "colors")?.into_iter().collect(),
-                        fonts: words(request, "fonts")?.into_iter().collect(),
-                    })
-                } else {
-                    None
-                };
-                let report =
-                    env.run_files_with_theme(&paths, root, fix, dry, theme.as_ref())?;
-                Ok(report.host_packet(fix, dry))
             }
             "compile" => {
                 let args = words(request, "arguments")?;
@@ -468,63 +384,6 @@ mod hosted {
                 &words(request, "flags")?,
             ).unwrap_or_else(|| "null".to_owned())),
             _ => Err("unknown tool operation".into()),
-        }
-    }
-
-    #[test]
-    fn check_uses_the_supplied_theme_in_screens_and_imports() {
-        let folder = super::support::Folder::new();
-        let file = folder.join("screen.loom");
-        std::fs::write(
-            &file,
-            "import kit from \"probe:kit\"\nVStack {\nText(\"a\").color(.secondry)\nkit.Badge()\n}",
-        )
-        .unwrap();
-        let badge = r#"export component Badge() { Text("Open").font(.hugeTitle) }"#;
-        let check = |theme: Option<(&str, &str)>| {
-            let mut request = loom_compiler::Record::empty();
-            request.set("operation", Value::string("check"));
-            request.set("directory", Value::string(folder.to_str().unwrap()));
-            request.set(
-                "paths",
-                Value::list(vec![Value::string(file.to_str().unwrap())]),
-            );
-            request.set("modules", object([("probe:kit", Value::string(badge))]));
-            if let Some((color, font)) = theme {
-                request.set("colors", Value::list(vec![Value::string(color)]));
-                request.set("fonts", Value::list(vec![Value::string(font)]));
-            }
-            let request = Value::Record(request);
-            let reply = call(&request, encode(&request).as_bytes()).unwrap();
-            let (metadata, report) = reply.split_once('\0').expect("check packet separator");
-            let metadata = loom_compiler::json::parse(metadata).expect("check metadata");
-            let report = loom_compiler::json::parse(report).expect("public check report");
-            assert_eq!(
-                metadata.field("fixes").as_list().unwrap().len(),
-                report.field("issues").as_list().unwrap().len()
-            );
-            report
-        };
-        assert_eq!(check(None).field("ok"), &Value::Bool(true));
-        assert_eq!(
-            check(Some(("secondry", "hugeTitle"))).field("ok"),
-            &Value::Bool(true)
-        );
-        let report = check(Some(("secondary", "largeTitle")));
-        assert_eq!(report.field("ok"), &Value::Bool(false));
-        let issues = report.field("issues").as_list().unwrap();
-        assert_eq!(issues.len(), 2);
-        for (file, line, column, hint) in [
-            ("screen.loom", 3, 17, ".secondary"),
-            ("probe:kit", 1, 46, ".largeTitle"),
-        ] {
-            assert!(issues.iter().any(|issue| {
-                issue.string("file").unwrap().ends_with(file)
-                    && issue.integer("line") == Some(line)
-                    && issue.integer("column") == Some(column)
-                    && issue.string("severity") == Some("error")
-                    && issue.string("message").unwrap().contains(hint)
-            }));
         }
     }
 }

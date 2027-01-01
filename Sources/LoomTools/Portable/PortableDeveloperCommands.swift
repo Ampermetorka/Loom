@@ -45,43 +45,4 @@ public enum LoomPortableAST {
         guard text != base else { throw LoomToolError("the edits change nothing") }
         return text
     }
-
-    public static func edit(
-        file: URL,
-        edits: [[String: String]],
-        output: URL? = nil,
-        profile: LoomHostProfile = .current,
-        libraries: [LoomLibrary] = [],
-        registry providedRegistry: LoomLibraries? = nil,
-        trust: LoomTrust = .app,
-        theme: LoomThemeVocabulary? = nil,
-        compile providedCompile: ((URL, String) throws -> Document)? = nil
-    ) throws -> (diff: String, source: String) {
-        let base = try String(contentsOf: file, encoding: .utf8)
-        guard !edits.isEmpty, edits.allSatisfy({ $0["op"] != nil }) else {
-            throw LoomToolError("Expected structural operations")
-        }
-        let source = try apply(edits, to: base)
-        if let providedCompile {
-            _ = try providedCompile(file, source)
-        } else {
-            let baseRegistry = providedRegistry ?? LoomPortableCheck.buildRegistry(profile: profile, libraries: libraries)
-            let registry = try LoomPortableCheck.fixtureRegistry(for: file, base: baseRegistry)
-            let prelude = try LoomCompiler.PreparedPrelude(profile.prelude ?? "")
-            _ = try LoomPortableCheck.compileScreen(file, source: source, prelude: prelude, registry: registry, trust: trust, theme: theme)
-        }
-        let diff = shortDiff(from: base, to: source, name: file.deletingPathExtension().lastPathComponent)
-        if let output {
-            let target = output.standardizedFile
-            let original = file.standardizedFile
-            guard target.pathExtension == "loom", !FileManager.default.fileExists(atPath: target.path) || target == original else {
-                throw LoomToolError("Choose a new .loom file or the original screen")
-            }
-            guard try String(contentsOf: file, encoding: .utf8) == base else {
-                throw LoomToolError("The screen changed")
-            }
-            try source.write(to: target, atomically: target.deletingLastPathComponent().allowsAtomicWrites, encoding: .utf8)
-        }
-        return (diff: diff, source: source)
-    }
 }

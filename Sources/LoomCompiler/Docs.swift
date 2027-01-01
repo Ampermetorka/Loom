@@ -38,9 +38,7 @@ public enum LoomDocs {
 
     public static var pages: [String] { ownTopics.dropLast(3) }
     public static var hostTopics: [String] { LoomHostProfile.current.docTopics.filter { !ownTopics.contains($0) } }
-    public static var topics: [String] { topics(of: .current) }
-
-    package static func topics(of profile: LoomHostProfile) -> [String] { ownTopics + profile.docTopics.filter { !ownTopics.contains($0) } }
+    public static var topics: [String] { ownTopics + hostTopics }
 
     private static func guide(_ profile: LoomHostProfile, root: URL? = nil, prelude: String? = nil, components: String? = nil,
                               host: HostVocabulary = HostVocabulary(), libraries: LoomLibraries) -> LoomDocIndex {
