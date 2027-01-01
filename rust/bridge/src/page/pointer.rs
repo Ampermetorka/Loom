@@ -92,11 +92,10 @@ pub fn window_pointer(
     if live.presented? != page.snapshot().ok()?.revision { return None; }
     let hits = targets(page, point, None, &[])?;
     let nested = match hits.bar {
-        None => inner_at(page, hits.children, |source, slot, _| {
+        None => inner_at(page, hits.children, |source, slot, p| {
             let Some((next, part)) = child(source) else { return (!slot.blocks).then_some(None) };
-            let p = slot.hit.point;
             Some((part == 0 || takes_pointer(next, p.x, p.y, part)?).then_some(next))
-        })?.map(|(next, slot)| (next, slot.hit.point)),
+        })?.map(|(next, _, p)| (next, p)),
         Some(_) => None,
     };
     let (look, tip) = page.pointer_look(point).ok()?;
@@ -109,7 +108,7 @@ pub fn window_pointer(
 
 pub(super) fn inner_at(
     page: &mut Page<'_>, children: Vec<Child>, mut ask: impl FnMut(&str, &Child, Point) -> Option<Option<u64>>,
-) -> Option<Option<(u64, Child)>> {
+) -> Option<Option<(u64, Child, Point)>> {
     if children.is_empty() { return Some(None); }
     let snapshot = page.snapshot().ok()?;
     let paint = loom_render::page_paint::PagePaint::new(snapshot.session);
@@ -119,7 +118,7 @@ pub(super) fn inner_at(
             .filter_map(Result::ok).find(|(layer, _)| layer.instance == slot.hit.instance)?;
         let inset = snapshot.layout.insets(layer.element);
         let local = Point { x: slot.hit.point.x - inset.leading, y: slot.hit.point.y - inset.top };
-        if let Some(next) = ask(&media.source, &slot, local)? { return Some(Some((next, slot))); }
+        if let Some(next) = ask(&media.source, &slot, local)? { return Some(Some((next, slot, local))); }
     }
     Some(None)
 }

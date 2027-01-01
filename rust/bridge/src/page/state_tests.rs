@@ -2153,6 +2153,22 @@ fn a_page_whose_pointer_the_app_chooses_reports_each_move_that_no_child_takes_un
 }
 
 #[test]
+fn the_pointer_of_an_inner_page_is_measured_inside_the_padding_of_its_slot() {
+    let inner = PointerPage::at_size(r#"HStack(spacing: 0) {
+        Rect().frame(width: 20, height: 60).cursor("pointingHand")
+        Rect().frame(width: 40, height: 60)
+    }"#, 0, [60, 60], 1., 0);
+    let outer = PointerPage::at_size(r#"Media("child").padding(10).frame(width: 80, height: 80)"#, 0, [80, 80], 1., 0);
+    let pointed = |page, point| super::window_pointer(page, point, false, |_| Some((inner.0, 0))).unwrap();
+    let hand = loom_runtime::controls::hover::cursor_kind("pointingHand");
+    for (x, cursor) in [(15., hand), (25., hand), (35., 0)] {
+        let (page, point) = pointed(outer.0, loom_runtime::controls::Point { x, y: 40. }).2.unwrap();
+        assert_eq!((point.x, point.y), (x - 10., 30.));
+        assert_eq!(pointed(page, point).0, cursor, "{x}");
+    }
+}
+
+#[test]
 fn a_page_reports_each_move_that_leans_a_card_or_reaches_a_pie() {
     let card = r#"Rect().frame(width: 40, height: 40).pointerTransform(yaw: 6, perspective: 800).id("card")"#;
     let pie = r##"PieChart([["id": 1, "count": 3, "color": "#3478F6"], ["id": 2, "count": 1, "color": "#e75b5b"]]).frame(width: 40, height: 40)"##;

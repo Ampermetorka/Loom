@@ -149,7 +149,7 @@ impl Holder {
         with(self.page, |page| {
             let targets = pointer::targets(page, at, None, &[])?;
             if targets.bar.is_some() { return None; }
-            let (next, slot) = pointer::inner_at(page, targets.children, |name, slot, local| {
+            let (next, slot, _) = pointer::inner_at(page, targets.children, |name, slot, local| {
                 let refused = Some((!slot.blocks).then_some(None));
                 let Some(held) = inner(name) else { return refused? };
                 if held.passes_through && !pointer::takes_pointer(held.page, local.x, local.y, 0)? { return refused? }
