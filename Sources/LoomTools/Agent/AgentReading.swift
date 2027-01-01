@@ -76,8 +76,8 @@ extension LoomAgentTools {
         case "loom_graph":
             let query = try string(args, "query")
             let screens = host.screens().map(\.id).filter { host.moduleImporters(of: $0) == nil }
-            let offset = count(args, "offset") ?? 0
-            let limit = min(40, count(args, "limit") ?? 40)
+            let offset = try count(args, "offset") ?? 0
+            let limit = try min(40, count(args, "limit") ?? 40)
             struct Plan: Decodable {
                 let forward: String?
                 let batch: [String]
