@@ -223,3 +223,154 @@ fn a_scroll_to_and_past_both_ends_keeps_every_layer_in_place() {
         view.agrees(&format!("frame {frame} at {}", view.offset()));
     }
 }
+
+const HOVERED: &str = r#"
+state rows = range(0, 40)
+state over = "-"
+state told = ""
+ScrollView { List(spacing: 0) {
+    for i in rows key i {
+        Text("row \(i)").frame(width: 300, height: 40).id("r\(i)").hoverColor("accent").onTap {}
+            .onHover { if hovering { over = "r\(i)"; told = told + "+\(i)" } else { over = "-"; told = told + "-\(i)" } }
+    }
+} }.fillWidth().fillHeight()
+"#;
+
+impl View {
+    fn hovered(&self) -> [String; 2] {
+        crate::with_page_snapshot(self.page.0, |s| {
+            let lit = s.layout.highlighted().and_then(|at| s.layout.element(at as usize)).map_or("-".to_owned(), |e| s.layout.id(s.session, e));
+            [s.session.values().text(s.session.state()[1]).unwrap(), lit]
+        }).unwrap()
+    }
+
+    fn told(&self) -> String {
+        crate::with_page_snapshot(self.page.0, |s| s.session.values().text(s.session.state()[2]).unwrap()).unwrap()
+    }
+
+    fn point(&mut self, kind: usize, y: f64, extra: &[Vec<u8>]) {
+        self.now += 0.01;
+        self.page.send_at(kind, [100., y], extra, self.now);
+        self.render();
+    }
+
+    fn hover(&mut self, y: f64) {
+        self.point(2, y, &[vec![0], vec![1]]);
+    }
+
+    fn leave(&mut self) {
+        self.now += 0.01;
+        for left in [&[int(2)][..], &[int(2), vec![0]]] {
+            ask(self.page.0, &[text("pointer"), list(left), num(0.), num(0.), int(0), num(self.now), vec![2], int(3), int(0)]).unwrap();
+        }
+        self.render();
+    }
+
+    fn rest(&mut self) {
+        self.now += 1.;
+        self.render();
+    }
+
+    fn without(&mut self, gone: i64) {
+        let rows: Vec<_> = (0..40).filter(|&row| row != gone).map(Input::Int).collect();
+        self.set(0, Input::List(&rows));
+        self.rest();
+    }
+}
+
+#[test]
+fn the_row_that_comes_under_a_resting_pointer_is_hovered_on_a_direct_page() {
+    let mut view = View::open(HOVERED, 900);
+    view.hover(300.);
+    assert_eq!(view.hovered(), ["r7", "r7"]);
+    for (phase, momentum) in [(1, 0), (2, 0), (4, 0), (0, 1)] {
+        view.now += 0.1;
+        view.page.send_at(3, [100., 300.], &[num(0.), num(-40.), int(phase), int(momentum), vec![2], int(0), vec![2], num(0.), num(-40.), int(1), num(view.now)], view.now);
+        view.render();
+    }
+    for _ in 0..20 {
+        view.step(-10., 4);
+        view.render();
+    }
+    view.step(0., 8);
+    view.rest();
+    let row = ((view.offset() + 300.) / 40.) as usize;
+    assert!(row > 9, "{row}");
+    assert_eq!(view.hovered(), [format!("r{row}"), format!("r{row}")]);
+    let told = view.told();
+    let rows: Vec<usize> = told.split('+').skip(1).map(|part| part.split('-').next().unwrap().parse().unwrap()).collect();
+    assert!(rows.windows(2).all(|pair| pair[0] < pair[1]), "{told}");
+    assert_eq!(told.matches('-').count(), rows.len() - 1, "{told}");
+    view.rest();
+    assert_eq!(view.told(), told);
+}
+
+#[test]
+fn a_row_that_replaces_a_removed_one_is_hovered_on_a_direct_page() {
+    let mut view = View::open(HOVERED, 920);
+    view.hover(300.);
+    view.without(7);
+    assert_eq!(view.hovered(), ["r8", "r8"]);
+    assert!(view.told().ends_with("+8"), "{}", view.told());
+}
+
+#[test]
+fn a_pointer_that_left_or_holds_a_button_hovers_no_new_row_on_a_direct_page() {
+    let mut view = View::open(HOVERED, 940);
+    view.hover(300.);
+    view.leave();
+    assert_eq!(view.hovered(), ["-", "-"]);
+    view.without(7);
+    view.wheel(-120., 0);
+    view.rest();
+    assert_eq!(view.hovered(), ["-", "-"]);
+
+    let mut view = View::open(HOVERED, 960);
+    view.hover(300.);
+    view.point(0, 300., &[int(1)]);
+    let told = view.told();
+    view.without(3);
+    assert_eq!(view.told(), told);
+    view.point(6, 250., &[int(3)]);
+    let told = view.told();
+    view.without(4);
+    assert_eq!(view.told(), told);
+    view.point(1, 250., &[vec![0], vec![1]]);
+    view.rest();
+    let row = view.hovered();
+    assert_eq!(row[0], row[1]);
+    assert_ne!(row[0], "-");
+}
+
+#[test]
+fn a_list_that_glides_under_a_resting_pointer_builds_no_page_for_rows_that_hear_nothing() {
+    let quiet = HOVERED.lines().filter(|line| !line.contains(".onHover")).collect::<Vec<_>>().join("\n");
+    let plain = quiet.replace(".hoverColor(\"accent\").onTap {}", "");
+    let work = |source: &str, context: usize, rests: bool| {
+        let mut view = View::open(source, context);
+        if rests { view.hover(300.) } else { view.rest() }
+        let seen = |view: &View| crate::with_page_snapshot(view.page.0, |s| [s.session.evaluations(), s.session.revision(), s.display.drawing().unwrap().turn()]).unwrap();
+        let before = seen(&view);
+        for step in 0..40 {
+            view.step(-60., if step == 0 { 1 } else { 4 });
+            view.now += 0.02;
+            view.render();
+        }
+        let (after, lit) = (seen(&view), view.hovered()[1].clone());
+        for _ in 0..5 {
+            view.rest();
+        }
+        let still = seen(&view);
+        for _ in 0..5 {
+            view.rest();
+        }
+        assert_eq!(seen(&view), still);
+        ([after[0] - before[0], after[1] - before[1], after[2] - before[2]], lit)
+    };
+    let (gone, resting) = (work(&plain, 980, false), work(&plain, 1000, true));
+    assert_eq!(resting, gone);
+    let (gone, resting) = (work(&quiet, 1020, false), work(&quiet, 1040, true));
+    assert_eq!(resting.0[..2], gone.0[..2]);
+    assert_eq!(gone.1, "-");
+    assert_ne!(resting.1, "-");
+}

@@ -2651,7 +2651,7 @@ impl<'doc> Page<'doc> {
                     self.present_with_field(surface, host, false, None, captured)?;
                     self.leave_unseen_focus(host)?;
                 }
-                if self.tips().is_some() { self.look_again(surface, host) } else { Ok(()) }
+                if self.tips().is_some() && !self.draws_later { self.look_again(surface, host) } else { Ok(()) }
             });
         self.layout.answers.is_paused = surface.renders_frames;
         self.draws_later = false;
@@ -4145,7 +4145,9 @@ impl<'doc> Page<'doc> {
             self.sync_controls()?;
             let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
             let scene = state.view.scene().ok_or(Error::PageFault)?;
-            if state.controls.look_again(&scene, point, surface.now) {
+            if surface.host_row_tracks && state.controls.pointer_look(&scene, point).changed {
+                self.hover_again(point, surface, host)?;
+            } else if state.controls.look_again(&scene, point, surface.now) {
                 let captured = state.controls.capture(&mut self.session);
                 self.present_with_field(surface, host, false, None, Some(captured))?;
             }
@@ -4156,6 +4158,21 @@ impl<'doc> Page<'doc> {
         .unwrap_or(Err(Error::PageFault));
         self.settle(&result);
         result
+    }
+
+    fn hover_again(&mut self, point: Point, surface: Surface, host: &mut (impl TextHost + AccessHost)) -> Result<()> {
+        use crate::controls::batch::Input;
+        let heard = self.interaction.as_ref().ok_or(Error::PageFault)?.controls.changes().to_vec();
+        let event = Input::Hover { point, leave_local: None, content_changed: true };
+        let input = [TimedInput { time: surface.now, event }];
+        for _ in 0..2 {
+            self.step_window_inputs(&input, surface, host, |_, _, _| Tap::default())?;
+            if !self.interaction.as_ref().is_some_and(|state| state.controls.needs_hover_search()) {
+                break;
+            }
+        }
+        self.interaction.as_mut().ok_or(Error::PageFault)?.controls.report(heard);
+        Ok(())
     }
 
     pub fn allow_for_identity(

@@ -635,6 +635,7 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                     let held_thumb = live.page.holds_scroll_thumb();
                     let revision = live.page.snapshot().ok()?.revision;
                     live.page.set_keeps_hovered(true);
+                    live.page.set_looks_again(live.display_link);
                     let mut inputs = [TimedInput { time: surface.now, event }; 8];
                     let jumping = loom_runtime::controls::keyboard::OPTION | if surface.renders_frames { loom_runtime::controls::keyboard::SHIFT } else { 0 };
                     let jumps = matches!(event, Control::ClickPress { .. } | Control::BarPress { .. })
