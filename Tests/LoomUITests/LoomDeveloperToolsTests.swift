@@ -208,9 +208,7 @@ final class LoomDeveloperToolsTests: XCTestCase {
     }
 
     func testLibraryDocsNameTheNextPart() throws {
-        let previousRoot = LoomDocs.repositoryRoot
-        defer { LoomDocs.repositoryRoot = previousRoot }
-        XCTAssertTrue(try XCTUnwrap(LoomDocs.lookup("libraries")).contains("loom docs libraries 2"))
+        XCTAssertTrue(try XCTUnwrap(LoomDocs.lookup("libraries 1")).contains("loom docs libraries 2"))
         XCTAssertTrue(try XCTUnwrap(LoomDocs.lookup("libraries 2")).hasPrefix("libraries: part 2 of"))
     }
 

@@ -45,14 +45,13 @@ public struct LoomHostTooling {
     public var repositoryMarker: String?
     public var themeDirectory: String?
     public var fuzzCorpusDirectory: String?
-    public var docSearchPaths: [String]
     public var exampleScreenID: String
     public var completion: LoomCompletionHints
 
     public init(sourceDirectories: [String] = ["packages"], localizationDirectory: String? = nil, stringsPath: String? = nil, themeOverridePath: String? = nil,
                 galleryMessages: LoomLibrary = LoomHostTooling.engine.galleryMessages,
                 repositoryMarker: String? = nil, themeDirectory: String? = nil, fuzzCorpusDirectory: String? = nil,
-                docSearchPaths: [String] = [], exampleScreenID: String = LoomHostTooling.engine.exampleScreenID, completion: LoomCompletionHints = .engine) {
+                exampleScreenID: String = LoomHostTooling.engine.exampleScreenID, completion: LoomCompletionHints = .engine) {
         self.sourceDirectories = sourceDirectories
         self.localizationDirectory = localizationDirectory
         self.stringsPath = stringsPath
@@ -61,7 +60,6 @@ public struct LoomHostTooling {
         self.repositoryMarker = repositoryMarker
         self.themeDirectory = themeDirectory
         self.fuzzCorpusDirectory = fuzzCorpusDirectory
-        self.docSearchPaths = docSearchPaths
         self.exampleScreenID = exampleScreenID
         self.completion = completion
     }

@@ -20,17 +20,11 @@ public enum LoomDocs {
 
     private static let lock = NSLock()
     private static var storedPrior: ((String, String) -> Double)?
-    private static var storedRoot: URL?
     private static var latest: LoomDocIndex?
 
     public static var functionPrior: ((_ library: String, _ qualifiedName: String) -> Double)? {
         get { lock.withLock { storedPrior } }
         set { lock.withLock { storedPrior = newValue } }
-    }
-
-    public static var repositoryRoot: URL? {
-        get { lock.withLock { storedRoot } }
-        set { lock.withLock { storedRoot = newValue } }
     }
 
     private static let engine = guide(.engine, libraries: LoomLibraries())
@@ -40,13 +34,12 @@ public enum LoomDocs {
     public static var hostTopics: [String] { LoomHostProfile.current.docTopics.filter { !ownTopics.contains($0) } }
     public static var topics: [String] { ownTopics + hostTopics }
 
-    private static func guide(_ profile: LoomHostProfile, root: URL? = nil, prelude: String? = nil, components: String? = nil,
+    private static func guide(_ profile: LoomHostProfile, prelude: String? = nil, components: String? = nil,
                               host: HostVocabulary = HostVocabulary(), libraries: LoomLibraries) -> LoomDocIndex {
         func list(_ items: [String]) -> Value { .list(items.map(Value.string)) }
         let pages = profile.docTopics.compactMap { topic in profile.doc(topic).map { list([topic, $0]) } }
         let documents = LoomRustPacket(.record(["host": .list([
             .bool(profile.isLoaded), profile.preludeDocs.map(Value.string) ?? .null, .list(pages), records(libraries),
-            root.map { .string($0.path) } ?? .null, list(profile.tooling.docSearchPaths),
             .string(prelude ?? ""), .string(components ?? ""), .list([host.colors, host.fonts, host.images, host.capabilities].map(list))
         ])])).bytes
         return lock.withLock {
@@ -59,7 +52,7 @@ public enum LoomDocs {
 
     public static var searchIndex: LoomDocIndex {
         let profile = LoomHostProfile.current
-        return guide(profile, root: repositoryRoot, prelude: profile.prelude, libraries: profile.libraries())
+        return guide(profile, prelude: profile.prelude, libraries: profile.libraries())
     }
 
     public static func lookup(_ query: String, limit: Int = 4000) -> String? { searchIndex.text(query, limit: limit) }
@@ -71,9 +64,9 @@ public enum LoomDocs {
         return searchIndex.missed(text, topics: topics)
     }
 
-    package static func answer(_ query: String, profile: LoomHostProfile = .current, root: URL? = repositoryRoot, prelude: String?, components: String?,
+    package static func answer(_ query: String, profile: LoomHostProfile = .current, prelude: String?, components: String?,
                                host: HostVocabulary, libraries: LoomLibraries) -> String? {
-        guide(profile, root: root, prelude: prelude, components: components, host: host, libraries: libraries).text(query, part: 1)
+        guide(profile, prelude: prelude, components: components, host: host, libraries: libraries).text(query, part: 1)
     }
 
     public static func text(_ topic: String, prelude: String? = LoomHostProfile.current.prelude, components: String? = nil, host: HostVocabulary = HostVocabulary(), libraries: @autoclosure () -> LoomLibraries = LoomHostProfile.current.libraries()) -> String? {

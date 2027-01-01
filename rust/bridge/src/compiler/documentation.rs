@@ -156,8 +156,6 @@ impl Documents {
             docs,
             List(pages),
             libraries,
-            root,
-            paths,
             prelude,
             components,
             List(names),
@@ -171,12 +169,11 @@ impl Documents {
                 .ok()
                 .map(|[topic, text]: [String; 2]| (topic, text))
         };
-        let paths = texts(*paths)?;
         let host = Host {
             is_loaded: *is_loaded,
             prelude: text(*docs),
             pages: pages.iter().map(page).collect::<Option<_>>()?,
-            files: text(*root).map(|root| (root.into(), paths)),
+            files: None,
         };
         let names: [_; 4] = names
             .iter()
@@ -393,8 +390,6 @@ mod tests {
             Bool(false),
             Input::Null,
             empty,
-            empty,
-            Input::Null,
             empty,
             Text(&prelude),
             Text(""),
