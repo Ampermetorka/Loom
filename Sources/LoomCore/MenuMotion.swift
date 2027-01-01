@@ -35,11 +35,6 @@ public struct LoomMenuMotion: Equatable {
 public struct LoomMenuBubble {
     public static let appearScale: CGFloat = 0.42, fadeDuration = 0.2
     package static let fadeStart = 0.1
-
-    public static func pose(opened: Double?, closed: Double?, at time: Double, still: Bool, restingRadius: CGFloat, size: CGSize) -> (scale: Double, opacity: Double, radius: Double, isMoving: Bool)? {
-        let pose = loom_menu_pose(opened ?? .nan, closed ?? .nan, time, still, restingRadius, size.width, size.height)
-        return pose.fraction < 0 ? nil : (pose.scale, pose.opacity, pose.radius, pose.fraction > 0)
-    }
 }
 
 extension LoomMenuGrowth {

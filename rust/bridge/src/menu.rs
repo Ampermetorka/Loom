@@ -553,50 +553,12 @@ impl From<MenuPoint> for ControlRect {
     }
 }
 
-
-use loom_motion::menu_bubble as motion;
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Bubble {
-    fraction: f64,
-    scale: f64,
-    opacity: f64,
-    radius: f64,
-}
-
-impl From<Option<motion::Bubble>> for Bubble {
-    fn from(bubble: Option<motion::Bubble>) -> Self {
-        bubble.map_or(Self { fraction: -1., ..Self::default() }, |motion::Bubble { fraction, scale, opacity, radius }| Self {
-            fraction,
-            scale,
-            opacity,
-            radius,
-        })
-    }
-}
-
 #[repr(C)]
 #[derive(Default)]
 pub struct HitRow {
     pub(crate) hovered: isize,
     pub(crate) highlighted: isize,
     stop: bool,
-}
-
-pub fn pose(
-    opened: f64,
-    closed: f64,
-    time: f64,
-    still: bool,
-    radius: f64,
-    width: f64,
-    height: f64,
-) -> Bubble {
-    let [opened, closed] = [opened, closed].map(|at| (!at.is_nan()).then_some(at));
-    let pose = motion::pose(opened, closed, time, still, radius, MenuSize { width, height });
-    pose.map(|motion::Pose { scale, opacity, radius, moves }| motion::Bubble { fraction: f64::from(moves), scale, opacity, radius })
-        .into()
 }
 
 impl HitRow {

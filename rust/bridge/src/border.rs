@@ -4093,10 +4093,6 @@ control_calls! {
         crate::text_editor::edit(id, |editor| editor.wheel.turn(offset,limit,delta,phase,momentum,bouncing));
 }
 
-control_calls! {
-    fn loom_menu_pose(opened:f64,closed:f64,time:f64,still:bool,radius:f64,width:f64,height:f64) -> menu::Bubble = menu::Bubble::default(), menu::pose(opened,closed,time,still,radius,width,height);
-}
-
 numbers!(scroll::PathFrame);
 #[unsafe(no_mangle)]
 extern "C" fn loom_path_run(stops:*const f64,length:usize,base:f64,times:*const f64,offsets:*const f64,count:usize,origin:f64,out:*mut scroll::PathFrame,capacity:usize)->scroll::PathRun {

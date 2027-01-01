@@ -21,12 +21,10 @@ typedef struct {
 typedef struct { LoomControlRect frame, panel, strip; double x, y, panelX, panelY, cursorX, cursorY; } LoomMenuPlaced;
 LoomMenuPlaced loom_menu_place(LoomMenuPlace place);
 
-typedef struct { double fraction, scale, opacity, radius; } LoomBubbleFrame;
 typedef struct { LoomControlRect shape; double width, height, x, y, anchorX, anchorY, scale, radius, seconds; bool flipped, glass, strip; } LoomMenuGrowth;
 typedef struct { double fraction, x, y, scale, opacity, radius, outer; LoomControlRect rect; double fadeStart, fadeEnd; } LoomMenuFrame;
 typedef struct { size_t count; double seconds, band; bool unfolds, morphs; } LoomMenuGrown;
 LoomMenuGrown loom_menu_reveal(LoomMenuGrowth growth, const uint8_t *_Nonnull reveal, size_t size, LoomMenuFrame *_Nonnull frames, size_t room);
-LoomBubbleFrame loom_menu_pose(double opened, double closed, double time, bool still, double radius, double width, double height);
 typedef struct { uint64_t id, source; uint32_t title, searchable, equivalent; uint8_t flags; } LoomMenuRowText;
 typedef struct { LoomBridgeAnswer stack; uint64_t revision, load; intptr_t selected, hovered, dismiss, childParent, present, level; double wake; intptr_t row; uint8_t action; bool selects, reveals, hovers, cleared, opens, swallow, interacted, consumeToken, routed; } LoomMenuStep;
 typedef struct { uint64_t page; double x, y; bool inside; } LoomMenuPointerSpot;

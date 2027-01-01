@@ -4,19 +4,6 @@ import LoomCore
 import XCTest
 
 final class MenuControlsTests: XCTestCase {
-    func testBubblePose() throws {
-        let size = CGSize(width: 160, height: 100)
-        XCTAssertNil(LoomMenuBubble.pose(opened: nil, closed: nil, at: 1, still: false, restingRadius: 8, size: size))
-        XCTAssertNil(LoomMenuBubble.pose(opened: 0, closed: 1, at: 1, still: true, restingRadius: 8, size: size))
-        let stillOpen = try XCTUnwrap(LoomMenuBubble.pose(opened: 0, closed: nil, at: 0, still: true, restingRadius: 8, size: size))
-        XCTAssertEqual(stillOpen.scale, 1)
-        XCTAssertEqual(stillOpen.opacity, 1)
-        XCTAssertFalse(stillOpen.isMoving)
-        let opening = try XCTUnwrap(LoomMenuBubble.pose(opened: 1, closed: nil, at: 1, still: false, restingRadius: 8, size: size))
-        XCTAssertEqual(opening.scale, Double(LoomMenuBubble.appearScale), accuracy: 1e-6)
-        XCTAssertTrue(opening.isMoving)
-    }
-
     func testTheRowsOfADocumentReachTheGrowthOfTheMenu() {
         func grown(_ rows: [Value]) -> (LoomMenuGrown, [LoomMenuFrame]) {
             let motion = LoomMenuMotion(show: -1, hide: 0.15, reveal: ["frames": .list(rows), "band": 0.25])

@@ -146,11 +146,10 @@ final class LayerStageTests: LayerWindowTestCase {
         try openWindow("Menu", with: panel)
         stage.arrange(in: size, scale: 1, time: start)
         panel.animateShow(anchor: .zero)
-        for next in [0.03, 0.1, 0.2, 0.4] {
+        for (next, scale, radius) in [(0.03, 0.5241417014933988, 42.638259032363194), (0.1, 0.8705548566841832, 18.15043254473878), (0.2, 1.0015038468435182, 8.893693585199586), (0.4, 1, 9)] {
             time = next
             stage.arrange(in: size, scale: 1, time: start + time)
             stage.screen.takeUpdates()
-            let shape = LoomMenuBubble.pose(opened: start, closed: nil, at: start + time, still: false, restingRadius: 9, size: panel.bounds.size), scale = Double(shape?.scale ?? 1), radius = Double(shape?.radius ?? 9)
             let top = 160 - 100 * scale, fills = shown("fill").filter { $0["fill"] != nil }, pictures = shown("picture").filter { $0["picture"] != nil }
             let expected: [[String: Double]] = [["x": 60, "y": top, "clipWidth": 200 * scale, "clipHeight": 100 * scale, "scaleX": scale, "scaleY": scale, "radius": radius * scale, "opacity": panel.shownOpacity],
                                                 ["x": 60 - 0.5 * scale, "y": top - 0.5 * scale, "pictureWidth": 201 * scale, "pictureHeight": 101 * scale]]
