@@ -1,5 +1,6 @@
 import LoomApp; @testable import LoomDesktop
 @testable import LoomRenderer
+import CLoomHost
 import LoomCompiler
 import LoomCore
 import LoomCoreAnimation
@@ -134,49 +135,84 @@ final class LayerStageTests: LayerWindowTestCase {
     }
 
     func testAGrowingMenuPanelIsDrawnSmallerWithRounderCorners() throws {
-        let content = ground(CGRect(x: 0, y: 0, width: 200, height: 100), red), clock = LoomHostMotion.now, start = LoomHostClock.now
+        hold(Desktop.drawsFrames, true) { Desktop.drawsFrames = $0 }
+        hold(LoomStandardLibrary.reduceMotionOverride, false) { LoomStandardLibrary.reduceMotionOverride = $0 }
+        let content = ground(CGRect(x: 0, y: 0, width: 200, height: 100), red), clock = LoomHostMotion.now, start = HeldClock.start
         var time = 0.0
         LoomHostMotion.now = { start + time }
         defer { LoomHostMotion.now = clock }
         let panel = LoomMenuPanel(content: content, backdrop: .veil, dark: false, fill: .white, cornerRadius: 9)
         panel.frame.origin = CGPoint(x: 60, y: 60)
-        try show(panel)
+        try openWindow("Menu", with: panel)
+        stage.arrange(in: size, scale: 1, time: start)
         panel.animateShow(anchor: .zero)
         for next in [0.03, 0.1, 0.2, 0.4] {
             time = next
-            draw()
+            stage.arrange(in: size, scale: 1, time: start + time)
+            stage.screen.takeUpdates()
             let shape = LoomMenuBubble.pose(opened: start, closed: nil, at: start + time, still: false, restingRadius: 9, size: panel.bounds.size), scale = Double(shape?.scale ?? 1), radius = Double(shape?.radius ?? 9)
-            let top = 160 - 100 * scale, pictures = shown("picture")
+            let top = 160 - 100 * scale, fills = shown("fill").filter { $0["fill"] != nil }, pictures = shown("picture").filter { $0["picture"] != nil }
             let expected: [[String: Double]] = [["x": 60, "y": top, "clipWidth": 200 * scale, "clipHeight": 100 * scale, "scaleX": scale, "scaleY": scale, "radius": radius * scale, "opacity": panel.shownOpacity],
                                                 ["x": 60 - 0.5 * scale, "y": top - 0.5 * scale, "pictureWidth": 201 * scale, "pictureHeight": 101 * scale]]
-            for (record, numbers) in zip([shown("fill").last, pictures.last], expected) {
+            for (record, numbers) in zip([fills.last, pictures.last], expected) {
                 for (key, number) in numbers { XCTAssertEqual(try XCTUnwrap(record?[key]?.asDouble), number, accuracy: 1e-6, "\(key) at \(time)") }
             }
-            let shadow = try [pictures[0]["x"], pictures[2]["x"], pictures[2]["pictureWidth"]].map { try XCTUnwrap($0?.asDouble) }
-            XCTAssertEqual(shadow.reduce(0, +), 120 + 200 * scale, accuracy: 1, "the shadow at \(time)")
+            XCTAssertEqual(pictures.count, 2, "the shadow is no picture")
         }
     }
 
-    func testThePiecesOfAMenuShadowMeetWithoutALine() throws {
+    func testTheWindowGrowsAMenuAndItsShadowFromThePressedCorner() throws {
+        hold(LoomStandardLibrary.reduceMotionOverride, false) { LoomStandardLibrary.reduceMotionOverride = $0 }
+        try staged { back, pass in
+            let content = ground(CGRect(x: 0, y: 0, width: 200, height: 100), red)
+            let panel = LoomMenuPanel(content: content, backdrop: .blur, fill: .white, cornerRadius: 9)
+            panel.frame.origin = CGPoint(x: 60, y: 60)
+            back.addSubview(panel)
+            panel.animateShow(anchor: .zero)
+            pass(0.03)
+            XCTAssertTrue(stage.screen.drawsRustPage)
+            let growing = try captured()
+            let centre = growing.rgb(112, 134), corner = growing.rgb(64, 156)
+            XCTAssertGreaterThan(centre.r, centre.g + 40)
+            XCTAssertEqual(corner.r, corner.g, accuracy: 3)
+            XCTAssertLessThan(growing.rgb(168, 134).r, 255)
+            XCTAssertEqual(growing.rgb(240, 110).g, 255)
+            pass(0.4)
+            let open = try captured()
+            XCTAssertEqual(open.rgb(240, 110).g, 0)
+            XCTAssertLessThan(open.rgb(263, 110).r, 255)
+        }
+    }
+
+    func testAMenuShadowLeavesItsPanelClearAndShrinksWithIt() throws {
         let screen = SimpleLayer.screenScale
         defer { SimpleLayer.screenScale = screen }
-        for (scale, zoom) in [1, 1.25, 1.5, 2, 3.75].flatMap({ scale in [1, 0.985].map { (scale, $0) } }) as [(CGFloat, CGFloat)] {
+        for (scale, zoom) in [1, 1.25, 1.5, 2, 3.75].flatMap({ scale in [1, 0.985, 0.9].map { (scale, $0) } }) as [(CGFloat, CGFloat)] {
             SimpleLayer.screenScale = scale
-            let shadow = LoomMenuShadowLayer(radius: 8, opacity: 0.32), host = ground(CGRect(origin: .zero, size: size), .white)
-            shadow.update(roundedRect: CGRect(x: 90.3, y: 89.4, width: 220, height: 120), cornerRadius: 12)
+            let shadow = LoomMenuShadowLayer(radius: 8, opacity: 0.32, drop: 3), host = ground(CGRect(origin: .zero, size: size), .white), panel = CGRect(x: 90.3, y: 89.4, width: 220, height: 120)
+            shadow.update(roundedRect: panel, cornerRadius: 12)
             shadow.setAffineTransform(LoomTransform(scaleX: zoom, y: zoom))
             host.layer?.addSublayer(shadow)
             try show(host)
-            frame(Float(size.width), Float(size.height), Float(scale), LoomHostClock.now)
-            let painted = try XCTUnwrap(stage.screen.picture(of: try XCTUnwrap(stage.screen.runtime.root), scale: scale)), card = try captured(at: Double(scale)), pieces = shown("picture")
-            for (pixels, name) in [(card.rgba, "graphics card"), (painted.pixels, "painter")] {
-                func line(_ key: String, _ near: Int, _ far: Int, _ at: (Int) -> Int) throws -> Set<UInt8> {
-                    let ends = try [near, far].map { Int(try XCTUnwrap(pieces[$0][key]?.asDouble) * Double(scale)) }
-                    return Set((ends[0] - 1...ends[1] + 1).map { pixels[at($0) * 4] })
-                }
-                let across = try line("x", 1, 2) { Int(85 * scale) * card.width + $0 }, down = try line("y", 3, 5) { $0 * card.width + Int(86 * scale) }
-                for shades in [across, down] { XCTAssertTrue(shades.count == 1 && !shades.contains(255), "\(name): \(shades.sorted()) at \(scale)x, \(zoom) of the size") }
-            }
+            let card = try captured(at: Double(scale)), half = panel.height / 2 * zoom
+            func shade(_ x: CGFloat, _ y: CGFloat) -> UInt8 { card.rgba[(Int(y * scale) * card.width + Int(x * scale)) * 4] }
+            for y in [panel.midY, panel.midY - half + 2, panel.midY + half - 2] { XCTAssertEqual(shade(panel.midX, y), 255, "the panel at \(y), \(scale)x, \(zoom) of the size") }
+            let above = shade(panel.midX, panel.midY - half - 2), below = shade(panel.midX, panel.midY + half + 2)
+            XCTAssertLessThan(above, 250)
+            XCTAssertLessThan(below, above, "the shadow drops")
+            for x in -45...45 { XCTAssertEqual(shade(panel.midX + CGFloat(x), panel.midY - half - 2), above, "a continuous edge") }
+            XCTAssertGreaterThan(shade(panel.midX, panel.midY - half - 12), above)
+        }
+    }
+
+    func testTheBackdropOfAMenuHasTheLookOfTheMenu() throws {
+        for (dark, shades) in [(false, 236...255), (true, 30...140)] as [(Bool, ClosedRange<UInt8>)] {
+            let panel = LoomMenuPanel(content: LoomHostView(frame: CGRect(x: 0, y: 0, width: 200, height: 100)), backdrop: .blur, dark: dark, fill: .clear, cornerRadius: 12)
+            panel.frame.origin = CGPoint(x: 60, y: 60)
+            try show(panel)
+            let card = try captured(at: 1), pixel = (110 * card.width + 160) * 4
+            XCTAssertTrue(shades.contains(card.rgba[pixel]), "\(card.rgba[pixel]), dark \(dark)")
+            XCTAssertEqual(card.rgba[pixel + 3], 255)
         }
     }
 
@@ -988,6 +1024,23 @@ final class LayerStageTests: LayerWindowTestCase {
                 pass(0)
                 XCTAssertEqual(mask(stage.screen.runtime.root).map { [$0.maskContinuous, $0.maskCircular] }, [isContinuous, !isContinuous])
             }
+        }
+    }
+
+    func testTheWindowScalesAPopoverShadowWithItsClearCentre() throws {
+        hold(LoomStandardLibrary.reduceMotionOverride, false) { LoomStandardLibrary.reduceMotionOverride = $0 }
+        try staged { back, pass in
+            let panel = ground(CGRect(x: 100, y: 70, width: 200, height: 160), .clear)
+            let surface = LoomPopoverSurface(panel, in: back, frame: panel.frame, corner: 12, background: .clear)
+            defer { surface.remove() }
+            surface.appear(.classic, from: CGRect(x: 180, y: 130, width: 20, height: 20), of: back) { _ in }
+            pass(0.1)
+            let picture = try captured(), edge = Int(panel.shownFrame.minX.rounded())
+            let width = try XCTUnwrap(shown("maskWidth").compactMap { $0["maskWidth"]?.asDouble }.first)
+            XCTAssertLessThan(panel.shownFrame.width, panel.frame.width)
+            XCTAssertEqual(width, Double(loom_glass_supported() ? panel.frame.width : panel.shownFrame.width), accuracy: 1e-6)
+            XCTAssertLessThan(picture.rgb(edge - 2, 150).r, 255)
+            XCTAssertEqual(picture.rgb(edge + 3, 150).r, 255)
         }
     }
 
