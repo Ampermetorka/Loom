@@ -139,6 +139,56 @@ final class ImageNamesTests: XCTestCase {
         XCTAssertNil(a.animation(forKey: "contents"))
     }
 
+    func testBothPagesPaintAPictureAndAMaskThatArriveLater() throws {
+        let name = "dyn.\(UUID().uuidString).late", other = name + ".other", mask = name + ".mask"
+        for key in [name, other, mask] { watch(key) }
+        let document = try LoomCompiler.compile("""
+        HStack(spacing: 0) {
+            Image("\(name)").frame(width: 40, height: 40)
+            Image("no.such.symbol").symbol(fallback: "\(name)").frame(width: 40, height: 40)
+            Image("\(other)").frame(width: 40, height: 40)
+            Rect().fill("#00ff00").frame(width: 40, height: 40).mask("\(mask)")
+        }
+        """)
+        for choice in ["off", "late"] {
+            published = [:]
+            LoomImageNames.invalidate([name, other, mask])
+            var context = LoomUIContext(theme: .light, localize: { $0 })
+            context.theme.images = { [weak self] in self?.published[$0] }
+            context.platform.directPage = choice
+            let app = LoomApplicationPage(id: "late", document: document, context: context, initialState: [:], frame: CGRect(x: 0, y: 0, width: 160, height: 40), trust: .app)
+            defer { app.page?.close() }
+            XCTAssertEqual(app.view == nil, choice == "late")
+            app.startSources()
+            func colors() throws -> [[Int]] {
+                app.platformView.updateNow()
+                let picture = try XCTUnwrap(LoomLayerSnapshot.image(of: try XCTUnwrap(app.platformView.layer), native: (1, LoomRasterSpace.sRGB)))
+                let bitmap = NSBitmapImageRep(cgImage: picture)
+                return try [20, 60, 100, 140].map { x in
+                    let color = try XCTUnwrap(bitmap.colorAt(x: x, y: 20)?.usingColorSpace(.sRGB))
+                    return [color.redComponent, color.greenComponent, color.blueComponent].map { Int(($0 * 255).rounded()) }
+                }
+            }
+            func publish(_ key: String, _ gray: CGFloat) {
+                published[key] = image(gray)
+                LoomImageNames.invalidate([key])
+            }
+            let empty = try colors()
+            publish(name, 0.2)
+            let first = try colors()
+            XCTAssertNotEqual(first[0], empty[0], choice)
+            XCTAssertNotEqual(first[1], empty[1], choice)
+            XCTAssertEqual(first[2], empty[2], choice)
+            publish(name, 0.7)
+            XCTAssertNotEqual(try colors()[0], first[0], choice)
+            XCTAssertNotEqual(try colors()[0], empty[0], choice)
+            publish(mask, 0)
+            let masked = try colors()[3]
+            XCTAssertGreaterThan(masked[1] - masked[0], 200, choice)
+            XCTAssertEqual(try colors()[2], empty[2], choice)
+        }
+    }
+
     func testUnwatchedNamesAreNotTracked() throws {
         let name = "dyn.\(UUID().uuidString).plain"
         let view = try makeView("VStack { Image(\"\(name)\").frame(width: 40, height: 40).id(\"a\") }")

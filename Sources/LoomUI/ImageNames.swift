@@ -32,8 +32,12 @@ extension LoomImageNames {
     static func refresh(_ names: Set<String>) {
         LoomRustPage.refreshSceneImages(names)
         ImageLayer.forget(names)
-        guard names.contains(where: { layers[$0] != nil }) else { return }
-        LoomFrameCommit.deliver { reload(names) }
+        let pages = LoomRustSession.owners.compactMap { $0 as? LoomMacPageView }
+        guard !pages.isEmpty || names.contains(where: { layers[$0] != nil }) else { return }
+        LoomFrameCommit.deliver {
+            reload(names)
+            pages.forEach { $0.repaintPictures(names) }
+        }
     }
 
     private static func reload(_ names: Set<String>) {

@@ -8,6 +8,18 @@ import LoomCore
 import LoomCoreAnimationCA
 import LoomNavigation
 
+final class LoomWatchedPicture {
+    typealias Leaf = (kind: NodeKind, font: FontSpec, foreground: ColorRef?)
+    let name: String, style: Style, leaf: Leaf, size: CGSize
+
+    init(name: String, style: borrowing Style, leaf: Leaf, size: CGSize) {
+        self.name = name
+        self.style = copy style
+        self.leaf = leaf
+        self.size = size
+    }
+}
+
 package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, LoomScaledDocument, LoomFlightPage, LoomChildHost, LoomRowPinSource, LoomPageHolder {
     package weak var page: Page?
     package var session: LoomRustSession
@@ -179,6 +191,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         thumbLenses.show(on: display)
         display.maskImage = { [weak self] name, use in
             if let image = self?.text.theme.images?(name) { use(image) }
+            else if LoomImageNames.isWatched(name) { self?.awaitedMasks.insert(name) }
         }
         display.wallpaperImage = { [weak self] name, kept, size, use in
             guard let self else { return nil }
@@ -305,18 +318,41 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
                 }
                 layer.setValue(request, forKey: "loomMediaRequest")
             } else if let leaf {
-                let fallback = LoomSymbolStyle.fallback(picture.symbol, name: name)
                 layer.contentsGravity = ImageLayer.gravity(picture.mode)
-                let resolved = ImageLayer.resolvePlain(style, font: leaf.font, foreground: leaf.foreground, name: fallback ?? name,
-                    symbolFallback: fallback, size: frame.size, scale: text.scale, theme: text.theme, space: nil, tint: tint)
-                layer.contentsCenter = resolved?.center ?? ImageLayer.fullCenter
-                layer.contents = resolved?.image
+                let shown = LoomSymbolStyle.fallback(picture.symbol, name: name) ?? name
+                paintPicture(shown, in: layer, style, leaf, frame.size)
+                if LoomImageNames.isWatched(shown) {
+                    watchedPictures.setObject(LoomWatchedPicture(name: shown, style: style, leaf: leaf, size: frame.size), forKey: layer)
+                }
             } else {
                 layer.contents = text.theme.images?(name)
             }
             return layer
         }
         show(document, on: page, context)
+    }
+
+    private let watchedPictures = NSMapTable<CALayer, LoomWatchedPicture>.weakToStrongObjects()
+    private var awaitedMasks: Set<String> = []
+    private func paintPicture(_ name: String, in layer: CALayer, _ style: borrowing Style, _ leaf: LoomWatchedPicture.Leaf, _ size: CGSize) {
+        let fallback = name == style.image ? nil : name, theme = text.theme
+        let resolved = ImageLayer.resolvePlain(style, font: leaf.font, foreground: leaf.foreground, name: name, symbolFallback: fallback,
+            size: size, scale: text.scale, theme: theme, space: nil, tint: ImageLayer.ownTint(style, theme: theme))
+        layer.contentsCenter = resolved?.center ?? ImageLayer.fullCenter
+        layer.contents = resolved?.image
+    }
+    func repaintPictures(_ names: Set<String>) {
+        if !awaitedMasks.isDisjoint(with: names) {
+            awaitedMasks.subtract(names)
+            resourcesChanged()
+        }
+        guard watchedPictures.count > 0, let layers = watchedPictures.keyEnumerator().allObjects as? [CALayer] else { return }
+        LoomLayerTransaction.still {
+            for layer in layers {
+                guard let picture = watchedPictures.object(forKey: layer), names.contains(picture.name) else { continue }
+                paintPicture(picture.name, in: layer, picture.style, picture.leaf, picture.size)
+            }
+        }
     }
 
     private func show(_ document: Document, on page: Page, _ context: LoomUIContext) {
