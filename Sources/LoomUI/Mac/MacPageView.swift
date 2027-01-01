@@ -1736,7 +1736,7 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextCon
             traverse(forward: !event.modifierFlags.contains(.shift))
         } else if extendsSelection(event) {
             return
-        } else if let name = event.shortcutName, send([.int(4), .string(name), .bool(event.isARepeat)]) {
+        } else if event.keyCode != 53, let name = LoomPlatformView.keyName(event) ?? event.shortcutName, send([.int(4), .string(name), .bool(event.isARepeat), .bool(event.modifierFlags.contains(.shift))]) {
             return
         } else if event.keyCode == 53, send([.int(16), .int(-1)]) {
             return

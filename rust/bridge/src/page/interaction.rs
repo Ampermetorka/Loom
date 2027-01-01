@@ -1243,7 +1243,9 @@ pub(super) fn control(v: Input<'_>) -> Option<Control<'_>> {
             momentum: Phase::from_flags(integer(momentum)?),
             inverted,
         },
-        &[Input::Int(control::KEY), Input::Text(key)] | &[Input::Int(control::KEY), Input::Text(key), Input::Bool(_)] if key.len() <= 128 => Control::Key(key),
+        &[Input::Int(control::KEY), Input::Text(key)]
+        | &[Input::Int(control::KEY), Input::Text(key), Input::Bool(_)]
+        | &[Input::Int(control::KEY), Input::Text(key), Input::Bool(_), Input::Bool(_)] if key.len() <= 128 => Control::Key(key),
         &[Input::Int(control::TRAVERSE), Input::Bool(forward)] => Control::Traverse { forward },
         &[Input::Int(control::REVEAL_FOCUS)] => Control::RevealFocus,
         &[Input::Int(control::MOVE_PRESS), x, y, threshold] => Control::MovePress {
@@ -1468,13 +1470,14 @@ pub(super) fn receive(id: u64, asked: Asked<'_>) -> super::LoomBridgeAnswer {
                 if let Some(event) = second_click(&guard.as_ref()?.page, list(row)?) {
                     events.push(TimedInput { time: surface.now, event });
                 }
-                if matches!(event, Control::ClickPress { .. } | Control::Key(_)) && modifiers & SHIFT != 0 {
+                let turns_back = matches!(list(row), Some([Input::Int(control::KEY), Input::Text("space"), _, Input::Bool(true)]));
+                if turns_back || matches!(event, Control::ClickPress { .. } | Control::Key(_)) && modifiers & SHIFT != 0 {
                     events.push(TimedInput { time: surface.now, event: Control::HoldShift });
                 }
                 if let Some(&[Input::Int(control::PRESS), .., Input::Bool(jumps)]) = list(row) {
                     events.push(TimedInput { time: surface.now, event: if jumps { Control::HoldShift } else { Control::KeepPage } });
                 }
-                if let Some(&[Input::Int(control::KEY), _, Input::Bool(true)]) = list(row) {
+                if let Some(&[Input::Int(control::KEY), _, Input::Bool(true), ..]) = list(row) {
                     events.push(TimedInput { time: surface.now, event: Control::RepeatsKey });
                 }
                 events.push(TimedInput { time: surface.now, event });
@@ -1536,7 +1539,10 @@ pub(super) fn receive(id: u64, asked: Asked<'_>) -> super::LoomBridgeAnswer {
                     return None;
                 }
                 live.surface = surface;
-                consumed |= changes.contains(&Change::Consumed);
+                consumed |= changes.contains(&Change::Consumed)
+                    || surface.host_row_tracks
+                        && events.iter().any(|input| matches!(input.event, Control::Key(_)))
+                        && changes.iter().any(|change| matches!(change, Change::Activate { .. } | Change::Pick { .. } | Change::Adjust { .. }));
                 row_took_press = snap.layout.row_took_click && clicked;
                 if row_took_press {
                     live.pressed_search = None;
@@ -9868,6 +9874,52 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         let data = find::<Vec<u8>>(answer.id).unwrap().to_vec();
         assert!(crate::free(answer.id));
         data
+    }
+
+    #[test]
+    fn a_direct_mac_page_turns_by_its_keys_and_leaves_the_arrows_to_the_window() {
+        use Input::{Bool, Int, List, Text};
+
+        for (flags, arrows) in [(4096, true), (4096 | 1 << 25, false)] {
+            let id = hosted(FOLLOWED_OFFSET);
+            let now = std::cell::Cell::new(0.);
+            let surface = || {
+                now.set(now.get() + 0.1);
+                let mut surface = small_surface(now.get());
+                surface[5] = Int(flags);
+                surface
+            };
+            requested(id, &[Text("render"), List(&surface()), List(&[])]);
+            requested(id, &[Text("projectChanges"), List(&[])]);
+            let press = |key: &[Input<'_>]| {
+                let packet = [List(&surface()), List(&[]), List(&[Int(0), Int(0), Int(0), Bool(true)]), List(&[List(&[&[Int(4)], key].concat())])];
+                let answer = dispatch(id, Some(&[b"LPI1", &written(&packet)[..]].concat()));
+                assert_eq!(answer.state, crate::DONE, "{key:?}");
+                let taken = find::<Vec<u8>>(answer.id).unwrap()[4] & 1 != 0;
+                assert!(crate::free(answer.id));
+                requested(id, &[Text("render"), List(&surface()), List(&[])]);
+                (taken, slot(id, 0).parse::<f64>().unwrap())
+            };
+            let (taken, page) = press(&[Text("pageDown"), Bool(true), Bool(false)]);
+            assert!(taken && page > 40., "{page}");
+            assert_eq!(press(&[Text("space"), Bool(true), Bool(false)]), (true, page * 2.));
+            assert_eq!(press(&[Text("space"), Bool(true), Bool(true)]), (true, page));
+            assert_eq!(press(&[Text("pageUp"), Bool(true), Bool(true)]), (true, 0.));
+            let step = if arrows { 40. } else { 0. };
+            assert_eq!(press(&[Text("down"), Bool(true), Bool(false)]), (arrows, step));
+            for key in ["return", "delete", "left"] {
+                assert_eq!(press(&[Text(key), Bool(false), Bool(false)]), (false, step), "{key}");
+            }
+            reported(id, now.get(), &[List(&[Int(5), Bool(true)])]);
+            for (key, held, taps) in [("return", false, "0 "), ("return", true, "0 0 "), ("space", false, "0 0 0 "), ("space", true, "0 0 0 ")] {
+                assert_eq!(press(&[Text(key), Bool(held), Bool(false)]), (!arrows || held && key == "space", step), "{key}");
+                assert_eq!(slot(id, 1), taps, "{key}");
+            }
+            assert_eq!(press(&[Text("pageDown"), Bool(true), Bool(false)]).0, arrows);
+            press(&[Text("space"), Bool(false), Bool(false)]);
+            assert_eq!(slot(id, 1).len(), "0 0 0 0 ".len());
+            assert!(crate::free(id));
+        }
     }
 
     #[test]

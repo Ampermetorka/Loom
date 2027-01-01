@@ -319,6 +319,7 @@ pub struct Scene<'a> {
 pub(crate) struct KeysScroll {
     pub middle: Point,
     pub first: Option<u32>,
+    pub as_on_mac: bool,
 }
 
 const WHEEL_LINE: f64 = 40.;
@@ -2860,7 +2861,10 @@ impl Controls {
     fn scroll_by_key(&mut self, scene: &Scene<'_>, key: &str) {
         let back = std::mem::take(&mut self.holds_shift);
         let glides = !std::mem::take(&mut self.repeats_key) && !matches!(key, "up" | "down");
-        let KeysScroll { middle, first } = self.keys_scroll;
+        let KeysScroll { middle, first, as_on_mac } = self.keys_scroll;
+        if as_on_mac && self.focus.is_some() {
+            return;
+        }
         let scrolled = |id: u32| {
             let scroll = scene.visible_scroll(id)?;
             (!scroll.horizontal && scroll.furthest > 0.).then_some(scroll)
@@ -2869,7 +2873,7 @@ impl Controls {
         let under = self.walk.first(&scene.tree, scene.root, point, |hit| scrolled(hit.instance).is_some());
         let step = |id: u32| {
             let scroll = scrolled(id)?;
-            Some((scroll, scroll_step(key, back, scroll.page_length, true)?))
+            Some((scroll, scroll_step(key, back, scroll.page_length, !as_on_mac)?))
         };
         let moves = |&id: &u32| step(id).is_some_and(|(scroll, step)| scroll.clamp(scroll.value + step) != scroll.value);
         if let Some(nearest) = under.map(|hit| hit.instance).or(first)

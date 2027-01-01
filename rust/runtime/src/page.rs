@@ -5843,6 +5843,7 @@ impl<'doc> Page<'doc> {
                 interaction.controls.keys_scroll = crate::controls::batch::KeysScroll {
                     middle: Point { x: width / 2., y: height / 2. },
                     first: self.layout.first_shown_scroll(false),
+                    as_on_mac: surface.host_row_tracks,
                 };
             }
             let stays = matches!(inputs, [TimedInput { event: crate::controls::batch::Input::Traverse { forward }, .. }, ..] if self.layout.tab_in_time(*forward));
