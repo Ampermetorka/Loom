@@ -315,7 +315,6 @@ struct Rare: StylePart {
     var scrollPath: Value = .null
     var embedState: Value = .null
     var symbol: Value = .null
-    var skipsTab: Bool = false
     var busy: Bool = false
     var hitThrough: Bool = false
     var roundHit: Bool = false
@@ -907,7 +906,6 @@ struct RareLayout: StylePart {
         case .takesFocus: self.declinesFocus = !v.isNull && !v.isTruthy
         case .dragThreshold: self.dragThreshold = Style.finite(v).map { max($0, 0) }
         case .longPressDelay: self.longPressDelay = Style.finite(v).map { Double(min(max($0, 0), 10)) }
-        case .focusable: self.skipsTab = !v.isNull && !v.isTruthy
         case .busy: if v.isTruthy || self.busy { self.busy = v.isTruthy }
         case .hitThrough: self.hitThrough = v.isTruthy
         case .grayscale: if v.isTruthy || self.linearGray { self.linearGray = v.isTruthy }
@@ -1004,7 +1002,7 @@ struct RareLayout: StylePart {
         case .chartType: self.chartType = v.text
         case .chartOptions: self.chartOptions = v
         case .onAppear, .onDisappear, .onFlight, .rowSpacing: break
-        case .minWidth, .minCellWidth, .cellHeight, .blobs, .glassWave, .priority, .justify, .position, .twist, .clockwise, .cancelIcon, .inset, .cutout, .animated, .force, .ceilShares, .alignsOverflow, .pixelCenter, .counterKerned, .counterReversed, .counterCount, .compact, .origin, .step, .loading, .rasterize, .svg, .knob, .swallowsScroll, .scrollBinding, .geometryBinding, .hoverPoint, .glassSize, .tooltip, .loadMore, .series, .axisX, .chartRange, .chartVisible, .flightSource, .progress, .iconOffset, .badge, .margin, .marginH, .marginV, .marginTop, .marginBottom, .marginLeading, .marginTrailing, .blocksPaging: break
+        case .minWidth, .minCellWidth, .cellHeight, .blobs, .glassWave, .priority, .justify, .position, .twist, .clockwise, .cancelIcon, .inset, .cutout, .animated, .force, .ceilShares, .alignsOverflow, .pixelCenter, .counterKerned, .counterReversed, .counterCount, .compact, .origin, .step, .loading, .rasterize, .svg, .knob, .swallowsScroll, .scrollBinding, .geometryBinding, .hoverPoint, .glassSize, .tooltip, .loadMore, .series, .axisX, .chartRange, .chartVisible, .flightSource, .progress, .iconOffset, .badge, .margin, .marginH, .marginV, .marginTop, .marginBottom, .marginLeading, .marginTrailing, .blocksPaging, .focusable: break
         case .flightTarget:
             let id: String? = switch v { case let .string(name): name; case let .record(fields): fields["id"]?.asString; default: nil }
             self.flightTargetId = id?.isEmpty == false ? id : nil

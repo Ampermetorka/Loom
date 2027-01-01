@@ -160,7 +160,6 @@ public struct ElementStyle {
     public var flightTargetId: String? { element.storedStyle.flightTargetId }
     public var embedState: Value { element.storedStyle.embedState }
     public var symbol: Value { element.storedStyle.symbol }
-    public var skipsTab: Bool { element.storedStyle.skipsTab }
     public var busy: Bool { element.storedStyle.busy }
     public var hitThrough: Bool { element.storedStyle.hitThrough }
     public var roundHit: Bool { element.storedStyle.roundHit }

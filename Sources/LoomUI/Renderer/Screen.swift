@@ -2100,7 +2100,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         _ = layout(in: size)
     }
 
-    func fieldIsVisible(_ e: Element?) -> Bool { e.map { LoomFocusTraversal.isVisible($0, in: runtime, forTab: false) } ?? false }
+    func fieldIsVisible(_ e: Element?) -> Bool { e.map { LoomFocusTraversal.isVisible($0, in: runtime) } ?? false }
 
     func forEachVisibleField(_ body: (Element) -> Void) {
         guard var fields = runtime.request([.string("fieldOrder")], observing: true) else { return }
