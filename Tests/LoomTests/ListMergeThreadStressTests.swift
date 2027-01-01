@@ -120,11 +120,11 @@ final class ListMergeThreadStressTests: XCTestCase {
     private final class Hub {
         private let lock = NSLock()
         private var latest: Value?
-        private var subscribers: [(emit: (Value) -> Void, call: LoomCall)] = []
+        private var subscribers: [(Value) -> Void] = []
 
-        func attach(_ emit: @escaping (Value) -> Void, _ call: LoomCall) -> () -> Void {
+        func attach(_ emit: @escaping (Value) -> Void) -> () -> Void {
             lock.lock()
-            subscribers.append((emit, call))
+            subscribers.append(emit)
             let replay = latest
             lock.unlock()
             if let replay { emit(replay) }
@@ -135,20 +135,15 @@ final class ListMergeThreadStressTests: XCTestCase {
             lock.lock()
             let previous = latest
             latest = value
-            var ops: [LoomListOp] = []
             if case let .list(old)? = previous, case let .list(new) = value {
-                ops = LoomListMerge.diff(left: old, right: new, id: Hub.key, isEqual: LazyEdit.same, key: Hub.key, record: { $0 })
+                _ = LoomListMerge.mergeKeyed(left: old, right: new, id: Hub.key, isEqual: LazyEdit.same)
                 for (i, pair) in zip(old, new).enumerated() where !LazyEdit.same(pair.0, pair.1) {
                     _ = LoomListMerge.diffUpdateOp(key: Hub.key(pair.1), old: pair.0, new: pair.1, at: i)
                 }
             }
             let targets = subscribers
             lock.unlock()
-            for target in targets {
-                if ops.isEmpty || !target.call.applyListOps(ops) {
-                    target.emit(value)
-                }
-            }
+            for emit in targets { emit(value) }
         }
 
         static func key(_ value: Value) -> Value {
@@ -185,10 +180,11 @@ final class ListMergeThreadStressTests: XCTestCase {
             rowsLock.withLock { rowsEmit = update }
             return {}
         }
-        libraries.implementSource("stress.feed") { _, call, update in
-            hub.attach(update, call)
+        libraries.implementSource("stress.feed") { _, _, update in
+            hub.attach(update)
         }
         let runtime = try XCTUnwrap(LoomHeadlessPage.open(document: document, libraries: libraries, trust: .app))
+        let rowsSlot = try XCTUnwrap(document.slot(named: "rows"))
         runtime.activateSources()
         _ = runtime.flush()
 
@@ -262,8 +258,11 @@ final class ListMergeThreadStressTests: XCTestCase {
                     counters.add("snapshot")
                 } else if case let .record(next) = snapshot, case let .record(current)? = runtime.value(of: "rows"),
                           case let .list(old)? = current["rest"], case let .list(new)? = next["rest"] {
-                    let ops = LoomListMerge.diff(left: old, right: new, id: Hub.key, isEqual: LazyEdit.same, key: Hub.key, record: { $0 })
-                    if runtime.applyListOps("rows", field: "rest", ops) {
+                    let merged = LoomListMerge.mergeKeyed(left: old, right: new, id: Hub.key, isEqual: LazyEdit.same)
+                    let ops = merged.removed.reversed().map { LoomListOp.remove(key: Hub.key(old[$0]), at: $0) }
+                        + merged.inserted.map { .insert(at: $0.newIndex, record: $0.item) }
+                        + merged.updated.map { .update(key: Hub.key($0.item), record: $0.item, at: $0.newIndex) }
+                    if runtime.applyListOps(slot: rowsSlot, field: "rest", ops) {
                         counters.add("mainOps")
                     } else {
                         runtime.set("rows", snapshot)

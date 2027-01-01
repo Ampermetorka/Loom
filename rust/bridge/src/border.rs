@@ -3504,9 +3504,9 @@ fn code_text<R>(text: *const u8, length: usize, failed: R, work: impl FnOnce(&st
 control_calls! {
     fn loom_document_validate(input:*const u8,len:usize,limits:loom_runtime::binary::ReadLimits,vectors:LoomVectorLimits,names:bool) -> crate::page::document::tables::Read = crate::page::document::tables::INVALID,
         lend(input,len,|data|data.map_or(crate::page::document::tables::INVALID,|d|crate::page::document::tables::validate(d,limits,vectors,names)));
-    fn loom_list_merge(matched:*mut isize,count:usize,removed:*mut isize,old:usize,places:*mut isize,length:usize) -> usize = 0, {
-        if overlaps(matched,count,removed,old) || overlaps(matched,count,places,length) || overlaps(removed,old,places,length) { return 0; }
-        lend_written(matched,count,|m|lend_written(removed,old,|r|lend_written(places,length,|p|Some(crate::page::merge::merge(m?,r?,p?))))).unwrap_or_default()
+    fn loom_list_merge(matched:*mut isize,count:usize,removed:*mut isize,old:usize) -> usize = 0, {
+        if overlaps(matched,count,removed,old) { return 0; }
+        lend_written(matched,count,|m|lend_written(removed,old,|r|Some(crate::page::merge::merge(m?,r?)))).unwrap_or_default()
     };
     fn loom_style_kind_flags(id:u8) -> u16 = 0, crate::page::style::kind_flags(id);
 }

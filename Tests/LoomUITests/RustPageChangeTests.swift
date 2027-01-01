@@ -520,7 +520,7 @@ final class RustPageChangeTests: XCTestCase {
                 view.layerScrollMotion.tick(0)
                 let before = Set(pieces(content))
                 reports.removeAll()
-                if frame == 2 { XCTAssertTrue(view.applyListOps("rows", field: "rest", (0..<40).map { .insert(at: $0, record: record($0)) })) }
+                if frame == 2 { XCTAssertTrue(view.runtime.applyListOps(slot: try XCTUnwrap(view.pageDocument.slot(named: "rows")), field: "rest", (0..<40).map { .insert(at: $0, record: record($0)) })) }
                 if frame == 4 { view.runtime.set("rows", snapshot(0..<140)) }
                 view.updateNow(); flush(view)
                 if frame == 2 { XCTAssertEqual(reports, [scroll.scrollPosition]) }
@@ -1065,12 +1065,13 @@ final class RustPageChangeTests: XCTestCase {
         let (view, _) = try makeHostedView(source, state: ["rows": .record(["rest": .list((0..<200).map(Value.int))])], size: CGSize(width: 100, height: 100))
         view.structuralAnimation = 0.4; view.fadesOffscreenListMoves = true; view.listMoveBackdrop = "card"
         let root = try XCTUnwrap(view.layer)
-        XCTAssertTrue(view.runtime.applyListOps("rows", field: "rest", [.move(key: .int(1), to: 40)]))
+        let rows = try XCTUnwrap(view.pageDocument.slot(named: "rows"))
+        XCTAssertTrue(view.runtime.applyListOps(slot: rows, field: "rest", [.move(key: .int(1), to: 40)]))
         view.updateNow(); flush(view)
         XCTAssertEqual(try XCTUnwrap(view.rustPage?.frame(of: "r2")).minY, 20)
         let ghost = try XCTUnwrap(pieces(root).first { $0.animation(forKey: "retire")?.duration == 0.4 && $0.opacity == 0 })
         let copy = try XCTUnwrap(ghost.sublayers?.first)
-        XCTAssertEqual(copy.convert(copy.bounds, to: root).minY, 20, accuracy: 0.5); XCTAssertTrue(view.runtime.applyListOps("rows", field: "rest", [.move(key: .int(40), to: 1)]))
+        XCTAssertEqual(copy.convert(copy.bounds, to: root).minY, 20, accuracy: 0.5); XCTAssertTrue(view.runtime.applyListOps(slot: rows, field: "rest", [.move(key: .int(40), to: 1)]))
         view.updateNow(); flush(view)
         XCTAssertEqual(try XCTUnwrap(view.rustPage?.frame(of: "r40")).minY, 20)
         XCTAssertNotNil(pieces(root).first { layer in layer.animation(forKey: LoomView.listMoveRaiseKey)?.duration == 0.4 && (layer.sublayers ?? []).contains { $0.backgroundColor != nil && $0.animation(forKey: "retire")?.duration == 0.4 } })

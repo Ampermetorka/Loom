@@ -141,31 +141,6 @@ final class ListOpsCoreTests: XCTestCase {
         }
     }
 
-    func testMoveIndicesReplayWithMixedEdits() throws {
-        var random = SeededGenerator(state: 2718)
-        for _ in 0..<400 {
-            let left = Array(0..<random.next(96))
-            var right = Array(0..<random.next(112))
-            for i in right.indices { right.swapAt(i, random.next(i + 1)) }
-            var rows = [-2, -1] + left
-            let ops = LoomListMerge.diff(left: rows, right: [-2, -1] + right, id: { $0 }, isEqual: ==, key: Value.int, record: Value.int)
-            for op in ops {
-                switch op {
-                case let .remove(key, at?):
-                    XCTAssertEqual(Value.int(rows.remove(at: at)), key)
-                case let .move(key, to, from?):
-                    let item = rows.remove(at: from)
-                    XCTAssertEqual(Value.int(item), key)
-                    rows.insert(item, at: to)
-                case let .insert(at, record):
-                    rows.insert(try XCTUnwrap(record.asInt), at: at)
-                default: XCTFail("unexpected list operation")
-                }
-            }
-            XCTAssertEqual(rows, [-2, -1] + right)
-        }
-    }
-
     func testSectionMergesUseRelativePositionsForTrimmedSlices() throws {
         let left = [88, 17, 24, 31, 45, 99][1..<5]
         let right = [24, 42, 43, 144, 145, 17][1..<5]
@@ -179,27 +154,6 @@ final class ListOpsCoreTests: XCTestCase {
         let keyed = LoomListMerge.mergeKeyed(left: left, right: reordered, id: { $0 % 100 }, isEqual: ==)
         XCTAssertEqual(keyed.removed, [1, 3])
         XCTAssertEqual(keyed.inserted.map(\.oldIndex), [3, nil])
-    }
-
-    func testSortChoosesTheMovingRowAndDeclinedPatchesUseTheRecord() {
-        func diff(_ order: ((Int, Int) -> Bool)?, visits: [Int]) -> [LoomListOp] {
-            var visited: [Int] = []
-            let ops = LoomListMerge.diff(
-                left: [11, 22, 33], right: [12, 21, 33], id: { $0 % 10 }, isEqual: { _, _ in false },
-                comesBefore: order, key: { .int($0 % 10) }, record: Value.int
-            ) { old, new, key, at in
-                visited.append(old)
-                return old == 11 ? .patch(key: key, fields: ["delta": .int(new - old)], at: at) : nil
-            }
-            XCTAssertEqual(visited, visits)
-            return ops
-        }
-        let patch = LoomListOp.patch(key: 1, fields: ["delta": 10], at: 1)
-        let update = LoomListOp.update(key: 2, record: 12, at: 0)
-        XCTAssertEqual(diff(<, visits: [11, 22, 33]), [.move(key: 1, to: 1, from: 0), patch, update])
-        let keyed = diff(nil, visits: [22, 11, 33])
-        XCTAssertEqual(keyed, [.move(key: 2, to: 0, from: 1), update, patch])
-        XCTAssertEqual(diff(>, visits: [22, 11, 33]), keyed)
     }
 
     private struct Row: Equatable {
@@ -366,7 +320,7 @@ final class ListOpsCoreTests: XCTestCase {
         }
     }
 
-    func testMergeSortedMergeKeyedOpsAndDiffUpdateOp() {
+    func testMergeSortedMergeKeyedAndDiffUpdateOp() {
         struct Item: Equatable {
             let id: Int
             let order: Int
@@ -397,18 +351,11 @@ final class ListOpsCoreTests: XCTestCase {
         func rec(_ item: Item) -> Value {
             .record(LoomRecord(shape: shape, values: [.int(1), .int(2), .int(item.id), .string(item.text)]))
         }
-        let ops = LoomListMerge.diff(
-            left: left,
-            right: reordered,
-            id: \.id,
-            isEqual: ==,
-            key: { .int($0.id) },
-            record: rec
-        )
-        XCTAssertTrue(ops.contains(.remove(key: .int(3), at: 2)))
-        XCTAssertTrue(ops.contains(.patch(key: .int(4), fields: ["text": .string("d-moved")], at: 0)))
-        XCTAssertTrue(ops.contains(.patch(key: .int(1), fields: ["text": .string("a-edited")], at: 1)))
-        XCTAssertTrue(ops.contains(.insert(at: 2, record: rec(Item(id: 5, order: 2, text: "e")))))
+        let keyed = LoomListMerge.mergeKeyed(left: left, right: reordered, id: \.id, isEqual: ==)
+        XCTAssertEqual(keyed.removed, [2, 3])
+        XCTAssertEqual(keyed.inserted.map(\.newIndex), [0, 2])
+        XCTAssertEqual(keyed.inserted.map(\.oldIndex), [3, nil])
+        XCTAssertEqual(keyed.updated.map(\.newIndex), [1, 3])
 
         let baseRec = rec(left[0])
         func change(_ new: Value) -> LoomListOp? {

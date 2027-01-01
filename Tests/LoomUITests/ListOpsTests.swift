@@ -40,41 +40,6 @@ final class ListOpsTests: XCTestCase {
         }
     }
 
-    private func recordId(_ value: Value) -> Value? {
-        guard case let .record(r) = value else { return nil }
-        return r["id"]
-    }
-
-    private func applyLocally(_ list: [Value], _ ops: [LoomListOp]) -> [Value] {
-        var out = list
-        func index(of key: Value, hint: Int?) -> Int? {
-            if let h = hint, h >= 0, h < out.count, recordId(out[h]) == key { return h }
-            return out.firstIndex { recordId($0) == key }
-        }
-        for op in ops {
-            switch op {
-            case let .keyed(_, rec): out.append(rec)
-            case let .insert(at, rec):
-                out.insert(rec, at: max(0, min(out.count, at)))
-            case let .remove(key, at):
-                if let idx = index(of: key, hint: at) { out.remove(at: idx) }
-            case let .move(key, to, from):
-                if let src = index(of: key, hint: from), out.count > 1 {
-                    let dst = max(0, min(out.count - 1, to))
-                    if src != dst { out.insert(out.remove(at: src), at: dst) }
-                }
-            case let .update(key, rec, at):
-                if let idx = index(of: key, hint: at) { out[idx] = rec }
-            case let .patch(key, fields, at):
-                if let idx = index(of: key, hint: at), case var .record(r) = out[idx] {
-                    for (k, v) in fields { r[k] = v }
-                    out[idx] = .record(r)
-                }
-            }
-        }
-        return out
-    }
-
     private func snapshot(_ e: Element) -> String {
         var out = "\(e.kind):\(e.style.id):\(e.style.text):\(Int(round(e.frame.minX))),\(Int(round(e.frame.minY))),\(Int(round(e.frame.width))),\(Int(round(e.frame.height)))"
         if e.isLazy {
@@ -102,59 +67,6 @@ final class ListOpsTests: XCTestCase {
         return view
     }
 
-    func testMergeSortedAndKeyedFuzz() {
-        var rng = SimpleRNG(state: 0xC0FFEE123456789A)
-        var nextId = 1
-        var current: [Item] = []
-
-        for step in 0..<1500 {
-            var next = current
-            let mode = step % 3
-            let ops = rng.int(8)
-            for _ in 0..<ops {
-                let kind = rng.int(5)
-                if kind == 0 || next.isEmpty {
-                    let id = nextId
-                    nextId += 1
-                    let item = Item(id: id, sortKey: rng.int(500), title: "t\(id)", badge: rng.bool(30) ? "\(rng.int(9))" : "", height: Double([30, 44, 60, 70][rng.int(4)]), sticky: rng.bool(10))
-                    next.insert(item, at: rng.int(next.count + 1))
-                } else if kind == 1 && !next.isEmpty {
-                    next.remove(at: rng.int(next.count))
-                } else if kind == 2 && !next.isEmpty {
-                    let i = rng.int(next.count)
-                    next[i].badge = "\(rng.int(100))"
-                    if rng.bool(40) { next[i].title = "u\(step)_\(i)" }
-                } else if kind == 3 && next.count > 1 {
-                    let a = rng.int(next.count)
-                    let b = rng.int(next.count)
-                    next.insert(next.remove(at: a), at: b)
-                    next[b].sortKey = rng.int(500)
-                } else if kind == 4 && next.count > 10 {
-                    next.removeAll()
-                }
-            }
-            if mode == 0 {
-                next.sort { $0.sortKey != $1.sortKey ? $0.sortKey > $1.sortKey : $0.id > $1.id }
-            } else if mode == 1 {
-                next.sort { $0.sortKey != $1.sortKey ? $0.sortKey < $1.sortKey : $0.id < $1.id }
-            }
-
-            let listOps = LoomListMerge.diff(
-                left: current,
-                right: next,
-                id: { $0.id },
-                isEqual: { $0 == $1 },
-                key: { .string("k\($0.id)") },
-                record: { $0.value }
-            )
-            let beforeVals = current.map(\.value)
-            let expectedVals = next.map(\.value)
-            let actualVals = applyLocally(beforeVals, listOps)
-            XCTAssertEqual(actualVals, expectedVals, "step=\(step) mode=\(mode) ops=\(listOps)")
-            current = next
-        }
-    }
-
     func testOpsVsFullSetEquivalenceLazyAndAnchored() throws {
         for (anchor, spacing) in [("", 0), ("", 4), ("bottom", 0)] {
             let anchorMod = anchor.isEmpty ? "" : ".anchor(.bottom)"
@@ -180,42 +92,54 @@ final class ListOpsTests: XCTestCase {
                     fullView.updateNow()
                 }
                 var next = current
+                var ops: [LoomListOp] = []
+                func insert(_ item: Item, at index: Int) {
+                    next.insert(item, at: index)
+                    ops.append(.insert(at: index, record: item.value))
+                }
+                func remove(at index: Int) {
+                    ops.append(.remove(key: .string("k\(next.remove(at: index).id)"), at: index))
+                }
+                func patch(_ fields: [String], at index: Int) {
+                    guard case let .record(record) = next[index].value else { return XCTFail("a row without a record") }
+                    let changed = Dictionary(uniqueKeysWithValues: fields.map { ($0, record[$0] ?? .null) })
+                    ops.append(.patch(key: .string("k\(next[index].id)"), fields: changed, at: index))
+                }
                 let opKind = rng.int(6)
                 switch opKind {
                 case 0:
                     let at = rng.int(next.count + 1)
-                    next.insert(makeItem(rng.int(1200)), at: at)
+                    insert(makeItem(rng.int(1200)), at: at)
                 case 1 where next.count > 1:
-                    next.remove(at: rng.int(next.count))
+                    remove(at: rng.int(next.count))
                 case 2 where !next.isEmpty:
                     let idx = rng.int(next.count)
                     next[idx].badge = rng.bool(50) ? "\(rng.int(99))" : ""
                     if rng.bool(30) { next[idx].height = Double([44, 70, 96][rng.int(3)]) }
+                    patch(["badge", "height"], at: idx)
                 case 3 where next.count > 2:
                     let a = rng.int(next.count)
                     let b = rng.int(next.count)
                     var moved = next.remove(at: a)
                     moved.badge = "\(step)"
                     next.insert(moved, at: b)
+                    ops.append(.move(key: .string("k\(moved.id)"), to: b, from: a))
+                    patch(["badge"], at: b)
                 case 4:
                     let k = min(4, next.count)
-                    for _ in 0..<k where !next.isEmpty { next.remove(at: rng.int(next.count)) }
-                    for _ in 0..<3 { next.insert(makeItem(rng.int(1200)), at: rng.int(next.count + 1)) }
+                    for _ in 0..<k where !next.isEmpty { remove(at: rng.int(next.count)) }
+                    for _ in 0..<3 {
+                        let item = makeItem(rng.int(1200))
+                        insert(item, at: rng.int(next.count + 1))
+                    }
                 default:
                     if !next.isEmpty {
                         let idx = rng.int(next.count)
                         next[idx].title = "Edited \(step)"
+                        patch(["title"], at: idx)
                     }
                 }
-                let ops = LoomListMerge.diff(
-                    left: current,
-                    right: next,
-                    id: { $0.id },
-                    isEqual: { $0 == $1 },
-                    key: { .string("k\($0.id)") },
-                    record: { $0.value }
-                )
-                if !ops.isEmpty {
+                if next != current {
                     XCTAssertTrue(opsView.runtime.applyListOps("items", ops))
                 }
                 fullView.runtime.set("items", .list(next.map(\.value)))
@@ -287,11 +211,18 @@ final class ListOpsTests: XCTestCase {
         var rng = SimpleRNG(state: 0x5EED)
         for step in 0..<40 {
             var next = current
-            for _ in 0..<3 { next.remove(at: rng.int(min(40, next.count))) }
-            next.insert(1000 + step, at: rng.int(20))
-            let moved = next.remove(at: rng.int(next.count))
+            var ops: [LoomListOp] = []
+            for _ in 0..<3 {
+                let at = rng.int(min(40, next.count))
+                ops.append(.remove(key: .string("r\(next.remove(at: at))"), at: at))
+            }
+            let at = rng.int(20)
+            next.insert(1000 + step, at: at)
+            ops.append(.insert(at: at, record: rec(1000 + step)))
+            let from = rng.int(next.count)
+            let moved = next.remove(at: from)
             next.insert(moved, at: 0)
-            let ops = LoomListMerge.diff(left: current, right: next, id: { $0 }, isEqual: { $0 == $1 }, key: { .string("r\($0)") }, record: rec)
+            ops.append(.move(key: .string("r\(moved)"), to: 0, from: from))
             XCTAssertTrue(opsView.runtime.applyListOps("rows", ops))
             fullView.runtime.set("rows", .list(next.map(rec)))
             let fe1 = try XCTUnwrap(first(.forEach, in: opsView.runtime.root))

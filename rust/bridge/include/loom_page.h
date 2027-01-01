@@ -42,7 +42,7 @@ enum {
     LOOM_PROPERTY_WORDS = 16,
     LOOM_PAGE_READS_IMAGE_SIZES = 1u << 0,
 };
-size_t loom_list_merge(intptr_t *_Nonnull matched, size_t count, intptr_t *_Nonnull removed, size_t old_count, intptr_t *_Nonnull places, size_t length);
+size_t loom_list_merge(intptr_t *_Nonnull matched, size_t count, intptr_t *_Nonnull removed, size_t old_count);
 uint16_t loom_style_kind_flags(uint8_t id);
 LoomBridgeAnswer loom_expression_evaluate(const uint8_t *_Nonnull program, size_t program_length, uint32_t expression, bool app, const uint8_t *_Nonnull input, size_t length, LoomPageAsk _Nonnull ask);
 enum {

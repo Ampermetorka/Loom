@@ -253,9 +253,8 @@ public struct LoomCall {
     public let previous: [Value]?
     private let token: LoomCallToken?
     private let cancelAwaits: (() -> Void)?
-    private let listOps: ((String?, [LoomListOp]) -> Bool)?
 
-    public init(id: UInt64 = 0, origin: AnyObject? = nil, current: Value = .null, previous: [Value]? = nil, trust: LoomTrust = .untrusted, token: LoomCallToken? = nil, cancelAwaits: (() -> Void)? = nil, listOps: ((String?, [LoomListOp]) -> Bool)? = nil, send: @escaping (String, [Value]) -> Void) {
+    public init(id: UInt64 = 0, origin: AnyObject? = nil, current: Value = .null, previous: [Value]? = nil, trust: LoomTrust = .untrusted, token: LoomCallToken? = nil, cancelAwaits: (() -> Void)? = nil, send: @escaping (String, [Value]) -> Void) {
         self.id = id
         renderer = origin
         self.origin = (origin as? LoomRuntimeDelegate)?.loomCallOrigin ?? origin
@@ -264,7 +263,6 @@ public struct LoomCall {
         self.previous = previous
         self.token = token
         self.cancelAwaits = cancelAwaits
-        self.listOps = listOps
         self.send = send
     }
 
@@ -287,11 +285,6 @@ public struct LoomCall {
     }
 
     func cancelPendingAwaits() { cancelAwaits?() }
-
-    @discardableResult
-    public func applyListOps(field: String? = nil, _ ops: [LoomListOp]) -> Bool {
-        listOps?(field, ops) ?? false
-    }
 }
 
 public protocol LoomThemeReader: AnyObject {
