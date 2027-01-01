@@ -5,10 +5,14 @@ import XCTest
 @testable import LoomUI
 
 private final class ProjectedRow: LoomHostedControl, LoomSceneProjectedControl {
-    let projectedView: LoomView
+    let projectedView: any LoomPageView
+    private let page: LoomApplicationPage
+    var drawing: [CALayer] { projectedView.layer?.sublayers ?? [] }
 
-    init(_ document: Document) {
-        projectedView = LoomView(document: document, frame: NSRect(x: 0, y: 0, width: 40, height: 40))
+    init(_ document: Document, direct: Bool = false) {
+        page = LoomApplicationPage(id: "row", document: document, context: LoomUIContext(theme: .light, localize: { $0 }), initialState: [:],
+                                   frame: NSRect(x: 0, y: 0, width: 40, height: 40), trust: .app, mountsPlatformView: direct)
+        projectedView = page.platformView
         super.init(projectedView)
     }
 
@@ -51,7 +55,7 @@ final class SceneProjectionTests: LoomUITestCase {
         for row in rows {
             let plane = try XCTUnwrap(view.sceneProjection(of: row.projectedView))
             XCTAssertTrue(plane.superlayer === content)
-            XCTAssertTrue(row.projectedView.content.superlayer === plane)
+            XCTAssertTrue((row.projectedView as? LoomView)?.content.superlayer === plane)
             XCTAssertEqual(plane.frame, row.view.frame)
         }
         let first = try XCTUnwrap(rows.first)
@@ -82,8 +86,28 @@ final class SceneProjectionTests: LoomUITestCase {
         CATransaction.flush()
         for row in rows {
             XCTAssertNil(view.sceneProjection(of: row.projectedView))
-            XCTAssertTrue(row.projectedView.content.superlayer === row.projectedView.layer)
+            XCTAssertTrue((row.projectedView as? LoomView)?.content.superlayer === row.projectedView.layer)
         }
+    }
+
+    func testADirectPageDrawsInsideTheScrollContentAndTakesItsLayersBack() throws {
+        let inner = try Document(data: LoomCompiler.compile(##"Rect().fill("#ff0000").frame(width: 40, height: 40)"##).encoded())
+        let view = try loomView("Text(\"Hello\")", width: 100, height: 100, encoded: true)
+        let row = ProjectedRow(inner, direct: true), own = row.drawing, content = CALayer()
+        XCTAssertFalse(row.projectedView is LoomView)
+        XCTAssertFalse(own.isEmpty)
+        let frame = CGRect(x: 10, y: 20, width: 40, height: 40)
+        for _ in 0 ..< 2 { view.projectIntoScene(row, frame: frame, in: content) }
+        let plane = try XCTUnwrap(view.sceneProjection(of: row.projectedView))
+        XCTAssertEqual(content.sublayers, [plane])
+        XCTAssertEqual(plane.frame, frame)
+        XCTAssertEqual(plane.sublayers, own)
+        row.projectedView.updateNow()
+        XCTAssertEqual(plane.sublayers, own)
+        view.unprojectFromScene(row)
+        XCTAssertNil(view.sceneProjection(of: row.projectedView))
+        XCTAssertNil(content.sublayers)
+        XCTAssertEqual(row.drawing, own)
     }
 
     func testAProjectedControlKeepsTheRoundedClipOfItsTile() throws {
@@ -111,7 +135,7 @@ final class SceneProjectionTests: LoomUITestCase {
         XCTAssertFalse(rows.isEmpty)
         for row in rows {
             XCTAssertNil(view.sceneProjection(of: row.projectedView))
-            XCTAssertTrue(row.projectedView.content.superlayer === row.projectedView.layer)
+            XCTAssertTrue((row.projectedView as? LoomView)?.content.superlayer === row.projectedView.layer)
         }
     }
 }

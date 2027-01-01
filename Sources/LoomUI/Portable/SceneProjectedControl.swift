@@ -1,5 +1,5 @@
 import LoomCore
 
 public protocol LoomSceneProjectedControl: LoomNativeControl {
-    var projectedView: LoomView { get }
+    var projectedView: any LoomPageView { get }
 }

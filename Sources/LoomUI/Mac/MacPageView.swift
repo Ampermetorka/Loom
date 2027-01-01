@@ -72,6 +72,12 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     package var overlayEffects: LoomOverlayEffectFactory?
     var overlayState: LoomOverlayEffects?
     var effectsHost: CALayer? { layer }
+    private weak var projection: CALayer?
+    func mountRenderedLayers(in host: CALayer?) {
+        guard let destination = host ?? layer, content.superlayer !== destination else { return }
+        projection = host
+        LoomLayerTransaction.still { planes.forEach(destination.addSublayer) }
+    }
     private var planes: [CALayer] { [display.lowerRoot, content, display.upperRoot, display.liftRoot].compactMap { $0 } }
     private var makeHostField: LoomNativeControlFactory?
     private var focusWatch: NSKeyValueObservation?
@@ -774,7 +780,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
             if let lifted = display.liftRoot, lifted.superlayer == nil {
                 lifted.prepareLoomContent()
                 (lifted.zPosition, lifted.bounds.size) = (3, bounds.size)
-                layer?.addSublayer(lifted)
+                (projection ?? layer)?.addSublayer(lifted)
             }
             for (id, element) in artworks where (element.renderObject as? LoomHostedLayer)?.layer.superlayer == nil {
                 releaseSlot(element)

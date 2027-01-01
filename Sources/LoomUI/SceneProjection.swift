@@ -9,13 +9,13 @@ extension LoomView {
             if plane.superlayer !== content { content.addSublayer(plane) }
             if plane.frame != frame { plane.frame = frame }
         }
-        projected.projectedView.mountRenderedLayers(in: plane)
+        Self.mount(projected.projectedView, in: plane)
     }
 
     func unprojectFromScene(_ control: AnyObject) {
         guard let projected = control as? LoomSceneProjectedControl,
               let plane = sceneProjections.removeValue(forKey: ObjectIdentifier(projected.projectedView)) else { return }
-        projected.projectedView.mountRenderedLayers(in: nil)
+        Self.mount(projected.projectedView, in: nil)
         plane.removeFromSuperlayer()
     }
 
@@ -23,7 +23,12 @@ extension LoomView {
         (control as? LoomSceneProjectedControl).flatMap { sceneProjections[ObjectIdentifier($0.projectedView)] }
     }
 
-    func sceneProjection(of view: LoomView) -> CALayer? { sceneProjections[ObjectIdentifier(view)] }
+    func sceneProjection(of view: any LoomPageView) -> CALayer? { sceneProjections[ObjectIdentifier(view)] }
+
+    private static func mount(_ view: any LoomPageView, in plane: CALayer?) {
+        if let direct = view as? LoomMacPageView { direct.mountRenderedLayers(in: plane) }
+        else { (view as? LoomView)?.mountRenderedLayers(in: plane) }
+    }
 
     private static func projectionPlane() -> CALayer {
         let plane = CALayer()
