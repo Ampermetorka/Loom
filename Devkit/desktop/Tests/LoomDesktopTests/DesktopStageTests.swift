@@ -33,6 +33,24 @@ final class DesktopStageTests: LayerWindowTestCase {
         withExtendedLifetime(stage) { XCTAssertNil(marker) }
     }
 
+    func testPicturesOfOneNameShareTheirSourceUntilTheLastOneLeaves() throws {
+        let (_, view, stage) = try makeStage("Rect()", size: CGSize(width: 60, height: 40), title: "Picture")
+        let source = Pictures(), other = Pictures()
+        func origin(_ name: String, as number: UInt64, of images: Pictures) -> UInt64? {
+            view.images = images
+            return stage.loads(name, view.bounds.size, mode: "fit", of: view, as: number)?.source
+        }
+        let first = try XCTUnwrap(origin("image", as: 1, of: source))
+        XCTAssertEqual(origin("image", as: 2, of: source), first)
+        XCTAssertNotEqual(origin("another", as: 3, of: source), first)
+        XCTAssertNotEqual(origin("image", as: 4, of: other), first)
+        DesktopStage.release(1)
+        XCTAssertEqual(origin("image", as: 5, of: source), first)
+        DesktopStage.release(2)
+        DesktopStage.release(5)
+        XCTAssertNotEqual(origin("image", as: 6, of: source), first)
+    }
+
     func testContentStandsUnderTheBarOfAWindowWithItsOwnFrame() {
         let size = CGSize(width: 900, height: 640)
         XCTAssertEqual(DesktopStage.content(of: size, under: 36), CGRect(x: 0, y: 36, width: 900, height: 604))

@@ -826,6 +826,33 @@ public final class DesktopStage: LoomWindowSystem {
 
     static var picturePatience = 5.0
 
+    private final class Origin {
+        private struct Name: Hashable { let source: ObjectIdentifier, text: String, isContent: Bool }
+        private struct Known { weak var origin: Origin? }
+        private static var known: [Name: Known] = [:], count: UInt64 = 0
+
+        let id: UInt64
+        private weak var source: LoomImageSource?
+        private var names: [Name] = []
+
+        private init(_ source: LoomImageSource) {
+            Self.count += 1
+            (self.source, id) = (source, Self.count)
+        }
+
+        deinit { for name in names where Self.known[name]?.origin == nil { Self.known[name] = nil } }
+
+        static func of(_ name: String, _ content: String, in source: LoomImageSource) -> Origin {
+            let names = [(content, true), (name, false)].map { Name(source: ObjectIdentifier(source), text: $0, isContent: $1) }
+            let origin = names.lazy.compactMap { known[$0]?.origin }.first { $0.source === source } ?? Origin(source)
+            for name in names where known[name]?.origin !== origin {
+                known[name] = Known(origin: origin)
+                origin.names.append(name)
+            }
+            return origin
+        }
+    }
+
     private final class Loaded {
         weak var source: LoomImageSource?
         private static var clock: Double { LoomHostMotion.now() - RenderWindows.ahead + Shot.passed }
@@ -840,10 +867,11 @@ public final class DesktopStage: LoomWindowSystem {
         var isOwed: Bool { answered == nil && request != nil && Loaded.clock - asked < DesktopStage.picturePatience }
         var isShown: Bool { loom_host_page_shows_picture(picture?.id ?? waiting ?? 0) }
         var isLate: Bool { isOwed || answered == turn && picture != nil }
-        let identity: UInt64, name: String, content: String
+        private let origin: Origin
+        var identity: UInt64 { origin.id }
 
-        init(_ source: LoomImageSource, _ name: String, _ content: String, scale: CGFloat, identity: UInt64) {
-            (self.source, self.name, self.content, self.identity) = (source, name, content, identity)
+        init(_ source: LoomImageSource, _ name: String, _ content: String, scale: CGFloat) {
+            (self.source, origin) = (source, Origin.of(name, content, in: source))
             self.scale = Double(max(1, scale))
         }
 
@@ -1937,21 +1965,12 @@ public final class DesktopStage: LoomWindowSystem {
         if entry.waiting == nil && entry.picture == nil { image.miss = UInt8(LoomPictureFailed.rawValue) }
     }
 
-    private static var identities: UInt64 = 0
-
-    private static func identity(of name: String, _ content: String, in source: LoomImageSource) -> UInt64 {
-        if let known = stages.live.lazy.flatMap({ $0.loaded.values }).first(where: { ($0.content == content || $0.name == name) && $0.source === source }) { return known.identity }
-        identities += 1
-        return identities
-    }
-
     private func load(_ name: String, _ size: CGSize, mode: String, of view: LoomView, as number: UInt64) -> Loaded? {
         guard let source = view.images else { return nil }
         if let known = loaded[number], known.source === source { known.turn = turn; return known }
         let scale = window.backingScaleFactor
         let options = source.appliesTransforms(name) ? LoomImageOptions(contentMode: mode) : LoomImageOptions()
-        let content = source.contentIdentity(name)
-        let entry = Loaded(source, name, content, scale: scale, identity: Self.identity(of: name, content, in: source))
+        let entry = Loaded(source, name, source.contentIdentity(name), scale: scale)
         (entry.turn, loaded[number]) = (turn, entry)
         entry.request = source.loadImage(name, size: size, scale: scale, options: options) { [weak entry] image, animated in
             let show: () -> Void = { entry?.show(image, animated: animated) }
