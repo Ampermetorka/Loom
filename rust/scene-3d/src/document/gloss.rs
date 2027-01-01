@@ -40,6 +40,15 @@ fn kept(name: &str) -> String {
     loom_runtime::letters::characters(name).take(200).collect()
 }
 
+fn name<'a>(material: Record<'a>, field: &str) -> Option<&'a str> {
+    let name = material.text(field).or_else(|| Record::new(material.values, material.get(field)?).text("asset"));
+    name.filter(|name| !name.is_empty())
+}
+
+pub(super) fn names(material: Record<'_>) -> impl Iterator<Item = &str> {
+    ["texture", "emissive"].into_iter().filter_map(move |field| name(material, field))
+}
+
 struct Image {
     name: String,
     transform: [f32; 4],
@@ -51,10 +60,7 @@ struct Image {
 impl Image {
     fn read(material: Record<'_>, field: &str) -> Option<Self> {
         let spec = Record::new(material.values, material.get(field)?);
-        let name = material.text(field).or_else(|| spec.text("asset"))?;
-        if name.is_empty() {
-            return None;
-        }
+        let name = name(material, field)?;
         let [u, v] = spec.range("scale", [1.; 2]);
         let [x, y] = spec.range("offset", [0.; 2]);
         Some(Self {

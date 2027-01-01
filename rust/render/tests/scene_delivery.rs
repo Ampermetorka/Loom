@@ -369,6 +369,38 @@ fn one_model_request_supplies_both_gpu_lists_and_survives_a_capture() {
 }
 
 #[test]
+fn a_glossy_model_asks_for_its_textures_and_shows_when_they_arrive() {
+    use loom_render::scene_files::{Files, deliver};
+    let screen = open(
+        r##"Scene3D(camera: .ortho(size: 4,position: [0,1,6],target: [0,1,0]),shadows: false,linear: true) {
+            Light(.ambient, color: "#ffffff")
+            Model("loaded.glb").material(.gloss("#ffffff", texture: "skin", emissive: ["asset": "shine"]))
+        }.frame(width: 200,height: 200)"##,
+    );
+    let snapshot = screen.page.snapshot().unwrap();
+    let (mut files, mut pictures) = (Files::<()>::default(), ready());
+    let mut requests = Vec::new();
+    for arrived in [false, true] {
+        files.prepare(std::time::Instant::now(), &snapshot, &mut pictures, true, || true, |name, is_model, request| {
+            requests.push((name.to_owned(), is_model, request));
+            Some(())
+        });
+        let sprites = &files.sprites;
+        pictures.prepare_with_sprites(&snapshot, 1., false, |_, _| Ok(None), |name| sprites.get(name).cloned(), |_| Ok(None)).unwrap();
+        let asked: Vec<_> = requests.iter().map(|(name, is_model, _)| (name.as_str(), *is_model)).collect();
+        assert_eq!(asked, [("loaded.glb", true), ("skin", false), ("shine", false)]);
+        assert_eq!(draws(&pictures.lists()[0].draw) > 0, arrived);
+        if !arrived {
+            for (_, is_model, request) in &requests {
+                let side = usize::from(!is_model);
+                let bytes = if *is_model { demo_model(false).to_vec() } else { vec![255; 4] };
+                assert!(deliver(request, side, side, &bytes));
+            }
+        }
+    }
+}
+
+#[test]
 fn a_clip_query_uses_the_calling_page_even_after_another_page_opens() {
     use desktop_input::{Host, compiled, square};
     use loom_runtime::{

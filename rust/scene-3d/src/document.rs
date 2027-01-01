@@ -379,6 +379,10 @@ impl DocumentScene {
                 }
                 _ => {}
             }
+            let material = Record::new(node.values, node.get("material").unwrap_or(Value::Null));
+            if material.text("case") == Some("gloss") {
+                gloss::names(material).for_each(|name| request(name, false));
+            }
         }
     }
 
