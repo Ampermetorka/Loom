@@ -1261,10 +1261,16 @@ impl Codegen<'_> {
                 let near = a.label.as_deref().map_or_else(String::new, |label| {
                     near_argument(label, own.unwrap_or_default(), own.is_none())
                 });
-                return Err(error(
-                    format!("unknown modifier argument .{}({}:){near}", m.name, a.label.as_deref().unwrap_or("_")),
-                    Some(loc),
-                ));
+                let side = match m.args.first().map(|a| (&a.label, &a.value)) {
+                    Some((None, ArgValue::Expr(Ast::EnumCase(side)))) if m.name == "padding" && padding_key(side).is_some() => Some(side),
+                    Some((None, ArgValue::Expr(Ast::EnumCase(side)))) if m.name == "margin" && margin_key(side).is_some() => Some(side),
+                    _ => None,
+                };
+                let message = match side {
+                    Some(side) => format!(".{0} takes a side as a label: write .{0}({1}: 8)", m.name, &**side),
+                    None => format!("unknown modifier argument .{}({}:){near}", m.name, a.label.as_deref().unwrap_or("_")),
+                };
+                return Err(error(message, Some(loc)));
             };
             self.lint_repeated(format_args!(".{}", m.name), &mut sets, k, a.label.as_deref(), scope, loc);
             if k == PropKey::Binding {
