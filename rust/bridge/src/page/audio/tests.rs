@@ -745,6 +745,29 @@ Scene3D(camera: .perspective(position: [0, 0, 10], target: [0, 0, 0])) {
 }
 
 #[test]
+fn a_node_of_a_scene_is_silent_from_its_range_on() {
+    for (own, page) in [
+        (", range: 5", ""),
+        (", range: 5", ".audio(range: 80)"),
+        ("", ".audio(range: 5)"),
+    ] {
+        let screen = Screen::show(&format!(
+            r#"
+state far = 2
+Scene3D(camera: .perspective(position: [0, 0, 10], target: [0, 0, 0])) {{
+    Mesh(.box).position([0, 0, 10 - far]).sound("builtin:engine", loop: true{own})
+}}.frame(width: 200, height: 100){page}
+"#
+        ));
+        assert!(screen.levels()[0] > 0.01);
+        screen.set(0, Input::Int(6));
+        assert_eq!(screen.levels(), [0.; 2], "{own} {page}");
+        screen.set(0, Input::Int(2));
+        assert!(screen.levels()[0] > 0.01);
+    }
+}
+
+#[test]
 fn only_the_first_scene_is_heard() {
     let screen = Screen::show(
         r##"

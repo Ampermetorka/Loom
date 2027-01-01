@@ -356,6 +356,44 @@ fn small_moves_to_the_pan_and_range_limits_reach_silence() {
 }
 
 #[test]
+fn a_sound_in_a_scene_is_silent_from_its_range_on() {
+    for (own, page) in [(10.0, 0.0), (10.0, 500.0), (0.0, 10.0)] {
+        let mut stage = Stage::new();
+        stage.page().update(Settings {
+            range: page,
+            ..Settings::default()
+        });
+        let moving = Sound {
+            target: Some(1),
+            place: Some(Place::Space([0.0, 0.0, -2.0])),
+            range: own,
+            ..keyed("engine", true)
+        };
+        assert!(stage.page().play(&flat(1.0), moving));
+        let mut heard = |distance: f32, listener: f32| {
+            stage
+                .page()
+                .follow(1, Place::Space([0.0, 0.0, listener - distance]));
+            stage.page().set_listener(Listener {
+                position: [0.0, 0.0, listener],
+                ..Listener::default()
+            });
+            stage.render(0.05);
+            peak(&stage.render(0.05).left)
+        };
+        let full = 0.5 * 0.5f32.sqrt();
+        assert_near(heard(1.0, 0.0), full, 0.001);
+        assert_near(heard(2.0, 0.0), full / 2.0, 0.001);
+        assert!(heard(9.0, 0.0) > 0.0);
+        assert!(heard(9.0, 0.0) < full / 9.0);
+        for distance in [10.0, 11.0, 400.0, f32::MAX] {
+            assert_eq!(heard(distance, 0.0), 0.0, "{own} {page} {distance}");
+        }
+        assert_near(heard(2.0, 300.0), full / 2.0, 0.001);
+    }
+}
+
+#[test]
 fn a_placed_sound_follows_the_listener() {
     let mut stage = Stage::new();
     stage.page().set_listener(Listener::default());

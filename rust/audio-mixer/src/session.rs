@@ -1,4 +1,5 @@
 use crate::engine::Output;
+use crate::placement::nearness;
 use crate::{Clip, Decks, Graph, Kind, Listener, Placement, Player, Volumes};
 use std::sync::Arc;
 
@@ -211,15 +212,16 @@ impl Voice {
 
     fn put(&mut self, output: &mut Output, room: &Room) {
         let mut level = self.sound.volume * self.gain;
+        let own = Some(self.sound.range).filter(|range| *range > 0.0);
+        let range = own.unwrap_or(room.settings.range);
         if let Some(Place::Space(point)) = self.sound.place {
             self.point_at(output, point);
+            level *= nearness(point, room.listener.position, range);
         } else {
             let offset = match self.sound.place {
                 Some(Place::Flat([x, y])) => Some([x - room.ear[0], y - room.ear[1], 0.0]),
                 _ => None,
             };
-            let own = Some(self.sound.range).filter(|range| *range > 0.0);
-            let range = own.unwrap_or(room.settings.range);
             let placement = Placement::new(self.sound.pan, offset, range, room.settings.rolloff);
             if self.kind == Kind::Spatial {
                 self.point_at(output, placement.point(&room.listener));
