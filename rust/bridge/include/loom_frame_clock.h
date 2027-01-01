@@ -27,11 +27,13 @@ typedef struct { double wait, grace, patience; bool changed; } LoomClockFrame;
 LoomClockFrame loom_clock_window(LoomClockWindow *_Nonnull state, LoomClockLink *_Nonnull links, size_t count, double time, double refresh, bool drawn);
 
 double loom_clock_bezier(double a, double b, double c, double d, double progress);
-typedef struct { double x, y, width, height; bool starts, moves, changesHeight, changesWidth; } LoomResidualShift;
-LoomResidualShift loom_residual_motion(double fx, double fy, double tx, double ty, double ow, double oh, double nw, double nh);
-LoomResidualShift loom_residual_fold(LoomResidualShift motion, uint8_t side, double first, double second, double left);
-double loom_residual_elapsed(double begin, double now);
-bool loom_residual_disturbs(const uint8_t *path, size_t length);
+typedef struct {
+    size_t pathStart, pathLength;
+    double begin, duration, speed, first, second, a, b, c, d;
+    bool residual, hasPoint, spring, eased;
+} LoomResidualTrack;
+typedef struct { double x, y, width, height; bool starts, moves, changesHeight, changesWidth, folded; } LoomResidualShift;
+LoomResidualShift loom_residual_motion(double fx, double fy, double tx, double ty, double ow, double oh, double nw, double nh, double now, const LoomResidualTrack *_Nullable tracks, size_t count, const uint8_t *_Nullable paths, size_t pathsLength);
 
 
 typedef struct { double width, height; } LoomModalSize;

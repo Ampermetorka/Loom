@@ -190,49 +190,41 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
 
     static let residualPrefix = "loom.residual."
     func addResidual(_ l: CALayer, from: CGPoint, to: CGPoint, oldSize: CGSize, newSize: CGSize, curve: LoomCurve) {
-        guard case var motion = loom_residual_motion(Double(from.x), Double(from.y), Double(to.x), Double(to.y), Double(oldSize.width), Double(oldSize.height), Double(newSize.width), Double(newSize.height)), motion.starts else { return }
-        let flagged = (l as? LoomLayer)?.mayMove ?? true
-        (l as? LoomLayer)?.mayMove = true
-        if flagged, let keys = l.animationKeys(), keys.count >= LoomMotionLayer.residualFoldLimit {
-            var residuals: [(String, CABasicAnimation)] = []
-            var foreign = false
-            for k in keys {
-                guard let a = l.animation(forKey: k) as? CABasicAnimation else { continue }
-                if k.hasPrefix(LoomPageLayers.residualPrefix) { residuals.append((k, a)) } else if loom_residual_disturbs(a.keyPath, a.keyPath?.utf8.count ?? 0) { foreign = true }
-            }
-            if !foreign && residuals.count >= LoomMotionLayer.residualFoldLimit {
-                let now = l.convertTime(CACurrentMediaTime(), from: nil)
-                for (k, a) in residuals {
-                    let left = Double(1 - LoomResidualCurve.progress(a, elapsed: loom_residual_elapsed(a.beginTime, now)))
-                    switch a.keyPath {
-                    case "position":
-                        if let p = (a.fromValue as? NSValue)?.pointValue { motion = loom_residual_fold(motion, 0, Double(p.x), Double(p.y), left) }
-                    case "bounds.size.height":
-                        motion = loom_residual_fold(motion, 1, (a.fromValue as? NSNumber)?.doubleValue ?? 0, 0, left)
-                    case "bounds.size.width":
-                        motion = loom_residual_fold(motion, 2, (a.fromValue as? NSNumber)?.doubleValue ?? 0, 0, left)
-                    default:
-                        break
-                    }
-                    l.removeAnimation(forKey: k)
+        var tracks: [LoomResidualTrack] = [], paths: [UInt8] = [], keys: [String] = []
+        let active = ((l as? LoomLayer)?.mayMove ?? true) ? (l.animationKeys() ?? []) : []
+        let now = active.isEmpty ? 0 : l.convertTime(CACurrentMediaTime(), from: nil)
+        for k in active {
+            guard let a = l.animation(forKey: k) as? CABasicAnimation else { continue }
+            let residual = k.hasPrefix(LoomPageLayers.residualPrefix), start = paths.count
+            if let p = a.keyPath { paths.append(contentsOf: p.utf8) }
+            var t = LoomResidualTrack()
+            (t.pathStart, t.pathLength, t.residual) = (start, paths.count - start, residual)
+            if residual {
+                keys.append(k)
+                (t.begin, t.duration, t.speed) = (a.beginTime, a.duration, Double(a.speed))
+                if let n = a.fromValue as? NSNumber { t.first = n.doubleValue }
+                else if let p = (a.fromValue as? NSValue)?.pointValue { (t.first, t.second, t.hasPoint) = (Double(p.x), Double(p.y), true) }
+                if let s = a as? CASpringAnimation { (t.a, t.b, t.c, t.d, t.spring) = (Double(s.mass), Double(s.stiffness), Double(s.damping), Double(s.initialVelocity), true) }
+                else if let f = a.timingFunction {
+                    var c1: [Float] = [0, 0], c2: [Float] = [0, 0]
+                    f.getControlPoint(at: 1, values: &c1); f.getControlPoint(at: 2, values: &c2)
+                    (t.a, t.b, t.c, t.d, t.eased) = (Double(c1[0]), Double(c1[1]), Double(c2[0]), Double(c2[1]), true)
                 }
             }
+            tracks.append(t)
         }
-        if motion.moves {
+        let motion = loom_residual_motion(Double(from.x), Double(from.y), Double(to.x), Double(to.y), Double(oldSize.width), Double(oldSize.height), Double(newSize.width), Double(newSize.height), now, tracks, tracks.count, paths, paths.count)
+        guard motion.starts else { return }
+        (l as? LoomLayer)?.mayMove = true
+        if motion.folded { keys.forEach(l.removeAnimation(forKey:)) }
+        func install(_ path: String, _ value: Any, shared: Bool = false) {
             slideSerial &+= 1
-            let anim = curve.delay == 0
-                ? LoomSharedMove.additivePosition.animation(from: NSValue(point: CGPoint(x: motion.x, y: motion.y)), curve: curve)
-                : curve.animation(keyPath: "position", from: NSValue(point: CGPoint(x: motion.x, y: motion.y)), to: NSValue(point: .zero), additive: true)
+            let anim = shared && curve.delay == 0 ? LoomSharedMove.additivePosition.animation(from: value, curve: curve) : curve.animation(keyPath: path, from: value, to: shared ? NSValue(point: .zero) : NSNumber(value: 0), additive: true)
             l.add(anim, forKey: LoomPageLayers.residualPrefix + String(slideSerial))
         }
-        if motion.changesHeight {
-            slideSerial &+= 1
-            l.add(curve.animation(keyPath: "bounds.size.height", from: NSNumber(value: motion.height), to: NSNumber(value: 0), additive: true), forKey: LoomPageLayers.residualPrefix + String(slideSerial))
-        }
-        if motion.changesWidth {
-            slideSerial &+= 1
-            l.add(curve.animation(keyPath: "bounds.size.width", from: NSNumber(value: motion.width), to: NSNumber(value: 0), additive: true), forKey: LoomPageLayers.residualPrefix + String(slideSerial))
-        }
+        if motion.moves { install("position", NSValue(point: CGPoint(x: motion.x, y: motion.y)), shared: true) }
+        if motion.changesHeight { install("bounds.size.height", NSNumber(value: motion.height)) }
+        if motion.changesWidth { install("bounds.size.width", NSNumber(value: motion.width)) }
     }
 
     var prefersSharedTextRasters = false

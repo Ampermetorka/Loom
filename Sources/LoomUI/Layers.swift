@@ -39,7 +39,6 @@ extension CALayer {
 }
 
 class LoomMotionLayer: CALayer {
-    static let residualFoldLimit = 2
     final private(set) var appliedGravity: CALayerContentsGravity?
     private var knownGravity: LoomGravity?
     final private(set) var modelHasBackgroundFilters = false

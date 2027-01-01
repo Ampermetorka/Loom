@@ -1,3 +1,5 @@
+use crate::{swift, timing};
+
 pub fn spring(mass: f64, stiffness: f64, damping: f64, velocity: f64, at: f64) -> f64 {
     let ok = mass > 0.0 && stiffness > 0.0;
     if !ok {
@@ -18,6 +20,57 @@ pub fn remaining(omega: f64, damping: f64, velocity: f64, time: f64) -> f64 {
         * ((turn * time).cos() + (damping * omega - velocity) / turn * (turn * time).sin())
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ResidualCurve {
+    Linear,
+    Bezier(f64, f64, f64, f64),
+    Spring {
+        mass: f64,
+        stiffness: f64,
+        damping: f64,
+        velocity: f64,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ResidualTrack<'a> {
+    pub path: Option<&'a [u8]>,
+    pub residual: bool,
+    pub has_point: bool,
+    pub first: f64,
+    pub second: f64,
+    pub begin: f64,
+    pub duration: f64,
+    pub speed: f64,
+    pub curve: ResidualCurve,
+}
+
+impl ResidualTrack<'_> {
+    pub fn progress(&self, now: f64) -> f64 {
+        let elapsed = ResidualMotion::elapsed(self.begin, now);
+        let speed = if self.speed == 0.0 { 1.0 } else { self.speed };
+        let t = swift::max(0.0, elapsed * speed);
+        match self.curve {
+            ResidualCurve::Spring { mass, stiffness, damping, velocity } => {
+                if t >= self.duration { 1.0 } else { spring(mass, stiffness, damping, velocity, t) }
+            }
+            ResidualCurve::Linear => {
+                if !(self.duration > 0.0) {
+                    return 1.0;
+                }
+                swift::min(1.0, swift::max(0.0, t / self.duration))
+            }
+            ResidualCurve::Bezier(a, b, c, d) => {
+                if !(self.duration > 0.0) {
+                    return 1.0;
+                }
+                let x = swift::min(1.0, swift::max(0.0, t / self.duration));
+                swift::min(1.0, swift::max(0.0, timing::bezier(a, b, c, d, x)))
+            }
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ResidualMotion {
     pub x: f64,
@@ -27,6 +80,8 @@ pub struct ResidualMotion {
 }
 
 impl ResidualMotion {
+    pub const FOLD_LIMIT: usize = 2;
+
     pub fn new(from: (f64, f64), to: (f64, f64), old: (f64, f64), new: (f64, f64)) -> Option<Self> {
         let motion = Self { x: from.0 - to.0, y: from.1 - to.1, width: old.0 - new.0, height: old.1 - new.1 };
         let starts = motion.moves() || motion.height != 0.0 || motion.width != 0.0;
@@ -56,6 +111,33 @@ impl ResidualMotion {
 
     pub fn fold_width(&mut self, earlier: f64, left: f64) {
         self.width += earlier * left;
+    }
+
+    pub fn fold_tracks(&mut self, tracks: &[ResidualTrack<'_>], now: f64) -> bool {
+        let mut count = 0usize;
+        for track in tracks {
+            if track.residual {
+                count += 1;
+            } else if Self::disturbs(track.path) {
+                return false;
+            }
+        }
+        if count < Self::FOLD_LIMIT {
+            return false;
+        }
+        for track in tracks {
+            if !track.residual {
+                continue;
+            }
+            let left = 1.0 - track.progress(now);
+            match track.path {
+                Some(b"position") if track.has_point => self.fold_offset((track.first, track.second), left),
+                Some(b"bounds.size.height") => self.fold_height(track.first, left),
+                Some(b"bounds.size.width") => self.fold_width(track.first, left),
+                _ => {}
+            }
+        }
+        true
     }
 
     pub fn shows(change: f64) -> bool {
