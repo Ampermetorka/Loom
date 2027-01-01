@@ -44,89 +44,61 @@ final class SVGTests: XCTestCase {
         try check(5, "<use> nested deeper than 5", body: uses)
     }
 
-    func testVectorFloatArraysPreserveBitPatterns() throws {
-        let negativeZero = Float(bitPattern: 0x8000_0000)
-        let coordinates: [Float] = [negativeZero, 0.125, -2.75, .leastNonzeroMagnitude]
-        for repetitions in [1, 33] {
-            var content = VectorContent()
-            content.width = 32
-            content.height = 32
-            content.viewBox = [0, 0, 32, 32]
-            for _ in 0..<repetitions { content.points += coordinates }
-            content.verbs = [0] + Array(repeating: 1, count: content.points.count / 2 - 1)
-            content.transforms = [1, negativeZero, 0, 1, -3.25, 0.5]
-            content.dashes = [negativeZero, 1.5, 2.25]
-            var node = VectorNode()
-            node.end = 1
-            node.verbCount = Int32(content.verbs.count)
-            node.transform = 0
-            node.stroke = .current
-            node.dashCount = Int32(content.dashes.count)
-            content.nodes = [node]
-
-            let source = LoomVector(content)
-            let bytes = source.encoded()
-            let decoded = try LoomVector.decode(bytes)
-            XCTAssertEqual(decoded.content.points.map(\.bitPattern), content.points.map(\.bitPattern))
-            XCTAssertEqual(decoded.content.transforms.map(\.bitPattern), content.transforms.map(\.bitPattern))
-            XCTAssertEqual(decoded.content.dashes.map(\.bitPattern), content.dashes.map(\.bitPattern))
-            XCTAssertEqual(decoded.content.nodes.first?.stroke, .current)
-            XCTAssertEqual(decoded.digest, source.digest)
-            XCTAssertEqual(decoded.encoded(), bytes)
-        }
-    }
-
-    func testDecoderRejectsInconsistentVectors() throws {
-        var c = VectorContent()
-        c.viewBox = [0, 0, 1, 1]
-        var n = VectorNode()
-        n.end = 1
-        n.verbCount = 2
-        c.verbs = [0, 1]
-        c.points = [0, 0]
-        c.nodes = [n]
-        XCTAssertEqual(refusal(c), "vector: path past its points")
-        c.points = [0, 0, 1, 1]
-        let bytes = LoomVector(c).encoded()
-        XCTAssertNoThrow(try LoomVector.decode(bytes))
-        XCTAssertThrowsError(try LoomVector.decode(bytes + [0])) {
-            XCTAssertEqual(($0 as? DecodeError)?.message, "trailing bytes")
-            XCTAssertEqual(($0 as? DecodeError)?.offset, bytes.count)
-        }
-        c.nodes[0].fill = .gradient(3)
-        XCTAssertThrowsError(try LoomVector.decode(LoomVector(c).encoded())) {
-            XCTAssertEqual(($0 as? DecodeError)?.message, "vector: bad paint reference")
-        }
-    }
-
-    func testVectorPartsKeepMatrixOrderAndRejectIncompleteArrays() throws {
+    func testCompileCountsItsSteps() throws {
         var steps = 7
         let svg = "<svg viewBox='0 0 100 100'><rect width='9' height='9' filter='drop-shadow(1 2)'/></svg>"
-        var c = try LoomSVG.compile(svg, limits: .app, steps: &steps).vector.content
+        _ = try LoomSVG.compile(svg, limits: .app, steps: &steps)
         XCTAssertEqual(steps, 48)
-        var g = VectorGradient()
-        g.coords = [0, 0, 1, 0]
-        g.offsets = [0, 1]
-        g.colors = [0, 0xffff_ffff]
-        c.gradients = [g]
-        XCTAssertNil(refusal(c))
-        c.gradients[0].colors.append(0)
-        XCTAssertEqual(refusal(c), "vector: bad gradient stops")
-        c.gradients = [g]
-        c.gradients[0].coords.append(0)
-        XCTAssertEqual(refusal(c), "vector: bad gradient")
-        c.gradients = [g]
-        c.viewBox.append(0)
-        XCTAssertEqual(refusal(c), "vector: bad viewBox")
     }
 
-    private func refusal(_ content: VectorContent) -> String? {
-        do {
-            _ = try LoomVector.decode(LoomVector(content).encoded())
-            return nil
-        } catch {
-            return (error as? DecodeError)?.message
+    func testAVectorKnowsItsSizePlaceAndColor() throws {
+        func vector(_ attributes: String, _ body: String) throws -> LoomVector { try LoomSVG.compile("<svg \(attributes)>\(body)</svg>").vector }
+        let blue = "<rect x='10' y='20' width='4' height='4' fill='#1122cc' fill-opacity='.5'/>"
+        let wide = try vector("width='24' height='36' viewBox='10 20 12 12'", blue)
+        XCTAssertEqual(wide.size, CGSize(width: 24, height: 36))
+        XCTAssertEqual(wide.fit, CGAffineTransform(a: 2, b: 0, c: 0, d: 2, tx: -20, ty: -34))
+        XCTAssertEqual(wide.solidColor, 0x1122_ccff)
+        let stretched = try vector("width='24' height='36' viewBox='10 20 12 12' preserveAspectRatio='none'", blue + "<path d='M0 0h1v1z'/>")
+        XCTAssertEqual(stretched.fit, CGAffineTransform(a: 2, b: 0, c: 0, d: 3, tx: -20, ty: -60))
+        XCTAssertNil(stretched.solidColor)
+        XCTAssertEqual(try vector("viewBox='0 0 9 9'", "<path d='M0 0h1v1z' fill='currentColor'/>").solidColor, 0xff)
+    }
+
+    func testVectorsOfADocumentKeepTheirOwnBytes() throws {
+        let pictures = try ["<rect width='9' height='9' fill='red'/>", "<circle r='3' filter='drop-shadow(1 2)'/><path d='M0 0h9' stroke='blue'/>"].map {
+            try LoomSVG.compile("<svg viewBox='0 0 9 9'>\($0)</svg>").vector
         }
+        let bytes = Document(nodes: [Node(kind: .spacer)], vectors: pictures).encoded()
+        let read = try Document(data: bytes)
+        XCTAssertEqual(read.vectors, pictures)
+        XCTAssertEqual(read.encoded(), bytes)
+    }
+
+    func testAnotherSpellingOfAVectorStaysInItsDocument() throws {
+        let sliceOffset = 26
+        var picture = try LoomSVG.compile("<svg viewBox='0 0 9 9' preserveAspectRatio='xMidYMid slice'><rect width='9' height='9'/></svg>").vector.encoded()
+        XCTAssertEqual(picture[sliceOffset], 1)
+        picture[sliceOffset] = 2
+        let bytes = Document(nodes: [Node(kind: .spacer)], vectors: [try LoomVector.decode(picture)]).encoded()
+        let read = try Document(data: bytes)
+        XCTAssertEqual(read.vectors.map { $0.encoded() }, [picture])
+        XCTAssertEqual(read.encoded(), bytes)
+    }
+
+    func testARefusedVectorSaysWhereAndWhy() throws {
+        let bytes = try LoomSVG.compile("<svg viewBox='0 0 9 9'><rect width='9' height='9'/></svg>").vector.encoded()
+        func check(_ bytes: [UInt8], _ message: String, at offset: Int, limits: VectorLimits = .app) {
+            XCTAssertThrowsError(try LoomVector.decode(bytes, limits: limits)) {
+                XCTAssertEqual(($0 as? DecodeError)?.message, message)
+                XCTAssertEqual(($0 as? DecodeError)?.offset, offset)
+            }
+        }
+        XCTAssertNoThrow(try LoomVector.decode(bytes))
+        check(bytes + [0], "trailing bytes", at: bytes.count)
+        check([], "unexpected end", at: 0)
+        var few = VectorLimits.app
+        few.maxNodes = 0
+        check(bytes, "value 1 over limit 0", at: 72, limits: few)
     }
 
     func testKnownPictureDigestAndByteRangePathParity() throws {
@@ -160,9 +132,7 @@ final class SVGTests: XCTestCase {
         XCTAssertEqual(compiled.digest, 0x5edc_a7b1_9c29_f197)
         let encoded = compiled.encoded()
         XCTAssertEqual(compiled.digest, fingerprint(encoded))
-        let decoded = try LoomVector.decode(encoded)
-        XCTAssertEqual(decoded.digest, compiled.digest)
-        XCTAssertEqual(decoded.content, compiled.content)
+        XCTAssertEqual(try LoomVector.decode(encoded), compiled)
 
         let pathCases = [
             "M0 0L10 20H30V40Z",
@@ -175,7 +145,7 @@ final class SVGTests: XCTestCase {
             let entityEscaped = pathText.replacingOccurrences(of: "M", with: "&#77;").replacingOccurrences(of: "m", with: "&#109;")
             let decodedAttr = try LoomSVG.compile("<svg viewBox='0 0 64 64'><path d='\(entityEscaped)'/></svg>").vector
             XCTAssertEqual(plain.digest, decodedAttr.digest, pathText)
-            XCTAssertEqual(plain.content, decodedAttr.content, pathText)
+            XCTAssertEqual(plain, decodedAttr, pathText)
             XCTAssertEqual(plain.digest, fingerprint(plain.encoded()), pathText)
         }
     }

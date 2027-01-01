@@ -162,7 +162,7 @@ final class VectorTests: XCTestCase {
         for gradient in gradients {
             let svg = "<svg width=\"60\" height=\"10\" viewBox=\"0 0 60 10\"><defs>\(gradient)</defs><rect width=\"60\" height=\"10\" fill=\"url(#g)\"/></svg>"
             let v = try LoomSVG.compile(svg).vector
-            let image = try XCTUnwrap(LoomVectorRender.render(v, VectorPrepared(v.content), width: 60, height: 10, size: v.size, current: LoomTheme.rgb(0), tint: nil))
+            let image = try XCTUnwrap(LoomVectorRender.render(v, width: 60, height: 10, current: LoomTheme.rgb(0), tint: nil))
             for start in [0, 20, 40] {
                 let red = pixel(image, start + 2, 5), blue = pixel(image, start + 17, 5)
                 XCTAssertGreaterThan(red[0], 240, "red at \(start + 2): \(red)")

@@ -19,7 +19,7 @@ extension LoomVector {
         let sides = 1...Int(PictureFrame.side)
         guard sides ~= width, sides ~= height, size.width > 0, size.height > 0 else { return nil }
         let whole = CGRect(x: 0, y: 0, width: width, height: height), parts = icon?.parts(size, in: whole), rect = parts?.picture ?? whole
-        let inside = Affine(content.fit(size)).then(.scale(Double(rect.width / size.width), Double(rect.height / size.height)))
+        let inside = Affine(fit).then(.scale(Double(rect.width / size.width), Double(rect.height / size.height)))
             .then(.translation(Double(rect.minX), Double(rect.minY))).then(parts?.turn ?? Affine())
         let area = parts?.plate?.0 ?? .zero, bytes = encoded()
         let placement = LoomVectorPlacement(sx: inside.a, sy: inside.d, tx: inside.tx, ty: inside.ty,

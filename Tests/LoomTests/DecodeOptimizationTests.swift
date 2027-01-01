@@ -232,12 +232,8 @@ final class DecodeOptimizationTests: XCTestCase {
     }
 
     func testNegativeVectorBudgetsFailAfterTheFirstVector() throws {
-        var content = VectorContent()
-        content.width = 1
-        content.height = 1
-        content.viewBox = [0, 0, 1, 1]
         let empty = Document(nodes: [Node(kind: .spacer)])
-        let image = LoomVector(content)
+        let image = try LoomSVG.compile("<svg width='1' height='1' viewBox='0 0 1 1'/>").vector
         let single = Document(nodes: empty.nodes, vectors: [image]).encoded(formatVersion: 5)
         let two = Document(nodes: empty.nodes, vectors: [image, image]).encoded(formatVersion: 5)
         for key: WritableKeyPath<VectorLimits, Int> in [\.maxNodes, \.maxPoints] {

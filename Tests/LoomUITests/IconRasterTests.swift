@@ -70,14 +70,14 @@ final class IconRasterTests: XCTestCase {
 
     private func direct(_ v: LoomVector, scale: CGFloat, tint: CGColor? = nil) -> CGImage? {
         let w = Int((v.size.width * scale).rounded(.up)), h = Int((v.size.height * scale).rounded(.up))
-        return LoomVectorRender.render(v, VectorPrepared(v.content), width: w, height: h, size: v.size, current: CGColor.loomSRGB(red: 0, green: 0, blue: 0, alpha: 1), tint: tint)
+        return LoomVectorRender.render(v, width: w, height: h, current: CGColor.loomSRGB(red: 0, green: 0, blue: 0, alpha: 1), tint: tint)
     }
 
     func testSingleColourIconsKeepOneAlphaMaskAndColourOnDemand() throws {
         let raster = LoomIconRaster(byteLimit: 1 << 20, countLimit: 16)
         let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"12\" height=\"10\" viewBox=\"0 0 12 10\"><circle cx=\"5\" cy=\"5\" r=\"3.4\" fill=\"#3366cc\"/><path d=\"M1 9 L11 1\" fill=\"none\" stroke=\"#3366cc\" stroke-opacity=\"0.5\" stroke-width=\"1.3\"/></svg>"
         let v = try LoomSVG.compile(svg).vector
-        XCTAssertEqual(LoomIconRaster.solidColor(v.content), 0x3366_ccff)
+        XCTAssertEqual(v.solidColor, 0x3366_ccff)
         let bitmap = try XCTUnwrap(raster.bitmap(v, scale: 2))
         XCTAssertTrue(bitmap.isMask)
         XCTAssertEqual([bitmap.image.width, bitmap.image.height, bitmap.image.bitsPerPixel, bitmap.image.bytesPerRow], [24, 20, 8, 24])
@@ -100,7 +100,7 @@ final class IconRasterTests: XCTestCase {
         let two = try LoomSVG.compile("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"8\" viewBox=\"0 0 10 8\"><rect width=\"5\" height=\"8\" fill=\"#ff0000\"/><rect x=\"5\" width=\"5\" height=\"8\" fill=\"#0000ff\"/></svg>").vector
         let gradient = try LoomSVG.compile("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"8\" viewBox=\"0 0 10 8\"><defs><linearGradient id=\"g\"><stop offset=\"0\" stop-color=\"#000\"/><stop offset=\"1\" stop-color=\"#fff\"/></linearGradient></defs><rect width=\"10\" height=\"8\" fill=\"url(#g)\"/></svg>").vector
         for v in [two, gradient] {
-            XCTAssertNil(LoomIconRaster.solidColor(v.content))
+            XCTAssertNil(v.solidColor)
             let bitmap = try XCTUnwrap(raster.bitmap(v, scale: 2))
             XCTAssertFalse(bitmap.isMask)
             XCTAssertEqual(bitmap.image.bitsPerPixel, 32)

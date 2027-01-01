@@ -3,7 +3,7 @@
 use loom_render::{
     Frame,
     list::{Error, PathStyle, Trust},
-    vector::{VectorDrawing, VectorPaint, VectorPicture},
+    vector::{VectorDrawing, VectorPaint, VectorPicture, fit},
 };
 
 fn source() -> VectorPicture<'static> {
@@ -535,4 +535,23 @@ fn trim_changes_only_the_stroke_geometry() {
     assert!(stroke.coordinates.start >= 6);
     assert!(matches!(stroke.style, PathStyle::Stroke { dash, .. } if dash.count == 2));
     assert_eq!(make().trim_strokes([0., f64::NAN]), Err(Error::Geometry));
+}
+
+#[test]
+fn a_drawing_keeps_its_place_in_every_frame() {
+    let placed = |align: u8, is_slice: bool, width: f64, height: f64| {
+        let picture = VectorPicture { view_box: [10., 20., 40., 20.], align, is_slice, ..Default::default() };
+        let place = fit(&picture, Frame { width, height, ..Default::default() });
+        [place.a * 10. + place.tx, place.d * 20. + place.ty, place.a * 40., place.d * 20.]
+    };
+    for align in 1..=9 {
+        let (column, row) = (f64::from((align - 1) % 3), f64::from((align - 1) / 3));
+        assert_eq!(placed(align, false, 100., 100.), [0., 25. * row, 100., 50.], "{align}");
+        assert_eq!(placed(align, false, 100., 20.), [30. * column, 0., 40., 20.], "{align}");
+        assert_eq!(placed(align, true, 100., 100.), [-50. * column, 0., 200., 100.], "{align}");
+        assert_eq!(placed(align, true, 100., 20.), [0., -15. * row, 100., 50.], "{align}");
+    }
+    for is_slice in [false, true] {
+        assert_eq!(placed(0, is_slice, 100., 10.), [0., 0., 100., 10.]);
+    }
 }

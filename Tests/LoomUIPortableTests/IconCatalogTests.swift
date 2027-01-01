@@ -20,21 +20,13 @@ final class IconCatalogTests: XCTestCase {
         }
     }
 
-    private func vector(nodes: Int = 1) -> LoomVector {
-        var content = VectorContent()
-        content.width = 16
-        content.height = 16
-        content.viewBox = [0, 0, 16, 16]
-        content.nodes = (0..<nodes).map { index in
-            var node = VectorNode()
-            node.end = Int32(index + 1)
-            return node
-        }
-        return LoomVector(content)
+    private func vector(nodes: Int = 1) throws -> LoomVector {
+        let shapes = String(repeating: "<rect width='1' height='1'/>", count: nodes)
+        return try LoomSVG.compile("<svg width='16' height='16' viewBox='0 0 16 16'>\(shapes)</svg>").vector
     }
 
     func testEncodedCatalogLooksUpNamesAndKeepsSetsDistinct() throws {
-        let icon = vector()
+        let icon = try vector()
         let bytes = try LoomVectorTable.encode([("z.last", icon), ("A-first", icon)])
         let first = try LoomIconCatalog(bytes: bytes)
         let second = LoomIconCatalog(table: first.table)
@@ -49,7 +41,7 @@ final class IconCatalogTests: XCTestCase {
 
     func testCatalogEnforcesLimitsAndPreservesTableErrors() throws {
         let max = LoomVectorTable.maxIconSetEntries
-        let icon = vector()
+        let icon = try vector()
         let entries = (0..<max).map { (name: "icon\($0)", vector: icon) }
         XCTAssertEqual(try LoomIconCatalog(bytes: LoomVectorTable.encode(entries)).names.count, max)
         let tooMany = try LoomVectorTable.encode(entries + [("one-more", icon)])
@@ -83,7 +75,7 @@ final class IconCatalogTests: XCTestCase {
     }
 
     func testByteInitializerUsesSkinLimitsWithoutChangingSuppliedTables() throws {
-        let icon = vector(nodes: VectorLimits.skinIcon.maxNodes + 1)
+        let icon = try vector(nodes: VectorLimits.skinIcon.maxNodes + 1)
         let bytes = try LoomVectorTable.encode([("large", icon)])
         let skin = try LoomIconCatalog(bytes: bytes)
         let factory = Factory()
@@ -97,7 +89,7 @@ final class IconCatalogTests: XCTestCase {
     }
 
     func testImageFailuresAreRetriedAndSuccessfulLookupsAreCachedPerSet() throws {
-        let icon = vector()
+        let icon = try vector()
         let table = try LoomIconCatalog(bytes: LoomVectorTable.encode([("icon", icon), ("alias", icon)])).table
         let factory = Factory(failFirst: true)
         let images = LoomIconSet(table: table, makeImage: factory.image)

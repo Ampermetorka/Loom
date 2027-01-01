@@ -1,4 +1,5 @@
 import Foundation
+import LoomCompiler
 import LoomCore
 @testable import LoomUI
 import XCTest
@@ -13,14 +14,14 @@ final class IconImageModelTests: XCTestCase {
     private final class Raster {}
     private typealias Model = LoomIconImageModel<Mask, Raster>
 
-    private func model() -> Model {
+    private func model() throws -> Model {
         let model = Model()
-        model.start(.init(vector: LoomVector(VectorContent()), scaling: .raster, raster: Raster()))
+        model.start(.init(vector: try LoomSVG.compile("<svg viewBox='0 0 9 9'/>").vector, scaling: .raster, raster: Raster()))
         return model
     }
 
-    func testEachScaleIsDrawnOnce() {
-        let model = model()
+    func testEachScaleIsDrawnOnce() throws {
+        let model = try model()
         var drawn: [Int] = []
         for scale in [2, 1, 2, 3, 0, 1] {
             model.prepare(scale: scale) { source in
@@ -33,8 +34,8 @@ final class IconImageModelTests: XCTestCase {
         XCTAssertEqual(model.scales, [1, 2])
     }
 
-    func testAFailedPictureIsTriedAgainAndAnImageWithoutAVectorHoldsNothing() {
-        let model = model()
+    func testAFailedPictureIsTriedAgainAndAnImageWithoutAVectorHoldsNothing() throws {
+        let model = try model()
         model.prepare(scale: 2) { _ in nil }
         XCTAssertEqual(model.scales, [])
         model.prepare(scale: 2) { _ in .colored }
@@ -47,8 +48,8 @@ final class IconImageModelTests: XCTestCase {
         XCTAssertEqual(empty.scales, [])
     }
 
-    func testAMaskStandsForThePictureOfItsPixelSize() {
-        let model = model()
+    func testAMaskStandsForThePictureOfItsPixelSize() throws {
+        let model = try model()
         let small = Mask(16)
         model.prepare(scale: 1) { _ in .mask(small) }
         model.prepare(scale: 2) { _ in .colored }
@@ -57,8 +58,8 @@ final class IconImageModelTests: XCTestCase {
         XCTAssertNil(model.mask(width: 0, height: 0), "a picture that matches the device has no pixels of its own")
     }
 
-    func testChoosingAPictureCanPrepareScalesOnTheSameThread() {
-        let model = model()
+    func testChoosingAPictureCanPrepareScalesOnTheSameThread() throws {
+        let model = try model()
         let scales: [Int] = model.exclusively {
             for scale in LoomIconRasterPolicy.scales(density: nil) { model.prepare(scale: scale) { _ in .colored } }
             return model.scales
@@ -66,8 +67,8 @@ final class IconImageModelTests: XCTestCase {
         XCTAssertEqual(scales, [1, 2])
     }
 
-    func testScalesPreparedFromManyThreadsAreDrawnOnce() {
-        let model = model()
+    func testScalesPreparedFromManyThreadsAreDrawnOnce() throws {
+        let model = try model()
         let count = NSLock()
         var drawn = 0
         DispatchQueue.concurrentPerform(iterations: 32) { index in

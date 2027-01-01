@@ -1,5 +1,6 @@
+use loom_vectors::geometry::Transform;
 use loom_vectors::table::{self, Entry, MAX_ENTRIES, Scaling, Table, TableIndex, scaling_of_svg};
-use loom_vectors::vector::{Gradient, Limits, Node, Picture};
+use loom_vectors::vector::{Clip, Gradient, Limits, Node, Paint, Picture};
 use loom_vectors::vector_effect::{VectorEffect, VectorShadow};
 
 fn triangle() -> Picture<'static> {
@@ -37,6 +38,119 @@ fn every_shortened_picture_is_refused() {
     }
     let error = Picture::decode(&[&bytes[..], &[0]].concat(), &Limits::APP).unwrap_err();
     assert_eq!(error.to_string(), format!("loom decode error at {}: trailing bytes", bytes.len()));
+}
+
+fn rich() -> Picture<'static> {
+    let mut picture = triangle();
+    picture.transforms = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0].into_iter().collect();
+    picture.dashes = [3.0, 2.0].into_iter().collect();
+    picture.gradients = vec![Gradient {
+        is_radial: true,
+        is_user_space: true,
+        spread: 2,
+        transform: 0,
+        coordinates: [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+        stops: vec![(0.25, 0x1234_5678), (0.75, 0xff)],
+    }]
+    .into();
+    picture.clips = vec![Clip { is_user_space: true, transform: 0, start: 0, end: 1 }].into();
+    picture.clip_nodes = vec![Node { end: 1, verb_count: 4, ..Node::default() }].into();
+    let shape = &mut picture.nodes.to_mut()[1];
+    (shape.transform, shape.clip, shape.dash_count) = (0, 0, 2);
+    (shape.fill, shape.stroke) = (Paint::Gradient(0), Paint::Color(0x1122_33ff));
+    picture
+}
+
+#[test]
+fn a_damaged_picture_that_still_opens_is_the_same_after_writing() {
+    let bytes = rich().encode();
+    assert_eq!(Picture::decode(&bytes, &Limits::APP).unwrap(), rich());
+    let mut opened = 0;
+    for place in 0..bytes.len() {
+        for value in [0, 1, 2, 3, 0x7f, 0x80, 0xff, bytes[place] ^ 1, bytes[place] ^ 0x80] {
+            let mut damaged = bytes.clone();
+            damaged[place] = value;
+            let Ok(picture) = Picture::decode(&damaged, &Limits::UNTRUSTED) else { continue };
+            opened += 1;
+            let written = picture.encode();
+            assert_eq!(Picture::decode(&written, &Limits::UNTRUSTED).unwrap(), picture, "{place} {value}");
+        }
+    }
+    assert!(opened > bytes.len());
+}
+
+#[test]
+fn numbers_keep_their_bits() {
+    let coordinates = [-0.0, 0.125, -2.75, f32::from_bits(1)];
+    for count in [1, 33] {
+        let points: Vec<f32> = coordinates.iter().copied().cycle().take(4 * count).collect();
+        let shape = Node {
+            end: 1,
+            verb_count: 2 * count as i32,
+            transform: 0,
+            stroke: Paint::Current,
+            dash_count: 3,
+            ..Node::default()
+        };
+        let picture = Picture {
+            view_box: [0.0, 0.0, 32.0, 32.0],
+            verbs: [vec![0], vec![1; 2 * count - 1]].concat().into(),
+            points: points.iter().copied().collect(),
+            transforms: [1.0, -0.0, 0.0, 1.0, -3.25, 0.5].into_iter().collect(),
+            dashes: [-0.0, 1.5, 2.25].into_iter().collect(),
+            nodes: vec![shape].into(),
+            ..Picture::default()
+        };
+        let bytes = picture.encode();
+        let read = Picture::decode(&bytes, &Limits::APP).unwrap();
+        assert_eq!(read.points.bytes(), picture.points.bytes());
+        assert_eq!(read.transforms.bytes(), picture.transforms.bytes());
+        assert_eq!(read.dashes.bytes(), picture.dashes.bytes());
+        assert_eq!(read.nodes, picture.nodes);
+    }
+}
+
+#[test]
+fn a_picture_that_contradicts_itself_is_refused() {
+    let refusal = |change: &dyn Fn(&mut Picture<'static>)| {
+        let mut picture = rich();
+        change(&mut picture);
+        Picture::decode(&picture.encode(), &Limits::APP).unwrap_err().message
+    };
+    assert_eq!(refusal(&|p| p.points = [0.0, 0.0].into_iter().collect()), "vector: path past its points");
+    assert_eq!(refusal(&|p| p.nodes.to_mut()[1].fill = Paint::Gradient(3)), "vector: bad paint reference");
+    assert_eq!(refusal(&|p| p.gradients.to_mut()[0].stops.truncate(1)), "vector: bad gradient stops");
+    assert_eq!(refusal(&|p| p.gradients.to_mut()[0].coordinates[5] = f32::NAN), "vector: bad gradient");
+    assert_eq!(refusal(&|p| p.view_box[3] = f32::NAN), "vector: bad viewBox");
+}
+
+#[test]
+fn a_transform_is_found_by_its_number() {
+    let picture = rich();
+    let expected = Transform { a: 1.0, b: 2.0, c: 3.0, d: 4.0, tx: 5.0, ty: 6.0 };
+    assert_eq!([0, -1, 1].map(|index| picture.transform(index)), [expected, Transform::IDENTITY, Transform::IDENTITY]);
+}
+
+#[test]
+fn a_picture_of_one_color_knows_it() {
+    let color = |nodes: &[Node]| Picture { nodes: nodes.into(), ..Picture::default() }.solid_color();
+    let filled = |fill| Node { fill, ..Node::default() };
+    let blue = filled(Paint::Color(0x1122_3380));
+    let stroked = |stroke, stroke_width, stroke_opacity| Node { stroke, stroke_width, stroke_opacity, ..blue };
+    let red = Paint::Color(0x4455_66ff);
+    assert_eq!(color(&[]), Some(0xff));
+    assert_eq!(color(&[blue]), Some(0x1122_33ff));
+    assert_eq!(color(&[blue, filled(red)]), None);
+    assert_eq!(color(&[blue, filled(Paint::Color(0x4455_6600))]), Some(0x1122_33ff));
+    assert_eq!(color(&[filled(Paint::Current)]), Some(0xff));
+    assert_eq!(color(&[filled(Paint::None)]), Some(0xff));
+    assert_eq!(color(&[filled(Paint::Gradient(0))]), None);
+    assert_eq!(color(&[stroked(Paint::Color(0x1122_33ff), 1.0, 1.0)]), Some(0x1122_33ff));
+    assert_eq!(color(&[stroked(red, 1.0, 1.0)]), None);
+    assert_eq!(color(&[stroked(red, 0.0, 1.0)]), Some(0x1122_33ff));
+    assert_eq!(color(&[stroked(red, 1.0, 0.0)]), Some(0x1122_33ff));
+    assert_eq!(color(&[blue, Node { fill_opacity: 0.0, ..filled(red) }]), Some(0x1122_33ff));
+    assert_eq!(color(&[Node { is_group: true, ..filled(red) }, blue]), Some(0x1122_33ff));
 }
 
 #[test]

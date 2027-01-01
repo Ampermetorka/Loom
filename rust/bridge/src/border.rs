@@ -110,8 +110,7 @@ fn fill_from_two<I: Number, J: Number, O: Number>(
     output: (*mut O, usize),
     work: impl FnOnce(&[I], &[J], &mut [O]) -> bool,
 ) -> u32 {
-    let work = |first: &[I], second: &[J], _: &[u8], _: [&[u8]; 0], output: &mut [O]| work(first, second, output);
-    pass(first, second, (no_input(), 0), [], output, true, work)
+    pass(first, second, (no_input(), 0), output, true, |first, second, _: &[u8], output| work(first, second, output))
 }
 
 fn change<I: Number, J: Number, K: Number, O: Number>(
@@ -121,28 +120,21 @@ fn change<I: Number, J: Number, K: Number, O: Number>(
     output: (*mut O, usize),
     work: impl FnOnce(&[I], &[J], &[K], &mut [O]) -> bool,
 ) -> u32 {
-    let work = |first: &[I], second: &[J], third: &[K], _: [&[u8]; 0], output: &mut [O]| {
-        work(first, second, third, output)
-    };
-    pass(first, second, third, [], output, false, work)
+    pass(first, second, third, output, false, work)
 }
 
-fn pass<I: Number, J: Number, K: Number, O: Number, const N: usize>(
+fn pass<I: Number, J: Number, K: Number, O: Number>(
     (first, count): (*const I, usize),
     (second, second_count): (*const J, usize),
     (third, third_count): (*const K, usize),
-    buffers: [(*const u8, usize); N],
     (output, length): (*mut O, usize),
     empties: bool,
-    work: impl FnOnce(&[I], &[J], &[K], [&[u8]; N], &mut [O]) -> bool,
+    work: impl FnOnce(&[I], &[J], &[K], &mut [O]) -> bool,
 ) -> u32 {
     guard(FAILED, || {
         if overlaps(first, count, output, length)
             || overlaps(second, second_count, output, length)
             || overlaps(third, third_count, output, length)
-            || buffers
-                .iter()
-                .any(|&(p, n)| !is_whole(p, n) || overlaps(p, n, output, length))
         {
             return REFUSED;
         }
@@ -152,16 +144,9 @@ fn pass<I: Number, J: Number, K: Number, O: Number, const N: usize>(
                     let (Some(first), Some(second), Some(third)) = (first, second, third) else {
                         return REFUSED;
                     };
-                    let slices = buffers.map(|(p, n)| {
-                        if n == 0 {
-                            &[][..]
-                        } else {
-                            unsafe { slice::from_raw_parts(p, n) }
-                        }
-                    });
                     let finish = |output: Option<&mut [O]>| {
                         let is_done =
-                            output.is_some_and(|output| work(first, second, third, slices, output));
+                            output.is_some_and(|output| work(first, second, third, output));
                         if is_done { DONE } else { REFUSED }
                     };
                     if empties {
@@ -487,10 +472,8 @@ extern "C" fn loom_vector_plan(
 
 numbers!(LoomVectorPoint LoomVectorRect);
 
-use crate::vectors::{LoomVectorEncoded, LoomVectorHead, LoomVectorNode, LoomVectorRead, Parts};
+use crate::vectors::LoomVectorRead;
 use loom_vectors::vector::Limits as LoomVectorLimits;
-
-numbers!(LoomVectorNode);
 
 #[unsafe(no_mangle)]
 extern "C" fn loom_vector_open(
@@ -499,99 +482,11 @@ extern "C" fn loom_vector_open(
     start: usize,
     limits: LoomVectorLimits,
     is_checked: bool,
-    output: *mut u32,
-    count: usize,
 ) -> LoomVectorRead {
     guard(LoomVectorRead::failed(), || {
-        let mut read = LoomVectorRead::failed();
-        change(
-            (bytes, length),
-            (no_input(), 0),
-            (no_input(), 0),
-            (output, count),
-            |bytes, _, _, output| {
-                read = crate::vectors::open(bytes, start, &limits, is_checked, output);
-                true
-            },
-        );
-        read
-    })
-}
-
-type VectorFloats = *const [u8; 4];
-
-numbers!([u8; 4]);
-
-fn vector_parts(
-    head: &LoomVectorHead,
-    verbs: *const u8,
-    points: VectorFloats,
-    [transforms, dashes]: [VectorFloats; 2],
-    nodes: *const LoomVectorNode,
-    words: *const u32,
-    output: (*mut u8, usize),
-    work: impl FnOnce(Parts, &mut [u8]) -> bool,
-) -> u32 {
-    let floats = |data: VectorFloats, count: usize| (data.cast(), count.saturating_mul(4));
-    pass(
-        (points, head.points),
-        (nodes, head.clip_nodes.saturating_add(head.nodes)),
-        (words, head.words),
-        [
-            (verbs, head.verbs),
-            floats(transforms, head.transforms),
-            floats(dashes, head.dashes),
-        ],
-        output,
-        false,
-        |points, nodes, words, [verbs, transforms, dashes], output| {
-            let parts = Parts {
-                head,
-                verbs,
-                points,
-                transforms: transforms.as_chunks().0,
-                dashes: dashes.as_chunks().0,
-                nodes,
-                words,
-            };
-            work(parts, output)
-        },
-    )
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_vector_encode(
-    head: LoomVectorHead,
-    verbs: *const u8,
-    points: VectorFloats,
-    transforms: VectorFloats,
-    dashes: VectorFloats,
-    nodes: *const LoomVectorNode,
-    words: *const u32,
-    output: *mut u8,
-    length: usize,
-    start: usize,
-) -> LoomVectorEncoded {
-    guard(LoomVectorEncoded::failed(), || {
-        let mut encoded = LoomVectorEncoded::default();
-        let floats = [transforms, dashes];
-        let output = (output, length);
-        encoded.state = vector_parts(
-            &head,
-            verbs,
-            points,
-            floats,
-            nodes,
-            words,
-            output,
-            |parts, output| {
-                let answer = output
-                    .get_mut(start..)
-                    .and_then(|output| parts.encode(output));
-                answer.map(|answer| encoded = answer).is_some()
-            },
-        );
-        encoded
+        lend_optional(bytes, length, |bytes| {
+            bytes.map_or_else(LoomVectorRead::failed, |bytes| crate::vectors::open(bytes, start, &limits, is_checked))
+        })
     })
 }
 
@@ -2102,52 +1997,17 @@ mod tests {
     }
 
     #[test]
-    fn all_extra_buffers_are_checked_before_writing() {
+    fn a_panic_leaves_zeros_in_the_output() {
         let mut output = [9u8; 4];
-        let start = output.as_mut_ptr();
-        let input = [7u8; 4];
-        let ask = |buffers| {
-            pass(
-                ([1u32].as_ptr(), 1),
-                ([1f32].as_ptr(), 1),
-                (no_input(), 0),
-                buffers,
-                (start, 4),
-                true,
-                |_, _, _, parts, out| {
-                    assert_eq!(parts, [&input[..]; 6]);
-                    out.copy_from_slice(parts[5]);
-                    true
-                },
-            )
-        };
-        let valid = [(input.as_ptr(), 4); 6];
-        for i in 0..6 {
-            for bad in [
-                (null(), 0),
-                (null(), 1),
-                (input.as_ptr(), usize::MAX),
-                (start.wrapping_add(3).cast_const(), 1),
-            ] {
-                let mut buffers = valid;
-                buffers[i] = bad;
-                assert_eq!(ask(buffers), REFUSED);
-                assert_eq!(output, [9; 4]);
-            }
-        }
-        assert_eq!(ask(valid), DONE);
-        assert_eq!(output, [7; 4]);
         let failed = pass(
             ([1u32].as_ptr(), 1),
             ([1f32].as_ptr(), 1),
             (no_input(), 0),
-            valid,
             (output.as_mut_ptr(), 4),
             true,
-            |_, _, _, _, _| panic!("a panic on purpose"),
+            |_, _, _, _| panic!("a panic on purpose"),
         );
-        assert_eq!(failed, FAILED);
-        assert_eq!(output, [0; 4]);
+        assert_eq!((failed, output), (FAILED, [0; 4]));
     }
 }
 

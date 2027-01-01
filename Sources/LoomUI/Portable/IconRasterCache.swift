@@ -8,7 +8,7 @@ public struct LoomIconRasterStatistics: Equatable {
     public var count: Int
 }
 
-final class LoomIconRasterCache<Prepared> {
+final class LoomIconRasterCache {
     private struct Key: Hashable {
         let digest: UInt64
         let width: Int
@@ -20,13 +20,12 @@ final class LoomIconRasterCache<Prepared> {
     private let images: LoomImageCache<Key>
     private var hits = 0
     private var misses = 0
-    private var recent: (digest: UInt64, prepared: Prepared)?
 
     init(byteLimit: Int, countLimit: Int) {
         images = LoomImageCache(byteLimit: byteLimit, countLimit: countLimit)
     }
 
-    func image(_ vector: LoomVector, width: Int, height: Int, mask: Bool, prepare: () -> Prepared, draw: (Prepared) -> LoomPixelImage?) -> LoomPixelImage? {
+    func image(_ vector: LoomVector, width: Int, height: Int, mask: Bool, draw: () -> LoomPixelImage?) -> LoomPixelImage? {
         let key = Key(digest: vector.digest, width: width, height: height, mask: mask)
         lock.lock()
         defer { lock.unlock() }
@@ -35,19 +34,9 @@ final class LoomIconRasterCache<Prepared> {
             return known
         }
         misses += 1
-        let image = draw(prepared(vector.digest, prepare))
+        let image = draw()
         images.set(key, image)
         return image
-    }
-
-    private func prepared(_ digest: UInt64, _ prepare: () -> Prepared) -> Prepared {
-        if let recent, recent.digest == digest {
-            self.recent = nil
-            return recent.prepared
-        }
-        let made = prepare()
-        recent = (digest, made)
-        return made
     }
 
     var statistics: LoomIconRasterStatistics {
@@ -59,7 +48,6 @@ final class LoomIconRasterCache<Prepared> {
     func removeAll() {
         lock.lock()
         images.removeAll()
-        recent = nil
         lock.unlock()
     }
 }

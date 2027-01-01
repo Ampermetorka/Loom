@@ -49,7 +49,7 @@ if arguments.first == "time" {
     for _ in 0..<Int(arguments[1])! {
         let start = DispatchTime.now().uptimeNanoseconds
         for source in sources {
-            if let result = try? LoomSVG.compile(source, limits: .app) { bytes &+= result.vector.content.verbs.count }
+            if let result = try? LoomSVG.compile(source, limits: .app) { bytes &+= result.vector.encoded().count }
         }
         times.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6)
     }

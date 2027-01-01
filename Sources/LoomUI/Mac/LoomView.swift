@@ -666,7 +666,6 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
         pendingReveal = nil
         adoptNatives(context)
         retired.cancelPendingAwaits()
-        LoomVectorRender.carryPreparation(from: retired.document.vectors, to: document.vectors)
         runtime = LoomRustSession(document: document, environment: ContextEnvironment(context), initialState: LoomAccessibilityDisplay.seeded(state, for: document), lazy: context.virtualizesLists, libraries: context.libraries, trust: trust, maximumElements: context.maximumElements, imageSizes: { [weak textSystem] name in textSystem?.naturalImageSize(name) }, pageRules: context.pageRules, mode: LoomRustPage.isOn ? .platform : .hosted)
         (runtime.environment as? ContextEnvironment)?.textSystem = textSystem
         hitTestDepthContainerID = runtime.document.meta["hitTestDepthContainer"]?.asString

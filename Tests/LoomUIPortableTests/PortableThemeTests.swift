@@ -1,5 +1,5 @@
 import XCTest
-import LoomApp; @testable import LoomCore
+import LoomApp; import LoomCompiler; @testable import LoomCore
 @testable import LoomUI
 
 final class PortableThemeTests: XCTestCase {
@@ -156,11 +156,8 @@ final class PortableThemeTests: XCTestCase {
         func register(_ file: URL) {}
     }
 
-    func testVectorImagesAskTheHostForPixels() {
-        var content = VectorContent()
-        content.width = 10
-        content.height = 4
-        let vector = LoomVector(content)
+    func testVectorImagesAskTheHostForPixels() throws {
+        let vector = try LoomSVG.compile("<svg width='10' height='4' viewBox='0 0 10 4'/>").vector
         guard let image = LoomImage(vector: vector) else { return XCTFail("no image") }
         XCTAssertNil(image.cgImage)
         let backend = Backend()

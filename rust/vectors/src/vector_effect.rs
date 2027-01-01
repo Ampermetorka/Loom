@@ -109,7 +109,7 @@ impl VectorEffectBudget {
     }
 }
 
-pub(crate) fn pack(effects: &[VectorEffect], nodes: impl Iterator<Item = Node> + Clone) -> Vec<f32> {
+pub(crate) fn pack(effects: &[VectorEffect], nodes: &[Node]) -> Vec<f32> {
     let mut out = vec![effects.len() as f32];
     for effect in effects {
         let flags = u8::from(effect.is_linear) | u8::from(effect.draws_source) << 1;
@@ -123,7 +123,7 @@ pub(crate) fn pack(effects: &[VectorEffect], nodes: impl Iterator<Item = Node> +
             out.extend([shadow.blur, high as f32, low as f32, kind.into()]);
         }
     }
-    let used = || nodes.clone().enumerate().filter(|(_, node)| node.effect >= 0);
+    let used = || nodes.iter().enumerate().filter(|(_, node)| node.effect >= 0);
     out.push(used().count() as f32);
     out.extend(used().flat_map(|(index, node)| [index as f32, node.effect as f32]));
     out.push(out.len() as f32);
@@ -204,4 +204,48 @@ fn read(mut values: impl ExactSizeIterator<Item = f32>, picture: &Picture) -> Op
 
 fn whole(value: f32) -> Option<usize> {
     ((0.0..1e7).contains(&value) && value == value.trunc()).then_some(value as usize)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::vector::{Floats, Limits};
+
+    #[test]
+    fn an_older_reader_draws_without_the_effects() {
+        let shape = Node { verb_count: 1, ..Node::default() };
+        let nodes = vec![
+            Node { end: 1, ..shape },
+            Node { is_group: true, end: 3, effect: 0, ..Node::default() },
+            Node { end: 3, ..shape },
+        ];
+        let shadow = VectorShadow { dx: -3.0, dy: 2.0, blur: 1.0, color: 0x1234_5678, ..VectorShadow::default() };
+        let dashes = [3.0, 2.0];
+        let picture = Picture {
+            view_box: [0.0, 0.0, 100.0, 100.0],
+            verbs: vec![0].into(),
+            points: [0.0, 0.0].into_iter().collect(),
+            dashes: dashes.into_iter().collect(),
+            effects: vec![VectorEffect { shadows: vec![shadow], ..VectorEffect::default() }].into(),
+            nodes: nodes.clone().into(),
+            ..Picture::default()
+        };
+        let packed: Vec<f32> = dashes.into_iter().chain(pack(&picture.effects, &nodes)).collect();
+        let with = |packed: &[f32]| Picture {
+            dashes: packed.iter().copied().collect::<Floats>(),
+            effects: Vec::new().into(),
+            nodes: nodes.iter().map(|node| Node { effect: -1, ..*node }).collect(),
+            ..picture.clone()
+        };
+        let older = with(&packed);
+        assert_eq!(older.validate(&Limits::APP), Ok(()));
+        assert_eq!(older.encode(), picture.encode());
+        assert_eq!(Picture::decode(&older.encode(), &Limits::APP).unwrap(), picture);
+        for broken in [packed.len() - 1, packed.len() - 3, packed.len() - 4, 2] {
+            let mut damaged = packed.clone();
+            damaged[broken] = 77.0;
+            let read = with(&damaged);
+            assert_eq!(Picture::decode(&read.encode(), &Limits::APP).unwrap(), read, "{broken}");
+        }
+    }
 }

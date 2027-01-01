@@ -206,7 +206,7 @@ extension Document {
         }
         if written >= 5 {
             body.uint(vectors.count)
-            for v in vectors { LoomVector.encode(v.content, &body) }
+            for v in vectors { body.bytes += v.encoded() }
         }
         if written >= 7 {
             var exclusiveIndices: [Int] = []

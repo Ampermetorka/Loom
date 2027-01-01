@@ -27,12 +27,8 @@ typedef struct { double x, y; } LoomVectorPoint;
 LoomBridgeAnswer loom_vector_table_open(const uint8_t *_Nonnull bytes, size_t length);
 
 typedef struct { size_t max_nodes, max_points, max_stops, max_depth, max_gradients, max_clips, max_dash, max_source_bytes, max_use_depth; } LoomVectorLimits;
-typedef struct { size_t verbs, points, transforms, dashes, clip_nodes, nodes, gradients, clips, effects, words; float width, height, view_box[4]; uint8_t align; bool is_slice; } LoomVectorHead;
-typedef struct { bool is_group, is_even_odd; uint8_t cap, join, fill_kind, stroke_kind; int32_t end, transform, clip, verb_start, verb_count, point_start, dash_start, dash_count, effect; uint32_t fill, stroke; float opacity, fill_opacity, stroke_opacity, stroke_width, miter, dash_offset; } LoomVectorNode;
-typedef struct { size_t length; uint64_t digest; uint32_t state; } LoomVectorEncoded;
-typedef struct { size_t count, offset; uint32_t state; } LoomVectorRead;
+typedef struct { LoomBridgeAnswer refusal; size_t position; uint64_t digest; double scale[2], origin[2]; float width, height; uint32_t solid_color, state; } LoomVectorRead;
 
-LoomVectorRead loom_vector_open(const uint8_t *_Nonnull bytes, size_t length, size_t start, LoomVectorLimits limits, bool is_checked, uint32_t *_Nonnull output, size_t count);
-LoomVectorEncoded loom_vector_encode(LoomVectorHead head, const uint8_t *_Nonnull verbs, const float *_Nonnull points, const float *_Nonnull transforms, const float *_Nonnull dashes, const LoomVectorNode *_Nonnull nodes, const uint32_t *_Nonnull words, uint8_t *_Nonnull output, size_t length, size_t start);
+LoomVectorRead loom_vector_open(const uint8_t *_Nonnull bytes, size_t length, size_t start, LoomVectorLimits limits, bool is_checked);
 
 #endif

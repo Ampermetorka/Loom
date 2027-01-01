@@ -23,13 +23,13 @@ fn time(arguments: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         .map(std::fs::read_to_string)
         .collect::<Result<Vec<_>, _>>()?;
     let mut times = Vec::new();
-    let mut verbs = 0usize;
+    let mut bytes = 0usize;
     for _ in 0..arguments[0].parse()? {
         let start = Instant::now();
         for source in &sources {
             let mut steps = 0;
             if let Ok(result) = compile_counting(source, &Limits::APP, &mut steps) {
-                verbs += result.vector.verbs.len();
+                bytes += result.vector.encoded().len();
             }
         }
         times.push(start.elapsed().as_secs_f64() * 1e3);
@@ -42,7 +42,7 @@ fn time(arguments: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         .and_then(|l| l.split_whitespace().nth(1))
         .ok_or("peak")?;
     println!(
-        "{} {} {peak} {verbs}",
+        "{} {} {peak} {bytes}",
         times[times.len() / 2],
         times[times.len() - 1]
     );
