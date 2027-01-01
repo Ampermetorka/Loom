@@ -270,9 +270,6 @@ crate::border! {
     answer loom_compiler_highlight = crate::compiler::highlight;
     answer loom_code_literal = crate::code_editor::literal;
     answer loom_cli_request = crate::language_server::request;
-    answer loom_completion_index = crate::compiler::editor::index;
-    answer loom_doc_index = crate::compiler::documentation::index;
-    answer loom_doc_query = crate::compiler::documentation::query;
     answer loom_shader_source = crate::shader::metal_source;
     answer loom_page_compile_plan = crate::page::compile_plan;
     answer loom_color_transform = crate::page::color::transform;
@@ -284,13 +281,12 @@ crate::border! {
 #[unsafe(no_mangle)]
 extern "C" fn loom_compiler_run(call: Option<crate::page::host::Call>) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || {
-        crate::bytes(|| {
-            let host = crate::page::host::Asker::new(0, call?);
-            let input = host.ask_with(0, &mut Vec::new(), |bytes| Some(bytes.to_vec()))?;
-            crate::compiler::request(&input, &|kind, mut request| {
-                host.ask_with(kind, &mut request, |bytes| Some(bytes.to_vec()))
-            })
-        })
+        let Some(call) = call else { return REFUSED_ANSWER };
+        let host = crate::page::host::Asker::new(0, call);
+        let ask = |kind, mut request: Vec<u8>| {
+            host.ask_with(kind, &mut request, |bytes| Some(bytes.to_vec()))
+        };
+        ask(0, Vec::new()).map_or(REFUSED_ANSWER, |input| crate::compiler::request(&input, &ask))
     })
 }
 

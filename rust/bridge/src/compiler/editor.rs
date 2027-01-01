@@ -3,7 +3,7 @@ mod declarations;
 #[cfg(test)]
 mod tests;
 
-use super::{browser::Browser, documentation::Output};
+use super::{Ask, browser::Browser, documentation::Output};
 use crate::{LoomBridgeAnswer, find, keep};
 use loom_compiler::{
     Trust,
@@ -31,8 +31,6 @@ use std::{
     ops::Range,
     sync::{Arc, LazyLock, Mutex, OnceLock},
 };
-
-type Ask<'a> = &'a dyn Fn(u32, Vec<u8>) -> Option<Vec<u8>>;
 
 pub(super) fn bundled() -> &'static [Entry] {
     static BUNDLED: LazyLock<Vec<Entry>> = LazyLock::new(|| {
@@ -115,8 +113,8 @@ impl Document {
     }
 }
 
-pub(crate) fn index(_: u64, input: &[u8]) -> LoomBridgeAnswer {
-    keep(|_| 0, || Editor::new(input))
+pub(super) fn index(ask: Ask<'_>) -> LoomBridgeAnswer {
+    keep(|_| 0, || Editor::new(&ask(3, Vec::new())?))
 }
 
 impl Editor {

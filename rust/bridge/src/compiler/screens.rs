@@ -1,3 +1,4 @@
+use super::Ask;
 use loom_compiler::{
     ModuleSource, Prelude, Record, Value,
     command::driver::Profile,
@@ -6,8 +7,6 @@ use loom_compiler::{
     service,
 };
 use std::path::Path;
-
-type Ask<'a> = &'a dyn Fn(u32, Vec<u8>) -> Option<Vec<u8>>;
 
 fn strings(list: &[String]) -> Value {
     Value::list(list.iter().map(|name| name.as_str().into()).collect())

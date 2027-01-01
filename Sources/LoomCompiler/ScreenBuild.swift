@@ -94,7 +94,7 @@ public enum LoomScreenBuild {
                     if bytes.isEmpty { return try? Array(JSONEncoder().encode(["error": String(describing: error)])) }
                     return Array("does not decode with the bundled limits (maxDepth \(DecodeLimits.bundled.maxDepth)): \(error)".utf8)
                 }
-            })
+            }).bytes()
         }
         guard let split = bytes.firstIndex(of: 10) else { throw LoomBridgeError.failed }
         let reply = try JSONDecoder().decode(Reply.self, from: Data(bytes[..<split]))

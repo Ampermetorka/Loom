@@ -1,4 +1,3 @@
-import CLoomBridge
 import Foundation
 import LoomBridge
 import LoomCore
@@ -7,7 +6,7 @@ func docQuery(_ query: String?, in text: String? = nil, matching words: [String]
               links: [String] = [], of documents: LoomBridgeObject? = nil) -> LoomRustReader {
     let question = LoomRustPacket(.list([query.map(Value.string) ?? .null, text.map(Value.string) ?? .null, words.map { .list($0.map(Value.string)) } ?? .null,
                                          .int(part), limit.map(Value.int) ?? .null, count.map(Value.int) ?? .null, .list(links.map(Value.string))])).bytes
-    let bytes = try? withExtendedLifetime(documents) { try loom_doc_query(documents?.id ?? 0, question, question.count).bytes() }
+    let bytes = try? withExtendedLifetime(documents) { try CompilerReply.run(Array(#"{"operation":"documentQuery","documents":\#(documents?.id ?? 0)}"#.utf8), fixture: { _ in question }).bytes() }
     return LoomRustReader(bytes ?? [])
 }
 
@@ -50,7 +49,7 @@ public final class LoomDocIndex {
 
     init(_ documents: [UInt8], after previous: LoomDocIndex? = nil) {
         self.documents = documents
-        kept = try? withExtendedLifetime(previous) { try LoomBridgeObject(loom_doc_index(previous?.kept?.id ?? 0, documents, documents.count)) }
+        kept = try? withExtendedLifetime(previous) { try LoomBridgeObject(CompilerReply.run(Array(#"{"operation":"documentIndex","documents":\#(previous?.kept?.id ?? 0)}"#.utf8), fixture: { _ in documents })) }
     }
 
     convenience init(_ source: String, _ value: Value) { self.init(LoomRustPacket(.record([source: value])).bytes) }

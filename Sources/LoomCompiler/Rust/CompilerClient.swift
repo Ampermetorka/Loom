@@ -60,7 +60,7 @@ struct CompilerReply: Decodable {
     }
 
     static func request(_ request: Data, fixture: (([UInt8]) -> [UInt8]?)? = nil, modules: LoomModuleResolver? = nil, resources: ((String) -> String?)? = nil, warnings: ((CompileError) -> Void)? = nil, usedFamilies: ([String]) -> Void = { _ in }, spent: (Int) -> Void = { _ in }) throws -> Self {
-        let packet = try run(Array(request), fixture: fixture, modules: modules, resources: resources)
+        let packet = try run(Array(request), fixture: fixture, modules: modules, resources: resources).bytes()
         guard let split = packet.firstIndex(of: 10) else { throw LoomBridgeError.failed }
         var reply = try JSONDecoder().decode(Self.self, from: Data(packet[..<split]))
         spent(reply.spent)
@@ -71,7 +71,7 @@ struct CompilerReply: Decodable {
         return reply
     }
 
-    static func run(_ request: [UInt8], fixture: (([UInt8]) -> [UInt8]?)? = nil, modules: LoomModuleResolver? = nil, resources: ((String) -> String?)? = nil) throws -> [UInt8] {
+    static func run(_ request: [UInt8], fixture: (([UInt8]) -> [UInt8]?)? = nil, modules: LoomModuleResolver? = nil, resources: ((String) -> String?)? = nil) -> LoomBridgeAnswer {
         let resolve: (UInt32, [UInt8]) -> [UInt8]? = { kind, bytes in
             if kind == 0 { return request }
             if kind == 3 { return fixture?(bytes) }
@@ -87,12 +87,12 @@ struct CompilerReply: Decodable {
         let thread = Thread.current.threadDictionary, key = "LoomCompiler.resolve", previous = thread[key]
         thread[key] = resolve
         defer { thread[key] = previous }
-        return try loom_compiler_run { _, kind, request, length in
+        return loom_compiler_run { _, kind, request, length in
             var question = [UInt8](repeating: 0, count: length)
             guard let resolve = Thread.current.threadDictionary["LoomCompiler.resolve"] as? (UInt32, [UInt8]) -> [UInt8]?,
                   loom_bridge_read(request, &question, length), let bytes = resolve(kind, question) else { return }
             _ = loom_page_answer(request, bytes, bytes.count)
-        }.bytes()
+        }
     }
 }
 

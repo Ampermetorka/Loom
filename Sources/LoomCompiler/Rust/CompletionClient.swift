@@ -1,4 +1,3 @@
-import CLoomBridge
 import Foundation
 import LoomBridge
 import LoomCore
@@ -21,7 +20,7 @@ final class LoomEditor {
             "stringChoices": data.hints.stringChoices.mapValues { ["detail": $0.detail, "values": $0.values] as [String: Any] },
             "shapes": data.hints.recordShapes.map { ["equals": $0.equals, "contains": $0.contains, "shape": $0.shape] as [String: Any] }]
         guard let bytes = try? Array(JSONSerialization.data(withJSONObject: options)),
-              let object = try? LoomBridgeObject(loom_completion_index(0, bytes, bytes.count)) else { return nil }
+              let object = try? LoomBridgeObject(CompilerReply.run(Array(#"{"operation":"completionIndex"}"#.utf8), fixture: { _ in bytes })) else { return nil }
         made = (object, host.name, docs)
         return object
     }
@@ -48,7 +47,7 @@ extension LoomCompletionData {
                                              .bool(moduleResolver != nil), place.map(Value.int) ?? .null, call.map(Value.int) ?? .null,
                                              pointer.map(Value.int) ?? .null, search ?? .null, .list(marks.map { .list([.int($0.line), .int($0.column)]) }),
                                              indent.map(Value.string) ?? .null]))
-        let bytes = try? withExtendedLifetime(object) { try CompilerReply.run([0] + question.bytes, modules: moduleResolver) }
+        let bytes = try? withExtendedLifetime(object) { try CompilerReply.run([0] + question.bytes, modules: moduleResolver).bytes() }
         return bytes.map { LoomRustReader($0) }
     }
 }

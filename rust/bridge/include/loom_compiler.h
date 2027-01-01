@@ -8,9 +8,4 @@ LoomBridgeAnswer loom_compiler_run(LoomPageAsk _Nonnull ask);
 
 LoomBridgeAnswer loom_compiler_highlight(uint64_t reserved, const uint8_t *_Nonnull source, size_t length);
 
-LoomBridgeAnswer loom_doc_index(uint64_t reserved, const uint8_t *_Nonnull source, size_t length);
-LoomBridgeAnswer loom_doc_query(uint64_t index, const uint8_t *_Nonnull source, size_t length);
-
-LoomBridgeAnswer loom_completion_index(uint64_t reserved, const uint8_t *_Nonnull config, size_t length);
-
 #endif

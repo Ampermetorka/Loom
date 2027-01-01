@@ -9,6 +9,8 @@ use crate::{LoomBridgeAnswer, bytes};
 use loom_compiler::{Record, Value, json, service};
 use loom_runtime::session::{Input, packet};
 
+type Ask<'a> = &'a dyn Fn(u32, Vec<u8>) -> Option<Vec<u8>>;
+
 fn fixture_value(input: Input<'_>, depth: usize, remaining: &mut usize) -> Option<Value> {
     *remaining = remaining.checked_sub(1)?;
     Some(match input {
@@ -68,19 +70,21 @@ pub(crate) fn highlight(_: u64, input: &[u8]) -> LoomBridgeAnswer {
     })
 }
 
-pub(crate) fn request(
-    input: &[u8],
-    ask: &dyn Fn(u32, Vec<u8>) -> Option<Vec<u8>>,
-) -> Option<Vec<u8>> {
+pub(crate) fn request(input: &[u8], ask: Ask<'_>) -> LoomBridgeAnswer {
     if let Some(input) = input.strip_prefix(&[0]) {
-        return editor::query(input, ask);
+        return bytes(|| editor::query(input, ask));
     }
     if !input.contains(&b'\n')
         && let Some(value) = json::read(input, 16, 2, true)
         && let Some(config) = value.as_record()
-        && config.get("operation").and_then(Value::as_str) == Some("build")
     {
-        return screens::build(config, ask);
+        match config.get("operation").and_then(Value::as_str) {
+            Some("build") => return bytes(|| screens::build(config, ask)),
+            Some("completionIndex") => return editor::index(ask),
+            Some("documentIndex") => return documentation::index(config, ask),
+            Some("documentQuery") => return documentation::query(config, ask),
+            _ => {}
+        }
     }
     let validate = |kind, bytes: Vec<u8>| {
         if kind == 4 {
@@ -90,17 +94,17 @@ pub(crate) fn request(
             ask(kind, bytes)
         }
     };
-    let ask: &dyn Fn(u32, Vec<u8>) -> Option<Vec<u8>> = &validate;
+    let ask: Ask<'_> = &validate;
     #[cfg(feature = "language-server")]
     {
         let host = service::FixtureHost {
             reply: fixture_reply,
             compute: loom_tools::runner::values::compute,
         };
-        service::request_with_fixture_host(input, ask, host)
+        bytes(|| service::request_with_fixture_host(input, ask, host))
     }
     #[cfg(not(feature = "language-server"))]
-    service::request_with_fixture_reply(input, ask, fixture_reply)
+    bytes(|| service::request_with_fixture_reply(input, ask, fixture_reply))
 }
 
 #[cfg(test)]
@@ -113,7 +117,7 @@ mod tests {
         let run = |operation: &str, source: &str| {
             let source = json::encode(&Value::string(source)).unwrap();
             let input = format!(r#"{{"operation":"{operation}","source":{source}}}"#);
-            let reply = request(input.as_bytes(), &|_, _| panic!("unexpected host call")).unwrap();
+            let reply = result(request(input.as_bytes(), &|_, _| panic!("unexpected host call")));
             let json = json::read(&reply, 16, 8, true).unwrap();
             let record = json.as_record().unwrap();
             record.get("text").and_then(Value::as_str).unwrap().to_owned()
@@ -155,7 +159,7 @@ mod tests {
             for operation in ["evaluate", "constant"] {
                 let input = format!(r#"{{"operation":"{operation}","source":{source}}}"#);
                 let reply =
-                    request(input.as_bytes(), &|_, _| panic!("unexpected host call")).unwrap();
+                    result(request(input.as_bytes(), &|_, _| panic!("unexpected host call")));
                 let json = json::read(&reply, 16, 8, true).unwrap();
                 let text = json
                     .as_record()
@@ -268,12 +272,40 @@ mod tests {
 
     #[test]
     fn build_operation_routes_through_compiler_request() {
-        let missing = request(br#"{"operation":"build"}"#, &|_, _| None).unwrap();
+        let missing = result(request(br#"{"operation":"build"}"#, &|_, _| None));
         let line = missing.split(|&b| b == b'\n').next().unwrap();
         let reply = json::read(line, 16, 4, true).unwrap();
         assert_eq!(
             reply.as_record().unwrap().get("error").and_then(Value::as_str),
             Some("missing build identity")
         );
+    }
+
+    #[test]
+    fn kept_indexes_answer_named_requests_until_they_are_freed_once() {
+        let index = |previous: u64| {
+            let documents = b"LPI1\x07\x01\0\0\0\x08\0\0\0sections\x06\0\0\0\0";
+            let input = format!(r#"{{"operation":"documentIndex","documents":{previous}}}"#);
+            request(input.as_bytes(), &|kind, _| (kind == 3).then(|| documents.to_vec()))
+        };
+        let question = b"LPI1\x06\x07\0\0\0\0\0\0\x03\0\0\0\0\0\0\0\0\0\0\x06\0\0\0\0";
+        let query = |id: u64| {
+            let input = format!(r#"{{"operation":"documentQuery","documents":{id}}}"#);
+            result(request(input.as_bytes(), &|_, _| Some(question.to_vec())))
+        };
+        let first = index(0);
+        let second = index(first.id);
+        assert_eq!((first.state, second.state), (crate::DONE, crate::DONE));
+        assert!(crate::free(first.id) && !crate::free(first.id));
+        assert!(query(first.id).is_empty());
+        assert_eq!(query(second.id), [0; 4]);
+        assert!(crate::free(second.id) && !crate::free(second.id));
+
+        let config = br#"{"name":"Loom","trust":2,"keys":[],"libraries":[]}"#;
+        let named = br#"{"operation":"completionIndex"}"#;
+        let editor = request(named, &|_, _| Some(config.to_vec()));
+        assert_eq!(editor.state, crate::DONE);
+        assert!(crate::free(editor.id) && !crate::free(editor.id));
+        assert_eq!(request(named, &|_, _| None), crate::REFUSED_ANSWER);
     }
 }

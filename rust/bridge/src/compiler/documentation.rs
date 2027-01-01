@@ -1,7 +1,7 @@
-use super::fixture_value;
+use super::{Ask, fixture_value};
 use crate::{LoomBridgeAnswer, bytes, find, keep};
 use loom_compiler::{
-    Value,
+    Record as Config, Value,
     documentation::{
         catalog,
         guide::{Guide, Host},
@@ -16,6 +16,7 @@ use loom_runtime::session::{
     Input::{self, Bool, Double, Int, List, Record, Text},
     packet,
 };
+use std::sync::Arc;
 
 #[derive(Default)]
 pub(super) struct Output(pub(super) Vec<u8>);
@@ -355,19 +356,26 @@ fn answer(documents: Option<&Documents>, question: Input<'_>) -> Option<Vec<u8>>
     Some(out.0)
 }
 
-pub(crate) fn index(previous: u64, documents: &[u8]) -> LoomBridgeAnswer {
+fn known(config: &Config) -> Option<Arc<Documents>> {
+    match config.get("documents")? {
+        Value::Int(id) => find(u64::try_from(*id).ok()?),
+        _ => None,
+    }
+}
+
+pub(super) fn index(config: &Config, ask: Ask<'_>) -> LoomBridgeAnswer {
     keep(
         |_: &Documents| 1,
         || {
-            packet::host_text(documents, |input| {
-                Documents::read(input, find(previous).as_deref())
+            packet::host_text(&ask(3, Vec::new())?, |input| {
+                Documents::read(input, known(config).as_deref())
             })?
         },
     )
 }
 
-pub(crate) fn query(documents: u64, question: &[u8]) -> LoomBridgeAnswer {
-    bytes(|| packet::host_text(question, |input| answer(find(documents).as_deref(), input))?)
+pub(super) fn query(config: &Config, ask: Ask<'_>) -> LoomBridgeAnswer {
+    bytes(|| packet::host_text(&ask(3, Vec::new())?, |input| answer(known(config).as_deref(), input))?)
 }
 
 #[cfg(test)]
