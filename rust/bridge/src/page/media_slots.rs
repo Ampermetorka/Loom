@@ -146,14 +146,24 @@ fn presenter(session: &Session<'_>, at: usize, presented: &[Input<'_>]) -> Optio
         .filter_map(|i| Some((i as usize, index(i)? as u32))).last()
 }
 
-fn ancestry(page: &Snapshot<'_, '_>, at: usize) -> Option<Ancestry> { ancestry_within(page, at, false, &[]) }
+fn stays(session: &Session<'_>, at: usize) -> bool {
+    text(session, at, 29).is_some_and(|key| !key.is_empty() && text(session, at, 48) == Some(key))
+}
+
+fn ancestry(page: &Snapshot<'_, '_>, at: usize) -> Option<Ancestry> {
+    let found = ancestry_within(page, at, false, &[])?;
+    let session = page.session;
+    let flies = |&i: &u32| session.instances()[i as usize].properties.slice(session.properties())
+        .is_some_and(|props| props.iter().any(|p| p.key == 73 && p.value != Value::Null));
+    (stays(session, at) || is_hosted_field(page, at) || !found.ancestors.iter().skip(1).any(flies)).then_some(found)
+}
 
 fn ancestry_within(page: &Snapshot<'_, '_>, at: usize, controls: bool, presented: &[Input<'_>]) -> Option<Ancestry> {
     let session = page.session;
     let instances = session.instances();
     instances.get(at)?;
     let values = session.values();
-    let stays = text(session, at, 29).is_some_and(|key| !key.is_empty() && text(session, at, 48) == Some(key));
+    let stays = stays(session, at);
     let mut found = Ancestry { opacity: 1., arrival: 1., ..Default::default() };
     let presenter = presenter(session, at, presented);
     let mut next = Some(at);
@@ -234,7 +244,6 @@ fn ancestry_within(page: &Snapshot<'_, '_>, at: usize, controls: bool, presented
                 84 if p.value != Value::Null => found.matrices.push(i as u32),
                 250 if p.value != Value::Null => found.tilts = true,
                 81 | 116 if !stays && i != at => found.unsupported |= p.value != Value::Null && number() != Some(1.),
-                73 if !controls && !is_hosted_field(page, at) && !stays && i != at && p.value != Value::Null => return None,
                 _ => {}
             }
         }
@@ -264,7 +273,7 @@ fn ancestry_within(page: &Snapshot<'_, '_>, at: usize, controls: bool, presented
             let mut moved = if found.tracks.last() == Some(&(i as u32)) { [0.; 2] } else { page.layout.moving_offset_delta(e) };
             if moves_in_host { found.offset_by_host = std::mem::take(&mut moved); }
             found.offset_shift = [found.offset_shift[0] + moved[0], found.offset_shift[1] + moved[1]];
-            let flown = if controls && !moves_in_host { page.layout.matched_offset_delta(e) } else { [0.; 2] };
+            let flown = if (controls || i != at) && !moves_in_host { page.layout.matched_offset_delta(e) } else { [0.; 2] };
             let swiped = [page.layout.row_offset(e), 0.];
             for [dx, dy] in [moved, flown, swiped] {
                 found.shift[0] += dx;
@@ -366,7 +375,7 @@ fn ordered(page: &mut Page<'_>, kinds: &[Input<'_>], controls: bool, shields: bo
     order.retain(|&at| if mounts(at) {
         snapshot.layout.element(at as usize).is_some_and(|e| !snapshot.layout.is_hidden(e))
             && ancestry_within(&snapshot, at as usize, controls, &[]).is_some()
-    } else { !skip(&snapshot, at as usize) });
+    } else { !skip(&snapshot, at as usize) && ancestry_within(&snapshot, at as usize, false, &[]).is_some() });
     order.retain(|&at| {
         let keep = controls && page.snapshot().is_ok_and(|s| s.session.instances()[at as usize].kind == Kind::Media as u8);
         !page.is_on_hidden_page(at, keep)
@@ -2124,9 +2133,13 @@ fn a_view_in_a_matched_card_is_placed_and_flies_with_the_card() {
     ] {
         let id = test_page(&format!("state moved = false\nZStack(alignment: .topLeading) {{ for on in [moved] key on {{ {card} }} }}.fillWidth().fillHeight()"));
         let place = || {
-            let slots = queries::query(id, &[Input::Text("mediaSlots"), kinds, Input::Int(0), Input::Bool(true)]).unwrap();
-            assert_eq!(slots[8..12], 1u32.to_le_bytes(), "{card}");
-            [45, 53, 61, 69].map(|at| f64::from_le_bytes(slots[at..at + 8].try_into().unwrap()))
+            let [controls, page] = [true, false].map(|controls| {
+                let slots = queries::query(id, &[Input::Text("mediaSlots"), kinds, Input::Int(0), Input::Bool(controls)]).unwrap();
+                assert_eq!(slots[8..12], 1u32.to_le_bytes(), "{card}");
+                [45, 53, 61, 69].map(|at| f64::from_le_bytes(slots[at..at + 8].try_into().unwrap()))
+            });
+            if native == 1 { assert_eq!(page, controls, "{card}"); }
+            controls
         };
         assert_eq!(place(), [10., 20., 100., 40.]);
         assert_eq!(step(id, Some(&packet(Some(true), None)), Output::Advance).state, crate::DONE);
@@ -2139,6 +2152,16 @@ fn a_view_in_a_matched_card_is_placed_and_flies_with_the_card() {
         assert_eq!(queries::query(id, &[Input::Text("native"), kinds]), Some(vec![native]));
         assert!(crate::free(id));
     }
+}
+
+#[test]
+fn a_view_that_cannot_be_shown_leaves_the_others_on_the_page() {
+    use super::{motion_tests::test_page, queries};
+    let kinds = Input::List(&[Input::Int(Kind::Media as i64)]);
+    let id = test_page(r#"VStack { ZStack { Media("turned") }.rotation3D(x: 20); Media("plain").frame(width: 50, height: 40) }"#);
+    let slots = queries::query(id, &[Input::Text("mediaSlots"), kinds, Input::Int(0), Input::Bool(false)]).unwrap();
+    assert_eq!(slots[8..12], 1u32.to_le_bytes());
+    assert!(crate::free(id));
 }
 
 #[cfg(test)]
