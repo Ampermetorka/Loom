@@ -111,6 +111,24 @@ fn the_text_with_its_families_is_one_document() {
 }
 
 #[test]
+fn a_tab_between_a_family_declaration_keyword_and_its_name_is_whitespace() {
+    let caption = "let \twordOfTab = \"tab\"\nfunc\tcaptionOfTab() = wordOfTab";
+    let card = "component\t TabCard() { Text(captionOfTab()) }";
+    let text = format!("//@family caption\n{caption}\n//@family card\n{card}\n//@family unused\ncomponent Unused() {{ Text(unknownName) }}");
+    let wanted = built("Text(\"tab\")", "").unwrap();
+    assert!(built(&format!("{caption}\n{card}\nTabCard()"), "").is_ok());
+    let direct = "component\t TabCard() { Text(\"tab\") }";
+    assert_eq!(built("TabCard()", direct).unwrap(), wanted);
+    assert_eq!(built("TabCard()", &format!("//@family card\n{direct}")).unwrap(), wanted);
+    assert_eq!(built("TabCard()", &text).unwrap(), wanted);
+    let prelude = Prelude::parse(&text).unwrap();
+    assert_eq!(prelude.families_referencing(["TabCard()"]).iter().map(|(name, _)| *name).collect::<Vec<_>>(), ["caption", "card"]);
+    assert_eq!(Prelude::declared(caption).collect::<Vec<_>>(), ["wordOfTab", "captionOfTab"]);
+    assert_eq!(Prelude::declared(card).collect::<Vec<_>>(), ["TabCard"]);
+    assert_eq!(Prelude::declared("  let inner = 1\n\tlet other = 2").count(), 0);
+}
+
+#[test]
 fn the_words_of_a_text_are_its_names() {
     let many: Vec<_> = (0..9000).map(|n| format!("Row{}({n}, k{}: .id{n})", n * 7919 % 5000, n % 13)).collect();
     let part = |c: char| c.is_ascii_alphanumeric() || c == '_';

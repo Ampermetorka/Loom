@@ -149,7 +149,7 @@ fn shape(word: &str) -> (usize, u64) {
 }
 
 fn declaration_body(line: &str) -> Option<&str> {
-    let (keyword, rest) = line.split_once(' ')?;
+    let (keyword, rest) = line.split_once([' ', '\t'])?;
     if !matches!(keyword, "component" | "func" | "let" | "type" | "enum") {
         return None;
     }
