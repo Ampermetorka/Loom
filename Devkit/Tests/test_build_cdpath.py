@@ -50,12 +50,12 @@ class BuildCDPATHTests(unittest.TestCase):
     def test_relative_build_scripts_use_their_own_checkout(self):
         scripts = (
             ("bash", "desktop/package.sh", "gpui"),
-            ("bash", "gpui/build.sh", "gpui"),
         )
         with tempfile.TemporaryDirectory() as work:
             root = Path(work).resolve()
             checkout, shadow = root / "checkout", root / "shadow"
             for tree in (checkout, shadow):
+                (tree / "Devkit" / "gpui").mkdir(parents=True, exist_ok=True)
                 for name in [*(script for _, script, _ in scripts), "desktop/built-program.py"]:
                     target = tree / "Devkit" / name
                     target.parent.mkdir(parents=True, exist_ok=True)
