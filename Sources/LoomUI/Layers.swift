@@ -34,7 +34,6 @@ extension CALayer {
 
 class LoomMotionLayer: CALayer {
     final private(set) var appliedGravity: CALayerContentsGravity?
-    final private(set) var modelHasBackgroundFilters = false
     final private(set) var modelAnchorPoint = CGPoint(x: 0.5, y: 0.5)
     final private(set) var modelShadowOpacity: Float = 0
     final private(set) var modelMasksToBounds = false
@@ -90,14 +89,6 @@ class LoomMotionLayer: CALayer {
         set {
             super.masksToBounds = newValue
             modelMasksToBounds = newValue
-        }
-    }
-
-    override var backgroundFilters: [Any]? {
-        get { super.backgroundFilters }
-        set {
-            super.backgroundFilters = newValue
-            modelHasBackgroundFilters = newValue?.isEmpty == false
         }
     }
 
@@ -228,23 +219,10 @@ extension LoomSurfaceHost {
     var limits: LoomLimits { LoomLimits.of(trust) }
 
     func applyBackdropSurface(_ l: LoomLayer, _ s: LoomBackdropStyle) {
-        applyBackdrop(l, s.backdrop)
         applyGlass(l, s)
         applyMaterial(l, s)
         applyVariableBlur(l, s.backdrop)
         applyDisplacement(l, s.backdrop)
-    }
-
-    private func applyBackdrop(_ l: LoomLayer, _ backdrop: Value) {
-        guard let plan = LoomBackdropPlan(backdrop, limit: limits.blur) else {
-            if l.modelHasBackgroundFilters { l.backgroundFilters = nil }
-            return
-        }
-        var filters: [Any] = []
-        if plan.blur > 0, let blur = LoomAlphaFilter.blur(plan.blur) { filters.append(blur) }
-        if plan.adjustsColor, let color = LoomBackdropFilter.colorControls(saturation: plan.saturation, brightness: plan.brightness) { filters.append(color) }
-        l.backgroundFilters = filters
-        l.masksToBounds = true
     }
 
     func applyEmitter(_ l: LoomLayer, _ e: Element, _ made: LoomHostedEmitter?) {
