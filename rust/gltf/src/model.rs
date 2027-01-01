@@ -93,11 +93,11 @@ fn material(
     match o.string("alphaMode") {
         Some("MASK") => {
             m.surface.coverage = 1;
-            m.surface.cutoff = o
-                .get("alphaCutoff")
-                .and_then(Value::number)
-                .unwrap_or(0.5)
-                .clamp(0., 1.) as f32;
+            let cutoff = o.get("alphaCutoff").and_then(Value::number).unwrap_or(0.5);
+            if cutoff > 1. {
+                m.color[3] = 0.;
+            }
+            m.surface.cutoff = cutoff.clamp(0., 1.) as f32;
         }
         Some("BLEND") => m.surface.coverage = 2,
         _ => {}

@@ -65,6 +65,18 @@ fn coverage_is_read() {
 }
 
 #[test]
+fn a_mask_above_one_hides_even_fully_opaque_pixels() {
+    for (cutoff, visible) in [(1.0, true), (1.1, false)] {
+        let material = format!(r#"{{"alphaMode":"MASK","alphaCutoff":{cutoff}}}"#);
+        let bytes = encoded(painted(&material, "").document(true).as_bytes());
+        let model = model(&bytes);
+        let m = &model.materials()[0];
+        assert_eq!(m.surface.coverage, 1);
+        assert_eq!(m.color[3] >= m.surface.cutoff, visible, "{material}");
+    }
+}
+
+#[test]
 fn textures_continue_as_their_sampler_says() {
     for (material, samplers, wrap) in [
         (BASE, "", 0),
