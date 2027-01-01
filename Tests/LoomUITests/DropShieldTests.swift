@@ -29,7 +29,7 @@ final class ShieldDraggingInfo: NSObject, NSDraggingInfo {
     deinit { draggingPasteboard.releaseGlobally() }
 
     var draggingDestinationWindow: NSWindow? { window }
-    var draggingSourceOperationMask: NSDragOperation { .copy }
+    var draggingSourceOperationMask: NSDragOperation = .copy
     var draggedImageLocation: NSPoint { draggingLocation }
     var draggedImage: NSImage? { nil }
     var draggingSource: Any?

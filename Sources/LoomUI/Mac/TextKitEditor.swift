@@ -208,14 +208,17 @@ public final class LoomTextKitEditor: LoomTextEditor, LoomDocumentTextInput {
 
     override func startDrag(_ range: NSRange, event: LoomInputEvent) {
         guard let view, let event = event as? NSEvent else { return }
-        let text = exportedText(in: range), frame = accessibilityRect(for: range)
+        view.beginDraggingSession(with: [Self.draggingItem(exportedText(in: range), frame: accessibilityRect(for: range))], event: event, source: self)
+    }
+
+    static func draggingItem(_ text: NSAttributedString, frame: CGRect) -> NSDraggingItem {
         let item = NSDraggingItem(pasteboardWriter: text)
         let image = NSImage(size: frame.size, flipped: true) { bounds in
             text.draw(in: bounds)
             return true
         }
         item.setDraggingFrame(frame, contents: image)
-        view.beginDraggingSession(with: [item], event: event, source: self)
+        return item
     }
 
     override var isSpeaking: Bool { Self.speech?.isSpeaking == true }

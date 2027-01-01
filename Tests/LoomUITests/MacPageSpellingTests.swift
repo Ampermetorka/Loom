@@ -18,30 +18,15 @@ final class MacPageSpellingTests: XCTestCase {
     }
 
     private func show(_ fields: String, standIn: Bool = true, private secret: String? = nil, _ body: (LoomApplicationPage, LoomMacPageView, NSWindow) throws -> Void) throws {
-        var context = LoomUIContext(theme: .light, localize: { $0 })
-        context.platform.directPage = "spell"
-        let app = LoomApplicationPage(id: "spell", document: try LoomCompiler.compile("state name = \"\"\n" + fields), context: context, initialState: [:],
-                                      frame: CGRect(x: 0, y: 0, width: 260, height: 100), trust: .app)
-        var host = try XCTUnwrap(app.platformView as? LoomMacPageView)
-        if let secret {
-            host = LoomMacPageView(page: try XCTUnwrap(app.page), document: try LoomCompiler.compile("state name = \"\"\n" + secret), context: context,
-                                   values: [:], frame: host.frame, images: nil)
-        }
-        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
-        window.isReleasedWhenClosed = false
-        window.contentView = host
-        defer { app.page?.close(); window.close() }
-        if standIn {
+        try showDirectPage(fields, private: secret, prepare: { [unowned self] host in
+            guard standIn else { return }
             host.textChecker = { [unowned self] text, range, types, _ in
                 heard.append(text)
                 asked.insert(types)
                 let word = (text as NSString).range(of: "omw", options: [], range: range)
                 return word.length == 0 ? [] : [.replacementCheckingResult(range: word, replacementString: "On my way!")]
             }
-        }
-        app.startSources()
-        host.layoutSubtreeIfNeeded()
-        try body(app, host, window)
+        }, body)
     }
 
     private let field = "TextField(\"Name\", text: $name).id(\"name\").lineLimit(3).frame(width: 240, height: 80)"
@@ -144,5 +129,28 @@ final class MacPageSpellingTests: XCTestCase {
                 XCTAssertEqual(reads, 0, fields)
             }
         }
+    }
+}
+
+extension XCTestCase {
+    func showDirectPage(_ fields: String, private secret: String?, prepare: (LoomMacPageView) -> Void,
+                        _ body: (LoomApplicationPage, LoomMacPageView, NSWindow) throws -> Void) throws {
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.platform.directPage = "field"
+        let app = LoomApplicationPage(id: "field", document: try LoomCompiler.compile("state name = \"\"\n" + fields), context: context, initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 260, height: 100), trust: .app)
+        var host = try XCTUnwrap(app.platformView as? LoomMacPageView)
+        if let secret {
+            host = LoomMacPageView(page: try XCTUnwrap(app.page), document: try LoomCompiler.compile("state name = \"\"\n" + secret), context: context,
+                                   values: [:], frame: host.frame, images: nil)
+        }
+        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { app.page?.close(); window.close() }
+        prepare(host)
+        app.startSources()
+        host.layoutSubtreeIfNeeded()
+        try body(app, host, window)
     }
 }

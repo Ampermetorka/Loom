@@ -16,8 +16,11 @@ extension LoomTextKitEditor {
     public func writeSelection(to pasteboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
         let range = selection
         guard range.length > 0 else { return false }
-        let text = exportedText(in: range)
-        let wanted = Self.serviceTypes.filter(types.contains)
+        return Self.writeService(exportedText(in: range), to: pasteboard, types: types)
+    }
+
+    static func writeService(_ text: NSAttributedString, to pasteboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
+        let wanted = serviceTypes.filter(types.contains)
         guard !wanted.isEmpty else { return false }
         pasteboard.declareTypes(wanted, owner: nil)
         var wrote = false

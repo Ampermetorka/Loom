@@ -341,7 +341,9 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
             self?.secretInputs.values.forEach { $0.field.follow(nil) }
             page?.close()
         }
-        if session.dropTargets { registerForDraggedTypes(LoomDropContents.types) } else { unregisterDraggedTypes() }
+        let types = session.dropTargets ? LoomDropContents.types : document.has(.textField) ? [.string] : []
+        if types.isEmpty { unregisterDraggedTypes() } else { registerForDraggedTypes(types) }
+        if document.has(.textField) { LoomTextKitEditor.registerServiceTypes() }
         guardsTyping = document.uses(.secure) || document.has(.codeField)
     }
 
@@ -1329,7 +1331,39 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         else { pointer(1, event, [.null, .bool(false)]) }
         windowPress = nil
     }
-    package override func mouseDragged(with event: NSEvent) { if !hostTakes(event) { pointer(6, event, [.double(dragThreshold)]) } }
+    package override func mouseDragged(with event: NSEvent) {
+        if hostTakes(event) { return }
+        pointer(6, event, [.double(dragThreshold)])
+        dragTextOut(event)
+    }
+    private var selectedText: String? { session.document.has(.textField) ? shownText(around: selectedRange())?.text : nil }
+    private var draggedText: (field: UInt64, range: NSRange, text: String)?
+    lazy var beginTextDrag: (NSDraggingItem, NSEvent) -> Void = { [unowned self] in beginDraggingSession(with: [$0], event: $1, source: self) }
+    private func dragTextOut(_ event: NSEvent) {
+        guard !visibleRect.contains(convert(event.locationInWindow, from: nil)), let window, let text = selectedText, !text.isEmpty, let field = editing?.field,
+              var reply = session.handle?.observe([.string("editing"), .string("drag")]), reply.integer(8) != nil, reply.count() != nil, reply.byte() == 1 else { return }
+        draggedText = (field, selectedRange(), text)
+        let frame = convert(window.convertFromScreen(firstRect(forCharacterRange: selectedRange(), actualRange: nil)), from: nil)
+        beginTextDrag(LoomTextKitEditor.draggingItem(NSAttributedString(string: text), frame: frame), event)
+    }
+    private func dragPointer(_ input: [LoomApp.Value], at point: CGPoint = .zero, flags: NSEvent.ModifierFlags = []) {
+        guard session.pointer(input, window: point, flags: flags.rawValue, time: Date().timeIntervalSince1970, threshold: dragThreshold) != nil else { return }
+        needsLayout = true
+    }
+    private func takeBack(_ info: NSDraggingInfo, landing: Bool) -> NSDragOperation {
+        let p = convert(info.draggingLocation, from: nil), moves = info.draggingSourceOperationMask.contains(.move)
+        dragPointer([.int(landing ? 1 : 6), .double(p.x), .double(p.y)] + (landing ? [.null, .bool(false)] : [.double(dragThreshold)]),
+                    at: info.draggingLocation, flags: moves ? [] : .option)
+        return moves ? .move : .copy
+    }
+    func endTextDrag(_ operation: NSDragOperation) {
+        guard let dragged = draggedText else { return }
+        draggedText = nil
+        dragPointer([.int(7)])
+        guard operation.contains(.move) || operation.contains(.delete), editing?.field == dragged.field,
+              shownText(around: dragged.range)?.text == dragged.text else { return }
+        insertText("", replacementRange: dragged.range)
+    }
     package override func mouseMoved(with event: NSEvent) {
         if isCoveredByViewAbove(at: event.locationInWindow) { return hovers ? mouseExited(with: event) : () }
         hovers = true
@@ -1378,9 +1412,38 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         return session.drop(LoomDropContents(info), phase: phase, at: p)
     }
     package override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
-    package override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { drop(sender, "over") ? .copy : [] }
+    package override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if sender.draggingSource as AnyObject? === self { return takeBack(sender, landing: false) }
+        return drop(sender, "over") ? .copy : []
+    }
     package override func draggingExited(_ sender: NSDraggingInfo?) { if let sender { _ = drop(sender, "leave") } }
-    package override func performDragOperation(_ sender: NSDraggingInfo) -> Bool { drop(sender, "land") }
+    package override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard sender.draggingSource as AnyObject? === self else { return drop(sender, "land") }
+        _ = takeBack(sender, landing: true)
+        draggedText = nil
+        return true
+    }
+}
+
+extension LoomMacPageView: NSServicesMenuRequestor, NSDraggingSource {
+    package override func validRequestor(forSendType sendType: NSPasteboard.PasteboardType?, returnType: NSPasteboard.PasteboardType?) -> Any? {
+        let takes = LoomTextKitEditor.serviceTypes.contains
+        if let text = selectedText, LoomTextService.isAccepted(sends: sendType.map(takes), returns: returnType.map(takes), hasSelection: !text.isEmpty, isEditable: true) { return self }
+        return super.validRequestor(forSendType: sendType, returnType: returnType)
+    }
+    package func writeSelection(to pboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
+        guard let text = selectedText, !text.isEmpty else { return false }
+        return LoomTextKitEditor.writeService(NSAttributedString(string: text), to: pboard, types: types)
+    }
+    package func readSelection(from pboard: NSPasteboard) -> Bool {
+        guard selectedText != nil, let text = pboard.string(forType: .string) else { return false }
+        insertText(text, replacementRange: selectedRange())
+        return true
+    }
+    package func draggingSession(_: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        [.copy, context == .withinApplication ? .move : .delete]
+    }
+    package func draggingSession(_: NSDraggingSession, endedAt _: NSPoint, operation: NSDragOperation) { endTextDrag(operation) }
 }
 
 extension LoomMacPageView: LoomHitRoutingHost, LoomOverlayEffectHost, LoomBusyHost {

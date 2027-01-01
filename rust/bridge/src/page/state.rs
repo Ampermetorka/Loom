@@ -729,10 +729,12 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                         }
                         match event {
                             Control::MovePress { point, .. } if live.pressed_search.is_none() => {
-                                changed |= super::interaction::select_to(live, point, surface).is_some();
+                                changed |= live.page.typing().is_some_and(|field| field.lift_text(point))
+                                    || super::interaction::select_to(live, point, surface).is_some();
                             }
                             Control::Release { .. } | Control::CancelPress => {
-                                if let Some(typing) = live.page.typing() { typing.release_press(); }
+                                let held = ((modifiers >> 17) & 4) | ((modifiers >> 16) & 16);
+                                changed |= super::interaction::follow_press(live, &event, surface, held).is_some();
                             }
                             _ => {}
                         }
