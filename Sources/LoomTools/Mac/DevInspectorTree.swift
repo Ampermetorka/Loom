@@ -10,28 +10,29 @@ extension DevInspectorTree {
         return CGRect(x: converted.minX, y: height - converted.maxY, width: converted.width, height: converted.height)
     }
 
-    public static func loom(_ view: LoomView, screen: String?, depth: Int, limit: Int, element: String? = nil, question: String? = nil, tokens: Int = 8000) -> [String: Any] {
+    public static func loom(_ view: any LoomPageView, screen: String?, depth: Int, limit: Int, element: String? = nil, question: String? = nil, tokens: Int = 8000) -> [String: Any] {
         var flags: [String: Element] = [:]
-        for element in view.elements(where: { !$0.style.id.isEmpty }, limit: max(limit, 1) * 4) where flags[element.style.id] == nil {
+        let old = view as? LoomView
+        for element in old?.elements(where: { !$0.style.id.isEmpty }, limit: max(limit, 1) * 4) ?? [] where flags[element.style.id] == nil {
             flags[element.style.id] = element
         }
-        let active = view.activeElement
+        let active = old?.activeElement
         let items = view.agentTree(limit: limit, details: true, element: element, question: question, tokens: tokens)
-        return tree(title: view.runtime.document.title, bounds: view.bounds, screen: screen, depth: depth, items: items, convert: { windowRect($0, in: view) }) { id in
-            guard let element = flags[id] else { return nil }
-            return (element.style.disabled, element === active, !view.automationVisible(element))
+        return tree(title: view.pageDocument?.title ?? "", bounds: view.bounds, screen: screen, depth: depth, items: items, convert: { windowRect($0, in: view) }) { id in
+            guard let old, let element = flags[id] else { return nil }
+            return (element.style.disabled, element === active, !old.automationVisible(element))
         }
     }
 
-    public static func element(_ id: String, in view: LoomView) -> CGRect? {
+    public static func element(_ id: String, in view: any LoomPageView) -> CGRect? {
         view.pageRect(id: id, skipHidden: true)
     }
 
-    public static func loomViews(in root: NSView) -> [LoomView] {
-        var out: [LoomView] = []
+    public static func loomViews(in root: NSView) -> [any LoomPageView] {
+        var out: [any LoomPageView] = []
         func visit(_ view: NSView) {
             if view.isHidden { return }
-            if let loom = view as? LoomView {
+            if let loom = view as? any LoomPageView {
                 out.append(loom)
             }
             view.subviews.forEach(visit)
@@ -45,7 +46,7 @@ extension DevInspectorTree {
         func visit(_ view: NSView, _ level: Int) {
             guard out.count < limit, level <= depth, !view.isHidden, view.alphaValue > 0 else { return }
             let text = view is NSSecureTextField ? nil : (view as? NSTextField)?.stringValue
-            let loom = view is LoomView
+            let loom = view is any LoomPageView
             out.append(legacyItem(name: NSStringFromClass(type(of: view)), depth: level, frame: windowRect(view.bounds, in: view), identifier: view.accessibilityIdentifier(), text: text, loom: loom))
             if loom { return }
             for child in view.subviews { visit(child, level + 1) }

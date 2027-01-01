@@ -151,19 +151,6 @@ public struct LoomElementInspector {
     }
 }
 
-@MainActor
-public protocol ElementInspectionHost: AnyObject {
-    var runtime: LoomRustSession { get }
-    var bounds: CGRect { get }
-    var activeElement: Element? { get }
-    var pressed: Element? { get }
-    var hovered: Element? { get }
-    func drawnFrameInRoot(_ element: Element) -> CGRect
-    func isInteractive(_ element: Element) -> Bool
-    func inspectionColor(_ ref: ColorRef) -> [CGFloat]?
-    func inspectionText(_ style: Style, fitting width: CGFloat?) -> (font: String, fullWidth: CGFloat?, lines: Int)
-}
-
 public func inspectionValues(_ rows: [[String: Any]]) -> [Value] {
     rows.compactMap { row in
         var fields = row
@@ -172,25 +159,5 @@ public func inspectionValues(_ rows: [[String: Any]]) -> [Value] {
         }
         guard let data = try? JSONSerialization.data(withJSONObject: fields) else { return nil }
         return LoomJSON.decodeUTF8(data, maxBytes: 192000, maxNodes: 4096, maxDepth: 12)
-    }
-}
-
-extension ElementInspectionHost {
-    var elementInspector: LoomElementInspector {
-        LoomElementInspector(
-            runtime: runtime,
-            bounds: bounds,
-            activeElement: activeElement,
-            pressed: pressed,
-            hovered: hovered,
-            drawnFrameInRoot: { self.drawnFrameInRoot($0) },
-            isInteractive: { self.isInteractive($0) },
-            inspectionColor: { self.inspectionColor($0) },
-            inspectionText: { self.inspectionText($0, fitting: $1) }
-        )
-    }
-
-    public func inspect(_ e: Element, frame: CGRect, path: String, question: String?, item: inout [String: Any]) {
-        elementInspector.inspect(e, frame: frame, path: path, question: question, item: &item)
     }
 }

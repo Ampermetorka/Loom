@@ -109,11 +109,9 @@ extension LoomElementInspector {
         ElementInspectionLimits.markTruncated(&rows, limit: ElementInspectionQuery.everything.limit)
         return rows
     }
-}
 
-extension ElementInspectionHost {
     package func projectedTree(_ query: ElementInspectionQuery, visit: (Bool, (Element, Int, String) -> Bool) -> Void) -> [[String: Any]] {
-        var walk = ElementInspectionWalk(inspector: elementInspector, query: query, redactor: runtime.redactor(), remaining: query.budget)
+        var walk = ElementInspectionWalk(inspector: self, query: query, redactor: runtime.redactor(), remaining: query.budget)
         var branch: [(prefix: String, element: Element)] = []
         visit(query.details) { element, depth, path in
             if query.details {
@@ -126,13 +124,5 @@ extension ElementInspectionHost {
             ElementInspectionLimits.markTruncated(&walk.rows, limit: query.limit)
         }
         return walk.rows
-    }
-
-    public func inspectionTree(_ query: ElementInspectionQuery) -> [[String: Any]] {
-        elementInspector.inspectionTree(query)
-    }
-
-    public func inspectionOfEverything() -> [[String: Any]] {
-        elementInspector.inspectionOfEverything()
     }
 }

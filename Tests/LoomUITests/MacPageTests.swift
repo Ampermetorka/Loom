@@ -5,7 +5,7 @@ import LoomCompiler
 import LoomCore
 import LoomNavigation
 import LoomCoreAnimationCA
-@testable import LoomUI
+@_spi(LoomTools) @testable import LoomUI
 
 private final class AppDrag: NSObject, LoomAppDragSource {
     let appDragToken = "token"
@@ -73,6 +73,34 @@ final class MacPageTests: XCTestCase, PageEvents {
         app.view?.rustPage?.prepareSnapshot()
         let image = try XCTUnwrap(LoomLayerSnapshot.image(of: try XCTUnwrap(app.platformView.layer), native: (2, LoomRasterSpace.sRGB)))
         return try XCTUnwrap(image.dataProvider?.data as Data?)
+    }
+
+    func testTheTreeForToolsIsTheSameOnBothPages() throws {
+        let document = try LoomCompiler.compile("""
+        state name = "Anna"
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Hello " + name).id("title").color(.accent)
+            HStack { Button("Go") { }.id("go"); Rect().frame(width: 20, height: 20).offset(x: 6).onTap { } }
+            if name == "Anna" { Text("only Anna").padding(4).id("only") }
+            TextField("Word").id("word").frame(width: 120, height: 24)
+            ScrollView { List(spacing: 0) { for i in range(40) key i { Text("row " + str(i)).id("row" + str(i)) }.rowHeight(20) } }.frame(height: 80).id("list")
+        }.fillWidth()
+        """, trust: .app)
+        var found: [[[String: Any]]] = []
+        for original in [true, false] {
+            let app = LoomApplicationPage(id: "tools", document: document, context: context(.light, original ? "off" : nil), initialState: [:], frame: CGRect(x: 0, y: 0, width: 240, height: 300), trust: .app)
+            defer { app.page?.close() }
+            XCTAssertEqual(app.view != nil, original)
+            let page = try XCTUnwrap(app.platformView)
+            page.updateNow()
+            app.handle("none")
+            let rows = page.agentTree(limit: 400, details: true)
+            XCTAssertEqual(page.agentTree(limit: 400, details: true, element: "title").map { $0["id"] as? String }, ["title"])
+            XCTAssertEqual(page.inspectionRows().count, rows.count)
+            found.append(rows)
+        }
+        XCTAssertGreaterThan(found[0].count, 10)
+        XCTAssertEqual(found[0] as NSArray, found[1] as NSArray)
     }
 
     private func assertBothPagesDrawAlike(_ id: String, _ document: Document, _ frame: CGRect, images: () -> LoomImageSource? = { nil }, line: UInt = #line,
