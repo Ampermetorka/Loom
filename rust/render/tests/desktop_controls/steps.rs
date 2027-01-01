@@ -566,3 +566,44 @@ fn a_step_removed_and_then_restored_is_not_selected_by_an_old_click() {
         assert_eq!(screen.pick(last, 47.).as_deref(), Some("3"), "{rtl}");
     }
 }
+
+#[test]
+fn a_held_step_that_disappears_cannot_select_another_step_on_release() {
+    for rtl in [false, true] {
+        for restore in [false, true] {
+            let setup = Setup { steps: "options", meta: r#"state options = ["1h", "1d", "1w", "Never"]"#, ..Setup::default() };
+            let mut screen = if rtl { setup.mirrored().open() } else { setup.open() };
+            let last = if rtl { 14. } else { 386. };
+            screen.down(last, 47.);
+            screen.frame_at(0.1);
+            assert!(screen.take().is_empty());
+            screen.set("options", Input::List(&[Input::Text("1h"), Input::Text("1d")]));
+            screen.frame_at(0.2);
+            if restore {
+                screen.set("options", Input::List(&[Input::Text("1h"), Input::Text("1d"), Input::Text("1w"), Input::Text("Forever")]));
+                screen.frame_at(0.3);
+            }
+            screen.up(last, 47.);
+            screen.frame_at(0.8);
+            assert_eq!(screen.picked(), Vec::<String>::new(), "removed held option: rtl={rtl} restore={restore}");
+            assert_eq!(screen.spoken_step(), "1h", "rtl={rtl} restore={restore}");
+            assert_eq!(screen.pick(last, 47.).as_deref(), Some(if restore { "3" } else { "1" }), "rtl={rtl} restore={restore}");
+        }
+    }
+}
+
+#[test]
+fn a_held_step_that_still_exists_can_finish_when_other_steps_disappear() {
+    for rtl in [false, true] {
+        let setup = Setup { steps: "options", meta: r#"state options = ["1h", "1d", "1w", "Never"]"#, ..Setup::default() };
+        let mut screen = if rtl { setup.mirrored().open() } else { setup.open() };
+        let second = if rtl { 263. } else { 137. };
+        screen.down(second, 47.);
+        screen.frame_at(0.1);
+        screen.set("options", Input::List(&[Input::Text("1h"), Input::Text("1d")]));
+        screen.frame_at(0.2);
+        screen.up(second, 47.);
+        screen.frame_at(0.7);
+        assert_eq!(screen.picked(), ["1"], "rtl={rtl}");
+    }
+}

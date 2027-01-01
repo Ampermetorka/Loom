@@ -404,6 +404,9 @@ impl Steps {
                 return false;
             };
             let count = choice.steps();
+            if thumb.state.tracking() && StepSlider::index(thumb.state.target(), thumb.state.count) >= count {
+                return false;
+            }
             thumb.waiting.take_if(|(index, _)| *index >= count);
             thumb.state.show(choice.current, count, false, time);
             if let Shape::Steps(geometry) = &choice.shape
