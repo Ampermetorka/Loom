@@ -27,7 +27,6 @@ fn typed_properties_are_sampled_at_halfway() {
         (moved(0.0, 0.0), moved(10.0, 4.0), moved(5.0, 2.0)),
         (Value::Numbers(vec![0.0, 1.0]), Value::Numbers(vec![1.0, 1.0]), Value::Numbers(vec![0.5, 1.0])),
         (Value::Colors(vec![blue, blue]), Value::Colors(vec![clear, blue]), Value::Colors(vec![middle_color, blue])),
-        (Value::Index(7), Value::Index(8), Value::Index(7)),
     ];
     for (from, to, halfway) in cases {
         let (mut runs, mut ends) = (Runs::default(), Vec::new());
@@ -72,7 +71,74 @@ fn covered_animations_are_left_out_on_request() {
     new.additive = true;
     runs.add("new", new, 0.0, &mut ends);
     assert_eq!(runs.value("opacity", 1.0, &Number(0.5), true), Some(Number(0.6)));
-    assert_eq!(runs.last("opacity", 1.0), Some(Number(0.1)));
+    let shown = runs.shown("opacity", 1.0, None, true).unwrap();
+    assert_eq!((shown.value, shown.over_model, shown.key), (Number(0.1), u32::MAX, "new"));
+    let shown = runs.shown("opacity", 1.0, None, false).unwrap();
+    assert_eq!((shown.value, shown.over_model), (Number(0.2 + 0.1), 0));
+}
+
+#[test]
+fn a_value_names_the_parts_that_still_follow_the_model() {
+    let origin = point(9.0, 9.0);
+    let size = Value::Size(Size { width: 5.0, height: 6.0 });
+    for (path, value, additive, shown, over_model) in [
+        ("position.x", Number(3.0), false, point(3.0, 0.0), 0b1110),
+        ("position.y", Number(3.0), true, point(0.0, 3.0), 0b1111),
+        ("bounds.size.height", Number(4.0), false, Value::Rect(Rect::new(0.0, 0.0, 0.0, 4.0)), 0b0111),
+        ("bounds.origin", origin, false, Value::Rect(Rect::new(9.0, 9.0, 0.0, 0.0)), 0b1100),
+        ("bounds", size.clone(), false, Value::Rect(Rect::new(0.0, 0.0, 5.0, 6.0)), 0b0011),
+        ("bounds", size, true, Value::Rect(Rect::new(0.0, 0.0, 5.0, 6.0)), 0b1111),
+        ("opacity", Number(0.5), false, Number(0.5), 0),
+    ] {
+        let (mut runs, mut ends) = (Runs::default(), Vec::new());
+        let mut run = Run::curve(path, value.clone(), value, STILL, 0.0);
+        run.additive = additive;
+        runs.add(path, run, 0.0, &mut ends);
+        let property = path.split('.').next().unwrap();
+        let found = runs.shown(property, 1.0, None, false).unwrap();
+        assert_eq!((found.value, found.over_model & 0b1111), (shown, over_model), "{path}");
+    }
+}
+
+#[test]
+fn a_window_takes_only_the_motions_it_can_draw() {
+    use loom_motion::layer_motion::runs::Channel;
+    let run = |path, from, to, additive| {
+        let mut run = Run::curve(path, from, to, LINEAR, 2.0);
+        (run.additive, run.follows_window) = (additive, true);
+        run
+    };
+    let channel = |kind, axis, from, to| Some(Channel { kind, axis, from, to });
+    let slide = run("position", point(4.0, 8.0), point(0.0, 0.0), true);
+    assert_eq!(slide.window(2.0).unwrap().1, [channel(0, 0, 4.0, 0.0), channel(1, 1, 8.0, 0.0)]);
+    assert!(slide.window(3.0).is_none());
+    let across = run("position", point(4.0, 0.0), point(0.0, 0.0), true);
+    assert_eq!(across.window(2.0).unwrap().1, [channel(0, 0, 4.0, 0.0), None]);
+    assert_eq!(run("transform.scale", Number(0.5), Number(1.0), false).window(2.0).unwrap().1[0], channel(5, 0, 0.5, 1.0));
+    assert_eq!(run("opacity", Number(0.0), Number(1.0), false).window(2.0).unwrap().1[0], channel(2, 2, 0.0, 1.0));
+    assert_eq!(run("cornerRadius", Number(0.0), Number(9.0), false).window(2.0).unwrap().1[0], channel(6, 0, 0.0, 9.0));
+    for run in [
+        run("position", point(4.0, 1.0), point(0.0, 1.0), true),
+        run("position", point(4.0, 0.0), point(0.0, 0.0), false),
+        run("transform.scale", Number(0.0), Number(1.0), false),
+        run("opacity", Number(1.0), Number(1.0), false),
+        run("opacity", Number(0.0), Number(1.0), true),
+        run("borderWidth", Number(0.0), Number(1.0), false),
+        Run::curve("opacity", Number(0.0), Number(1.0), LINEAR, 2.0),
+    ] {
+        assert!(run.window(2.0).is_none(), "{:?}", run.path());
+    }
+}
+
+#[test]
+fn a_place_held_by_the_window_replaces_the_sample() {
+    let (mut runs, mut ends) = (Runs::default(), Vec::new());
+    let mut run = Run::curve("position", point(10.0, 20.0), point(0.0, 0.0), LINEAR, 0.0);
+    run.additive = true;
+    runs.add(1, run, 0.0, &mut ends);
+    runs.run_mut(1).unwrap().held[1] = Some(3.0);
+    assert_eq!(runs.shown("position", 0.5, None, false).unwrap().value, point(5.0, 3.0));
+    assert!(runs.run_mut(2).is_none());
 }
 
 #[test]
@@ -387,17 +453,18 @@ fn curved_key_times_and_host_objects_use_the_same_clock() {
         0.0,
         &mut ends,
     );
-    assert_eq!(runs.last("opacity", 1.0), Some(Number(0.1 + 0.9 * ((progress - 0.25) / 0.75))));
+    let shown = |runs: &Runs<_>, property| runs.shown(property, 1.0, None, false).unwrap().value;
+    assert_eq!(shown(&runs, "opacity"), Number(0.1 + 0.9 * ((progress - 0.25) / 0.75)));
     let mut image = Run::keyframes(
         "contents",
-        vec![Value::Index(3), Value::Index(9), Value::Index(2)],
+        vec![Number(3.0), Number(9.0), Number(2.0)],
         at,
         Segments::new(3, &keys, None),
         None,
     );
     image.playback.discrete = true;
     runs.add(2, image, 0.0, &mut ends);
-    assert_eq!(runs.last("contents", 1.0), Some(Value::Index(9)));
+    assert_eq!(shown(&runs, "contents"), Number(9.0));
 }
 
 #[test]
@@ -409,7 +476,7 @@ fn removed_completions_precede_retained_fills_even_when_the_fill_started_first()
         run.completion = Some(id);
         runs.add(id, run, 0.0, &mut ends);
     }
-    runs.retain(|id| id != 3, &mut ends);
+    runs.remove(3, &mut ends);
     runs.advance(1.0, &mut ends);
     assert_eq!(ends, [(3, false), (2, true), (4, true), (1, true)]);
     assert!(runs.keys().eq([1]));

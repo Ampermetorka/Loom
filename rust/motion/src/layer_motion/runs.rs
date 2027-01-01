@@ -1,9 +1,6 @@
-//! Ordered animations of a single layer. Completion tokens are returned to the
-//! caller after the state change, so callbacks can safely install another run.
-
 pub use super::playback::Playback;
 pub use super::values::{Part, Value, key_path};
-use crate::{Curve, CurveKind, Segments, TimingCurve};
+use crate::{Curve, CurveKind, Point, Rect, Segments, Size, TimingCurve};
 
 enum Sampling {
     Curve(Curve),
@@ -29,6 +26,14 @@ fn playable(curve: Curve) -> bool {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Channel {
+    pub kind: u8,
+    pub axis: u8,
+    pub from: f64,
+    pub to: f64,
+}
+
 pub struct Run {
     property: Box<str>,
     part: Part,
@@ -38,6 +43,8 @@ pub struct Run {
     pub additive: bool,
     pub removes: bool,
     pub completion: Option<u64>,
+    pub follows_window: bool,
+    pub held: [Option<f64>; 2],
 }
 
 impl Run {
@@ -52,7 +59,33 @@ impl Run {
             additive: false,
             removes: true,
             completion: None,
+            follows_window: false,
+            held: [None; 2],
         }
+    }
+
+    pub fn window(&self, now: f64) -> Option<(Curve, [Option<Channel>; 2])> {
+        let (Sampling::Curve(curve), [from, to]) = (&self.sampling, self.values.as_slice()) else { return None };
+        if !self.follows_window || self.playback.duration <= 0.0 || now >= self.playback.begin + self.playback.duration {
+            return None;
+        }
+        let channel = |kind, axis, from, to| (from != to).then_some(Channel { kind, axis, from, to });
+        let channels = match (&*self.property, self.part, self.additive, from, to) {
+            ("position", Part::Whole, true, Value::Point(a), Value::Point(b)) => {
+                let (x, y) = (channel(0, 0, a.x, b.x), channel(1, 1, a.y, b.y));
+                if x.is_none() && a.x != 0.0 || y.is_none() && a.y != 0.0 {
+                    return None;
+                }
+                [x, y]
+            }
+            ("transform", Part::Scale, false, &Value::Number(a), &Value::Number(b)) if a > 0.0 && b > 0.0 => {
+                [channel(5, 0, a, b), None]
+            }
+            ("opacity", Part::Whole, false, &Value::Number(a), &Value::Number(b)) => [channel(2, 2, a, b), None],
+            ("cornerRadius", Part::Whole, false, &Value::Number(a), &Value::Number(b)) => [channel(6, 0, a, b), None],
+            _ => return None,
+        };
+        channels.iter().any(Option::is_some).then_some((*curve, channels))
     }
 
     pub fn curve(path: &str, from: Value, to: Value, curve: Curve, now: f64) -> Self {
@@ -77,6 +110,12 @@ impl Run {
         (&self.property, self.part)
     }
 
+    pub fn starts(&mut self, from: Value) {
+        if let Some(first) = self.values.first_mut() {
+            *first = from;
+        }
+    }
+
     pub fn values(&self) -> &[Value] {
         &self.values
     }
@@ -89,17 +128,38 @@ impl Run {
                 Some((sample.from, sample.to, sample.fraction))
             }
         })?;
-        if from == to {
-            Some(self.values[from].clone())
-        } else {
-            Some(self.values[from].mixed(&self.values[to], fraction))
+        let mut value =
+            if from == to { self.values[from].clone() } else { self.values[from].mixed(&self.values[to], fraction) };
+        match (&mut value, self.held) {
+            (Value::Number(shown), [Some(held), _]) => *shown = held,
+            (Value::Point(shown), [x, y]) => (shown.x, shown.y) = (x.unwrap_or(shown.x), y.unwrap_or(shown.y)),
+            _ => {}
         }
+        Some(value)
     }
 
     fn finish(&mut self, finished: bool, out: &mut Vec<(u64, bool)>) {
         if let Some(token) = self.completion.take() {
             out.push((token, finished));
         }
+    }
+}
+
+pub struct Shown<K> {
+    pub value: Value,
+    pub over_model: u32,
+    pub key: K,
+}
+
+fn resting(property: &str, value: &Value) -> Value {
+    match (property, value) {
+        ("bounds", _) | (_, Value::Rect(_)) => Value::Rect(Rect::new(0.0, 0.0, 0.0, 0.0)),
+        ("position" | "startPoint" | "endPoint", _) | (_, Value::Point(_)) => Value::Point(Point { x: 0.0, y: 0.0 }),
+        (_, Value::Size(_)) => Value::Size(Size { width: 0.0, height: 0.0 }),
+        (_, Value::Color(_)) => Value::Color([0.0; 4]),
+        (_, Value::Numbers(values)) => Value::Numbers(vec![0.0; values.len()]),
+        (_, Value::Colors(values)) => Value::Colors(vec![[0.0; 4]; values.len()]),
+        _ => Value::Number(0.0),
     }
 }
 
@@ -115,18 +175,16 @@ pub struct Runs<K> {
 }
 
 impl<K: Copy + Eq> Runs<K> {
-    pub fn entries(&self) -> impl Iterator<Item = (K, &Run, bool)> {
-        self.entries.iter().map(|entry| (entry.key, &entry.run, entry.covered))
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
     }
 
-    pub fn retain(&mut self, keep: impl Fn(K) -> bool, out: &mut Vec<(u64, bool)>) {
-        self.entries.retain_mut(|entry| {
-            let remains = keep(entry.key);
-            if !remains {
-                entry.run.finish(false, out);
-            }
-            remains
-        });
+    pub fn run_mut(&mut self, key: K) -> Option<&mut Run> {
+        self.entries.iter_mut().find(|entry| entry.key == key).map(|entry| &mut entry.run)
+    }
+
+    pub fn entries(&self) -> impl Iterator<Item = (K, &Run, bool)> {
+        self.entries.iter().map(|entry| (entry.key, &entry.run, entry.covered))
     }
 
     pub fn keys(&self) -> impl Iterator<Item = K> {
@@ -172,7 +230,6 @@ impl<K: Copy + Eq> Runs<K> {
     }
 
     pub fn advance(&mut self, now: f64, out: &mut Vec<(u64, bool)>) {
-        // Removed entries report before retained fills, in insertion order within each group.
         self.entries.retain_mut(|entry| {
             let remove = entry.run.removes && entry.run.playback.has_ended(now);
             if remove {
@@ -219,11 +276,24 @@ impl<K: Copy + Eq> Runs<K> {
         shown
     }
 
-    pub fn last(&self, property: &str, now: f64) -> Option<Value> {
-        self.entries
-            .iter()
-            .rev()
-            .filter(|entry| entry.run.property.as_ref() == property)
-            .find_map(|entry| entry.run.value_at(now))
+    pub fn shown(&self, property: &str, now: f64, model: Option<&Value>, uncovered: bool) -> Option<Shown<K>> {
+        let mut shown: Option<Shown<K>> = None;
+        for entry in &self.entries {
+            let run = &entry.run;
+            if &*run.property != property || uncovered && entry.covered {
+                continue;
+            }
+            let Some(value) = run.value_at(now) else { continue };
+            let (under, mut over_model) = match (shown, model) {
+                (Some(shown), _) => (shown.value, shown.over_model),
+                (None, Some(model)) => (model.clone(), 0),
+                (None, None) => (resting(property, &value), u32::MAX),
+            };
+            if !run.additive {
+                over_model &= !run.part.covered(&under, &value);
+            }
+            shown = Some(Shown { value: value.applied(&under, run.part, run.additive), over_model, key: entry.key });
+        }
+        shown
     }
 }

@@ -21,6 +21,22 @@ pub enum Part {
     Rotation,
 }
 
+impl Part {
+    pub(super) fn covered(self, shown: &Value, value: &Value) -> u32 {
+        let is_rect = matches!(shown, Value::Rect(_));
+        match self {
+            Self::Whole if is_rect && matches!(value, Value::Size(_)) => 0b1100,
+            Self::X => 0b01,
+            Self::Y => 0b10,
+            Self::Width => if is_rect { 0b0100 } else { 0b01 },
+            Self::Height => if is_rect { 0b1000 } else { 0b10 },
+            Self::Origin => 0b0011,
+            Self::Size => 0b1100,
+            _ => u32::MAX,
+        }
+    }
+}
+
 pub fn key_path(text: &str) -> (&str, Part) {
     let Some((property, suffix)) = text.split_once('.') else {
         return (text, Part::Whole);
@@ -54,8 +70,6 @@ pub enum Value {
     Transform(Matrix),
     Numbers(Vec<f64>),
     Colors(Vec<[f64; 4]>),
-    /// Opaque host objects (images and paths of different topologies) switch without blending.
-    Index(u64),
 }
 
 impl Value {
@@ -72,7 +86,6 @@ impl Value {
             Self::Transform(value) => value.0.iter().all(finite),
             Self::Numbers(values) => values.iter().all(finite),
             Self::Colors(values) => values.iter().flatten().all(finite),
-            Self::Index(_) => true,
         }
     }
 
