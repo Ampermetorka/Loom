@@ -11,6 +11,60 @@ final class DirectPageAddonLimitsTests: LoomUITestCase {
         func perform(_ kind: LoomHapticKind, timing: LoomHapticTiming) { calls.append(kind) }
     }
 
+    func testOnlyWidgetHostCanOpenAnUntrustedDirectPage() throws {
+        let doc = try LoomCompiler.compile("Text(\"widget\")", trust: .untrusted)
+        let frame = CGRect(x: 0, y: 0, width: 200, height: 60)
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.platform.directPage = nil
+        context.pageRules = "widget"
+        context.theme.images = nil
+        context.theme.symbolsOnly = true
+        context.maximumElements = 2048
+        context.virtualizesLists = false
+        context.usesFrameTimers = true
+        func application(_ id: String, _ trust: LoomTrust = .untrusted) -> LoomApplicationPage {
+            LoomApplicationPage(id: id, document: doc, context: context, initialState: [:], frame: frame, trust: trust)
+        }
+        func destination(_ id: String, _ trust: LoomTrust = .untrusted) throws -> Page {
+            let target = LoomView.destination(id: id, document: doc, context: context, frame: frame, trust: trust) { (host: LoomPlatformView) in
+                guard let direct = host as? LoomMacPageView else { return XCTFail("Expected direct host") }
+                XCTAssertEqual(direct.session.trust, .untrusted)
+                XCTAssertFalse(direct.playbackActive)
+                XCTAssertTrue(direct.routesKeys)
+            }
+            return try Page(id, target, [:], .init(), LoomStandalonePageEvents.shared)
+        }
+        let widget = application("widget")
+        let direct = try XCTUnwrap(widget.platformView as? LoomMacPageView)
+        XCTAssertEqual(direct.session.trust, .untrusted)
+        XCTAssertFalse(direct.playbackActive)
+        XCTAssertTrue(direct.routesKeys)
+        XCTAssertEqual(direct.effectBudget, .plugin)
+        direct.replaceTheme(.light)
+        XCTAssertTrue(direct.theme.symbolsOnly)
+        try destination("widget").close()
+        for id in ["studio.preview", "miniapp", "addon", "game", "widget.preview"] {
+            context.platform.directPage = id
+            XCTAssertNotNil(application(id).view)
+            XCTAssertThrowsError(try destination(id))
+        }
+        context.platform.directPage = "widget"
+        XCTAssertNotNil(application("widget", .user).view)
+        XCTAssertThrowsError(try destination("widget", .user))
+        context.maximumElements += 1
+        XCTAssertNotNil(application("widget").view)
+        XCTAssertThrowsError(try destination("widget"))
+        context.maximumElements -= 1
+        context.pageRules = nil
+        XCTAssertNotNil(application("widget").view)
+        XCTAssertThrowsError(try destination("widget"))
+        var refused = false
+        widget.onFailure = { refused = $0.reason == .refused }
+        widget.reload(context: context, document: try LoomCompiler.compile("Text(\"replacement\")"))
+        XCTAssertTrue(refused)
+        XCTAssertEqual(direct.session.document, doc)
+    }
+
     func testAppOnlyMeasuresUpdatesWhileObserved() throws {
         let view = try openPage("state count = 0\nText(count)", trust: .app)
         XCTAssertEqual(view.metrics.lastLayout, 0)

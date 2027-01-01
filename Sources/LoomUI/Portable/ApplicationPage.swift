@@ -32,6 +32,14 @@ private final class PageImages: LoomImageSource {
     }
 }
 
+extension LoomUIContext {
+    func isWidgetHost(trust: LoomTrust) -> Bool {
+        trust == .untrusted && pageRules == "widget" && maximumElements <= 2048 &&
+        usesFrameTimers && !virtualizesLists && theme.symbolsOnly && theme.images == nil &&
+        nativeControls.isEmpty && makeNativeControl == nil && measureNativeControl == nil
+    }
+}
+
 private extension LoomUIContext {
     func applying(_ environment: LoomApp.Environment) -> Self {
         var next = self
@@ -133,10 +141,11 @@ public extension LoomView {
             var base = context
             try base.bind(page, document: document, trust: trust)
             #if os(macOS) && !LOOM_PORTABLE
-            if base.platform.directPage == id, trust != .app { throw PageFailure(.refused, .open) }
-            if trust == .app, LoomMacPageView.self is Host.Type, base.platform.opensDirectly(id: id) {
+            let allowed = trust == .app || (id == "widget" && base.isWidgetHost(trust: trust) && mediaVersion == nil)
+            if base.platform.directPage == id, !allowed { throw PageFailure(.refused, .open) }
+            if allowed, LoomMacPageView.self is Host.Type, base.platform.opensDirectly(id: id) {
                 let view = LoomMacPageView(page: page, document: document, context: base.applying(environment), values: values, frame: frame,
-                                           images: mediaVersion.map { PageImages(page, $0) })
+                                           images: mediaVersion.map { PageImages(page, $0) }, trust: trust)
                 guard let host = view as? Host else { throw PageFailure(.unavailable, .open) }
                 try page.attach(view.session) { next in view.apply(next, context: base.applying(next)) }
                 let sheet = isSheet ? target.map { ModalSheet(page, view, over: $0, covering: parent) } : nil
@@ -349,10 +358,12 @@ public final class LoomApplicationPage: PageEvents {
                 layers: LoomHostedLayerFactory? = nil, trust: LoomTrust, hostTextRegistry: LoomHostText? = nil, events: PageEvents? = nil, mountsPlatformView: Bool = true) {
         (self.id, requests, base) = (id ?? "embedded", events, context)
         #if os(macOS) && !LOOM_PORTABLE
-        if mountsPlatformView, trust == .app, context.platform.opensDirectly(id: self.id) {
+        if mountsPlatformView, context.platform.opensDirectly(id: self.id),
+           trust == .app || (self.id == "widget" && context.isWidgetHost(trust: trust) && images == nil && models == nil &&
+                             media == nil && layers == nil && mediaMeasure == nil && hostTextRegistry == nil) {
             let destination = Destination { [self] page, _, values, _ in
                 if requests != nil { try base.bind(page, document: document, trust: trust) }
-                let host = LoomMacPageView(page: page, document: document, context: base, values: values, frame: frame, images: delivery(page, document), media: media, mediaMeasure: mediaMeasure, layers: layers, source: images, models: models, texts: hostTextRegistry)
+                let host = LoomMacPageView(page: page, document: document, context: base, values: values, frame: frame, images: delivery(page, document), media: media, mediaMeasure: mediaMeasure, layers: layers, source: images, models: models, trust: trust, texts: hostTextRegistry)
                 platformView = host
                 try attach(host, to: page)
             }

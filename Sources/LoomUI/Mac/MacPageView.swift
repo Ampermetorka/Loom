@@ -381,6 +381,10 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
             return layer
         }
         show(document, on: page, context)
+        if context.isWidgetHost(trust: trust) {
+            routesKeys = true
+            setPlaybackActive(false)
+        }
     }
 
     private var passedPictures: [() -> Void] = []
@@ -510,6 +514,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
 
     func replace(_ document: Document, on next: Page, context: LoomUIContext, values: [String: LoomApp.Value], images: LoomImageSource?) throws {
         guard !session.answering, !presenting else { throw PageFailure(.busy, .update) }
+        guard trust == .app || context.isWidgetHost(trust: trust) else { throw PageFailure(.refused, .update) }
         releasePointerLock()
         let opening = LoomRustSession.holding(document, context, LoomAccessibilityDisplay.seeded(values, for: document), text, trust, replacing: session)
         guard opening.pageSession != nil else { throw PageFailure(opening.failure, operation: .update) }
@@ -629,7 +634,9 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         guard let next = try? Page("reload", Destination { [self] page, _, values, _ in
             try replace(document, on: page, context: context, values: values, images: deliveredImages); try page.attach(session)
         }, LoomReloadState.slots(of: session), .init(), LoomStandalonePageEvents.shared) else { return }
-        ownedPage?.close(); ownedPage = next; session.activateSources(); updateNow()
+        ownedPage?.close(); ownedPage = next
+        if trust == .app || playbackActive { session.activateSources() }
+        updateNow()
     }
     package func childView(id: String) -> (any LoomPageView)? {
         let matches = slots.mounts.values.filter { $0.element.style.id == id }
@@ -671,6 +678,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     }
     package func loomObserveTheme(_ changed: @escaping () -> Void) -> () -> Void { themeListeners.add(changed) }
     private func dress(_ theme: LoomTheme) {
+        if trust == .untrusted, base.symbolsOnly, !theme.symbolsOnly || theme.images != nil { return }
         let changes = base.identity != theme.identity || base.isDark != theme.isDark
         defer { if changes { themeListeners.notify() } }
         base = theme
