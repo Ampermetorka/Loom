@@ -464,3 +464,27 @@ fn profile_gift_keeps_the_selected_date() {
         }
     }
 }
+
+#[test]
+fn profile_address_menu_offers_a_word_but_never_the_whole_address() {
+    use Input::{Double, Text};
+    for (rule, beside) in [("", (0, "A St")), (".selectionOnlyTextMenu()", (8, "")), (".selectionOnlyTextMenu(false)", (0, "A St"))] {
+        let stage = Stage::ready(&format!(r#"Text("A St").selectable().onLink {{ emit("link") }}{rule}"#));
+        stage.page(|live| live.display_link = true);
+        let menu = |x| query(stage.id, &[Text("textMenuAt"), Double(x), Double(8.)]).unwrap();
+        let blank = menu(38.);
+        let mut reply = Reply(&blank);
+        assert_eq!((reply.count(), reply.byte(), reply.text()), (0, 0, String::new()));
+        assert_eq!(reply.count(), 0);
+        for _ in 0..reply.count() { reply.count(); }
+        assert_eq!((reply.byte(), reply.text().as_str()), beside, "{rule}");
+        assert_eq!(super::program::selected_text(stage.id), None);
+        menu(23.);
+        assert_eq!(super::program::selected_text(stage.id).as_deref(), Some("St"), "{rule}");
+        let held = menu(38.);
+        let mut reply = Reply(&held);
+        assert_eq!((reply.count(), reply.byte(), reply.text()), (0, 0, String::new()));
+        for _ in 0..2 { assert_eq!([(); 3].map(|()| reply.count()), [2, 2, 2]); }
+        assert_eq!((reply.byte() & 8, reply.text().as_str()), (beside.0, "St"), "{rule}");
+    }
+}

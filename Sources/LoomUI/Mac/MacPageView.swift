@@ -1266,7 +1266,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
             : session.resolvingLinks(range(styled).flatMap(shown.attributed), spans: shown.key.spans)
         textMenu(self, LoomTextMenu(event: event, text: part, link: linked == 0 ? nil : target, attributedText: attributed,
                                     linkValue: linked == 0 ? nil : session.linkValue(target, spans: shown.key.spans),
-                                    linkText: flags & 2 != 0 ? name : nil, selectionRange: range(copied)))
+                                    linkText: flags & 2 != 0 ? name : nil, selectionRange: range(copied), selectionOnly: flags & 8 != 0))
         return true
     }
     var textChecker = LoomTextKitEditor.systemCheck, spellingGuesses = LoomTextKitEditor.systemGuesses

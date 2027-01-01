@@ -1,5 +1,6 @@
 use super::{LivePage, Measurements, frame::Writer, input::*, interaction::{scalar, shown_word}};
 use crate::find_text;
+use loom_compiler::PropKey;
 use loom_runtime::{
     controls::{Point, batch::{Input as Control, TimedInput}, keyboard::{COMMAND, CONTROL, OPTION, SHIFT}, shown_text},
     identity::InstanceId,
@@ -11,7 +12,6 @@ use loom_runtime::{
 use std::{cmp::Ordering, ops::Range};
 
 const GLYPHS: u32 = 10;
-const SELECTABLE: u16 = 56;
 const BEHIND: u32 = 0xaaaa_aaff;
 
 const CHARACTER: u8 = 0;
@@ -160,6 +160,11 @@ pub(super) struct Selection {
     others: Vec<Selection>,
 }
 
+fn property(s: &Snapshot<'_, '_>, instance: u32, key: PropKey) -> Option<Value> {
+    let props = s.session.instances().get(instance as usize)?.properties.slice(s.session.properties())?;
+    Some(props.iter().rev().find(|p| p.key == key as u16 && p.action.is_none())?.value)
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Way {
     Parts,
@@ -170,8 +175,7 @@ enum Way {
 
 fn way(s: &Snapshot<'_, '_>, instance: u32) -> Option<(InstanceId, Way)> {
     let item = s.session.instances().get(instance as usize)?;
-    let props = item.properties.slice(s.session.properties())?;
-    let value = props.iter().rev().find(|p| p.key == SELECTABLE && p.action.is_none())?.value;
+    let value = property(s, instance, PropKey::Selectable)?;
     let values = s.session.values();
     let way = match value {
         Value::String(id) => match values.string(id).ok()? {
@@ -580,11 +584,11 @@ impl LivePage {
 
     /// `look` asks only for the link under `point` and its frame on that line, and selects nothing.
     pub(super) fn text_menu(&mut self, point: Point, look: bool) -> Option<Vec<u8>> {
-        use loom_compiler::PropKey::{OnLink, OnMenu};
+        use PropKey::{OnLink, OnMenu};
         let (Some(hit), _) = self.page.menu_hits(point, None).ok()? else { return None };
         let snap = self.page.snapshot().ok()?;
         let instances = snap.session.instances();
-        let acts = |at: u32, key: loom_compiler::PropKey| {
+        let acts = |at: u32, key: PropKey| {
             let props = instances.get(at as usize).and_then(|item| item.properties.slice(snap.session.properties()));
             props.is_some_and(|props| props.iter().any(|p| p.key == key as u16 && p.action.is_some()))
         };
@@ -622,6 +626,7 @@ impl LivePage {
         let units = |range: &Range<usize>| -> Option<[Input<'static>; 2]> {
             Some([text.get(..range.start)?, text.get(range.clone())?].map(|part| Input::Int(part.encode_utf16().count() as i64)))
         };
+        let selection_only = property(&snap, hit.instance, PropKey::SelectionOnlyTextMenu).is_some_and(|v| v == Value::Null || snap.session.values().truth(v) == Ok(true));
         let held = self.selected().and_then(|(held, _)| {
             let part = held.parts().find(|part| part.identity == identity && !part.range.is_empty())?;
             Some(utf16(&text, part.range.start)?..utf16(&text, part.range.end)?)
@@ -631,11 +636,11 @@ impl LivePage {
         fn list<'a>(range: &'a Option<[Input<'static>; 2]>) -> Input<'a> { range.as_ref().map_or(Input::Null, |range| Input::List(range)) }
         let parts = [list(&linked), Input::Null];
         let reply = if let Some(held) = &held {
-            super::text_menu::held(held, &self.selected_string()?, link.clone().and_then(|link| text.get(link)))?
+            super::text_menu::held(held, &self.selected_string()?, link.clone().and_then(|link| text.get(link)), selection_only)?
         } else {
             super::text_menu::menu(&[
                 Input::Text(&text), Input::Bool(is_anywhere), Input::Null, if target.is_some() { Input::List(&parts) } else { Input::Null }, list(&chosen),
-                Input::Bool(false), Input::Bool(false), Input::Bool(false), Input::Bool(is_selectable),
+                Input::Bool(selection_only), Input::Bool(false), Input::Bool(false), Input::Bool(is_selectable),
             ])?
         };
         if is_selectable && held.is_none() && let Some(range) = if target.is_some() { link } else { word } {

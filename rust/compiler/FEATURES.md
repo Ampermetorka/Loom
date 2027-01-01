@@ -148,6 +148,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | `onTap`, `onDoubleTap`, `onLongPress`, `onPress`, `onHover`, `onMenu`, `onDrag`, `onScroll`, `onMagnify`, `onRotate`, `onChange`, `onFocus`, `onLink` | Supported | |
 | `tapPoint`, `menuPoint` | Supported | Made from `onTap` and `onMenu` blocks that read `x`, `y`, `rootX`, `rootY` or `modifiers`. |
 | `disabled`, `takesFocus`, `tapOnPress`, `yieldsToControls`, `swallowsScroll`, `blocksPaging` | Supported | |
+| `preservesTextSelectionOnPress`, `selectionOnlyTextMenu` | Supported | Both act on a direct page. |
 | `hoverColor`, `pressColor`, `hoverBorder`, `pressBorder`, `pressOpacity`, `pressScale`, `hoverImage`, `pressImage`, `hoverTint`, `pressTint`, `cursor`, `tooltip` | Supported | |
 | `tooltip(at:, side:, gap:, edge:, point:, place:)` | Supported | The place of a hint the page draws at a control: its side, tail and offset. |
 | `onSwipe`, `onScrub`, `onDrop`, `onDropHover`, `dropKinds` | Not yet | |

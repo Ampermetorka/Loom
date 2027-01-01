@@ -156,6 +156,8 @@ Without the modifier, the handler claims the gesture regardless of what draws ab
 
 **Text selection.** On a direct page, pressing a button with `.preservesTextSelectionOnPress("date")` keeps a selection in text with `.id("date")`. Other selections clear as usual.
 
+**Text menu.** With `.selectionOnlyTextMenu()` the text menu of the app is about the selection in that text or the word under the pointer. Beside the words it gets an empty text instead of all of it.
+
 ### takesFocus
 
 `takesFocus(false)` keeps a click on the view from making the `LoomView` first responder, preserving focus in a text field elsewhere. A control above the view still takes focus if clicked.

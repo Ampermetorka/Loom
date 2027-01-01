@@ -735,7 +735,7 @@ impl Reader<'_> {
                 return Err(at.error("bad prop tag"));
             }
             let key = (u16::from(tag >> 2) << 8) | u16::from(low);
-            if key > 297 || matches!(key, 190 | 191 | 214) {
+            if key > 298 || matches!(key, 190 | 191 | 214) {
                 return Err(at.error("bad prop key"));
             }
             let mut put = |value| out.push(Property { key, value });
