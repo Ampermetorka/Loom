@@ -328,7 +328,6 @@ struct Rare: StylePart {
     var morphRadius: Value = .null
     var stripWheel: Bool = false
     var stripPassesWheel: Bool = false
-    var blocksPaging: Bool = false
     var controlled: Bool = false
     var hardEdges: Bool = false
     var hold: Bool = false
@@ -933,7 +932,6 @@ struct RareLayout: StylePart {
         case .stripWheel:
             self.stripWheel = v.isTruthy
             self.stripPassesWheel = v.asString == "pass"
-        case .blocksPaging: self.blocksPaging = v.isTruthy
         case .controlled: self.controlled = v.isTruthy
         case .menuPoint: self.menuPoint = v.isTruthy
         case .tapPoint: self.tapPoint = v.isTruthy
@@ -1006,7 +1004,7 @@ struct RareLayout: StylePart {
         case .chartType: self.chartType = v.text
         case .chartOptions: self.chartOptions = v
         case .onAppear, .onDisappear, .onFlight, .rowSpacing: break
-        case .minWidth, .minCellWidth, .cellHeight, .blobs, .glassWave, .priority, .justify, .position, .twist, .clockwise, .cancelIcon, .inset, .cutout, .animated, .force, .ceilShares, .alignsOverflow, .pixelCenter, .counterKerned, .counterReversed, .counterCount, .compact, .origin, .step, .loading, .rasterize, .svg, .knob, .swallowsScroll, .scrollBinding, .geometryBinding, .hoverPoint, .glassSize, .tooltip, .loadMore, .series, .axisX, .chartRange, .chartVisible, .flightSource, .progress, .iconOffset, .badge, .margin, .marginH, .marginV, .marginTop, .marginBottom, .marginLeading, .marginTrailing: break
+        case .minWidth, .minCellWidth, .cellHeight, .blobs, .glassWave, .priority, .justify, .position, .twist, .clockwise, .cancelIcon, .inset, .cutout, .animated, .force, .ceilShares, .alignsOverflow, .pixelCenter, .counterKerned, .counterReversed, .counterCount, .compact, .origin, .step, .loading, .rasterize, .svg, .knob, .swallowsScroll, .scrollBinding, .geometryBinding, .hoverPoint, .glassSize, .tooltip, .loadMore, .series, .axisX, .chartRange, .chartVisible, .flightSource, .progress, .iconOffset, .badge, .margin, .marginH, .marginV, .marginTop, .marginBottom, .marginLeading, .marginTrailing, .blocksPaging: break
         case .flightTarget:
             let id: String? = switch v { case let .string(name): name; case let .record(fields): fields["id"]?.asString; default: nil }
             self.flightTargetId = id?.isEmpty == false ? id : nil

@@ -173,7 +173,6 @@ public struct ElementStyle {
     public var morphRadius: Value { element.storedStyle.morphRadius }
     public var stripWheel: Bool { element.storedStyle.stripWheel }
     public var stripPassesWheel: Bool { element.storedStyle.stripPassesWheel }
-    public var blocksPaging: Bool { element.storedStyle.blocksPaging }
     public var controlled: Bool { element.storedStyle.controlled }
     public var overlapping: Bool { element.storedStyle.overlapping }
     public var fit: Bool { element.storedStyle.fit }
