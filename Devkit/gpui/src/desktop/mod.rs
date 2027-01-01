@@ -210,6 +210,8 @@ mod touch;
 mod trace;
 #[cfg(target_os = "linux")]
 mod tray;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod tray_menu;
 mod turn;
 #[cfg(target_os = "windows")]
 mod transport;

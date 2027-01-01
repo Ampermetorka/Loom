@@ -44,7 +44,7 @@ final class HostMainQueueTests: XCTestCase {
     }
 
     func testTheTrayAndMediaKeysWakeTheWindow() {
-        let tray = HostStatusItem(), player = HostMediaControls(deliver: HostMainQueue.async)
+        let tray = HostStatusItem(deliver: HostMainQueue.async), player = HostMediaControls(deliver: HostMainQueue.async)
         assertWakes("tray click") { tray.receive(2) }
         assertWakes("tray menu") { tray.receive(4, name: "open") }
         assertWakes("media key") { player.receive(LoomPlayerEvent(kind: .nextTrack, connection: 0, seconds: 0)) }

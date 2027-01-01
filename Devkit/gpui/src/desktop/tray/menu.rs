@@ -1,85 +1,10 @@
-use super::Row;
-use safer_ffi::prelude::*;
+#[cfg(test)]
+use super::super::tray_menu::{LoomTrayEntry, parse};
+use super::{super::tray_menu::MenuEntry, Row};
 use std::{
     collections::{HashMap, hash_map::Entry},
     sync::Arc,
 };
-
-#[derive_ReprC]
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct LoomTrayString {
-    start: usize,
-    end: usize,
-}
-
-impl LoomTrayString {
-    fn get(self, text: &[u8]) -> Option<&str> {
-        std::str::from_utf8(text.get(self.start..self.end)?).ok()
-    }
-}
-
-#[derive_ReprC]
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct LoomTrayEntry {
-    children: usize,
-    name: LoomTrayString,
-    key: LoomTrayString,
-    label: LoomTrayString,
-    separator: bool,
-    pub(super) checked: bool,
-    pub(super) enabled: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct MenuEntry {
-    pub(super) children: usize,
-    pub(super) name: String,
-    pub(super) key: String,
-    pub(super) label: String,
-    pub(super) separator: bool,
-    pub(super) checked: bool,
-    pub(super) enabled: bool,
-}
-
-pub(super) fn parse(entries: &[LoomTrayEntry], text: &[u8]) -> Option<Vec<MenuEntry>> {
-    let mut parsed = Vec::with_capacity(entries.len());
-    let mut parents: Vec<usize> = Vec::new();
-    let mut end = 0;
-    for entry in entries {
-        let name = entry.name.get(text)?;
-        let key = entry.key.get(text)?;
-        let label = entry.label.get(text)?;
-        end = end.max(entry.name.end).max(entry.key.end).max(entry.label.end);
-        if let Some(left) = parents.last_mut() {
-            *left -= 1;
-            if *left == 0 {
-                parents.pop();
-            }
-        }
-        if entry.separator {
-            if entry.children != 0 {
-                return None;
-            }
-        } else if entry.children != 0 {
-            parents.push(entry.children);
-        }
-        parsed.push(MenuEntry {
-            children: entry.children,
-            name: name.to_owned(),
-            key: key.to_owned(),
-            label: label.to_owned(),
-            separator: entry.separator,
-            checked: entry.checked,
-            enabled: entry.enabled,
-        });
-    }
-    if !parents.is_empty() || end != text.len() {
-        return None;
-    }
-    Some(parsed)
-}
 
 #[derive(Hash, Eq, PartialEq)]
 enum Key {
@@ -165,34 +90,11 @@ impl Identifiers {
 }
 
 #[cfg(test)]
-fn append(text: &mut Vec<u8>, value: &str) -> LoomTrayString {
-    let start = text.len();
-    text.extend_from_slice(value.as_bytes());
-    LoomTrayString { start, end: text.len() }
-}
-
-#[cfg(test)]
-pub(super) fn batch(items: &[(&str, Option<&str>, usize)]) -> (Vec<LoomTrayEntry>, Vec<u8>) {
-    let mut text = Vec::new();
-    let mut entries = Vec::new();
-    for &(name, label, children) in items {
-        let name = append(&mut text, name);
-        entries.push(LoomTrayEntry {
-            children,
-            name,
-            key: name,
-            label: append(&mut text, label.unwrap_or_default()),
-            separator: label.is_none(),
-            checked: false,
-            enabled: true,
-        });
-    }
-    (entries, text)
-}
-
-#[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        super::super::tray_menu::{append, batch},
+        *,
+    };
 
     fn publish(ids: &mut Identifiers, items: &[(&str, Option<&str>, usize)]) -> Vec<Row> {
         let (entries, text) = batch(items);

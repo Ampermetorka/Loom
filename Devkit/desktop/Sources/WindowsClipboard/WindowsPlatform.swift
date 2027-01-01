@@ -77,7 +77,7 @@ public final class WindowsPlatform: HostServices {
     public var biometricsAvailable: Bool { base.biometricsAvailable }
     #endif
 
-    init(_ pasteboard: PlatformPasteboard, notifications: PlatformNotifications? = nil, idle: (() -> TimeInterval)? = nil, tray: TrayOwner? = nil, appearance: WindowsAppearanceCenter? = nil, window: HostWindowControl? = nil,
+    init(_ pasteboard: PlatformPasteboard, notifications: PlatformNotifications? = nil, idle: (() -> TimeInterval)? = nil, tray: (() -> PlatformStatusItem?)? = nil, appearance: WindowsAppearanceCenter? = nil, window: HostWindowControl? = nil,
          secrets: PlatformSecrets? = nil, webViews: PlatformWebViews? = nil, keyboard: (() -> (all: [String], selected: String?)?)? = nil, shortcuts: DesktopShortcutMonitor? = nil, assistive: WindowsAssistiveSource? = nil,
          program: String? = nil, devices: PlatformCaptureDevices? = nil, callSound: WindowsCallSoundHost? = nil, address: @escaping () -> Data? = { nil },
          base: PlatformServicing = Platform.current, isolatedHelpers: IsolatedBackend? = nil) {
@@ -90,9 +90,8 @@ public final class WindowsPlatform: HostServices {
             HostInput(base: base.input, idle: $0, languages: keyboard ?? { nil },
                       selectionDidChange: keyboard.map { _ in HostKeyboard.selectionDidChange }, shortcuts: shortcuts)
         } ?? base.input
-        let items = tray.map { StatusItems(owner: $0, title: ProcessInfo.processInfo.processName) }
-        let appHost = items == nil && appearance == nil && window == nil ? nil
-            : WindowsHostApplication(base: base.application, makeStatusItem: items?.make, appearance: appearance, control: window ?? HostWindowControl())
+        let appHost = tray == nil && appearance == nil && window == nil ? nil
+            : WindowsHostApplication(base: base.application, makeStatusItem: tray, appearance: appearance, control: window ?? HostWindowControl())
         host = appHost
         application = appHost.map { WindowsApplication(host: $0, displayAwake: WindowsDisplayAwake { _ in HostAwake() }) } ?? base.application
         accessibility = appearance.map {
@@ -198,7 +197,7 @@ public final class WindowsPlatform: HostServices {
                                devices: PlatformCaptureDevices? = nil, address: @escaping () -> Data? = HostAddress.current) {
         if let shaders = place("Shaders", of: app) { loom_host_keep_shaders(shaders.path) }
         let notifications = HostNotifications.connect(app: app, name: name, icon: icon)
-        let platform = WindowsPlatform(HostPasteboard.connect() ?? Platform.current.pasteboard, notifications: notifications, idle: { loom_idle_time() }, tray: NativeTray.shared,
+        let platform = WindowsPlatform(HostPasteboard.connect() ?? Platform.current.pasteboard, notifications: notifications, idle: { loom_idle_time() }, tray: { HostStatusItem.connect(deliver: onMain)?() },
                                        appearance: WindowsAppearanceCenter(source: HostAppearance(), deliver: onMain),
                                        window: HostWindowControl(), secrets: secrets(app: app, earlier: earlier), webViews: webViews(app: app),
                                        keyboard: HostKeyboard.connect(), shortcuts: HostShortcuts(),

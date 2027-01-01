@@ -1,7 +1,10 @@
 mod menu;
 
-use super::{activation, bus, stay};
-use menu::{Identifiers, LoomTrayEntry, MenuEntry};
+use super::{
+    activation, bus, stay,
+    tray_menu::{ACTIVATED, Descriptor, LoomTrayEntry, PICKED, SECONDARY},
+};
+use menu::Identifiers;
 use safer_ffi::prelude::*;
 use std::{
     collections::HashMap,
@@ -30,24 +33,12 @@ const COUNT_LIMIT: usize = 256;
 
 const APPEARED: u32 = 0;
 const LOST: u32 = 1;
-const ACTIVATED: u32 = 2;
-const SECONDARY: u32 = 3;
-const PICKED: u32 = 4;
 const CLOSED: u32 = 5;
 const LEFT: u32 = 6;
 
 type Event = Arc<dyn Fn(u32, u32, &str) + Send + Sync>;
 type Pixmap = (i32, i32, Vec<u8>);
 type Properties = HashMap<String, OwnedValue>;
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct Descriptor {
-    id: String,
-    title: String,
-    icon: String,
-    tooltip: String,
-    menu: Vec<MenuEntry>,
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Action {
@@ -812,15 +803,8 @@ pub fn loom_tray_publish(
     if connection == 0 {
         return false;
     }
-    let Some(menu) = menu::parse(entries.as_slice(), text.as_slice()) else {
+    let Some(descriptor) = Descriptor::read(id, title, icon, tooltip, entries, text) else {
         return false;
-    };
-    let descriptor = Descriptor {
-        id: id.to_str().to_owned(),
-        title: title.to_str().to_owned(),
-        icon: icon.to_str().to_owned(),
-        tooltip: tooltip.to_str().to_owned(),
-        menu,
     };
     let Some(action) = tray_for(connection, |t| t.lifecycle.publish(descriptor)) else {
         return false;
@@ -852,7 +836,7 @@ pub fn loom_tray_withdraw(connection: u32) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{super::tray_menu, *};
     use bus::testing::{self, Running};
     use std::{
         io::{BufRead, BufReader},
@@ -1238,7 +1222,7 @@ mod tests {
             let _ = send.send((kind, name.to_owned()));
         });
         let take_events = || events.try_iter().collect::<Vec<_>>();
-        let (entries, text) = menu::batch(&[("old", None, 0); 6]);
+        let (entries, text) = tray_menu::batch(&[("old", None, 0); 6]);
         publish_menu(connected.connection, &entries, &text);
         publish_menu(connected.connection, &[], &[]);
         let items = [
@@ -1248,7 +1232,7 @@ mod tests {
             ("toggle", Some("Off"), 0),
             ("toggle", Some("On"), 0),
         ];
-        let (mut entries, text) = menu::batch(&items);
+        let (mut entries, text) = tray_menu::batch(&items);
         entries[0].enabled = false;
         entries[2].checked = true;
         entries[3].enabled = false;
@@ -1305,7 +1289,7 @@ mod tests {
                 );
             }
         });
-        let (entries, text) = menu::batch(&[("first", Some("One"), 0), ("second", Some("Two"), 0)]);
+        let (entries, text) = tray_menu::batch(&[("first", Some("One"), 0), ("second", Some("Two"), 0)]);
         publish_menu(connected.connection, &entries, &text);
         loom_tray_withdraw(connected.connection);
         drain_worker();
@@ -1363,7 +1347,7 @@ mod tests {
         worker().send(Work::Gate(entered_tx, release_rx)).unwrap();
         entered_rx.recv_timeout(bus::PATIENCE).unwrap();
 
-        let (entries, text) = menu::batch(&[("open", Some("Open"), 0), ("sep", None, 0)]);
+        let (entries, text) = tray_menu::batch(&[("open", Some("Open"), 0), ("sep", None, 0)]);
         assert!(loom_tray_publish(first, c"first".into(), c"First".into(), c"".into(), c"".into(), entries.as_slice().into(), text.as_slice().into()));
         assert!(loom_tray_publish(first, c"first".into(), c"First".into(), c"icon".into(), c"".into(), entries.as_slice().into(), text.as_slice().into()));
         loom_tray_withdraw(first);
@@ -1411,7 +1395,7 @@ mod tests {
             }
         });
         let original = ["e\u{301}\0x", "", "old"];
-        let (entries, text) = menu::batch(&[("e\u{301}\0x", Some("One"), 0), ("", Some("Two"), 0), ("old", Some("Three"), 0)]);
+        let (entries, text) = tray_menu::batch(&[("e\u{301}\0x", Some("One"), 0), ("", Some("Two"), 0), ("old", Some("Three"), 0)]);
         publish_menu(connected.connection, &entries, &text);
         let numbers = tray(|t| t.shown.rows.iter().map(Row::number).collect::<Vec<_>>()).unwrap();
         for id in numbers {
@@ -1422,13 +1406,13 @@ mod tests {
     }
 
     fn descriptor(icon: &str, tooltip: &str, items: &[(&str, Option<&str>, usize)]) -> Descriptor {
-        let (entries, text) = menu::batch(items);
+        let (entries, text) = tray_menu::batch(items);
         Descriptor {
             id: "tg".into(),
             title: "Telegram".into(),
             icon: icon.into(),
             tooltip: tooltip.into(),
-            menu: menu::parse(&entries, &text).unwrap(),
+            menu: tray_menu::parse(&entries, &text).unwrap(),
         }
     }
 
@@ -1442,7 +1426,7 @@ mod tests {
                 let _ = send.send(name.to_owned());
             }
         });
-        let (mut entries, text) = menu::batch(&[("mute", Some("Mute"), 1), ("children", Some("1 hour"), 0)]);
+        let (mut entries, text) = tray_menu::batch(&[("mute", Some("Mute"), 1), ("children", Some("1 hour"), 0)]);
         entries[0].enabled = false;
         publish_menu(connected.connection, &entries, &text);
         let child_number = tray(|t| t.shown.rows[1].number()).unwrap();
@@ -1464,7 +1448,7 @@ mod tests {
         let connected = connected_with(daemon, &address, move |_, kind, name| {
             let _ = send.send((kind, name.to_owned()));
         });
-        let (mut entries, text) = menu::batch(&[
+        let (mut entries, text) = tray_menu::batch(&[
             ("open", Some("Open"), 0),
             ("sep", None, 0),
             ("mute", Some("Mute"), 1),
@@ -1638,7 +1622,7 @@ mod tests {
         let connected = connected_with(daemon, &address, move |_, kind, name| {
             let _ = send.send((kind, name.to_owned()));
         });
-        let (entries, text) = menu::batch(&[("open", Some("Open"), 0)]);
+        let (entries, text) = tray_menu::batch(&[("open", Some("Open"), 0)]);
         publish_menu(connected.connection, &entries, &text);
         assert_eq!(tray(|t| t.lifecycle.is_registered()), Some(false));
 
@@ -1648,7 +1632,7 @@ mod tests {
         Menu.event(number, "clicked", Value::U32(0), 0);
         assert!(events.try_iter().next().is_none());
 
-        let (entries, text) = menu::batch(&[("latest", Some("Latest"), 0)]);
+        let (entries, text) = tray_menu::batch(&[("latest", Some("Latest"), 0)]);
         assert!(loom_tray_publish(connected.connection, c"tray".into(), c"Tray".into(), c"new".into(), c"ready".into(), entries.as_slice().into(), text.as_slice().into()));
         drain_worker();
         assert_eq!(tray(|t| t.lifecycle.is_registered()), Some(false));

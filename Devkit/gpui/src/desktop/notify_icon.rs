@@ -1,4 +1,8 @@
-use super::{stay, taskbar, window_icon::square};
+use super::{
+    stay, taskbar,
+    tray_menu::{ACTIVATED, Descriptor, LoomTrayEntry, MenuEntry, PICKED, SECONDARY},
+    window_icon::square,
+};
 use gpui::App;
 use image::{Rgba, Rgba32FImage, RgbaImage, buffer::ConvertBuffer};
 use safer_ffi::prelude::*;
@@ -7,6 +11,7 @@ use std::{
     collections::{HashMap, HashSet},
     io::Cursor,
     path::{Component, Path, PathBuf},
+    slice::Iter,
     sync::{
         Mutex, MutexGuard, PoisonError,
         mpsc::{self, Receiver, Sender},
@@ -22,14 +27,8 @@ use winsafe::{
     prelude::*,
 };
 
-type Event = extern "C" fn(u32, u32, u32);
+type Event = extern "C" fn(u32, u32, c_slice::Raw<u8>);
 type Work = Box<dyn FnOnce(&HWND) + Send>;
-
-const ACTIVATED: u32 = 1;
-const SECONDARY: u32 = 2;
-const COMMAND: u32 = 3;
-const TASKBAR: u32 = 4;
-const LOST: u32 = 5;
 
 const CLASS: &str = "LoomTrayHost";
 const SHELL: &str = "Shell_TrayWnd";
@@ -60,10 +59,10 @@ fn lock<T>(mutex: &'static Mutex<T>) -> MutexGuard<'static, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn emit(kind: u32, id: u32, code: u32) {
+fn emit(id: u32, kind: u32, name: &str) {
     let event = *lock(&EVENT);
     if let Some(event) = event {
-        event(kind, id, code);
+        event(id, kind, c_slice::Ref::from(name.as_bytes()).into());
     }
 }
 
@@ -90,36 +89,6 @@ fn label(text: &str) -> String {
     label
 }
 
-#[derive_ReprC]
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct LoomNotifyIconEntry {
-    depth: u32,
-    command: u32,
-    start: usize,
-    end: usize,
-    separator: bool,
-    checked: bool,
-    enabled: bool,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-struct Entry {
-    depth: u32,
-    command: u32,
-    separator: bool,
-    checked: bool,
-    enabled: bool,
-    title: String,
-}
-
-impl Entry {
-    fn read(row: &LoomNotifyIconEntry, text: &[u8]) -> Option<Entry> {
-        let title = std::str::from_utf8(text.get(row.start..row.end)?).ok()?.split('\0').next()?.to_owned();
-        Some(Entry { depth: row.depth, command: row.command, separator: row.separator, checked: row.checked, enabled: row.enabled, title })
-    }
-}
-
 #[derive(Clone, Debug, PartialEq)]
 enum Node {
     Separator,
@@ -130,52 +99,54 @@ enum Node {
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Layout {
     nodes: Vec<Node>,
-    commands: Vec<u32>,
+    commands: Vec<String>,
 }
 
 impl Layout {
-    fn new(entries: &[Entry]) -> Layout {
-        let entries = &entries[..entries.len().min(ENTRY_LIMIT)];
+    fn new(entries: &[MenuEntry]) -> Layout {
         let mut layout = Layout::default();
-        let mut at = 0;
-        layout.nodes = layout.level(entries, &mut at, 0);
+        let mut entries = entries[..entries.len().min(ENTRY_LIMIT)].iter();
+        layout.nodes = layout.level(&mut entries, usize::MAX, 0, true);
         layout
     }
 
-    fn level(&mut self, entries: &[Entry], at: &mut usize, depth: u32) -> Vec<Node> {
+    fn level(&mut self, entries: &mut Iter<'_, MenuEntry>, count: usize, depth: u32, reachable: bool) -> Vec<Node> {
         let mut nodes = Vec::new();
-        while let Some(entry) = entries.get(*at) {
-            if entry.depth < depth {
-                break;
-            }
-            *at += 1;
+        while nodes.len() < count
+            && let Some(entry) = entries.next()
+        {
             if entry.separator {
                 nodes.push(Node::Separator);
                 continue;
             }
-            let (title, checked, enabled) = (label(&entry.title), entry.checked, entry.enabled);
-            let has_children = entries.get(*at).is_some_and(|next| next.depth > entry.depth);
-            if has_children && depth < DEPTH_LIMIT {
-                let children = self.level(entries, at, entry.depth.max(depth) + 1);
+            let (title, checked) = (label(entry.label.split('\0').next().unwrap_or_default()), entry.checked);
+            let enabled = entry.enabled && reachable;
+            if entry.children != 0 && depth < DEPTH_LIMIT {
+                let children = self.level(entries, entry.children, depth + 1, enabled);
                 nodes.push(Node::Branch { title, checked, enabled, children });
             } else {
-                while entries.get(*at).is_some_and(|next| next.depth > entry.depth) {
-                    *at += 1;
+                let mut hidden = entry.children;
+                while hidden > 0
+                    && let Some(child) = entries.next()
+                {
+                    hidden += child.children;
+                    hidden -= 1;
                 }
-                let local = if enabled && entry.command != 0 {
-                    self.commands.push(entry.command);
+                let enabled = enabled && !entry.name.is_empty();
+                let local = if enabled {
+                    self.commands.push(entry.name.clone());
                     self.commands.len() as u16
                 } else {
                     0
                 };
-                nodes.push(Node::Leaf { local, title, checked, enabled: enabled && local != 0 });
+                nodes.push(Node::Leaf { local, title, checked, enabled });
             }
         }
         nodes
     }
 
-    fn command(&self, local: i32) -> Option<u32> {
-        usize::try_from(local).ok().and_then(|local| local.checked_sub(1)).and_then(|index| self.commands.get(index).copied())
+    fn command(&self, local: i32) -> Option<&str> {
+        usize::try_from(local).ok().and_then(|local| local.checked_sub(1)).and_then(|index| self.commands.get(index)).map(String::as_str)
     }
 }
 
@@ -326,33 +297,18 @@ fn stock() -> Option<DestroyIconGuard> {
     HINSTANCE::NULL.LoadIcon(IdIdiStr::Idi(co::IDI::APPLICATION)).ok()
 }
 
-fn icon(name: Option<&str>, dpi: u32) -> Option<DestroyIconGuard> {
+fn icon(name: &str, dpi: u32) -> Option<DestroyIconGuard> {
     let side = icon_side(dpi);
     let base = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf));
-    name.and_then(|name| resolve(name, base.as_deref()))
+    resolve(name, base.as_deref())
         .and_then(|path| load(&path))
         .and_then(|image| pixels(&image, side))
         .and_then(|bytes| icon_from(bytes, side))
         .or_else(stock)
 }
 
-struct Content {
-    icon: Option<String>,
-    tooltip: String,
-    entries: Vec<Entry>,
-}
-
-impl Content {
-    fn read(icon: char_p::Ref<'_>, tooltip: char_p::Ref<'_>, rows: &[LoomNotifyIconEntry], text: &[u8]) -> Option<Content> {
-        let entries = rows.iter().map(|row| Entry::read(row, text)).collect::<Option<_>>()?;
-        Some(Content { icon: Some(icon.to_str().to_owned()).filter(|icon| !icon.is_empty()), tooltip: tooltip.to_str().to_owned(), entries })
-    }
-}
-
 struct Registered {
-    name: Option<String>,
-    tip: String,
-    layout: Layout,
+    shown: Descriptor,
     icon: DestroyIconGuard,
 }
 
@@ -434,7 +390,9 @@ fn show(owner: &HWND, id: u32, mut item: Registered, message: co::NIM) {
         return put(id, item);
     }
     let present = TRAY.with_borrow(|tray| tray.shell.is_some());
-    let shown = present && notify(message, owner, id, Some(&item.tip), Some(&mut item.icon)) && (message == co::NIM::MODIFY || notify(co::NIM::SETVERSION, owner, id, None, None));
+    let shown = present
+        && notify(message, owner, id, Some(&item.shown.tooltip), Some(&mut item.icon))
+        && (message == co::NIM::MODIFY || notify(co::NIM::SETVERSION, owner, id, None, None));
     if present && !shown {
         notify(co::NIM::DELETE, owner, id, None, None);
     }
@@ -452,30 +410,27 @@ fn show_lost(owner: &HWND) {
     }
 }
 
-fn add(owner: &HWND, id: u32, content: Content) {
-    remove(owner, id);
+fn add(owner: &HWND, id: u32, wanted: Descriptor) {
     if TRAY.with_borrow(|tray| tray.items.is_empty()) {
         shell_changed(owner);
     } else {
         refresh(owner);
     }
-    let dpi = dpi_of(owner);
-    let Some(icon) = icon(content.icon.as_deref(), dpi) else { return };
-    let item = Registered { name: content.icon, tip: tooltip(&content.tooltip), layout: Layout::new(&content.entries), icon };
-    show(owner, id, item, co::NIM::ADD);
+    let Some(icon) = icon(&wanted.icon, dpi_of(owner)) else { return };
+    show(owner, id, Registered { shown: wanted, icon }, co::NIM::ADD);
 }
 
-fn modify(owner: &HWND, id: u32, content: Content) {
-    let Some(mut item) = taken(id) else { return };
-    let dpi = dpi_of(owner);
-    if content.icon != item.name {
-        if let Some(icon) = icon(content.icon.as_deref(), dpi) {
-            item.icon = icon;
-            item.name = content.icon;
-        }
+fn publish(owner: &HWND, id: u32, wanted: Descriptor) {
+    let Some(mut item) = taken(id) else { return add(owner, id, wanted) };
+    if item.shown == wanted {
+        return put(id, item);
     }
-    item.tip = tooltip(&content.tooltip);
-    item.layout = Layout::new(&content.entries);
+    if item.shown.icon != wanted.icon
+        && let Some(icon) = icon(&wanted.icon, dpi_of(owner))
+    {
+        item.icon = icon;
+    }
+    item.shown = wanted;
     show(owner, id, item, co::NIM::MODIFY);
 }
 
@@ -495,8 +450,16 @@ fn clear(owner: &HWND) {
     }
 }
 
+fn layout_of(id: u32) -> Option<Layout> {
+    TRAY.with_borrow(|tray| tray.items.get(&id).map(|item| Layout::new(&item.shown.menu)))
+}
+
+fn is_current(id: u32, name: &str) -> bool {
+    layout_of(id).is_some_and(|layout| layout.commands.iter().any(|command| command == name))
+}
+
 fn show_menu(owner: &HWND, id: u32, at: (i32, i32)) {
-    let Some(layout) = TRAY.with_borrow(|tray| tray.items.get(&id).map(|item| item.layout.clone())) else { return };
+    let Some(layout) = layout_of(id) else { return };
     if layout.nodes.is_empty() {
         return;
     }
@@ -505,8 +468,10 @@ fn show_menu(owner: &HWND, id: u32, at: (i32, i32)) {
     owner.SetForegroundWindow();
     let chosen = menu.TrackPopupMenu(co::TPM::RIGHTBUTTON | co::TPM::RETURNCMD | co::TPM::BOTTOMALIGN, POINT::with(at.0, at.1), owner);
     let _ = menu.DestroyMenu();
-    if let Some(command) = chosen.ok().flatten().and_then(|local| layout.command(local)) {
-        emit(COMMAND, id, command);
+    if let Some(name) = chosen.ok().flatten().and_then(|local| layout.command(local))
+        && is_current(id, name)
+    {
+        emit(id, PICKED, name);
     }
 }
 
@@ -518,10 +483,10 @@ fn receive(owner: &HWND, wparam: usize, lparam: isize) {
     match signal {
         Signal::Activate => {
             if TRAY.with_borrow_mut(|tray| tray.debounce.accepts(id, Instant::now())) {
-                emit(ACTIVATED, id, 0);
+                emit(id, ACTIVATED, "");
             }
         }
-        Signal::Secondary => emit(SECONDARY, id, 0),
+        Signal::Secondary => emit(id, SECONDARY, ""),
         Signal::Menu(x, y) => show_menu(owner, id, (x, y)),
     }
 }
@@ -559,7 +524,7 @@ fn refresh(owner: &HWND) {
     let ids: Vec<u32> = TRAY.with_borrow(|tray| tray.items.keys().copied().collect());
     for id in ids {
         if let Some(mut item) = taken(id) {
-            if let Some(icon) = icon(item.name.as_deref(), dpi) {
+            if let Some(icon) = icon(&item.shown.icon, dpi) {
                 item.icon = icon;
                 show(owner, id, item, co::NIM::MODIFY);
             } else {
@@ -589,14 +554,9 @@ fn follow(owner: &HWND, now: Option<Shell>) {
             }
         });
         report(owner);
-        if TRAY.with_borrow(|tray| !tray.items.is_empty()) {
-            if before.is_some() {
-                emit(LOST, 0, 0);
-            }
-            if now.is_some() {
-                emit(TASKBAR, 0, 0);
-            }
-        }
+    }
+    if now.is_some() {
+        show_lost(owner);
     }
     refresh(owner);
     if now.is_some() && now != before {
@@ -648,12 +608,7 @@ fn run(ready: Sender<WindowMain>) -> AnyResult<()> {
     window.on().wm_timer(RETRY, || {
         #[cfg(test)]
         TRAY.with_borrow_mut(|tray| tray.ticks += 1);
-        on_tray(|owner| {
-            shell_changed(owner);
-            if TRAY.with_borrow(|tray| tray.shell.is_some()) {
-                show_lost(owner);
-            }
-        });
+        on_tray(shell_changed);
         Ok(())
     });
     let result = window.run_main(Some(co::SW::HIDE)).map(|_| ());
@@ -709,43 +664,36 @@ fn shutdown() {
 }
 
 #[ffi_export]
-pub fn loom_notify_icon_connect(event: extern "C" fn(u32, u32, u32)) -> bool {
+pub fn loom_tray_connect(event: extern "C" fn(u32, u32, c_slice::Raw<u8>)) -> u32 {
     *lock(&EVENT) = Some(event);
-    ensure_host()
+    u32::from(ensure_host())
 }
 
 #[ffi_export]
-pub fn loom_notify_icon_add(
-    id: u32,
+pub fn loom_tray_publish(
+    connection: u32,
+    id: char_p::Ref<'_>,
+    title: char_p::Ref<'_>,
     icon: char_p::Ref<'_>,
     tooltip: char_p::Ref<'_>,
-    entries: c_slice::Ref<'_, LoomNotifyIconEntry>,
+    entries: c_slice::Ref<'_, LoomTrayEntry>,
     text: c_slice::Ref<'_, u8>,
 ) -> bool {
-    let content = Content::read(icon, tooltip, entries.as_slice(), text.as_slice());
-    id <= 0xFFFF && content.is_some_and(|content| on_tray(move |owner| add(owner, id, content)))
+    let wanted = Descriptor::read(id, title, icon, tooltip, entries, text);
+    (1..=0xFFFF).contains(&connection) && wanted.is_some_and(|wanted| on_tray(move |owner| publish(owner, connection, wanted)))
 }
 
 #[ffi_export]
-pub fn loom_notify_icon_modify(
-    id: u32,
-    icon: char_p::Ref<'_>,
-    tooltip: char_p::Ref<'_>,
-    entries: c_slice::Ref<'_, LoomNotifyIconEntry>,
-    text: c_slice::Ref<'_, u8>,
-) -> bool {
-    let content = Content::read(icon, tooltip, entries.as_slice(), text.as_slice());
-    content.is_some_and(|content| on_tray(move |owner| modify(owner, id, content)))
-}
-
-#[ffi_export]
-pub fn loom_notify_icon_remove(id: u32) {
-    on_tray(move |owner| remove(owner, id));
+pub fn loom_tray_withdraw(connection: u32) {
+    on_tray(move |owner| remove(owner, connection));
 }
 
 #[cfg(test)]
 pub(super) mod tests {
-    use super::*;
+    use super::{
+        super::tray_menu::{LoomTrayString, batch},
+        *,
+    };
     use loom_win32_shell::screen_share::{window_area, window_picture};
     use std::ffi::CStr;
     use winsafe::{EndMenu, EnumThreadWindows, GetCurrentThreadId, HDESK, guard::CloseDesktopGuard};
@@ -754,45 +702,28 @@ pub(super) mod tests {
     const DISABLED: u32 = 2;
     const SEPARATOR: u32 = 4;
 
-    fn entry(depth: u32, command: u32, flags: u32, title: &str) -> Entry {
-        Entry { depth, command, separator: flags & SEPARATOR != 0, checked: flags & CHECKED != 0, enabled: flags & DISABLED == 0, title: title.into() }
+    fn entry(children: usize, name: &str, flags: u32, label: &str) -> MenuEntry {
+        MenuEntry {
+            children,
+            name: name.into(),
+            key: name.into(),
+            label: label.into(),
+            separator: flags & SEPARATOR != 0,
+            checked: flags & CHECKED != 0,
+            enabled: flags & DISABLED == 0,
+        }
     }
 
-    fn packed(entries: &[Entry]) -> (Vec<LoomNotifyIconEntry>, Vec<u8>) {
-        let mut text = Vec::new();
-        let rows = entries
-            .iter()
-            .map(|entry| {
-                let start = text.len();
-                text.extend_from_slice(entry.title.as_bytes());
-                LoomNotifyIconEntry {
-                    depth: entry.depth,
-                    command: entry.command,
-                    start,
-                    end: text.len(),
-                    separator: entry.separator,
-                    checked: entry.checked,
-                    enabled: entry.enabled,
-                }
-            })
-            .collect();
-        (rows, text)
-    }
-
-    fn add_menu(id: u32, tooltip: &CStr, rows: &[LoomNotifyIconEntry], text: &[u8]) -> bool {
-        loom_notify_icon_add(id, c"".into(), tooltip.into(), rows.into(), text.into())
-    }
-
-    fn modify_menu(id: u32, tooltip: &CStr, rows: &[LoomNotifyIconEntry], text: &[u8]) -> bool {
-        loom_notify_icon_modify(id, c"".into(), tooltip.into(), rows.into(), text.into())
+    fn publish_menu(id: u32, tooltip: &CStr, rows: &[LoomTrayEntry], text: &[u8]) -> bool {
+        loom_tray_publish(id, c"telegram".into(), c"Telegram".into(), c"".into(), tooltip.into(), rows.into(), text.into())
     }
 
     pub fn add_icon(id: u32) -> bool {
-        add_menu(id, c"", &[], &[])
+        publish_menu(id, c"", &[], &[])
     }
 
-    fn modify_icon(id: u32) -> bool {
-        modify_menu(id, c"", &[], &[])
+    fn change_icon(id: u32) -> bool {
+        publish_menu(id, c"changed", &[], &[])
     }
 
     fn leaf(local: u16, title: &str, checked: bool, enabled: bool) -> Node {
@@ -820,14 +751,16 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn menu_ids_map_back_to_the_commands_of_enabled_items() {
+    fn menu_ids_map_back_to_the_names_of_enabled_items() {
         let layout = Layout::new(&[
-            entry(0, 40, 0, "Open"),
-            entry(0, 0, SEPARATOR, ""),
-            entry(0, 41, CHECKED, "Mute"),
-            entry(1, 42, 0, "1 hour"),
-            entry(1, 0, DISABLED, "Forever"),
-            entry(0, 0, DISABLED, "Quit"),
+            entry(0, "open", 0, "Open\0hidden"),
+            entry(0, "line", SEPARATOR, ""),
+            entry(2, "mute", CHECKED, "Mute"),
+            entry(0, "hour", 0, "1 hour"),
+            entry(0, "forever", DISABLED, "Forever"),
+            entry(1, "more", DISABLED, "More"),
+            entry(0, "hidden", 0, "Hidden"),
+            entry(0, "quit", DISABLED, "Quit"),
         ]);
         assert_eq!(
             layout.nodes,
@@ -835,76 +768,71 @@ pub(super) mod tests {
                 leaf(1, "Open", false, true),
                 Node::Separator,
                 Node::Branch { title: "Mute".into(), checked: true, enabled: true, children: vec![leaf(2, "1 hour", false, true), leaf(0, "Forever", false, false)] },
+                Node::Branch { title: "More".into(), checked: false, enabled: false, children: vec![leaf(0, "Hidden", false, false)] },
                 leaf(0, "Quit", false, false),
             ]
         );
-        assert_eq!(layout.command(1), Some(40));
-        assert_eq!(layout.command(2), Some(42));
+        assert_eq!(layout.command(1), Some("open"));
+        assert_eq!(layout.command(2), Some("hour"));
         assert_eq!(layout.command(0), None);
         assert_eq!(layout.command(3), None);
         assert_eq!(layout.command(-1), None);
     }
 
     #[test]
-    fn a_menu_arrives_whole_with_its_nesting_and_commands() {
-        let entries = [entry(0, 40, 0, "Open"), entry(0, 0, SEPARATOR, ""), entry(0, 41, CHECKED, "Звук"), entry(1, 42, 0, "1 час"), entry(2, 0, DISABLED, "🔕"), entry(0, 43, 0, "Quit")];
-        let (rows, text) = packed(&entries);
-        let content = Content::read(c"tray.png".into(), c"Loom".into(), &rows, &text).unwrap();
-        assert_eq!((content.icon.as_deref(), content.tooltip.as_str()), (Some("tray.png"), "Loom"));
-        assert_eq!(content.entries, entries);
-        let empty = Content::read(c"".into(), c"".into(), &[], &[]).unwrap();
-        assert_eq!((empty.icon, empty.entries), (None, Vec::new()));
-        let (rows, text) = packed(&[entry(0, 1, 0, "Open\0hidden"), entry(0, 2, 0, "\0hidden"), entry(0, 3, 0, "Quit")]);
-        let content = Content::read(c"".into(), c"".into(), &rows, &text).unwrap();
-        assert_eq!(content.entries, [entry(0, 1, 0, "Open"), entry(0, 2, 0, ""), entry(0, 3, 0, "Quit")]);
+    fn a_choice_counts_while_the_published_menu_still_offers_it() {
+        let show = |menu: Vec<MenuEntry>| put(1, Registered { shown: Descriptor { menu, ..Default::default() }, icon: stock().unwrap() });
+        show(vec![entry(0, "open", 0, "Open"), entry(1, "mute", 0, "Mute"), entry(0, "hour", 0, "1 hour")]);
+        assert!(is_current(1, "open") && is_current(1, "hour"));
+        show(vec![entry(1, "mute", DISABLED, "Mute"), entry(0, "hour", 0, "1 hour"), entry(0, "open", 0, "Open (3)")]);
+        assert!(is_current(1, "open") && !is_current(1, "hour"));
+        show(vec![entry(0, "open", DISABLED, "Open")]);
+        assert!(!is_current(1, "open") && !is_current(2, "open"));
+        drop(taken(1));
+        assert!(!is_current(1, "open"));
     }
 
     #[test]
     fn a_malformed_menu_leaves_the_shown_icon_and_menu_alone() {
         with_taskbar(1, Duration::ZERO, |_| {
-            let shown = || {
-                let (done, wait) = mpsc::channel();
-                assert!(on_tray(move |_| done.send(TRAY.with_borrow(|tray| tray.items.get(&1).map(|item| (item.tip.clone(), item.layout.clone())))).unwrap()));
-                wait.recv_timeout(WAIT).unwrap()
-            };
-            let (rows, text) = packed(&[entry(0, 7, 0, "Звук"), entry(1, 8, 0, "1 hour")]);
-            assert!(add_menu(1, c"before", &rows, &text));
-            let before = shown().unwrap();
-            assert_eq!((before.0.as_str(), before.1.commands.as_slice()), ("before", &[8][..]));
-            for (start, end) in [(0, text.len() + 1), (3, 2), (0, 1), (usize::MAX, usize::MAX)] {
-                let bad = [rows[0], LoomNotifyIconEntry { start, end, ..rows[1] }];
-                assert!(!modify_menu(1, c"after", &bad, &text));
-                assert!(!add_menu(1, c"after", &bad, &text));
-                assert_eq!(shown().as_ref(), Some(&before));
+            let (rows, text) = batch(&[("mute", Some("Звук"), 1), ("hour", Some("1 hour"), 0)]);
+            assert!(publish_menu(1, c"before", &rows, &text));
+            let before = published(1).unwrap();
+            assert_eq!((before.tooltip.as_str(), before.menu.as_slice()), ("before", &[entry(1, "mute", 0, "Звук"), entry(0, "hour", 0, "1 hour")][..]));
+            for (start, end) in [(0, text.len() + 1), (6, 5), (0, 5), (usize::MAX, usize::MAX)] {
+                let bad = [rows[0], LoomTrayEntry { label: LoomTrayString { start, end }, ..rows[1] }];
+                assert!(!publish_menu(1, c"after", &bad, &text));
+                assert_eq!(published(1).as_ref(), Some(&before));
             }
+            assert!(!publish_menu(0, c"after", &[], &[]));
+            assert!(!publish_menu(0x10000, c"after", &[], &[]));
             assert!(is_shown(1));
-            assert!(modify_menu(1, c"after", &[], &[]));
-            assert_eq!(shown(), Some(("after".into(), Layout::default())));
+            assert!(publish_menu(1, c"after", &[], &[]));
+            assert_eq!(published(1).map(|item| (item.tooltip, item.menu)), Some(("after".into(), Vec::new())));
         });
     }
 
     #[test]
-    fn an_enabled_item_without_a_command_stays_disabled() {
-        let layout = Layout::new(&[entry(0, 0, 0, "Orphan")]);
+    fn an_enabled_item_without_a_name_stays_disabled() {
+        let layout = Layout::new(&[entry(0, "", 0, "Orphan")]);
         assert_eq!(layout.nodes, vec![leaf(0, "Orphan", false, false)]);
         assert!(layout.commands.is_empty());
     }
 
     #[test]
-    fn nesting_is_bounded_and_malformed_depths_are_repaired() {
-        let layout = Layout::new(&[entry(0, 1, 0, "a"), entry(5, 2, 0, "b"), entry(0, 3, 0, "c")]);
-        assert_eq!(layout.nodes.len(), 2);
-        assert!(matches!(&layout.nodes[0], Node::Branch { children, .. } if children == &vec![leaf(1, "b", false, true)]));
-        let deep: Vec<Entry> = (0..40).map(|depth| entry(depth, depth + 1, 0, "x")).collect();
+    fn nesting_is_bounded() {
+        let deep: Vec<MenuEntry> = (0..40).map(|depth| entry(usize::from(depth < 39), "x", 0, "x")).chain([entry(0, "last", 0, "Last")]).collect();
         let layout = Layout::new(&deep);
+        assert_eq!(layout.nodes.len(), 2);
+        assert_eq!(layout.nodes[1], leaf(2, "Last", false, true));
         let mut depth = 0;
         let mut nodes = &layout.nodes;
         while let Some(Node::Branch { children, .. }) = nodes.first() {
             depth += 1;
             nodes = children;
         }
-        assert!(depth <= DEPTH_LIMIT as usize + 1);
-        let many: Vec<Entry> = (0..2000).map(|index| entry(0, index + 1, 0, "x")).collect();
+        assert_eq!(depth, DEPTH_LIMIT);
+        let many: Vec<MenuEntry> = (0..2000).map(|_| entry(0, "x", 0, "x")).collect();
         let layout = Layout::new(&many);
         assert_eq!(layout.nodes.len(), ENTRY_LIMIT);
         assert_eq!(layout.commands.len(), ENTRY_LIMIT);
@@ -1083,6 +1011,12 @@ pub(super) mod tests {
         wait.recv_timeout(WAIT).unwrap()
     }
 
+    fn published(id: u32) -> Option<Descriptor> {
+        let (done, wait) = mpsc::channel();
+        assert!(on_tray(move |_| done.send(TRAY.with_borrow(|tray| tray.items.get(&id).map(|item| item.shown.clone()))).unwrap()));
+        wait.recv_timeout(WAIT).unwrap()
+    }
+
     fn tray_state() -> (usize, usize) {
         let (done, wait) = mpsc::channel();
         assert!(on_tray(move |_| {
@@ -1119,8 +1053,8 @@ pub(super) mod tests {
     #[test]
     fn the_menu_is_light_or_dark_like_the_app() {
         with_taskbar(1, Duration::ZERO, |_| {
-            let (rows, text) = packed(&[entry(0, 1, 0, "Quit")]);
-            assert!(add_menu(1, c"", &rows, &text));
+            let (rows, text) = batch(&[("quit", Some("Quit"), 0)]);
+            assert!(publish_menu(1, c"", &rows, &text));
             for is_dark in [true, false, true] {
                 loom_win32_shell::menus::dress(is_dark);
                 let (done, wait) = mpsc::channel();
@@ -1137,16 +1071,35 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn losing_the_shell_then_getting_it_back_restores_both_icons() {
-        static EVENTS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
-        extern "C" fn event(kind: u32, _: u32, _: u32) {
-            lock(&EVENTS).push(kind);
+    fn clicks_name_their_icon_until_it_is_withdrawn() {
+        static EVENTS: Mutex<Vec<(u32, u32, usize)>> = Mutex::new(Vec::new());
+        extern "C" fn event(connection: u32, kind: u32, name: c_slice::Raw<u8>) {
+            lock(&EVENTS).push((connection, kind, name.len));
         }
         with_taskbar(1, Duration::ZERO, |_| {
             *lock(&EVENT) = Some(event);
             assert!(add_icon(1));
+            let clicks = |owner: &HWND| {
+                for (icon, message) in [(1, KEY_SELECT), (1, SELECT), (1, co::WM::MBUTTONUP.raw()), (2, SELECT), (2, co::WM::MBUTTONUP.raw())] {
+                    receive(owner, 0, icon << 16 | message as isize);
+                }
+            };
+            assert!(on_tray(clicks));
+            assert!(on_tray(|_| emit(1, PICKED, "open")));
+            loom_tray_withdraw(1);
+            assert!(on_tray(clicks));
+            assert!(!is_shown(1));
+            assert_eq!(*lock(&EVENTS), [(1, ACTIVATED, 0), (1, SECONDARY, 0), (1, PICKED, 4)]);
+        });
+    }
+
+    #[test]
+    fn losing_the_shell_then_getting_it_back_restores_both_icons() {
+        with_taskbar(1, Duration::ZERO, |_| {
+            assert!(add_icon(1));
             assert!(is_shown(1));
             assert!(on_tray(|owner| follow(owner, None)));
+            assert!(change_icon(1));
             assert!(!is_shown(1));
             assert!(add_icon(2));
             assert!(!is_shown(2));
@@ -1156,7 +1109,8 @@ pub(super) mod tests {
             assert!(on_tray(|_| taskbar_created()));
             wait_for_icon(1);
             assert!(is_shown(2));
-            assert_eq!(*lock(&EVENTS), [LOST, TASKBAR]);
+            assert_eq!(tray_state(), (0, 0));
+            assert_eq!([1, 2].map(|id| published(id).map(|item| item.tooltip)), [Some("changed".into()), Some(String::new())]);
             let (done, wait) = mpsc::channel();
             assert!(on_tray(move |_| {
                 let quiet = (0..100).all(|_| {
@@ -1177,9 +1131,21 @@ pub(super) mod tests {
             assert!(wait.recv_timeout(WAIT).unwrap());
             wait_for_icon(1);
             assert!(is_shown(2));
-            assert_eq!(*lock(&EVENTS), [LOST, TASKBAR, LOST, TASKBAR]);
             assert!(tray_state().0 > 0);
             assert_quiet();
+        });
+    }
+
+    #[test]
+    fn the_taskbar_is_asked_only_for_changes() {
+        with_taskbar(1, Duration::ZERO, |asks| {
+            let calls: [fn(u32) -> bool; 5] = [add_icon, add_icon, change_icon, change_icon, add_icon];
+            let asked = calls.map(|publish| {
+                assert!(publish(1));
+                assert!(is_shown(1));
+                asks.try_iter().count()
+            });
+            assert_eq!(asked, [2, 0, 1, 0, 1]);
         });
     }
 
@@ -1189,7 +1155,7 @@ pub(super) mod tests {
             assert!(add_icon(1));
             assert!(is_shown(1));
             *lock(&ANSWER) = (0, Duration::ZERO);
-            assert!(modify_icon(1));
+            assert!(change_icon(1));
             assert!(!is_shown(1));
             *lock(&ANSWER) = (1, Duration::ZERO);
             wait_for_icon(1);
@@ -1211,7 +1177,7 @@ pub(super) mod tests {
             assert!(add_icon(1));
             assert!(is_shown(1));
             assert_quiet();
-            loom_notify_icon_remove(1);
+            loom_tray_withdraw(1);
             assert!(!is_shown(1));
             assert_quiet();
         });
@@ -1223,9 +1189,9 @@ pub(super) mod tests {
             assert!(add_icon(1));
             assert!(add_icon(2));
             assert_eq!(tray_state().1, 2);
-            loom_notify_icon_remove(1);
+            loom_tray_withdraw(1);
             assert_eq!(tray_state().1, 1);
-            loom_notify_icon_remove(2);
+            loom_tray_withdraw(2);
             assert_quiet();
             *lock(&ANSWER) = (1, Duration::ZERO);
             assert!(add_icon(1));
@@ -1250,7 +1216,7 @@ pub(super) mod tests {
         with_taskbar(1, Duration::from_millis(700), |asks| {
             let start = Instant::now();
             assert!(add_icon(1));
-            assert!(modify_icon(1));
+            assert!(change_icon(1));
             assert!(start.elapsed() < Duration::from_millis(500));
             assert_eq!(asks.recv_timeout(WAIT), Ok(1));
             assert!(is_shown(1));

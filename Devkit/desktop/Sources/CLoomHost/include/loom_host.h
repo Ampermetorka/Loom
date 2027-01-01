@@ -567,11 +567,6 @@ static inline bool loom_inherited_take(size_t index, uint8_t *_Nonnull data, siz
     return loom_inherited_read(index, (LoomInheritedBuffer){data, length});
 }
 uint64_t loom_host_speller(void);
-typedef struct {
-    uint32_t depth, command;
-    size_t start, end;
-    bool separator, checked, enabled;
-} LoomNotifyIconEntry;
 #ifdef _WIN32
 #include <stddef.h>
 void loom_host_run_main_queue(void);
@@ -593,16 +588,6 @@ typedef struct { uint32_t accent; bool dark, animations, transparency, known; } 
 typedef struct { uint32_t width, height; } LoomShellPicture;
 typedef struct { double x, y, width, height; int32_t process, layer; } LoomScreenWindow;
 typedef struct { int64_t started; uint64_t window; uint32_t process; } LoomProcess;
-bool loom_notify_icon_connect(void (*_Nonnull event)(uint32_t kind, uint32_t id, uint32_t code));
-typedef struct { const LoomNotifyIconEntry *_Nonnull data; size_t length; } LoomNotifyIconEntries;
-bool loom_notify_icon_add(uint32_t id, const char *_Nonnull icon, const char *_Nonnull tooltip, LoomNotifyIconEntries entries, LoomClipboardBytes text);
-bool loom_notify_icon_modify(uint32_t id, const char *_Nonnull icon, const char *_Nonnull tooltip, LoomNotifyIconEntries entries, LoomClipboardBytes text);
-static inline bool loom_notify_icon_post(bool (*_Nonnull send)(uint32_t id, const char *_Nonnull icon, const char *_Nonnull tooltip, LoomNotifyIconEntries entries, LoomClipboardBytes text),
-                                         uint32_t id, const char *_Nonnull icon, const char *_Nonnull tooltip,
-                                         const LoomNotifyIconEntry *_Nonnull entries, size_t count, const uint8_t *_Nonnull text, size_t length) {
-    return send(id, icon, tooltip, (LoomNotifyIconEntries){entries, count}, (LoomClipboardBytes){text, length});
-}
-void loom_notify_icon_remove(uint32_t id);
 bool loom_taskbar_badge(uint32_t count, const char *_Nonnull description);
 void loom_taskbar_flash(uint32_t times);
 void loom_window_observe(void (*_Nonnull changed)(uint64_t window, bool active, bool visible, bool minimized), void (*_Nonnull ending)(void));
@@ -819,6 +804,22 @@ static inline bool loom_player_set_available(uint32_t connection, bool next, boo
     return loom_player_publish(connection, 0, &available);
 }
 void loom_player_withdraw(uint32_t connection);
+typedef struct { size_t start, end; } LoomTrayString;
+typedef struct {
+    size_t children;
+    LoomTrayString name, key, label;
+    bool separator, checked, enabled;
+} LoomTrayEntry;
+typedef struct { const LoomTrayEntry *_Nonnull data; size_t length; } LoomTrayEntries;
+typedef struct { const uint8_t *_Nonnull data; size_t length; } LoomTrayText;
+uint32_t loom_tray_connect(void (*_Nonnull event)(uint32_t connection, uint32_t kind, LoomTrayText name));
+bool loom_tray_publish(uint32_t connection, const char *_Nonnull id, const char *_Nonnull title, const char *_Nonnull icon, const char *_Nonnull tooltip,
+                       LoomTrayEntries entries, LoomTrayText text);
+static inline bool loom_tray_publish_menu(uint32_t connection, const char *_Nonnull id, const char *_Nonnull title, const char *_Nonnull icon, const char *_Nonnull tooltip,
+                                          const LoomTrayEntry *_Nonnull entries, size_t count, const uint8_t *_Nonnull text, size_t length) {
+    return loom_tray_publish(connection, id, title, icon, tooltip, (LoomTrayEntries){entries, count}, (LoomTrayText){text, length});
+}
+void loom_tray_withdraw(uint32_t connection);
 #endif
 #if defined(__linux__) && !defined(__ANDROID__)
 typedef enum : uint32_t {
@@ -953,22 +954,6 @@ void loom_search_update(uint64_t token, LoomSearchRows rows, LoomSearchBytes byt
 static inline void loom_search_publish(uint64_t token, const LoomSearchRow *_Nonnull rows, size_t count, const uint8_t *_Nonnull bytes, size_t length) {
     loom_search_update(token, (LoomSearchRows){rows, count}, (LoomSearchBytes){bytes, length});
 }
-typedef struct { size_t start, end; } LoomTrayString;
-typedef struct {
-    size_t children;
-    LoomTrayString name, key, label;
-    bool separator, checked, enabled;
-} LoomTrayEntry;
-typedef struct { const LoomTrayEntry *_Nonnull data; size_t length; } LoomTrayEntries;
-typedef struct { const uint8_t *_Nonnull data; size_t length; } LoomTrayText;
-uint32_t loom_tray_connect(void (*_Nonnull event)(uint32_t connection, uint32_t kind, LoomTrayText name));
-bool loom_tray_publish(uint32_t connection, const char *_Nonnull id, const char *_Nonnull title, const char *_Nonnull icon, const char *_Nonnull tooltip,
-                       LoomTrayEntries entries, LoomTrayText text);
-static inline bool loom_tray_publish_menu(uint32_t connection, const char *_Nonnull id, const char *_Nonnull title, const char *_Nonnull icon, const char *_Nonnull tooltip,
-                                          const LoomTrayEntry *_Nonnull entries, size_t count, const uint8_t *_Nonnull text, size_t length) {
-    return loom_tray_publish(connection, id, title, icon, tooltip, (LoomTrayEntries){entries, count}, (LoomTrayText){text, length});
-}
-void loom_tray_withdraw(uint32_t connection);
 size_t loom_host_identify(void);
 void loom_launcher_update(const char *_Nullable label);
 typedef struct { uint32_t width, height, uri, modified; } LoomFilePicture;

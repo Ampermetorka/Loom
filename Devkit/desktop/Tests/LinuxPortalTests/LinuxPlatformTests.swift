@@ -43,7 +43,7 @@ final class LinuxPlatformTests: XCTestCase {
     }
 
     func testTheApplicationMakesATrayItemOnTheBus() throws {
-        let base = Platform.current.application, tray = HostStatusItem()
+        let base = Platform.current.application, tray = HostStatusItem(deliver: HostMainQueue.async)
         let application = LinuxPlatform(portal: nil, notifications: nil, monitors: nil, idle: idle(), statusItem: { tray }).application
         let item = try XCTUnwrap(application.makeStatusItem())
         XCTAssertTrue(item === tray)
