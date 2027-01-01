@@ -171,7 +171,7 @@ struct Contours {
     steps: Vec<Step>,
     dash: Vec<f32>,
     path: OnceCell<Option<Path>>,
-    soft_path: OnceCell<Option<tiny_skia::Path>>,
+    soft_path: OnceCell<Vec<loom_render::pixels::Element>>,
 }
 
 impl Contours {
@@ -2981,9 +2981,17 @@ mod tests {
             let (width, limit) = ([1_f32, 4., 9.][round % 3], [10_f32, 4., 40.][round / 3 % 3]);
             let style = PathStyleKey::Stroke { width: width.to_bits(), cap: 0, join: 0, miter: limit.to_bits() };
             let area = outline(&mut stage, style).unwrap().area;
-            let drawn = soft::outline(&stage.steps).unwrap().stroke(&soft::stroke(width, limit, 0, 0, &[], 0.), 1.).unwrap().bounds();
-            let drawn = rect(drawn.left(), drawn.top(), drawn.width(), drawn.height());
-            assert!(drawn.is_contained_within(&area), "{drawn:?} leaves {area:?} in round {round}");
+            let elements = soft::path_elements(&stage.steps);
+            let pen = soft::path_pen(width, limit, 0, 0);
+            let place = loom_render::pixels::Place { a: 1., b: 0., c: 0., d: 1., tx: 0., ty: 0. };
+            let runs = loom_render::pixels::stroke_coverage(&elements, &pen, &[], 0., &place, 1., &loom_render::pixels::Area { columns: -256..320, rows: -256..320 });
+            if !runs.is_empty() {
+                let cols = runs.area().columns;
+                let first_row = runs.rows().find(|&row| !runs.row(row).is_empty()).unwrap();
+                let last_row = runs.rows().rev().find(|&row| !runs.row(row).is_empty()).unwrap() + 1;
+                let drawn = rect(cols.start as f32, first_row as f32, (cols.end - cols.start) as f32, (last_row - first_row) as f32);
+                assert!(drawn.is_contained_within(&area), "{drawn:?} leaves {area:?} in round {round}");
+            }
             pointed += usize::from(point_reach(&stage.steps, limit) > STROKE_REACH);
         }
         assert!(pointed > 1000, "{pointed}");

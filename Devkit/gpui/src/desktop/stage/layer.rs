@@ -520,7 +520,7 @@ impl Round {
 mod tests {
     use super::*;
     use std::f32::consts::FRAC_PI_4;
-    use tiny_skia::{FillRule, Mask, Paint, PathBuilder, Pixmap, Transform};
+    use loom_render::pixels::{AlphaMask, Area, Canvas, Place, path_coverage, stroke_coverage};
     use super::super::{STAGE, begin, image, loom_blend, loom_clip_pop, loom_clip_push, loom_gradient, loom_gradient_stop, loom_group_begin, loom_group_end, loom_path_begin, loom_path_close, loom_path_cubic, loom_path_dash, loom_path_fill, loom_path_line, loom_path_miter, loom_path_move, loom_path_stroke, part::{loom_part_begin, loom_part_end}, loom_quad, loom_smooth_corners, loom_specks, reset};
     use super::super::soft::{loom_blur_begin, loom_blur_end};
     #[cfg(feature = "capture")]
@@ -706,18 +706,29 @@ mod tests {
                 continue;
             }
             let Some(contours) = STAGE.with_borrow(|s| s.frame.items.first().map(|item| if let Shape::Path(outline, _) = &item.shape { outline.contours.clone() } else { panic!() })) else { continue };
-            let Some(mut path) = soft::outline(&contours.steps) else { continue };
-            if let PathStyleKey::Stroke { width, cap, join, miter } = contours.style {
-                let Some(stroke) = path.stroke(&soft::stroke(f32::from_bits(width), f32::from_bits(miter), cap, join, &contours.dash, 0.), scale) else { continue };
-                path = stroke;
+            let elements = soft::path_elements(&contours.steps);
+            if elements.is_empty() {
+                continue;
             }
-            let side = (64. * scale) as u32;
+            let side = (64. * scale) as usize;
+            let place = Place { a: f64::from(scale), b: 0., c: 0., d: f64::from(scale), tx: 0., ty: 0. };
+            let area = Area { columns: 0..side as i64, rows: 0..side as i64 };
+            let coverage = match contours.style {
+                PathStyleKey::Fill(even_odd) => path_coverage(&elements, even_odd, &place, f64::from(scale), &area),
+                PathStyleKey::Stroke { width, cap, join, miter } => {
+                    let pen = soft::path_pen(f32::from_bits(width), f32::from_bits(miter), cap, join);
+                    let dash: Vec<f64> = contours.dash.iter().copied().map(f64::from).collect();
+                    stroke_coverage(&elements, &pen, &dash, 0., &place, f64::from(scale), &area)
+                }
+            };
             let map = |radii: [f32; 4]| {
-                let (mut clip, mut mask, mut map) = (PathBuilder::new(), Mask::new(side, side).unwrap(), Pixmap::new(side, side).unwrap());
-                soft::rounded(&mut clip, [8., 8., 56., 56.], radii);
-                mask.fill_path(&clip.finish().unwrap(), FillRule::Winding, true, Transform::from_scale(scale, scale));
-                map.fill_path(&path, &Paint::default(), FillRule::Winding, Transform::from_scale(scale, scale), Some(&mask));
-                map
+                let clip = soft::rounded_elements([8., 8., 56., 56.], radii);
+                let clip_runs = path_coverage(&clip, false, &place, f64::from(scale), &area);
+                let mut mask = AlphaMask::new(side, side).unwrap();
+                mask.fill_runs(&clip_runs);
+                let mut canvas = Canvas::new(0, 0, side, side).unwrap();
+                canvas.fill_masked([0., 0., 0., 1.], &coverage, mask.data());
+                canvas.into_bytes()
             };
             assert!(map(radii) == map([0.; 4]), "round {round}: {radii:?} at {scale}");
             wholes[kind] += 1;
