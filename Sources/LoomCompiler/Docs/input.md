@@ -54,7 +54,7 @@ Clicks supply `modifiers` as in `on key`, otherwise the list is empty. Read `x`,
 
 `onLongPress(delay: seconds) { actions }` (or adjacent `.longPressDelay(seconds)`) overrides the 0.35 s default (`LoomView.longPressDelay`). A shorter click still taps.
 
-`.windowPointerPress()` uses the window's hit test at release for taps and long presses. Releasing over a sheet, native view or window above the view does nothing. Moving the window cancels the press.
+`.windowPointerPress()` checks the original target for taps and long presses. AppKit also checks the view under the pointer. GPUI cancels when the window moves, hides, loses activation or loses the pointer, as reported by the platform.
 
 With `delay:` and `onDrag` on the view or an ancestor, the long press starts the drag. Later moves run `onDrag`, and release runs it with `ended`:
 

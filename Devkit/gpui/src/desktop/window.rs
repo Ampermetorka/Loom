@@ -109,6 +109,7 @@ thread_local! {
     static SCROLL_RESET: Cell<Option<extern "C" fn(bool, bool, LoomScrollState)>> = const { Cell::new(None) };
     static LIFT: Cell<Option<extern "C" fn(f64, f64, LoomScrollState) -> bool>> = const { Cell::new(None) };
     static STEP: Cell<Option<extern "C" fn(f32, f32, f32, f32) -> bool>> = const { Cell::new(None) };
+    static WINDOW_PRESS: Cell<Option<(u32, Point<Pixels>, bool)>> = const { Cell::new(None) };
     static HOOKS: Cell<Option<Hooks>> = const { Cell::new(None) };
     static PENDING: RefCell<Pending> = RefCell::default();
     static GLIDE_GENERATION: Cell<u64> = const { Cell::new(0) };
@@ -1463,6 +1464,7 @@ pub(super) fn retire_pages() {
 }
 
 pub fn forget() {
+    WINDOW_PRESS.take();
     super::touch::DRAG.take();
     contact::ACTING.take();
     contact::HELD.take();
@@ -1554,7 +1556,17 @@ pub(super) fn input(f: impl FnOnce(Input)) {
     }
 }
 
+fn check_window_press(window: &Window, lost: bool) {
+    if let Some((pane, origin, hovered)) = WINDOW_PRESS.get()
+        && pane == panes::current()
+        && (lost || window.bounds().origin != origin || hovered && !window.is_window_hovered())
+    {
+        cancel_press();
+    }
+}
+
 pub fn cancel_press() {
+    WINDOW_PRESS.take();
     input(|h| (h.mouse)(4, 0., 0., 0, 0, 0));
 }
 
@@ -2331,6 +2343,10 @@ fn listen(window: &mut Window) {
             }
             let clicks = e.click_count as u32;
             input(|h| (h.mouse)(1, e.position.x.into(), e.position.y.into(), button(e.button), clicks, mask(e.modifiers)));
+            #[cfg(feature = "desktop")]
+            if e.button == MouseButton::Left {
+                WINDOW_PRESS.set(super::program::checks_window().then(|| (panes::current(), window.bounds().origin, window.is_window_hovered())));
+            }
             #[cfg(target_os = "linux")]
             super::pointer_lock::follow(e.position, window, cx);
             wheel_press::pressed(e, window);
@@ -2347,6 +2363,10 @@ fn listen(window: &mut Window) {
             panes::enter(window);
             #[cfg(not(target_os = "android"))]
             if e.button == MouseButton::Left { frame_log::lift(); }
+            if e.button == MouseButton::Left {
+                check_window_press(window, false);
+                WINDOW_PRESS.take();
+            }
             wheel_press::released(e.button);
         }
         if phase.bubble() && (!cx.has_active_drag() || carries_text) {
@@ -2375,6 +2395,7 @@ fn listen(window: &mut Window) {
     window.on_mouse_event(|e: &MouseExitEvent, phase, window, cx| {
         if phase.bubble() {
             panes::enter(window);
+            check_window_press(window, true);
             contact::ACTING.take();
             frame::exited(window, cx);
             if drag_out::carries_text() {
@@ -2638,6 +2659,7 @@ pub(super) fn pane_view(pane: u32, window: &mut Window, cx: &mut Context<Screen>
         if visibility.is_visible() {
             window.refresh();
         } else {
+            check_window_press(window, true);
             forget_private(true);
         }
     });
@@ -2647,6 +2669,7 @@ pub(super) fn pane_view(pane: u32, window: &mut Window, cx: &mut Context<Screen>
         if window.is_window_active() {
             report_presence(window);
         } else {
+            check_window_press(window, true);
             super::pointer_lock::loom_pointer_unlock();
             wheel_press::stop();
             tell_modifiers(Modifiers::none(), window, cx);
@@ -2676,6 +2699,7 @@ pub(super) fn pane_view(pane: u32, window: &mut Window, cx: &mut Context<Screen>
     });
     let bounds = cx.observe_window_bounds(window, move |_, window, cx| {
         panes::enter(window);
+        check_window_press(window, false);
         #[cfg(target_os = "linux")]
         super::monitors::bounds_changed(pane, window, cx);
         if stop_fling(false) {

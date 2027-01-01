@@ -160,6 +160,10 @@ fn running() -> Option<Page> {
     RUNNING.with_borrow(Clone::clone)
 }
 
+pub(super) fn checks_window() -> bool {
+    running().is_some_and(|page| loom_bridge::with_page(page.0.id, |page| page.checks_window()) == Some(true))
+}
+
 struct Shown;
 
 impl Drop for Shown {

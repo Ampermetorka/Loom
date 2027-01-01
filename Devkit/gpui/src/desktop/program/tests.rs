@@ -1068,3 +1068,13 @@ fn a_menu_that_the_pointer_opens_after_a_key_stands_at_the_pointer() {
         assert_eq!([place, [135, 125]].map(|at| color(&picture, at)), ["green", "blue"]);
     }
 }
+
+#[test]
+fn profile_gift_checks_the_window_on_release() {
+    let (heard, _) = film(r#"Rect().onTap { emit("gift") }.windowPointerPress()"#, [100., 60.], |index, page| {
+        if index != 0 { return false }
+        click(page, 30., 20.);
+        true
+    });
+    assert_eq!(heard, ["gift"]);
+}

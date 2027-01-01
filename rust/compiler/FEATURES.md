@@ -155,7 +155,8 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | `hitThrough`, `aboveNatives`, `belowNatives` | Not yet | They depend on how each app puts its own controls in a page. |
 | `focusable`, `busy` | Not yet | `focusable(false)` keeps an item out of the Tab order. A `busy` control takes no clicks and keys without looking disabled. |
 | `dragThreshold`, `onTextAction`, `longPressDelay` | Not yet | How far the mouse goes before a drag starts and how long a long press takes, for one item, and clicks on parts of a text that the app drew. |
-| `hitShape`, `windowPointerPress`, `morphRadius` | Not yet | Taking the pointer only inside a circle, judging a press by what the window shows, and the corners of a view that the app morphs a sheet from. |
+| `windowPointerPress` | Partly | Taps and holds check the press target. GPUI cancels on reported window movement, pointer exit, hiding or deactivation. Coverage the platform does not report cannot be detected. |
+| `hitShape`, `morphRadius` | Not yet | Taking the pointer only inside a circle and the corners of a view that the app morphs a sheet from. |
 | `ripple` | Not yet | A circle that grows from the press point. |
 | `onLook` | Not yet | Pointer lock. |
 | `pointerTransform` | Not yet | |

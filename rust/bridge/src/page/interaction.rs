@@ -1329,6 +1329,7 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
 }
 
 pub(super) fn receive(id: u64, asked: Asked<'_>) -> super::LoomBridgeAnswer {
+    let program = matches!(asked, Asked::Tree(_));
     super::reply(id, |guard, reason| {
         asked.read(|root| {
             let [settings, measurements, context, inputs, replies @ ..] = list(root)? else {
@@ -1423,7 +1424,17 @@ pub(super) fn receive(id: u64, asked: Asked<'_>) -> super::LoomBridgeAnswer {
                     }
                     continue;
                 }
-                let event = control(row)?;
+                let mut event = control(row)?;
+                if program && matches!(event, Control::Release { .. } | Control::CheckHold { .. }) {
+                    let page = &mut guard.as_mut()?.page;
+                    if page.checks_window() {
+                        match &mut event {
+                            Control::Release { point, window_local, cancelled: false } => *window_local = page.window_press_local(*point).ok()?,
+                            Control::CheckHold { point, window_hit, .. } => *window_hit = page.window_press_local(*point).ok()?.is_some(),
+                            _ => {}
+                        }
+                    }
+                }
                 if let Some(&[Input::Int(control::CANCEL_PRESS), Input::Bool(false)]) = list(row) {
                     events.push(TimedInput { time: surface.now, event: Control::ForgetScrub });
                 }
