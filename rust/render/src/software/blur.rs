@@ -31,10 +31,14 @@ pub(super) struct Soft {
     pub frame: Frame,
 }
 
-pub(super) fn axis_kernel(whole: &Range<i64>, sigma: f32, scale: f64) -> Vec<f32> {
+pub(super) fn axis_sigma(whole: &Range<i64>, sigma: f32, scale: f64) -> f32 {
     let size = (whole.end - whole.start) as f64;
     let side = ((size / scale) * scale).ceil().max(1.) as f32;
-    kernel(sigma * scale as f32 * size as f32 / side)
+    sigma * scale as f32 * size as f32 / side
+}
+
+pub(super) fn axis_kernel(whole: &Range<i64>, sigma: f32, scale: f64) -> Vec<f32> {
+    kernel(axis_sigma(whole, sigma, scale))
 }
 
 #[inline(always)]
@@ -570,6 +574,180 @@ fn convolve_rgba(
     bytes(&pixels[out_start..out_end])
 }
 
+const DOWNSAMPLE_MIN_SIGMA: f32 = 8.0;
+const DOWNSAMPLE_MIN_SIDE: usize = 128;
+const DOWNSAMPLE_MIN_AREA: usize = 16_384;
+const CELLS_PER_SIGMA: f32 = 4.0;
+const MAX_DOWNSAMPLE: usize = 16;
+
+struct AxisPlan {
+    d: usize,
+    origin: i64,
+    out_len: usize,
+    g: Range<i64>,
+    g_out: Range<i64>,
+    g_src: Range<i64>,
+    src: Range<i64>,
+    weights: Vec<f32>,
+}
+
+fn downsample_factor(sigma: f32) -> usize {
+    if !sigma.is_finite() || sigma < DOWNSAMPLE_MIN_SIGMA - 1e-3 {
+        return 1;
+    }
+    (((sigma + 1e-3) / CELLS_PER_SIGMA).floor() as usize).clamp(2, MAX_DOWNSAMPLE)
+}
+
+fn variance_subtracted(d: usize) -> f32 {
+    if d <= 1 {
+        return 0.0;
+    }
+    let df = d as f32;
+    let interp: f32 = (0..d)
+        .map(|i| { let u = (i as f32 + 0.5) / df - 0.5; let t = u - u.floor(); t * (1.0 - t) })
+        .sum();
+    (df * df - 1.0) / 12.0 + interp * df
+}
+
+fn cell_coord(i: usize, d: usize) -> (i64, f32) {
+    if d <= 1 {
+        return (i as i64, 0.0);
+    }
+    let (num, den) = (2 * i as i64 + 1 - d as i64, 2 * d as i64);
+    (num.div_euclid(den), num.rem_euclid(den) as f32 / den as f32)
+}
+
+fn build_axis_plan(
+    out_range: &Range<i64>,
+    used_range: &Range<i64>,
+    layer_range: &Range<i64>,
+    sigma: f32,
+    d: usize,
+) -> AxisPlan {
+    let (origin, out_len) = (out_range.start, (out_range.end - out_range.start) as usize);
+    let (g_out, weights) = if d <= 1 {
+        (0..out_len as i64, kernel(sigma))
+    } else {
+        let sigma_lo = (sigma * sigma - variance_subtracted(d)).max(0.0).sqrt() / d as f32;
+        (cell_coord(0, d).0..cell_coord(out_len - 1, d).0 + 2, kernel(sigma_lo))
+    };
+    let reach = (weights.len() / 2) as i64;
+    let (active_lo, active_hi) = (used_range.start.max(layer_range.start), used_range.end.min(layer_range.end));
+    let di = d as i64;
+    let g_src_lo = ((active_lo - origin).div_euclid(di)).max(g_out.start - reach);
+    let g_src_hi = ((active_hi - 1 - origin).div_euclid(di) + 1).min(g_out.end + reach);
+    if active_lo >= active_hi || g_src_lo >= g_src_hi {
+        return AxisPlan { d, origin, out_len, g: 0..0, g_out, g_src: 0..0, src: 0..0, weights: Vec::new() };
+    }
+    let g = g_out.start.min(g_src_lo)..g_out.end.max(g_src_hi);
+    let src = (origin + g_src_lo * di).max(active_lo)..(origin + g_src_hi * di).min(active_hi);
+    AxisPlan { d, origin, out_len, g, g_out, g_src: g_src_lo..g_src_hi, src, weights }
+}
+
+fn upsample_table(plan: &AxisPlan, out_grid_len: usize) -> Vec<(usize, f32, f32)> {
+    (0..plan.out_len)
+        .map(|i| {
+            let (j, t) = cell_coord(i, plan.d);
+            let idx = (j - plan.g_out.start) as usize;
+            if idx + 1 < out_grid_len { (idx, 1.0 - t, t) }
+            else if out_grid_len >= 2 { (out_grid_len - 2, 0.0, 1.0) }
+            else { (0, 1.0, 0.0) }
+        })
+        .collect()
+}
+
+fn convolve_downsampled_rgba(
+    layer: &PictureLayer,
+    ax: &AxisPlan,
+    ay: &AxisPlan,
+    tint: impl Fn(&mut [f32; 4]) + Sync,
+) -> Vec<u8> {
+    let (out_w, out_h) = (ax.out_len, ay.out_len);
+    let mut bgra = vec![0u8; out_w * out_h * 4];
+    if ax.g_src.is_empty() || ay.g_src.is_empty() {
+        return bgra;
+    }
+    let (gw, gh) = ((ax.g.end - ax.g.start) as usize, (ay.g.end - ay.g.start) as usize);
+    let (src_gw, src_gh) = ((ax.g_src.end - ax.g_src.start) as usize, (ay.g_src.end - ay.g_src.start) as usize);
+    let (out_gw, out_gh) = ((ax.g_out.end - ax.g_out.start) as usize, (ay.g_out.end - ay.g_out.start) as usize);
+    let (src_x0, src_y0) = ((ax.g_src.start - ax.g.start) as usize, (ay.g_src.start - ay.g.start) as usize);
+    let (out_x_off, out_y0) = ((ax.g_out.start - ax.g.start) as usize * 4, (ay.g_out.start - ay.g.start) as usize);
+    let (grid_row, out_row, row_bytes) = (gw * 4, out_gw * 4, out_w * 4);
+    let mut grid = vec![0.0_f32; gh * grid_row];
+    let whole = layer.area();
+    let stride = (whole.columns.end - whole.columns.start) as usize * 4;
+    let layer_bgra = layer.bgra();
+    let (dx, dy) = (ax.d, ay.d);
+    let src_col_off = (ax.src.start - whole.columns.start) as usize * 4;
+    let src_w = (ax.src.end - ax.src.start) as usize;
+    let first_rem = (ax.src.start - ax.origin).rem_euclid(dx as i64) as usize;
+    let inv_area = 1.0 / (dx * dy) as f32;
+    let ds_workers = workers(((ay.src.end - ay.src.start) as usize).saturating_mul(src_w) * 6, src_gh);
+    let ds_chunk = src_gh.div_ceil(ds_workers).max(1);
+    share(
+        grid[src_y0 * grid_row..(src_y0 + src_gh) * grid_row].chunks_mut(ds_chunk * grid_row).enumerate(),
+        ds_workers,
+        |(part_idx, part)| {
+            let gy0 = ay.g_src.start + (part_idx * ds_chunk) as i64;
+            for lgy in 0..part.len() / grid_row {
+                let gy = gy0 + lgy as i64;
+                let y_lo = (ay.origin + gy * dy as i64).max(ay.src.start);
+                let y_hi = (ay.origin + (gy + 1) * dy as i64).min(ay.src.end);
+                let dst_row = &mut part[lgy * grid_row..(lgy + 1) * grid_row].as_chunks_mut::<4>().0[src_x0..src_x0 + src_gw];
+                for y in y_lo..y_hi {
+                    let start = (y - whole.rows.start) as usize * stride + src_col_off;
+                    let src_px = layer_bgra[start..start + src_w * 4].as_chunks::<4>().0;
+                    let (mut col, mut gx, mut step) = (0, 0, if first_rem > 0 { dx - first_rem } else { dx });
+                    while col < src_w {
+                        let take = step.min(src_w - col);
+                        let mut acc = [0.0_f32; 4];
+                        for px in &src_px[col..col + take] {
+                            let mut c = px.map(|b| f32::from(b) * (1.0 / 255.0));
+                            tint(&mut c);
+                            for k in 0..4 { acc[k] += c[k]; }
+                        }
+                        for k in 0..4 { dst_row[gx][k] += acc[k]; }
+                        col += take;
+                        gx += 1;
+                        step = dx;
+                    }
+                }
+                for dst in dst_row.iter_mut() {
+                    for c in dst.iter_mut() { *c *= inv_area; }
+                }
+            }
+        },
+    );
+    convolve(&mut grid, gw, gh, true, &ax.weights, false);
+    convolve(&mut grid, gw, gh, false, &ay.weights, false);
+    let x_table = upsample_table(ax, out_gw);
+    let up_workers = workers(out_w.saturating_mul(out_h).saturating_mul(6), out_h);
+    let up_chunk = out_h.div_ceil(up_workers).max(1);
+    share(bgra.chunks_mut(up_chunk * row_bytes).enumerate(), up_workers, |(part_idx, out_part)| {
+        let y0 = part_idx * up_chunk;
+        let (mut row_tmp, mut out_floats) = (vec![0.0_f32; out_gw.max(2) * 4], vec![0.0_f32; row_bytes]);
+        for ly in 0..out_part.len() / row_bytes {
+            let (jy, ty) = cell_coord(y0 + ly, dy);
+            let y_idx = (jy - ay.g_out.start) as usize;
+            if y_idx + 1 < out_gh {
+                let wy0 = 1.0 - ty;
+                let r0 = &grid[(out_y0 + y_idx) * grid_row + out_x_off..][..out_row];
+                let r1 = &grid[(out_y0 + y_idx + 1) * grid_row + out_x_off..][..out_row];
+                for i in 0..out_row { row_tmp[i] = r0[i] * wy0 + r1[i] * ty; }
+            } else {
+                row_tmp[..out_row].copy_from_slice(&grid[(out_y0 + out_gh - 1) * grid_row + out_x_off..][..out_row]);
+            }
+            let tmp_px = row_tmp.as_chunks::<4>().0;
+            for (dst, &(jx, wx0, wx1)) in out_floats.as_chunks_mut::<4>().0.iter_mut().zip(&x_table) {
+                let (p0, p1) = (tmp_px[jx], tmp_px[jx + 1]);
+                for k in 0..4 { dst[k] = p0[k] * wx0 + p1[k] * wx1; }
+            }
+            bytes_into(&out_floats, &mut out_part[ly * row_bytes..(ly + 1) * row_bytes]);
+        }
+    });
+    bgra
+}
+
 impl Soft {
     #[cfg(test)]
     pub fn new(
@@ -577,7 +755,7 @@ impl Soft {
         sigma: f32,
         scale: f64,
         interpolate: bool,
-        tint: impl Fn(&mut [f32; 4]),
+        tint: impl Fn(&mut [f32; 4]) + Sync,
     ) -> Result<Option<Self>, Error> {
         Self::new_in(
             layer,
@@ -597,7 +775,7 @@ impl Soft {
         scale: f64,
         limit: Option<&Area>,
         options: BlurOptions,
-        tint: impl Fn(&mut [f32; 4]),
+        tint: impl Fn(&mut [f32; 4]) + Sync,
     ) -> Result<Option<Self>, Error> {
         let used = layer.used();
         if used.columns.is_empty() || used.rows.is_empty() {
@@ -605,12 +783,17 @@ impl Soft {
         }
         let across = axis_kernel(&canvas_whole.columns, sigma, scale);
         let down = axis_kernel(&canvas_whole.rows, sigma, scale);
+        let sigmas = (
+            axis_sigma(&canvas_whole.columns, sigma, scale),
+            axis_sigma(&canvas_whole.rows, sigma, scale),
+        );
         Self::convolve_in(
             layer,
             canvas_whole,
             limit,
             &across,
             &down,
+            sigmas,
             options,
             tint,
         )
@@ -622,8 +805,9 @@ impl Soft {
         limit: Option<&Area>,
         across: &[f32],
         down: &[f32],
+        sigmas: (f32, f32),
         options: BlurOptions,
-        tint: impl Fn(&mut [f32; 4]),
+        tint: impl Fn(&mut [f32; 4]) + Sync,
     ) -> Result<Option<Self>, Error> {
         let used = layer.used();
         if used.columns.is_empty() || used.rows.is_empty() {
@@ -659,20 +843,37 @@ impl Soft {
             ..out_cols
                 .end
                 .max(out_cols.end.saturating_add(reach_x).min(used.columns.end));
-        let pass = Convolution {
-            h_cols: &h_cols,
-            out_cols: &out_cols,
-            drawn_rows: &drawn_rows,
-            out_rows: &out_rows,
-            across,
-            down,
-        };
-        let bgra = match mode {
-            ChannelMode::Rgba => convolve_rgba(layer, pass, tint),
-            ChannelMode::AlphaOnly | ChannelMode::Uniform => convolve_single_channel(layer, pass, mode, alpha_scale),
-        };
         let width = (out_cols.end - out_cols.start) as usize;
         let height = (out_rows.end - out_rows.start) as usize;
+        let (sx, sy) = sigmas;
+        let dx = downsample_factor(sx);
+        let dy = downsample_factor(sy);
+        let bgra = if mode == ChannelMode::Rgba
+            && width.max(height) >= DOWNSAMPLE_MIN_SIDE
+            && width.saturating_mul(height) >= DOWNSAMPLE_MIN_AREA
+            && dx > 1
+            && dy > 1
+        {
+            let layer_whole = layer.area();
+            let ax = build_axis_plan(&out_cols, &used.columns, &layer_whole.columns, sx, dx);
+            let ay = build_axis_plan(&out_rows, &used.rows, &layer_whole.rows, sy, dy);
+            convolve_downsampled_rgba(layer, &ax, &ay, tint)
+        } else {
+            let pass = Convolution {
+                h_cols: &h_cols,
+                out_cols: &out_cols,
+                drawn_rows: &drawn_rows,
+                out_rows: &out_rows,
+                across,
+                down,
+            };
+            match mode {
+                ChannelMode::Rgba => convolve_rgba(layer, pass, tint),
+                ChannelMode::AlphaOnly | ChannelMode::Uniform => {
+                    convolve_single_channel(layer, pass, mode, alpha_scale)
+                }
+            }
+        };
         let frame = Frame {
             x: out_cols.start as f64,
             y: out_rows.start as f64,
@@ -1066,5 +1267,171 @@ mod tests {
                 "case {case} w={w} h={h} scale={scale} sigma={sigma} pattern={pattern} tight={use_tight}"
             );
         }
+    }
+
+    #[test]
+    fn downsampled_rgba_matches_full_res_and_single_channel_stays_exact() {
+        let (x0, y0, w, h) = (-17_i64, 13_i64, 256_usize, 224_usize);
+        let whole_frame = Frame { x: x0 as f64, y: y0 as f64, width: w as f64, height: h as f64 };
+        let mut layer = PictureLayer::covering(whole_frame).unwrap();
+        layer
+            .fill_round(
+                CornerClip {
+                    frame: Frame { x: (x0 + 48) as f64, y: (y0 + 36) as f64, width: 140.0, height: 120.0 },
+                    radius: 18.0,
+                    corners: [true; 4],
+                    smooth: false,
+                },
+                None,
+                Affine::IDENTITY,
+                [0.25, 0.55, 0.85, 0.9],
+            )
+            .unwrap();
+        for &(sigma, scale, mode, alpha_scale, interpolate) in &[
+            (8.0_f32, 1.0_f64, ChannelMode::Rgba, 1.0_f32, false),
+            (12.0, 1.0, ChannelMode::Rgba, 0.65, true),
+            (24.0, 1.0, ChannelMode::Rgba, 1.0, false),
+            (12.0, 1.0, ChannelMode::AlphaOnly, 1.0, false),
+            (12.0, 1.0, ChannelMode::Uniform, 0.5, false),
+            (24.0, 1.0, ChannelMode::AlphaOnly, 0.8, true),
+            (8.0, 1.5, ChannelMode::Uniform, 1.0, false),
+        ] {
+            let tint = |p: &mut [f32; 4]| match mode {
+                ChannelMode::AlphaOnly => *p = [0., 0., 0., p[3] * alpha_scale],
+                ChannelMode::Uniform => {
+                    let a = p[3] * alpha_scale;
+                    *p = [a, a, a, a];
+                }
+                ChannelMode::Rgba => {
+                    if alpha_scale != 1.0 {
+                        for c in p.iter_mut() {
+                            *c *= alpha_scale;
+                        }
+                    }
+                }
+            };
+            let mut ref_floats = floats(layer.bgra(), w, h, w * 4).unwrap();
+            ref_floats.as_chunks_mut::<4>().0.iter_mut().for_each(tint);
+            let look = Blur {
+                radius: sigma, radius_y: sigma, within: None, extends_edges: false,
+                linear_light: false, size: [w as f64 / scale, h as f64 / scale], scale,
+            };
+            assert!(blur(&mut ref_floats, w, h, &look));
+            let ref_bytes = bytes(&ref_floats);
+            let soft = Soft::new_in(
+                &layer, layer.area(), sigma, scale, None,
+                BlurOptions { interpolate, mode, alpha_scale }, tint,
+            ).unwrap().unwrap();
+            let mut actual = layer.empty();
+            composite_soft(&mut actual, &soft, Edges::frame(whole_frame)).unwrap();
+            if mode == ChannelMode::Rgba {
+                let max_diff = actual.bgra().iter().zip(&ref_bytes).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+                let mean_diff = actual.bgra().iter().zip(&ref_bytes)
+                    .map(|(a, b)| u64::from(a.abs_diff(*b))).sum::<u64>() as f64 / ref_bytes.len() as f64;
+                assert!(max_diff <= 2 && mean_diff < 0.25, "sigma={sigma} scale={scale} max={max_diff} mean={mean_diff}");
+            } else {
+                assert_eq!(actual.bgra(), &ref_bytes, "exact single-channel sigma={sigma} scale={scale}");
+            }
+        }
+        let across = axis_kernel(&layer.area().columns, 12.0, 1.0);
+        let down = axis_kernel(&layer.area().rows, 12.0, 1.0);
+        let sigmas = (axis_sigma(&layer.area().columns, 12.0, 1.0), axis_sigma(&layer.area().rows, 12.0, 1.0));
+        let limit = Area { columns: (x0 + 20)..(x0 + 180), rows: (y0 + 10)..(y0 + 190) };
+        let clipped = Soft::convolve_in(
+            &layer, layer.area(), Some(&limit), &across, &down, sigmas,
+            BlurOptions { interpolate: false, mode: ChannelMode::AlphaOnly, alpha_scale: 1.0 }, |_| (),
+        ).unwrap().unwrap();
+        assert_eq!(clipped.area(), &limit);
+        let empty = layer.empty();
+        assert!(Soft::convolve_in(
+            &empty, empty.area(), None, &across, &down, sigmas,
+            BlurOptions { interpolate: false, mode: ChannelMode::AlphaOnly, alpha_scale: 1.0 }, |_| (),
+        ).unwrap().is_none());
+        let disjoint = Area { columns: (x0 + 500)..(x0 + 700), rows: (y0 + 500)..(y0 + 700) };
+        assert!(Soft::convolve_in(
+            &layer, layer.area(), Some(&disjoint), &across, &down, sigmas,
+            BlurOptions { interpolate: false, mode: ChannelMode::Rgba, alpha_scale: 1.0 }, |_| (),
+        ).unwrap().is_none());
+        let mut small = PictureLayer::covering(Frame { x: 0., y: 0., width: 64., height: 64. }).unwrap();
+        small.fill_round(
+            CornerClip { frame: Frame { x: 16., y: 16., width: 32., height: 32. }, radius: 6., corners: [true; 4], smooth: false },
+            None, Affine::IDENTITY, [0.2, 0.4, 0.8, 0.9],
+        ).unwrap();
+        let mut small_ref = floats(small.bgra(), 64, 64, 64 * 4).unwrap();
+        assert!(blur(&mut small_ref, 64, 64, &Blur {
+            radius: 3.0, radius_y: 3.0, within: None, extends_edges: false,
+            linear_light: false, size: [64., 64.], scale: 1.0,
+        }));
+        let small_soft = Soft::new(&small, 3.0, 1.0, false, |_| ()).unwrap().unwrap();
+        let mut small_out = small.empty();
+        composite_soft(&mut small_out, &small_soft, Edges::frame(Frame { x: 0., y: 0., width: 64., height: 64. })).unwrap();
+        assert_eq!(small_out.bgra(), &bytes(&small_ref));
+    }
+
+    #[test]
+    fn downsampled_path_handles_tight_origin_anisotropic_and_one_col() {
+        let whole_area = Area { columns: -50..250, rows: -40..240 };
+        let mut tight = PictureLayer::covering(Frame { x: 20., y: 10., width: 140., height: 150. }).unwrap();
+        let mut pixels = vec![0u8; 140 * 150 * 4];
+        for r in 0..150 {
+            for c in 0..140 {
+                let i = (r * 140 + c) * 4;
+                pixels[i] = ((c * 3 + r) % 200) as u8;
+                pixels[i + 1] = ((r * 2 + c) % 200) as u8;
+                pixels[i + 2] = 180;
+                pixels[i + 3] = 200;
+            }
+        }
+        assert!(tight.ink().canvas_mut().replace_bytes(&pixels));
+        let soft = Soft::new_in(
+            &tight, &whole_area, 12.0, 1.0, None,
+            BlurOptions { interpolate: false, mode: ChannelMode::Rgba, alpha_scale: 1.0 }, |_| (),
+        ).unwrap().unwrap();
+        let mut ref_layer = PictureLayer::covering(Frame { x: -50., y: -40., width: 300., height: 280. }).unwrap();
+        ref_layer.composite(&tight, 1.0).unwrap();
+        let mut ref_floats = floats(ref_layer.bgra(), 300, 280, 300 * 4).unwrap();
+        assert!(blur(&mut ref_floats, 300, 280, &Blur {
+            radius: 12.0, radius_y: 12.0, within: None, extends_edges: false,
+            linear_light: false, size: [300., 280.], scale: 1.0,
+        }));
+        let mut actual = ref_layer.empty();
+        composite_soft(&mut actual, &soft, Edges::frame(Frame { x: -50., y: -40., width: 300., height: 280. })).unwrap();
+        let max_diff = actual.bgra().iter().zip(&bytes(&ref_floats)).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+        assert!(max_diff <= 2, "tight origin max_diff={max_diff}");
+        let (w, h) = (160_usize, 144_usize);
+        let mut layer = PictureLayer::covering(Frame { x: 0.0, y: 0.0, width: w as f64, height: h as f64 }).unwrap();
+        let mut pixels = vec![0u8; w * h * 4];
+        for r in 20..h - 20 {
+            for c in 24..w - 24 {
+                let i = (r * w + c) * 4;
+                pixels[i] = ((c * 5 + r * 3) % 200) as u8;
+                pixels[i + 1] = ((r * 7 + c) % 200) as u8;
+                pixels[i + 2] = 180;
+                pixels[i + 3] = 220;
+            }
+        }
+        assert!(layer.ink().canvas_mut().replace_bytes(&pixels));
+        let whole = layer.area().clone();
+        for &(sx, sy) in &[(7.938_f32, 8.0_f32), (8.0, 7.938), (1.0, 12.0), (12.0, 1.0)] {
+            let (across, down) = (kernel(sx), kernel(sy));
+            let mut ref_floats = floats(layer.bgra(), w, h, w * 4).unwrap();
+            assert!(loom_pixels::convolve(&mut ref_floats, w, h, true, &across, false));
+            assert!(loom_pixels::convolve(&mut ref_floats, w, h, false, &down, false));
+            let ref_bytes = bytes(&ref_floats);
+            let soft = Soft::convolve_in(
+                &layer, &whole, Some(&whole), &across, &down, (sx, sy),
+                BlurOptions { interpolate: false, mode: ChannelMode::Rgba, alpha_scale: 1.0 }, |_| (),
+            ).unwrap().unwrap();
+            assert_eq!(soft.bgra(), &ref_bytes, "exact fallback sx={sx} sy={sy}");
+            let ax = build_axis_plan(&whole.columns, &layer.used().columns, &whole.columns, sx, downsample_factor(sx));
+            let ay = build_axis_plan(&whole.rows, &layer.used().rows, &whole.rows, sy, downsample_factor(sy));
+            let got = convolve_downsampled_rgba(&layer, &ax, &ay, |_| ());
+            let max_diff = got.iter().zip(&ref_bytes).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+            assert!(max_diff <= 2, "direct downsampled sx={sx} sy={sy} max_diff={max_diff}");
+        }
+        let one_col = Area { columns: 0..1, rows: 0..h as i64 };
+        let ax1 = build_axis_plan(&one_col.columns, &layer.used().columns, &whole.columns, 12.0, 1);
+        let ay1 = build_axis_plan(&one_col.rows, &layer.used().rows, &whole.rows, 12.0, 3);
+        assert_eq!(convolve_downsampled_rgba(&layer, &ax1, &ay1, |_| ()).len(), h * 4);
     }
 }

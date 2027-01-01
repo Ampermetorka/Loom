@@ -4,7 +4,7 @@
 
 use super::{
     PaintError, Painter,
-    blur::{BlurOptions, ChannelMode, Soft, axis_kernel, composite_soft},
+    blur::{BlurOptions, ChannelMode, Soft, axis_kernel, axis_sigma, composite_soft},
     corners,
 };
 use crate::{
@@ -214,6 +214,10 @@ impl Painter<'_> {
         }
         let across = axis_kernel(&whole_area.columns, shadow.blur, self.scale);
         let down = axis_kernel(&whole_area.rows, shadow.blur, self.scale);
+        let sigmas = (
+            axis_sigma(&whole_area.columns, shadow.blur, self.scale),
+            axis_sigma(&whole_area.rows, shadow.blur, self.scale),
+        );
         let reach_x = (across.len() / 2) as i64;
         let reach_y = (down.len() / 2) as i64;
         let out_cols = box_cols.start.saturating_sub(reach_x).max(vis_cols.start)
@@ -247,6 +251,7 @@ impl Painter<'_> {
             Some(&out_area),
             &across,
             &down,
+            sigmas,
             BlurOptions { interpolate: false, mode, alpha_scale: 1.0 },
             |_| (),
         )? {
