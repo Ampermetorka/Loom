@@ -39,7 +39,7 @@ extension LoomGlassTier: GlassLifecycleTier, LoomGlassTierMember {}
 extension LoomHostedGlassGroupSlot: GlassLifecycleGroup {}
 extension LoomHostedGlassSlot: GlassLifecycleMember {}
 
-extension LoomGlassHost {
+extension LoomPageLayers {
     func applyGlassGroup(_ l: LoomLayer, spacing: CGFloat) {
         let update = GlassGroupLifecyclePolicy.Update(existing: l.surface?.glassGroup?.spacing, spacing: spacing,
                                                       hasFactory: glassGroupFactory != nil, hasHost: hostView != nil)

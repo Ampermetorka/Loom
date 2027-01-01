@@ -128,12 +128,6 @@ class LoomLayer: LoomMotionLayer {
         set { ownerLink = newValue?.link }
     }
     final var surface: LoomSurface?
-    final var isDisplacementMap = false {
-        didSet {
-            name = isDisplacementMap ? LoomBackdropDisplacement.mapName : nil
-            zPosition = isDisplacementMap ? -1 : 0
-        }
-    }
     final var inactivePauseMark: UInt32 = 0
     var rasterSpace = LoomRasterSpace.sRGB
     var hosted: LoomHostedLayer?
@@ -207,15 +201,7 @@ class LoomLayer: LoomMotionLayer {
     func configure(_ e: Element, theme: LoomTheme) {}
 }
 
-protocol LoomSurfaceHost: LoomMaterialHost {
-    var effectBudget: LoomEffectBudget? { get }
-    var emitterGate: LoomUserActionGate { get set }
-    var particleEmitters: NSHashTable<LoomEmitterLayer>? { get set }
-    var dustFrozen: Bool { get }
-    func applyGlass(_ layer: LoomLayer, _ style: LoomBackdropStyle)
-}
-
-extension LoomSurfaceHost {
+extension LoomPageLayers {
     var limits: LoomLimits { LoomLimits.of(trust) }
 
     func applyBackdropSurface(_ l: LoomLayer, _ s: LoomBackdropStyle) {

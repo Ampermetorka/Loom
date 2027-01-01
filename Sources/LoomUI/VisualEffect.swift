@@ -197,7 +197,6 @@ final class LoomMaterial {
     private var radius: CGFloat = -1
     private var masks: (tint: LoomMaterialLayer, backdrop: LoomMaterialLayer)?
     private var host: LoomMaterialLayer?
-    var scaledShapeMask = false
 
     init() {
         root.anchorPoint = .zero
@@ -291,7 +290,6 @@ final class LoomMaterial {
         followsWindow = false
         activeTint = nil
         inactiveTint = nil
-        scaledShapeMask = false
         if root.maskedCorners != LoomCornerRadii.all { root.maskedCorners = LoomCornerRadii.all }
         root.removeFromSuperlayer()
         root.removeAllAnimations()
@@ -300,14 +298,7 @@ final class LoomMaterial {
     }
 }
 
-protocol LoomMaterialHost: LoomEffectHost {
-    var windowInactive: Bool { get set }
-    var followingMaterials: NSHashTable<LoomMaterial> { get }
-    var materialPool: [LoomMaterialKey: [LoomMaterial]] { get set }
-    var materialTint: (value: Value, generation: Int, color: CGColor)? { get set }
-}
-
-extension LoomMaterialHost {
+extension LoomPageLayers {
     func applyMaterial(_ l: LoomLayer, _ s: LoomBackdropStyle) {
         let v = s.backdrop
         guard let name = LoomSurfaceValues.field(v, "material")?.text, let material = LoomMaterialTemplates.material(name) else {
@@ -352,13 +343,6 @@ extension LoomMaterialHost {
         if m.root.maskedCorners != corners { m.root.maskedCorners = corners }
         m.layout(size: l.bounds.size, radius: edge == .template ? s.cornerRadius : l.modelCornerRadius)
         m.mask(edge == .layer ? nil : LoomSurfaceValues.field(s.mask, "image").flatMap { theme.images?($0.text) })
-        if edge != .template, let shape = l.mask as? LoomPathLayer {
-            if shape.contentsScale != l.contentsScale { shape.contentsScale = l.contentsScale }
-            m.scaledShapeMask = true
-        } else if m.scaledShapeMask {
-            m.scaledShapeMask = false
-            if let shape = l.mask as? LoomPathLayer, shape.contentsScale != 1 { shape.contentsScale = 1 }
-        }
     }
 
     func setWindowInactive(_ inactive: Bool) {
