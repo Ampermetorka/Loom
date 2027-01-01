@@ -15,7 +15,6 @@ public extension LoomNavigationStage {
 }
 
 extension LoomView {
-    static let environmentDirectionSlot = "env.rtl"
     private(set) static var liveViews = LoomWeakSet<LoomView>()
     static var liveSplits = LoomWeakSet<LoomSplit>()
     static var liveSections = LoomWeakSet<LoomSections>()
@@ -34,8 +33,8 @@ extension LoomView {
     }
 
     func syncEnvironmentDirection() {
-        guard layoutEngine.rightToLeft || runtime.value(of: LoomView.environmentDirectionSlot) == .bool(true) else { return }
-        runtime.set(LoomView.environmentDirectionSlot, .bool(layoutEngine.rightToLeft))
+        guard layoutEngine.rightToLeft || runtime.value(of: LoomDisplaySettings.directionSlot) == .bool(true) else { return }
+        runtime.set(LoomDisplaySettings.directionSlot, .bool(layoutEngine.rightToLeft))
     }
 
     func applyLayoutDirection() {

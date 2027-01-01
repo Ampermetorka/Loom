@@ -2,9 +2,9 @@ import Foundation
 import LoomCore
 import LoomGeometry
 
-extension LoomView {
-    static let installScrollLibrary: Void = {
-        for (name, parse) in LoomScrollRequest.actions {
+extension LoomScrollRequest {
+    static let installed: Void = {
+        for (name, parse) in actions {
             LoomStandardLibrary.pluginActions[name] = { args, call in
                 guard let request = parse(args) else { return }
                 #if os(macOS)
@@ -14,7 +14,9 @@ extension LoomView {
             }
         }
     }()
+}
 
+extension LoomView {
     func requestScroll(_ request: LoomScrollRequest) { scrollRequests.append(request); loomRuntimeNeedsFlush(runtime) }
 
     func performScrollRequests() {

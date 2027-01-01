@@ -94,7 +94,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     package override var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
         didSet {
             guard userInterfaceLayoutDirection != oldValue else { return }
-            session.set(LoomView.environmentDirectionSlot, .bool(userInterfaceLayoutDirection == .rightToLeft))
+            session.set(LoomDisplaySettings.directionSlot, .bool(userInterfaceLayoutDirection == .rightToLeft))
             needsLayout = true
         }
     }
@@ -134,7 +134,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         renderer.images = source
         renderer.hostedLayers = layers
         super.init(frame: frame)
-        _ = (LoomView.installScrollLibrary, LoomView.installEffectsLibrary)
+        _ = (LoomScrollRequest.installed, LoomOverlayEffects.installed)
         clipsToBounds = false
         wantsLayer = true
         layerContentsRedrawPolicy = .never
@@ -590,19 +590,19 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         if silent { send([.int(16), .string(id), .int(2)]) }
         else {
             if session.document.has(.textField) { _ = focusField(id: id, selectAll: true) }
-            LoomView.beep()
+            LoomModalMorph.beep()
         }
     }
     package func shakeWhole(id: String) {
         shakeLayers(id: id)
-        LoomView.beep()
+        LoomModalMorph.beep()
     }
     private func shakeLayers(id: String) {
         updateNow()
-        namedLayers(id: id, captures: false)?.forEach(LoomView.addShake)
+        namedLayers(id: id, captures: false)?.forEach { $0.shakeSideways() }
         guard !slots.mounts.isEmpty, var inside = session.handle?.observe([.string("mediaInside"), .string(id)]) else { return }
         while let key = inside.integer(8) {
-            if let layer = (slots.mounts[key]?.element.renderObject as? LoomNativeControl)?.view.layer { LoomView.addShake(to: layer) }
+            if let layer = (slots.mounts[key]?.element.renderObject as? LoomNativeControl)?.view.layer { layer.shakeSideways() }
         }
     }
     private func hostField(id: String) -> (element: Element, input: LoomNativeTextInput)? {
@@ -1065,7 +1065,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
                 if last != frame { framed.slotChanged(frame) }
             } else {
                 if child.frame != frame { child.frame = frame }
-                clips = LoomView.clipNative(control, at: frame, ancestors: element.parent, isFlipped: isFlipped) { $0.frame }
+                clips = HostedClipPlan.clip(control, at: frame, ancestors: element.parent, isFlipped: isFlipped) { $0.frame }
             }
             let level = mount.flags & 8 != 0 ? 2 : mount.isRaised && (display.raisesInScrolls || mount.scrolls.last?.1.isEmpty == true) ? 1 : 0
             if layer.zPosition != CGFloat(level * 2) { LoomLayerTransaction.still { layer.zPosition = CGFloat(level * 2) } }
@@ -1157,7 +1157,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         if acceptsFirstResponder { window?.makeFirstResponder(self) }
         guardTyping()
     }
-    package func beep() { LoomView.beep() }
+    package func beep() { LoomModalMorph.beep() }
     package func putText(_ text: String) { LoomHostPasteboard.copy(text) }
     package func showCursor(_ name: String, at point: CGPoint) {
         let hosted = pointerCursor?(point), cursor = hosted ?? LoomHostCursor.named(name)
@@ -1589,7 +1589,7 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextInp
             return
         } else if event.keyCode == 48 {
             traverse(forward: !event.modifierFlags.contains(.shift))
-        } else if let name = LoomView.shortcutKeyName(event), send([.int(4), .string(name), .bool(event.isARepeat)]) {
+        } else if let name = event.shortcutName, send([.int(4), .string(name), .bool(event.isARepeat)]) {
             return
         } else if event.keyCode == 53, send([.int(16), .null]) {
             return

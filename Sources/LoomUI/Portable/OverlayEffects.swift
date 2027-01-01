@@ -61,8 +61,10 @@ protocol LoomOverlayEffectHost: LoomPageView {
     func finishOverlay(after duration: Double, _ work: @escaping () -> Void)
 }
 
-extension LoomView: LoomOverlayEffectHost {
-    static let installEffectsLibrary: Void = {
+extension LoomView: LoomOverlayEffectHost {}
+
+extension LoomOverlayEffects {
+    static let installed: Void = {
         LoomStandardLibrary.pluginActions["effects.play"] = { args, call in
             guard let view = call.origin as? any LoomOverlayEffectHost, args.count >= 2, let name = args[0].asString, let at = args[1].asString else { return }
             view.playOverlayEffect(name, at: at, options: args.count > 2 ? args[2] : .null, call: call)

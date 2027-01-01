@@ -49,7 +49,7 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
         renderer.pagers = runtime.hasPagers
         LoomAccessibilityDisplay.adopt(runtime)
         if let environment = environment as? ContextEnvironment { (environment.theme, environment.textSystem) = (theme, pipeline.textSystem) }
-        _ = LoomView.installScrollLibrary
+        _ = LoomScrollRequest.installed
         layer.host = self
         layer.anchorPoint = .zero
         layer.bounds = CGRect(origin: .zero, size: size)

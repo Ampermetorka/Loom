@@ -809,9 +809,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
         let theme = liveTheme?(theme) ?? theme
         #endif
-        _ = LoomView.installScrollLibrary
+        _ = LoomScrollRequest.installed
         _ = LoomHaptics.installed
-        _ = LoomView.installEffectsLibrary
+        _ = LoomOverlayEffects.installed
         let tokens = LoomDocumentTokenState(document: document, initialState: initialState)
         let tokenTheme = theme.applyingDocumentTokens(document.meta, state: tokens.value)
         self.tokenBase = LoomTheme.usesDocumentTokens(document.meta) ? theme : nil
@@ -1691,107 +1691,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func clipToAncestors(_ control: LoomNativeControl, _ e: Element, _ frame: CGRect, in content: CALayer?, followsScroll: Bool, unposed: Bool) {
         let plane = scenePlane(of: control), cuts = plane == nil ? HostedClipPlan.cuts(frame, by: rustPage?.slotClips(e, in: content, strips: control.clipsToScrollViewport) ?? [], overflows: control.drawsOutsideFrame) : []
-        let owners = LoomView.clipNative(control, at: frame, ancestors: e.parent, isFlipped: isFlipped, followsScroll: followsScroll, plane: plane, cuts: cuts) { candidate in
+        let owners = HostedClipPlan.clip(control, at: frame, ancestors: e.parent, isFlipped: isFlipped, followsScroll: followsScroll, plane: plane, cuts: cuts) { candidate in
             unposed ? unposedFrameInRoot(candidate) : rustPage?.inputFrame(candidate, in: content) ?? content.flatMap({ renderer.layerFrame(candidate, in: $0) }) ?? renderer.layerFrameInRoot(candidate)
         }
         clipOwners[ObjectIdentifier(e)] = owners.isEmpty ? nil : owners
     }
-
-    static func clipNative(_ control: LoomNativeControl, at frame: CGRect, ancestors first: Element?, isFlipped: Bool, followsScroll: Bool = false, plane: CALayer? = nil, cuts: [HostedClipPlan.Shape] = [],
-                           rectOf: (Element) -> CGRect?) -> [ObjectIdentifier] {
-        let view = control.view
-        var plan = HostedClipPlan(frame: frame, flipsY: view.isFlipped != isFlipped, overflows: control.drawsOutsideFrame)
-        let viewports = control.clipsToScrollViewport
-        var paths: [CGPath] = []
-        var owners: [ObjectIdentifier] = []
-        var ancestor = first
-        while let candidate = ancestor {
-            if followsScroll, candidate.kind == .scroll { break }
-            ancestor = candidate.parent
-            guard let clip = HostedClipPlan.clip(of: candidate, viewports: viewports) else { continue }
-            var corners = clip == .viewport ? nil : LoomCornerRadii(candidate.style.corners, fallback: candidate.style.cornerRadius)
-            let maximum = clip == .viewport ? 0 : corners.map { max($0.topLeading, $0.topTrailing, $0.bottomLeading, $0.bottomTrailing) } ?? candidate.style.cornerRadius
-            guard let rect = rectOf(candidate) else { continue }
-            if case let .record(spec) = candidate.style.mask, let data = spec["path"]?.asString,
-               let path = (candidate.renderObject as? CALayer).map({ ($0.mask as? LoomPathMask).flatMap { $0.lineWidth == 0 ? $0.path : nil } }) ?? LoomPathData.path(data) {
-                let place = plan.place(rect)
-                var transform = CGAffineTransform(a: 1, b: 0, c: 0, d: place.scaleY, tx: place.origin.x, ty: place.origin.y)
-                if let localPath = path.copy(using: &transform) {
-                    plan.addPath()
-                    paths.append(localPath)
-                    owners.append(ObjectIdentifier(candidate))
-                }
-            }
-            let uniform = corners.map { $0.topLeading == $0.topTrailing && $0.topLeading == $0.bottomLeading && $0.topLeading == $0.bottomTrailing } ?? true
-            let radius = HostedClipPlan.radius(maximum, in: rect.size, unlimited: corners?.masked == true)
-            guard let local = plan.addBounds(rect, radius: radius, uniform: uniform, continuous: corners?.continuous ?? false) else { continue }
-            if plan.flipsY, var flipped = corners {
-                (flipped.topLeading, flipped.bottomLeading) = (flipped.bottomLeading, flipped.topLeading)
-                (flipped.topTrailing, flipped.bottomTrailing) = (flipped.bottomTrailing, flipped.topTrailing)
-                corners = flipped
-            }
-            paths.append(corners?.path(local) ?? CGPath(roundedRect: local, cornerWidth: radius, cornerHeight: radius, transform: nil))
-            owners.append(ObjectIdentifier(candidate))
-        }
-        for cut in cuts {
-            guard let local = plan.addBounds(cut.rect, radius: cut.radius, uniform: true, continuous: false) else { continue }
-            paths.append(CGPath(roundedRect: local, cornerWidth: cut.radius, cornerHeight: cut.radius, transform: nil))
-        }
-        let maskName = LoomNativeFollow.clipMaskName
-        if let plane {
-            let radius = plan.frameRadius
-            LoomLayerTransaction.still { (plane.cornerRadius, plane.masksToBounds) = (radius ?? 0, radius != nil) }
-        }
-        let host = plane ?? view.layer
-        if let layer = host, layer.masksToBounds, plan.isDrawn(byCornerRadius: layer.cornerRadius) { paths = [] }
-        guard !paths.isEmpty else {
-            if host?.mask?.name == maskName { host?.mask = nil }
-            return owners
-        }
-        view.wantsLayer = true
-        guard let layer = host ?? view.layer, layer.mask == nil || layer.mask?.name == maskName else { return owners }
-        LoomLayerTransaction.begin(animated: false)
-        var parent = layer
-        for path in paths {
-            let mask = (parent.mask as? CAShapeLayer) ?? CAShapeLayer()
-            if parent.mask !== mask {
-                mask.name = maskName
-                parent.mask = mask
-            }
-            mask.frame = CGRect(origin: .zero, size: frame.size)
-            if let continuous = plan.continuous, LoomView.shapesContinuousClip(mask, continuous.rect, radius: continuous.radius) {
-                if mask.path != nil { mask.path = nil }
-            } else {
-                LoomView.shapesContinuousClip(mask, nil, radius: 0)
-                if mask.path != path { mask.path = path }
-            }
-            parent = mask
-        }
-        if parent.mask?.name == maskName { parent.mask = nil }
-        LoomLayerTransaction.commit()
-        return owners
-    }
-
-    @discardableResult
-    static func shapesContinuousClip(_ mask: CAShapeLayer, _ rect: CGRect?, radius: CGFloat) -> Bool {
-        let existing = mask.sublayers?.first { $0.name == continuousClipName }
-        guard let rect, #available(macOS 10.15, *) else {
-            existing?.removeFromSuperlayer()
-            return false
-        }
-        let shape = existing ?? CALayer()
-        if existing == nil {
-            shape.name = continuousClipName
-            shape.backgroundColor = CGColor(gray: 0, alpha: 1)
-            shape.cornerCurve = .continuous
-            mask.addSublayer(shape)
-        }
-        if shape.frame != rect { shape.frame = rect }
-        if shape.cornerRadius != radius { shape.cornerRadius = radius }
-        return true
-    }
-
-    static let continuousClipName = "loom.clip.continuous"
 
     private func retire(_ control: AnyObject?) {
         guard let control else { return }
@@ -2006,23 +1910,21 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private var focusedFieldIsSecret: Bool { focusedFieldElement.map { !$0.style.secretField.isEmpty } ?? false }
 
-    static var beep: () -> Void = { NSSound.beep() }
-
     public func shake(id: String, silent: Bool = false) {
         if scheduled { update(force: false) }
         guard let root = element(id: id) ?? runtime.root else {
-            if !silent { LoomView.beep() }
+            if !silent { LoomModalMorph.beep() }
             return
         }
         switch LoomShakeMotion.plan(id: id, in: root, silent: silent) {
         case .none:
             break
         case .beep:
-            LoomView.beep()
+            LoomModalMorph.beep()
         case let .element(e, beep):
             (e.renderObject as? CodeFieldLayer)?.view = self
-            ((e.renderObject as? CALayer).map { [$0] } ?? attachmentLayers(id: id)).forEach(LoomView.addShake)
-            if beep { LoomView.beep() }
+            ((e.renderObject as? CALayer).map { [$0] } ?? attachmentLayers(id: id)).forEach { $0.shakeSideways() }
+            if beep { LoomModalMorph.beep() }
         case let .codeFieldEmptyCell(e):
             if let field = e.renderObject as? CodeFieldLayer {
                 field.view = self
@@ -2032,7 +1934,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if let input = materializedInput(e) {
                 if isSilent { input.shake(silent: true) } else { input.shake() }
             } else if !isSilent {
-                LoomView.beep()
+                LoomModalMorph.beep()
             }
         case .whole:
             break
@@ -2041,10 +1943,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public func shakeWhole(id: String) {
         if scheduled { update(force: false) }
-        defer { LoomView.beep() }
+        defer { LoomModalMorph.beep() }
         guard let container = element(id: id) else { return }
         let shown = showsRustRows ? attachmentLayers(id: id) : LoomLayerOrder.topLayers(container)
-        shown.forEach(LoomView.addShake)
+        shown.forEach { $0.shakeSideways() }
         var hosted = Set<ObjectIdentifier>()
         rustPage?.visitMedia(in: .string(id)) { hosted.insert(ObjectIdentifier($0)) }
         for (key, control) in natives {
@@ -2053,36 +1955,14 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             guard hosted.contains(key) || LoomShakeMotion.isDescendant(e, of: container)
                 || anchor.map({ field in shown.contains { LoomLayerOrder.reaches(field, $0) } }) == true else { continue }
             if control.view.layer == nil { control.view.wantsLayer = true }
-            if let layer = control.view.layer, !shown.contains(where: { LoomLayerOrder.reaches(layer, $0) }) { LoomView.addShake(to: layer) }
+            if let layer = control.view.layer, !shown.contains(where: { LoomLayerOrder.reaches(layer, $0) }) { layer.shakeSideways() }
         }
-    }
-
-    static func addShake(to layer: CALayer) {
-        let a = CGFloat(LoomShakeMotion.distance)
-        let animation = CABasicAnimation("position", from: NSValue(point: NSPoint(x: layer.position.x - a, y: layer.position.y)), to: NSValue(point: NSPoint(x: layer.position.x + a, y: layer.position.y)), seconds: LoomShakeMotion.step)
-        animation.repeatCount = Float(LoomShakeMotion.repeats)
-        animation.autoreverses = true
-        layer.add(animation, forKey: "position")
     }
 
     private func focusTextInput(near e: Element) -> Bool {
         guard let responder = LoomInputLookup.near(e, open: { (field: Element) -> NSResponder? in keyFieldResponder(field) ?? materializedInput(field)?.responder }) else { return false }
         if window?.firstResponder !== responder { window?.makeFirstResponder(responder) }
         return true
-    }
-
-    public static func renderLayerWithoutMask(_ layer: CALayer, in context: CGContext) {
-        guard let mask = layer.mask else {
-            layer.render(in: context)
-            return
-        }
-        if let layer = layer as? LoomLayer {
-            layer.renderWithoutMask(in: context)
-        } else {
-            layer.mask = nil
-            layer.render(in: context)
-            layer.mask = mask
-        }
     }
 
     public func nativeView(for e: Element) -> NSView? { nativeControl(for: e)?.view ?? rustPage?.nativeSlot(e).flatMap(nativeControl)?.view }
@@ -2438,7 +2318,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let isDown = l.animation(forKey: pressScaleKey)?.isRemovedOnCompletion == false
         guard let change = LoomPressScale(scale, pressed: on, isDown: isDown) else { return false }
         if l.edgeAntialiasingMask != [] { l.edgeAntialiasingMask = [] }
-        let a = pressSpring(keyPath: hostBackingScale == nil ? "transform.scale" : "transform", on: on)
+        let a = CASpringAnimation.press(hostBackingScale == nil ? "transform.scale" : "transform", on: on)
         if let hostBackingScale {
             let transforms = change.transforms(size: l.bounds.size, anchor: l.anchorPoint, backingScale: hostBackingScale)
             a.fromValue = NSValue(caTransform3D: CATransform3D(transforms.from))
@@ -2995,7 +2875,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if rustDeferredLayout, focused != nil || event.keyCode == 48 { updateIfPending(); _ = rustPage?.tabRing() }
         let name = LoomView.keyName(event)
         if let name, focusTakesKey(name) { rustPage?.focusKey(name, repeats: event.isARepeat); return }
-        if routesKeys, let routed = name ?? (routesShortcutKeys ? LoomView.shortcutKeyName(event) : nil),
+        if routesKeys, let routed = name ?? (routesShortcutKeys ? event.shortcutName : nil),
            handleTaking("key", [.string(routed), LoomView.keyModifiers(event.eventModifiers), .bool(event.isARepeat)], directInput: (routesShortcutKeys || routed == "return" || routed == "space") && !event.isARepeat) { return }
         if focused == nil, layerScrollMotion.keyDown(event) { return }
         if event.keyCode == 48 { return moveFocus(forward: !event.modifierFlags.contains(.shift)) }

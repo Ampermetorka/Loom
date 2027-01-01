@@ -591,7 +591,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         super.init(frame: frame)
         autoresizesSubviews = true
         adoptContextTextActions()
-        _ = Self.installEffectsLibrary
+        _ = LoomOverlayEffects.installed
         if let layoutDirection { userInterfaceLayoutDirection = layoutDirection } else { registerLiveView() }
         attachPlugins(for: document)
         rebuildSlots()

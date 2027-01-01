@@ -83,7 +83,7 @@ final class CodeFieldLayer: LoomPageKeyField {
         let last = spokenFocus
         spokenFocus = focusedCell
         if let cell = spokenFocus, cell != last { accessibilityCells[cell].announceFocus() }
-        if flags & 64 != 0 { LoomView.beep() }
+        if flags & 64 != 0 { LoomModalMorph.beep() }
         guard flags & 32 != 0, let reports = reply.count() else { return }
         for _ in 0..<reports {
             guard reply.count() != nil, let kind = reply.byte(), let value = reply.value() else { return }

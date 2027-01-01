@@ -1519,10 +1519,10 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertTrue(view.reservesNavigationKey("space"))
         XCTAssertFalse(view.reservesNavigationKey("up"))
 
-        let beep = LoomView.beep
+        let beep = LoomModalMorph.beep
         var beeps = 0
-        LoomView.beep = { beeps += 1 }
-        defer { LoomView.beep = beep }
+        LoomModalMorph.beep = { beeps += 1 }
+        defer { LoomModalMorph.beep = beep }
         view.shake(id: "missing", silent: true)
         view.shake(id: "box", silent: true)
         XCTAssertEqual(beeps, 0)

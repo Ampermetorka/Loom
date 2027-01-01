@@ -12,6 +12,8 @@ public struct LoomGlidePath {
 }
 
 extension LoomRowPins {
+    private static let hopTiming = LoomCurve.timingFunction(LoomTiming.bezier(0.5, 1.0 + 0.4 / 3.0, 1, 1))
+
     func transform(for element: Element) -> LoomPluginTransform? {
         shift(for: element).map { LoomPluginLayerPose.scale(x: 1, y: 1, movedBy: CGPoint(x: 0, y: $0)) }
     }
@@ -40,7 +42,7 @@ extension LoomRowPins {
             }
         }
         if let hop = move.hop {
-            let animation = LoomRowMotion.slide(from: CGPoint(x: 0, y: hop.distance), duration: hop.duration, timing: LoomCurve.timingFunction(LoomView.scrollTiming))
+            let animation = LoomRowMotion.slide(from: CGPoint(x: 0, y: hop.distance), duration: hop.duration, timing: Self.hopTiming)
             layer.add(animation, forKey: key)
         }
         if let glide, !move.glide.isEmpty {

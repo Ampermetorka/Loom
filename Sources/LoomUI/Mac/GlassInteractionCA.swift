@@ -154,7 +154,7 @@ extension LoomSpring {
     static let liftOff = LoomSpring(LoomGlassPressSpringParameters.liftOff)
 
     static let pressScale: LoomSpring = {
-        let spring = LoomView.pressSpring(keyPath: "transform", on: true)
+        let spring = CASpringAnimation.press("transform", on: true)
         let scaled = GlassInteractionPlan.scaledPressSpring(mass: spring.mass, stiffness: spring.stiffness, damping: spring.damping,
                                                              settlingDuration: spring.duration, targetDuration: GlassPressDispatchPolicy.duration)
         return LoomSpring(mass: scaled.mass, stiffness: scaled.stiffness, damping: scaled.damping)
@@ -214,6 +214,18 @@ enum LoomGlassTouch {
     }
 }
 
+extension CASpringAnimation {
+    static func press(_ keyPath: String, on: Bool) -> CASpringAnimation {
+        let parameters = GlassPressDispatchPolicy.spring
+        let spring = CASpringAnimation(keyPath, mass: parameters.mass, stiffness: parameters.stiffness, damping: parameters.damping)
+        let playback = GlassPressDispatchPolicy.playback(settlingDuration: spring.duration, pressed: on)
+        spring.speed = playback.speed
+        spring.isRemovedOnCompletion = playback.remove
+        spring.fillMode = .forwards
+        return spring
+    }
+}
+
 extension LoomView {
     private func pressGlass(on page: LoomRustPage, id: String, transform: CATransform3D?, spring: LoomSpring?) -> Bool {
         page.flushPendingSync()
@@ -232,16 +244,6 @@ extension LoomView {
         let transform = reducesControlMotion ? CATransform3DIdentity : transform
         guard let page = rustPage, glassLayer(id: id) != nil else { return false }
         return pressGlass(on: page, id: id, transform: transform, spring: spring)
-    }
-
-    static func pressSpring(keyPath: String, on: Bool) -> CASpringAnimation {
-        let parameters = GlassPressDispatchPolicy.spring
-        let spring = CASpringAnimation(keyPath, mass: parameters.mass, stiffness: parameters.stiffness, damping: parameters.damping)
-        let playback = GlassPressDispatchPolicy.playback(settlingDuration: spring.duration, pressed: on)
-        spring.speed = playback.speed
-        spring.isRemovedOnCompletion = playback.remove
-        spring.fillMode = .forwards
-        return spring
     }
 
     public static func glassPressTransform(size: CGSize, stretch: CGPoint) -> CATransform3D {

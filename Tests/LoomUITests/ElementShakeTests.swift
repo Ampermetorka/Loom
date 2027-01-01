@@ -24,10 +24,10 @@ final class ElementShakeTests: LoomUITestCase {
     }
 
     func countingBeeps(_ body: () throws -> Void) rethrows -> Int {
-        let saved = LoomView.beep
+        let saved = LoomModalMorph.beep
         var beeps = 0
-        LoomView.beep = { beeps += 1 }
-        defer { LoomView.beep = saved }
+        LoomModalMorph.beep = { beeps += 1 }
+        defer { LoomModalMorph.beep = saved }
         try body()
         return beeps
     }

@@ -333,8 +333,16 @@ public enum LoomLayerSnapshot {
     private static func renderAlone(_ layer: CALayer, in context: CGContext) {
         let opacity = layer.opacity
         if opacity != 1 { layer.opacity = 1 }
-        LoomView.renderLayerWithoutMask(layer, in: context)
+        renderWithoutMask(layer, in: context)
         if opacity != 1 { layer.opacity = opacity }
+    }
+
+    static func renderWithoutMask(_ layer: CALayer, in context: CGContext) {
+        guard let mask = layer.mask else { return layer.render(in: context) }
+        if let layer = layer as? LoomLayer { return layer.renderWithoutMask(in: context) }
+        layer.mask = nil
+        layer.render(in: context)
+        layer.mask = mask
     }
 
     private static func flipSublayers(of layer: CALayer, in context: CGContext) {

@@ -143,7 +143,7 @@ extension LoomHostedSubviewPressModel.Change {
         for subview in view.subviews where region.rect.contains(subview.frame) {
             guard let layer = subview.layer else { continue }
             let target = CATransform3D(region.transform(center: center, anchor: layer.position))
-            let spring = LoomView.pressSpring(keyPath: "transform", on: pressed)
+            let spring = CASpringAnimation.press("transform", on: pressed)
             let values = GlassPressDispatchPolicy.endpoints(pressed: pressed, identity: CATransform3DIdentity, target: target)
             spring.fromValue = NSValue(caTransform3D: values.from)
             spring.toValue = NSValue(caTransform3D: values.to)

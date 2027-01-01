@@ -153,7 +153,7 @@ final class ChatBubbleSliceMaskTests: XCTestCase {
         let context = try bitmap(size: size, scale: 1)
 
         LoomLayerTransaction.begin(animated: false)
-        LoomView.renderLayerWithoutMask(layer, in: context)
+        LoomLayerSnapshot.renderWithoutMask(layer, in: context)
         LoomLayerTransaction.commit()
 
         XCTAssertTrue(layer.mask === mask)

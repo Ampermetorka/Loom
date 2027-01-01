@@ -1,6 +1,7 @@
 public final class LoomDisplaySettings {
     public static let motionSlot = "env.reduceMotion"
     public static let transparencySlot = "env.reduceTransparency"
+    package static let directionSlot = "env.rtl"
 
     public var reduceMotion: () -> Bool
     public var reduceTransparency: () -> Bool

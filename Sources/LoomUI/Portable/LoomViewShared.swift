@@ -30,7 +30,6 @@ public extension LoomView {
     }
     static var showsRedraws = LoomRedrawMarks.shownAtStart { didSet { if showsRedraws != oldValue { LoomRedrawMarks.show(showsRedraws) } } }
     static var glideActive: Bool { LoomTraceClock.glideActive }
-    static let scrollTiming = LoomTiming.bezier(0.5, 1.0 + 0.4 / 3.0, 1, 1)
 
     var userActions: UInt64 { runtime.userActions }
 

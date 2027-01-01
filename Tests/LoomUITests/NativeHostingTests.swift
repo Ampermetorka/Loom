@@ -261,7 +261,7 @@ final class NativeHostingTests: LoomUITestCase {
         let cardRect = try XCTUnwrap(view.renderer.layerFrameInRoot(card))
         let frame = diamond.view.frame
         if #available(macOS 10.15, *) {
-            let shape = try XCTUnwrap(mask.sublayers?.first { $0.name == LoomView.continuousClipName })
+            let shape = try XCTUnwrap(mask.sublayers?.first { $0.name == HostedClipPlan.continuousClipName })
             XCTAssertEqual(shape.cornerCurve, .continuous)
             XCTAssertEqual(shape.cornerRadius, 20)
             XCTAssertEqual(shape.frame.size, cardRect.size)
@@ -296,7 +296,7 @@ final class NativeHostingTests: LoomUITestCase {
         let native = try XCTUnwrap(made)
         let mask = try XCTUnwrap(native.view.layer?.mask as? CAShapeLayer)
         XCTAssertEqual(mask.name, LoomNativeFollow.clipMaskName)
-        XCTAssertNil(mask.sublayers?.first { $0.name == LoomView.continuousClipName })
+        XCTAssertNil(mask.sublayers?.first { $0.name == HostedClipPlan.continuousClipName })
         let path = try XCTUnwrap(mask.path)
         XCTAssertEqual(path.boundingBox, CGRect(x: 0, y: 0, width: 200, height: 120))
         XCTAssertTrue(path.contains(CGPoint(x: 20 - 20 * cos(.pi / 4) + 0.5, y: 20 - 20 * sin(.pi / 4) + 0.5)))

@@ -34,7 +34,7 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
     var rescaling = false, tracking = false, liveResizing = false
     private weak var cachedScrollLayer: ScrollLayer?
     private var cachedScrollWindow: CGRect = .zero
-    var suppressesLayoutAnimations: Bool { liveResizing || rescaling || LoomView.isReplacingAppearance }
+    var suppressesLayoutAnimations: Bool { liveResizing || rescaling || LoomAppearance.isChanging }
     var trust: LoomTrust = .untrusted
     var effectBudget: LoomEffectBudget?
     var emitterGate = LoomUserActionGate(runsPerAction: LoomEffectBudget.plugin.emitters)
