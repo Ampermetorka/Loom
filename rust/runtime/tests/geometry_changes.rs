@@ -5,11 +5,12 @@ mod cells;
 pub mod layout_support;
 
 use cells::Cells;
-use layout_support::{bytes, open};
+use layout_support::{bytes, hosted, open, place_host};
 use loom_runtime::{
     layout::box_model::Size,
     layout::page::PageLayout,
     model::{SlotId, Trust, Value},
+    page::{HostPlacement, Surface},
     session::{Event, Input, Session},
 };
 
@@ -86,6 +87,50 @@ fn horizontal_offsets_start_at_leading_edge() {
 }
 
 #[test]
+fn a_host_reports_horizontal_scroll_only_on_final_placement() {
+    let data = bytes(HORIZONTAL_GEOMETRY);
+    for right_to_left in [false, true] {
+        let mut host = hosted(&data, &[], Trust::Untrusted);
+        let root = &host.session().instances()[0];
+        let (node, id) = (root.node.0, root.identity);
+        let viewport = Size { width: 100., height: 60. };
+        let mut published = -1;
+        for leading in [0, 30, 200] {
+            let x = (if right_to_left { 200 - leading } else { leading }) as f64;
+            let scroll = [(node, Some(id.0), [x, 0., 0., 0., 0., 0.], false, false)];
+            for layout_only in [true, false] {
+                let surface = Surface { viewport, right_to_left, layout_only, ..Surface::default() };
+                let options = HostPlacement {
+                    curve: None,
+                    heights: Vec::new(),
+                    holds_hidden_pages: false,
+                    resize: false,
+                    reflow: false,
+                    margin: 250.,
+                    least_pass_limit: 16_384,
+                    measures_per_view: 64,
+                    fractional: false,
+                };
+                host.place_host_frames(&mut Cells, surface, options, &scroll, Vec::new(), (false, 0, None)).unwrap();
+                assert_eq!(host.scroll_offsets(id).unwrap().0.x, x);
+                if !layout_only {
+                    published = leading;
+                }
+                let session = host.session();
+                assert_eq!(value(session, "offset"), Value::Int(published));
+                let bounds = value(session, "box");
+                if published < 0 {
+                    assert_eq!(bounds, Value::Null);
+                } else {
+                    assert_eq!(session.values().lookup(bounds, "x").unwrap(), Value::Int(published));
+                    assert_eq!(session.values().lookup(bounds, "fromTrailing").unwrap(), Value::Int(200 - published));
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn only_fitting_alternative_publishes() {
     let data = bytes(GEOMETRY_FITS);
     let mut session = open(&data, &[], Trust::Untrusted);
@@ -105,17 +150,21 @@ fn change_handler_receives_published_frame() {
     let data = bytes(GEOMETRY_CHANGED);
     let mut session = open(&data, &[], Trust::Untrusted);
     let mut page = PageLayout::default();
+    let mut host = hosted(&data, &[], Trust::Untrusted);
     for _ in 0..2 {
         show(&mut page, &mut session);
-        let bounds = value(&session, "box");
-        let expected = [("height", 20), ("rootX", 7), ("rootY", 5), ("width", 40)];
-        frame(&session, bounds, &expected);
-        let Value::List(seen) = value(&session, "seen") else {
-            panic!("expected onChange values")
-        };
-        let seen = session.values().list(seen).unwrap();
-        assert_eq!(seen.len(), 1);
-        frame(&session, seen[0], &expected);
+        place_host(&mut host, &mut Cells, Size { width: 100., height: 60. });
+        for session in [&session, host.session()] {
+            let bounds = value(session, "box");
+            let expected = [("height", 20), ("rootX", 7), ("rootY", 5), ("width", 40)];
+            frame(session, bounds, &expected);
+            let Value::List(seen) = value(session, "seen") else {
+                panic!("expected onChange values")
+            };
+            let seen = session.values().list(seen).unwrap();
+            assert_eq!(seen.len(), 1);
+            frame(session, seen[0], &expected);
+        }
     }
 }
 

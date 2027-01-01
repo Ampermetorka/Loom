@@ -1045,7 +1045,9 @@ impl PageLayout {
         self.show_published(session, host, viewport)?;
         self.announce_update(session);
         if self.rest(session, viewport) == before {
-            if self.host_kept.is_empty() { self.rested = Some(before); }
+            if self.host_kept.is_empty() && (!self.previewing_placement || self.targets.is_empty()) {
+                self.rested = Some(before);
+            }
         } else {
             self.passes += 1;
         }
@@ -1073,7 +1075,7 @@ impl PageLayout {
         viewport: Size,
     ) -> Result<()> {
         self.show_rows(session, host, viewport)?;
-        if self.frames_only || session.has_pending_changes() { return Ok(()); }
+        if self.previewing_placement || session.has_pending_changes() { return Ok(()); }
         for _ in 0..PUBLISHING_ROUNDS {
             if self.targets.is_empty() {
                 break;

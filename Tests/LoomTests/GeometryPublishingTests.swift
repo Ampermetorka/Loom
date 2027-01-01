@@ -1,45 +1,45 @@
 import LoomCompiler
-@testable import LoomCore
+import LoomCore
 import XCTest
 
 final class GeometryPublishingTests: XCTestCase {
-    private func make(_ source: String) throws -> (LoomRustSession, () -> Void) {
-        let runtime = LoomRustSession(document: try LoomCompiler.compile(source))
-        let engine = LoomHostLayout(measurer: FixedMeasurer())
-        let layout = {
-            _ = runtime.flush()
-            engine.placePage(runtime, in: CGSize(width: 100, height: 60))
+    func testAReturnToThePreviousFrameWaitsUntilTheLayoutSettles() throws {
+        let document = try LoomCompiler.compile("""
+        state box = ["width": 0]
+        state fixed = 0
+        state widths = []
+        VStack {
+            Rect().frame(width: fixed > 0 ? fixed : (box.width == 50 ? 80 : 50), height: 10)
+                .id("rect").geometry($box).onChange { widths.append(newValue.width) }
         }
-        layout()
-        return (runtime, layout)
+        """)
+        let page = LoomLayoutSession(document: document, measurer: FixedMeasurer())
+        page.engine.presentsPlacement = true
+        for (fixed, widths, placed) in [(0, [50, 80], 50), (80, [50, 80], 80), (50, [50, 80, 50], 50)] {
+            page.runtime.set("fixed", .int(fixed))
+            let root = page.layout(in: CGSize(width: 100, height: 60))
+            XCTAssertEqual(LoomInputLookup.element(id: "rect", in: root)?.frame.width, CGFloat(placed))
+            let published = widths.map(Value.int)
+            XCTAssertEqual(page.runtime.value(of: "widths"), .list(published))
+            guard case let .record(box)? = page.runtime.value(of: "box") else { return XCTFail("Missing geometry") }
+            XCTAssertEqual(box["width"], published.last)
+        }
     }
 
-    private func field(_ runtime: LoomRustSession, _ state: String, _ name: String) -> Double? {
-        guard case let .record(record)? = runtime.value(of: state) else { return nil }
-        return record[name]?.asDouble
-    }
-
-    private func publish(_ steps: [(width: Int, feedback: LoomGeometryFeedback, publishes: Bool, seen: Double)]) throws {
-        let (runtime, layout) = try make("""
+    func testGeometryFeedbackStopsAfterFourChangesPerLayout() throws {
+        let document = try LoomCompiler.compile("""
         state box = null
         state width = 50
-        VStack { Rect().frame(width: width, height: 10).geometry($box) }
+        VStack { Rect().frame(width: width, height: 10).id("rect").geometry($box).onChange { width += 1 } }
         """)
-        for step in steps {
-            runtime.set("width", .int(step.width))
-            layout()
-            XCTAssertEqual(runtime.publishGeometry(feedback: step.feedback), step.publishes)
-            XCTAssertEqual(field(runtime, "box", "width"), step.seen)
+        let page = LoomLayoutSession(document: document, measurer: FixedMeasurer())
+        page.engine.presentsPlacement = true
+        for width in [54, 58] {
+            let root = page.layout(in: CGSize(width: 100, height: 60))
+            XCTAssertEqual(page.runtime.value(of: "width"), .int(width))
+            XCTAssertEqual(LoomInputLookup.element(id: "rect", in: root)?.frame.width, CGFloat(width))
+            guard case let .record(box)? = page.runtime.value(of: "box") else { return XCTFail("Missing geometry") }
+            XCTAssertEqual(box["width"], .int(width - 1))
         }
-    }
-
-    func testAReturnToThePreviousFrameWaitsForTheHoldTime() throws {
-        let at = { LoomGeometryFeedback.heldFor(seconds: 0.25, now: $0) }
-        try publish([(50, at(1), true, 50), (80, at(1.1), true, 80), (50, at(1.2), false, 80), (50, at(1.4), true, 50)])
-    }
-
-    func testAReturnToThePreviousFrameWaitsUntilTheLayoutSettles() throws {
-        let held = LoomGeometryFeedback.heldUntilSettled
-        try publish([(50, held, true, 50), (80, held, true, 80), (50, held, false, 80), (80, held, false, 80), (50, held, true, 50)])
     }
 }

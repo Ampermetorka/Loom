@@ -143,19 +143,59 @@ final class PortableLoomViewTests: HeldMotionTestCase {
         XCTAssertFalse(view.hasPendingUpdate)
     }
 
+    func testScrollMeasurementsPublishOnlyTheOffsetThatIsPresented() throws {
+        let view = try shown("""
+        state offset = -1
+        state box = nil
+        state reports = []
+        ScrollView(offset: $offset) { Rect().frame(width: 100, height: 300) }
+            .id("scroll").geometry($box)
+            .onAppear { reports.append(offset) }
+            .onChange { reports.append(newValue) }
+        """)
+        let scroll = try XCTUnwrap(view.element(id: "scroll"))
+        guard case let .record(initial)? = view.runtime.value(of: "box") else { return XCTFail("Missing initial geometry") }
+        XCTAssertEqual(initial["y"], .int(0))
+        XCTAssertEqual(view.runtime.value(of: "reports"), .list([.int(-1), .int(0)]))
+        for y in [40, 80] {
+            scroll.scrollOffset.y = CGFloat(y)
+            view.layOutScrolled()
+            XCTAssertEqual(scroll.scrollOffset.y, CGFloat(y))
+            XCTAssertEqual(view.runtime.value(of: "offset"), .int(0))
+            XCTAssertEqual(view.runtime.value(of: "box"), .record(initial))
+            XCTAssertEqual(view.runtime.value(of: "reports"), .list([.int(-1), .int(0)]))
+        }
+        for _ in 0 ..< 2 {
+            view.updateNow()
+            XCTAssertEqual(view.runtime.value(of: "offset"), .int(80))
+            guard case let .record(box)? = view.runtime.value(of: "box") else { return XCTFail("Missing geometry") }
+            XCTAssertEqual(box["y"], .int(80))
+            XCTAssertEqual(view.runtime.value(of: "reports"), .list([.int(-1), .int(0), .int(80)]))
+        }
+    }
+
     func testScrollInsetsReachANewRootScroll() throws {
         for anchor in ["", ".anchor(.bottom)"] {
             let view = try shown("""
             state loading = true
-            if loading { ScrollView { Rect().frame(height: 10) } } else { ScrollView { Rect().frame(height: 300).id("row") }\(anchor).id("list") }
+            state box = nil
+            state reports = []
+            if loading { ScrollView { Rect().frame(height: 10) } } else {
+                ScrollView { Rect().frame(height: 300).id("row") }\(anchor).id("list")
+                    .geometry($box).onChange { reports.append(newValue) }
+            }
             """, frame: window.root.bounds)
             view.setScrollInsets(top: 50, bottom: 10)
             view.runtime.set("loading", .bool(false))
             view.updateNow()
             let shown = try XCTUnwrap(view.element(id: "row").map(view.rect))
             XCTAssertEqual(shown.minY, anchor.isEmpty ? 50 : 200 - 10 - 300, anchor)
+            let box = try XCTUnwrap(view.runtime.value(of: "box"))
+            XCTAssertNotEqual(box, .null)
+            XCTAssertEqual(view.runtime.value(of: "reports"), .list([box]), anchor)
             view.update(context: view.context)
             XCTAssertEqual(view.element(id: "row").map(view.rect), shown, anchor)
+            XCTAssertEqual(view.runtime.value(of: "reports"), .list([box]), anchor)
         }
     }
 

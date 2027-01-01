@@ -4,6 +4,7 @@ import LoomGeometry
 public final class LoomHostLayout {
     public private(set) var placeCount = 0, arrangeCount = 0, listWalks = 0
     package var presentsPlacement = false
+    package var scrollInsets: (top: CGFloat, bottom: CGFloat)?
     var leftPlaces: [(element: Element, frame: CGRect)]?
     package weak var hostedSession: LoomRustSession?
     public let measurer: TextMeasurer
@@ -49,7 +50,8 @@ public final class LoomHostLayout {
     public func placePage(_ runtime: LoomRustSession, in size: CGSize, realizedRowsOnly: Bool = false, keeping: [Element] = [], later: Bool = false, step: Int = 0, margin: CGFloat? = nil, rowKeep: CGFloat? = nil, curve: LoomCurve? = nil) -> Bool {
         guard runtime.prepareLayout(self) else { return false }
         defer { runtime.measuring = nil }
-        var surface: [Value] = [.double(size.width), .double(size.height), .double(runtime.pageTime), .double(interfaceScale), .double(scale / interfaceScale), .int(rightToLeft ? 2 : 0), rowKeep.map { .double(Double($0)) } ?? .null, .int(runtime.layoutRevision &+ mediaGeneration)]
+        let flags = (rightToLeft ? 2 : 0) | (presentsPlacement ? 0 : 8192)
+        var surface: [Value] = [.double(size.width), .double(size.height), .double(runtime.pageTime), .double(interfaceScale), .double(scale / interfaceScale), .int(flags), rowKeep.map { .double(Double($0)) } ?? .null, .int(runtime.layoutRevision &+ mediaGeneration)]
         var rows: [Value] = []
         var deferRetirement = false
         defer { if deferRetirement { runtime.retirePageRows(afterProjection: true) } }
@@ -78,8 +80,9 @@ public final class LoomHostLayout {
             }
             if leftPlaces != nil, e.frame != .zero { leftPlaces?.append((e, e.frame)) }
             if e.kind.isScroll {
-                if e.kind == .scroll, surface.count == 8, !e.hasStyleContentInsets, e.contentInsetTop != 0 || e.contentInsetBottom != 0 {
-                    surface += [.double(e.contentInsetTop), .double(e.contentInsetBottom)]
+                if e.kind == .scroll, surface.count == 8, !e.hasStyleContentInsets {
+                    let (top, bottom) = scrollInsets ?? (e.contentInsetTop, e.contentInsetBottom)
+                    if top != 0 || bottom != 0 { surface += [.double(top), .double(bottom)] }
                 }
                 prior.append(.list([.int(Int(e.node)), e.scrollInstance.map { .int(Int(truncatingIfNeeded: $0)) } ?? .null, .double(e.scrollOffset.x), .double(e.scrollOffset.y), .int(e.pagerShown), .int(e.pagerKeep), .double(e.pagerOffset), .double(e.revealAnimationFrom), .bool(e.elasticOffsets), .bool(e.sticksToBottom)]))
             }

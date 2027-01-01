@@ -850,10 +850,6 @@ public final class LoomRustSession {
         if hasDeferredRust { readElements() }
     }
 
-    public private(set) var geometryTargets: [LoomGeometryTarget] = []
-
-    public func pruneGeometryTargets() { geometryTargets.removeAll { $0.element == nil } }
-
     public func rowKeys(_ list: Element) -> [Value] {
         guard let id = list.scrollInstance else { return [] }
         var reply = handle?.observe([.string("listKeys"), .int(Int(truncatingIfNeeded: id))])
@@ -1091,15 +1087,6 @@ public final class LoomRustSession {
         for item in removed {
             if owner != nil { lazyRowResources?.detach(item) }
             item.parent = nil
-        }
-        if hasGeometryBindings {
-            let active = ids.compactMap { current[$0.0] }.filter { $0.style.scrollBinding != nil || $0.style.geometryBinding != nil }
-            var additions = Set(active.map(ObjectIdentifier.init))
-            geometryTargets.removeAll { target in
-                guard let item = target.element else { return true }
-                return additions.remove(ObjectIdentifier(item)) == nil
-            }
-            for item in active where additions.contains(ObjectIdentifier(item)) { geometryTargets.append(LoomGeometryTarget(item)) }
         }
         if hosting {
             pointerCensus = PointerCensus(rawValue: pointers)

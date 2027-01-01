@@ -779,11 +779,11 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         let started = LoomHostClock.now, measured = layoutEngine.measureCount
         surface.session.hostRules = hostRules
         surface.session.moveCurve = nil
+        layoutEngine.scrollInsets = scrollInsets
         _ = surface.session.layout(in: frame.size)
         let flushed = surface.session.lastUpdate, motion = surface.session.askedMotion
         if applyScrollInsets() { _ = surface.session.layout(in: frame.size) }
         if placeHeldRows() { _ = surface.session.layout(in: frame.size) }
-        settleLayout()
         heldRows.finishUpdate()
         insetScrollers()
         scrollReplies.finish(landed: false)
@@ -820,20 +820,13 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
 
     func layOutScrolled() {
         guard !isUpdating, presentationUpdate == nil, surface.measuresText else { return }
-        layOut()
-    }
-
-    private func layOut() {
+        let engine = surface.session.engine
+        let presenting = engine.presentsPlacement
+        engine.presentsPlacement = false
+        defer { engine.presentsPlacement = presenting }
         _ = surface.session.layout(in: frame.size)
         if applyScrollInsets() { _ = surface.session.layout(in: frame.size) }
         if placeHeldRows() { _ = surface.session.layout(in: frame.size) }
-    }
-
-    private func settleLayout() {
-        for _ in 0 ..< 4 {
-            guard runtime.publishGeometry(feedback: .heldUntilSettled) else { return }
-            layOut()
-        }
     }
 
     var controlFocus: NSObjectProtocol?
@@ -1374,7 +1367,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
 
     func followScrolling() {
         guard committed, !isUpdating, !awaitsLayout else { return }
-        if runtime.publishGeometry(feedback: .heldUntilSettled) { return updateNow() }
         followPlaces()
         _ = retireRemovedRows()
     }

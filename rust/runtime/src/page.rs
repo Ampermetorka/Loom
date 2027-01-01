@@ -1068,12 +1068,14 @@ impl<'doc> Page<'doc> {
         }
         self.layout.entrances.clear_edits();
         self.layout.frames_only = true;
+        self.layout.previewing_placement = surface.layout_only;
         let draws = self.display.drawing().is_none();
         let result = self.session.show(&mut self.layout, host, size)
             .and_then(|_| self.follow_added_tokens(host, size))
             .and_then(|_| self.navigation.step(&mut self.layout, &mut self.session, host, size, surface.now, draws));
         self.layout.host_kept.clear();
         self.layout.free_scroll = None;
+        self.layout.previewing_placement = false;
         self.layout.frames_only = false;
         self.host_changed |= self.layout.stamp() != laid;
         if let Some((state, held)) = self.interaction.as_mut().zip(held) {

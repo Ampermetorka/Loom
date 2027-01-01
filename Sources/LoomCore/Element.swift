@@ -711,14 +711,3 @@ public struct UpdateResult {
     package var lazyRowMoves: [LoomLazyRowMove] = []
     package var changesChildren = false
 }
-
-public final class LoomGeometryTarget {
-    public weak var element: Element?
-    public var published: Value = .null
-    public var previous: Value = .null
-    public var previousAt: Double = 0
-
-    init(_ element: Element) {
-        self.element = element
-    }
-}

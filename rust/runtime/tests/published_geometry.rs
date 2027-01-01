@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
-use loom_runtime::binary::DecodeProfile;
-use loom_runtime::document::decode;
+pub mod layout_support;
+
+use layout_support::{bytes, hosted, place_host};
 use loom_runtime::layout::box_model::Size;
 use loom_runtime::layout::engine::TextAnswer;
 use loom_runtime::layout::page::{PageLayout, TextHost, TextItem};
@@ -40,16 +41,11 @@ fn field(session: &Session<'_>, name: &str, key: &str) -> i64 {
 }
 
 fn page(run: impl FnOnce(&mut Session<'_>, &mut PageLayout)) {
-    open(include_str!("fixtures/published-geometry.txt"), run);
+    show(&bytes(include_str!("fixtures/published-geometry.txt").trim()), run);
 }
 
-fn open(text: &str, run: impl FnOnce(&mut Session<'_>, &mut PageLayout)) {
-    let text = text.trim();
-    let bytes: Vec<u8> = (0..text.len())
-        .step_by(2)
-        .map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap())
-        .collect();
-    let mut session = Session::open(decode(&bytes, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+fn show(data: &[u8], run: impl FnOnce(&mut Session<'_>, &mut PageLayout)) {
+    let mut session = layout_support::open(data, &[], Trust::App);
     let mut page = PageLayout::default();
     page.show(&mut session, &mut Cells, VIEWPORT).unwrap();
     run(&mut session, &mut page);
@@ -96,18 +92,30 @@ fn a_view_in_a_hidden_container_publishes_nothing() {
 
 #[test]
 fn all_measured_views_are_written_before_the_first_handler_runs() {
-    open(include_str!("fixtures/measured-together.txt"), |session, page| {
+    let data = bytes(include_str!("fixtures/measured-together.txt").trim());
+    let mut live = hosted(&data, &[], Trust::App);
+    let mut other = hosted(&data, &[], Trust::App);
+    show(&data, |session, page| {
         let shown = |session: &Session<'_>| {
             let values = session.values();
             let text = |name| values.text(value(session, name)).unwrap();
             let widths = ["seen", "shared"].map(|name| field(session, name, "width"));
             (widths, text("order"), text("sums"))
         };
-        assert_eq!(shown(session), ([30, 6], "lrabcd".into(), "[50]".into()));
+        let initial = ([30, 6], "lrabcd".into(), "[50]".into());
+        assert_eq!(shown(session), initial);
+        for host in [&mut live, &mut other] {
+            place_host(host, &mut Cells, VIEWPORT);
+            assert_eq!(shown(host.session()), initial);
+        }
         for (widths, order, sums) in [([70, 7], "lrabcdabd", "[50, 110]"), ([30, 6], "lrabcdabdabd", "[50, 110, 50]")] {
             session.step(&[Event::Handler("widen", &[])]).unwrap();
             page.show(session, &mut Cells, VIEWPORT).unwrap();
             assert_eq!(shown(session), (widths, order.into(), sums.into()));
+            live.with_session(|s| s.step(&[Event::Handler("widen", &[])])).unwrap();
+            place_host(&mut live, &mut Cells, VIEWPORT);
+            assert_eq!(shown(live.session()), shown(session));
+            assert_eq!(shown(other.session()), initial);
         }
     });
 }
