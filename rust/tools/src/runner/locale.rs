@@ -47,6 +47,7 @@ enum English {
     American,
     British,
     World,
+    Russia,
 }
 
 fn refused<T>() -> Result<T> {
@@ -76,9 +77,10 @@ fn field(values: Values<'_>, record: Value, name: &str) -> Result<Value> {
 impl English {
     fn named(name: &str) -> Option<Self> {
         match name {
-            "en" | "en_US" | "en-US" => Some(Self::American),
+            "en" | "en_US" | "en-US" | "en_KR" | "en-KR" => Some(Self::American),
             "en_GB" | "en-GB" => Some(Self::British),
-            "en_001" | "en-001" => Some(Self::World),
+            "en_001" | "en-001" | "en_CY" | "en-CY" | "en_MY" | "en-MY" => Some(Self::World),
+            "en_RU" | "en-RU" => Some(Self::Russia),
             _ => None,
         }
     }
@@ -88,7 +90,7 @@ impl English {
     }
 
     fn half_day(self) -> bool {
-        self != Self::British
+        matches!(self, Self::American | Self::World)
     }
 }
 

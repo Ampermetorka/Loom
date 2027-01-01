@@ -502,6 +502,7 @@ fn parts(name: &str) -> Option<(&'static str, &'static str)> {
 fn style(name: &str, english: English) -> Option<String> {
     let (date, time) = parts(name)?;
     let day = match (date, english.day_first()) {
+        ("short", _) if english == English::Russia => "dd.MM.y",
         ("short", false) => "M/d/yy",
         ("medium", false) => "MMM d, y",
         ("long", false) => "MMMM d, y",
@@ -601,8 +602,15 @@ impl Fields {
             _ if named && first => format!("{day} {month} {year}"),
             _ if named => format!("{month} {day}, {year}"),
             _ if first && self.weekday == 0 && self.month != self.day => return refused(),
+            (0, _, _)
+                if english == English::Russia
+                    && (self.weekday > 0 || (self.month, self.day) != (2, 2)) =>
+            {
+                "dd.MM".to_owned()
+            }
             (0, _, _) if first => "dd/MM".to_owned(),
             (0, _, _) => format!("{month}/{day}"),
+            _ if english == English::Russia => format!("dd.MM.{year}"),
             _ if first => format!("dd/MM/{year}"),
             _ => format!("{month}/{day}/{year}"),
         };

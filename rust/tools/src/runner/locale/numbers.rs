@@ -138,6 +138,7 @@ impl NumberSeparators {
             | "zh" | "zh_CN" | "zh-CN" | "zh_Hans" | "zh-Hans" | "zh_Hans_CN"
             | "zh-Hans-CN" => Some(Self::ENGLISH),
             "uk" | "uk_UA" | "uk-UA" => Some(Self::NONBREAKING_SPACE_GROUPING),
+            "en_RU" | "en-RU" => Some(Self::NONBREAKING_SPACE_GROUPING.with_percent_suffix("\u{a0}%")),
             _ if russian_locale(name) => Some(Self::NONBREAKING_SPACE_GROUPING.with_percent_suffix("\u{a0}%")),
             _ => English::named(name).map(|_| Self::ENGLISH),
         }
@@ -266,7 +267,12 @@ impl Decimal {
                 |(_, symbol)| (*symbol).to_owned(),
             ),
         };
-        self.write(digits, digits, &symbol, "")
+        if english != English::Russia {
+            return self.write(digits, digits, &symbol, "");
+        }
+        let separators = NumberSeparators::NONBREAKING_SPACE_GROUPING;
+        let after = format!("\u{a0}{}", symbol.trim_end_matches('\u{a0}'));
+        self.write_separated(digits, digits, "", &after, separators)
     }
 }
 
@@ -312,7 +318,9 @@ impl FileSize {
             "ko" | "ko_KR" | "ko-KR" => Some(Self::Korean),
             "zh" | "zh_CN" | "zh-CN" | "zh_Hans" | "zh-Hans" | "zh_Hans_CN"
             | "zh-Hans-CN" => Some(Self::Chinese),
-            _ => English::named(identifier).map(|_| Self::English),
+            _ => English::named(identifier)
+                .filter(|&english| english != English::Russia)
+                .map(|_| Self::English),
         }
     }
 
@@ -444,7 +452,9 @@ impl FullDuration {
             "pt" => Some(Self::Portuguese),
             "nl" => Some(Self::Dutch),
             "uk" => Some(Self::Ukrainian),
-            _ => English::named(identifier).map(|_| Self::English),
+            _ => English::named(identifier)
+                .filter(|&english| english != English::Russia)
+                .map(|_| Self::English),
         }
     }
 
