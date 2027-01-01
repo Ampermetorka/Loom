@@ -13,7 +13,7 @@ const SWIPE_DRAG_FIELDS: [&str; 4] = ["phase", "progress", "velocity", "translat
 const LOAD_MORE_LABELS: [&str; 7] = ["id", "startId", "threshold", "hasMore", "loading", "token", "enabled"];
 const CORNER_LABELS: [&str; 7] =
     ["topLeading", "topTrailing", "bottomLeading", "bottomTrailing", "all", "curve", "clamp"];
-const COLOR_MODIFIERS: [&str; 14] = [
+pub(super) const COLOR_MODIFIERS: [&str; 14] = [
     "caretColor",
     "color",
     "foreground",

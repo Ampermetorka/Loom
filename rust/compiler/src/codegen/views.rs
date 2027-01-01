@@ -835,6 +835,7 @@ impl Codegen<'_> {
         for m in modifiers.iter() {
             refuse(Kind::Modifier, &m.name, Some(m.loc))?;
             refuse(Kind::Modifier, &format!("{name}.{}", m.name), Some(m.loc))?;
+            self.lint_opacity(m, scope);
         }
         if kind == NodeKind::Scene3D
             && let Some(at) = modifiers.iter().position(|m| m.name == "hoverPaused")

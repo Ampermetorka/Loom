@@ -1,6 +1,8 @@
-use super::{Codegen, PRELUDE_BASE, Scope, branches::visit_children, error, lint::edit_distance};
 use super::exprs::{condition_text, location_of};
-use crate::syntax::{Expr, Location, LoomType};
+use super::{
+    Codegen, PRELUDE_BASE, Scope, branches::visit_children, error, lint::edit_distance, modifiers::COLOR_MODIFIERS,
+};
+use crate::syntax::{ArgValue, Expr, Location, LoomType, Modifier};
 use crate::{BinaryOp, PropKey, TimerKind, UnaryOp, Value, parse_double};
 
 #[derive(Clone, Copy)]
@@ -408,6 +410,26 @@ impl Codegen<'_> {
         self.lint_constant(usage, expr, format_args!(".{name}"), scope, loc);
     }
 
+    pub(super) fn lint_opacity(&mut self, m: &Modifier, scope: &Scope) {
+        let colored = matches!(m.name.as_str(), "shadow" | "gradient") || COLOR_MODIFIERS.contains(&m.name.as_str());
+        let mut found = Vec::new();
+        for (i, a) in m.args.iter().enumerate() {
+            let ArgValue::Expr(e) = &a.value else { continue };
+            let opacity = match a.label.as_deref() {
+                Some("opacity" | "alpha" | "shadowOpacity") => true,
+                None | Some("value") => i == 0 && matches!(m.name.as_str(), "opacity" | "pressOpacity"),
+                _ => false,
+            };
+            large_opacities(e, opacity, colored, &mut found);
+        }
+        for n in found {
+            let percent = (10. ..=100.).contains(&n) && n.fract() == 0.;
+            let hint = if percent { format!("; write {}", n / 100.) } else { String::new() };
+            let message = format!(".{} takes an opacity from 0 to 1, so {n} counts as 1, which is fully opaque{hint}", m.name);
+            self.push_input(message, m.loc, scope, false, Some("bad-constant"));
+        }
+    }
+
     pub(super) fn lint_value(
         &mut self,
         key: PropKey,
@@ -542,6 +564,37 @@ impl Codegen<'_> {
             let problem = format!("{name} needs a text key, so with a key of type {ty} its block never runs");
             self.report_input(problem, loc, scope, true);
         }
+    }
+}
+
+fn large_opacities(e: &Expr, opacity: bool, colored: bool, found: &mut Vec<f64>) {
+    let number = |e: &Expr| match e {
+        Expr::Literal(Value::Int(n)) => Some(*n as f64),
+        Expr::Literal(Value::Double(n)) => Some(*n),
+        _ => None,
+    };
+    if opacity && let Some(n) = number(e).filter(|n| *n > 1.) {
+        found.push(n);
+    }
+    match e {
+        Expr::Literal(Value::String(s)) if colored && crate::color::ColorRef::parse(s).is_some() => {
+            let above = |tail: &str| {
+                let tail = tail.strip_prefix('=').unwrap_or(tail);
+                parse_double(tail.split(['|', '+', '*', '~', ',', ')']).next()?).filter(|n| *n > 1.)
+            };
+            found.extend(s.split('@').skip(1).filter_map(above));
+        }
+        Expr::Ternary(_, a, b) | Expr::Binary(BinaryOp::Coalesce, a, b) => {
+            large_opacities(a, opacity, colored, found);
+            large_opacities(b, opacity, colored, found);
+        }
+        Expr::List(items) => items.iter().for_each(|item| large_opacities(item, opacity, colored, found)),
+        Expr::Call(name, args, _) if name == "color" => {
+            for (i, a) in args.iter().enumerate() {
+                large_opacities(a, i > 0, true, found);
+            }
+        }
+        _ => {}
     }
 }
 
