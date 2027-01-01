@@ -58,10 +58,18 @@ fn read(dir: &Path) -> Result<BTreeMap<String, String>, String> {
     Ok(entries)
 }
 
+fn stops(bytes: &[u8]) -> String {
+    if json::read(bytes, 1 << 20, 64, false).is_some() {
+        return String::new();
+    }
+    let (line, column) = json::error_position(bytes, 1 << 20, 64);
+    format!(" It stops being JSON at line {line}, column {column}.")
+}
+
 fn parse(text: &str, name: &str) -> Result<Record, String> {
     match json::read(text.as_bytes(), 1 << 20, 64, false) {
         Some(Value::Record(r)) => Ok(r),
-        _ => Err(format!("Make {name} a JSON object.")),
+        _ => Err(format!("Make {name} a JSON object.{}", stops(text.as_bytes()))),
     }
 }
 
@@ -197,5 +205,5 @@ pub(super) fn load(path: &Path, catalog: &Value) -> Result<Value, String> {
         return Err(limit(meta.len()));
     }
     let bytes = files::bytes(path, MAX_INPUT, true)?;
-    json::read(&bytes, 1 << 20, 64, false).ok_or("Expected a source skin package".into())
+    json::read(&bytes, 1 << 20, 64, false).ok_or_else(|| format!("Expected a source skin package.{}", stops(&bytes)))
 }

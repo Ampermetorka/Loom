@@ -266,6 +266,50 @@ fn may_exit(p: &Prop) -> bool {
 }
 
 impl Codegen<'_> {
+    fn function_call<'a>(&self, e: &'a Ast, scope: &Scope) -> Option<(&'a str, usize, Location)> {
+        let Ast::Call(name, args, loc) = e else { return None };
+        let (method, count) = match name.rsplit_once('.') {
+            Some((path, method)) => {
+                let owner = path.split('.').next().unwrap_or(path);
+                let value = scope.lookup_local(owner).is_some()
+                    || scope.lookup_param(owner).is_some()
+                    || (scope.module() == 0 && self.slots.contains_key(owner));
+                if !value || self.libraries.function(name).is_some() {
+                    return None;
+                }
+                (method, args.len() + 1)
+            }
+            None => (name.as_str(), args.len()),
+        };
+        if self.user_functions.contains_key(&self.symbol(method, scope.module()))
+            || self.closure(&Ast::Ident(method.to_owned(), *loc), scope).is_some()
+        {
+            return None;
+        }
+        Some((method, count, *loc))
+    }
+
+    pub(super) fn lint_letter_case(&mut self, text: &Ast, literal: &Ast, scope: &Scope) {
+        let Ast::Literal(Value::String(written)) = literal else { return };
+        let Some((method, 1, loc)) = self.function_call(text, scope) else { return };
+        let (letters, fixed) = match method {
+            "lower" if written.bytes().any(|b| b.is_ascii_uppercase()) => ("capital", written.to_ascii_lowercase()),
+            "upper" if written.bytes().any(|b| b.is_ascii_lowercase()) => ("small", written.to_ascii_uppercase()),
+            _ => return,
+        };
+        let message = format!("{method}() leaves no {letters} letters, so \"{written}\" never matches; write \"{fixed}\"");
+        self.push_input(message, loc, scope, false, Some("bad-constant"));
+    }
+
+    pub(super) fn lint_missing_position(&mut self, call: &Ast, other: &Ast, scope: &Scope) {
+        if !matches!(other, Ast::Literal(Value::Null)) {
+            return;
+        }
+        let Some((method @ ("findIndex" | "indexOf"), _, loc)) = self.function_call(call, scope) else { return };
+        let message = format!("{method}() gives -1 when nothing is found and nil only when it has no list or text to search; compare with -1");
+        self.push_input(message, loc, scope, false, Some("bad-constant"));
+    }
+
     pub(super) fn lint_pattern(&mut self, name: &str, expr: &Ast, scope: &Scope, loc: Location) {
         if !self.lints {
             return;

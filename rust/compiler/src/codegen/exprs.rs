@@ -378,7 +378,8 @@ impl Codegen<'_> {
                     self.uses_focus = true;
                     code.push(Instr::Slot(self.file.state.len() as i32));
                 } else if !self.emit_module_constant(name, scope, code)? {
-                    return Err(error(format!("unknown name {name}{}", self.similar_value(name, scope)), Some(*l)));
+                    let near = foreign_value(name).unwrap_or_else(|| self.similar_value(name, scope));
+                    return Err(error(format!("unknown name {name}{near}"), Some(*l)));
                 }
             }
             Ast::Binding(name, l) => {
@@ -471,6 +472,10 @@ impl Codegen<'_> {
                 }
                 if matches!(op, BinaryOp::Eq | BinaryOp::Ne) {
                     self.lint_key_name(a, b, scope);
+                    for (value, other) in [(a, b), (b, a)] {
+                        self.lint_letter_case(value, other, scope);
+                        self.lint_missing_position(value, other, scope);
+                    }
                 }
                 if self.checks_types() && matches!(op, BinaryOp::Eq | BinaryOp::Ne) {
                     self.check_enum_comparison(a, b, scope)?;
@@ -809,6 +814,11 @@ impl Codegen<'_> {
         }
         let count = args.len();
         f.check_count(name, count).map_err(|message| error(message, Some(l)))?;
+        if matches!(f, Builtin::Contains | Builtin::StartsWith | Builtin::EndsWith | Builtin::IndexOf)
+            && let [text, part, ..] = args
+        {
+            self.lint_letter_case(text, part, scope);
+        }
         if matches!(f, Builtin::Min | Builtin::Max) && matches!(args, [] | [Ast::Literal(_)]) {
             let message = format!("{name} has nothing to compare and is empty; write {name}(a, b) or {name}(list)");
             self.push_input(message, l, scope, false, Some("bad-constant"));
@@ -1553,7 +1563,8 @@ impl Codegen<'_> {
                 if scope.declares(name) || self.declares_name(name, scope.module()) {
                     return Ok(());
                 }
-                Err(error(format!("unknown name {name}"), Some(*l)))
+                let near = foreign_value(name).unwrap_or_default();
+                Err(error(format!("unknown name {name}{near}"), Some(*l)))
             }
             Ast::Field(base, name, _) => match &**base {
                 Ast::Ident(prefix, _) if self.declares_name(&format!("{prefix}.{name}"), scope.module()) => Ok(()),
@@ -1689,4 +1700,14 @@ impl Codegen<'_> {
         self.constant_stack.remove(key);
         result
     }
+}
+
+fn foreign_value(name: &str) -> Option<String> {
+    let word = match name {
+        "undefined" | "None" | "NULL" | "Nil" => "nil",
+        "True" => "true",
+        "False" => "false",
+        _ => return None,
+    };
+    Some(format!(": write {word}"))
 }

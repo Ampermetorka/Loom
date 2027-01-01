@@ -1285,7 +1285,11 @@ impl Codegen<'_> {
             let Some(k) = key else {
                 let known = PropKey::named(&m.name).is_some() || features::find(Kind::Modifier, &m.name).is_some();
                 if !known {
-                    let message = format!("unknown modifier .{}{}", m.name, similar_modifiers(&m.name));
+                    let hint = match m.name.as_str() {
+                        "lineSpacing" => ": write .lineHeight(1.4) as a multiple or .lineHeight(points: 20)".into(),
+                        _ => similar_modifiers(&m.name),
+                    };
+                    let message = format!("unknown modifier .{}{hint}", m.name);
                     return Err(error(message, Some(m.loc)));
                 }
                 let own = modifier_labels(&m.name);

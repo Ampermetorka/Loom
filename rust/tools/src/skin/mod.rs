@@ -272,8 +272,11 @@ fn layers(path: &Path, catalog: &Value) -> Result<Vec<Value>, String> {
         if !valid_id(&parent) {
             return Err("Invalid parent skin id".into());
         }
-        if layers.len() >= 4 || !seen.insert(parent.clone()) {
-            return Err(format!("needs-parent:{parent}"));
+        if layers[0].field("manifest").string("id") == Some(parent.as_str()) || !seen.insert(parent.clone()) {
+            return Err(format!("manifest.extends makes a cycle: it names {parent} again"));
+        }
+        if layers.len() >= 4 {
+            return Err(format!("manifest.extends chains more than 4 skins: {parent} is the fifth"));
         }
         next = dir.join(format!("{parent}.tgskin"));
         if !next.exists() {

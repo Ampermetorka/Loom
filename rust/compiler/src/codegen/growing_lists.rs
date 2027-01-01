@@ -72,7 +72,7 @@ enum Work<'a> {
     Field(bool),
     Enter(String, &'a str, &'a PureFunction, usize),
     Bind(&'a str),
-    Leave(String, &'a str, Scope<'a>),
+    Leave(String, &'a str, Scope<'a>, i32),
 }
 
 impl<'a> Analysis<'a> {
@@ -153,10 +153,17 @@ impl<'a> Analysis<'a> {
         self.scope = outer;
     }
 
+    fn imported_constant(&self, name: &str) -> bool {
+        self.modules.is_some_and(|m| m.constants.contains_key(&self.linked(name)))
+    }
+
     fn constant(&self, expr: &Expr) -> bool {
         match expr {
             Expr::Literal(_) => true,
-            Expr::Ident(name, _) => self.file.constant_names.contains(name),
+            Expr::Ident(name, _) => self.file.constant_names.contains(name) || self.imported_constant(name),
+            Expr::Field(base, name, _) => {
+                matches!(&**base, Expr::Ident(alias, _) if self.imported_constant(&format!("{alias}.{name}")))
+            }
             Expr::Call(name, args, _) if name == "min" => args.iter().any(|a| self.constant(a)),
             _ => false,
         }
@@ -254,7 +261,9 @@ impl<'a> Analysis<'a> {
                     results.truncate(start);
                     let old = std::mem::replace(&mut self.scope, Rc::new(scope));
                     let bindings = self.file.func_bindings.get(&callee);
-                    pending.push(Work::Leave(callee, name, old));
+                    let origin = self.modules.and_then(|m| m.origins.get(&callee)).copied().unwrap_or(0);
+                    let around = std::mem::replace(&mut self.module, origin);
+                    pending.push(Work::Leave(callee, name, old, around));
                     pending.push(Work::Value(&function.body));
                     for binding in bindings.into_iter().flat_map(|b| b.iter()).rev() {
                         pending.extend([Work::Bind(&binding.name), Work::Value(&binding.value)]);
@@ -264,8 +273,9 @@ impl<'a> Analysis<'a> {
                     let value = results.pop().flatten().unwrap_or_else(|| self.grows(name));
                     Rc::make_mut(&mut self.scope).insert(name, value);
                 }
-                Work::Leave(callee, name, old) => {
+                Work::Leave(callee, name, old, around) => {
                     self.scope = old;
+                    self.module = around;
                     active.remove(&callee);
                     let found = results.pop().flatten().unwrap_or_else(|| self.grows(name));
                     results.push(Some(found));
