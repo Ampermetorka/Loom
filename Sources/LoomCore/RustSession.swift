@@ -1488,6 +1488,7 @@ public final class LoomRustSession {
         do {
             if observing { return try LoomRustReader(handle.observation(command)) }
             stepFollower?.willStep()
+            defer { stepFollower?.willStep() }
             let packet = [UInt8]("LPS1".utf8) + LoomRustPacket(.list(command), compact: true).bytes
             let call = command.first == .string("focusKey") || command.first?.asString?.hasPrefix("pointer") == true ? loom_page_input : loom_page_advance
             return try LoomRustReader(handle.use { call($0, packet, packet.count) }.bytes())

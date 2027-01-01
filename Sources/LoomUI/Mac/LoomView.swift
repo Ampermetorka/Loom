@@ -3081,8 +3081,10 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
 
     func applyPlaybackActive(_ active: Bool) {
         if active { content.resumeAnimations() } else { content.pauseAnimations() }
-        refreshParticlePlayback()
+        refreshInlinePlayback()
         frameClock?.refresh()
+        runtime.stepFollower?.willStep()
+        if active { LoomShaderTicker.shared.wake() }
     }
 
     public var acceptsFocus = true
@@ -3210,6 +3212,7 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
         } else {
             frameClock?.reattach(); refreshInlinePlayback()
         }
+        runtime.stepFollower?.willStep()
         notifyWindowAttachment()
         observeVisibleRect()
     }
@@ -3229,6 +3232,7 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
         releasePointerLock()
         frameClock?.refresh()
         refreshInlinePlayback()
+        runtime.stepFollower?.willStep()
     }
 
     public override func viewDidUnhide() {
@@ -3243,6 +3247,8 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
                 rustPage?.flushPendingSync()
             }
             refreshInlinePlayback()
+            runtime.stepFollower?.willStep()
+            LoomShaderTicker.shared.wake()
         }
     }
 

@@ -72,7 +72,15 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     private var layerFactory: LoomHostedLayerFactory?
     package var trust: LoomTrust { session.trust }
     package var runtime: LoomRustSession { session }
-    package var loomIsVisible: Bool { showsFrames(ignoringOcclusion: LoomFrameClock.assumeVisible) }
+    package internal(set) var playbackActive = true
+    private var windowClosed = false
+    package var loomIsVisible: Bool {
+        isLive && !windowClosed && LoomFrameDrivingPolicy.isVisible(
+            playbackActive: playbackActive,
+            clockVisible: storedFrameClock?.isVisible,
+            ignoresOcclusionVisible: showsFrames(ignoringOcclusion: LoomFrameClock.assumeVisible)
+        )
+    }
     var showsMotion: Bool { frameClock.isVisible }
     private var playing: Set<ObjectIdentifier> = [], shownLayers: [ObjectIdentifier: Bool] = [:]
     private var shaderGeneration = 0
@@ -116,7 +124,14 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         }
     }
     package var reducedMotion = false { didSet { if reducedMotion != oldValue { needsLayout = true } } }
-    private lazy var frameClock = LoomFrameClock(view: self)
+    private var storedFrameClock: LoomFrameClock?
+    private var frameClock: LoomFrameClock {
+        if let storedFrameClock { return storedFrameClock }
+        let clock = LoomFrameClock(view: self)
+        if windowClosed || !isLive { clock.visibilityOverride = false }
+        storedFrameClock = clock
+        return clock
+    }
     private var stopFrames: (() -> Void)?
     package var composition: LoomApp.Value?
     private var textMenu: LoomTextMenuPresenter?, copyText: LoomTextCopier?, copyAttributedText: LoomAttributedTextCopier?
@@ -398,14 +413,34 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
             display.sceneModel = LoomPlugins.sceneModel
             display.sceneChanged = { [weak self] in self?.resourcesChanged() }
         }
+        storedFrameClock?.visibilityOverride = windowClosed ? false : nil
+        if context.usesFrameTimers {
+            session.actionTimerClock = { [weak self] _, interval, fire in
+                if self?.session.keepsTimers == true { return nil }
+                var elapsed = 0.0
+                return self?.loomFrames(maxFps: min(30, max(1, 1 / interval))) { dt in
+                    elapsed += dt
+                    if elapsed + 0.001 >= interval {
+                        elapsed = elapsed < interval ? 0 : elapsed.truncatingRemainder(dividingBy: interval)
+                        fire()
+                    }
+                }
+            }
+        } else {
+            session.actionTimerClock = nil
+        }
         session.onPageRetired = { [weak self, weak page] in
             self?.setFrames(false)
+            self?.storedFrameClock?.visibilityOverride = false
+            self?.storedFrameClock?.pauseAnimationsWhenHidden(in: nil)
+            self?.storedFrameClock?.refresh()
             self?.awaitScroll(nil)
             self?.pinRows(to: nil)
             self?.dropReveal()
             self?.releaseFlights()
             self?.releaseSlots()
             self?.releaseShaders()
+            self?.refreshInlinePlayback()
             self?.guardTyping(focused: false)
             self?.secretInputs.values.forEach { $0.field.follow(nil) }
             page?.close()
@@ -447,6 +482,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     package required init?(coder: NSCoder) { nil }
     deinit {
         ownedPage?.close()
+        NotificationCenter.default.removeObserver(self)
         releaseSlots()
         releaseReusableMedia()
         releaseShaders()
@@ -501,15 +537,15 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         needsLayout = true
         if window == nil { DispatchQueue.main.async { [weak self] in self?.updateNow() } }
     }
-    package func loomRuntimeWillScheduleActions(_ runtime: LoomRustSession) {
-        guard !endsTimersWithWindow else { return }
-        endsTimersWithWindow = true
-        NotificationCenter.default.addObserver(self, selector: #selector(windowWillClose(_:)), name: NSWindow.willCloseNotification, object: nil)
-    }
-    private var endsTimersWithWindow = false
     @objc private func windowWillClose(_ notification: Notification) {
         guard let window, notification.object as? NSWindow === window else { return }
+        windowClosed = true
         session.endTimers()
+        storedFrameClock?.visibilityOverride = false
+        storedFrameClock?.refresh()
+        if storedFrameClock == nil { session.pauseFrames(for: .infinity) }
+        refreshInlinePlayback()
+        session.stepFollower?.willStep()
     }
 
     func apply(_ environment: LoomApp.Environment, context: LoomUIContext?) {
@@ -594,6 +630,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         syncInactivePause()
         guardTyping()
         refreshInlinePlayback()
+        session.stepFollower?.willStep()
         renderer.setWindowInactive(loomWindowState(LoomMaterialTemplates.isInactiveWindow) ?? false)
         guard renderer.dustFrozen != freezesWindowParticles || session.document.uses(.glassWave) || selectedPageText != nil else { return }
         renderer.dustFrozen = freezesWindowParticles
@@ -610,16 +647,28 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
 
     package override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: nil)
+        if let window {
+            windowClosed = false
+            storedFrameClock?.visibilityOverride = nil
+            NotificationCenter.default.addObserver(self, selector: #selector(windowWillClose(_:)), name: NSWindow.willCloseNotification, object: window)
+        }
         _ = LoomWindowActivity.shared.follow(window, insteadOf: followedWindow, for: self)
         followedWindow = window
         windowStateChanged()
         renderer.space = LoomRasterSpace.of(window)
         if let window { LoomWindowScale.shared.attach(self, to: window) }
-        setFrames(false)
-        if window != nil { needsLayout = true } else {
+        if session.document.uses(.physics, .game) { frameClock.pauseAnimationsWhenHidden(in: content) }
+        storedFrameClock?.reattach()
+        if window != nil {
+            needsLayout = true
+            LoomShaderTicker.shared.wake()
+        } else {
+            if storedFrameClock == nil { session.pauseFrames(for: .infinity) }
             closeWindowOverlays()
             endActionsOutsideAWindow()
         }
+        session.stepFollower?.willStep()
         watchFocus()
         windowAttachment &+= 1; onWindowChange?(.attachment(window))
     }
@@ -629,8 +678,24 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         }
     }
 
-    package override func viewDidHide() { super.viewDidHide(); setFrames(false); refreshInlinePlayback(); onHostHide?() }
-    package override func viewDidUnhide() { super.viewDidUnhide(); needsLayout = true; refreshInlinePlayback(); onHostUnhide?() }
+    package override func viewDidHide() {
+        super.viewDidHide()
+        storedFrameClock?.refresh()
+        if storedFrameClock == nil { session.pauseFrames(for: .infinity) }
+        refreshInlinePlayback()
+        session.stepFollower?.willStep()
+        onHostHide?()
+    }
+    package override func viewDidUnhide() {
+        super.viewDidUnhide()
+        needsLayout = true
+        storedFrameClock?.refresh()
+        if storedFrameClock == nil, loomIsVisible { session.pauseFrames(for: 0) }
+        LoomShaderTicker.shared.wake()
+        refreshInlinePlayback()
+        session.stepFollower?.willStep()
+        onHostUnhide?()
+    }
     package override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
         renderer.space = LoomRasterSpace.of(window)
@@ -678,14 +743,30 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         tooltips?.show(LoomTooltipRegion.read(answer) ?? [])
     }
     package override func viewWillMove(toWindow next: NSWindow?) {
-        if next !== window { onWindowWillChange?(next) }
+        if next !== window {
+            storedFrameClock?.windowWillChange()
+            onWindowWillChange?(next)
+        }
         super.viewWillMove(toWindow: next)
+    }
+    package func setPlaybackActive(_ active: Bool) {
+        guard playbackActive != active else { return }
+        playbackActive = active
+        if active { session.activateSources() } else { session.suspendSources() }
+        for plane in planes { if active { plane.resumeAnimations() } else { plane.pauseAnimations() } }
+        storedFrameClock?.refresh()
+        if storedFrameClock == nil {
+            if !active { session.pauseFrames(for: .infinity) } else if loomIsVisible { session.pauseFrames(for: 0) }
+        }
+        refreshInlinePlayback()
+        session.stepFollower?.willStep()
+        if active { LoomShaderTicker.shared.wake() }
     }
     private func setFrames(_ wanted: Bool) {
         if !wanted { stopFrames?(); stopFrames = nil }
         else if stopFrames != nil { frameClock.refresh() }
         else {
-            stopFrames = frameClock.add(maxFps: 0) { [weak self] _ in
+            stopFrames = frameClock.add(maxFps: session.document.meta["framesPerSecond"]?.asFiniteDouble ?? 0, untrusted: trust == .untrusted) { [weak self] _ in
                 guard let self else { return }
                 if display.advance(to: Date().timeIntervalSince1970 + frameClock.frameTarget - CACurrentMediaTime()) { needsLayout = true }
                 if landing != nil || !scrollFollowers.isEmpty { reportScroll() }
@@ -1243,9 +1324,16 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         }
     }
 
+    private func refreshParticlePlayback() {
+        guard let emitters = renderer.particleEmitters, emitters.count > 0 else { return }
+        let active = isLive && playbackActive && !freezesWindowParticles && !isHiddenOrHasHiddenAncestor && window?.isVisible == true && !coveredByModal
+        for emitter in emitters.allObjects { SpoilerDust.freeze(emitter, !active) }
+    }
+
     package func refreshInlinePlayback() {
+        refreshParticlePlayback()
         let visible = layer?.convert(visibleRect, to: content) ?? .null
-        let isVisible = loomIsVisible, isShown = window != nil && !isHiddenOrHasHiddenAncestor, isCovered = coveredByModal, isForeground = window?.isForeground == true && !isCovered
+        let isVisible = loomIsVisible, isShown = isLive && playbackActive && window != nil && !isHiddenOrHasHiddenAncestor, isCovered = coveredByModal, isForeground = window?.isForeground == true && !isCovered
         var shown: Set<ObjectIdentifier> = []
         func play(_ player: AnyObject, inBackground: Bool, again: Bool = false, isSeen: Bool, _ set: (Bool) -> Void) {
             let id = ObjectIdentifier(player), plays = isShown && (isForeground || inBackground) && isSeen
@@ -1254,7 +1342,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         }
         for element in slots.mounts.values.map(\.element) + artworks.values {
             if let control = element.renderObject as? LoomNativePlaybackControl {
-                play(control, inBackground: control.playsInBackgroundWindow, isSeen: LoomHostedPlayback.shows(element, in: bounds) { $0.frame }, control.setPlayable)
+                play(control, inBackground: control.playsInBackgroundWindow, isSeen: isVisible && LoomHostedPlayback.shows(element, in: visibleRect) { $0.frame }, control.setPlayable)
                 continue
             }
             if let motion = element.renderObject as? LoomHostedMotionLayer, shownLayers.updateValue(isVisible, forKey: ObjectIdentifier(motion)) != isVisible { motion.setShown(isVisible) }

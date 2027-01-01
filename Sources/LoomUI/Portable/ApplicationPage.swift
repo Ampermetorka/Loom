@@ -142,7 +142,7 @@ public extension LoomView {
                 let sheet = isSheet ? target.map { ModalSheet(page, view, over: $0, covering: parent) } : nil
                 place(host)
                 guard !page.closed else { return }
-                view.session.activateSources()
+                if view.playbackActive { view.session.activateSources() }
                 if !page.closed { view.apply(environment, context: nil) }
                 sheet?.show()
                 return
@@ -178,7 +178,8 @@ extension Document {
     var isBlank: Bool { nodes.allSatisfy { $0.kind == .spacer } }
 }
 
-public protocol LoomPageView: LoomDocumentHost, LoomSplitPane, LoomHostFramedControl, LoomThemeReader, LoomFrameDriver where Self: LoomPlatformView {
+public protocol LoomPageView: LoomDocumentHost, LoomSplitPane, LoomHostFramedControl, LoomThemeReader, LoomFrameDriver, LoomFramePlayback where Self: LoomPlatformView {
+    func setPlaybackActive(_ active: Bool)
     var images: LoomImageSource? { get set }
     var media: LoomNativeControlFactory? { get set }
     var mediaMeasure: LoomNativeControlMeasure? { get set }
@@ -414,7 +415,7 @@ public final class LoomApplicationPage: PageEvents {
 
     public func startSources() {
         hasStarted = true
-        (view?.runtime ?? page?.session)?.activateSources()
+        if platformView.playbackActive { (view?.runtime ?? page?.session)?.activateSources() }
         #if os(macOS) && !LOOM_PORTABLE
         (platformView as? LoomMacPageView)?.apply(Self.currentEnvironment, context: nil)
         #endif
