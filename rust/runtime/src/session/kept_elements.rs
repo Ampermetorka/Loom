@@ -22,10 +22,23 @@ pub(super) struct Reads {
     pub first: usize,
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct Needs {
-    locals: u128,
-    refused: bool,
+#[derive(Clone, Copy, Default)]
+pub(super) struct Needs(u128);
+
+impl Needs {
+    const REFUSED: Self = Self(1 << LOCALS);
+
+    fn locals(reads: u128) -> Self {
+        Self(reads & (Self::REFUSED.0 - 1))
+    }
+
+    fn include(&mut self, other: Self) {
+        self.0 |= other.0;
+    }
+
+    fn allows(self, moved: u128) -> bool {
+        self.0 & (Self::REFUSED.0 | moved) == 0
+    }
 }
 
 #[derive(Default)]
@@ -150,29 +163,29 @@ impl Elements {
         self.written.extend_from_slice(written);
         self.written.sort_unstable_by_key(|slot| slot.0);
         self.written.dedup();
-        let none = Needs { locals: 0, refused: false };
-        self.needs.resize(old.instances.len(), none);
+        self.needs.resize(old.instances.len(), Needs::default());
         let lists = old.lists.values().map(|list| list.instance);
         for instance in lists.chain(old.watches.iter().map(|watch| watch.instance)) {
-            self.needs[instance as usize].refused = true;
+            self.needs[instance as usize] = Needs::REFUSED;
         }
         for &consumer in old.dependencies.affected_by(&self.written).iter() {
-            self.needs[old.dependencies.consumer(consumer).instance as usize].refused = true;
+            self.needs[old.dependencies.consumer(consumer).instance as usize] = Needs::REFUSED;
         }
         for (at, instance) in old.instances.iter().enumerate().rev() {
             let node = doc.tree.node(instance.node)?;
             self.reads(doc, instance.node).ok()?;
             let reads = self.reads[instance.node.0 as usize].as_ref()?;
             let needs = &mut self.needs[at];
-            needs.locals |= reads.locals;
-            needs.refused |= reads.outside
+            needs.include(Needs::locals(reads.locals));
+            if reads.outside
                 || matches!(instance.kind, 16 | 28) && u32::from(node.locals) < instance.locals.count
-                || reads.slots.iter().any(|&slot| has_written(&self.written, slot));
+                || reads.slots.iter().any(|&slot| has_written(&self.written, slot))
+            {
+                needs.include(Needs::REFUSED);
+            }
             let inner = *needs;
             if let Some(parent) = instance.parent {
-                let outer = &mut self.needs[parent as usize];
-                outer.locals |= inner.locals;
-                outer.refused |= inner.refused;
+                self.needs[parent as usize].include(inner);
             }
         }
         Some(())
@@ -243,7 +256,7 @@ impl<'a> Turn<'a, '_> {
         let elements = former.before.plans.elements.borrow();
         let needs = elements.needs[from];
         let moved = ((1 << scope.len()) - 1) & !former.locals.same;
-        if needs.refused || needs.locals & moved != 0 {
+        if !needs.allows(moved) {
             return Ok(false);
         }
         let next = |left: &u128| Some(left & (left - 1)).filter(|&left| left != 0);
@@ -299,5 +312,36 @@ impl<'a> Turn<'a, '_> {
             }
         }
         Some(old.properties[first + at].value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LOCALS, Needs};
+
+    #[test]
+    fn a_saturated_local_read_is_not_a_refusal() {
+        let scope = (1u128 << LOCALS) - 1;
+        for at in 0..=LOCALS {
+            let reads = 1u128 << at;
+            let needs = Needs::locals(reads);
+            assert!(needs.allows(0));
+            assert_eq!(needs.allows(scope), at == LOCALS);
+            assert!(needs.allows(scope & !reads));
+        }
+    }
+
+    #[test]
+    fn a_parent_keeps_both_local_reads_and_any_refusal_below_it() {
+        let last = 1u128 << (LOCALS - 1);
+        let mut parent = Needs::locals(1);
+        parent.include(Needs::locals(last));
+        assert!(!parent.allows(1));
+        assert!(!parent.allows(last));
+        assert!(parent.allows(2));
+        let mut child = Needs::REFUSED;
+        child.include(Needs::locals(2));
+        parent.include(child);
+        assert!(!parent.allows(0));
     }
 }
