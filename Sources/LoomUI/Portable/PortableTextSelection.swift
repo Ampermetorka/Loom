@@ -18,11 +18,6 @@ public extension LoomView {
         set { surface.textRules.color = newValue }
     }
 
-    var preservesTextSelectionOnThemeChange: Bool {
-        get { true }
-        set {}
-    }
-
     internal var textSelectionPermitted: Bool { permitsTextSelection?() != false }
 
     func setTextSelection(_ element: Element?, _ range: NSRange) {

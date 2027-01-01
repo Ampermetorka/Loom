@@ -26,19 +26,6 @@ public enum LoomEffects {
         return layer
     }
 
-    public static func polygonPath(_ points: [CGPoint]) -> CGPath {
-        let path = CGMutablePath()
-        path.addLines(between: points)
-        path.closeSubpath()
-        return path
-    }
-
-    public static func ellipsesPath(_ rects: [CGRect]) -> CGPath {
-        let path = CGMutablePath()
-        for rect in rects { path.addEllipse(in: rect) }
-        return path
-    }
-
     static func pathTransform(_ path: CGPath, in bounds: CGRect, style: ElementStyle) -> CGAffineTransform {
         LoomEffectGeometry.pathTransform(boundingBox: path.boundingBoxOfPath, in: bounds, contentMode: style.contentMode)
     }

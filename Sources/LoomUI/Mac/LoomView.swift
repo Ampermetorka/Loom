@@ -271,8 +271,6 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
     var presentationUpdate: LoomPresentationUpdate<LoomTheme>?
     private var preservesScrollOffset = false
 
-    public var preservesTextSelectionOnThemeChange = false
-
     public var theme: LoomTheme {
         get { presentationUpdate?.request?.theme ?? themeSchedule.waiting?.theme ?? tokenBase ?? appliedTheme }
         set { setTheme(newValue) }
@@ -396,7 +394,6 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
         }
         appliedTheme = next
         defer {
-            if preservesTextSelectionOnThemeChange { refreshSelectionColor() }
             if readsImageSizes { runtime.refreshEnvironment() }
         }
         for element in resizedImages { element.invalidateLayout() }

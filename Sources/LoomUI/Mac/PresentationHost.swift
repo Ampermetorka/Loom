@@ -330,5 +330,4 @@ extension ModalFrame {
 
 extension NSWindow {
     func rect(fromScreen rect: CGRect) -> CGRect { convertFromScreen(rect) }
-    func rect(toScreen rect: CGRect) -> CGRect { convertToScreen(rect) }
 }

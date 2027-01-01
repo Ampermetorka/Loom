@@ -71,13 +71,6 @@ public extension LoomView {
         #endif
         return layer(of: element)
     }
-
-    func hasDrawing(in element: Element) -> Bool {
-        #if os(macOS) && !LOOM_PORTABLE
-        if let rustPage, rustPage.isLive { return rustPage.layers(of: [element])[ObjectIdentifier(element)]?.isEmpty == false }
-        #endif
-        return element.appKitLayer != nil || element.children.contains(where: hasDrawing(in:))
-    }
 }
 
 public extension LoomPageView {

@@ -156,11 +156,6 @@ extension LoomBridgeObject {
         try? self.init(LoomBridgeAnswer(id: answer.id, length: answer.length, state: answer.state, reason: answer.reason))
     }
 
-    func advance(_ surface: [Value], _ events: [Value], _ scrolls: [Value] = []) -> Bool {
-        let packet = LoomRustPacket(.list([.list(surface), .list([]), .list(events), .list(scrolls)]), compact: true)
-        return LoomRustAdvance(id, packet.bytes, packet.bytes.count).state == 0
-    }
-
     var motion: LoomRustScroll.Motion? { Self.bytes(LoomRustMotion(id)).flatMap(LoomRustScroll.read) }
     func nativeState(_ query: [UInt8]) -> UInt8 { (try? loom_page_observe(id, query, query.count).bytes())?.first ?? 1 }
 
@@ -2548,7 +2543,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
         return Self.adoptFrame(view.runtime.root, &reader) && reader.isAtEnd
     }
 
-    func motionRow(_ id: String) -> Element? { view.rowTarget([.string("motionRow"), .string(id), .null]) }
     func frame(of id: String) -> CGRect? { id.isEmpty ? nil : openingFrame(id) ?? page?.pageRect(id, false, true) }
     func rect(of id: String, skipHidden: Bool) -> CGRect? {
         guard isLive, !isWorking, !id.isEmpty else { return nil }

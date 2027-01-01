@@ -6,10 +6,6 @@ import LoomGeometry
 
 final class LoomRevealMask: LoomActionlessShape {}
 
-extension LoomCurve {
-    static let standard = LoomCurve.spring(response: 0.5, bounce: 0)
-}
-
 enum LoomSharedMove {
     static var additivePosition = LoomMoveTemplate(
         "position", make: LoomCellAnimations.additiveMove, reuse: LoomCellAnimations.reuse)

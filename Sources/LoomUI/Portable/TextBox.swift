@@ -224,12 +224,6 @@ package final class TextBox {
         return w > width && wrapped && w <= Self.inkLock.withLock({ widestSame })
     }
 
-    func line(at start: Int, count: Int) -> LoomShapedLine? {
-        let end = truncated ? lines.count - 1 : lines.count
-        let low = (0..<end).prefixEnd { lines[$0].characterRange.location < start }
-        return low < end && lines[low].characterRange == NSRange(location: start, length: count) ? lines[low] : nil
-    }
-
     func shows(_ others: [LoomShapedLine], at places: [CGPoint], size other: CGSize, truncated cut: Bool) -> Bool {
         guard lines.count == others.count, size == other, origins == places, truncated == cut else { return false }
         return zip(lines, others).allSatisfy { (a: LoomShapedLine, b: LoomShapedLine) -> Bool in

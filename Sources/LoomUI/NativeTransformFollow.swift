@@ -4,14 +4,6 @@ import LoomCoreAnimationCA
 import LoomGeometry
 
 extension LoomView {
-    func pointerPosesChanged() {
-        for (id, control) in natives where control.followsAncestorTransforms {
-            guard let e = renderer.controls[id], e.kind == .media, control.view.superview === self else { continue }
-            followAncestorTransforms(control, e)
-        }
-        callPointerObservers()
-    }
-
     func ancestorTransform(of e: Element) -> LoomTransform3D {
         if e.kind == .media, let pose = rustPage?.mountedPose(e) { return pose }
         var total = LoomTransform3D.identity

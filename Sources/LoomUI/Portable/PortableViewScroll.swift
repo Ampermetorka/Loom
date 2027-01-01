@@ -148,7 +148,6 @@ public extension LoomView {
         followScrolling()
     }
 
-    internal var scrollsTitles: ((Element) -> Bool)? { surface.scrollsTitles }
     internal func layOutHeldChanges() { updateNow() }
     internal func applyScroll(_ pager: Element) { LoomHostMotion.requestFrame(in: window, reason: 79) }
     internal func endGlide(of pager: Element) -> CGFloat? {

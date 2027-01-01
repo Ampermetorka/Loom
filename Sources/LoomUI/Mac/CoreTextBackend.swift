@@ -211,12 +211,6 @@ extension LoomCoreTextBackend.Label.Span {
 }
 
 extension LoomCoreTextBackend {
-    static func wordRange(_ text: String, at index: Int) -> NSRange {
-        NSAttributedString(string: text).doubleClick(at: index)
-    }
-}
-
-extension LoomCoreTextBackend {
     static let fromContextKey = NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String)
 }
 

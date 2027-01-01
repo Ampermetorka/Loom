@@ -71,7 +71,6 @@ enum LoomMaterialTemplates {
     static let appearanceBasedRaw = LoomMaterialTemplatePlan.appearanceBasedRaw
     static let lightRaw = LoomMaterialTemplatePlan.lightRaw
     static let darkRaw = LoomMaterialTemplatePlan.darkRaw
-    static let ultraDarkRaw = LoomMaterialTemplatePlan.ultraDarkRaw
     static let titlebarRaw = 3
     static let selectionRaw = 4
     static let menuRaw = 5

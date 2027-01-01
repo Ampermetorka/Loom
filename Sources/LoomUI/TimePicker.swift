@@ -111,10 +111,6 @@ extension KeyEntryLayer: LoomKeyFieldLayer, LoomKeyEntryTarget {
     }
 }
 
-extension LoomKeyEntryAccessibility {
-    var entry: KeyEntryLayer? { target as? KeyEntryLayer }
-}
-
 final class TimePickerLayer: LoomPageKeyField, LoomKeyFieldLayer, LoomFieldGroupTarget, LoomFieldPartTarget {
     private var input: LoomKeyFieldResponder?
     var responder: LoomKeyFieldResponder {
