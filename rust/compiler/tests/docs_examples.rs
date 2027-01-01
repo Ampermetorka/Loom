@@ -314,7 +314,7 @@ fn every_loom_example_of_the_documentation_compiles() {
 #[test]
 fn the_example_check_finds_mistakes() {
     for (source, message) in [
-        ("Circle().onTap { withAnimation(.spring) { size = 2 } }", "expected ')'"),
+        ("Circle().onTap { withAnimation(.spring) { size = 2 } }", "withAnimation takes a duration"),
         ("state focus: String = \"\"\nText(focus)", "unknown type String"),
         ("Text(title).colour(.red)", "unknown modifier"),
         ("Cirle().fill(.red)", "unknown view Cirle"),

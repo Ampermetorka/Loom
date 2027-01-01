@@ -46,6 +46,19 @@ fn module_paths_must_be_static_strings() {
     }
 }
 
+fn curve_in_with_animation(mut error: CompileError, source: &str) -> CompileError {
+    let line = error.line.checked_sub(1).and_then(|at| source.lines().nth(at as usize)).unwrap_or_default();
+    let before: String = line.chars().take((error.column as usize).saturating_sub(1)).collect();
+    let unclosed = line.chars().nth(before.chars().count()).is_none_or(|next| next == '{');
+    let argument = before.rsplit_once("withAnimation(").is_some_and(|(_, rest)| !rest.contains(')'));
+    if error.message == "expected ')'" && argument && !unclosed {
+        error.message =
+            "withAnimation takes a duration in seconds, as in withAnimation(0.3); for a curve, write .animation(.spring, value:) on the view that changes"
+                .into();
+    }
+    error
+}
+
 pub(crate) fn document(source: &str, lints: bool, record_spans: bool) -> Result<(FileAst, Vec<CompileError>, usize, bool)> {
     let mut lexer = Lexer::new(source, 0, 1);
     lexer.collect_warnings = lints;
@@ -54,7 +67,7 @@ pub(crate) fn document(source: &str, lints: bool, record_spans: bool) -> Result<
     let mut warnings = lexer.warnings;
     let mut parser = Parser::new(tokens, record_spans);
     parser.collect_warnings = lints;
-    let result = parser.file(false);
+    let result = parser.file(false).map_err(|e| curve_in_with_animation(e, source));
     if let Some(at) = comment {
         let hidden = match &result {
             Ok(file) => file.roots.is_empty() && !crate::codegen::is_module(file),
