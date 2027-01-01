@@ -26,27 +26,6 @@ final class LinuxPlatformTests: XCTestCase {
         XCTAssertTrue(platform.isolatedService(helper) === base.isolatedService(helper))
     }
 
-    func testTheInstalledPlatformReceivesTheFilmSettings() throws {
-        final class Encoder: PlatformVideoEncoder {
-            func start(on queue: DispatchQueue, cancelled: @escaping () -> Bool, next: @escaping () -> PlatformVideoEncodingFrame, completed: @escaping (Bool) -> Void) {}
-            func cancel() {}
-        }
-        let base = Platform.current, encoder = Encoder(), output = FileManager.default.temporaryDirectory.appendingPathComponent("film.mp4")
-        defer { Platform.install(base) }
-        Platform.install(Platform.headless(videoEncoder: { settings in
-            XCTAssertEqual(settings.output, output)
-            XCTAssertEqual(settings.width, 128)
-            XCTAssertEqual(settings.height, 96)
-            XCTAssertEqual(settings.codec, .h264)
-            XCTAssertEqual(settings.bitRate, 1_000_000)
-            XCTAssertEqual(settings.keyFrameInterval, 3)
-            return encoder
-        }))
-        Platform.install(LinuxPlatform(portal: nil, notifications: nil, monitors: nil, idle: idle()))
-        let film = try XCTUnwrap(PlatformVideoEncoderConfiguration(output: output, width: 128, height: 96, codec: .h264, bitRate: 1_000_000, keyFrameInterval: 3))
-        XCTAssertTrue(Platform.current.makeVideoEncoder(film) === encoder)
-    }
-
     func testTextIsMeasuredWithTheInstalledFonts() throws {
         let fonts = LinuxPlatform(portal: nil, notifications: nil, monitors: nil, idle: idle()).fonts
         XCTAssertTrue(fonts is LinuxFonts)

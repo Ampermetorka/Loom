@@ -49,7 +49,6 @@ public extension HostServices {
     func sampleVideoLayer(_ nativeLayer: AnyObject) -> PlatformSampleVideoLayer? { base.sampleVideoLayer(nativeLayer) }
     func makeSampleSynchronizer(videoDisplay: AnyObject?) -> (any PlatformSampleSynchronizer)? { base.makeSampleSynchronizer(videoDisplay: videoDisplay) }
     func makeH264Encoder(_ configuration: PlatformH264EncoderConfiguration) -> PlatformH264Encoder? { base.makeH264Encoder(configuration) }
-    func makeVideoEncoder(_ configuration: PlatformVideoEncoderConfiguration) -> PlatformVideoEncoder? { base.makeVideoEncoder(configuration) }
     func makeVideoEditSession(url: URL) -> PlatformVideoEditSession? { base.makeVideoEditSession(url: url) }
     func makeMediaPlayer() -> PlatformMediaPlayer? { base.makeMediaPlayer() }
     func makeLoopingVideoPlayer(url: URL, range: PlatformMediaRange?) -> PlatformLoopingVideoPlayer? { base.makeLoopingVideoPlayer(url: url, range: range) }
