@@ -1,6 +1,20 @@
 import Foundation
 import LoomCompiler
 
+public struct LoomCodeDiagnostic: Equatable {
+    public let line: Int
+    public let column: Int
+    public let message: String
+    public let isError: Bool
+
+    public init(line: Int, column: Int, message: String, isError: Bool = true) {
+        self.line = line
+        self.column = column
+        self.message = message
+        self.isError = isError
+    }
+}
+
 struct CodeCompletionSource {
     var data = LoomCompletionData() {
         didSet {
@@ -43,10 +57,6 @@ extension LoomCodeEditorView {
         case .plain:
             return (NSRange(location: cursor, length: 0), [])
         }
-    }
-
-    public static func classify(_ text: String, language: Language, libraries: Set<String> = []) -> [LoomCodeToken] {
-        LoomCodeToken.classify(text, syntax: language, libraries: libraries)
     }
 
     public static func changedLines(from old: String, to new: String) -> Set<Int> { CodeLineChanges.lines(from: old, to: new) }

@@ -42,6 +42,28 @@ fn classify_json_separates_keys_strings_numbers_and_literals() {
 }
 
 #[test]
+fn classify_names_every_kind_a_developer_sees() {
+    let source = units(
+        "import telegram\n// unread chats\nstate count = 2\non go() { telegram.chats.list(\"root\", 30) }\nScreen { Text(\"n \\(count)\").font(size: 13).color(.accent) }",
+    );
+    let found = painted(NsRange::new(0, source.len()), &classify(&source, Syntax::Loom, &libraries(&["telegram"])), &source);
+    for token in [
+        "keyword import", "keyword state", "library telegram", "state count", "number 2", "string \"root\"", "view Text",
+        "member font", "member chats", "enumCase accent", "interpolation \"n \\(count)\"",
+    ] {
+        assert!(found.contains(&token.to_string()), "{token} is missing in {found:?}");
+    }
+    assert!(found.iter().any(|token| token.starts_with("comment ") && token.contains("unread chats")));
+
+    let source = units(r#"{"name": "Unread", "version": 1, "enabled": true}"#);
+    assert_eq!(
+        painted(NsRange::new(0, source.len()), &classify(&source, Syntax::Json, &libraries(&[])), &source),
+        [r#"key "name""#, r#"string "Unread""#, r#"key "version""#, "number 1", r#"key "enabled""#, "literal true"]
+    );
+    assert!(classify(&units("plain text"), Syntax::Plain, &libraries(&[])).is_empty());
+}
+
+#[test]
 fn an_edit_repaints_only_around_the_changed_tokens() {
     let mut highlight = CodeHighlight::new();
     let before = units("Text(1)\nText(2)\nText(3)");

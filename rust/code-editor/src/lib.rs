@@ -39,5 +39,5 @@ pub use popup::{
     Access, CompletionItem, CompletionList, DocEntry, EditorEntryRow, EditorPopupLayout, ItemKind, ParameterDoc, Title, popup_summary,
 };
 pub use scanner::{InlineColor, color_tokens, image_calls};
-pub use highlight::{syntax_pages, Syn as SyntaxKind, SynPage as SyntaxPage, SynToken as SyntaxToken};
+pub use highlight::{syntax_tokens, Syn as SyntaxKind, SynToken as SyntaxToken};
 pub use highlight::{syntax_ranges, CodeHighlight, CodeRepaint, CodeToken, CodeTokenPages, Kind as TokenKind, classify, json as json_tokens};

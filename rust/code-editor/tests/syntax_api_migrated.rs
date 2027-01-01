@@ -1,15 +1,10 @@
 #![forbid(unsafe_code)]
 
-use loom_code_editor::{NsRange, SyntaxKind as Kind, SyntaxToken, syntax_pages};
+use loom_code_editor::{NsRange, SyntaxKind as Kind, syntax_tokens as tokens};
 use loom_compiler::{CompileError, Compiled, Options, Trust, compile, diagnostic_ranges};
 use loom_compiler::language::component_headers;
 use loom_compiler::libraries::Libraries;
 use loom_text_tools::is_word_scalar;
-
-fn tokens(source: &str) -> Vec<SyntaxToken> {
-    let (pages, _) = syntax_pages(source, false);
-    pages.into_iter().next().map(|page| page.tokens).unwrap_or_default()
-}
 
 fn compiled(source: &str, trust: Trust) -> Result<Compiled, CompileError> {
     compile(source, &Options {

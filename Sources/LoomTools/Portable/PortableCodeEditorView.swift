@@ -164,8 +164,6 @@ public final class LoomCodeEditorView: LoomHostView {
         send("insert", template)
     }
 
-    public func tokens() -> [LoomCodeToken] { Self.classify(text, language: language, libraries: completionSource.libraryNames) }
-
     private func wearTheme() {
         let nearest = theme ?? sequence(first: superview) { $0?.superview }.lazy.compactMap { ($0 as? any LoomPageView)?.theme }.first
         let next = CodeEditorInk(isDark: nearest?.isDark ?? false)

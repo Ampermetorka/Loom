@@ -150,12 +150,8 @@ fn token_pages(units: &[u16]) -> (Vec<SynPage>, bool) {
     pages(&String::from_utf16_lossy(units), units.len())
 }
 
-pub fn syntax_pages(source: &str, paged: bool) -> (Vec<SynPage>, bool) {
-    if paged {
-        return pages(source, source.encode_utf16().count());
-    }
-    let scan = SyntaxScan::new(source, false);
-    (vec![SynPage { start: 0, tokens: syn_tokens(&scan) }], scan.is_closed)
+pub fn syntax_tokens(source: &str) -> Vec<SynToken> {
+    syn_tokens(&SyntaxScan::new(source, false))
 }
 
 fn pages(source: &str, length: usize) -> (Vec<SynPage>, bool) {

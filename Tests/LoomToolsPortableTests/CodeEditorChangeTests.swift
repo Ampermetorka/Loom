@@ -42,17 +42,6 @@ final class CodeEditorChangeTests: XCTestCase {
 
     private var hasFailed: Bool { testRun?.totalFailureCount ?? 0 > 0 }
 
-    func testJSONHighlightUsesUTF16Offsets() {
-        let source = String(repeating: "{\"key\": true}\n", count: 40) + "{\"label\":\"漢\"}\n"
-        var tokens = CodeTokenPages(source, syntax: .json, libraries: [])
-        let at = (source as NSString).range(of: "漢").location, before = NSRange(location: at, length: 0)
-        let edited = (source as NSString).replacingCharacters(in: before, with: "😀")
-        let repaint = tokens.replace(before, with: 2, in: edited)
-        XCTAssertTrue(NSLocationInRange(at + 2, repaint.range))
-        XCTAssertEqual(tokens.kind(at: at + 2), .string)
-        XCTAssertEqual(tokens.tokens(), LoomCodeToken.classify(edited, syntax: .json, libraries: []))
-    }
-
     func testAnEditedEditorShowsWhatAFreshOneShows() {
         let windows = (0..<2).map { _ in LoomViewWindow(size: CGSize(width: 420, height: 300)) }
         let editors = windows.map { window -> LoomCodeEditorView in

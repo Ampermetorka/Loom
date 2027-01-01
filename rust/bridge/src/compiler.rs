@@ -56,20 +56,12 @@ fn fixture_reply(data: &[u8]) -> Option<Value> {
     })?
 }
 
-pub(crate) fn highlight(paged: u64, input: &[u8]) -> LoomBridgeAnswer {
+pub(crate) fn highlight(_: u64, input: &[u8]) -> LoomBridgeAnswer {
     bytes(|| {
-        let source = str::from_utf8(input).ok()?;
-        let (pages, closed) = loom_code_editor::syntax_pages(source, paged != 0);
         let mut data = Vec::new();
-        let mut push = |n: u32| data.extend_from_slice(&n.to_le_bytes());
-        push(closed.into());
-        for page in pages {
-            push(page.start.try_into().ok()?);
-            push(page.tokens.len().try_into().ok()?);
-            for token in page.tokens {
-                push(token.kind as u32);
-                push(token.range.location.try_into().ok()?);
-                push(token.range.length.try_into().ok()?);
+        for token in loom_code_editor::syntax_tokens(str::from_utf8(input).ok()?) {
+            for n in [token.kind as usize, token.range.location, token.range.length] {
+                data.extend_from_slice(&u32::try_from(n).ok()?.to_le_bytes());
             }
         }
         Some(data)
@@ -258,17 +250,9 @@ mod tests {
     #[test]
     fn highlight_keeps_utf16_units_and_recovers_past_an_open_quote() {
         let input = "Text(\"🦆\")\n/* ok */\n\"oops\n$state".as_bytes();
-        let data = result(highlight(1, input));
+        let data = result(highlight(0, input));
         let words: Vec<_> = data.as_chunks::<4>().0.iter().copied().map(u32::from_le_bytes).collect();
-        assert_eq!(words[0], 0);
-        let mut page = &words[1..];
-        let mut tokens = Vec::new();
-        while let [start, count, rest @ ..] = page {
-            let (part, next) = rest.split_at(3 * *count as usize);
-            tokens.extend(part.as_chunks::<3>().0.iter().map(|[kind, offset, length]| (*kind, start + offset, *length)));
-            page = next;
-        }
-        assert!(page.is_empty());
+        let tokens: Vec<_> = words.as_chunks::<3>().0.iter().map(|&[kind, offset, length]| (kind, offset, length)).collect();
         assert!(tokens.contains(&(4, 5, 4)));
         assert!(tokens.contains(&(6, 11, 8)));
         assert_eq!(tokens.last(), Some(&(8, 27, 5)));
