@@ -129,14 +129,14 @@ extension LoomPixelImage {
 
 extension PictureSheet {
     static func image(_ size: CGSize, scale: CGFloat, with painter: Painter? = nil, _ paint: (Canvas) -> Void) -> LoomPixelImage? {
-        PictureSheet().draw(size, scale: Double(scale), with: painter, paint).image
+        PictureSheet().draw(size, scale: Double(scale), paint).image
     }
 }
 
 extension PictureSheet.Result {
     var image: LoomPixelImage? {
-        guard case let .drawn(width, height, texels) = self else { return nil }
-        return LoomBitmap.image(PictureSheet.bgra(texels), width: width, height: height, bytesPerRow: width * 4, space: LoomRasterSpace.sRGB)
+        guard case let .drawn(width, height, rgba) = self else { return nil }
+        return LoomPixelImage.of(rgba: rgba, width: width, height: height)
     }
 
     fileprivate func image(width: Int, height: Int, over previous: LoomPixelImage? = nil, space: LoomColorSpace? = nil, fits: Bool = false) -> LoomPixelImage? {
