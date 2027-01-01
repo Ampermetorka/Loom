@@ -479,6 +479,18 @@ fn hosted_pointer_uses_the_drawn_plane_and_skips_disabled_drags() {
 }
 
 #[test]
+fn content_of_a_scroll_stays_in_its_plane_below_natives() {
+    use super::{motion_tests::test_page, pointer::takes_pointer};
+    for scroll in ["ScrollView", "ScrollView(.horizontal)", "List", "HList"] {
+        let page = test_page(&format!(r#"{scroll} {{
+            Rect().frame(width: 100, height: 50).onTap {{ emit("under") }}.belowNatives()
+        }}.fillWidth().fillHeight()"#));
+        assert_eq!([0, 1, 2].map(|part| takes_pointer(page, 25., 25., part).unwrap()), [true, true, false], "{scroll}");
+        assert!(crate::free(page));
+    }
+}
+
+#[test]
 fn hosted_pointer_follows_scroll_without_materializing_more_rows() {
     use super::{Output, motion_tests, request_scroll, step, pointer::takes_pointer, with_page_snapshot};
     use loom_runtime::layout::request::{Aim, ScrollRequest};

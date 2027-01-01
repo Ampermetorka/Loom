@@ -74,7 +74,7 @@ fn leaves_scrolls(values: Values<'_>, value: Value) -> bool {
 pub struct Planes {
     routes: Vec<u64>,
     route_index: Map<u64, usize>,
-    known: Map<u32, (usize, Scrolls)>,
+    known: Map<u32, (usize, Scrolls, bool)>,
     raised: Raised,
     pub lifted: Set<u32>,
 }
@@ -93,10 +93,10 @@ impl Planes {
 
     pub fn of(&mut self, session: &Session<'_>, instance: u32, path: &mut Vec<u32>) -> usize {
         let mut next = Some(instance);
-        let (mut plane, mut scrolls) = (CONTENT, Scrolls::No);
+        let (mut plane, mut scrolls, mut is_scrolled) = (CONTENT, Scrolls::No, false);
         while let Some(index) = next.filter(|_| path.len() <= session.instances().len()) {
             if let Some(&known) = self.known.get(&index) {
-                (plane, scrolls) = known;
+                (plane, scrolls, is_scrolled) = known;
                 break;
             }
             let Some(item) = session.instances().get(index as usize) else { break };
@@ -127,12 +127,13 @@ impl Planes {
                 if hosted {
                     plane += usize::from(above);
                 } else {
-                    plane = if above { ABOVE } else { usize::from(shown(BELOW_NATIVES).is_some()) };
+                    plane = if above { ABOVE } else { usize::from(!is_scrolled && shown(BELOW_NATIVES).is_some()) };
                 }
+                is_scrolled |= matches!(Kind::from_code(item.kind), Some(Kind::Scroll | Kind::HScroll | Kind::List | Kind::HList));
                 let own = Scrolls::of(item.kind, shown(PAGER).is_some(), self.raised);
                 scrolls = if own > scrolls { own } else { scrolls };
             }
-            self.known.insert(index, (plane, scrolls));
+            self.known.insert(index, (plane, scrolls, is_scrolled));
         }
         plane
     }

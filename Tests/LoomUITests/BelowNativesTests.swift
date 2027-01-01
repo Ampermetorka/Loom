@@ -28,6 +28,24 @@ final class BelowNativesTests: LoomUITestCase {
         try XCTUnwrap(view.rustPage?.snapshotPlanes?.lower).sublayers?.count ?? 0
     }
 
+    func testContentOfAScrollStaysInItsPlaneOnBothPages() throws {
+        let box = "Rect().fill(\"#336699\").frame(width: 50, height: 50).belowNatives()"
+        for (source, lowers) in [(box, true), ("ScrollView { \(box) }.fillWidth().fillHeight()", false), ("ScrollView(.horizontal) { \(box) }.fillWidth()", false)] {
+            let document = try LoomCompiler.compile("VStack { \(source) }")
+            for choice in ["off", "planes"] {
+                var context = LoomUIContext(theme: .light, localize: { $0 })
+                context.platform.directPage = choice
+                let app = LoomApplicationPage(id: "planes", document: document, context: context, initialState: [:], frame: CGRect(x: 0, y: 0, width: 200, height: 200), trust: .app)
+                defer { app.page?.close() }
+                keepWindow(app.platformView, deferred: true)
+                app.startSources()
+                app.platformView.updateNow()
+                let lower = (app.platformView as? LoomMacPageView)?.display.lowerRoot ?? app.view?.rustPage?.snapshotPlanes?.lower
+                XCTAssertEqual(lower?.sublayers?.isEmpty == false, lowers, "\(choice) \(source)")
+            }
+        }
+    }
+
     func testAnAboveNativesViewKeepsItsPlaneWhenBothAreSet() throws {
         let view = try makeView("""
         ZStack(alignment: .topLeading) {
