@@ -2108,6 +2108,7 @@ impl ControlPage {
         tap: impl FnMut(u32, Option<Point>, bool) -> Tap,
         press: impl FnMut(TextSpot, &Session<'_>) -> Option<TextPress>,
     ) -> Result<&'a [Change]> {
+        page.begin_presses();
         self.step_with(controls, actions, session, page, inputs, None, tap, press)
     }
 
@@ -2147,8 +2148,29 @@ impl ControlPage {
         let charts = !page.charts.is_empty();
         let has_overlays = !page.row_flights.is_empty() || page.tabs.element().is_some();
         let mut failure = None;
-        let mut presses = 0..;
+        let mut before_click = None;
         controls.batch_with(&mut scene, inputs, |hook| match hook {
+            super::batch::StepHook::PressTarget(instance, identity, begin) => {
+                let owner = if begin { page.text_selection } else { before_click };
+                let Some((at, selected)) = owner else { return false };
+                let saved = page.selection_press.take().filter(|p| p.0 == identity);
+                let matches = || {
+                    let item = session.instances().get(instance as usize).filter(|i| i.identity == identity)?;
+                    let props = item.properties.slice(session.properties())?;
+                    let Value::String(id) = props.iter().rev().find(|p| p.key == 297 && p.action.is_none())?.value else { return None };
+                    let name = session.values().string(id).ok()?;
+                    let current = |i: u32| session.instances().get(i as usize).is_some_and(|item| item.identity == selected);
+                    let at = if current(at) { at } else { page.mounted_instance(selected).filter(|&i| current(i))? };
+                    Some(!name.is_empty() && crate::layout::flights::is_named(session, at as usize, name).ok()?)
+                };
+                if begin {
+                    page.selection_press = Some((identity, matches() == Some(true)));
+                } else if saved.map(|p| p.1).or_else(matches) == Some(true) {
+                    page.text_selection = owner;
+                    page.kept_selections.push((page.presses.start - 1, selected));
+                }
+                false
+            }
             super::batch::StepHook::CloseSwipes { time, lifted } => {
                 if failure.is_some() {
                     return false;
@@ -2201,8 +2223,9 @@ impl ControlPage {
             } => {
                 let press_index = match input.event {
                     super::batch::Input::ClickPress { .. } => {
+                        before_click = page.text_selection.take();
                         page.row_took_click = false;
-                        presses.next()
+                        page.presses.next()
                     }
                     _ => None,
                 };
@@ -2257,6 +2280,9 @@ impl ControlPage {
                 }
                 links.route(&input.event, changes, |point, pressing| {
                     let hit = super::links::text_at(scene, walk, point, pressing)?;
+                    if press_index.is_some() && scene.targets[hit.instance as usize].selectable {
+                        page.text_selection = Some((hit.instance, scene.targets[hit.instance as usize].identity));
+                    }
                     let frame = scene.tree.nodes[hit.instance as usize].frame;
                     match page.text_spot(session, hit.instance, hit.point) {
                         Ok(spot) => Some(Link {

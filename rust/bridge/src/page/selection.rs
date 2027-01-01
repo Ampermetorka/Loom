@@ -374,6 +374,7 @@ impl Selection {
         selectable(snap, instance)?;
         if self.direct && loom_runtime::controls::field_capture::protected_ancestor(snap.session, instance as usize) { return None }
         if !self.direct && snap.layout.is_hidden(snap.layout.element(instance as usize)?) { return None }
+        if instance != self.spot.instance { self.spot.instance = instance; self.cached.clear(); }
         if self.tie == Tie::Passed { return Some(()) }
         let mut spot = snap.layout.text_spot(snap.session, instance, Point::default()).ok()??;
         let changes = spot.text != self.source;
@@ -383,7 +384,6 @@ impl Selection {
             self.change_text(std::mem::take(&mut spot.text), snap, metrics)?;
         }
         spot.text.clone_from(&self.spot.text);
-        if instance != self.spot.instance { self.cached.clear(); }
         if changes || spot.inner != self.spot.inner || spot.layout != self.spot.layout || snap.resources != self.resources {
             self.spot = spot;
             self.resources = snap.resources;
@@ -943,13 +943,21 @@ impl LivePage {
         Some(w.0)
     }
 
+    pub(super) fn prepare_selection(&mut self) {
+        self.page.select_on_press(self.selection.as_ref().map(|s| (s.spot.instance, s.identity)));
+    }
+
     pub(super) fn update_selection(&mut self, events: &[TimedInput<'_>], modifiers: u32) -> Option<String> {
         let mut copy = String::new();
         let mut index = 0;
         for input in events {
             match input.event {
                 Control::ClickPress { point, clicks } => {
-                    self.selection = self.press_text(index, point, clicks, modifiers & SHIFT != 0);
+                    if let Some(s) = &mut self.selection && !s.is_empty() && self.page.keeps_selection(index, s.identity) {
+                        s.press = None;
+                    } else {
+                        self.selection = self.press_text(index, point, clicks, modifiers & SHIFT != 0);
+                    }
                     index += 1;
                 }
                 Control::MovePress { point, .. } => {

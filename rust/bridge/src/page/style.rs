@@ -221,7 +221,8 @@ fn the_flags_of_kinds_and_properties_match_the_language() {
     assert_eq!(kinds(2), [Scroll, Hscroll]);
     assert_eq!(kinds(7), [Toggle, Progress, StepSlider]);
     let keys = PropKey::ALL.iter().map(|&key| key as u16).filter(|&key| key < 1024);
-    assert_eq!(keys.filter(|&key| property_flags(key) & 4 == 0).count(), 182);
+    assert!(!affects_layout(297));
+    assert_eq!(keys.filter(|&key| property_flags(key) & 4 == 0).count(), 183);
     assert_eq!(node("Text\0x"), u8::MAX);
 }
 

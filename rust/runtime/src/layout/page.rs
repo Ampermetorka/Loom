@@ -50,7 +50,7 @@ const PAINT_ONLY: [u64; 5] = [
     0xc03e6001fffffff1,
     0x27ff6fbfe33c0787,
     0xea8ffffe7e377fc6,
-    0x33bf7e5d8c,
+    0x233bf7e5d8c,
 ];
 
 pub(crate) fn resizes(kind: u8, key: u16) -> bool {
@@ -510,6 +510,10 @@ pub struct PageLayout {
     pub(crate) drew_swipe: bool,
     pub(crate) hosts_row_wheel: bool,
     pub row_took_click: bool,
+    pub(crate) presses: std::ops::RangeFrom<usize>,
+    pub(crate) text_selection: Option<(u32, InstanceId)>,
+    pub(crate) selection_press: Option<(InstanceId, bool)>,
+    pub(crate) kept_selections: Vec<(usize, InstanceId)>,
     pub(crate) row_drag: Option<Box<crate::page::row_drag::RowDrag>>,
     pub(crate) given_rows: Option<Vec<crate::controls::reveal::RowState>>,
     pub(crate) matching: crate::display::Matches,
@@ -611,6 +615,12 @@ thread_local! {
 }
 
 impl PageLayout {
+    pub(crate) fn begin_presses(&mut self) {
+        self.presses = 0..;
+        self.selection_press = None;
+        self.kept_selections.clear();
+    }
+
     pub fn follows(&self, session: &Session<'_>) -> bool {
         let behind = session.revision().saturating_sub(self.revision);
         behind == 0 || behind == 1 && session.changed().is_some_and(<[u32]>::is_empty) && session.altered().is_none_or(<[u32]>::is_empty)
@@ -741,6 +751,10 @@ impl Default for PageLayout {
             drew_swipe: false,
             hosts_row_wheel: false,
             row_took_click: false,
+            presses: 0..,
+            text_selection: None,
+            selection_press: None,
+            kept_selections: Vec::new(),
             row_drag: None,
             given_rows: None,
             matching: Default::default(),

@@ -399,6 +399,7 @@ prop_keys! {
     OnLimit = "onLimit" => 294,
     SubmitKey = "submitKey" => 295,
     DragButton = "dragButton" => 296,
+    PreservesTextSelectionOnPress = "preservesTextSelectionOnPress" => 297,
     Peaks = "peaks" => 1024,
     Bars = "bars" => 1025,
     StoryRing = "storyRing" => 1026,
@@ -701,6 +702,7 @@ impl PropKey {
                 | BelowNatives
                 | YieldsToControls
                 | TakesFocus
+                | PreservesTextSelectionOnPress
                 | AboveNatives
                 | Knob
                 | Origin

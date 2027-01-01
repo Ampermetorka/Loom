@@ -280,17 +280,39 @@ fn a_view_added_above_leaves_the_selection() {
     let page = open(r#"state above = false
         ZStack {
             if above { Rect().frame(width: 1, height: 1) }
-            Text("more about").selectable().fillWidth().frame(height: 80)
+            Text("more about").selectable().fillWidth().frame(height: 80).id("date")
+            Text("more about").selectable()
+            Rect().frame(width: 20, height: 20).onTap { }.preservesTextSelectionOnPress("date")
         }"#, surface(240));
     assert!(selection(&input(page, &surface(240), 0, &[0, 9, 40, 2].map(Value::Int))).is_some());
     for (above, instance) in [(true, 3), (false, 2)] {
         measured_at(instance);
         input(page, &surface(240), 0, &[Value::String("set"), Value::Int(0), Value::Bool(above)]);
+        input(page, &surface(240), 0, &[0, 120, 40, if above { 1 } else { 2 }].map(Value::Int));
         let reply = input(page, &surface(240), CONTROL, &COPY);
         let mut state = selection(&reply).expect("the selection is gone");
         assert_eq!(text(&mut state), "more");
         assert_eq!([integer(&mut state), integer(&mut state), integer(&mut state)], [instance as usize, 0, 4]);
     }
+    assert!(loom_bridge_free(page));
+}
+
+#[test]
+fn profile_gift_in_a_container_uses_the_original_name() {
+    letters("more about", 10);
+    measured_at(1);
+    let page = open(r#"state date = true
+        ZStack {
+            Text("more about").selectable().fillWidth().frame(height: 80).id(date ? "date" : "note")
+            ZStack {
+                Rect().frame(width: 20, height: 20).onTap { }.preservesTextSelectionOnPress("date")
+            }.onPress { if pressed { date = !date } }
+            for n in range(1) key n { Rect().frame(height: 2) }.onMove { }
+        }"#, surface(240));
+    input(page, &surface(240), 0, &[0, 9, 40, 2].map(Value::Int));
+    assert_eq!(copied(page, 240, CONTROL).as_deref(), Some("more"));
+    input(page, &surface(240), 0, &[0, 120, 40, 1].map(Value::Int));
+    assert_eq!(copied(page, 240, CONTROL).as_deref(), Some("more"));
     assert!(loom_bridge_free(page));
 }
 

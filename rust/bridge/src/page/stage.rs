@@ -176,6 +176,10 @@ impl Stage {
                 let size = packet(b"LPI1", &[Input::Double(40.), Input::Double(16.)]);
                 assert!(host::answer(request, Some(&size)));
             }
+            if kind == host::TEXT_ROWS {
+                let row = [Input::Int(0), Input::Int(0), Input::Int(16), Input::List(&numbers([0, 9, 18, 27, 36]))];
+                assert!(host::answer(request, Some(&packet(b"LPI1", &[Input::List(&row)]))));
+            }
             if kind == host::LETTER_FRAMES {
                 let question = find::<Vec<u8>>(request).unwrap();
                 let count = u32::from_le_bytes(question[32..36].try_into().unwrap()) / 2;
@@ -414,4 +418,49 @@ fn shader_fill_outside_the_window_is_idle() {
 #[test]
 fn shader_fill_scaled_to_zero_is_idle() {
     assert!(!shader_fill_wakes(".scale(0)"));
+}
+
+#[test]
+fn profile_gift_keeps_the_selected_date() {
+    use Input::{Bool, Double, Int, Null, Text};
+    let rows = "for n in range(1) key n { Rect().frame(height: 2) }.onMove { }";
+    for tail in ["", r#"else { Rect().frame(width: 40, height: 20).onTap { }.preservesTextSelectionOnPress("daté") }"#, rows] {
+        let stage = Stage::ready(&format!(r#"state date = true
+            state show = true
+            on key(name) {{ show = false; emit("key") }}
+            VStack(spacing: 0) {{
+                Text("A St").selectable().id(date ? "daté" : "note")
+                Rect().frame(width: 40, height: 20).onTap {{ emit("gift") }}
+                    .onPress {{ if pressed {{ date = !date }} }}.preservesTextSelectionOnPress("daté")
+                Text("Note").selectable().id("other")
+                Rect().frame(width: 40, height: 20).tapOnPress().onTap {{ date = !date; emit("tap") }}.preservesTextSelectionOnPress("daté")
+                if show {{ Rect().frame(width: 40, height: 20).onTap {{ emit("plain") }} }} {tail}
+            }}"#));
+        stage.page(|live| live.display_link = true);
+        let selected = || super::program::selected_text(stage.id);
+        if tail != rows {
+            stage.touch(0, [85., 60.], &[Int(2)]);
+            stage.release([85., 60.]);
+            assert_eq!(selected().as_deref(), Some("A"));
+            assert_eq!(stage.events([85., 136.], &[&[Int(4), Text("right")], &[Int(0), Double(85.), Double(136.), Int(1)]]).1, ["key"]);
+            assert_eq!(selected(), None);
+            continue;
+        }
+        for (text, button, tap, kept) in [(60., 80., "gift", Some("A")), (60., 80., "gift", None), (60., 136., "plain", None), (96., 80., "gift", None)] {
+            let (x, y) = (Double(85.), Double(text));
+            let up = [Int(1), x, y, Null, Bool(false)];
+            assert!(stage.events([85., button], &[&[Int(0), x, y, Int(2)], &up, &[Int(0), x, Double(button), Int(1)]]).1.is_empty());
+            assert_eq!(stage.release([85., button]), [tap]);
+            assert_eq!(selected().as_deref(), kept);
+        }
+        for (y, kept) in [(80., None), (80., Some("A")), (116., None), (116., Some("A"))] {
+            stage.touch(0, [85., 60.], &[Int(2)]);
+            assert_eq!(selected().as_deref(), Some("A"));
+            if y == 116. { stage.release([85., 60.]); }
+            assert_eq!(stage.press([85., y]), if y == 116. { vec!["tap"] } else { vec![] });
+            stage.touch(6, [111., 60.], &[Double(4.)]);
+            assert_eq!(selected().as_deref(), kept);
+            stage.release([111., 60.]);
+        }
+    }
 }

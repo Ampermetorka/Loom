@@ -818,6 +818,7 @@ pub(crate) struct LiveScrollStep {
 }
 
 pub(super) enum StepHook<'a, 'b> {
+    PressTarget(u32, InstanceId, bool),
     Input {
         walk: &'a mut HitWalk,
         scene: &'a Scene<'b>,
@@ -1345,6 +1346,9 @@ impl Controls {
                         if clicks > 1 && t.table_row_activation && !t.keeps_press() {
                             continue;
                         }
+                        if matches!(input.event, Input::ClickPress { .. }) {
+                            intercept(StepHook::PressTarget(hit.instance, t.identity, false));
+                        }
                         let state = PointerPress::new(t.control, point, t.checks_window);
                         if t.is_picker {
                             if t.picks_color() {
@@ -1774,8 +1778,9 @@ impl Controls {
                     if replacing {
                         self.end_press_handler(scene, None);
                     }
-                    if scene.bar_at(&mut self.walk, point).is_none()
-                        && !pressed(&mut self.walk, scene, point).is_some_and(|hit| scene.targets[hit.instance as usize].keeps_press())
+                    if scene.bar_at(&mut self.walk, point).is_some() { continue; }
+                    let button = pressed(&mut self.walk, scene, point);
+                    if !button.is_some_and(|hit| scene.targets[hit.instance as usize].keeps_press())
                         && let Some(hit) = self.hit(scene, point, |_, t| {
                         t.on_press.is_some() && !t.control.disabled
                     }) && !self.yields(scene, hit.instance, point, false)
@@ -1784,6 +1789,9 @@ impl Controls {
                         let local =
                             self.walk
                                 .press_point(scene, hit.instance, point, Some(hit.point));
+                        if let Some(button) = button {
+                            intercept(StepHook::PressTarget(button.instance, scene.targets[button.instance as usize].identity, true));
+                        }
                         self.removed_press_handler = None;
                         self.press_anchor = None;
                         self.press_origin = Some(scene.origin_state(hit.instance, point, local));

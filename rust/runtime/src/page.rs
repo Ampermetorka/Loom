@@ -2540,6 +2540,15 @@ impl<'doc> Page<'doc> {
             })
     }
 
+    pub fn select_on_press(&mut self, selected: Option<(u32, InstanceId)>) {
+        self.layout.begin_presses();
+        self.layout.text_selection = selected;
+    }
+
+    pub fn keeps_selection(&self, index: usize, id: InstanceId) -> bool {
+        self.layout.kept_selections.contains(&(index, id))
+    }
+
     pub fn step_inputs(
         &mut self,
         events: &[Event<'_>],
@@ -2558,6 +2567,7 @@ impl<'doc> Page<'doc> {
                     if !state.edit_menus.take(&UnicodeMenuText, &input.event) {
                         return Some(input);
                     }
+                    self.layout.presses.start += usize::from(matches!(input.event, crate::controls::batch::Input::ClickPress { .. }));
                     heard = true;
                     // the page still lets go of what was held before the menu opened, and does nothing with it
                     let crate::controls::batch::Input::Release { cancelled, .. } = &mut input.event else { return None };

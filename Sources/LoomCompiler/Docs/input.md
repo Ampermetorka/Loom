@@ -154,6 +154,8 @@ Drags, presses, pinches and rotations that start over such a control leave track
 A disabled control without onTap does not count; a disabled view with onTap, a text field, a scroll view or a list still does.
 Without the modifier, the handler claims the gesture regardless of what draws above it.
 
+**Text selection.** On a direct page, pressing a button with `.preservesTextSelectionOnPress("date")` keeps a selection in text with `.id("date")`. Other selections clear as usual.
+
 ### takesFocus
 
 `takesFocus(false)` keeps a click on the view from making the `LoomView` first responder, preserving focus in a text field elsewhere. A control above the view still takes focus if clicked.

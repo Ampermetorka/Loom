@@ -376,7 +376,7 @@ public enum PropKey: UInt16, CaseIterable {
     case scrollPath = 293
     case onLimit = 294
     case submitKey = 295
-    case dragButton = 296
+    case dragButton = 296, preservesTextSelectionOnPress = 297
 
     public static func named(_ name: String) -> PropKey? {
         PropKey(rawValue: loom_style_property(name, name.utf8.count))

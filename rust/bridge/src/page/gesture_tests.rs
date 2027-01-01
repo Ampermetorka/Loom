@@ -42,6 +42,41 @@ impl Stage {
     }
 }
 
+const BIRTHDAY: &str = r#"VStack(spacing: 0) {
+    if above { Rect().frame(height: 1) }
+    Text("June").selectable().id("date")
+    Rect().frame(width: 40, height: 20).onTap { emit("gift") }.preservesTextSelectionOnPress("date")
+}"#;
+
+#[test]
+fn profile_gift_after_window_input_moves_the_date() {
+    let stage = direct(&format!(r#"state above = false
+        on windowInput(kind, dx, dy, phase, precise, over, momentum) {{ if kind == "press" {{ above = !above }} }}
+        {BIRTHDAY}"#));
+    stage.told_by(0, [85., 90.], &[Int(2)]);
+    stage.told_by(1, [85., 90.], &[Null, Bool(false)]);
+    assert_eq!(super::program::selected_text(stage.id).as_deref(), Some("June"));
+    assert_eq!(stage.left(&[[85., 108.]]), ["gift"]);
+    assert_eq!(super::program::selected_text(stage.id).as_deref(), Some("June"));
+}
+
+#[test]
+fn profile_gift_after_a_drag_split_over_batches() {
+    let stage = direct(&format!("state above = false\n{BIRTHDAY}"));
+    let y = Double(90.);
+    let down = [Int(0), Double(81.), y, Int(1)];
+    let drag = [Int(6), Double(117.), y, Double(3.)];
+    let up = [Int(1), Double(117.), y, Null, Bool(false)];
+    let gift = [Int(0), Double(85.), Double(108.), Int(1)];
+    let all = [&down[..], &drag, &up, &gift];
+    for split in [4, 3, 1] {
+        let (first, rest) = all.split_at(split);
+        stage.events([85., 108.], first);
+        if !rest.is_empty() { stage.events([85., 108.], rest); }
+        assert_eq!(super::program::selected_text(stage.id).as_deref(), Some("June"), "{split}");
+    }
+}
+
 #[test]
 fn a_tap_waits_for_the_release_and_a_drag_rules_it_out() {
     for body in [

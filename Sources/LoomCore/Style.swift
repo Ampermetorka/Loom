@@ -1102,7 +1102,7 @@ struct RareLayout: StylePart {
         case .scrollPath: self.scrollPath = v
         case .embedState: self.embedState = v
         case .symbol: self.symbol = v
-        case .changeOf, .onChangeOf, .dragButton: break
+        case .changeOf, .onChangeOf, .dragButton, .preservesTextSelectionOnPress: break
         case .onTap, .onChange, .onMenu, .onLink, .onTextAction, .onDrag, .onMove, .onLongPress, .onSwipe, .onHover, .onRemove, .onLimit, .submitKey, .onScrub, .onAccessibilityAction, .onAccessibilityPress, .onAccessibilityAdjust, .onReveal, .binding, .condition, .items, .key, .rowHeight, .sticky, .section, .onDrop, .onDropHover, .onPage, .onDoubleTap, .onMagnify, .onRotate, .onPress, .onScroll, .onLook, .onFocus, .onZoom, .onZoomOut: break
         }
     }

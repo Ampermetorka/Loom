@@ -1399,6 +1399,7 @@ pub(super) fn receive(id: u64, asked: Asked<'_>) -> super::LoomBridgeAnswer {
                 return answer;
             }
             let mut events = Vec::with_capacity(rows.len() + 2);
+            let mut clicked = false;
             let mut missed = Vec::new();
             let mut press = None;
             let mut show = None;
@@ -1443,6 +1444,7 @@ pub(super) fn receive(id: u64, asked: Asked<'_>) -> super::LoomBridgeAnswer {
                     continue;
                 }
                 let mut event = control(row)?;
+                clicked |= matches!(event, Control::ClickPress { .. });
                 if program && matches!(event, Control::Release { .. } | Control::CheckHold { .. }) {
                     let page = &mut guard.as_mut()?.page;
                     if page.checks_window() {
@@ -1513,6 +1515,7 @@ pub(super) fn receive(id: u64, asked: Asked<'_>) -> super::LoomBridgeAnswer {
             let room = |live: &super::LivePage| TYPING.get().and_then(|host| (host.room)(live.page.snapshot().ok()?.layout));
             let shown = events.iter().any(|input| matches!(input.event, Control::Wheel { .. })).then(|| room(live)).flatten();
             let turns_field = live.page.offer_field_wheel(shown);
+            if clicked { live.prepare_selection(); }
             let revision = loop {
                 let tap = |_, local: Option<Point>, _| Tap { local: local.unwrap_or_default(), window, modifiers };
                 let result = if retry {
@@ -1530,7 +1533,7 @@ pub(super) fn receive(id: u64, asked: Asked<'_>) -> super::LoomBridgeAnswer {
                 }
                 live.surface = surface;
                 consumed |= changes.contains(&Change::Consumed);
-                row_took_press = snap.layout.row_took_click && events.iter().any(|input| matches!(input.event, Control::ClickPress { .. }));
+                row_took_press = snap.layout.row_took_click && clicked;
                 if row_took_press {
                     live.pressed_search = None;
                 }

@@ -735,6 +735,7 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                         has_menu = live.page.perform_text_action(action, "menu", &mut live.metrics).ok()?;
                         (live.page.snapshot().ok()?, &[][..])
                     } else {
+                        if matches!(event, Control::ClickPress { .. }) { live.prepare_selection(); }
                         live.metrics.pointer_hit = hit;
                         let result = live.page.step_inputs(&handlers, heard, surface, &mut live.metrics,
                             |_, local, _| Tap { local: local.unwrap_or_default(), window, modifiers });
