@@ -69,6 +69,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     package var trust: LoomTrust { session.trust }
     package var runtime: LoomRustSession { session }
     package var loomIsVisible: Bool { showsFrames(ignoringOcclusion: LoomFrameClock.assumeVisible) }
+    var showsMotion: Bool { frameClock.isVisible }
     private var playing: Set<ObjectIdentifier> = []
     private var shaderGeneration = 0
     private var shaders: [UInt64: LoomLayer] = [:]

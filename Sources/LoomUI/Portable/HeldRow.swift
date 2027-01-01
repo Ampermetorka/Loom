@@ -59,8 +59,12 @@ public extension LoomPageView {
             guard let scroll = view.firstScroll() else { completion?(false); return }
             return view.scroll(scroll, toOffset: y, animated: animated, completion: completion)
         }
+        var glides = animated && window != nil
+        #if os(macOS) && !LOOM_PORTABLE
+        glides = glides && (self as? LoomMacPageView)?.showsMotion == true
+        #endif
         guard let session = rowSession, let scroll = LoomPageScroll(session.handle),
-              session.request([.string("scrollFlight"), .int(Int(truncatingIfNeeded: scroll.identity)), .double(y - (scroll.goal ?? scroll.scrollOffset.y)), .bool(animated && window != nil)], observing: true) != nil else { completion?(false); return }
+              session.request([.string("scrollFlight"), .int(Int(truncatingIfNeeded: scroll.identity)), .double(y - (scroll.goal ?? scroll.scrollOffset.y)), .bool(glides)], observing: true) != nil else { completion?(false); return }
         #if os(macOS) && !LOOM_PORTABLE
         (self as? LoomMacPageView)?.awaitScroll(completion)
         #endif
@@ -88,7 +92,7 @@ public extension LoomPageView {
         }
         #if os(macOS) && !LOOM_PORTABLE
         guard let page = self as? LoomMacPageView, let scroll = LoomPageScroll(page.session.handle, named: scope) else { completion?(false); return }
-        if duration > 0, window != nil, !page.reducedMotion {
+        if duration > 0, page.showsMotion, !page.reducedMotion {
             let row = position.map { Value.list([$0.key, .double($0.offset)]) } ?? .null
             guard var reply = page.session.request([.string("scrollFlight"), .int(Int(truncatingIfNeeded: scroll.identity)), .list([.double(y), .double(duration), .double(page.text.scale), timing?.points ?? .null, row])], observing: true),
                   let moves = reply.byte() else { completion?(false); return }

@@ -2268,6 +2268,19 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
+    func testAJumpInAWindowNobodySeesStillArrives() throws {
+        try onBothPages(Self.longList) { _, host, choice in
+            XCTAssertFalse(host.window?.occlusionState.contains(.visible) ?? true)
+            var ends: [Bool] = []
+            host.scrollPage(to: 900, animated: true) { ends.append($0) }
+            host.updateNow()
+            let limit = Date(timeIntervalSinceNow: 5)
+            while ends.isEmpty, Date() < limit { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02)) }
+            XCTAssertEqual(ends, [true], choice)
+            XCTAssertEqual(host.pageScroll?.scrollOffset.y, 900, choice)
+        }
+    }
+
     func testBothPagesJumpToARowOnTheirOwnCurveAndAnswerOnce() throws {
         runFrames()
         try onBothPages("""
