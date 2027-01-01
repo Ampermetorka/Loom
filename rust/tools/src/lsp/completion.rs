@@ -735,7 +735,24 @@ impl Data<'_> {
     fn leading_dot(&self, range: &Range<usize>, partial: &str) -> Vec<Item> {
         let (units, symbols) = (self.units, self.symbols);
         let dot = range.start - 1;
-        if let Some(name) = symbols.expected_enum(dot, units) {
+        let argument_type = enclosing_call(units, dot, false)
+            .filter(|c| !c.is_modifier && units.previous(dot) == Some(':'))
+            .and_then(|c| {
+                let label = c.label.as_deref()?;
+                let components = symbols.components.iter().map(|d| (&d.name, &d.parameters));
+                let functions = symbols.functions.iter().map(|d| (&d.name, &d.parameters));
+                let (_, parameters) = components
+                    .chain(functions)
+                    .find(|(name, _)| equal(name, &c.callee))?;
+                let parameter = parameters.iter().find(|p| equal(&p.name, label))?;
+                Some(parameter.ty.as_deref()?.trim_end_matches('?').to_owned())
+            });
+        if argument_type.as_deref() == Some("color") {
+            return rank(&pool(self.hints.colors.iter().map(|name| theme(name, false))), partial);
+        }
+        let expected = argument_type
+            .and_then(|ty| named_entry(&symbols.enums, &ty).map(|(name, _)| name));
+        if let Some(name) = expected.or_else(|| symbols.expected_enum(dot, units)) {
             let typed = self.typed_members(range);
             let cases = symbols.enums[name].iter().filter(|case| {
                 typed
@@ -779,7 +796,7 @@ impl Data<'_> {
         if matches!(field.as_deref(), Some("Physics" | "Scene3D")) {
             return self.physics_kinds("fields", "fields", None, partial);
         }
-        if COLOR_CALLS.contains(&call) {
+        if COLOR_CALLS.contains(&call) || label == Some("color") {
             return rank(&pool(self.hints.colors.iter().map(|name| theme(name, false))), partial);
         }
         let named = |names: &[&str], category: &str, detail: &str, noun: &str| {

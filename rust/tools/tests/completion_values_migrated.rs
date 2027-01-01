@@ -782,3 +782,34 @@ fn accepting_a_quoted_choice_replaces_the_rest_of_the_value() {
         );
     }
 }
+
+#[test]
+fn a_color_label_offers_theme_colors_instead_of_alignments() {
+    for marked in [
+        r#"Text("a").shadow(color: .|)"#,
+        r#"component Dot(color: Color) { Circle() }
+VStack { Dot(color: .|) }"#,
+    ] {
+        let (_, items) = complete(marked, '|', theme(false));
+        let labels: Vec<_> = items
+            .as_list()
+            .unwrap()
+            .iter()
+            .filter_map(|item| item.string("label"))
+            .collect();
+        assert!(!labels.is_empty() && !labels.contains(&"leading"), "{marked}: {labels:?}");
+    }
+}
+
+#[test]
+fn a_parameter_of_an_own_component_or_function_offers_its_values() {
+    let head = concat!(
+        "enum Kind { info, warn }\n",
+        "component Tag(kind: Kind = .info, tint: color = .accent) { Text(\"x\") }\n",
+        "func title(kind: Kind?) -> string { \"x\" }\n",
+    );
+    for body in ["Tag(kind: .§)", "Text(title(kind: .§))"] {
+        assert_eq!(labels(&format!("{head}{body}"), false), ["info", "warn"], "{body}");
+    }
+    assert_eq!(labels(&format!("{head}Tag(tint: .§)"), false), ["accent", "text"]);
+}
