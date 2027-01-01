@@ -77,37 +77,21 @@ impl Ink {
         if !(pen.width > 0.0 && unit > 0.0) {
             return;
         }
+        let area = self.state.area.clone();
+        if area.is_empty() {
+            return;
+        }
         let mut lines = polylines(path, unit);
         if !dash.is_empty() {
             lines = dashed(lines, dash, &polylines(&chorded(path), 1.0));
         }
         let total_pts: usize = lines.iter().map(|line| line.points.len()).sum();
-        let mut flat_pts = stroke_buffer(total_pts, pen.vertices_per_point(unit));
-        let mut poly_ends = stroke_buffer(total_pts, 3);
-        let mut bounds = Path::new(false);
+        let (left, top) = (area.columns.start as f64, area.rows.start as f64);
+        let mut edges = stroke_buffer(total_pts, pen.vertices_per_point(unit));
         outline_placed(&lines, pen, unit, place, |polygon| {
-            for &point in polygon {
-                if point[0].is_finite() && point[1].is_finite() {
-                    bounds.join(point, [0.0; 2]);
-                }
-            }
-            flat_pts.extend_from_slice(polygon);
-            poly_ends.push(flat_pts.len());
+            push_polygon_edges(polygon, left, top, &mut edges);
         });
-        let cover = bounds.bounds().and_then(|Bounds { min_x, min_y, max_x, max_y, .. }| {
-            let area = self.state.area.shared(&around([min_x, min_y, max_x, max_y]));
-            if area.is_empty() {
-                return None;
-            }
-            let (left, top) = (area.columns.start as f64, area.rows.start as f64);
-            let mut edges = stroke_buffer(flat_pts.len(), 1);
-            let mut start = 0;
-            for end in poly_ends {
-                push_polygon_edges(&flat_pts[start..end], left, top, &mut edges);
-                start = end;
-            }
-            Some(Cover { runs: fill_edges(edges, false, &area).in_levels(), area })
-        });
+        let cover = (!edges.is_empty()).then(|| Cover { runs: fill_edges(edges, false, &area).in_levels(), area });
         self.blend(color, cover);
     }
 

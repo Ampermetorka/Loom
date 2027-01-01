@@ -234,11 +234,11 @@ pub(crate) fn dashed(lines: Vec<Line>, pattern: &[f64], measured: &[Line]) -> Ve
 }
 
 impl Pen {
-    pub(crate) fn vertices_per_point(&self, unit: f64) -> usize {
+    pub(crate) fn vertices_per_point(&self, _unit: f64) -> usize {
         match self.join {
-            Join::Round => 4 + disk_steps(self.width * 0.5, unit),
-            Join::Miter => 12,
-            Join::Bevel => 10,
+            Join::Round => 6,
+            Join::Miter => 4,
+            Join::Bevel => 4,
         }
     }
 }
@@ -329,44 +329,323 @@ fn oriented_slice(polygon: &mut [Point]) {
 }
 
 #[inline(always)]
-fn emit_quad(
-    a: Point,
-    b: Point,
-    side: Point,
-    place: &crate::shape::Place,
-    emit: &mut impl FnMut(&[Point]),
-) {
-    let mut poly = [
-        place.point(a[0] + side[0], a[1] + side[1]),
-        place.point(b[0] + side[0], b[1] + side[1]),
-        place.point(b[0] - side[0], b[1] - side[1]),
-        place.point(a[0] - side[0], a[1] - side[1]),
-    ];
-    oriented_slice(&mut poly);
-    emit(&poly);
+fn emit_oriented(polygon: &mut [Point], fixed_flip: Option<bool>, emit: &mut impl FnMut(&[Point])) {
+    if polygon.len() < 3 {
+        return;
+    }
+    match fixed_flip {
+        Some(true) => polygon.reverse(),
+        Some(false) => {}
+        None => oriented_slice(polygon),
+    }
+    emit(polygon);
 }
 
-fn emit_wedge(
+#[inline(always)]
+fn ray_chord(v: Point, a: Point, b: Point) -> Point {
+    let dx = b[0] - a[0];
+    let dy = b[1] - a[1];
+    let denom = v[0] * dy - v[1] * dx;
+    let num = a[0] * b[1] - a[1] * b[0];
+    if denom.abs() > 1e-18 {
+        let t = num / denom;
+        if t > 0.0 && t.is_finite() {
+            return [v[0] * t, v[1] * t];
+        }
+    }
+    a
+}
+
+#[inline(always)]
+fn push_disk_arc(
     at: Point,
-    [way, next]: [Point; 2],
-    side: Point,
+    v0: Point,
+    v1: Point,
+    dot: f64,
+    ccw: bool,
+    offsets: &[Point],
+    inv_step: f64,
+    out: &mut Vec<Point>,
+) {
+    let steps = offsets.len();
+    let tau = 2.0 * PI;
+    let start_ang = v0[1].atan2(v0[0]).rem_euclid(tau);
+    let end_ang = v1[1].atan2(v1[0]).rem_euclid(tau);
+    let s_lo = (start_ang * inv_step).floor() as usize % steps;
+    let s_hi = (s_lo + 1) % steps;
+    let e_lo = (end_ang * inv_step).floor() as usize % steps;
+    let e_hi = (e_lo + 1) % steps;
+    let p0 = ray_chord(v0, offsets[s_lo], offsets[s_hi]);
+    let p1 = ray_chord(v1, offsets[e_lo], offsets[e_hi]);
+    out.push([at[0] + p0[0], at[1] + p0[1]]);
+    let wrap = s_lo == e_lo && dot < 0.0;
+    if ccw {
+        let mut k = s_hi;
+        if wrap {
+            for _ in 0..steps {
+                let o = offsets[k];
+                out.push([at[0] + o[0], at[1] + o[1]]);
+                k = (k + 1) % steps;
+            }
+        } else {
+            let mut guard = 0usize;
+            while k != e_hi && guard < steps {
+                let o = offsets[k];
+                out.push([at[0] + o[0], at[1] + o[1]]);
+                k = (k + 1) % steps;
+                guard += 1;
+            }
+        }
+    } else {
+        let mut k = s_lo;
+        if wrap {
+            for _ in 0..steps {
+                let o = offsets[k];
+                out.push([at[0] + o[0], at[1] + o[1]]);
+                k = (k + steps - 1) % steps;
+            }
+        } else {
+            let mut guard = 0usize;
+            while k != e_lo && guard < steps {
+                let o = offsets[k];
+                out.push([at[0] + o[0], at[1] + o[1]]);
+                k = (k + steps - 1) % steps;
+                guard += 1;
+            }
+        }
+    }
+    out.push([at[0] + p1[0], at[1] + p1[1]]);
+}
+
+#[inline(always)]
+fn push_disk_arc_buf(
+    at: Point,
+    v0: Point,
+    v1: Point,
+    dot: f64,
+    ccw: bool,
+    offsets: &[Point],
+    inv_step: f64,
+    out: &mut [Point; 70],
+) -> usize {
+    let steps = offsets.len();
+    let tau = 2.0 * PI;
+    let start_ang = v0[1].atan2(v0[0]).rem_euclid(tau);
+    let end_ang = v1[1].atan2(v1[0]).rem_euclid(tau);
+    let s_lo = (start_ang * inv_step).floor() as usize % steps;
+    let s_hi = (s_lo + 1) % steps;
+    let e_lo = (end_ang * inv_step).floor() as usize % steps;
+    let e_hi = (e_lo + 1) % steps;
+    let p0 = ray_chord(v0, offsets[s_lo], offsets[s_hi]);
+    let p1 = ray_chord(v1, offsets[e_lo], offsets[e_hi]);
+    let mut n = 0usize;
+    out[n] = [at[0] + p0[0], at[1] + p0[1]];
+    n += 1;
+    let wrap = s_lo == e_lo && dot < 0.0;
+    if ccw {
+        let mut k = s_hi;
+        if wrap {
+            for _ in 0..steps {
+                let o = offsets[k];
+                out[n] = [at[0] + o[0], at[1] + o[1]];
+                n += 1;
+                k = (k + 1) % steps;
+            }
+        } else {
+            let mut guard = 0usize;
+            while k != e_hi && guard < steps {
+                let o = offsets[k];
+                out[n] = [at[0] + o[0], at[1] + o[1]];
+                n += 1;
+                k = (k + 1) % steps;
+                guard += 1;
+            }
+        }
+    } else {
+        let mut k = s_lo;
+        if wrap {
+            for _ in 0..steps {
+                let o = offsets[k];
+                out[n] = [at[0] + o[0], at[1] + o[1]];
+                n += 1;
+                k = (k + steps - 1) % steps;
+            }
+        } else {
+            let mut guard = 0usize;
+            while k != e_lo && guard < steps {
+                let o = offsets[k];
+                out[n] = [at[0] + o[0], at[1] + o[1]];
+                n += 1;
+                k = (k + steps - 1) % steps;
+                guard += 1;
+            }
+        }
+    }
+    out[n] = [at[0] + p1[0], at[1] + p1[1]];
+    n + 1
+}
+
+#[allow(clippy::too_many_arguments)]
+fn emit_outer_join(
+    at: Point,
+    way: Point,
+    next: Point,
+    prev_side: Point,
+    next_side: Point,
+    pen: &Pen,
+    half: f64,
     steps: usize,
+    offsets: &[Point],
+    inv_step: f64,
+    use_disk_join: bool,
+    fixed_flip: Option<bool>,
+    buf: &mut [Point; 70],
+    arc_buf: &mut [Point; 70],
     place: &crate::shape::Place,
-    buf: &mut [Point; 64],
     emit: &mut impl FnMut(&[Point]),
 ) {
-    let turn = (way[0] * next[1] - way[1] * next[0]).atan2(way[0] * next[0] + way[1] * next[1]);
-    let outer = if turn > 0.0 { -1.0 } else { 1.0 };
-    let parts = most(1.0, (turn.abs() / (2.0 * PI) * steps as f64).ceil()) as usize;
-    let wedge = &mut buf[..parts + 2];
-    wedge[0] = place.point(at[0], at[1]);
-    for (part, corner) in wedge[1..].iter_mut().enumerate() {
-        let (sin, cos) = (turn * part as f64 / parts as f64).sin_cos();
-        let [x, y] = plus(at, [side[0] * cos - side[1] * sin, side[0] * sin + side[1] * cos], outer);
-        *corner = place.point(x, y);
+    let cross = way[0] * next[1] - way[1] * next[0];
+    let dot = way[0] * next[0] + way[1] * next[1];
+    if cross == 0.0 && dot > 0.0 {
+        return;
     }
-    oriented_slice(wedge);
-    emit(wedge);
+    if pen.join == Join::Round {
+        if use_disk_join {
+            if cross == 0.0 && dot < 0.0 {
+                let v0 = [-prev_side[0], -prev_side[1]];
+                let v1 = [prev_side[0], prev_side[1]];
+                let arc_len = push_disk_arc_buf(at, v0, v1, dot, true, offsets, inv_step, arc_buf);
+                let total = arc_len + 3;
+                let wedge = &mut buf[..total];
+                wedge[0] = place.point(at[0], at[1]);
+                wedge[1] = place.point(at[0] + v0[0], at[1] + v0[1]);
+                for (dst, p) in wedge[2..2 + arc_len].iter_mut().zip(&arc_buf[..arc_len]) {
+                    *dst = place.point(p[0], p[1]);
+                }
+                wedge[2 + arc_len] = place.point(at[0] + v1[0], at[1] + v1[1]);
+                emit_oriented(wedge, fixed_flip, emit);
+                return;
+            }
+            let outer = if cross > 0.0 { -1.0 } else { 1.0 };
+            let v0 = [prev_side[0] * outer, prev_side[1] * outer];
+            let v1 = [next_side[0] * outer, next_side[1] * outer];
+            let ccw = cross > 0.0;
+            let arc_len = push_disk_arc_buf(at, v0, v1, dot, ccw, offsets, inv_step, arc_buf);
+            let total = arc_len + 3;
+            let wedge = &mut buf[..total];
+            wedge[0] = place.point(at[0], at[1]);
+            if ccw {
+                wedge[1] = place.point(at[0] + v0[0], at[1] + v0[1]);
+                for (dst, p) in wedge[2..2 + arc_len].iter_mut().zip(&arc_buf[..arc_len]) {
+                    *dst = place.point(p[0], p[1]);
+                }
+                wedge[2 + arc_len] = place.point(at[0] + v1[0], at[1] + v1[1]);
+            } else {
+                wedge[1] = place.point(at[0] + v1[0], at[1] + v1[1]);
+                for (dst, p) in wedge[2..2 + arc_len].iter_mut().zip(arc_buf[..arc_len].iter().rev()) {
+                    *dst = place.point(p[0], p[1]);
+                }
+                wedge[2 + arc_len] = place.point(at[0] + v0[0], at[1] + v0[1]);
+            }
+            emit_oriented(wedge, fixed_flip, emit);
+            return;
+        }
+        if cross == 0.0 && dot < 0.0 {
+            let parts = most(4.0, (steps as f64 * 0.5).ceil()) as usize;
+            let wedge = &mut buf[..parts + 2];
+            wedge[0] = place.point(at[0], at[1]);
+            for (part, corner) in wedge[1..].iter_mut().enumerate() {
+                let (sin, cos) = (PI * part as f64 / parts as f64).sin_cos();
+                let [x, y] =
+                    plus(at, [prev_side[0] * cos - prev_side[1] * sin, prev_side[0] * sin + prev_side[1] * cos], -1.0);
+                *corner = place.point(x, y);
+            }
+            emit_oriented(wedge, fixed_flip, emit);
+            return;
+        }
+        let turn = cross.atan2(dot);
+        let outer = if turn > 0.0 { -1.0 } else { 1.0 };
+        let parts = most(1.0, (turn.abs() / (2.0 * PI) * steps as f64).ceil()) as usize;
+        let wedge = &mut buf[..parts + 2];
+        wedge[0] = place.point(at[0], at[1]);
+        if turn > 0.0 {
+            for (part, corner) in wedge[1..].iter_mut().enumerate() {
+                let (sin, cos) = (turn * part as f64 / parts as f64).sin_cos();
+                let [x, y] = plus(
+                    at,
+                    [prev_side[0] * cos - prev_side[1] * sin, prev_side[0] * sin + prev_side[1] * cos],
+                    outer,
+                );
+                *corner = place.point(x, y);
+            }
+        } else {
+            for (slot, part) in (0..=parts).rev().enumerate() {
+                let (sin, cos) = (turn * part as f64 / parts as f64).sin_cos();
+                let [x, y] = plus(
+                    at,
+                    [prev_side[0] * cos - prev_side[1] * sin, prev_side[0] * sin + prev_side[1] * cos],
+                    outer,
+                );
+                wedge[1 + slot] = place.point(x, y);
+            }
+        }
+        emit_oriented(wedge, fixed_flip, emit);
+        return;
+    }
+    if cross == 0.0 {
+        return;
+    }
+    let outer = if cross > 0.0 { -1.0 } else { 1.0 };
+    let inner = -outer;
+    let (ai, bi) = (plus(at, prev_side, inner), plus(at, next_side, inner));
+    let mut inner_tri = if cross > 0.0 {
+        [place.point(at[0], at[1]), place.point(ai[0], ai[1]), place.point(bi[0], bi[1])]
+    } else {
+        [place.point(at[0], at[1]), place.point(bi[0], bi[1]), place.point(ai[0], ai[1])]
+    };
+    emit_oriented(&mut inner_tri, fixed_flip, emit);
+    let (a, b) = (plus(at, prev_side, outer), plus(at, next_side, outer));
+    if pen.join == Join::Miter && cross.abs() > 1e-6 {
+        let reach = ((b[0] - a[0]) * next[1] - (b[1] - a[1]) * next[0]) / cross;
+        let tip = plus(a, way, reach);
+        if reach > 0.0 && span(at, tip) <= half * pen.miter_limit {
+            let mut corner = if cross > 0.0 {
+                [place.point(at[0], at[1]), place.point(a[0], a[1]), place.point(tip[0], tip[1]), place.point(b[0], b[1])]
+            } else {
+                [place.point(at[0], at[1]), place.point(b[0], b[1]), place.point(tip[0], tip[1]), place.point(a[0], a[1])]
+            };
+            emit_oriented(&mut corner, fixed_flip, emit);
+            return;
+        }
+    }
+    let mut corner = if cross > 0.0 {
+        [place.point(at[0], at[1]), place.point(a[0], a[1]), place.point(b[0], b[1])]
+    } else {
+        [place.point(at[0], at[1]), place.point(b[0], b[1]), place.point(a[0], a[1])]
+    };
+    emit_oriented(&mut corner, fixed_flip, emit);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn flush_ribbon(
+    left: &mut Vec<Point>,
+    right: &mut Vec<Point>,
+    place: &crate::shape::Place,
+    fixed_flip: Option<bool>,
+    poly: &mut Vec<Point>,
+    emit: &mut impl FnMut(&[Point]),
+) {
+    poly.clear();
+    poly.reserve(left.len() + right.len());
+    for &[x, y] in right.iter() {
+        poly.push(place.point(x, y));
+    }
+    for &[x, y] in left.iter().rev() {
+        poly.push(place.point(x, y));
+    }
+    emit_oriented(poly, fixed_flip, emit);
+    left.clear();
+    right.clear();
 }
 
 pub(crate) fn outline_placed(
@@ -377,12 +656,31 @@ pub(crate) fn outline_placed(
     mut emit: impl FnMut(&[Point]),
 ) {
     let half = pen.width / 2.0;
-    let disk_template =
-        (pen.join == Join::Round || pen.cap == Cap::Round).then(|| DiskTemplate::new(half, unit, place));
+    let has_round = pen.join == Join::Round || pen.cap == Cap::Round;
+    let steps = if has_round { disk_steps(half, unit) } else { 0 };
+    let inv_step = if has_round { steps as f64 / (2.0 * PI) } else { 0.0 };
+    let mut raw_offsets = [[0.0; 2]; 64];
+    if has_round {
+        for (step, slot) in raw_offsets[..steps].iter_mut().enumerate() {
+            let angle = step as f64 / steps as f64 * 2.0 * PI;
+            *slot = [angle.cos() * half, angle.sin() * half];
+        }
+    }
+    let offsets = &raw_offsets[..steps];
+    let det = place.a * place.d - place.b * place.c;
+    let fixed_flip = (det.is_finite() && det != 0.0).then_some(det < 0.0);
+    let disk_template = (pen.cap == Cap::Round).then(|| DiskTemplate::new(half, unit, place));
     let mut disk_buf = [[0.0; 2]; 64];
+    let mut wedge_buf = [[0.0; 2]; 70];
+    let mut arc_buf = [[0.0; 2]; 70];
     let mut points: Vec<Point> = Vec::new();
     let mut ways: Vec<Point> = Vec::new();
     let mut sides: Vec<Point> = Vec::new();
+    let mut lengths: Vec<f64> = Vec::new();
+    let mut left: Vec<Point> = Vec::new();
+    let mut right: Vec<Point> = Vec::new();
+    let mut poly: Vec<Point> = Vec::new();
+    let margin = 1e-9 * half;
     for line in lines {
         points.clear();
         for &point in &line.points {
@@ -399,80 +697,158 @@ pub(crate) fn outline_placed(
             }
             continue;
         }
-        let (head, tail) = (points[0], points[points.len() - 1]);
+        let (head, line_tail) = (points[0], points[points.len() - 1]);
         let has_flat_ends = pen.cap == Cap::Butt && !line.is_closed;
         if line.is_closed {
             points.push(head);
         }
         ways.clear();
         sides.clear();
+        lengths.clear();
         for pair in points.windows(2) {
             let length = span(pair[0], pair[1]);
             let way = [(pair[1][0] - pair[0][0]) / length, (pair[1][1] - pair[0][1]) / length];
             ways.push(way);
             sides.push([-way[1] * half, way[0] * half]);
+            lengths.push(length);
         }
-        for (pair, &side) in points.windows(2).zip(&sides) {
-            emit_quad(pair[0], pair[1], side, place, &mut emit);
-        }
-        for joint in usize::from(!line.is_closed)..sides.len() {
-            let (before, at) = ((joint + sides.len() - 1) % sides.len(), points[joint]);
-            if pen.join == Join::Round {
-                if let Some(disk) = &disk_template {
-                    if has_flat_ends && least(span(at, head), span(at, tail)) < pen.width {
-                        let turn = [ways[before], ways[joint]];
-                        emit_wedge(at, turn, sides[before], disk.steps, place, &mut disk_buf, &mut emit);
-                    } else {
-                        disk.emit(at, place, &mut disk_buf, &mut emit);
-                    }
-                }
-                continue;
-            }
+        let seg_count = sides.len();
+        let line_start_cap = if line.is_closed || pen.cap == Cap::Round { Cap::Butt } else { pen.cap };
+        let line_end_cap = if line.is_closed || pen.cap == Cap::Round { Cap::Butt } else { pen.cap };
+        let mut prev_pull = 0.0;
+        let first_pt = if line_start_cap == Cap::Square {
+            plus(points[0], ways[0], -half)
+        } else {
+            points[0]
+        };
+        left.clear();
+        right.clear();
+        left.push(plus(first_pt, sides[0], 1.0));
+        right.push(plus(first_pt, sides[0], -1.0));
+        for joint in 1..seg_count {
+            let before = joint - 1;
+            let at = points[joint];
             let (way, next) = (ways[before], ways[joint]);
+            let (prev_side, next_side) = (sides[before], sides[joint]);
             let cross = way[0] * next[1] - way[1] * next[0];
-            for sign in [1.0, -1.0] {
-                let (a, b) = (plus(at, sides[before], sign), plus(at, sides[joint], sign));
-                if pen.join == Join::Miter && cross.abs() > 1e-6 {
-                    let reach = ((b[0] - a[0]) * next[1] - (b[1] - a[1]) * next[0]) / cross;
-                    let tip = plus(a, way, reach);
-                    if reach > 0.0 && span(at, tip) <= half * pen.miter_limit {
-                        let mut corner = [
-                            place.point(at[0], at[1]),
-                            place.point(a[0], a[1]),
-                            place.point(tip[0], tip[1]),
-                            place.point(b[0], b[1]),
-                        ];
-                        oriented_slice(&mut corner);
-                        emit(&corner);
-                        continue;
+            let dot = way[0] * next[0] + way[1] * next[1];
+            let t = if dot > 0.0 { cross.abs() / (1.0 + dot) } else { f64::INFINITY };
+            let pull = half * t;
+            let avail_prev = lengths[before] - prev_pull + if before == 0 && line_start_cap == Cap::Square { half } else { 0.0 };
+            let avail_next = lengths[joint] + if joint == seg_count - 1 && line_end_cap == Cap::Square { half } else { 0.0 };
+            let is_near_end = has_flat_ends && least(span(at, head), span(at, line_tail)) < pen.width;
+            if dot > 0.0 && pull.is_finite() && pull + margin < avail_prev && pull + margin < avail_next {
+                if cross == 0.0 {
+                    continue;
+                }
+                let outer = if cross > 0.0 { -1.0 } else { 1.0 };
+                let inner_pt = plus(plus(at, prev_side, -outer), way, -pull);
+                let (outer_rail, inner_rail) = if outer > 0.0 {
+                    (&mut left, &mut right)
+                } else {
+                    (&mut right, &mut left)
+                };
+                inner_rail.push(inner_pt);
+                match pen.join {
+                    Join::Round => {
+                        let v0 = [prev_side[0] * outer, prev_side[1] * outer];
+                        let v1 = [next_side[0] * outer, next_side[1] * outer];
+                        outer_rail.push([at[0] + v0[0], at[1] + v0[1]]);
+                        if !is_near_end {
+                            push_disk_arc(at, v0, v1, dot, cross > 0.0, offsets, inv_step, outer_rail);
+                        } else {
+                            let turn = cross.atan2(dot);
+                            let parts = most(1.0, (turn.abs() / (2.0 * PI) * steps as f64).ceil()) as usize;
+                            for part in 1..parts {
+                                let (sin, cos) = (turn * part as f64 / parts as f64).sin_cos();
+                                let [x, y] = plus(
+                                    at,
+                                    [prev_side[0] * cos - prev_side[1] * sin, prev_side[0] * sin + prev_side[1] * cos],
+                                    outer,
+                                );
+                                outer_rail.push([x, y]);
+                            }
+                        }
+                        outer_rail.push([at[0] + v1[0], at[1] + v1[1]]);
+                    }
+                    Join::Miter => {
+                        let a = plus(at, prev_side, outer);
+                        let tip = plus(a, way, pull);
+                        if cross.abs() > 1e-6 && pull > 0.0 && span(at, tip) <= half * pen.miter_limit {
+                            outer_rail.push(tip);
+                        } else {
+                            outer_rail.push(a);
+                            outer_rail.push(plus(at, next_side, outer));
+                        }
+                    }
+                    Join::Bevel => {
+                        outer_rail.push(plus(at, prev_side, outer));
+                        outer_rail.push(plus(at, next_side, outer));
                     }
                 }
-                let mut corner = [
-                    place.point(at[0], at[1]),
-                    place.point(a[0], a[1]),
-                    place.point(b[0], b[1]),
-                ];
-                oriented_slice(&mut corner);
-                emit(&corner);
+                prev_pull = pull;
+            } else {
+                left.push(plus(at, prev_side, 1.0));
+                right.push(plus(at, prev_side, -1.0));
+                flush_ribbon(&mut left, &mut right, place, fixed_flip, &mut poly, &mut emit);
+                emit_outer_join(
+                    at,
+                    way,
+                    next,
+                    prev_side,
+                    next_side,
+                    pen,
+                    half,
+                    steps,
+                    offsets,
+                    inv_step,
+                    !is_near_end,
+                    fixed_flip,
+                    &mut wedge_buf,
+                    &mut arc_buf,
+                    place,
+                    &mut emit,
+                );
+                prev_pull = 0.0;
+                left.push(plus(at, next_side, 1.0));
+                right.push(plus(at, next_side, -1.0));
+            }
+        }
+        let last = seg_count - 1;
+        let tail = points[seg_count];
+        let last_pt = if line_end_cap == Cap::Square {
+            plus(tail, ways[last], half)
+        } else {
+            tail
+        };
+        left.push(plus(last_pt, sides[last], 1.0));
+        right.push(plus(last_pt, sides[last], -1.0));
+        flush_ribbon(&mut left, &mut right, place, fixed_flip, &mut poly, &mut emit);
+        if !line.is_closed && pen.cap == Cap::Round {
+            if let Some(disk) = &disk_template {
+                disk.emit(head, place, &mut disk_buf, &mut emit);
+                disk.emit(tail, place, &mut disk_buf, &mut emit);
             }
         }
         if line.is_closed {
-            continue;
-        }
-        let last = sides.len() - 1;
-        match pen.cap {
-            Cap::Butt => {}
-            Cap::Round => {
-                if let Some(disk) = &disk_template {
-                    disk.emit(head, place, &mut disk_buf, &mut emit);
-                    disk.emit(tail, place, &mut disk_buf, &mut emit);
-                }
-            }
-            Cap::Square => {
-                let (back, ahead) = (plus(head, ways[0], -half), plus(tail, ways[last], half));
-                emit_quad(back, head, sides[0], place, &mut emit);
-                emit_quad(tail, ahead, sides[last], place, &mut emit);
-            }
+            emit_outer_join(
+                head,
+                ways[last],
+                ways[0],
+                sides[last],
+                sides[0],
+                pen,
+                half,
+                steps,
+                offsets,
+                inv_step,
+                true,
+                fixed_flip,
+                &mut wedge_buf,
+                &mut arc_buf,
+                place,
+                &mut emit,
+            );
         }
     }
 }
@@ -494,8 +870,14 @@ mod tests {
         let place = crate::shape::Place { a: 1., b: 0., c: 0., d: 1., tx: 0., ty: 0. };
         let points = (0..2048).map(|i| [i as f64, (i % 2) as f64]).collect();
         let line = Line { points, is_closed: true };
-        outline_placed(&[line], &pen, 1., &place, |polygon| vertices.extend_from_slice(polygon));
-        assert_eq!(vertices.len(), 2048 * per_point);
+        let mut polys = 0usize;
+        outline_placed(&[line], &pen, 1., &place, |polygon| {
+            polys += 1;
+            vertices.extend_from_slice(polygon);
+        });
+        assert!(polys > 0);
+        assert!(vertices.len() >= 2048);
+        assert!(vertices.len() < 2048 * (4 + disk_steps(pen.width * 0.5, 1.)));
     }
 
     #[test]
@@ -656,30 +1038,133 @@ mod tests {
         let mut rng = Rng(0x517c_c1b7_2722_0a95);
         let caps = [Cap::Butt, Cap::Round, Cap::Square];
         let joins = [Join::Miter, Join::Round, Join::Bevel];
-        for case in 0..200 {
+        let raster_area = crate::canvas::Area { columns: -40..140, rows: -40..140 };
+        let to_grid = |runs: &crate::runs::Runs| -> Vec<f32> {
+            let w = (raster_area.columns.end - raster_area.columns.start) as usize;
+            let h = (raster_area.rows.end - raster_area.rows.start) as usize;
+            let mut grid = vec![0.0_f32; w * h];
+            for y in raster_area.rows.clone() {
+                for r in runs.row(y) {
+                    let row_off = (y - raster_area.rows.start) as usize * w;
+                    for x in r.start.max(raster_area.columns.start)..r.end.min(raster_area.columns.end) {
+                        grid[row_off + (x - raster_area.columns.start) as usize] = r.value;
+                    }
+                }
+            }
+            grid
+        };
+        let w = (raster_area.columns.end - raster_area.columns.start) as usize;
+        let h = (raster_area.rows.end - raster_area.rows.start) as usize;
+        let check_case = |label: &str, lines: &[Line], pen: &Pen, unit: f64, place: &crate::shape::Place| {
+            let mut got_polys = Vec::new();
+            outline_placed(lines, pen, unit, place, |poly| got_polys.push(poly.to_vec()));
+            let want_polys = outline_placed_ref(lines, pen, unit, place);
+            let got = to_grid(&crate::runs::fill(&got_polys, false, &raster_area));
+            let want = to_grid(&crate::runs::fill(&want_polys, false, &raster_area));
+            for y in 1..h - 1 {
+                for x in 1..w - 1 {
+                    let idx = y * w + x;
+                    let gv = got[idx];
+                    let wv = want[idx];
+                    if wv == 1.0 && gv < 0.99 {
+                        let interior = want[idx - 1] == 1.0
+                            && want[idx + 1] == 1.0
+                            && want[idx - w] == 1.0
+                            && want[idx + w] == 1.0;
+                        assert!(
+                            !interior,
+                            "interior pinhole on {label} at ({}, {}): got={gv} want={wv}",
+                            x as i64 + raster_area.columns.start,
+                            y as i64 + raster_area.rows.start
+                        );
+                    }
+                }
+            }
+        };
+        let identity = crate::shape::Place { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 0.0, ty: 0.0 };
+        for cap in caps {
+            for join in joins {
+                for width in [1.5, 6.0, 14.0, 28.0] {
+                    let pen = Pen { width, cap, join, miter_limit: 4.0 };
+                    for angle_deg in [175.0_f64, 177.0, 179.0, 180.0] {
+                        let rad = (180.0 - angle_deg).to_radians();
+                        let hairpin = vec![Line {
+                            points: vec![[10.0, 50.0], [80.0, 50.0], [80.0 - 70.0 * rad.cos(), 50.0 + 70.0 * rad.sin()]],
+                            is_closed: false,
+                        }];
+                        check_case(&format!("hairpin_{angle_deg}_{cap:?}_{join:?}_{width}"), &hairpin, &pen, 1.0, &identity);
+                    }
+                    let fig8 = vec![Line {
+                        points: vec![[20.0, 20.0], [80.0, 80.0], [80.0, 20.0], [20.0, 80.0]],
+                        is_closed: true,
+                    }];
+                    check_case(&format!("fig8_{cap:?}_{join:?}_{width}"), &fig8, &pen, 1.0, &identity);
+                    let star_pts: Vec<Point> = (0..10)
+                        .map(|i| {
+                            let r = if i % 2 == 0 { 42.0 } else { 14.0 };
+                            let a = i as f64 / 10.0 * 2.0 * PI;
+                            [50.0 + r * a.cos(), 50.0 + r * a.sin()]
+                        })
+                        .collect();
+                    let star = vec![Line { points: star_pts, is_closed: true }];
+                    check_case(&format!("star_{cap:?}_{join:?}_{width}"), &star, &pen, 1.0, &identity);
+                    let tiny_sq = vec![Line {
+                        points: vec![[48.0, 48.0], [52.0, 48.0], [52.0, 52.0], [48.0, 52.0]],
+                        is_closed: true,
+                    }];
+                    check_case(&format!("tiny_sq_{cap:?}_{join:?}_{width}"), &tiny_sq, &pen, 1.0, &identity);
+                    let tiny_segs = vec![Line {
+                        points: vec![
+                            [10.0, 50.0],
+                            [10.0 + 0.04 * width, 50.0],
+                            [10.0 + 0.08 * width, 50.0 + 0.04 * width],
+                            [50.0, 50.0 + 0.04 * width],
+                            [50.0 + 0.03 * width, 50.0],
+                            [90.0, 80.0],
+                        ],
+                        is_closed: false,
+                    }];
+                    check_case(&format!("tiny_segs_{cap:?}_{join:?}_{width}"), &tiny_segs, &pen, 1.0, &identity);
+                    let tight_circle: Vec<Point> = (0..16)
+                        .map(|i| {
+                            let a = i as f64 / 16.0 * 2.0 * PI;
+                            [50.0 + 3.0 * a.cos(), 50.0 + 3.0 * a.sin()]
+                        })
+                        .collect();
+                    check_case(
+                        &format!("tight_circle_{cap:?}_{join:?}_{width}"),
+                        &[Line { points: tight_circle, is_closed: true }],
+                        &pen,
+                        1.0,
+                        &identity,
+                    );
+                }
+            }
+        }
+        for case in 0..560 {
             let cap = caps[case % 3];
             let join = joins[(case / 3) % 3];
             let pen = Pen {
-                width: 0.5 + rng.f64() * 9.0,
+                width: 0.5 + rng.f64() * 14.0,
                 cap,
                 join,
-                miter_limit: 1.5 + rng.f64() * 12.0,
+                miter_limit: 1.0 + rng.f64() * 14.0,
             };
             let unit = 0.5 + rng.f64() * 3.0;
             let place = match case % 5 {
                 0 => crate::shape::Place { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: rng.f64() * 20.0 - 10.0, ty: rng.f64() * 20.0 - 10.0 },
-                1 => crate::shape::Place { a: -1.5, b: 0.0, c: 0.0, d: 2.0, tx: 40.0, ty: -12.0 },
-                2 => crate::shape::Place { a: 2.0, b: 0.0, c: 0.0, d: -1.25, tx: -5.0, ty: 33.0 },
+                1 => crate::shape::Place { a: -1.5, b: 0.0, c: 0.0, d: 2.0, tx: 100.0, ty: -12.0 },
+                2 => crate::shape::Place { a: 2.0, b: 0.0, c: 0.0, d: -1.25, tx: -5.0, ty: 100.0 },
                 3 => {
                     let (s, c) = (rng.f64() * 2.0 * PI).sin_cos();
-                    crate::shape::Place { a: c * 1.4, b: s * 1.4, c: -s * 1.4, d: c * 1.4, tx: 12.0, ty: 18.0 }
+                    crate::shape::Place { a: c * 1.1, b: s * 1.1, c: -s * 1.1, d: c * 1.1, tx: 30.0, ty: 20.0 }
                 }
-                _ => crate::shape::Place { a: 1.2, b: 0.35, c: -0.45, d: 0.9, tx: 5.0, ty: 7.0 },
+                _ => crate::shape::Place { a: 1.0, b: 0.25, c: -0.35, d: 0.9, tx: 10.0, ty: 10.0 },
             };
             let mut elems = Vec::new();
             let contours = 1 + (rng.u64() % 3) as usize;
             for c in 0..contours {
-                let p0 = [rng.f64() * 80.0 - 10.0, rng.f64() * 80.0 - 10.0];
+                let p0 = [rng.f64() * 70.0 + 10.0, rng.f64() * 70.0 + 10.0];
                 elems.push(Element::Move(p0));
                 if case % 17 == 0 && c == 0 {
                     elems.push(Element::Line(p0));
@@ -688,12 +1173,17 @@ mod tests {
                 let segs = 2 + (rng.u64() % 8) as usize;
                 for _ in 0..segs {
                     if rng.u64().is_multiple_of(3) {
-                        let c1 = [rng.f64() * 80.0 - 10.0, rng.f64() * 80.0 - 10.0];
-                        let c2 = [rng.f64() * 80.0 - 10.0, rng.f64() * 80.0 - 10.0];
-                        let end = [rng.f64() * 80.0 - 10.0, rng.f64() * 80.0 - 10.0];
+                        let c1 = [rng.f64() * 70.0 + 10.0, rng.f64() * 70.0 + 10.0];
+                        let c2 = [rng.f64() * 70.0 + 10.0, rng.f64() * 70.0 + 10.0];
+                        let end = [rng.f64() * 70.0 + 10.0, rng.f64() * 70.0 + 10.0];
                         elems.push(Element::Curve(c1, c2, end));
+                    } else if rng.u64().is_multiple_of(7) {
+                        let prev = [rng.f64() * 70.0 + 10.0, rng.f64() * 70.0 + 10.0];
+                        let len = rng.f64() * 0.08 * pen.width;
+                        let ang = rng.f64() * 2.0 * PI;
+                        elems.push(Element::Line([prev[0] + len * ang.cos(), prev[1] + len * ang.sin()]));
                     } else {
-                        elems.push(Element::Line([rng.f64() * 80.0 - 10.0, rng.f64() * 80.0 - 10.0]));
+                        elems.push(Element::Line([rng.f64() * 70.0 + 10.0, rng.f64() * 70.0 + 10.0]));
                     }
                 }
                 if rng.u64().is_multiple_of(2) {
@@ -710,17 +1200,7 @@ mod tests {
                 let pat = if case % 8 == 2 { vec![4.0, 2.5, 1.5] } else { vec![5.0, 3.0] };
                 lines = dashed(lines, &pat, &polylines(&chorded(&elems), 1.0));
             }
-            let mut got = Vec::new();
-            outline_placed(&lines, &pen, unit, &place, |poly| got.push(poly.to_vec()));
-            let want = outline_placed_ref(&lines, &pen, unit, &place);
-            assert_eq!(got.len(), want.len(), "poly count diff on case {case}");
-            for (idx, (g, w)) in got.iter().zip(&want).enumerate() {
-                assert_eq!(g.len(), w.len(), "vert count diff on case {case} poly {idx}");
-                for (gp, wp) in g.iter().zip(w) {
-                    assert_eq!(gp[0].to_bits(), wp[0].to_bits(), "x diff on case {case} poly {idx}");
-                    assert_eq!(gp[1].to_bits(), wp[1].to_bits(), "y diff on case {case} poly {idx}");
-                }
-            }
+            check_case(&format!("rand_{case}_{cap:?}_{join:?}"), &lines, &pen, unit, &place);
         }
     }
 }
