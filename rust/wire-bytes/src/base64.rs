@@ -21,6 +21,39 @@ fn unpack(group: [u8; 4]) -> ([u8; 3], u32) {
     )
 }
 
+/// Standard base64 (RFC 4648) with padding.
+pub fn encode(source: &[u8]) -> String {
+    const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut output = String::with_capacity(source.len().div_ceil(3) * 4);
+    let mut chunks = source.chunks_exact(3);
+    for chunk in &mut chunks {
+        let n = (u32::from(chunk[0]) << 16) | (u32::from(chunk[1]) << 8) | u32::from(chunk[2]);
+        output.push(LETTERS[((n >> 18) & 63) as usize] as char);
+        output.push(LETTERS[((n >> 12) & 63) as usize] as char);
+        output.push(LETTERS[((n >> 6) & 63) as usize] as char);
+        output.push(LETTERS[(n & 63) as usize] as char);
+    }
+    let rest = chunks.remainder();
+    match rest.len() {
+        0 => {}
+        1 => {
+            let n = u32::from(rest[0]);
+            output.push(LETTERS[(n >> 2) as usize] as char);
+            output.push(LETTERS[((n & 3) << 4) as usize] as char);
+            output.push('=');
+            output.push('=');
+        }
+        _ => {
+            let n = (u32::from(rest[0]) << 8) | u32::from(rest[1]);
+            output.push(LETTERS[(n >> 10) as usize] as char);
+            output.push(LETTERS[((n >> 4) & 63) as usize] as char);
+            output.push(LETTERS[((n & 15) << 2) as usize] as char);
+            output.push('=');
+        }
+    }
+    output
+}
+
 pub fn decode(source: &[u8]) -> Option<Vec<u8>> {
     let (groups, []) = source.as_chunks::<4>() else {
         return None;

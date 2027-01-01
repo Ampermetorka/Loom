@@ -1,4 +1,5 @@
 use super::folder::{MockupFolder, is_valid_name};
+use std::fs;
 use std::path::PathBuf;
 
 pub const IMAGE_PREFIX: &str = "mockup:";
@@ -11,6 +12,11 @@ pub fn image_path(folder: &MockupFolder, name: &str) -> Option<PathBuf> {
     }
     let path = folder.directory().join(file);
     path.exists().then_some(path)
+}
+
+/// The bytes of the mockup image file, when the name is valid and the file exists.
+pub fn image_bytes(folder: &MockupFolder, name: &str) -> Option<Vec<u8>> {
+    fs::read(image_path(folder, name)?).ok()
 }
 
 /// Whether the source owns the image name: its own prefix, or what the fallback handles.

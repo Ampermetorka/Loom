@@ -1,5 +1,5 @@
 use loom_compiler::{Record, Value};
-use loom_mockups::{IMAGE_PREFIX, Mockup, MockupFolder, Presentation, changed_names, image_handled, image_path, is_valid_name};
+use loom_mockups::{IMAGE_PREFIX, Mockup, MockupFolder, Presentation, changed_names, image_bytes, image_handled, image_path, is_valid_name};
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
@@ -136,12 +136,17 @@ fn a_folder_offers_the_same_names_as_swift() {
 fn image_names_are_owned_by_the_mockup_prefix() {
     let root = scratch("images");
     let folder = MockupFolder::checkout(&root);
-    fs::write(folder.directory().join("pic.png"), [0u8]).unwrap();
+    let bytes = [0x89u8, 0x50, 0x4e, 0x47, 1, 2, 3, 254, 255];
+    fs::write(folder.directory().join("pic.png"), bytes).unwrap();
     assert_eq!(IMAGE_PREFIX, "mockup:");
     assert_eq!(image_path(&folder, "mockup:pic.png"), Some(folder.directory().join("pic.png")));
     assert_eq!(image_path(&folder, "mockup:missing.png"), None);
     assert_eq!(image_path(&folder, "mockup:../pic.png"), None);
     assert_eq!(image_path(&folder, "pic.png"), None);
+    assert_eq!(image_bytes(&folder, "mockup:pic.png").unwrap().as_slice(), bytes);
+    assert_eq!(image_bytes(&folder, "mockup:missing.png"), None);
+    assert_eq!(image_bytes(&folder, "mockup:../pic.png"), None);
+    assert_eq!(image_bytes(&folder, "pic.png"), None);
     assert!(image_handled("mockup:anything", None));
     assert!(!image_handled("photo", None));
     let fallback: &dyn Fn(&str) -> bool = &|name: &str| name == "photo";
