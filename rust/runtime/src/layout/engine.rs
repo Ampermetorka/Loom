@@ -22,7 +22,6 @@ pub trait Measurer {
         None
     }
     fn image(&mut self, tree: &Tree, element: u32) -> Size;
-    fn image_placed(&mut self, _tree: &Tree, _element: u32) {}
     fn control(&mut self, _tree: &Tree, _element: u32, _max_width: f64) -> Option<Size> {
         None
     }
@@ -1408,7 +1407,6 @@ impl<M: Measurer> Pass<'_, M> {
             Kind::Text => self.text(e, inner, range),
             Kind::Image => {
                 if place && s.fills_box() {
-                    self.host.image_placed(&self.l.tree, e);
                     return inner;
                 }
                 self.host.image(&self.l.tree, e)

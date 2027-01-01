@@ -96,6 +96,10 @@ final class OffMainLayoutTests: XCTestCase {
         settle(view)
         let scroll = view.firstScroll()!
         let layouts = view.textSystem.mainLayouts
+        var sender: TextKey?
+        view.runtime.root.forEachDescendant { if $0.style.text == "Sender number 0" { sender = TextSystem.key(text: $0.style.text, like: $0) } }
+        let first = try XCTUnwrap(sender)
+        XCTAssertFalse(view.textSystem.cachedBoxes(first, \.isEmpty))
         for _ in 0..<120 {
             view.scroll(scroll, by: 37)
             settle(view)
@@ -106,7 +110,7 @@ final class OffMainLayoutTests: XCTestCase {
         }
         XCTAssertGreaterThan(scroll.scrollOffset.y, 25000)
         XCTAssertEqual(view.textSystem.mainLayouts - layouts, 0, "rows reached by scrolling find their text shaped by the background warm")
-        XCTAssertGreaterThan(view.textSystem.evictions, 50, "the text cache evicted while scrolling")
+        XCTAssertTrue(view.textSystem.cachedBoxes(first, \.isEmpty), "the text cache evicted while scrolling")
     }
 
     func testScrollingLongSpansShapesNothingOnMainAndMatchesAColdLayout() throws {
@@ -219,9 +223,9 @@ final class OffMainLayoutTests: XCTestCase {
         let key = TextKey(text: "Stale", font: FontSpec(), lineLimit: 0, align: .start, strike: false, underline: false)
         let generation = system.currentGeneration
         system.reset()
-        system.warm([(key, [120])], generation: generation)
+        system.warmWrapped([(key, .greatestFiniteMagnitude), (key, 120)], generation: generation)
         XCTAssertEqual(system.warmed, 0)
-        system.warm([(key, [])], generation: system.currentGeneration)
+        system.warmWrapped([(key, .greatestFiniteMagnitude)], generation: system.currentGeneration)
         XCTAssertEqual(system.warmed, 1)
     }
 

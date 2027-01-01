@@ -196,12 +196,10 @@ final class SpanTextMeasureTests: XCTestCase {
         let view = try mount(spans, width: 400, theme: theme)
         let box = try rendered(view)
         XCTAssertEqual(view.textShapings, 2, "the span list is shaped once for text.measure and the rendered Text, plus the label that prints the size")
-        XCTAssertGreaterThan(view.textSystem.hits, 0)
         XCTAssertEqual(try measured(view)[0], Double(box.size.width), accuracy: 0.001)
-        let before = view.textSystem.hits
         view.runtime.set("width", .double(390))
         view.updateNow()
-        XCTAssertGreaterThan(view.textSystem.hits, before, "a new width that still fits reuses the same box for both")
+        XCTAssertEqual(view.textShapings, 2, "a new width that still fits reuses the same box for both")
     }
 }
 

@@ -51,12 +51,10 @@ final class TextCacheLRUTests: XCTestCase {
         for t in ["a", "b", "c"] { XCTAssertEqual(layoutsFor(ts, key(t)), 1) }
         XCTAssertEqual(layoutsFor(ts, key("a")), 0)
         XCTAssertEqual(layoutsFor(ts, key("d")), 1)
-        XCTAssertEqual(ts.evictions, 1)
         XCTAssertEqual(layoutsFor(ts, key("a")), 0, "a was used after b, so b went first")
         XCTAssertEqual(layoutsFor(ts, key("c")), 0)
         XCTAssertEqual(layoutsFor(ts, key("d")), 0)
         XCTAssertEqual(layoutsFor(ts, key("b")), 1)
-        XCTAssertEqual(ts.evictions, 2)
         XCTAssertEqual(layoutsFor(ts, key("a")), 1, "a was the oldest when b came back")
     }
 
@@ -73,7 +71,6 @@ final class TextCacheLRUTests: XCTestCase {
         XCTAssertEqual(layoutsFor(ts, key("Plain")), 1)
         XCTAssertEqual(layoutsFor(ts, version("a")), 1)
         XCTAssertEqual(layoutsFor(ts, version("b")), 1)
-        XCTAssertEqual(ts.evictions, 1)
         XCTAssertEqual(layoutsFor(ts, key("Plain")), 0, "rich text never pushes plain text out")
         XCTAssertEqual(layoutsFor(ts, version("b")), 0)
         XCTAssertEqual(layoutsFor(ts, version("a")), 1)
@@ -93,8 +90,8 @@ final class TextCacheLRUTests: XCTestCase {
         ts.sharedBoxes = nil
         ts.cacheLimit = 8
         for i in 0..<2000 { _ = ts.box(for: key("t\(i)")) }
-        XCTAssertEqual(ts.evictions, 1992)
         for i in 1992..<2000 { XCTAssertEqual(layoutsFor(ts, key("t\(i)")), 0) }
+        XCTAssertEqual(layoutsFor(ts, key("t1991")), 1)
         ts.reset()
         XCTAssertEqual(layoutsFor(ts, key("t1999")), 1)
     }
@@ -109,14 +106,14 @@ final class TextCacheLRUTests: XCTestCase {
         let done = DispatchSemaphore(value: 0)
         DispatchQueue.global().async {
             start.wait()
-            ts.warm(keys)
+            ts.warmWrapped(keys.map { ($0, .greatestFiniteMagnitude) }, generation: ts.currentGeneration)
             done.signal()
         }
         start.signal()
 
-        var previous = [0, 0, 0]
+        var previous = [0, 0]
         for _ in keys {
-            let counts = [ts.layouts, ts.warmed, ts.evictions]
+            let counts = [ts.layouts, ts.warmed]
             XCTAssertTrue(zip(previous, counts).allSatisfy { $0.0 <= $0.1 })
             previous = counts
         }
@@ -124,7 +121,7 @@ final class TextCacheLRUTests: XCTestCase {
         XCTAssertEqual(done.wait(timeout: .now() + 5), .success)
         XCTAssertEqual(ts.layouts, keys.count)
         XCTAssertEqual(ts.warmed, keys.count)
-        XCTAssertEqual(ts.evictions, keys.count - limit)
+        XCTAssertEqual(keys.suffix(limit + 1).reversed().map { layoutsFor(ts, $0) }, [0, 0, 0, 0, 1])
     }
 
     func testPaintOnlyKeyChangeKeepsTheWrappedBox() throws {

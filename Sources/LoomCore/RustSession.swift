@@ -1464,15 +1464,12 @@ public final class LoomRustSession {
             guard let element = runtime.measuredElement(index, node, frame, row: row) else { return }
             session.measuringLeaf = true
             defer { session.measuringLeaf = false }
-            if operation == 0 || operation == 3 {
+            if operation == 1 {
+                answer = LoomRustPacket.size(measurer.imageSize(element))
+            } else {
                 var out = LoomRustPacket.size(measurer.measureText(element, maxWidth: width))
                 if operation == 0 { out[5] = 3; out.append(measurer.textBrokeLines(element).map { $0 ? 2 : 1 } ?? 0) }
                 answer = out
-            } else if operation == 1 {
-                answer = LoomRustPacket.size(measurer.imageSize(element))
-            } else {
-                measurer.imagePlaced(element)
-                answer = LoomRustPacket.size(.zero)
             }
         case 21:
             guard let key = reader.text(), let args = reader.values(), reader.isAtEnd else { return }

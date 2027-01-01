@@ -20,12 +20,6 @@ public final class TextSystem: TextMeasurer {
         let name: String
         let scale: CGFloat
     }
-    private struct MeasuredThemedImage {
-        weak var element: Element?
-        let size: CGSize
-    }
-    private var measuredThemedImages: [ObjectIdentifier: MeasuredThemedImage] = [:]
-    private var themedImagePruneThreshold = 256
     private var current: LoomTheme
     private var paletteKey: Int?
     private var imageSizes: [ImageSizeKey: CGSize] = [:]
@@ -46,12 +40,7 @@ public final class TextSystem: TextMeasurer {
     var sharedBoxes: LoomSharedTextBoxes? = .shared
     private let hostTextRegistry: LoomHostText?
     var hostRegistry: LoomHostText { hostTextRegistry ?? LoomHostText.shared }
-    private lazy var hostBoxes = HostTextBoxCache()
-    var hostBoxKeyCount: Int {
-        let cache = lock.withLock { hostBoxes }
-        return hostRegistry.boxKeyCount(in: cache)
-    }
-    var onHostLayoutInvalidated: ((Element) -> Void)?
+    private(set) lazy var hostBoxes = HostTextBoxCache()
     private var hostTrust: LoomTrust = .untrusted
     private var mainThreadHostText = false
     var hostTextTrust: LoomTrust {
@@ -164,7 +153,6 @@ public final class TextSystem: TextMeasurer {
     private var cacheUnits = 0
     private var cacheSpanUnits = 0
     var cacheUnitLimit = 300_000
-    private var evictionCount = 0
     private var generation = 0
     private var typesetters = TypesetterCache()
     private var measuring: (key: TextKey, width: CGFloat)?
@@ -172,14 +160,12 @@ public final class TextSystem: TextMeasurer {
     private var liveResizing = false
     private var layoutCount = 0
     public private(set) var mainLayouts = 0
-    public private(set) var hits = 0
 
     public var measureNativeControl: LoomNativeControlMeasure?
     public var measureMedia: LoomNativeControlMeasure?
     var measureChildDocument: LoomNativeControlMeasure?
 
     public var warmed: Int { lock.withLock { warmedCount } }
-    var evictions: Int { lock.withLock { evictionCount } }
     public var layouts: Int { lock.withLock { layoutCount } }
     var typesetterMisses: Int { lock.withLock { typesetters.misses } }
 
@@ -260,11 +246,9 @@ public final class TextSystem: TextMeasurer {
         }
     }
 
-    private func cachedBoxes<T>(_ key: TextKey, _ read: ([TextBox]) -> T) -> T {
+    func cachedBoxes<T>(_ key: TextKey, _ read: ([TextBox]) -> T) -> T {
         lock.withLock { read(boxCache.find(key).map { boxCache.entries[Int($0)].boxes } ?? []) }
     }
-
-    func cachedWidths(_ k: TextKey) -> [CGFloat] { cachedBoxes(k) { $0.map(\.width) } }
 
     @inline(__always)
     private func withBoxCache(_ expected: Int? = nil, _ body: (inout BoxCache) -> Void) {
@@ -501,8 +485,6 @@ public final class TextSystem: TextMeasurer {
         return b
     }
 
-    static var prepareWorkerLimit = 4
-
     private struct PrepareWork {
         let key: TextKey
         var widths: [CGFloat] = []
@@ -570,7 +552,7 @@ public final class TextSystem: TextMeasurer {
         }
         guard !work.isEmpty else { return }
         let state = lock.withLock { PrepareState(resizing: liveResizing, theme: current, palette: lockedPalette, revision: generation, fonts: fonts) }
-        let workers = work.count < 4 ? 1 : min(work.count, max(1, Self.prepareWorkerLimit))
+        let workers = work.count < 4 ? 1 : 4
         while chunks.count < workers { chunks.append(PrepareChunk()) }
         let items = work
         func shape(_ worker: Int, into chunk: PrepareChunk) {
@@ -618,15 +600,13 @@ public final class TextSystem: TextMeasurer {
         }
     }
 
-    func isCached(_ k: TextKey, width: CGFloat) -> Bool { cached(k, width: TextSystem.width(width)) != nil }
-
     func cachedBox(_ k: TextKey, width: CGFloat, generation: Int? = nil) -> TextBox? {
         cached(k, width: TextSystem.width(width), generation: generation)
     }
 
     func box(_ e: Element, maxWidth: CGFloat) -> TextBox {
         let width = TextSystem.width(maxWidth)
-        if let b = current(e, width: width, maxWidth: maxWidth) { hits += 1; return b }
+        if let b = current(e, width: width, maxWidth: maxWidth) { return b }
         let (k, hosted) = resolveHost(key(e), reusing: e.textLayout as? TextBox)
         if let hosted {
             e.textLayout = hosted
@@ -642,7 +622,7 @@ public final class TextSystem: TextMeasurer {
     }
 
     private func box(_ e: Element, key k: TextKey, width: CGFloat) -> TextBox {
-        if let b = e.textLayout as? TextBox, b.key == k, b.serves(width), adopt(b) { hits += 1; e.textStamp = e.styleStamp; return b }
+        if let b = e.textLayout as? TextBox, b.key == k, b.serves(width), adopt(b) { e.textStamp = e.styleStamp; return b }
         e.textStamp = e.styleStamp
         let b = resolveBox(k, width: width)
         e.textLayout = b
@@ -652,7 +632,7 @@ public final class TextSystem: TextMeasurer {
     private func resolveBox(_ raw: TextKey, width: CGFloat) -> TextBox {
         let k = raw.hashingContentOnce()
         if !k.spans.isNull, Thread.isMainThread, let tail = lock.withLock({ preparingTail }), tail.width == width, tail.key == k { tail.job.wait() }
-        if let b = cached(k, width: width) { hits += 1; return b }
+        if let b = cached(k, width: width) { return b }
         lock.lock(); measuring = (k, width); lock.unlock()
         let b = layout(k, width: width, generation: nil) ?? TextBox(key: k, width: width, lines: [], origins: [], size: .zero)
         mainLayouts += 1
@@ -779,7 +759,6 @@ public final class TextSystem: TextMeasurer {
     private func evictLocked(_ i: Int32, from c: inout BoxCache) {
         tally(-c.entries[Int(i)].boxes.count, c.entries[Int(i)])
         c.remove(i)
-        evictionCount += 1
     }
 
     private func tally(_ boxes: Int, _ entry: Entry) {
@@ -814,24 +793,12 @@ public final class TextSystem: TextMeasurer {
         return k
     }
 
-    public func warm(_ keys: [TextKey]) { warm(keys.map { ($0, []) }, generation: currentGeneration) }
-
     private func warm(_ key: TextKey, width: CGFloat, generation g: Int) -> TextBox? {
         if let known = cached(key, width: width, generation: g) { return known }
         guard let box = layout(key, width: width, generation: g) else { return nil }
         insert(box, generation: g)
         lock.withLock { warmedCount += 1 }
         return box
-    }
-
-    func warm(_ jobs: [(key: TextKey, widths: [CGFloat])], generation g: Int) {
-        for (key, widths) in jobs {
-            let key = key.hashingContentOnce()
-            guard let ideal = warm(key, width: .greatestFiniteMagnitude, generation: g) else { return }
-            for width in widths where ideal.size.width > width {
-                guard warm(key, width: width, generation: g) != nil else { return }
-            }
-        }
     }
 
     func warmWrapped(_ jobs: [(key: TextKey, width: CGFloat)], generation g: Int) {
@@ -1463,7 +1430,7 @@ public final class TextSystem: TextMeasurer {
 
     func box(for k: TextKey, width: CGFloat) -> TextBox? {
         let w = TextSystem.width(width)
-        if let b = cached(k, width: w) { hits += 1; return b }
+        if let b = cached(k, width: w) { return b }
         guard let b = layout(k, width: w, generation: nil) else { return nil }
         insert(b, generation: nil)
         return b
@@ -1473,9 +1440,9 @@ public final class TextSystem: TextMeasurer {
         box(for: k, width: .greatestFiniteMagnitude) ?? TextBox(key: k, width: .greatestFiniteMagnitude, lines: [], origins: [], size: .zero)
     }
 
-    public func imageSize(_ element: Element) -> CGSize { element.withStyle { imageSize($0, font: element.effectiveFont, note: element) } }
+    public func imageSize(_ element: Element) -> CGSize { element.withStyle { imageSize($0, font: element.effectiveFont) } }
 
-    func imageSize(_ s: borrowing Style, font f: FontSpec, note element: Element? = nil) -> CGSize {
+    func imageSize(_ s: borrowing Style, font f: FontSpec) -> CGSize {
         let side = f.size ?? theme.fontSizes[f.style ?? "body"]?.0 ?? 16
         if s.width == nil, s.height == nil, !s.image.isEmpty {
             if let images, images.handles(s.image) {
@@ -1487,7 +1454,6 @@ public final class TextSystem: TextMeasurer {
                     return resolved
                 }
             } else if let size = TextSystem.themedImageSize(image: s.image, checkmark: s.leafImage.checkmark, theme: theme, scale: scale) {
-                if let element { noteThemedImage(element, size: size) }
                 return size
             } else if let size = Self.naturalSymbolSize(s, font: f) { return size }
         }
@@ -1508,43 +1474,5 @@ public final class TextSystem: TextMeasurer {
             return CGSize(width: CGFloat(max(img.width, mark.width)) / imageScale, height: CGFloat(max(img.height, mark.height)) / imageScale)
         }
         return CGSize(width: CGFloat(img.width) / imageScale, height: CGFloat(img.height) / imageScale)
-    }
-
-    public func imagePlaced(_ element: Element) {
-        let s = element.style
-        guard s.width == nil, s.height == nil, !s.image.isEmpty, images?.handles(s.image) != true,
-              let size = TextSystem.themedImageSize(image: s.image, checkmark: s.checkmark, theme: theme, scale: scale) else { return }
-        noteThemedImage(element, size: size)
-    }
-
-    private func noteThemedImage(_ element: Element, size: CGSize) {
-        lock.lock()
-        defer { lock.unlock() }
-        measuredThemedImages[ObjectIdentifier(element)] = MeasuredThemedImage(element: element, size: size)
-        guard measuredThemedImages.count >= themedImagePruneThreshold else { return }
-        measuredThemedImages = measuredThemedImages.filter { $0.value.element != nil }
-        themedImagePruneThreshold = max(256, measuredThemedImages.count * 2)
-    }
-
-    func themedImagesResized(under next: LoomTheme) -> [Element] {
-        let measured = lock.withLock { measuredThemedImages }
-        guard !measured.isEmpty else { return [] }
-        var sizes: [String: CGSize?] = [:]
-        var resized: [Element] = []
-        for entry in measured.values {
-            guard let element = entry.element else { continue }
-            let s = element.style
-            guard s.width == nil, s.height == nil, !s.image.isEmpty, images?.handles(s.image) != true else { continue }
-            let key = s.checkmark.isEmpty ? s.image : s.image + "\n" + s.checkmark
-            let size: CGSize?
-            if let known = sizes[key] {
-                size = known
-            } else {
-                size = TextSystem.themedImageSize(image: s.image, checkmark: s.checkmark, theme: next, scale: scale)
-                sizes[key] = size
-            }
-            if size != entry.size { resized.append(element) }
-        }
-        return resized
     }
 }

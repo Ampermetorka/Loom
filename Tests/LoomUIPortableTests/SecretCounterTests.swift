@@ -44,7 +44,7 @@ final class SecretCounterTests: XCTestCase {
                 let digits = system.counterBox(e).boxes.map(\.key)
                 var whole = try XCTUnwrap(digits.first)
                 whole.text = "1234"
-                for key in digits + [whole] { XCTAssertEqual(system.isCached(key, width: .infinity), slot.isEmpty, key.text) }
+                for key in digits + [whole] { XCTAssertEqual(system.cachedBox(key, width: .infinity) != nil, slot.isEmpty, key.text) }
             }
         }
     }

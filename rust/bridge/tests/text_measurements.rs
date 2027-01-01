@@ -55,7 +55,6 @@ impl TextHost for Host {
         at: u32,
         _: Frame,
         text: Option<(f64, bool)>,
-        _: bool,
     ) -> Option<Size> {
         self.breaks = match text {
             Some((_, true)) if matches!(self.measure, Measure::Words) => {

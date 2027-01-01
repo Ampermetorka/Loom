@@ -100,7 +100,7 @@ final class HostTextTests: HostTextTestCase {
                 }
             }
             XCTAssertEqual(box?.key.host?.generation, generation)
-            XCTAssertEqual(registry.boxKeyCount(in: cache), 1)
+            XCTAssertEqual(cache.keyCount, 1)
             weakBox = box
         }
         XCTAssertNotNil(weakBox, "the cache retains the resolved box")
@@ -376,14 +376,14 @@ final class HostTextTests: HostTextTestCase {
         XCTAssertEqual(fresh.string as String, "Fallback")
         XCTAssertFalse(fresh.lines.first === shared.lines.first)
         XCTAssertTrue(cachedBox() === fresh)
-        XCTAssertEqual(view.textSystem.hostBoxKeyCount, 0)
+        XCTAssertEqual(view.textSystem.hostBoxes.keyCount, 0)
 
         let generation = try XCTUnwrap(registry.admit([(id, host)])?.first)
         push(view, id: id, text: "Fallback", width: 300, generation: generation)
         let installed = try drawnBox(view)
         XCTAssertTrue(installed.lines.first === host.lines.first)
         XCTAssertTrue(cachedBox() === installed)
-        XCTAssertGreaterThan(view.textSystem.hostBoxKeyCount, 0)
+        XCTAssertGreaterThan(view.textSystem.hostBoxes.keyCount, 0)
 
         registry.unregister(id)
         set(view, "paintColor", .string("#334455"))
@@ -829,7 +829,7 @@ final class HostTextTests: HostTextTestCase {
         }
 
         registry.unregister(id)
-        XCTAssertEqual(view.textSystem.hostBoxKeyCount, 0)
+        XCTAssertEqual(view.textSystem.hostBoxes.keyCount, 0)
         try autoreleasepool {
             let replacement = try layout("Registered text", width: 60)
             let newGeneration = registry.register(id, replacement)
@@ -859,8 +859,8 @@ final class HostTextTests: HostTextTestCase {
         }
 
         XCTAssertNil(original)
-        XCTAssertGreaterThan(view.textSystem.hostBoxKeyCount, 0)
-        XCTAssertLessThanOrEqual(view.textSystem.hostBoxKeyCount, 256)
+        XCTAssertGreaterThan(view.textSystem.hostBoxes.keyCount, 0)
+        XCTAssertLessThanOrEqual(view.textSystem.hostBoxes.keyCount, 256)
     }
 
     func testMissingHostDefersWrappedFallbackDuringParallelLayout() throws {

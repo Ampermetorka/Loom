@@ -381,9 +381,8 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
             update(force: true)
             return
         }
-        let resizedImages = textSystem.themedImagesResized(under: next)
         let readsImageSizes = runtime.readsImageSizes
-        if LoomThemeChange.skips(force: request.force, resizesImages: !resizedImages.isEmpty || readsImageSizes,
+        if LoomThemeChange.skips(force: request.force, resizesImages: readsImageSizes,
                                  sameWallpaper: next.wallpaper == old.wallpaper && next.wallpaperPhase == old.wallpaperPhase,
                                  readsThemeWallpaper: renderer.readsThemeWallpaper, providesWallpaper: next.wallpaperProvider != nil || old.wallpaperProvider != nil,
                                  sameLook: next.samePalette(old) && next.hostTextContentFilter?.id == old.hostTextContentFilter?.id) {
@@ -394,13 +393,12 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
         defer {
             if readsImageSizes { runtime.refreshEnvironment() }
         }
-        for element in resizedImages { element.invalidateLayout() }
         let change = LoomThemeChange(from: old, to: next)
         switch change.step(sameIdentity: next.identity == old.identity, force: request.force, rebuilds: request.rebuilds) {
         case .recolor:
             themeStats.recolored += 1
             recolor()
-            if !resizedImages.isEmpty { update(force: true) } else { syncRustPage(.theme) }
+            syncRustPage(.theme)
         case .redraw:
             themeStats.full += 1
             recolor()
@@ -799,11 +797,6 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
         refreshTooltipDocument()
         renderer.hostView = self
         renderer.onMediaPlaybackEvent = { [weak self] element, event in self?.mediaPlaybackEvent(element, event) }
-        textSystem.onHostLayoutInvalidated = { [weak self] e in
-            guard let self else { return }
-            self.pendingHostTextLayout[ObjectIdentifier(e)] = e
-            self.loomRuntimeNeedsFlush(self.runtime)
-        }
         renderer.onInlineMedia = { [weak self] in self?.scheduleInlinePlayback() }
         renderer.raisedHost = { [weak self] in self?.raisedLayerHost().content }
         self.media = media

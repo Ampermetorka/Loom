@@ -123,12 +123,12 @@ final class TextInkCropTests: XCTestCase {
         view.runtime.root.forEachDescendant { e in if e.style.id == "p" { element = e } }
         let e = try XCTUnwrap(element)
         let key = TextSystem.key(text: "Popcorn", like: e)
-        XCTAssertTrue(view.textSystem.cachedWidths(key).contains { $0 < 1 }, "the zero-width layout made a box")
+        XCTAssertTrue(view.textSystem.cachedBoxes(key) { $0.contains { $0.width < 1 } }, "the zero-width layout made a box")
         let window = makeWindow(view, frame: NSRect(x: 0, y: 0, width: 300, height: 100), style: [.titled])
         defer { window.close() }
         view.setFrameSize(NSSize(width: 300, height: 100))
         view.updateNow()
-        XCTAssertFalse(view.textSystem.cachedWidths(key).contains { $0 < 1 })
+        XCTAssertFalse(view.textSystem.cachedBoxes(key) { $0.contains { $0.width < 1 } })
         XCTAssertEqual((e.textLayout as? TextBox)?.lines.count, 1)
     }
 }

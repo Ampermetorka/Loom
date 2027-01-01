@@ -129,6 +129,3 @@ extension TextSystem {
         return size
     }
 }
-
-public extension LoomRustSession {
-}

@@ -337,7 +337,7 @@ pub trait TextHost {
         None
     }
 
-    fn projected_leaf(&mut self, _session: &Session<'_>, _instance: u32, _frame: Frame, _text: Option<(f64, bool)>, _placed: bool) -> Option<Size> {
+    fn projected_leaf(&mut self, _session: &Session<'_>, _instance: u32, _frame: Frame, _text: Option<(f64, bool)>) -> Option<Size> {
         None
     }
 
@@ -3598,7 +3598,7 @@ impl<'a, H: TextHost> PageMeasurer<'a, '_, H> {
                 && (style.accepts_width_range(true) || style.max_width == f64::INFINITY && tree.memo(e).is_some())
         });
         if let Some(breaks) = line_breaks
-            && let Some(size) = self.host.projected_leaf(self.session, instance, tree.n(e).frame, Some((max_width, breaks)), false)
+            && let Some(size) = self.host.projected_leaf(self.session, instance, tree.n(e).frame, Some((max_width, breaks)))
         {
             return Ok(TextAnswer { size, reusable: true });
         }
@@ -3720,15 +3720,9 @@ impl<H: TextHost> Measurer for PageMeasurer<'_, '_, H> {
         self.host.field_baseline(self.session, self.bound[e as usize].instance, height)
     }
 
-    fn image_placed(&mut self, tree: &Tree, e: u32) {
-        if self.frames_only {
-            self.host.projected_leaf(self.session, self.bound[e as usize].instance, tree.n(e).frame, None, true);
-        }
-    }
-
     fn image(&mut self, tree: &Tree, e: u32) -> Size {
         let (instance, props) = self.properties(e);
-        if self.frames_only && let Some(size) = self.host.projected_leaf(self.session, instance, tree.n(e).frame, None, false) {
+        if self.frames_only && let Some(size) = self.host.projected_leaf(self.session, instance, tree.n(e).frame, None) {
             return size;
         }
         let style = tree.style(e);

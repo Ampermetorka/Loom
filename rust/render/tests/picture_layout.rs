@@ -31,7 +31,6 @@ const SCREEN: Size = Size { width: 300., height: 400. };
 struct Album {
     sizes: Vec<(&'static str, Size)>,
     asked: Vec<String>,
-    placed: Vec<String>,
     texts: Vec<String>,
 }
 impl AccessHost for Album {}
@@ -58,7 +57,6 @@ impl TextHost for Album {
         instance: u32,
         _: Frame,
         text: Option<(f64, bool)>,
-        placed: bool,
     ) -> Option<Size> {
         if text.is_some() {
             return None;
@@ -66,12 +64,7 @@ impl TextHost for Album {
         let props = session.instances()[instance as usize].properties.slice(session.properties()).unwrap();
         let value = props.iter().rev().find(|p| p.key == 29).unwrap().value;
         let name = session.values().text(value).unwrap();
-        if placed {
-            self.placed.push(name);
-            None
-        } else {
-            Some(self.image(&name))
-        }
+        Some(self.image(&name))
     }
 }
 
@@ -249,7 +242,6 @@ fn known_boxes_place_pictures_without_asking_for_size() {
             let scene = Scene::layout(source, vec![("photo", natural)]);
             assert_eq!(scene.frame("photo"), expected, "{source}");
             assert!(scene.album.asked.is_empty(), "{source}");
-            assert_eq!(scene.album.placed, ["photo"], "{source}");
             layouts.push(scene.frames());
         }
         assert_eq!(layouts[1], layouts[0], "{source}");
@@ -297,7 +289,6 @@ LazyGrid(columns: 3, spacing: 0) {
     scene.place(viewport);
     assert!(!scene.album.texts.is_empty() && scene.album.texts.iter().all(|t| t == "0:42"));
     assert!(!scene.album.asked.iter().any(|n| n == "photo"));
-    assert_eq!(scene.album.placed, ["photo"]);
     let tile_frame = |s: &Scene| {
         let at = s.page.session().instances().iter().position(|i| i.identity == tile).unwrap();
         s.tree().layout.tree.n(s.tree().element(at).unwrap()).frame

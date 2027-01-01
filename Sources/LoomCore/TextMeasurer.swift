@@ -6,7 +6,6 @@ public protocol TextMeasurer: AnyObject {
     func forgetShapes() -> Bool
     func isOutdated(_ element: Element) -> Bool
     func imageSize(_ element: Element) -> CGSize
-    func imagePlaced(_ element: Element)
     func measureControl(_ element: Element, maxWidth: CGFloat) -> CGSize?
     func mediaSize(_ element: Element, offered: CGSize) -> CGSize?
     func firstBaseline(_ element: Element) -> CGFloat?
@@ -17,7 +16,6 @@ public extension TextMeasurer {
     func textBrokeLines(_ element: Element) -> Bool? { nil }
     func forgetShapes() -> Bool { false }
     func isOutdated(_ element: Element) -> Bool { true }
-    func imagePlaced(_ element: Element) {}
     func measureControl(_ element: Element, maxWidth: CGFloat) -> CGSize? { nil }
     func mediaSize(_ element: Element, offered: CGSize) -> CGSize? { measureControl(element, maxWidth: offered.width) }
     func firstBaseline(_ element: Element) -> CGFloat? { nil }

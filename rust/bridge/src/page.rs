@@ -1367,7 +1367,7 @@ impl TextHost for Measurements {
         loom_render::scene_pictures::opening_scene(session, instance, frame)
     }
 
-    fn projected_leaf(&mut self, session: &Session<'_>, instance: u32, frame: loom_runtime::model::Frame, text: Option<(f64, bool)>, placed: bool) -> Option<Size> {
+    fn projected_leaf(&mut self, session: &Session<'_>, instance: u32, frame: loom_runtime::model::Frame, text: Option<(f64, bool)>) -> Option<Size> {
         let host = self.hosted.as_mut()?;
         let item = session.instances().get(instance as usize)?;
         if text.is_some() && host.measures(instance, session) { return None; }
@@ -1379,7 +1379,7 @@ impl TextHost for Measurements {
         host.scratch.extend_from_slice(&row.unwrap_or(u32::MAX).to_le_bytes());
         let (operation, width) = match text {
             Some((width, breaks)) => (if breaks { 0 } else { 3 }, width),
-            None => (if placed { 2 } else { 1 }, 0.),
+            None => (1, 0.),
         };
         host.scratch.push(operation);
         for value in [frame.x, frame.y, frame.width, frame.height, width] {

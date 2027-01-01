@@ -96,8 +96,4 @@ extension LoomHostText {
         if !isCurrent(id, entry.generation) { cache.remove(id, through: entry.generation) }
         return box
     }
-
-    func boxKeyCount(in cache: HostTextBoxCache) -> Int {
-        cache.keyCount
-    }
 }

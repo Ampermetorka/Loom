@@ -408,7 +408,7 @@ final class LazyRowResourceTests: XCTestCase {
         let shaped = expectation(description: "background layout and warm cache lookup")
         DispatchQueue.global().async {
             let generation = text.currentGeneration
-            text.warm([(hostKey, [80])], generation: generation)
+            text.warmWrapped([(hostKey, .greatestFiniteMagnitude), (hostKey, 80)], generation: generation)
             XCTAssertNil(text.cachedBox(hostKey, width: .greatestFiniteMagnitude)?.key.host)
             XCTAssertNil(text.layout(hostKey, width: 80, generation: generation)?.key.host)
             XCTAssertEqual(ordinaryText.layout(hostKey, width: 80, generation: nil)?.key.host?.generation, first.generation)
@@ -447,7 +447,7 @@ final class LazyRowResourceTests: XCTestCase {
         DispatchQueue.global().async {
             mayRead.wait()
             let generation = text.currentGeneration
-            text.warm([(previousKey, [80])], generation: generation)
+            text.warmWrapped([(previousKey, .greatestFiniteMagnitude), (previousKey, 80)], generation: generation)
             XCTAssertNil(text.cachedBox(previousKey, width: .greatestFiniteMagnitude)?.key.host)
             staleJob.fulfill()
         }
@@ -586,7 +586,7 @@ final class LazyRowResourceTests: XCTestCase {
         defer { probe.registry.unregister(payload.id) }
         let shaped = expectation(description: "stale and fresh host shaping after the last retirement")
         DispatchQueue.global().async {
-            text.warm([(rawKey, [])], generation: staleGeneration)
+            text.warmWrapped([(rawKey, .greatestFiniteMagnitude)], generation: staleGeneration)
             XCTAssertNil(text.cachedBox(rawKey, width: .greatestFiniteMagnitude, generation: staleGeneration))
             XCTAssertNil(text.layout(rawKey, width: 80, generation: staleGeneration))
             XCTAssertEqual(text.layout(rawKey, width: 80, generation: freshGeneration)?.key.host?.generation, newRegistration)
