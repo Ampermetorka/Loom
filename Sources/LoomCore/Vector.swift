@@ -18,19 +18,6 @@ public struct VectorLimits: Hashable {
     public static let skinIcon = VectorLimits(maxNodes: 256, maxPoints: 8_192, maxStops: 16, maxDepth: 12, maxGradients: 16, maxClips: 16, maxDash: 8, maxSourceBytes: 32 << 10, maxUseDepth: 2)
 }
 
-public enum VectorVerb: UInt8 {
-    case move, line, quad, cubic, close
-
-    public var pointCount: Int {
-        switch self {
-        case .move, .line: return 1
-        case .quad: return 2
-        case .cubic: return 3
-        case .close: return 0
-        }
-    }
-}
-
 public enum VectorPaint: Hashable {
     case none
     case color(UInt32)

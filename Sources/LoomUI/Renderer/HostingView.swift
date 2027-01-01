@@ -40,7 +40,7 @@ extension Screen: LoomScrollSurface {
 extension LoomHostView {
     static func reachableRoots(in root: LoomHostView) -> [LoomHostView]? { LoomMenuWindow.accessibilityChildren(of: root) ?? LoomDocumentModal.accessibilityChildren(of: root) }
     var coversPanes: Bool {
-        self is LoomMenuPanel || self === (superview?.superview as? LoomDocumentModalView)?.containerHost
+        self is LoomMenuPanel || (self as? LoomPresentationHost).map { $0.blocksMisses && $0.superview === $0.owner } == true
     }
 
     var isReachable: Bool { window.map { $0.system?.hasSheetOrMenu($0) != true && Self.reachableRoots(in: $0.root)?.contains { isDescendant(of: $0) } != false } ?? true }

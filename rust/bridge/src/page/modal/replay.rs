@@ -113,6 +113,144 @@ fn modal_window_replies_keep_preview_input_and_full_screen_placement() {
 }
 
 #[test]
+fn a_page_names_the_facts_of_its_sheet_and_missing_facts_are_ordinary() {
+    let page = open();
+    let opened = |id, facts| {
+        let args =
+            [Text("sheet"), id, Int(0), facts, Bool(false), ROOT[0], ROOT[1], Bool(false), Bool(false)];
+        ask(&page, &args, |r| {
+            let Text(motion) = field(r, "motion") else { panic!("{r:?}") };
+            let yes = ["animated", "focus", "escape", "enter", "anyKey", "pointer", "preview"]
+                .map(|name| matches!(field(r, name), Bool(true) | Record(_)));
+            (motion.to_owned(), yes, number(list(field(r, "rect")).unwrap()[2]))
+        })
+    };
+    let ordinary = ("bottom".to_owned(), [true, true, true, true, true, false, false], Some(410.));
+    assert_eq!(opened(A, Null), ordinary);
+    assert_eq!(opened(B, Record(&[("motion", Text("alpha")), ("focus", Bool(false))])), (
+        "alpha".to_owned(),
+        [true, false, true, true, true, false, false],
+        Some(410.)
+    ));
+    let quiet = [("animated", Bool(false)), ("keys", Bool(false)), ("focus", Null)];
+    let third = List(&[Int(11), Int(30), Int(1)]);
+    assert_eq!(opened(third, Record(&quiet)).1, [false, false, true, false, false, false, true]);
+    let keys = |escape, enter| {
+        ask(&page, &[Text("state"), Int(11), Int(0)], |r| {
+            assert_eq!(target(field(r, "escape")), target(escape));
+            assert_eq!(target(field(r, "enter")), target(enter));
+        });
+    };
+    keys(third, B);
+    dismiss(&page, third);
+    keys(B, B);
+    dismiss(&page, B);
+    keys(A, A);
+    let wrong = [("motion", Int(3)), ("keys", Text("no")), ("focus", Int(1)), ("priority", Bool(true))];
+    let fourth = List(&[Int(11), Int(40), Int(1)]);
+    assert_eq!(opened(fourth, Record(&wrong)), ordinary);
+    keys(fourth, fourth);
+    let [urgent, later] = [50, 60].map(|owner| [Int(11), Int(owner), Int(1)]);
+    opened(List(&urgent), Record(&[("priority", Int(9))]));
+    opened(List(&later), Null);
+    keys(List(&urgent), List(&urgent));
+}
+
+#[test]
+fn a_sheet_page_answers_keys_from_its_own_facts_and_footer() {
+    let page = open();
+    register(&page, A, 0);
+    let route = |event, facts, footer, action, consume| {
+        ask(&page, &[Text("route"), A, Text(event), facts, footer], |r| {
+            assert!(matches!(field(r, "action"), Text(value) if value == action), "{event} {r:?}");
+            assert!(matches!(field(r, "consume"), Bool(value) if value == consume), "{event} {r:?}");
+        });
+    };
+    let kept = Record(&[("closable", Bool(false))]);
+    let busy = Record(&[("loading", Bool(true))]);
+    route("escape", kept, Null, "askEscape", true);
+    route("rejected", Null, Null, "close", false);
+    route("rejected", kept, Null, "ignore", false);
+    route("enter", Null, Record(&[]), "askReturn", false);
+    route("enter", Null, busy, "ignore", true);
+}
+
+#[test]
+fn sheet_pages_take_keys_in_turn_and_give_the_keyboard_back_in_their_own_window() {
+    let page = open();
+    let at = |window, owner| [Int(window), Int(owner), Int(1)];
+    let (below, first, name_field) = (at(1, 1), at(1, 2), at(1, 3));
+    let (second, code_field) = (at(1, 4), at(1, 5));
+    let (elsewhere, other, search_field) = (at(2, 6), at(2, 7), at(2, 8));
+    let focus = |field: &[Input<'_>], inside: Input<'_>| {
+        send(&page, &[Text("focus"), List(field), inside]);
+    };
+    let keys = |window| {
+        ask(&page, &[Text("state"), Int(window), Int(0)], |r| {
+            ["escape", "enter", "keys", "focus"].map(|event| name(target(field(r, event)))).join(" ")
+        })
+    };
+    let show = |id: &[Input<'_>], facts: Input<'_>, field_id: &[Input<'_>]| {
+        let id = List(id);
+        let flat = Bool(false);
+        send(&page, &[Text("sheet"), id, Int(0), facts, flat, ROOT[0], ROOT[1], flat, flat]);
+        let waiting = keys(1);
+        ask(&page, &ready(&page, id, Null, Bool(true)), |r| {
+            assert!(matches!(field(r, "takeFocus"), Bool(true)));
+        });
+        send(&page, &[Text("started"), id, flat, flat]);
+        focus(field_id, id);
+        waiting
+    };
+    let route = |id: &[Input<'_>], event, facts, footer| {
+        ask(&page, &[Text("route"), List(id), Text(event), facts, footer], |r| {
+            let Text(action) = field(r, "action") else { panic!("{event} {r:?}") };
+            (action.to_owned(), matches!(field(r, "consume"), Bool(true)))
+        })
+    };
+    let close = |id: &[Input<'_>]| {
+        ask(&page, &[Text("close"), List(id), Bool(true), Bool(true), Bool(false)], |r| {
+            (name(target(field(r, "restore"))), matches!(field(r, "guardReturn"), Bool(true)))
+        })
+    };
+    let gone = |id: &[Input<'_>]| {
+        ask(&page, &[Text("gone"), List(id), Bool(true)], |r| name(target(field(r, "restore"))))
+    };
+    let asked = |action: &str, consume| (action.to_owned(), consume);
+
+    focus(&below, Null);
+    focus(&elsewhere, Null);
+    assert_eq!(show(&first, Null, &name_field), "2 2 2 1");
+    assert_eq!(keys(1), "2 2 2 3");
+    let kept = Record(&[("closable", Bool(false))]);
+    let footer = Record(&[("loading", Bool(false))]);
+    show(&second, kept, &code_field);
+    show(&other, Null, &search_field);
+    assert_eq!((keys(1), keys(2)), ("4 4 4 5".into(), "7 7 7 8".into()));
+    assert_eq!(snapshot(&page, 1), "24/4/-/24/4/N/5");
+
+    assert_eq!(route(&second, "enter", kept, footer), asked("askReturn", false));
+    assert_eq!(route(&other, "enter", Null, Null), asked("askReturn", false));
+    assert_eq!(route(&second, "escape", kept, footer), asked("askEscape", true));
+    assert_eq!(route(&second, "rejected", kept, footer), asked("ignore", false));
+    assert_eq!(keys(1), "4 4 4 5");
+
+    assert_eq!(close(&second), ("3".into(), false));
+    focus(&name_field, List(&first));
+    assert_eq!(keys(1), "2 2 2 3");
+    assert_eq!(gone(&second), "-");
+    assert_eq!((keys(1), keys(2)), ("2 2 2 3".into(), "7 7 7 8".into()));
+    assert_eq!(route(&first, "escape", Null, Null), asked("askEscape", true));
+    assert_eq!(route(&first, "rejected", Null, Null), asked("close", false));
+    assert_eq!(close(&first), ("-".into(), true));
+    assert_eq!(keys(1), "- - - 3");
+    assert_eq!(gone(&first), "1");
+    assert_eq!((keys(1), keys(2)), ("- - - 1".into(), "7 7 7 8".into()));
+    assert_eq!((close(&other), gone(&other)), (("-".into(), true), "6".into()));
+    assert_eq!((keys(1), keys(2)), ("- - - 1".into(), "- - - 6".into()));
+}
+
+#[test]
 fn modal_window_action_and_default_consumption_follow_current_policy() {
     let page = open();
     register(&page, A, 0);

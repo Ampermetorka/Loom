@@ -93,8 +93,9 @@ public extension LoomView {
         return Destination { [weak target, weak parent] page, requested, values, environment in
             guard !needsWindow || target?.contentView != nil, !needsParent || parent != nil,
                   parent == nil || parent?.window === target else { throw PageFailure(.unavailable, .open) }
+            let isSheet = target != nil && document.slot(named: "modal") != nil
             func place(_ host: Host) {
-                if let container = parent ?? target?.contentView, let session = page.session {
+                if !isSheet, let container = parent ?? target?.contentView, let session = page.session {
                     session.onPageRetired = { [weak host, retired = session.onPageRetired] in
                         host?.removeFromSuperview()
                         retired?()
@@ -109,7 +110,7 @@ public extension LoomView {
             try base.bind(page, document: document, trust: trust)
             #if os(macOS) && !LOOM_PORTABLE
             if base.platform.directPage == id, trust != .app { throw PageFailure(.refused, .open) }
-            if trust == .app, LoomMacPageView.self is Host.Type, base.platform.opensDirectly(document, id: id) {
+            if trust == .app, !isSheet, LoomMacPageView.self is Host.Type, base.platform.opensDirectly(document, id: id) {
                 let view = LoomMacPageView(page: page, document: document, context: base.applying(environment), values: values, frame: frame,
                                            images: mediaVersion.map { PageImages(page, $0) })
                 guard let host = view as? Host else { throw PageFailure(.unavailable, .open) }
@@ -127,9 +128,11 @@ public extension LoomView {
             try page.attach(view.runtime) { next in view.apply(next, context: base.applying(next)) }
             view.onEmit = { [weak page] in page?.emit($0, $1) }
             view.apply(environment, context: nil)
+            let sheet = isSheet ? target.map { PageSheet(page, view, over: $0, covering: parent) } : nil
             place(host)
             view.startSources()
             view.updateNow()
+            sheet?.show()
         }
     }
 

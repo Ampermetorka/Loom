@@ -14,15 +14,6 @@ public struct LoomShaderTextureSpec: Equatable {
 
     public enum Wrap: String, CaseIterable {
         case clamp, `repeat`, mirror, zero
-
-        public var rawIndex: UInt32 {
-            switch self {
-            case .clamp: return 0
-            case .repeat: return 1
-            case .mirror: return 2
-            case .zero: return 3
-            }
-        }
     }
 
     public enum Filter: String {

@@ -10,7 +10,6 @@ extension LoomPlatformWindow {
 }
 
 final class ModalWindow {
-    typealias Modal = LoomDocumentModal
     private static let rules = LoomRules(document: LoomPlans.modal, trust: .app)
     private weak var window: LoomPlatformWindow?
     private(set) var answer = LoomRecord()
@@ -34,8 +33,8 @@ final class ModalWindow {
             let previous = answer
             answer = next
             if previous["blur"] != next["blur"] {
-                if let old = sheet(previous["blur"]), !old.isClosing { old.rootView.set(["blurShown": .bool(false)]) }
-                sheet(next["blur"])?.rootView.set(["blurShown": .bool(true)])
+                if let old = sheet(previous["blur"]), !old.isClosing { old.frame.set(["blurShown": .bool(false)]) }
+                sheet(next["blur"])?.frame.set(["blurShown": .bool(true)])
             }
             if (previous["covers"]?.asList ?? []) != next["covers"]?.asList, let parent = window?.contentView {
                 let pages = LoomView.liveViews.live + LoomRustSession.owners.compactMap { $0 as? any LoomPageView }
@@ -47,32 +46,45 @@ final class ModalWindow {
         return reply
     }
 
-    func sheet(_ value: Value?) -> Modal? {
-        value?.asList?[1].asInt.flatMap { Modal.sheets[$0]?() }
+    func sheet(_ value: Value?) -> ModalSheet? {
+        value?.asList?[1].asInt.flatMap { ModalSheet.sheets[$0]?() }
     }
 
-    private var redirected: some Sequence<Modal> {
-        Modal.live.lazy.filter { [weak window] modal in
+    private var redirected: some Sequence<ModalSheet> {
+        ModalSheet.live.lazy.filter { [weak window] modal in
             guard let window else { return false }
-            return !modal.isClosing && modal.presentingWindow !== window && modal.presents?(window) == true
+            return !modal.isClosing && modal.window !== window && modal.presents?(window) == true
         }
     }
 
-    func top(placed: Bool) -> Modal? {
+    func top(placed: Bool) -> ModalSheet? {
         let redirects = redirected.map(\.identity)
         if redirects.isEmpty { return sheet(answer[placed ? "placedTop" : "top"]) }
         return sheet(ask("top", [id, .bool(placed), .list(redirects)])["top"])
     }
 
-    func coversNavigation(inside own: Modal?) -> Bool {
-        if let own, answer["navigationException"] == own.identity { return false }
+    func coversNavigation(inside own: LoomDocumentModal?) -> Bool {
+        if let own, answer["navigationException"] == own.sheet.identity { return false }
         return answer["covered"] == .bool(true) || redirected.contains { _ in true }
     }
 
     func covers(_ view: LoomPlatformView) -> Bool {
         answer["covers"]?.asList?.contains {
-            guard let root = sheet($0)?.rootView.view, let parent = root.superview else { return false }
+            guard let root = sheet($0)?.frame.root, let parent = root.superview else { return false }
             return parent.subviews.prefix { $0 !== root }.contains { view.isInside($0) }
         } == true
+    }
+
+    func accessible(in root: LoomPlatformView) -> [LoomPlatformView]? {
+        guard window?.contentView === root else { return nil }
+        let siblings = root.subviews
+        for id in (answer["active"]?.asList ?? []).reversed() {
+            guard let modal = sheet(id), modal.opening["blocks"] == .bool(true), modal.parentView == nil,
+                  let view = modal.frame.root, !view.isHidden, let index = siblings.firstIndex(of: view) else { continue }
+            var visible = Array(siblings[index...])
+            if let content = (modal.content as? LoomDocumentModal)?.content?.view, siblings[..<index].contains(content) { visible.insert(content, at: 0) }
+            return visible
+        }
+        return nil
     }
 }

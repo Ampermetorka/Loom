@@ -40,11 +40,7 @@ final class PressTravelTests: XCTestCase {
     }
 
     func testALongPressStaysNearTheStartOnBothAxes() {
-        var press = LoomPressTravel(from: start)
-        press.move(to: point(2.5, 0), threshold: 3)
-        XCTAssertFalse(press.allowsLongPress(at: point(2.5, 0)))
-        XCTAssertTrue(press.allowsLongPress(at: point(2, -2)))
-        press.move(to: point(4, 0), threshold: 3)
-        XCTAssertFalse(press.allowsLongPress(at: start))
+        XCTAssertFalse(LoomPressTravel.isStill(point(2.5, 0), from: start))
+        XCTAssertTrue(LoomPressTravel.isStill(point(2, -2), from: start))
     }
 }

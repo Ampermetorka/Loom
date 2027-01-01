@@ -18,11 +18,6 @@ public struct LoomPointerPress {
         element.kind == .toggle || LoomPressFeedback.applies(to: element)
     }
 
-    public static func keepsDoubleClick(_ element: Element) -> Bool {
-        element.kind == .textField || element.kind.isFieldInput
-            || [.segments, .stepSlider, .chart, .chartPreview, .chartLegend].contains(element.kind)
-    }
-
     public static func canActivate(_ element: Element, isBusy: Bool) -> Bool {
         !(element.kind == .button && element.style.disabled) && !isBusy
     }
@@ -40,10 +35,6 @@ public struct LoomPointerPress {
 
     public mutating func move(to point: CGPoint, threshold: CGFloat) {
         travel.move(to: point, threshold: threshold)
-    }
-
-    public func allowsHold(at point: CGPoint) -> Bool {
-        travel.allowsLongPress(at: point)
     }
 
     public mutating func hold(_ element: Element, isBusy: Bool, isShown: Bool = true) -> Int32? {

@@ -273,11 +273,6 @@ extension LoomHostWindow {
 
 extension LoomDocumentModalView {
     func layerRect(_ rect: CGRect) -> CGRect { view.convertToLayer(rect) }
-
-    var outline: CGFloat {
-        get { layer?.cornerRadius ?? 0 }
-        set { layer?.cornerRadius = newValue }
-    }
 }
 
 extension LoomModalTransition: LoomDocumentModalMorphing {}
@@ -324,12 +319,13 @@ extension LoomDocumentModalView {
         cursor = { LoomDocumentModal.host.arrowCursor() }
     }
 
-    func attachContainerHost() { loomView.addSubview(containerHost) }
     func prepareContentRefresh() {}
+}
 
-    public static func joinRunLoopCommit() {
-        CATransaction.setValue(true, forKey: "modal.chrome")
-    }
+extension ModalFrame {
+    var outline: CGFloat { get { root?.layer?.cornerRadius ?? 0 } set { root?.layer?.cornerRadius = newValue } }
+    func attachBox() { page.addSubview(box) }
+    static func joinRunLoopCommit() { CATransaction.setValue(true, forKey: "modal.chrome") }
 }
 
 extension NSWindow {

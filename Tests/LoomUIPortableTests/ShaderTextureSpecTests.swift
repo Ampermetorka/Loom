@@ -6,11 +6,10 @@ final class ShaderTextureSpecTests: XCTestCase {
     typealias Spec = LoomShaderTextureSpec
 
     func testSamplerAndGrid() throws {
-        for (index, wrap) in Spec.Wrap.allCases.enumerated() {
+        for wrap in Spec.Wrap.allCases {
             let spec = try XCTUnwrap(Spec(.record(["asset": .string("tile"), "wrap": .string(wrap.rawValue),
                                                    "filter": .string("trilinear"), "grid": .list([.int(2), .int(3)])])))
             XCTAssertEqual(spec.wrap, wrap)
-            XCTAssertEqual(spec.wrap.rawIndex, UInt32(index))
             XCTAssertTrue(spec.mipmapped)
             XCTAssertTrue(spec.linear)
             XCTAssertEqual(spec.asset, "tile")

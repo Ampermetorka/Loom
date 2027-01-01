@@ -91,6 +91,7 @@ public func open(document: DocumentID, in destination: Destination, values: [Str
 public final class Page {
     private weak var events: PageEvents?
     package weak var cancellationEvents: PageEvents?
+    package var onLeave: (() -> Void)?
     package private(set) var session: LoomRustSession?
     package var closed: Bool { session == nil }
     private var apply: ((Environment) -> Void)?
@@ -139,6 +140,7 @@ public final class Page {
     public func close() {
         guard Thread.isMainThread else { DispatchQueue.main.async { self.close() }; return }
         guard let active = session else { return }
+        if let onLeave { return onLeave() }
         session = nil
         active.onPagePresentation = nil
         if active.answering {

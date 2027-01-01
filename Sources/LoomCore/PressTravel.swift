@@ -22,8 +22,4 @@ public struct LoomPressTravel {
     public mutating func move(to p: CGPoint, threshold: CGFloat) {
         isDrag = isDrag || Self.reaches(p, from: start, threshold: threshold)
     }
-
-    public func allowsLongPress(at p: CGPoint) -> Bool {
-        !isDrag && Self.isStill(p, from: start)
-    }
 }

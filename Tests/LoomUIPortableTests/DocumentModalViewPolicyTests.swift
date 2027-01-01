@@ -4,12 +4,14 @@ import LoomCore
 import XCTest
 
 final class DocumentModalViewPolicyTests: XCTestCase {
-    func testAPictureOfTheModalComesBeforeOneOfTheTheme() {
-        let store = LoomDocumentModalImageStore<String>()
-        store.base = { $0 }
-        store.images["icon"] = "custom"
-        XCTAssertEqual(store.image(named: "icon"), "custom")
-        XCTAssertEqual(store.image(named: "other"), "other")
+    func testAPictureOfTheModalComesBeforeOneOfTheTheme() throws {
+        let custom = try image(), themed = try image()
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.theme.images = { _ in themed }
+        let chrome = LoomDocumentModal.Chrome(document: try LoomCompiler.compile("Spacer()"), state: [:], context: context, images: ["icon": custom])
+        let root = LoomDocumentModalView(frame: CGRect(x: 0, y: 0, width: 300, height: 200), chrome: chrome)
+        XCTAssertTrue(root.loomView.theme.images?("icon") === custom)
+        XCTAssertTrue(root.loomView.theme.images?("other") === themed)
     }
 
     func testSharedDocumentModalAnchorContainerAndSurfaceHostBehavior() throws {
@@ -36,9 +38,9 @@ final class DocumentModalViewPolicyTests: XCTestCase {
         XCTAssertFalse(root.passesThrough(hit: root.contentView))
         let unrelated = LoomPlatformView(frame: .zero)
         root.containerHost.removeFromSuperview()
-        root.reattachContainer(unrelated)
+        root.chrome.reattach(unrelated)
         XCTAssertNil(root.containerHost.superview)
-        root.reattachContainer(root.containerHost)
+        root.chrome.reattach(root.containerHost)
         XCTAssertTrue(root.containerHost.superview === root.loomView)
 
         let parent = LoomPlatformView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))

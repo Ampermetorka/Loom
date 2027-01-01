@@ -6,9 +6,9 @@ import LoomNavigation
 typealias LoomHostedPresentation = LoomPresentationRoute
 
 public final class LoomPresentationHost: LoomHostView {
-    var blocksMisses = false
+    package var blocksMisses = false
     public var followsElementFrame = false
-    weak var owner: LoomView?
+    package weak var owner: LoomView?
     weak var element: Element?
 
     required public init(frame: CGRect) {

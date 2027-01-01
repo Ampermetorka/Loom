@@ -41,6 +41,16 @@ Skip explicit transitions. An empty batch does nothing. Omit the closure to prep
 Route a horizontal gesture through `LoomSwipeTracker.fingerDelta` with the device and interface directions. For back, begin a `LoomSwipeBack` with the active and previous pages. Feed the tracker's distance to `update` and the returned displacement to `settle(at:)`.
 On release call `ending(width:at:cancelled:flings:)` with a positive stage width and read its `phase`. Fling projection follows the chosen direction. On cancellation call `cancel` and keep the stack. On commit pop once, pass the previous page's current logical x as `interactiveX`, and remove the underlays when handing off to the transition.
 
+### Sheets opened by a destination
+
+A document with a `modal` state opens as a sheet when its destination names a window (`over:`, and `covering:` for a part of it). The document is the frame of the sheet: the dimming, the box `modal.container`, the header and the footer. The content stands in its `Media("modal:content")`, as a child document or a hosted view set in the mount closure. Without the `modal` state the page lies over the window as before.
+
+- **Facts.** `modal` is a record and every field may be missing: `motion` (`"bottom"`, `"scale"`, `"rect"` with `from`, `"alpha"`, `"none"`, `"background"`), `animated`, `overlay`, `redirects` (presses outside the box reach what is below), `priority`, `closable`, `focus` (`true`, `false`, or `nil` to leave the keyboard alone), `keys` (`false` with `focus: nil` makes a preview that takes Escape alone) and `wait` (`true` until the content is ready to be shown).
+  The frame also reads `bw` and `bh`, the size of its place, and tells the sheet `full`, `blur`, `dimAlpha` and `footer`.
+- **Order, keys and focus.** The sheet joins the stack of its window with every other sheet. Escape and Return reach the one on top. The first field of the content takes the keyboard, and closing gives it back to whoever had it.
+- **Events.** `PageEvents.action` hears what the frame emits (`background`, `cancel`, `accept`, `close`) and `modal` with `appeared`, `resized` and `closed`. Escape and Return arrive as the calls `askEscape` and `askReturn` of the library `modal`: reply `true` at once to take the key. An Escape nobody takes becomes `close`, unless `closable` is `false`.
+- **Closing.** `page.close()` plays the exit first. The page ends, and its view leaves the window, when the exit has played.
+
 ### Noninteractive previews
 
 For a `LoomDocumentModal` preview that can be cancelled with Escape, set `traits.focus = nil` and `traits.handlesAllEvents = false`. Keep the defaults for `handlesEvents`, `redirectsMouse` and `contentBelow`.

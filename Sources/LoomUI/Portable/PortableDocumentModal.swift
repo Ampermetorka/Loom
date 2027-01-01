@@ -54,7 +54,6 @@ public typealias LoomDocumentModalBase = LoomHostView
 
 extension LoomDocumentModalView {
     public var view: LoomHostView { self }
-    var outline: CGFloat { get { cornerRadius } set { cornerRadius = newValue } }
 
     static func makeContentView() -> LoomHostView {
         let view = LoomHostView(frame: .zero)
@@ -64,8 +63,12 @@ extension LoomDocumentModalView {
 
     func layerRect(_ rect: CGRect) -> CGRect { rect }
     func configureChrome() {}
-    func attachContainerHost() { loomView.takeSubview(containerHost) }
     func prepareContentRefresh() { loomView.updateNow() }
-    public static func joinRunLoopCommit() {}
+}
+
+extension ModalFrame {
+    var outline: CGFloat { get { root?.cornerRadius ?? 0 } set { root?.cornerRadius = newValue } }
+    func attachBox() { page.takeSubview(box) }
+    static func joinRunLoopCommit() {}
 }
 #endif

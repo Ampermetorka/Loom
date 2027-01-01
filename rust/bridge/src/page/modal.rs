@@ -105,6 +105,11 @@ fn state(
     ])
 }
 
+fn fact<'a>(facts: Input<'a>, name: &str) -> Option<Input<'a>> {
+    let Record(fields) = facts else { return None };
+    fields.iter().find(|(key, _)| *key == name).map(|&(_, value)| value)
+}
+
 pub(super) fn request(live: &mut LivePage, args: &[Input<'_>]) -> Option<Vec<u8>> {
     let stack = live.modal_stack.get_or_insert_default();
     let page = &mut live.page;
@@ -114,6 +119,45 @@ pub(super) fn request(live: &mut LivePage, args: &[Input<'_>]) -> Option<Vec<u8>
     let mut landing_target = None;
     let mut changed = None;
     match *args {
+        [Text("sheet"), id, parent, facts, full, bounds, inset, button, region] => {
+            let flag = |name, missing| match fact(facts, name) {
+                Some(Bool(given)) => Bool(given),
+                _ => Bool(missing),
+            };
+            let animated = flag("animated", true);
+            let focus = match fact(facts, "focus") {
+                Some(Null) => Null,
+                _ => flag("focus", true),
+            };
+            let bind = [
+                Bool(true),
+                flag("keys", true),
+                flag("redirects", false),
+                flag("overlay", false),
+                focus,
+                Bool(false),
+            ];
+            let kind = fact(facts, "motion").filter(|kind| matches!(kind, Text(_)));
+            let motion = [
+                ("motion", kind.unwrap_or(Text("bottom"))),
+                ("from", fact(facts, "from").unwrap_or(Null)),
+                ("animated", animated),
+                ("focus", focus),
+            ];
+            return request(live, &[
+                Text("open"),
+                id,
+                parent,
+                List(&[]),
+                fact(facts, "priority").filter(|p| matches!(p, Int(_))).unwrap_or(Int(0)),
+                List(&bind),
+                List(&[bounds, inset, full, bounds]),
+                Bool(false),
+                Int(0),
+                List(&[animated, button, region, Bool(false), Bool(false)]),
+                Record(&motion),
+            ]);
+        }
         [
             Text("open"),
             id,
@@ -125,7 +169,12 @@ pub(super) fn request(live: &mut LivePage, args: &[Input<'_>]) -> Option<Vec<u8>
             Bool(blur),
             alpha,
             List([Bool(animated), Bool(button), Bool(region), Bool(dynamic), Bool(placed)]),
+            ref facts @ ..,
         ] => {
+            let facts = match facts {
+                [Record(facts)] => facts,
+                _ => &[][..],
+            };
             let &[List(_), _, Bool(full), List(_)] = root else { return None };
             let id = target(id)?;
             let &[Bool(_), Bool(_), Bool(_), Bool(overlay), Null | Bool(_), Bool(below)] = bind else {
@@ -165,7 +214,7 @@ pub(super) fn request(live: &mut LivePage, args: &[Input<'_>]) -> Option<Vec<u8>
             let any = [("action", Text(&action)), ("consume", Bool(consume))];
             let layout = plan(page, "modalRoot", root)?;
             return state(stack, id.window, 0, |window| {
-                with_plan(page, layout, &[
+                let fields = [
                     ("window", Record(window)),
                     ("blocks", Bool(bindings.blocks)),
                     ("preview", Bool(bindings.preview)),
@@ -174,7 +223,8 @@ pub(super) fn request(live: &mut LivePage, args: &[Input<'_>]) -> Option<Vec<u8>
                     ("anyKey", if bindings.any { Record(&any) } else { Null }),
                     ("enter", Bool(bindings.enter)),
                     ("pointer", Bool(bindings.pointer)),
-                ])
+                ];
+                with_plan(page, layout, &[&fields[..], facts].concat())
             });
         }
         [Text("present"), id, kind @ Text(_), reduced @ Bool(_), layer] => {
@@ -349,6 +399,13 @@ pub(super) fn request(live: &mut LivePage, args: &[Input<'_>]) -> Option<Vec<u8>
         [Text("route"), id, Text(event), List([Bool(close), Bool(accept), Bool(cancel), Bool(loading)])] => {
             let id = target(id)?;
             stack.policy(id, *close, *accept, *cancel, *loading);
+            return route(page, stack.sheet(id), None, event, &[]);
+        }
+        [Text("route"), id, Text(event), facts, footer] => {
+            let id = target(id)?;
+            let given = |name| matches!(fact(footer, name), Some(Bool(true)));
+            let closable = !matches!(fact(facts, "closable"), Some(Bool(false)));
+            stack.policy(id, closable, !matches!(footer, Null), given("hasCancel"), given("loading"));
             return route(page, stack.sheet(id), None, event, &[]);
         }
         [Text("route"), id, Text(event)] => {

@@ -53,7 +53,7 @@ final class SVGTests: XCTestCase {
             content.height = 32
             content.viewBox = [0, 0, 32, 32]
             for _ in 0..<repetitions { content.points += coordinates }
-            content.verbs = [VectorVerb.move.rawValue] + Array(repeating: VectorVerb.line.rawValue, count: content.pointCount - 1)
+            content.verbs = [0] + Array(repeating: 1, count: content.pointCount - 1)
             content.transforms = [1, negativeZero, 0, 1, -3.25, 0.5]
             content.dashes = [negativeZero, 1.5, 2.25]
             var node = VectorNode()
@@ -82,7 +82,7 @@ final class SVGTests: XCTestCase {
         var n = VectorNode()
         n.end = 1
         n.verbCount = 2
-        c.verbs = [VectorVerb.move.rawValue, VectorVerb.line.rawValue]
+        c.verbs = [0, 1]
         c.points = [0, 0]
         c.nodes = [n]
         XCTAssertEqual(refusal(c), "vector: path past its points")

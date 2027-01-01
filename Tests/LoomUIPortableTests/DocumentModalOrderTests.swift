@@ -9,7 +9,9 @@ import XCTest
 final class DocumentModalOrderTests: HeldMotionTestCase {
     private typealias Modal = LoomDocumentModal
 
-    private static let chrome = """
+    static let chrome = """
+    state modal = nil
+    state footer = nil
     state requested = nil
     state bw = 0
     state bh = 0
@@ -306,7 +308,7 @@ final class DocumentModalOrderTests: HeldMotionTestCase {
                 let sheet = Modal(content: TestModalContent(page.chrome), window: child, animated: false)
                 sheet.show()
                 let state = window.modals.ask("state", [id, .int(0)])
-                XCTAssertEqual(state["active"], .list([sheet.identity]))
+                XCTAssertEqual(state["active"], .list([sheet.sheet.identity]))
             }
             XCTAssertEqual(window.modals.ask("state", [id, .int(0)])["layers"]?.asList?.count, 1)
             return id
@@ -314,7 +316,7 @@ final class DocumentModalOrderTests: HeldMotionTestCase {
         let id = openChild()
         XCTAssertNil(released)
         XCTAssertEqual(window.modals.ask("state", [id, .int(0)])["layers"], .list([]))
-        XCTAssertEqual(window.modals.ask("state", [window.modals.id, .int(0)])["active"], .list([first.identity]))
+        XCTAssertEqual(window.modals.ask("state", [window.modals.id, .int(0)])["active"], .list([first.sheet.identity]))
         XCTAssertEqual(Modal.presented, [first])
     }
 

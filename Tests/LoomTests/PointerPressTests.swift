@@ -63,14 +63,6 @@ final class PointerPressTests: XCTestCase {
         XCTAssertTrue(opening.checksWindowHit)
     }
 
-    func testAHoldNeedsThePointerWhereThePressStarted() throws {
-        var press = press(on: try element(".onLongPress {}"))
-        XCTAssertTrue(press.allowsHold(at: CGPoint(x: 42, y: 58)))
-        XCTAssertFalse(press.allowsHold(at: CGPoint(x: 42.5, y: 60)))
-        press.move(to: CGPoint(x: 60, y: 60), threshold: LoomPressTravel.dragThreshold)
-        XCTAssertFalse(press.allowsHold(at: start))
-    }
-
     func testHoldActivationAndKeyboardScrollRules() throws {
         let doc = try XCTUnwrap(LoomHeadlessPage.open(document: LoomCompiler.compile("VStack { Segments(titles: [\"A\", \"B\"], selected: 0).onLongPress {}.id(\"seg\"); Button(\"Go\") {}.disabled(true).id(\"btn\"); HStack {}.disabled(true).onTap {}.id(\"row\"); ScrollView { Rect().frame(width: 100, height: 400) }.frame(width: 100, height: 100).hidden(true).id(\"hidden\"); ScrollView { Rect().frame(width: 100, height: 400) }.frame(width: 100, height: 100).id(\"shown\") }"), trust: .untrusted))
         _ = doc.flush()
@@ -82,7 +74,6 @@ final class PointerPressTests: XCTestCase {
         var segPress = press(on: seg)
         XCTAssertNil(segPress.hold(seg, isBusy: false))
         XCTAssertFalse(segPress.isHeld)
-        XCTAssertTrue(LoomPointerPress.keepsDoubleClick(seg))
         XCTAssertFalse(LoomPointerPress.canActivate(btn, isBusy: false))
         XCTAssertFalse(LoomPointerPress.canActivate(row, isBusy: true))
         XCTAssertTrue(LoomPointerPress.canActivate(row, isBusy: false))

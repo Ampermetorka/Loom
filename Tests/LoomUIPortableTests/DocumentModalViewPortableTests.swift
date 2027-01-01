@@ -37,9 +37,9 @@ final class DocumentModalViewPortableTests: XCTestCase {
 
         let unrelated = LoomHostView(frame: .zero)
         modalView.containerHost.removeFromSuperview()
-        modalView.reattachContainer(unrelated)
+        modalView.chrome.reattach(unrelated)
         XCTAssertNil(modalView.containerHost.superview)
-        modalView.reattachContainer(modalView.containerHost)
+        modalView.chrome.reattach(modalView.containerHost)
         XCTAssertTrue(modalView.containerHost.superview === modalView.loomView)
         XCTAssertEqual(modalView.containerHost.frame, modalView.containerFrame)
 
@@ -64,9 +64,6 @@ final class DocumentModalViewPortableTests: XCTestCase {
         XCTAssertNil(child.madeLayer?.mask)
 
         modalView.reload(try modalDocument(fade: "[0.1, 0.9]"))
-        XCTAssertNotNil(child.madeLayer?.mask)
-
-        modalView.update(context: LoomUIContext(theme: .dark, localize: { $0 }))
         XCTAssertNotNil(child.madeLayer?.mask)
     }
 }
