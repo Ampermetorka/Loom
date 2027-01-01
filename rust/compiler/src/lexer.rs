@@ -159,6 +159,16 @@ impl<'a> Lexer<'a> {
         CompileError::new(message, loc.line, loc.column)
     }
 
+    fn unquoted_colour(&self) -> String {
+        let rest = &self.source[self.i + 1..];
+        let word = &rest[..rest.find(|c: char| !c.is_ascii_alphanumeric()).unwrap_or(rest.len())];
+        if matches!(word.len(), 3 | 6 | 8) && word.bytes().all(|b| b.is_ascii_hexdigit()) {
+            format!("unexpected character '#': write a colour in quotes, as \"#{word}\"")
+        } else {
+            "unexpected character '#'".to_owned()
+        }
+    }
+
     fn is_percent_end(&self, from: usize) -> bool {
         let count = self.source.len();
         let mut j = from;
@@ -625,6 +635,7 @@ impl<'a> Lexer<'a> {
                 "?" => "?",
                 "$" => "$",
                 _ if !KEEP_TEXT => return Err(self.error(String::new(), loc)),
+                "#" => return Err(self.error(self.unquoted_colour(), loc)),
                 _ => return Err(self.error(format!("unexpected character '{c}'"), loc)),
             };
             self.i += matched.len();
