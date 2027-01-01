@@ -1,4 +1,4 @@
-use crate::model::{PropertyValue, SlotId};
+use crate::model::{ExprId, PropertyValue, SlotId};
 use std::borrow::Cow;
 
 pub(crate) enum Reads {
@@ -27,10 +27,20 @@ impl Reads {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Source {
+    Expression(ExprId),
+    Binding(SlotId),
+    Fixed,
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(size_of::<Consumer>() <= 40);
+
 pub(crate) struct Consumer {
     pub instance: u32,
     pub property: usize,
-    pub source: PropertyValue,
+    pub source: Source,
     reads: Reads,
 }
 
@@ -283,10 +293,15 @@ impl Dependencies {
         }
         reads.sort_unstable_by_key(|s| s.0);
         reads.dedup();
+        let source = match source {
+            PropertyValue::Expression(expr) => Source::Expression(expr),
+            PropertyValue::Binding(slot) => Source::Binding(slot),
+            PropertyValue::Constant(_) | PropertyValue::Action(_) => Source::Fixed,
+        };
         self.insert(instance, property, source, Reads::new(reads));
     }
 
-    fn insert(&mut self, instance: u32, property: usize, source: PropertyValue, reads: Reads) {
+    fn insert(&mut self, instance: u32, property: usize, source: Source, reads: Reads) {
         let index = self.consumers.len();
         for &slot in reads.slots() {
             let slot = slot.0 as usize;
@@ -367,6 +382,34 @@ mod tests {
 
     fn slots(values: &[u32]) -> Vec<SlotId> {
         values.iter().copied().map(SlotId).collect()
+    }
+
+    #[test]
+    fn moving_consumers_keeps_the_source_independent_of_their_slot_reads() {
+        let mut rows = Dependencies::default();
+        let expr = ExprId(u32::MAX);
+        let binding = SlotId(7);
+        for (index, value) in [
+            PropertyValue::Expression(expr),
+            PropertyValue::Binding(binding),
+            PropertyValue::Constant(Value::Int(42)),
+            PropertyValue::Action(crate::model::ActionId(1)),
+        ].into_iter().enumerate() {
+            rows.add(0, index, value, &mut slots(&[7]));
+        }
+        rows.copy_within(0..4, 1, 4);
+        let mut page = Dependencies::default();
+        page.append(&mut rows, 2, 10);
+        assert_eq!(rows.len(), 0);
+        assert_eq!(page.len(), 8);
+        let sources = [Source::Expression(expr), Source::Binding(binding), Source::Fixed, Source::Fixed];
+        for (i, source) in sources.into_iter().cycle().take(8).enumerate() {
+            let c = page.consumer(i);
+            assert_eq!(c.source, source);
+            assert_eq!(c.instance, 2 + i as u32 / 4);
+            assert_eq!(c.property, 10 + i);
+            assert_eq!(c.slots(), &[binding]);
+        }
     }
 
     fn reading(values: &[u32]) -> Dependencies {

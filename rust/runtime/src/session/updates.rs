@@ -1,5 +1,5 @@
 use super::*;
-use crate::dependencies::Reads;
+use crate::dependencies::{Reads, Source};
 use crate::document::Instruction;
 
 pub(super) enum Write<'a> {
@@ -168,18 +168,18 @@ impl Turn<'_, '_> {
             }
             self.state.reads.clear();
             let value = match consumer.source {
-                PropertyValue::Expression(expr) => {
+                Source::Expression(expr) => {
                     let scope = instance
                         .locals
                         .slice(&tree.locals)
                         .ok_or(Error::InvalidReference)?;
                     self.eval(expr, scope)?
                 }
-                PropertyValue::Binding(slot) => {
+                Source::Binding(slot) => {
                     self.state.reads.push(slot);
                     self.state.slots[slot.0 as usize]
                 }
-                _ => return Err(Error::InvalidReference),
+                Source::Fixed => return Err(Error::InvalidReference),
             };
             let prior = tree.properties[consumer.property];
             if prior.key == 38 && self.values().truth(value)? != self.values().truth(prior.value)? {
