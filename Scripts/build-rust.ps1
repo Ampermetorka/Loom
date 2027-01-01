@@ -8,7 +8,7 @@ if ($Check) {
     if (-not (Test-Path $library)) { [Console]::Error.WriteLine("The Rust library $library is missing: run ``powershell -ExecutionPolicy Bypass -File Scripts\build-rust.ps1`` once, then build again."); exit 1 }
     $built = (Get-Item $library).LastWriteTime
     $list = Join-Path $folder "loom_bridge.d"
-    $files = if (Test-Path $list) { (Get-Content $list -TotalCount 1) -replace '^.*?\.[a-z]+: ', '' -split '(?<!\\) ' -replace '\\ ', ' ' } else { @() }
+    $files = if (Test-Path $list) { (Get-Content $list -Encoding UTF8 -TotalCount 1) -replace '^.*?\.[a-z]+: ', '' -split '(?<!\\) ' -replace '\\ ', ' ' } else { @() }
     $changed = $files | Where-Object { (Test-Path $_) -and (Get-Item $_).LastWriteTime -gt $built } | Select-Object -First 1
     if ($changed) { [Console]::Error.WriteLine("The Rust library is older than ${changed}: run ``powershell -ExecutionPolicy Bypass -File Scripts\build-rust.ps1``, then build again."); exit 1 }
     if ($Stamp) { New-Item $Stamp -ItemType File | Out-Null }
