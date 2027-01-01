@@ -814,7 +814,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     @discardableResult
     func readMotion(turnedAt time: Double? = nil, hover: Bool = false) -> Bool {
         (lastScroll, glideOwner) = (nil, nil)
-        guard let page, let bytes = try? page.use({ loom_page_motion($0) }).bytes(), let motion = LoomRustScroll.read(motion: bytes) else { framesCurrent = false; return false }
+        guard let motion = page?.motion else { framesCurrent = false; return false }
         framesCurrent = framesCurrent && !isMoving && (hover || frameRevision == motion.revision && motion.flags & 17 == 0)
         frameRevision = motion.revision
         let runtime = session

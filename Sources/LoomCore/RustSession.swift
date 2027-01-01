@@ -236,6 +236,10 @@ public enum LoomHeadlessPage {
     }
 }
 
+extension LoomBridgeObject {
+    package var motion: LoomRustScroll.Motion? { (try? use { loom_page_motion($0) }.bytes()).flatMap(LoomRustScroll.read) }
+}
+
 public final class LoomRustSession {
     public let document: Document
     #if DEBUG || LOOM_DIAGNOSTICS
@@ -246,7 +250,6 @@ public final class LoomRustSession {
     package private(set) var hasTransitions = false, hasOpacity = false
     public private(set) var busyGeneration = 0
     public private(set) var changeCount = 0
-    public private(set) var hasBeenBusy = false
     package private(set) var hierarchyGeneration = 0
     package private(set) var scrollTargetGeneration = 0
     package private(set) var pointerCensus: PointerCensus = []
@@ -1024,7 +1027,6 @@ public final class LoomRustSession {
             }
             if structural && element.kind == .media { media.append(element) }
             if hosting {
-                if element.storedStyle.busy { self.hasBeenBusy = true }
                 if flags & 2 != 0 {
                     if !projectingRows, prior[index] != nil, self.pending.changed.isEmpty { element.dirty.subtract([.created, .inserted]) }
                     if structural { element.invalidateLayout() }
@@ -1300,7 +1302,6 @@ public final class LoomRustSession {
         (hasLoadMore, hasGeometryBindings) = (has(LOOM_FACT_LOADS_MORE), has(LOOM_FACT_BINDS_GEOMETRY))
         hasSwallowsScroll = has(LOOM_FACT_SWALLOWS_SCROLL)
         (hasDragThresholds, hasBusy) = (has(LOOM_FACT_HAS_DRAG_THRESHOLDS), has(LOOM_FACT_BUSY))
-        hasBeenBusy = hasBeenBusy || has(LOOM_FACT_ALWAYS_BUSY)
         (hasTransitions, hasOpacity) = (has(LOOM_FACT_HAS_TRANSITIONS), has(LOOM_FACT_HAS_OPACITY))
         guard opening != .borrowed else { return }
         (hoverHandlers, scrubHandlers, pressHandlers) = (has(LOOM_FACT_HEARS_HOVER), has(LOOM_FACT_HEARS_SCRUB), has(LOOM_FACT_HEARS_PRESS))
