@@ -660,10 +660,6 @@ extension LoomView {
 
     var usesAccessibilityLinkFrames: Bool { trust == .app && runtime.document.meta["accessibilityLinkFrames"]?.isTruthy == true }
 
-    public override func accessibilityPerformPress() -> Bool { hostAccessibilityActions[#selector(accessibilityPerformPress)]?() ?? super.accessibilityPerformPress() }
-    public override func accessibilityPerformShowMenu() -> Bool { hostAccessibilityActions[#selector(accessibilityPerformShowMenu)]?() ?? super.accessibilityPerformShowMenu() }
-    public override func isAccessibilitySelectorAllowed(_ selector: Selector) -> Bool { hostAccessibilityActions[selector] != nil || super.isAccessibilitySelectorAllowed(selector) }
-
     public override var accessibilityFocusedUIElement: Any? {
         guard documentTextInput == nil, let f = focused else { return super.accessibilityFocusedUIElement }
         if let native = nativeView(for: f) { return native }

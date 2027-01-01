@@ -8,7 +8,7 @@ import LoomCore
 import LoomCoreAnimationCA
 import LoomNavigation
 
-package final class LoomMacPageView: LoomTextInputView, LoomRuntimeDelegate, LoomScaledDocument, LoomFlightPage, LoomChildHost, LoomRowPinSource, LoomPageHolder {
+package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, LoomScaledDocument, LoomFlightPage, LoomChildHost, LoomRowPinSource, LoomPageHolder {
     package weak var page: Page?
     package var session: LoomRustSession
     package var windowAttachment: UInt64 = 0, windowOverlays: [LoomWindowOverlay] = []

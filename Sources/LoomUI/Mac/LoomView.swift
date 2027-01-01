@@ -11,7 +11,7 @@ public struct LoomRenderCounters: Equatable {
 extension LoomView: LoomHitWalkHost {}
 extension LoomView: LoomScaledDocument {}
 
-public final class LoomView: LoomTextInputView, LoomRuntimeDelegate, NSTextFieldDelegate, LoomHorizontalScrollConsumer {
+public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldDelegate, LoomHorizontalScrollConsumer {
     public private(set) var runtime: LoomRustSession {
         didSet {
             LoomAccessibilityDisplay.adopt(runtime)
@@ -948,9 +948,9 @@ public final class LoomView: LoomTextInputView, LoomRuntimeDelegate, NSTextField
         visibleRects.observers.append(NotificationCenter.default.observe(NSView.boundsDidChangeNotification, of: clip, report))
     }
 
-    public var usesAppKitAccessibility = false, companions: [ObjectIdentifier: AnyObject] = [:]
+    public var usesAppKitAccessibility = false
     public var hostAccessibilityChildren: ((() -> [Any]?) -> [Any]?)?, hostAccessibilityParent: ((() -> Any?) -> Any?)?, hostAccessibilityIsElement: (() -> Bool)?
-    public var hostAccessibilityActions: [Selector: () -> Bool] = [:], hostAccessibilityHitTest: ((NSPoint, () -> Any?) -> Any?)?, accessibilityHitFallback: ((NSPoint) -> Any?)?
+    public var hostAccessibilityHitTest: ((NSPoint, () -> Any?) -> Any?)?, accessibilityHitFallback: ((NSPoint) -> Any?)?
 
     public override func layout() { super.layout(); rustPage?.flushPendingSync(); onHostLayout?() }
     public override func hitTest(_ point: NSPoint) -> NSView? { let route = { self.routedHit(point) { super.hitTest(point) }?.appKitView }; return hostHitTest.map { $0(point, route) } ?? route() }

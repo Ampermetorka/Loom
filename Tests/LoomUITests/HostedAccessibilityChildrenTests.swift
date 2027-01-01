@@ -59,6 +59,29 @@ final class HostedAccessibilityChildrenTests: XCTestCase {
         XCTAssertTrue((view.accessibilityParent() as AnyObject?) === native)
     }
 
+    func testAHostAnswersForTheSpeechOfADirectPageAndKeepsItsOwnersThere() {
+        let view = editorPage(CGRect(x: 0, y: 0, width: 240, height: 160)), press = #selector(NSAccessibilityProtocol.accessibilityPerformPress)
+        let menu = #selector(NSAccessibilityProtocol.accessibilityPerformShowMenu)
+        var actions: [String] = []
+        XCTAssertFalse(view.accessibilityPerformPress())
+        view.hostAccessibilityActions = [press: { actions.append("press"); return true }, menu: { actions.append("menu"); return true }]
+        XCTAssertTrue(view.isAccessibilitySelectorAllowed(press))
+        XCTAssertTrue(view.accessibilityPerformPress())
+        XCTAssertTrue(view.accessibilityPerformShowMenu())
+        XCTAssertEqual(actions, ["press", "menu"])
+        view.hostAccessibilityActions = [:]
+        XCTAssertFalse(view.accessibilityPerformPress())
+        weak var released: NSObject?
+        autoreleasepool {
+            let owner = NSObject()
+            released = owner
+            view.companions[ObjectIdentifier(NSObject.self)] = owner
+        }
+        XCTAssertNotNil(released)
+        view.companions = [:]
+        XCTAssertNil(released)
+    }
+
     func testDirectHostCanExposeItsRowAndGiveNativeChildrenAccessibilityHitPriority() throws {
         _ = NSApplication.shared
         let frame = CGRect(x: 0, y: 0, width: 240, height: 160)

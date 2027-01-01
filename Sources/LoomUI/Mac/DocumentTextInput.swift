@@ -34,7 +34,7 @@ public extension LoomDocumentTextInput {
     func acceptsFirstMouse(_ event: NSEvent?) -> Bool? { nil }
 }
 
-public class LoomTextInputView: NSView, NSServicesMenuRequestor, NSTextInputClient, NSUserInterfaceValidations {
+public class LoomPageHostView: NSView, NSServicesMenuRequestor, NSTextInputClient, NSUserInterfaceValidations {
     public weak var documentTextInput: LoomDocumentTextInput? {
         didSet {
             if let types = documentTextInput?.draggedTypes, !types.isEmpty { registerForDraggedTypes(types) }
@@ -44,6 +44,11 @@ public class LoomTextInputView: NSView, NSServicesMenuRequestor, NSTextInputClie
     public override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
         firstMouse?(event) ?? documentTextInput?.acceptsFirstMouse(event) ?? true
     }
+    public var companions: [ObjectIdentifier: AnyObject] = [:]
+    public var hostAccessibilityActions: [Selector: () -> Bool] = [:]
+    public override func accessibilityPerformPress() -> Bool { hostAccessibilityActions[#selector(accessibilityPerformPress)]?() ?? super.accessibilityPerformPress() }
+    public override func accessibilityPerformShowMenu() -> Bool { hostAccessibilityActions[#selector(accessibilityPerformShowMenu)]?() ?? super.accessibilityPerformShowMenu() }
+    public override func isAccessibilitySelectorAllowed(_ selector: Selector) -> Bool { hostAccessibilityActions[selector] != nil || super.isAccessibilitySelectorAllowed(selector) }
     @objc public dynamic var isEditable: Bool { (documentTextInput as? LoomTextEditor)?.isEditable == true }
 
     private(set) var contextPaintCount = 0

@@ -10,7 +10,7 @@ public protocol WindowTextEditor: AnyObject {
 
 extension NSTextView: WindowTextEditor {}
 
-extension LoomTextInputView: WindowTextEditor {}
+extension LoomPageHostView: WindowTextEditor {}
 
 public extension NSWindow {
     var bounds: NSRect { NSRect(origin: .zero, size: frame.size) }

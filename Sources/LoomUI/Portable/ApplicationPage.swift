@@ -208,6 +208,7 @@ public protocol LoomPageView: LoomDocumentHost, LoomSplitPane, LoomHostFramedCon
     var onWindowWillChange: ((LoomPlatformWindow?) -> Void)? { get set }
     var documentTextInput: LoomDocumentTextInput? { get set }
     var onKeyboardFocus: ((Bool) -> Void)? { get set }
+    var companions: [ObjectIdentifier: AnyObject] { get set }
     func setContextualPaint(_ paint: LoomContextPaint?)
     func setContextualPaint(_ paint: LoomContextPaint?, invalidating rect: CGRect)
     func measurePage(in size: CGSize) -> CGSize
