@@ -284,6 +284,7 @@ fn root_command(data: &[u8]) -> LoomBridgeAnswer {
     packet(data, |root| match list(root)? {
         [Input::Text("documentScope")] => Some(keep(|_| 0, || Some(loom_runtime::DocumentScope::new()))),
         [Input::Text("flightDeck")] => Some(flight_deck::open()),
+        [Input::Text("popover")] => Some(popovers::open()),
         [Input::Text("send"), Input::Null, Input::List([Input::Int(10)])] => {
             loom_runtime::environment::SystemFacts::forget_all();
             Some(LoomBridgeAnswer::empty(crate::DONE))
@@ -354,6 +355,9 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
         }
         if let Some(deck) = find::<FlightDeck>(id) {
             return deck.ask(data, flight_deck::command);
+        }
+        if let Some(popover) = find::<super::popovers::HeldPopover>(id) {
+            return popover.ask(data);
         }
         return Reason::Stale.refused();
     };

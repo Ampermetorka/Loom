@@ -62,6 +62,7 @@ mod find;
 mod pins;
 mod pointer;
 pub(crate) mod pointer_lock;
+mod popovers;
 mod row_ways;
 pub(crate) mod navigation;
 mod modal;

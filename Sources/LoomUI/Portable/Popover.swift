@@ -58,3 +58,13 @@ extension LoomPageView {
         return (rect, handle(generation, identity))
     }
 }
+
+public final class LoomPopoverRules {
+    private let rules = LoomBridgeObject.open("popover")
+    public init() {}
+    public func tell(_ command: [Value]) -> [Double] {
+        var numbers: [Double] = [], reply = rules?.tell(command)
+        while let number = reply?.double() { numbers.append(number) }
+        return numbers
+    }
+}
