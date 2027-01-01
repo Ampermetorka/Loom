@@ -451,10 +451,10 @@ public final class LoomContextInk {
                 let outline = LoomEffects.outline(r)
                 guard let path = (outline?.path(around: source) ?? source).copy(using: &transform) else { return nil }
                 let width = outline == nil ? max(0, r["stroke"]?.asCoordinate ?? 0) : 0
-                let cap = LoomSurfaceValues.lineCap(r["cap"]?.asString ?? "")
-                let join = LoomSurfaceValues.lineJoin(r["join"]?.asString ?? "")
-                let lineCap: CGLineCap = cap == .round ? .round : cap == .square ? .square : .butt
-                let lineJoin: CGLineJoin = join == .round ? .round : join == .bevel ? .bevel : .miter
+                let cap = r["cap"]?.asString
+                let join = r["join"]?.asString
+                let lineCap: CGLineCap = cap == "round" ? .round : cap == "square" ? .square : .butt
+                let lineJoin: CGLineJoin = join == "round" ? .round : join == "bevel" ? .bevel : .miter
                 return apply([.item(.vector(Vector(path: path, fill: width > 0 ? nil : black, stroke: width > 0 ? black : nil,
                                        width: width, lineCap: lineCap, lineJoin: lineJoin,
                                        fillRule: r["fillRule"]?.asString == "evenOdd" ? .evenOdd : .winding)), bounds)])
