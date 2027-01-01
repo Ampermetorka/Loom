@@ -1204,9 +1204,9 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     package func beep() { LoomModalMorph.beep() }
     package func putText(_ text: String) { LoomHostPasteboard.copy(text) }
     package func showCursor(_ name: String, at point: CGPoint) {
-        let hosted = pointerCursor?(point), cursor = hosted ?? LoomHostCursor.named(name)
+        let cursor = pointerCursor?(point) ?? LoomHostCursor.named(name)
         if let cursor { cursor.set() } else if showsHostCursor { NSCursor.arrow.set() }
-        showsHostCursor = hosted != nil
+        showsHostCursor = cursor != nil
     }
     package func tickReveal() { LoomSystemHapticPerformer().perform(.alignment, timing: .now) }
 

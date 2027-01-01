@@ -2448,9 +2448,9 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     func testAHostChoosesThePointerOverItsOwnEdges() throws {
-        let document = try LoomCompiler.compile("Rect().fill(.accent).frame(width: 80, height: 40)")
+        let document = try LoomCompiler.compile("state name = \"\"\nHStack(spacing: 0) { Rect().fill(.accent).frame(width: 80, height: 40); Text(\"[Terms of Service](https://telegram.org/tos)\").markdown().frame(width: 120); TextField(\"Name\", text: $name).frame(width: 80, height: 40) }")
         for choice in ["off", "edges"] {
-            let app = LoomApplicationPage(id: "edges", document: document, context: context(.light, choice), initialState: [:], frame: CGRect(x: 0, y: 0, width: 80, height: 40), trust: .app)
+            let app = LoomApplicationPage(id: "edges", document: document, context: context(.light, choice), initialState: [:], frame: CGRect(x: 0, y: 0, width: 280, height: 40), trust: .app)
             let host = try XCTUnwrap(app.platformView), window = self.window(host.frame, host)
             defer { app.page?.close(); window.close(); NSCursor.arrow.set() }
             app.startSources()
@@ -2466,10 +2466,9 @@ final class MacPageTests: XCTestCase, PageEvents {
                 }
                 return NSCursor.current
             }
-            XCTAssertTrue(try move(.mouseMoved, 5) === NSCursor.resizeLeftRight, choice)
-            XCTAssertTrue(try move(.mouseMoved, 40) === NSCursor.arrow, choice)
-            XCTAssertTrue(try move(.mouseMoved, 5) === NSCursor.resizeLeftRight, choice)
-            XCTAssertTrue(try move(.mouseExited, -5) === NSCursor.arrow, choice)
+            let edges: [(CGFloat, NSCursor)] = [(5, .resizeLeftRight), (40, .arrow), (5, .resizeLeftRight), (-5, .arrow)]
+            let inside: [(CGFloat, NSCursor)] = [(140, .pointingHand), (40, .arrow), (240, .iBeam), (40, .arrow), (140, .pointingHand), (-5, .arrow)]
+            for (x, cursor) in choice == "off" ? edges : edges + inside { XCTAssertTrue(try move(x < 0 ? .mouseExited : .mouseMoved, x) === cursor, "\(choice) \(x)") }
         }
     }
 
