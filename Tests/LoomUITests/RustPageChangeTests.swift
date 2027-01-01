@@ -196,8 +196,6 @@ final class RustPageChangeTests: XCTestCase {
             XCTAssertEqual(view.rustPage?.isLive, true); XCTAssertEqual(view.renderPasses, 0); XCTAssertEqual(try XCTUnwrap(view.element(id: "trial")).frame, view.bounds)
             let switches = try open("state on = false\nToggle(isOn: $on)", view.bounds.size)
             XCTAssertEqual(switches.renderPasses, 0)
-            switches.activate(switches.runtime.root, flipping: switches.runtime.root)
-            XCTAssertEqual(switches.runtime.value(of: "on"), .bool(true))
             let steps = try open(#"state at = 0\#nStepSlider(value: $at, steps: ["A", "B"]).onChange { at = newValue }"#, CGSize(width: 200, height: 60))
             XCTAssertEqual(steps.renderPasses, 0)
             let tabs = try open(Self.fixture("rust-page-sized-tabs"), CGSize(width: 240, height: 160))

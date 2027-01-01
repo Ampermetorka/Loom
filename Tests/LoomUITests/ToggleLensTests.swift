@@ -27,6 +27,19 @@ final class ToggleLensTests: LoomUITestCase {
         return NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: 0, windowNumber: view.window!.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
     }
 
+    private func click(_ toggle: Element, in view: LoomView) {
+        view.mouseDown(with: mouse(.leftMouseDown, at: toggle, in: view))
+        view.mouseUp(with: mouse(.leftMouseUp, at: toggle, in: view))
+    }
+
+    private func pressSpace(in view: LoomView) throws {
+        view.window?.makeFirstResponder(view)
+        if view.focused?.kind != .toggle { view.moveFocus(forward: true) }
+        XCTAssertEqual(view.focused?.kind, .toggle)
+        view.keyDown(with: try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: view.window!.windowNumber, context: nil,
+                                                          characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49)))
+    }
+
     private func show(_ view: LoomView, at time: Double) {
         view.rustPage?.clock = { time }
         view.rustPage?.sync(.motion)
@@ -278,18 +291,17 @@ final class ToggleLensTests: LoomUITestCase {
         let source = "state on = false\nstate asked = []\nVStack { Toggle(value: on).onChange { asked = asked + [newValue] } }"
         for input in ["click", "drag", "space"] {
             let (view, toggle, shown) = try hostedView(source)
-            view.activate(toggle, flipping: toggle)
+            click(toggle, in: view)
             XCTAssertTrue(shown.isOn, input)
             switch input {
             case "click":
-                view.mouseDown(with: mouse(.leftMouseDown, at: toggle, in: view))
-                view.mouseUp(with: mouse(.leftMouseUp, at: toggle, in: view))
+                click(toggle, in: view)
             case "drag":
                 view.mouseDown(with: mouse(.leftMouseDown, at: toggle, dx: 10, in: view))
                 view.mouseDragged(with: mouse(.leftMouseDragged, at: toggle, dx: -10, in: view))
                 view.mouseUp(with: mouse(.leftMouseUp, at: toggle, dx: -10, in: view))
             default:
-                view.activate(toggle, flipping: toggle)
+                try pressSpace(in: view)
             }
             view.updateNow()
             XCTAssertFalse(shown.isOn, input)
@@ -300,7 +312,7 @@ final class ToggleLensTests: LoomUITestCase {
     func testADragThatEndsOnTheSideAlreadyAskedForRunsNothing() throws {
         let source = "state on = false\nstate taps = 0\nVStack { Toggle(value: on).onTap { taps += 1 } }"
         let (waiting, toggle, shown) = try hostedView(source)
-        waiting.activate(toggle, flipping: toggle)
+        click(toggle, in: waiting)
         waiting.mouseDown(with: mouse(.leftMouseDown, at: toggle, dx: 10, in: waiting))
         waiting.mouseDragged(with: mouse(.leftMouseDragged, at: toggle, dx: 14, in: waiting))
         waiting.mouseUp(with: mouse(.leftMouseUp, at: toggle, dx: 14, in: waiting))
@@ -331,10 +343,15 @@ final class ToggleLensTests: LoomUITestCase {
 
     func testKeyboardAndVoiceOverPressMoveTheSwitchLikeAClick() throws {
         for controlled in [false, true] {
-            let (view, toggle, shown) = try hostedView("state on = false\nstate asks = 0\nVStack { Toggle(value: on).controlled(\(controlled)).onTap { asks = asks + 1 } }")
-            view.activate(toggle, flipping: toggle)
+            let (view, _, shown) = try hostedView("state on = false\nstate asks = 0\nVStack { Toggle(value: on).controlled(\(controlled)).onTap { asks = asks + 1 } }")
+            try pressSpace(in: view)
             XCTAssertEqual(view.runtime.value(of: "asks"), .int(1))
             XCTAssertEqual(shown.isOn, !controlled, "controlled \(controlled)")
+            let (spoken, _, pressed) = try hostedView("state on = false\nstate asks = 0\nVStack { Toggle(value: on).controlled(\(controlled)).onTap { asks = asks + 1 } }")
+            let item = try XCTUnwrap(spoken.accessibilityChildren()?.compactMap { $0 as? LoomAccessibilityElement }.first { $0.accessibilityRole() == .checkBox })
+            XCTAssertTrue(item.accessibilityPerformPress())
+            XCTAssertEqual(spoken.runtime.value(of: "asks"), .int(1))
+            XCTAssertEqual(pressed.isOn, !controlled, "controlled \(controlled)")
         }
     }
 

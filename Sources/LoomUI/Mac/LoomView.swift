@@ -2722,17 +2722,6 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
         activate(e, directInput: true, at: local)
     }
 
-    func activate(_ e: Element, flipping t: Element, directInput: Bool = false, at local: CGPoint? = nil) {
-        if runtime.hasBusy, e.isInBusySubtree || t.isInBusySubtree { return }
-        var known: [ObjectIdentifier: [Value]] = [:]
-        guard t.style.binding == nil, LoomToggleChoice.isKept(by: t, in: e), let page = rustPage, let way = runtime.pagePath(to: t, &known) else { return activate(e, directInput: directInput, at: local) }
-        var shown = page.observe([.string("switchSide"), .list(way), .null])
-        let side = !(shown?.byte().map { $0 == 1 } ?? (t.style.value != 0))
-        activate(e, directInput: directInput, at: local, turning: side)
-        _ = page.observe([.string("switchSide"), .list(way), .bool(side)])
-        page.sync(.input)
-    }
-
     public func shownOpacity(of element: Element) -> Double? { (element.renderObject as? CALayer).map { Double($0.presentation()?.opacity ?? $0.opacity) } }
 
     public func rect(of e: Element) -> CGRect { viewRect(fromProjection: projectedFrame(of: e)) }
