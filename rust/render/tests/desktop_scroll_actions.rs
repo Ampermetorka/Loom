@@ -630,6 +630,25 @@ on next() { scroll.by("strip", 100) }"#,
 }
 
 #[test]
+fn horizontal_reveal_matches_canonically_equivalent_tile_ids() {
+    let offset = |selected: &str| {
+        open(&format!(
+            r#"ScrollView(.horizontal, reveal: "{selected}", justify: .center) {{
+    HStack(spacing: 0) {{
+        Rect().frame(width: 300, height: 40)
+        Rect().frame(width: 50, height: 40).id("Café")
+        Rect().frame(width: 300, height: 40)
+    }}
+}}.fillWidth().id("strip")"#
+        ))
+        .strip()
+    };
+    assert_eq!(offset("Cafe"), 0.);
+    assert_eq!(offset("Café"), 235.);
+    assert_eq!(offset("Cafe\u{301}"), 235.);
+}
+
+#[test]
 fn horizontal_offsets_are_measured_from_the_leading_edge() {
     let mut screen = mirrored(
         r#"ScrollView(.horizontal) { HStack { Rect().frame(width: 1000, height: 30) } }.id("strip")

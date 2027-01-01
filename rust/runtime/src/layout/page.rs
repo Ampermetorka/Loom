@@ -1040,7 +1040,7 @@ pub(crate) fn label(text: &str) -> Option<u32> {
         return None;
     }
     let mut hasher = WordHasher::default();
-    text.hash(&mut hasher);
+    loom_strings::canonical(text).hash(&mut hasher);
     Some((hasher.finish() % EMPTY_REVEAL as u64) as u32)
 }
 
