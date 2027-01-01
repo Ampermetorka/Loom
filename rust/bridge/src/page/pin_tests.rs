@@ -170,18 +170,12 @@ fn gliding_pins_sample_each_crossing() {
         let top = |offset| bounds.placement(offset, 1., 300., std::iter::empty()).top;
         let mut turns = Vec::new();
         bounds.turns(std::iter::empty(), |offset| turns.push(offset));
-        let samples = crate::scroll::follow(&times, &offsets, 0., &turns);
-        let bytes = crate::find::<Vec<u8>>(samples.id).unwrap();
-        let (pairs, rest) = bytes.as_chunks::<16>();
-        assert!(rest.is_empty());
-        assert_eq!(pairs.len(), times.len() + added);
-        for pair in pairs {
-            let time = f64::from_le_bytes(pair[..8].try_into().unwrap());
-            let offset = f64::from_le_bytes(pair[8..].try_into().unwrap());
+        let samples = crate::scroll::crossed(&times, &offsets, 0., &turns).unwrap();
+        assert_eq!(samples.len(), times.len() + added);
+        for (time, offset) in samples {
             let shift = top(offset) - offset - top(0.);
             assert!((top(0.) + shift - (top(time * 800.) - time * 800.)).abs() <= 0.001);
         }
-        assert!(crate::free(samples.id));
     }
 }
 

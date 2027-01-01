@@ -120,7 +120,7 @@ final class ScrollPathTests: OneWindowTestCase {
 
     func testATrackKeepsNoTimesOfAViewAtRest() throws {
         let path = try XCTUnwrap(LoomScrollPath(.record(["offset": .int(0), "at": .list([.int(0), .int(2)]), "y": .list([.int(0), .int(2)])])))
-        let track = try XCTUnwrap(path.track(times: [0, 1, 2, 3, 4, 5], offsets: [0, 1, 2, 3, 4, 5], origin: 0, stepped: true))
+        let track = try XCTUnwrap(path.track(times: [0, 1, 2, 3, 4, 5], offsets: [0, 1, 2, 3, 4, 5], origin: 0))
         XCTAssertEqual(track.times, [0, 1, 2, 5])
         XCTAssertEqual(track.moves.map(\.y), [0, 1, 2, 2])
     }
@@ -130,7 +130,7 @@ final class ScrollPathTests: OneWindowTestCase {
         XCTAssertNil(LoomScrollPath(.record(["offset": .int(0), "at": .list([.int(0), .int(9)]), "y": .list([.int(1)])])))
         let path = try XCTUnwrap(LoomScrollPath(.record(["offset": .int(5), "at": .list([.int(0), .int(10)]), "y": .list([.int(20), .int(10)])])))
         XCTAssertEqual([-5, 0, 4, 10, 50].map { path.change(at: $0)?.move.y }, [5, 5, 1, -5, -5])
-        XCTAssertNil(path.track(times: [0, 1], offsets: [0, 0], origin: 5, stepped: false))
+        XCTAssertNil(path.track(times: [0, 1], offsets: [0, 0], origin: 5))
         XCTAssertThrowsError(try LoomCompiler.compile("Text(\"a\").scrollPath(at: [0])"))
     }
 }

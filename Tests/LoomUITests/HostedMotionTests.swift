@@ -57,20 +57,6 @@ final class HostedMotionTests: XCTestCase {
         XCTAssertEqual(try (track("opacity").values?.first as? NSNumber)?.doubleValue, 0)
     }
 
-    func testGlideKeyframesInsertKinkCrossingsAndHoldWhereThePositionIsUndefined() {
-        let clamp: (CGFloat) -> CGFloat? = { offset in min(100, max(0, offset)) }
-        let path = LoomGlideFollow.keyframes(times: [0, 1, 2], offsets: [-50, 50, 150], kinks: [0, 100], base: 0, position: clamp)
-        XCTAssertEqual(path.times, [0, 0.5, 1, 1.5, 2])
-        XCTAssertEqual(path.values, [0, 0, 50, 100, 100])
-
-        let shifted = LoomGlideFollow.keyframes(times: [0, 1], offsets: [0, 10], origin: 90, kinks: [100], base: 90, position: clamp)
-        XCTAssertEqual(shifted.times, [0, 1])
-        XCTAssertEqual(shifted.values, [0, 10])
-
-        let held = LoomGlideFollow.keyframes(times: [0, 1, 2], offsets: [0, 10, 20], kinks: [], base: 5) { $0 == 10 ? nil : $0 }
-        XCTAssertEqual(held.values, [-5, -5, 15])
-    }
-
     func testFollowerInstallsKeepsShiftsAndStops() throws {
         let content = CALayer()
         let layer = CALayer()

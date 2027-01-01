@@ -27,7 +27,6 @@ extension SimpleLayer {
 
 struct LoomScrollPathRide {
     private let offset: CGFloat
-    let stepped = false
 
     init(_ scroll: Element, in view: LoomView) { offset = scroll.scrollOffset.y }
 

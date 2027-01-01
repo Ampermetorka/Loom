@@ -7,7 +7,7 @@ final class LoomScrollPaths: LoomViewPlugin {
 
     private struct Installed {
         weak var layer: LoomPlatformLayer?
-        let track: LoomScrollPath.Track, stepped: Bool, transform: LoomTransform3D, corner: CGPoint
+        let track: LoomScrollPath.Track, transform: LoomTransform3D, corner: CGPoint
     }
 
     private weak var view: LoomView?
@@ -51,9 +51,9 @@ final class LoomScrollPaths: LoomViewPlugin {
     private func install(_ track: LoomScrollPath.Track, on layer: LoomPlatformLayer, around held: CGPoint, in ride: LoomScrollPathRide, scales: Bool) {
         let id = ObjectIdentifier(layer), transform = layer.scrollPathTransform
         let corner = CGPoint(x: held.x - layer.bounds.width * layer.anchorPoint.x, y: held.y - layer.bounds.height * layer.anchorPoint.y)
-        if let old = installed[id], old.layer === layer, old.track == track, old.stepped == ride.stepped, old.corner == corner,
+        if let old = installed[id], old.layer === layer, old.track == track, old.corner == corner,
            old.transform == transform, layer.animationKeys()?.contains(Self.key + "position") == true { return }
-        installed[id] = Installed(layer: layer, track: track, stepped: ride.stepped, transform: transform, corner: corner)
+        installed[id] = Installed(layer: layer, track: track, transform: transform, corner: corner)
         let tracks: KeyValuePairs<String, [LoomAnimatedValue]?> = [
             "position": track.moves.map { .point($0) },
             "transform": scales ? track.scales?.map { .transform(.scale($0, about: corner).concatenating(transform)) } : nil,

@@ -46,10 +46,8 @@ public struct LoomScrollPath: Equatable {
 
     private var samples: [Double] { zip(stops, poses).flatMap { stop, p in [Double(stop), Double(p.x), Double(p.y), Double(p.scale), Double(p.opacity)] } }
 
-    public func track(times: [TimeInterval], offsets: [CGFloat], origin: CGFloat, stepped: Bool) -> Track? {
-        let way = LoomGlideFollow.keyframes(times: times, offsets: offsets, origin: origin, kinks: stepped ? [] : stops, base: 0) { $0 }
-        guard way.times.count > 1 else { return nil }
-        return ride(way.times, way.values)
+    public func track(times: [TimeInterval], offsets: [CGFloat], origin: CGFloat) -> Track? {
+        ride(times, offsets, from: origin, crossings: max(0, times.count - 1) * stops.count)
     }
 
     public func rest(at offset: CGFloat) -> Track? {
@@ -60,10 +58,11 @@ public struct LoomScrollPath: Equatable {
         rest(at: offset).map { Change(move: $0.moves[0], scale: $0.scales?[0] ?? 1, opacity: $0.opacities?[0]) }
     }
 
-    private func ride(_ times: [Double], _ offsets: [CGFloat]) -> Track? {
+    private func ride(_ times: [Double], _ offsets: [CGFloat], from origin: CGFloat = 0, crossings: Int = 0) -> Track? {
+        guard times.count == offsets.count else { return nil }
         let data = samples
-        var frames = [LoomPathFrame](repeating: .init(), count: times.count)
-        let run = loom_path_run(data, data.count, offset, times, offsets.map { Double($0) }, times.count, &frames)
+        var frames = [LoomPathFrame](repeating: .init(), count: times.count + crossings)
+        let run = loom_path_run(data, data.count, offset, times, offsets.map { Double($0) }, times.count, origin, &frames, frames.count)
         guard run.count > 0 else { return nil }
         let kept = frames.prefix(run.count)
         return Track(times: kept.map(\.time), moves: kept.map { CGPoint(x: $0.x, y: $0.y) },

@@ -18,6 +18,5 @@ typedef struct { double offset, recovery; bool handled, stop; } LoomEditorScroll
 LoomEditorScroll loom_editor_wheel(uint64_t id, double offset, double limit, double delta, uint64_t phase, uint64_t momentum, bool bouncing);
 typedef struct { double time, x, y, scale, opacity; } LoomPathFrame;
 typedef struct { size_t count; bool scales, fades; } LoomPathRun;
-LoomPathRun loom_path_run(const double *_Nonnull stops, size_t length, double base, const double *_Nonnull times, const double *_Nonnull offsets, size_t count, LoomPathFrame *_Nonnull out);
-LoomBridgeAnswer loom_follow_samples(const double *_Nonnull times, const double *_Nonnull offsets, size_t count, double origin, const double *_Nonnull kinks, size_t length);
+LoomPathRun loom_path_run(const double *_Nonnull stops, size_t length, double base, const double *_Nonnull times, const double *_Nonnull offsets, size_t count, double origin, LoomPathFrame *_Nonnull out, size_t capacity);
 #endif

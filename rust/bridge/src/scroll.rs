@@ -302,17 +302,6 @@ pub(crate) fn crossed(times: &[f64], offsets: &[f64], origin: f64, kinks: &[f64]
     }
     Some(samples)
 }
-pub fn follow(times: &[f64], offsets: &[f64], origin: f64, kinks: &[f64]) -> LoomBridgeAnswer {
-    crate::bytes(|| {
-        let samples = crossed(times, offsets, origin, kinks)?;
-        let mut bytes = Vec::with_capacity(samples.len() * 16);
-        for (time, offset) in samples {
-            bytes.extend_from_slice(&time.to_le_bytes());
-            bytes.extend_from_slice(&offset.to_le_bytes());
-        }
-        Some(bytes)
-    })
-}
 #[cfg(test)]
 mod anchor_tests {
     use super::*;
@@ -321,6 +310,9 @@ mod anchor_tests {
         let (times, offsets): (Vec<_>, Vec<_>) = crossed(&[1., 2., 3.], &[10., 0., 10.], 5., &[7., 13., 7., 5., 15.]).unwrap().into_iter().unzip();
         assert_eq!(offsets, [15., 13., 7., 7., 5., 7., 7., 13., 15.]);
         assert_eq!(times, [1., 1.2, 1.8, 1.8, 2., 2.2, 2.2, 2.8, 3.]);
+        assert_eq!(crossed(&[0., 1., 2.], &[-50., 50., 150.], 0., &[0., 100.]).unwrap(), [(0., -50.), (0.5, 0.), (1., 50.), (1.5, 100.), (2., 150.)]);
+        assert_eq!(crossed(&[0., 1.], &[0., 10.], 90., &[100.]).unwrap(), [(0., 90.), (1., 100.)]);
+        assert_eq!(crossed(&[0., 1., 2.], &[0., 10., 20.], 0., &[]).unwrap(), [(0., 0.), (1., 10.), (2., 20.)]);
     }
     #[test]
     fn order_preserves_the_earliest_surviving_anchor() {
@@ -530,12 +522,24 @@ pub fn path_run(
     base: f64,
     times: &[f64],
     offsets: &[f64],
+    origin: f64,
     out: &mut [PathFrame],
 ) -> Option<PathRun> {
-    if times.len() != offsets.len() || out.len() != times.len() || times.len() < 2 {
+    if times.len() != offsets.len() || times.len() < 2 {
         return None;
     }
     let path = loom_runtime::display::ScrollPath::from_samples(base, stops)?;
+    let crossings: (Vec<f64>, Vec<f64>);
+    let (times, offsets) = if origin == 0. && offsets.iter().all(|offset| *offset == offsets[0]) {
+        (times, offsets)
+    } else {
+        let turns: Vec<f64> = stops.iter().step_by(5).copied().collect();
+        crossings = crossed(times, offsets, origin, &turns)?.into_iter().unzip();
+        (&crossings.0[..], &crossings.1[..])
+    };
+    if out.len() < times.len() {
+        return None;
+    }
     let mut count = 0;
     let (moves, scales, fades) = path.ride(offsets, |index, [x, y, scale, opacity]| {
         out[count] = PathFrame {
@@ -559,7 +563,7 @@ fn path_tracks_keep_plateau_edges_and_rebase_the_scale() {
     let stops = [0., 0., 1., 2., 1., 10., 20., 3., 3., 0.];
     let mut frames = [PathFrame::default(); 6];
     let times = [0., 1., 2., 3., 4., 5.];
-    let path = path_run(&stops, 0., &times, &[0., 0., 0., 5., 10., 10.], &mut frames).unwrap();
+    let path = path_run(&stops, 0., &times, &[0., 0., 0., 5., 10., 10.], 0., &mut frames).unwrap();
     assert!(path.fades && path.scales);
     assert_eq!(path.count, 5);
     assert_eq!(frames[1].time, 2.);
@@ -568,13 +572,26 @@ fn path_tracks_keep_plateau_edges_and_rebase_the_scale() {
         (10., 1., 1.25, 0.5)
     );
     assert_eq!(
-        path_run(&stops, 0., &times, &[0.; 6], &mut frames)
+        path_run(&stops, 0., &times, &[0.; 6], 0., &mut frames)
             .unwrap()
             .count,
         0
     );
-    assert!(path_run(&stops[..9], 0., &times, &[5.; 6], &mut frames).is_none());
-    assert!(path_run(&[0.; 10], 0., &times, &[5.; 6], &mut frames).is_none());
+    assert!(path_run(&stops[..9], 0., &times, &[5.; 6], 0., &mut frames).is_none());
+    assert!(path_run(&[0.; 10], 0., &times, &[5.; 6], 0., &mut frames).is_none());
+}
+
+#[test]
+fn a_path_turns_where_the_offset_crosses_a_stop_between_two_frames() {
+    let stops = [0., 0., 0., 1., 1., 10., 0., 20., 1., 1.];
+    let mut frames = [PathFrame::default(); 4];
+    let path = path_run(&stops, 0., &[0., 1.], &[-10., 10.], 5., &mut frames).unwrap();
+    let shown = |count: usize, frames: &[PathFrame]| frames[..count].iter().map(|frame| (frame.time, frame.y)).collect::<Vec<_>>();
+    assert_eq!(shown(path.count, &frames), [(0., 0.), (0.25, 0.), (0.75, 20.), (1., 20.)]);
+    let path = path_run(&stops, 0., &[0., 1.], &[10., -10.], 5., &mut frames).unwrap();
+    assert_eq!(shown(path.count, &frames), [(0., 20.), (0.25, 20.), (0.75, 0.), (1., 0.)]);
+    assert!(path_run(&stops, 0., &[0., 1.], &[-10., 10.], 5., &mut frames[..3]).is_none());
+    assert_eq!(path_run(&stops, 0., &[0., 1.], &[5., 5.], 0., &mut frames[..2]).unwrap().count, 2);
 }
 
 fn motion_open<M: Send + Clone + Default + 'static>(id: u64) -> LoomBridgeAnswer {

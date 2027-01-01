@@ -1,6 +1,5 @@
 import Foundation
 import LoomCore
-@_exported import enum LoomCore.LoomGlideFollow
 @_exported import struct LoomCore.LoomRowMotionPlan
 @_exported import struct LoomCore.LoomRowMotionPolicy
 @_exported import enum LoomCore.LoomRowMotionRuntimePlan

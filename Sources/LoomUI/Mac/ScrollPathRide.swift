@@ -24,7 +24,6 @@ extension CALayer { var scrollPathTransform: LoomTransform3D { LoomTransform3D(t
 
 struct LoomScrollPathRide {
     private let glide: LoomGlidePath?, offset: CGFloat
-    let stepped = false
 
     init(_ scroll: Element, in view: LoomView) {
         (glide, offset) = (view.glidePath(of: scroll), scroll.scrollPosition)
@@ -32,7 +31,7 @@ struct LoomScrollPathRide {
 
     func track(of path: LoomScrollPath) -> LoomScrollPath.Track? {
         guard let glide else { return path.rest(at: offset) }
-        return path.track(times: glide.times, offsets: glide.offsets, origin: offset, stepped: stepped)
+        return path.track(times: glide.times, offsets: glide.offsets, origin: offset)
     }
 
     func play(_ values: [LoomAnimatedValue], at times: [TimeInterval], _ keyPath: String, on layer: CALayer, forKey key: String) {

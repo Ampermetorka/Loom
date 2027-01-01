@@ -4209,25 +4209,14 @@ extern "C" fn loom_selection_marks(rects:*const ControlRect,count:usize,outer:f6
     })
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn loom_follow_samples(times:*const f64,offsets:*const f64,count:usize,origin:f64,kinks:*const f64,length:usize)->LoomBridgeAnswer{
-    guard(FAILED_ANSWER,||{
-        if count>1_048_576 || length>1_048_576 {return FAILED_ANSWER;}
-        lend(times,count,|t|lend(offsets,count,|y|lend(kinks,length,|k|{
-            let (Some(t),Some(y),Some(k))=(t,y,k) else{return FAILED_ANSWER;};
-            scroll::follow(t,y,origin,k)
-        })))
-    })
-}
-
 numbers!(scroll::PathFrame);
 #[unsafe(no_mangle)]
-extern "C" fn loom_path_run(stops:*const f64,length:usize,base:f64,times:*const f64,offsets:*const f64,count:usize,out:*mut scroll::PathFrame)->scroll::PathRun {
+extern "C" fn loom_path_run(stops:*const f64,length:usize,base:f64,times:*const f64,offsets:*const f64,count:usize,origin:f64,out:*mut scroll::PathFrame,capacity:usize)->scroll::PathRun {
     guard(scroll::PathRun::default(), || {
         let mut run=scroll::PathRun::default();
-        if length>5_242_880 || count>1_048_576 {return run;}
-        let status=change((stops,length),(times,count),(offsets,count),(out,count),|stops,times,offsets,output|{
-            let Some(result)=scroll::path_run(stops,base,times,offsets,output) else{return false;};
+        if length>5_242_880 || count>1_048_576 || capacity>5_242_880 {return run;}
+        let status=change((stops,length),(times,count),(offsets,count),(out,capacity),|stops,times,offsets,output|{
+            let Some(result)=scroll::path_run(stops,base,times,offsets,origin,output) else{return false;};
             run=result;
             true
         });
