@@ -111,6 +111,23 @@ fn movement_follows_characters_words_and_paragraphs() {
 }
 
 #[test]
+fn arrows_cross_one_grapheme_or_one_line_break_at_a_time() {
+    for middle in [
+        "\r\n", "\r", "\n", "\u{2028}", "\u{2029}", "👍🏽", "e\u{301}", "👩‍💻", "🇫🇷", "1️⃣", "a", " ", "\t",
+    ] {
+        let text = format!("ab{middle}cd");
+        let mut g = grid(&text, 20);
+        let end = 2 + middle.encode_utf16().count();
+        g.select(2);
+        assert_eq!(g.send(&["moveRight:"]), end..end, "{text:?}");
+        assert_eq!(g.send(&["moveLeft:"]), 2..2, "{text:?}");
+        assert_eq!(g.send(&["moveRightAndModifySelection:"]), 2..end, "{text:?}");
+        g.select(end);
+        assert_eq!(g.send(&["moveLeftAndModifySelection:"]), 2..end, "{text:?}");
+    }
+}
+
+#[test]
 fn vertical_movement_keeps_the_column() {
     let mut grid = grid("abcdef\nab\nabcdef", 10);
     grid.select(4);

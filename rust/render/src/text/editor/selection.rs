@@ -131,13 +131,16 @@ impl Layout {
             .as_ref()
             .and_then(|row| self.bidi(row))
             .filter(|line| line.holds(from.index));
-        let target = match line {
+        let mut target = match line {
             Some(line) => line.target(from, right, self.text().units()),
             None => Place {
                 index: self.letter_step(from.index, forward),
                 upstream: false,
             },
         };
+        if self.text().break_length(target.index + 1) == 2 {
+            target.index = if forward { target.index + 1 } else { target.index - 1 };
+        }
         let Some(landed) = self.row(target.index, target.upstream).filter(|row| {
             current
                 .as_ref()
