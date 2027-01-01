@@ -9,6 +9,7 @@ use crate::style;
 use crate::xml::Element;
 use crate::{Error, WORK_LIMIT, error, text};
 
+const GEOMETRY: [&str; 9] = ["width", "height", "r", "rx", "ry", "cx", "cy", "x", "y"];
 const PROPERTIES: [&str; 37] = [
     "color",
     "fill",
@@ -87,7 +88,21 @@ const MAXIMUM_COMPOUNDS: usize = 16;
 const MAXIMUM_NESTING: usize = 8;
 
 fn is_property(name: &str) -> bool {
-    PROPERTIES.contains(&name)
+    PROPERTIES.contains(&name) || GEOMETRY.contains(&name)
+}
+
+fn valid_sheet_value(name: &str, value: &str) -> bool {
+    let signed = match name {
+        "x" | "y" | "cx" | "cy" => true,
+        "width" | "height" | "rx" | "ry" if value.eq_ignore_ascii_case("auto") => return true,
+        "width" | "height" | "rx" | "ry" | "r" => false,
+        _ => return is_valid(name, value),
+    };
+    if let Some(number) = text::finite(value) {
+        return number == 0.0;
+    }
+    style::stroke_length(value).is_some_and(|n| signed || n >= 0.0)
+        || is_one_of(value, &["inherit", "initial", "unset"])
 }
 
 fn is_paint_property(name: &str) -> bool {
@@ -104,13 +119,43 @@ fn expanded(name: &str) -> impl Iterator<Item = Option<&'static str>> {
     names.into_iter().take(if marker { 3 } else { 1 })
 }
 
-fn is_paint(value: &str) -> bool {
+fn is_paint(name: &str, value: &str) -> bool {
     let lower = text::lowercased(value);
-    matches!(
-        lower.as_str(),
-        "none" | "inherit" | "initial" | "unset" | "context-fill" | "context-stroke"
-    ) || ["url(", "var("].iter().any(|p| text::starts_with(&lower, p))
+    if matches!(lower.as_str(), "none" | "context-fill" | "context-stroke")
+        || text::starts_with(&lower, "url(")
+    {
+        return matches!(name, "fill" | "stroke");
+    }
+    matches!(lower.as_str(), "inherit" | "initial" | "unset")
+        || text::starts_with(&lower, "var(")
         || color(value, Some(0)).is_some()
+}
+
+fn valid_display(value: &str) -> bool {
+    let words = text::words(value);
+    if let [word] = words.as_slice() {
+        return is_one_of(word, &DISPLAY_KEYWORDS);
+    }
+    if !(2..=3).contains(&words.len()) {
+        return false;
+    }
+    let mut outside = false;
+    let mut inside = None;
+    let mut list_item = false;
+    for word in words {
+        if !outside && is_one_of(word, &["block", "inline", "run-in"]) {
+            outside = true;
+        } else if inside.is_none()
+            && is_one_of(word, &["flow", "flow-root", "table", "flex", "grid", "ruby", "math"])
+        {
+            inside = Some(word);
+        } else if !list_item && word.eq_ignore_ascii_case("list-item") {
+            list_item = true;
+        } else {
+            return false;
+        }
+    }
+    !list_item || inside.is_none_or(|word| is_one_of(word, &["flow", "flow-root"]))
 }
 
 fn is_valid(name: &str, value: &str) -> bool {
@@ -123,14 +168,12 @@ fn is_valid(name: &str, value: &str) -> bool {
         "stroke-width" => style::stroke_length(value).is_some_and(|length| length >= 0.0),
         "stroke-dashoffset" => style::stroke_length(value).is_some(),
         "stroke-dasharray" => style::is_dash_array(value),
-        "stroke-miterlimit" => text::double(value).is_some_and(|limit| limit >= 0.0),
+        "stroke-miterlimit" => text::double(value).is_some_and(|limit| limit >= 1.0),
         "fill-rule" | "clip-rule" => style::fill_rule(value).is_some(),
         "stroke-linecap" => is_one_of(value, &["butt", "round", "square"]),
         "stroke-linejoin" => is_one_of(value, &["miter", "miter-clip", "arcs", "round", "bevel"]),
         "visibility" => is_one_of(value, &["visible", "hidden", "collapse"]),
-        "display" => text::words(value)
-            .iter()
-            .all(|word| is_one_of(word, &DISPLAY_KEYWORDS)),
+        "display" => valid_display(value),
         "paint-order" => style::paint_order(value).is_some(),
         _ => return true,
     };
@@ -284,15 +327,18 @@ fn inline_declarations(css: &str) -> impl Iterator<Item = Cow<'_, str>> {
 // CSS function names are ASCII case-insensitive. Keep the SVG attribute parser
 // case-sensitive by normalizing only inline declarations, before the two merge.
 fn inline_transform(value: &str) -> Cow<'_, str> {
-    const FUNCTIONS: [&str; 10] = [
+    const FUNCTIONS: [&str; 13] = [
         "matrix",
         "translate",
         "translateX",
         "translateY",
+        "translate3d",
         "scale",
         "scaleX",
         "scaleY",
         "rotate",
+        "rotateZ",
+        "skew",
         "skewX",
         "skewY",
     ];
@@ -300,7 +346,7 @@ fn inline_transform(value: &str) -> Cow<'_, str> {
     for (open, _) in value.match_indices('(') {
         let prefix = value[..open].trim_ascii_end();
         let start = prefix
-            .trim_end_matches(|c: char| c.is_ascii_alphabetic())
+            .trim_end_matches(|c: char| c.is_ascii_alphanumeric())
             .len();
         let name = &prefix[start..];
         if let Some(canonical) = FUNCTIONS.iter().find(|f| f.eq_ignore_ascii_case(name))
@@ -343,7 +389,7 @@ fn apply_cleaned<'s>(
         };
         let raw = text::trimmed_lines(&cleaned[colon + 1..stop]);
         let (value, is_important) = strip_important(raw);
-        if is_paint_property(&lower) && !is_paint(value) {
+        if is_paint_property(&lower) && !is_paint(&lower, value) {
             warnings.push(format!("unknown paint {}", text::prefix(value, 32)));
             continue;
         }
@@ -742,10 +788,10 @@ impl Sheet {
                     "transform in style sheets is ignored; use the transform attribute".into(),
                 );
             }
-            if !is_property(&name) || value.is_empty() || !is_valid(&name, value) {
+            if !is_property(&name) || value.is_empty() || !valid_sheet_value(&name, value) {
                 continue;
             }
-            if is_paint_property(&name) && !is_paint(value) {
+            if is_paint_property(&name) && !is_paint(&name, value) {
                 self.note(format!("unknown paint {}", text::prefix(value, 32)));
                 continue;
             }
@@ -934,7 +980,7 @@ fn write(winners: &[(Rc<[Declaration]>, usize)], element: &mut Element) {
             let name = declaration[..colon]
                 .trim_matches([' ', '\t', '\n', '\r', '\u{c}'])
                 .to_ascii_lowercase();
-            if (is_paint_property(&name) && !is_paint(value)) || !is_valid(&name, value) {
+            if (is_paint_property(&name) && !is_paint(&name, value)) || !is_valid(&name, value) {
                 return None;
             }
             Some(name)
@@ -943,6 +989,14 @@ fn write(winners: &[(Rc<[Declaration]>, usize)], element: &mut Element) {
     let mut important = String::new();
     for (list, at) in winners {
         let declaration = &list[*at];
+        if GEOMETRY.contains(&declaration.name.as_ref())
+            && !matches!(
+                &*element.name,
+                "rect" | "circle" | "ellipse" | "svg" | "use" | "image" | "foreignObject"
+            )
+        {
+            continue;
+        }
         if !declaration.important {
             attrs.set_named(
                 Text::Shared(declaration.name.clone()),

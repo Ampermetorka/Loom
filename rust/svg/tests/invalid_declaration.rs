@@ -14,12 +14,13 @@ fn encoded(attrs: &str, css: &str) -> Vec<u8> {
         .to_vec()
 }
 
-const DECLARATIONS: [(&str, &str, &str); 17] = [
+const DECLARATIONS: [(&str, &str, &str); 24] = [
     ("stroke-width", "3", "bogus"),
     ("stroke-width", "3", "-2"),
     ("stroke-linecap", "round", "bogus"),
     ("stroke-linejoin", "round", "bogus"),
     ("stroke-miterlimit", "7", "bogus"),
+    ("stroke-miterlimit", "7", ".5"),
     ("stroke-dasharray", "4 2", "bogus"),
     ("stroke-dasharray", "4 2", "4 -2"),
     ("stroke-dasharray", "4 2", "4,,2"),
@@ -32,6 +33,12 @@ const DECLARATIONS: [(&str, &str, &str); 17] = [
     ("visibility", "hidden", "bogus"),
     ("display", "none", "bogus"),
     ("display", "none", "block bogus"),
+    ("display", "none", "none block"),
+    ("display", "none", "inline block"),
+    ("display", "none", "flex grid"),
+    ("display", "none", "inline inline"),
+    ("display", "none", "list-item flex"),
+    ("display", "none", ""),
 ];
 
 fn dashed(name: &str) -> &'static str {
@@ -86,6 +93,9 @@ fn a_valid_declaration_still_wins() {
         ("paint-order", "stroke", "normal"),
         ("visibility", "hidden", "visible"),
         ("display", "none", "inline flow-root"),
+        ("display", "none", "GRID block"),
+        ("display", "none", "list-item flow-root inline"),
+        ("display", "none", "inline table"),
         ("display", "none", "initial"),
     ] {
         let attrs = format!("{} {name}='{good}' style='{name}:{later}'", dashed(name));

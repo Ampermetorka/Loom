@@ -58,6 +58,18 @@ pub(crate) fn parse_with_font(raw: &str, font_size: f64, root_font_size: f64) ->
     parse_with_context(raw, font_size, root_font_size, None)
 }
 
+fn has_3d_function(raw: &str) -> bool {
+    raw.match_indices('(').any(|(open, _)| {
+        let prefix = raw[..open].trim_ascii_end();
+        let name = prefix.rsplit(|c: char| !c.is_ascii_alphanumeric()).next().unwrap_or("");
+        matches!(
+            name.to_ascii_lowercase().as_str(),
+            "matrix3d" | "translate3d" | "translatez" | "scale3d" | "scalez"
+                | "rotate3d" | "rotatex" | "rotatey" | "perspective"
+        )
+    })
+}
+
 fn parse_with_context(
     raw: &str,
     font_size: f64,
@@ -69,7 +81,7 @@ fn parse_with_context(
     scanner.skip_space();
     while !scanner.at_end() {
         let start = scanner.at;
-        while scanner.current().is_some_and(|b| b.is_ascii_alphabetic()) {
+        while scanner.current().is_some_and(|b| b.is_ascii_alphanumeric()) {
             scanner.at += 1;
         }
         let name = &scanner.bytes[start..scanner.at];
@@ -80,22 +92,26 @@ fn parse_with_context(
         if !scanner.consume(b'(') {
             return None;
         }
-        let unitless = matches!(name, b"scale" | b"scaleX" | b"scaleY" | b"matrix");
+        let scale = matches!(name, b"scale" | b"scaleX" | b"scaleY");
         let mut v = [0.0; 6];
         let mut count = 0;
         scanner.skip_space();
         if !scanner.consume(b')') {
             loop {
                 let value = scanner.number_here()?;
-                let value = if unitless {
+                let value = if scale && scanner.consume(b'%') {
+                    value / 100.0
+                } else if scale || name == b"matrix" {
                     value
-                } else if matches!(name, b"skewX" | b"skewY") || (name == b"rotate" && count == 0) {
+                } else if matches!(name, b"skew" | b"skewX" | b"skewY" | b"rotateZ")
+                    || (name == b"rotate" && count == 0)
+                {
                     value * scanner.unit(&ANGLE_UNITS)
                 } else if scanner.consume(b'%') {
                     let (width, height) = viewport?;
                     let extent = match (name, count) {
-                        (b"translate" | b"translateX", 0) => width,
-                        (b"translate", 1) | (b"translateY", 0) => height,
+                        (b"translate" | b"translate3d" | b"translateX", 0) => width,
+                        (b"translate" | b"translate3d", 1) | (b"translateY", 0) => height,
                         _ => return None,
                     };
                     value / 100.0 * extent
@@ -118,12 +134,13 @@ fn parse_with_context(
         let t = match (name, count) {
             (b"matrix", 6) => Transform::new(v[0], v[1], v[2], v[3], v[4], v[5]),
             (b"translate", 1 | 2) => Transform::translation(v[0], v[1]),
+            (b"translate3d", 3) if v[2] == 0.0 => Transform::translation(v[0], v[1]),
             (b"scale", 1 | 2) => Transform::scale(v[0], if count > 1 { v[1] } else { v[0] }),
             (b"translateX", 1) => Transform::translation(v[0], 0.0),
             (b"translateY", 1) => Transform::translation(0.0, v[0]),
             (b"scaleX", 1) => Transform::scale(v[0], 1.0),
             (b"scaleY", 1) => Transform::scale(1.0, v[0]),
-            (b"rotate", 1 | 3) => {
+            (b"rotate", 1 | 3) | (b"rotateZ", 1) => {
                 let turn = Transform::rotation(v[0] * PI / 180.0);
                 if count == 3 {
                     Transform::translation(-v[1], -v[2])
@@ -133,7 +150,14 @@ fn parse_with_context(
                     turn
                 }
             }
-            (b"skewX", 1) => Transform::new(1.0, 0.0, (v[0] * PI / 180.0).tan(), 1.0, 0.0, 0.0),
+            (b"skew", 1 | 2) | (b"skewX", 1) => Transform::new(
+                1.0,
+                (v[1] * PI / 180.0).tan(),
+                (v[0] * PI / 180.0).tan(),
+                1.0,
+                0.0,
+                0.0,
+            ),
             (b"skewY", 1) => Transform::new(1.0, (v[0] * PI / 180.0).tan(), 0.0, 1.0, 0.0, 0.0),
             _ => return None,
         };
@@ -216,7 +240,11 @@ impl<'a> Builder<'a> {
                     .get(Name::TransformBox)
                     .is_none_or(|v| text::trimmed(v).eq_ignore_ascii_case("view-box"))
                     .then_some(size);
-                parse_with_context(raw, self.font_size, self.root_font_size, viewport)
+                let parsed = parse_with_context(raw, self.font_size, self.root_font_size, viewport);
+                if parsed.is_none() && has_3d_function(raw) {
+                    self.warn("unsupported 3D transform is ignored");
+                }
+                parsed
             })
             .unwrap_or(Transform::IDENTITY);
         self.around_origin(t, p)
