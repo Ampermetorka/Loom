@@ -3973,7 +3973,7 @@ pub(crate) fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink
         crate::page_presented(page, stamp.1);
         return Some(1 | next_frame | (u32::from(state.pending_images) << 3));
     }
-    let Some(mut next) = next else { return Some(next_frame | (u32::from(state.pending_images) << 3)) };
+    let Some(mut next) = next else { return Some(u32::from(state.settle(ctx, sink)) | next_frame | (u32::from(state.pending_images) << 3)) };
     let mut pending_images = false;
     state.panels.submit(ctx, sink);
     {

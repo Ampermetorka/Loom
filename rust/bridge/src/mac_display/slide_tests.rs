@@ -254,6 +254,80 @@ fn a_slide_goes_on_from_where_a_scrolled_frame_left_the_rows() {
 }
 
 #[test]
+fn every_layer_keeps_its_place_through_fast_scrolls_in_both_directions() {
+    fn offset(page: u64, scroll: u32) -> [f64; 2] {
+        crate::with_page_snapshot(page, |s| {
+            let e = s.layout.element(scroll as usize).unwrap();
+            [s.layout.layout.tree.offset(e).y, s.layout.layout.tree.max_offset(e)]
+        }).unwrap()
+    }
+    fn scroll_to(page: u64, scroll: u32, target: f64) {
+        let mut packet = motion_tests::packet(None, Some(scroll));
+        packet[60] = 16;
+        let last = packet.len() - 8;
+        packet[last - 1] = 4;
+        packet[last..].copy_from_slice(&(target - offset(page, scroll)[0]).to_le_bytes());
+        assert_eq!(step(page, Some(&packet), Output::Host).state, crate::DONE);
+        assert!((offset(page, scroll)[0] - target).abs() < 1e-6);
+    }
+    for (rows, raised) in [(5, false), (5, true), (60, false), (60, true)] {
+        let source = r##"
+            ZStack(alignment: .topLeading) {
+                ScrollView {
+                    List(spacing: 0) {
+                        for i in range(ROWS) key i {
+                            ZStack {
+                                Rect().fill("#3388cc").frame(width: 116, height: 150)
+                                if i % 3 == 1 { Rect().fill("#ff0000").frame(width: 40, height: 40).aboveNatives() }
+                            }.frame(height: 150)
+                        }.rowHeight(150)
+                    }
+                }.fillWidth().fillHeight()
+                Rect().fill("#00ff00").frame(width: 34, height: 34).aboveNatives()
+            }.fillWidth().fillHeight()
+        "##.replace("ROWS", &rows.to_string());
+        let [page, still] = [0; 2].map(|_| motion_tests::hosted(motion_tests::test_page(&source)));
+        let scroll = crate::with_page_snapshot(page, |s| s.session.instances().iter().position(|one| one.kind == Kind::Scroll as u8)).flatten().unwrap() as u32;
+        let id = open().id;
+        assert_eq!(super::raise_in_scrolls(id, raised), Some(()));
+        present(id, page, 2., 6, keep_layers).unwrap();
+        let end = offset(page, scroll)[1];
+        let (mut at, mut by, mut slid) = (0., 37., 0);
+        for turn in 0..200 {
+            at += by;
+            if turn % 7 == 6 || at < -90. || at > end + 90. { by = -by.signum() * f64::from(23 + turn * 31 % 90); }
+            let shown = offset(page, scroll)[0];
+            let rest = f64::clamp(at, 0., end);
+            if turn % 5 != 4 && slide::slide(id, page, scroll, at - shown, 2., 6, keep_layers) == Some(true) {
+                slid += 1;
+            } else {
+                scroll_to(page, scroll, rest);
+                present(id, page, 2., 6, keep_layers).unwrap();
+                if at != rest && slide::slide(id, page, scroll, at - rest, 2., 6, keep_layers) != Some(true) { at = rest; }
+            }
+            scroll_to(still, scroll, rest);
+            let fresh = open().id;
+            assert_eq!(super::raise_in_scrolls(fresh, raised), Some(()));
+            present(fresh, still, 2., 7, keep_layers).unwrap();
+            let (shown, expected) = (layers_on_page(id, 6), layers_on_page(fresh, 7));
+            let mut compared = 0;
+            for (key, frame) in expected.iter().filter(|(_, frame)| matches!(frame[2], 34. | 40. | 116.)) {
+                let place = if frame[2] == 34. { frame[1] } else { frame[1] + rest - at };
+                if place + frame[3] <= 0. || place >= 480. { continue; }
+                compared += 1;
+                let found = shown.get(key).map(|layer| layer[1]);
+                assert!(found.is_some_and(|y| (y - place).abs() < 1e-6), "rows {rows}, raised {raised}, turn {turn} at {at}: {found:?} instead of {place}");
+            }
+            assert!(compared > 2);
+            LAYERS.lock().unwrap().as_mut().unwrap().retain(|key, _| key.0 != 7);
+            assert!(crate::free(fresh));
+        }
+        assert!(slid > 50, "{slid}");
+        assert!(crate::free(id) && crate::free(page) && crate::free(still));
+    }
+}
+
+#[test]
 fn a_held_row_keeps_its_content_in_place_while_the_list_scrolls() {
     static SENT: Mutex<Option<HashMap<u64, Style>>> = Mutex::new(None);
     extern "C" fn keep(_: usize, event: u32, id: u64, _: u64, _: u32, style: &Style, _: *const u8, _: usize, _: *const u64, _: usize) -> bool {

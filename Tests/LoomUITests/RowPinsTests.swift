@@ -104,6 +104,46 @@ final class RowPinsTests: LoomUITestCase {
         XCTAssertEqual(pins.runtime.value(of: "held"), .list([.string("d1")]))
     }
 
+    func testRowsAvatarsAndDaysKeepTogetherThroughFastScrollsInBothDirections() throws {
+        for (rows, raised) in [(8, false), (8, true), (40, false), (40, true)] {
+            let list = ##"ScrollView { List(spacing: 0) { for i in range(\##(rows)) key i { ZStack { Rect().fill("#3388cc").frame(width: 40 + i, height: 50) if i % 3 == 1 { Rect().fill("#ff0000").frame(width: 100 + i, height: 50).aboveNatives() } }.frame(height: 50).fillWidth() }.rowHeight(50) } }.fillWidth().fillHeight()"##
+            let overlay = ##"ZStack(alignment: .topLeading) { Rect().fill("#ffff00").frame(height: 20).fillWidth().rowPin(from: 2, to: 5, line: 8).id("day") Rect().fill("#00ff00").frame(width: 36, height: 36).rowPin(from: 3, to: 6, line: 8, edge: .bottom).id("photo") }.fillWidth().fillHeight()"##
+            let (view, pins, scroll) = try pair(overlay, source: list)
+            (view.aboveNativesInScrolls, view.mediaFollowsScroll, view.hostedViewsFollowScroll) = (raised, true, true)
+            view.updateNow()
+            let motion = view.layerScrollMotion, root = try XCTUnwrap(view.layer), middle = CGPoint(x: 100, y: 150)
+            var clock = 1000.0, past = Set<Bool>(), turns = 0
+            motion.now = { clock }
+            func fills(_ layer: CALayer) -> [CALayer] { (layer.backgroundColor == nil ? [] : [layer]) + (layer.sublayers ?? []).flatMap(fills) }
+            for turn in 0 ..< 200 {
+                clock += 1.0 / 120
+                let phase = turn % 25
+                let speed = (turn / 25 % 2 == 0) == (phase < 17) ? -(20 + turn * 31 % 90) : 20 + turn * 17 % 90
+                if phase < 20 { view.scrollWheel(with: wheel(dy: phase == 0 ? 0 : Int32(speed), phase: phase == 0 ? 1 : phase == 19 ? 4 : 2, at: clock), at: middle) }
+                motion.tick(1.0 / 120)
+                if turn % 3 == 2 { _ = view.rustPage?.cursor(at: middle, buttons: false, hidden: false, action: nil, link: false, field: false, selectable: false) }
+                if turn % 11 == 10 { view.updateNow() }
+                view.rustPage?.flushPendingSync()
+                pins.rustPage?.flushPendingSync()
+                let at = scroll.scrollPosition, name = "rows \(rows), raised \(raised), turn \(turn) at \(at)"
+                if scroll.overscroll != 0 { past.insert(scroll.overscroll > 0) }
+                var seen = Set<Int>()
+                for layer in fills(try XCTUnwrap(view.rustPage?.shownContent)) where layer.bounds.height == 50 && layer.bounds.width < 150 {
+                    let width = Int(layer.bounds.width), row = width < 100 ? width - 40 : width - 100
+                    seen.insert(row)
+                    XCTAssertEqual(layer.convert(CGPoint.zero, to: root).y, CGFloat(row * 50) - at, accuracy: 0.5, "\(name), row \(row)")
+                }
+                for row in 0 ..< rows where CGFloat(row * 50 + 50) > at && CGFloat(row * 50) < at + 300 { XCTAssertTrue(seen.contains(row), "\(name), row \(row) is missing") }
+                XCTAssertEqual(try y("day", in: pins), min(max(100 - at, 8), 280 - at), accuracy: 0.5, "\(name), day")
+                XCTAssertEqual(try y("photo", in: pins), max(150 - at, min(314 - at, 256)), accuracy: 0.5, "\(name), photo")
+                if testRun?.failureCount ?? 0 > 0 { return }
+                turns += 1
+            }
+            XCTAssertEqual(turns, 200)
+            XCTAssertEqual(past, [true, false], "rows \(rows), raised \(raised)")
+        }
+    }
+
     private func directPins(_ pins: String, media: LoomNativeControlFactory? = nil, over direct: Bool = false) throws -> (list: any LoomRowPinSource, pins: LoomMacPageView, page: LoomApplicationPage) {
         let frame = CGRect(x: 0, y: 0, width: 200, height: 300), window = makeWindow(frame: frame)
         windows.append(window)

@@ -129,6 +129,14 @@ impl Presenter {
         send_style(sink, ctx, 5, 0, &Style::default());
     }
 
+    pub(super) fn settle(&mut self, ctx: usize, sink: Sink) -> bool {
+        let Some(distance) = self.slide.as_ref().filter(|plan| plan.slid.is_some_and(|slid| slid != plan.shown)).map(|plan| plan.shown) else { return false };
+        send_style(sink, ctx, 1, 0, &Style::default());
+        self.move_planes(distance, ctx, sink);
+        send_style(sink, ctx, 5, 0, &Style::default());
+        true
+    }
+
     fn move_planes(&mut self, distance: f64, ctx: usize, sink: Sink) {
         let Some(plan) = &mut self.slide else { return };
         plan.slid = Some(distance);
