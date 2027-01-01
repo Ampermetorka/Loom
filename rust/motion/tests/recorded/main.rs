@@ -108,8 +108,19 @@ mod linux {
     }
 
     #[test]
-    fn radial_progress_is_the_same_as_in_swift() {
-        check_movements("radial");
+    fn radial_progress_differs_from_swift_only_when_a_glyph_fade_reverses() {
+        let rows = recorded("radial");
+        assert_eq!(rows.len(), 1000);
+        let mut reversals = include_str!("radial-reversals.txt").lines().peekable();
+        for (number, swift) in rows.iter().enumerate() {
+            let actual = movement("radial", number as u64);
+            let reversal = reversals.next_if(|row| row.starts_with(&format!("{number} ")));
+            assert_eq!(actual == *swift, reversal.is_none(), "radial: movement {number}");
+            if let Some(expected) = reversal {
+                assert_eq!(actual, expected, "radial: movement {number}");
+            }
+        }
+        assert_eq!(reversals.next(), None);
     }
 
     #[test]

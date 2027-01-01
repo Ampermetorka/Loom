@@ -234,6 +234,32 @@ fn a_spin_turns_once_in_two_seconds_and_stands_still_outside_its_time() {
 }
 
 #[test]
+fn reversing_play_and_pause_keeps_both_visible_icons_in_place() {
+    let play = Glyph::Icon(1);
+    let pause = Glyph::Icon(2);
+    for reduced in [false, true] {
+        for elapsed in [3.0 / 60.0, 7.0 / 144.0, 0.0374, 0.1187] {
+            let mut model = RadialProgress::default();
+            model.set(state(play, 0.0), false, 0.0, reduced);
+            model.set(state(pause, 0.0), true, 1.0, reduced);
+            let now = 1.0 + elapsed;
+            let before = model.frame(now).body;
+            model.set(state(play, 0.0), true, now, reduced);
+            let after = model.frame(now).body;
+            assert_eq!(after.old, Some(before.content));
+            assert_eq!(Some(after.content), before.old);
+            assert_near(after.alpha, before.old_alpha, 1e-9);
+            assert_near(after.old_alpha, before.alpha, 1e-9);
+            assert_near(after.scale, before.old_scale, 1e-9);
+            assert_near(after.old_scale, before.scale, 1e-9);
+            assert!(model.frame(now + 0.0163).body.alpha > after.alpha);
+            let end = model.frame(now + 0.3).body;
+            assert_eq!((end.content, end.old, end.alpha), (Content::Glyph(play), None, 1.0));
+        }
+    }
+}
+
+#[test]
 fn reduced_motion_keeps_a_change_of_glyph_still_until_it_ends() {
     for reduced in [true, false] {
         let mut model = fetching();

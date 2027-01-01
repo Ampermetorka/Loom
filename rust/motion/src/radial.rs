@@ -478,9 +478,15 @@ impl RadialProgress {
             self.morph_track = track(self.morph, to, time, duration, RingCurve::EaseOut);
             return;
         }
+        let returning = self.swap_track.filter(|_| self.swap_from == Some(glyph) && self.swap_from_morph.is_none());
+        let from = returning.map_or(0.0, |swap| 1.0 - swap.value(time));
         self.swap_from_morph = (animated && can_morph).then_some(self.morph);
         self.swap_from = animated.then_some(previous);
-        self.swap_track = if animated { track(0.0, 1.0, time, SWAP_DURATION, RingCurve::EaseOut) } else { None };
+        self.swap_track = if animated {
+            track(from, 1.0, time, SWAP_DURATION * max(0.35, 1.0 - from), RingCurve::EaseOut)
+        } else {
+            None
+        };
         if animated {
             self.swap_scales = moves;
         }
