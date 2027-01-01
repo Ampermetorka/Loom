@@ -70,7 +70,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     package var runtime: LoomRustSession { session }
     package var loomIsVisible: Bool { showsFrames(ignoringOcclusion: LoomFrameClock.assumeVisible) }
     var showsMotion: Bool { frameClock.isVisible }
-    private var playing: Set<ObjectIdentifier> = []
+    private var playing: Set<ObjectIdentifier> = [], shownLayers: [ObjectIdentifier: Bool] = [:]
     private var shaderGeneration = 0
     private var shaders: [UInt64: LoomLayer] = [:]
     private var finishShaders: () -> Void = {}
@@ -1091,6 +1091,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
             element.renderObject = nil
             playing.remove(ObjectIdentifier(hosted))
             hosted.setPlayable(false)
+            if shownLayers.removeValue(forKey: ObjectIdentifier(hosted)) == true { (hosted as? LoomHostedMotionLayer)?.setShown(false) }
             hosted.mount(in: nil)
             hosted.layer.removeFromSuperlayer()
             return
@@ -1224,7 +1225,10 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         for element in slots.mounts.values.map(\.element) + artworks.values {
             if let control = element.renderObject as? LoomNativePlaybackControl {
                 play(control, inBackground: control.playsInBackgroundWindow, isSeen: LoomHostedPlayback.shows(element, in: bounds) { $0.frame }, control.setPlayable)
-            } else if let hosted = element.renderObject as? LoomHostedLayer, hosted.playsMedia {
+                continue
+            }
+            if let motion = element.renderObject as? LoomHostedMotionLayer, shownLayers.updateValue(isVisible, forKey: ObjectIdentifier(motion)) != isVisible { motion.setShown(isVisible) }
+            if let hosted = element.renderObject as? LoomHostedLayer, hosted.playsMedia {
                 let layer = hosted.layer, followsAncestor = hosted.playbackVisibleAncestorID != nil
                 let isSeen = isVisible && layer.superlayer != nil && FlatLevels.overlaps(layer.convert(layer.bounds, to: content), visible)
                 play(hosted, inBackground: hosted.playsInBackgroundWindow || followsAncestor && !isCovered, again: followsAncestor, isSeen: isSeen, hosted.setPlayable)

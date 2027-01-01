@@ -41,9 +41,9 @@ final class HostedMotionLayerTests: XCTestCase {
     }.frame(width: 300, height: 200)
     """
 
-    private func stage() throws -> (LoomView, NSWindow, [MotionLayer], [PlainLayer]) {
+    private func stage() throws -> (LoomMacPageView, NSWindow, [MotionLayer], [PlainLayer]) {
         var motion: [MotionLayer] = [], plain: [PlainLayer] = []
-        let view = LoomView(document: try Document(data: LoomCompiler.compile(source).encoded()), frame: NSRect(x: 0, y: 0, width: 300, height: 200), trust: .app, rendersInitially: false)
+        let view = openPage(document: try Document(data: LoomCompiler.compile(source).encoded()), frame: NSRect(x: 0, y: 0, width: 300, height: 200), trust: .app, rendersInitially: false)
         view.hostedLayers = { element in
             if element.style.image == "video" {
                 motion.append(MotionLayer())

@@ -338,12 +338,12 @@ final class LoomLayerHostTests: XCTestCase {
             }
             let lines = ["Above", "Below"].map { "Text(spans: [[\"text\": \"\($0): \", \"color\": \"#ff0000\"], [\"text\": \"\(name)\", \"color\": \"#0000ff\"]])" }
             let page = "VStack(spacing: 0) { \(lines[0]) Image(\"label\").frame(width: 400, height: 30) \(lines[1]) }"
-            let view = try rendered(page, width: 400, height: 90, images: source)
+            let view = try openPage(page, width: 400, height: 90, images: source)
             let nested = try XCTUnwrap(source.image?.dataProvider?.data as Data?), ready = source.draw(), alone = try XCTUnwrap(ready?.dataProvider?.data as Data?)
             XCTAssertTrue(alone.contains { $0 != 0 }, name)
             XCTAssertTrue(nested.contains { $0 != 0 }, name)
             XCTAssertTrue(nested == alone, name)
-            let expected = try rendered(page, width: 400, height: 90, images: Labels { ready })
+            let expected = try openPage(page, width: 400, height: 90, images: Labels { ready })
             XCTAssertEqual(view.snapshotImage(scale: 2)?.dataProvider?.data as Data?, expected.snapshotImage(scale: 2)?.dataProvider?.data as Data?, name)
             var context = LoomUIContext(theme: .light, localize: { $0 })
             context.platform.directPage = "outer"
