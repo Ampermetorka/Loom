@@ -28,6 +28,7 @@ impl Panel {
     pub(crate) fn full(
         &self, source: &BackdropEffect, private: bool, window: &Window, cx: &gpui::App,
     ) -> Option<&Rc<BackdropEffect>> {
+        if !super::HALF_FLOATS.get() { return None; }
         let effect = self.full.get_or_init(|| full_lens(source, private)).as_ref()?;
         if self.full_ready.get().is_none() {
             let ready = match window.prepare_backdrop_effect(effect, cx) {

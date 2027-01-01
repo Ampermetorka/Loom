@@ -219,7 +219,7 @@ impl Glass {
                 }
             }
         }
-        let lit = self.lit.as_ref().and_then(|lit| lit.get_or_init(|| scroll::full_lens(&self.effect, false)).as_ref())
+        let lit = self.lit.as_ref().filter(|_| HALF_FLOATS.get()).and_then(|lit| lit.get_or_init(|| scroll::full_lens(&self.effect, false)).as_ref())
             .filter(|effect| matches!(window.prepare_backdrop_effect(effect, cx), gpui::EffectState::Ready));
         window.paint_backdrop_effect(lit.unwrap_or(&self.effect).clone());
     }
@@ -692,6 +692,7 @@ thread_local! {
     static STARTING: Cell<bool> = const { Cell::new(false) };
     static WINDOW_EFFECTS: Cell<Option<bool>> = const { Cell::new(None) };
     static SOFTWARE: Cell<Option<(f64, bool)>> = const { Cell::new(None) };
+    static HALF_FLOATS: Cell<bool> = const { Cell::new(false) };
     static PROGRAMS: RefCell<ProgramCache> = RefCell::default();
     static SCRATCH: RefCell<LabelScratch> = RefCell::default();
 }
@@ -813,6 +814,10 @@ fn prepare_programs(mut prepare: impl FnMut(gpui::EffectShader, gpui::EffectEntr
 
 pub fn set_window_effects(supported: bool) {
     WINDOW_EFFECTS.set(Some(supported));
+}
+
+pub fn set_half_floats(supported: bool) {
+    HALF_FLOATS.set(supported);
 }
 
 #[ffi_export]
@@ -1829,30 +1834,33 @@ mod capture_tests {
 
     #[test]
     fn a_wide_lens_with_kept_geometry_has_the_same_pixels() {
-        fn paint(keeps: bool) {
+        fn paint(keeps: bool, dark: bool) {
             use crate::desktop::blend::capture::quad;
             use loom_render::{Frame, drawing::GlassStyle, scene_lens};
-            quad(0., 0., 384., 0x507090ff);
+            quad(0., 0., 384., if dark { 0x101820ff } else { 0x507090ff });
             for i in 0..96 {
                 quad((i % 24) as f32 * 16., 285. + (i / 24 * 22 + i % 7 * 3) as f32, 11., [0xc03020ff, 0x2060c0ff, 0x204010ff][i % 3]);
             }
             let style = GlassStyle {
-                lens: true, baked: false, dark: false, follows_system: true, radius: Some(24.), tint: None, strength: 0.3, border: true, shadow: true,
+                lens: true, baked: false, dark, follows_system: true, radius: Some(24.), tint: None, strength: 0.3, border: true, shadow: true,
                 force_blur: false, custom_tint: false, clip: false, clear: false, outline_blur: None, lens_depth: None, elevation: None, flatten: None, clarity: None,
             };
             let frame = Frame { x: 19.5, y: 307., width: 344., height: 48. };
-            let program = scene_lens::program(style, Some([0.4, 0.5, 0.6, 0.2]), frame, 24., Frame { x: 0., y: 0., width: 384., height: 384. }, 1.875, true, 1.).unwrap();
+            let program = scene_lens::program(style, Some(if dark { [0.1, 0.1, 0.15, 0.3] } else { [0.4, 0.5, 0.6, 0.2] }), frame, 24., Frame { x: 0., y: 0., width: 384., height: 384. }, 1.875, true, 1.).unwrap();
             let mut glass = PROGRAMS.with_borrow_mut(|cache| cache.resolve(&program)).unwrap();
             if keeps { glass.effect = scroll::full_lens(&glass.effect, false).unwrap(); }
             glass.lit = None;
             stage::glass(glass);
         }
         use crate::desktop::blend::capture::shot_at;
-        let plain = shot_at("plain-lens", 384., 1.875, || paint(false));
-        let kept = shot_at("kept-lens", 384., 1.875, || paint(true));
-        let differ = plain.pixels().zip(kept.pixels()).filter(|(a, b)| a != b).count();
-        assert_eq!(differ, 0);
-        assert!(plain.pixels().collect::<std::collections::HashSet<_>>().len() > 1000);
+        let day = [shot_at("plain-lens", 384., 1.875, || paint(false, false)), shot_at("kept-lens", 384., 1.875, || paint(true, false))];
+        let night = [shot_at("plain-dark", 384., 1.875, || paint(false, true)), shot_at("kept-dark", 384., 1.875, || paint(true, true))];
+        for [plain, kept] in [&day, &night] {
+            let differ = plain.pixels().zip(kept.pixels()).filter(|(a, b)| a != b).count();
+            assert_eq!(differ, 0);
+            assert!(plain.pixels().collect::<std::collections::HashSet<_>>().len() > 1000);
+        }
+        assert!(day[0] != night[0]);
     }
 
     #[test]

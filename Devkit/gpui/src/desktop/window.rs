@@ -433,7 +433,10 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
     if !retry { media::sweep(cx, window); }
     text::install(window.text_system().clone());
     glass::set_window_effects(window.supports_backdrop_effects() && glass::is_allowed());
-    glass::ask_renderer(now(), || window.gpu_specs().map(|specs| specs.is_software_emulated));
+    glass::ask_renderer(now(), || window.gpu_specs().map(|specs| {
+        glass::set_half_floats(specs.has_half_floats);
+        specs.is_software_emulated
+    }));
     media::fill::prepare(window, cx);
     let behind = covered(window);
     let viewport = Bounds::new(bounds.origin, size(bounds.size.width, bounds.size.height + behind));
