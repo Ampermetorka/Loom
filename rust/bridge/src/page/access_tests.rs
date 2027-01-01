@@ -8,7 +8,7 @@ use loom_runtime::{
     page::AccessAction,
 };
 
-const EDITABLE: [Allowed; 4] = [Allowed::PRESS, Allowed::ADJUST, Allowed::EDIT, Allowed::REVEAL];
+const EDITABLE: [Allowed; 3] = [Allowed::ADJUST, Allowed::EDIT, Allowed::REVEAL];
 const HIDDEN: Frame = Frame { x: 0., y: 0., width: 0., height: 0. };
 
 fn rules(source: &str, trust: Trust) -> Pointer {
@@ -86,7 +86,7 @@ fn an_untrusted_press_action_falls_back_to_on_tap() {
 }
 
 #[test]
-fn an_interactive_slider_offers_press_adjust_and_edit() {
+fn an_interactive_slider_without_a_tap_offers_adjust_and_edit_but_not_press() {
     let mut page = rules(r#"
         state volume = 40
         state step = 1
@@ -100,6 +100,7 @@ fn an_interactive_slider_offers_press_adjust_and_edit() {
     for name in ["Volume", "Size"] {
         let allowed = page.spoken(name).allowed;
         assert!(EDITABLE.iter().all(|&right| allowed.has(right)), "{name} {allowed:?}");
+        assert!(!allowed.has(Allowed::PRESS), "{name} {allowed:?}");
     }
     for name in ["Fixed", "Off"] {
         assert_eq!(page.spoken(name).allowed, Allowed::REVEAL, "{name}");

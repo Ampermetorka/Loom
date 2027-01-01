@@ -43,15 +43,15 @@ fn menu_owner(session: &Session<'_>, instance: u32) -> Result<Option<u32>> {
         at = session.instances()[instance as usize].parent;
     }
     Ok(match at {
-        Some(owner) if is_empty_menu(session, owner)? => None,
+        Some(owner) if is_empty_action(session, owner, key::ON_MENU)? => None,
         found => found,
     })
 }
 
-fn is_empty_menu(session: &Session<'_>, instance: u32) -> Result<bool> {
-    let menu = last(properties(session, instance)?, key::ON_MENU).and_then(|property| property.action);
+fn is_empty_action(session: &Session<'_>, instance: u32, key: u16) -> Result<bool> {
+    let action = last(properties(session, instance)?, key).and_then(|property| property.action);
     let actions = &session.document().program.actions;
-    Ok(menu.and_then(|id| actions.get(id.0 as usize)).is_some_and(|action| action.ops.count == 0))
+    Ok(action.and_then(|id| actions.get(id.0 as usize)).is_some_and(|action| action.ops.count == 0))
 }
 
 fn takes_press(session: &Session<'_>, instance: u32, kind: Kind, disabled: bool) -> Result<bool> {
@@ -70,6 +70,9 @@ fn takes_press(session: &Session<'_>, instance: u32, kind: Kind, disabled: bool)
         Kind::PieChart => true,
         Kind::Segments | Kind::Button => !disabled,
         Kind::Chart | Kind::ChartPreview | Kind::ChartLegend => !disabled && acts(key::ON_TAP)?,
+        Kind::HStack | Kind::VStack | Kind::ZStack => {
+            acts(key::ON_TAP)? && !is_empty_action(session, instance, key::ON_TAP)? || acts(key::ON_LONG_PRESS)?
+        }
         _ => acts(key::ON_TAP)? || acts(key::ON_LONG_PRESS)?,
     })
 }
@@ -118,8 +121,13 @@ impl Allowed {
         }
         let interactive = takes_press(session, instance, kind, disabled)?;
         let pressed = session.trust() == Trust::App && acts(session, instance, key::ON_PRESS)?;
-        let press = if pressed || linked { !disabled } else { interactive };
-        let steps = interactive && !disabled && matches!(kind, Kind::Slider | Kind::StepSlider);
+        let slider = matches!(kind, Kind::Slider | Kind::StepSlider);
+        let press = if pressed || linked {
+            !disabled
+        } else {
+            interactive && (!slider || acts(session, instance, key::ON_TAP)?)
+        };
+        let steps = interactive && !disabled && slider;
         let adjusts = !disabled && acts(session, instance, key::ON_ADJUST)?;
         Ok(found
             .with(Allowed::MENU, !disabled && menu.is_some())

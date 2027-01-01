@@ -364,6 +364,23 @@ fn an_empty_menu_is_not_offered_and_still_hides_the_menu_around_it() {
 }
 
 #[test]
+fn an_empty_tap_shield_does_not_offer_a_press() {
+    let mut page = Reader::open(r#"
+        VStack {
+            HStack { Text("2 selected") }.accessibility("Count", role: "staticText").onTap { }
+            HStack { Text("Restricted") }.onTap { }.onMenu { emit("menu") }
+            HStack { Text("Open") }.onTap { emit("open") }
+            HStack { Text("Explain") }.onTap { }.onAccessibilityPress { emit("explain") }
+        }
+    "#);
+    assert!(!page.row("Count").has(Allowed::PRESS));
+    assert!(!page.row("Restricted").has(Allowed::PRESS));
+    assert!(page.row("Restricted").has(Allowed::MENU));
+    assert!(page.act("Open", PRESS) && page.act("Explain", PRESS));
+    assert_eq!(page.events, ["open", "explain"]);
+}
+
+#[test]
 fn each_row_offers_and_opens_only_its_own_menu() {
     let mut page = Reader::open(r#"
         VStack(spacing: 0) {
@@ -568,6 +585,28 @@ fn a_slider_without_a_step_moves_by_a_twentieth_of_its_range() {
     }
     assert!(page.act("Balance", MORE) && page.act("Balance", LESS));
     assert_eq!(page.events, ["balance 10", "balance -10"]);
+}
+
+#[test]
+fn a_slider_offers_adjustment_but_not_an_unhandled_press() {
+    let mut page = Reader::open(r#"
+        state size = 0
+        VStack {
+            Slider(0, min: 0, max: 1).accessibilityLabel("Volume").onChange { emit("volume", newValue) }
+            StepSlider(value: size, steps: ["S", "M", "L"]).accessibilityLabel("Size").onChange { size = newValue }
+            Slider(0).accessibilityLabel("Reset").onChange { emit("change") }.onAccessibilityPress { emit("reset") }
+            Slider(0).accessibilityLabel("Track").onChange { emit("change") }.onTap { emit("track") }
+        }
+    "#);
+    for label in ["Volume", "Size"] {
+        let row = page.row(label);
+        assert!(row.has(Allowed::ADJUST) && row.has(Allowed::EDIT), "{label}");
+        assert!(!row.has(Allowed::PRESS), "{label}");
+    }
+    assert!(page.give("Volume", EDIT, 0.5) && page.act("Size", MORE));
+    assert_eq!(page.row("Size").value, "M");
+    assert!(page.act("Reset", PRESS) && page.act("Track", PRESS));
+    assert_eq!(page.events, ["volume 0.5", "reset", "track"]);
 }
 
 #[test]

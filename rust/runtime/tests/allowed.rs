@@ -72,7 +72,7 @@ fn each_view_tells_what_can_be_done_with_it() {
         ("inside", reveal | menu),
         ("toggle", reveal | press),
         ("shown", reveal),
-        ("slider", reveal | press | adjust | edit),
+        ("slider", reveal | adjust | edit),
         ("field", reveal | focus | edit),
         ("secure", reveal | focus),
         ("search", reveal | press | focus | edit),
