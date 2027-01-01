@@ -344,6 +344,24 @@ impl Codegen<'_> {
         self.warnings.push(warning.linted(lint));
     }
 
+    pub(super) fn lint_repeated_handler(&mut self, props: &[Prop], loc: Location, scope: &Scope) {
+        use PropKey::{OnAppear, OnChange, OnDisappear, OnDoubleTap, OnFocus, OnHover, OnLongPress, OnTap};
+        let mut seen = Vec::new();
+        for prop in props {
+            let key = prop.key;
+            let single = matches!(key, OnTap | OnDoubleTap | OnLongPress | OnAppear | OnDisappear | OnChange | OnFocus | OnHover);
+            if !single || !matches!(prop.value, PropValue::Action(_)) {
+                continue;
+            }
+            if seen.contains(&key) {
+                let button = if key == OnTap { " (the block of a Button is its onTap)" } else { "" };
+                let message = format!("this view has two {} handlers{button} and only the last one runs; put their actions in one block", key.name());
+                self.push_input(message, loc, scope, false, Some("bad-constant"));
+            }
+            seen.push(key);
+        }
+    }
+
     pub(super) fn lint_frame_padding(&mut self, modifiers: &[Modifier], scope: &Scope) {
         if !self.lints {
             return;

@@ -1010,6 +1010,7 @@ impl Codegen<'_> {
         check_secret_field(kind, &props, loc)?;
         check_secret_text(kind, &props, loc)?;
         check_scroll_insets(kind, &props, loc)?;
+        self.lint_repeated_handler(&props, loc, scope);
         let mut index = self.add(Node::new(kind, dedupe(props), child_indices));
         self.note_timeline(&modifiers[..split], index, scope);
         self.repeated.sites.push(index);
