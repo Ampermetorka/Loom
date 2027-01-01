@@ -22,6 +22,7 @@ pub struct FieldSpelling {
     selection: Range<usize>,
     revision: Option<usize>,
     was_composing: bool,
+    checking_commit: bool,
 }
 
 impl Default for FieldSpelling {
@@ -41,6 +42,7 @@ impl FieldSpelling {
             selection: 0..0,
             revision: None,
             was_composing: false,
+            checking_commit: false,
         }
     }
 
@@ -80,7 +82,10 @@ impl FieldSpelling {
             self.was_composing = true;
             return None;
         }
-        let typed = (edit.is_typing || self.was_composing) && !edit.is_left && edit.selection.is_empty();
+        let at_caret = !edit.is_left && edit.selection.is_empty();
+        let same_commit = self.checking_commit && self.selection == edit.selection;
+        let committed = self.was_composing || same_commit;
+        self.checking_commit = false;
         self.was_composing = false;
         if self.revision != Some(revision) {
             self.revision = Some(revision);
@@ -96,9 +101,20 @@ impl FieldSpelling {
                 self.add(word);
             }
         }
-        let caret = if typed { edit.selection.start } else { usize::MAX };
         self.selection = edit.selection;
-        Some(Turn { range: self.pending.first_in(seen)?, caret, most: MOST_LETTERS, longest: self.longest_turn })
+        let range = self.pending.first_in(seen)?;
+        self.checking_commit = at_caret && committed;
+        let caret = if at_caret && (edit.is_typing || committed) {
+            self.selection.start
+        } else {
+            usize::MAX
+        };
+        Some(Turn {
+            range,
+            caret,
+            most: MOST_LETTERS,
+            longest: self.longest_turn,
+        })
     }
 
     fn add(&mut self, range: Range<usize>) {
@@ -110,6 +126,7 @@ impl FieldSpelling {
         if self.letters == letters {
             return;
         }
+        self.checking_commit = false;
         let same = |pair: &(&u16, &u16)| pair.0 == pair.1;
         let start = self.letters.iter().zip(&letters).take_while(same).count();
         let (old, new) = (&self.letters[start..], &letters[start..]);
@@ -142,6 +159,7 @@ impl FieldSpelling {
     }
 
     pub fn finish(&mut self, range: Range<usize>, typed: Option<Range<usize>>, found: Vec<Range<usize>>) -> bool {
+        self.checking_commit = false;
         self.pending.remove(range.clone());
         if typed.is_some() {
             self.skipped = typed;
@@ -292,6 +310,29 @@ mod tests {
         assert_eq!(field.place(3).marks(), []);
         assert_eq!(field.write(" ").marks(), [0..3]);
         assert_eq!(field.place(16).marks(), [0..3, 4..9]);
+    }
+
+    #[test]
+    fn the_host_reply_after_composition_waits_for_the_caret_to_leave() {
+        let mut field = Typed::new(Duration::MAX);
+        field.write("hello wrold ").place(6).is_composing = true;
+        assert_eq!(field.write("teh").marks(), []);
+        field.is_composing = false;
+        let edit = Edited {
+            letters: None,
+            selection: field.selection.clone(),
+            is_typing: false,
+            is_composing: false,
+            is_left: false,
+        };
+        let request = field
+            .spelling
+            .prepare(edit, 0, 0..field.letters.len())
+            .unwrap();
+        assert_eq!(request.caret, 9);
+        field.update(false, false, 0..field.letters.len());
+        assert_eq!(field.marks(), []);
+        assert_eq!(field.place(0).marks(), [6..14]);
     }
 
     #[test]
