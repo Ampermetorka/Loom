@@ -96,6 +96,7 @@ public final class Page {
     private var apply: ((Environment) -> Void)?
     private var tickets: [ObjectIdentifier: Ticket] = [:]
     private var slices: [String: Set<RowID?>] = [:]
+    private var unasked: [(Ticket, String)] = []
     private var mounted = false, presented = false, ready = false
 
     package init(_ document: DocumentID, _ destination: Destination, _ fields: [String: Value], _ environment: Environment, _ events: PageEvents) throws {
@@ -119,6 +120,7 @@ public final class Page {
         session.onPagePresentation = reportsPresentation ? { [weak self] success in
             guard let self, self.session != nil else { return }
             if success {
+                self.askMedia()
                 guard !self.presented else { return }
                 self.presented = true
                 DispatchQueue.main.async { [weak self] in self?.checkReady() }
@@ -308,12 +310,18 @@ public final class Page {
     package func media(_ source: String, request: MediaRequest, finish: @escaping (Media?, LoomPixelImage?, Bool) -> Bool) -> () -> Void {
         let ticket = Ticket(request, finish)
         tickets[ObjectIdentifier(ticket)] = ticket
-        DispatchQueue.main.async { [weak self] in
-            guard let self, self.session != nil, ticket.finish != nil else { return }
-            ticket.sent = true
-            self.events?.mediaNeeded(self, ticket: ticket, source: source, request: request)
-        }
+        unasked.append((ticket, source))
+        DispatchQueue.main.async { [weak self] in self?.askMedia() }
         return { [weak self] in self?.release(ticket) }
+    }
+
+    private func askMedia() {
+        let asked = unasked
+        unasked = []
+        for (ticket, source) in asked where session != nil && ticket.finish != nil {
+            ticket.sent = true
+            events?.mediaNeeded(self, ticket: ticket, source: source, request: ticket.request)
+        }
     }
 
     package func replacePictures() {

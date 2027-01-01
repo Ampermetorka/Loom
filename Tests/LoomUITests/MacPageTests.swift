@@ -38,7 +38,7 @@ private final class HostWheel: NSEvent {
 
 final class MacPageTests: XCTestCase, PageEvents {
     var readyCount = 0
-    var tickets: [Ticket] = []
+    var tickets: [Ticket] = [], closesOnMedia = false
     var releases: [Ticket] = []
     var failures: [PageFailure] = []
 
@@ -47,7 +47,7 @@ final class MacPageTests: XCTestCase, PageEvents {
     func needRows(_ page: Page, list: String, after: RowID?, limit: Int) {}
     func call(_ page: Page, request: Request, library: String, function: String, arguments: [LoomApp.Value]) {}
     func cancel(_ page: Page, request: Request) {}
-    func mediaNeeded(_ page: Page, ticket: Ticket, source: String, request: MediaRequest) { tickets.append(ticket) }
+    func mediaNeeded(_ page: Page, ticket: Ticket, source: String, request: MediaRequest) { tickets.append(ticket); if closesOnMedia { page.close() } }
     func mediaReleased(_ page: Page, ticket: Ticket) { releases.append(ticket) }
     func failed(_ page: Page, failure: PageFailure) { failures.append(failure) }
 
@@ -55,6 +55,10 @@ final class MacPageTests: XCTestCase, PageEvents {
         let done = expectation(description: "window queue")
         DispatchQueue.main.async { done.fulfill() }
         wait(for: [done], timeout: 1)
+    }
+
+    private func shows(_ image: CGImage, in layer: CALayer) -> Bool {
+        layer.contents as AnyObject? === image || layer.sublayers?.contains { shows(image, in: $0) } == true
     }
 
     private func context(_ theme: LoomTheme, _ page: String?) -> LoomUIContext {
@@ -251,9 +255,7 @@ final class MacPageTests: XCTestCase, PageEvents {
             app.startSources()
             let host: NSView = app.platformView
             XCTAssertEqual(host is LoomMacPageView, direct)
-            let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
-            window.isReleasedWhenClosed = false
-            window.contentView = host
+            let window = self.window(host.frame, host)
             defer { window.close() }
             host.layoutSubtreeIfNeeded()
             app.platformView.updateNow()
@@ -303,6 +305,11 @@ final class MacPageTests: XCTestCase, PageEvents {
         page.close()
         XCTAssertEqual(releases.count, 1)
         XCTAssertTrue(releases.first === ticket)
+        closesOnMedia = true
+        let closing = try LoomApp.open(document: "photos", in: destination, values: [:], environment: .init(), events: self)
+        try XCTUnwrap(host as? LoomMacPageView).updateNow()
+        XCTAssertEqual(releases.count, 2)
+        fails(.stale, try closing.set([:]))
     }
     func testAccountHeaderAcceptsProvidersBeforeOrAfterMount() throws {
         let avatar = "settingsRoot:avatar:1:peer:2:letters:22"
@@ -381,10 +388,7 @@ final class MacPageTests: XCTestCase, PageEvents {
             let mark = try XCTUnwrap(players[status])
             XCTAssertNotNil(mark.layer.superlayer)
             XCTAssertNotNil(video.layer.superlayer)
-            func showsPhoto(_ layer: CALayer) -> Bool {
-                layer.contents as AnyObject? === photo || layer.sublayers?.contains(where: showsPhoto) == true
-            }
-            XCTAssertTrue(showsPhoto(try XCTUnwrap(host.layer)))
+            XCTAssertTrue(shows(photo, in: try XCTUnwrap(host.layer)))
             app.page?.close()
             XCTAssertNil(mark.layer.superlayer)
             XCTAssertNil(video.layer.superlayer)
@@ -578,9 +582,6 @@ final class MacPageTests: XCTestCase, PageEvents {
             app.platformView.updateNow()
             drain()
             let root = try XCTUnwrap(app.platformView.layer)
-            func shows(_ image: CGImage, in layer: CALayer) -> Bool {
-                layer.contents as AnyObject? === image || layer.sublayers?.contains { shows(image, in: $0) } == true
-            }
             let load = try XCTUnwrap(first.loads.last)
             XCTAssertEqual(load.name, "peer:1")
             XCTAssertEqual(load.size, CGSize(width: 30, height: 20))
@@ -628,9 +629,6 @@ final class MacPageTests: XCTestCase, PageEvents {
             let kept = try XCTUnwrap(images.loads.last { $0.name == "peer:1" })
             XCTAssertEqual(kept.size, CGSize(width: 40, height: 20), "direct = \(direct)")
             let root = try XCTUnwrap(app.platformView.layer)
-            func shows(_ image: CGImage, in layer: CALayer) -> Bool {
-                layer.contents as AnyObject? === image || layer.sublayers?.contains { shows(image, in: $0) } == true
-            }
             for load in [kept, added] {
                 let picture = FakeImageSource.image(load.name)
                 load.update(picture, false)
@@ -2997,9 +2995,7 @@ final class MacPageTests: XCTestCase, PageEvents {
             let app = LoomApplicationPage(id: "swipes", document: document, context: context, initialState: [:], frame: CGRect(x: 0, y: 0, width: 100, height: 120), trust: .app)
             let host = try XCTUnwrap(app.platformView)
             XCTAssertEqual(app.view == nil, choice != "off")
-            let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
-            window.isReleasedWhenClosed = false
-            window.contentView = host
+            let window = self.window(host.frame, host)
             defer { app.page?.close(); window.close() }
             app.startSources()
             host.updateNow()
@@ -3082,12 +3078,10 @@ final class MacPageTests: XCTestCase, PageEvents {
         app.onFailure = { XCTFail(String(describing: $0)) }
         app.onEvent = { _, args in seen += args }
         app.startSources()
+        host.updateNow()
+        XCTAssertTrue(shows(image, in: try XCTUnwrap(host.layer)))
         drain()
         XCTAssertEqual(ready, 1)
-        func containsImage(_ layer: CALayer) -> Bool {
-            layer.contents as AnyObject? === image || layer.sublayers?.contains(where: containsImage) == true
-        }
-        XCTAssertTrue(containsImage(try XCTUnwrap(host.layer)))
         app.set(["key": .int(23)])
         XCTAssertTrue(app.handle("show"))
         XCTAssertEqual(seen, [.int(23)])
@@ -3836,9 +3830,7 @@ final class MacPageTests: XCTestCase, PageEvents {
         let app = LoomApplicationPage(id: "blur", document: document, context: context, initialState: [:],
                                       frame: CGRect(x: 0, y: 0, width: 260, height: 120), trust: .app)
         let host = try XCTUnwrap(app.platformView as? LoomMacPageView)
-        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
-        window.isReleasedWhenClosed = false
-        window.contentView = host
+        let window = self.window(host.frame, host)
         defer { app.page?.close(); window.close() }
         app.startSources()
         let accent = LoomTheme.light.color(nil, default: "accent")
@@ -3885,9 +3877,7 @@ final class MacPageTests: XCTestCase, PageEvents {
         let app = LoomApplicationPage(id: "rich", document: try LoomCompiler.compile(source), context: context, initialState: [:],
                                       frame: CGRect(x: 0, y: 0, width: 260, height: 160), trust: .app)
         let host = try XCTUnwrap(app.platformView as? LoomMacPageView)
-        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
-        window.isReleasedWhenClosed = false
-        window.contentView = host
+        let window = self.window(host.frame, host)
         defer { app.page?.close(); window.close() }
         app.startSources()
         host.layoutSubtreeIfNeeded()
