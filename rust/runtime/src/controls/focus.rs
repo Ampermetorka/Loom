@@ -266,6 +266,9 @@ impl Scene<'_> {
                 });
             }
             top = node.parent.filter(|&p| p < top)?;
+            if self.tree.nodes.get(top as usize)?.clips {
+                intersection(drawn(top)?, frame)?;
+            }
             if self.targets.get(top as usize)?.scroll.is_some() {
                 let viewport = drawn(top)?;
                 intersection(viewport, frame)?;

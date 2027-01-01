@@ -272,6 +272,18 @@ fn a_hidden_or_removed_control_has_no_ring() {
 }
 
 #[test]
+fn a_button_clipped_fully_away_has_no_ring() {
+    let mut screen = show(
+        r#"ZStack { ZStack { Button("Go") { }.frame(width: 40, height: 30).offset(x: 100).id("away") }.frame(width: 60, height: 60).clip()
+        ZStack { Button("Go") { }.frame(width: 40, height: 30).offset(x: 30).id("partly") }.frame(width: 60, height: 60).clip().offset(y: 100) }.fillWidth().fillHeight()"#,
+    );
+    screen.input(&[Touch::Traverse { forward: true }]);
+    screen.frame();
+    assert_eq!(screen.ring("away"), None);
+    assert!(screen.ring("partly").is_some());
+}
+
+#[test]
 fn a_nested_control_is_brought_into_view_from_the_inside_out() {
     let mut screen = show(
         r#"
