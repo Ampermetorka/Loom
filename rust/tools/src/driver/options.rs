@@ -117,6 +117,7 @@ impl Options {
     pub fn parse(args: &[String]) -> Result<Self, String> {
         let mut options = Self { scale: 2., ..Self::default() };
         let mut rest = args.iter().map(String::as_str);
+        let mut verbose_flags = 0;
         while let Some(option) = rest.next() {
             if !option.starts_with("--") {
                 if options.screen.replace(option.into()).is_some() {
@@ -129,7 +130,10 @@ impl Options {
                     options.asks_help = true;
                     return Ok(options);
                 }
-                "--verbose" => options.is_verbose = true,
+                "--verbose" => {
+                    options.is_verbose = true;
+                    verbose_flags += 1;
+                }
                 "--fixture" => options.is_fixture = true,
                 _ => {
                     let value = rest.next().ok_or_else(|| format!("{option} needs a value\n{USAGE}"))?;
@@ -137,7 +141,7 @@ impl Options {
                 }
             }
         }
-        if options.spell.is_some() && args.iter().filter(|arg| *arg != "--verbose").count() != 2 {
+        if options.spell.is_some() && args.len() - verbose_flags != 2 {
             return Err("--spell takes one text and no other option".into());
         }
         if options.element.is_some() && options.shot.is_none() {
@@ -265,6 +269,9 @@ impl Options {
         let name = screen.file_stem().and_then(|name| name.to_str()).unwrap_or_default();
         let own = all.as_record().ok_or_else(|| wrong("expected a JSON object"))?.get(name);
         let Some(own) = own else { return Ok(()) };
+        if own.as_record().is_none() {
+            return Err(wrong(&format!("{name} needs a JSON object")));
+        }
         let text = |key: &str| match own.field(key) {
             Value::Null => Ok(None),
             value => value.as_str().map(|text| Some(text.to_owned())).ok_or_else(|| wrong(&format!("{key} of {name} needs a text"))),
@@ -410,6 +417,11 @@ mod tests {
         assert_eq!(parse(&["--tree", "tree.json", "--shot", "shot.png"]).unwrap().tree, Some("tree.json".into()));
         let spell = |args: &[&str]| Options::parse(&args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>());
         assert_eq!(spell(&["--spell", "beleive", "--verbose"]).unwrap().spell.as_deref(), Some("beleive"));
+        let literal = spell(&["--spell", "--verbose"]).unwrap();
+        assert_eq!(literal.spell.as_deref(), Some("--verbose"));
+        assert!(!literal.is_verbose);
+        assert_eq!(spell(&["--spell", "--verbose", "--fixture"]).unwrap_err(), "--spell takes one text and no other option");
+        assert_eq!(spell(&["--spell", "--verbose", "screen.loom"]).unwrap_err(), "--spell takes one text and no other option");
         for more in [&["--fixture"][..], &["--scale", "2"], &["screen.loom"], &["--spell", "again"]] {
             assert_eq!(spell(&[&["--spell", "beleive"], more].concat()).unwrap_err(), "--spell takes one text and no other option");
         }
@@ -472,6 +484,10 @@ mod tests {
         fs::write(path("desktop.json"), r#"{"fixture":{"width":"wide"}}"#).unwrap();
         let mut options = Options::parse(std::slice::from_ref(&screen)).unwrap();
         assert!(options.follow_folder().unwrap_err().ends_with("width of fixture needs a number"));
+        for entry in ["null", "[]", "\"Night\""] {
+            fs::write(path("desktop.json"), format!(r#"{{"fixture":{entry}}}"#)).unwrap();
+            assert!(options.follow_folder().unwrap_err().ends_with("fixture needs a JSON object"));
+        }
         fs::remove_dir_all(&folder).unwrap();
     }
 }
