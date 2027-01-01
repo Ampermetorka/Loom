@@ -110,7 +110,7 @@ final class PortableContextPaintTests: XCTestCase {
         XCTAssertEqual(circle.pixel(10, 10), isRed)
         XCTAssertEqual(circle.pixel(0, 0), clear)
         XCTAssertTrue((300 ... 360).contains(circle.painted), "\(circle.painted)")
-        let triangle = shot(.fill(.path(CGPath(polygon: [CGPoint(x: 0, y: 0), CGPoint(x: 30, y: 0), CGPoint(x: 0, y: 30)])), red))
+        let triangle = shot(.fill(.path(CGPath(elements: [.move(CGPoint(x: 0, y: 0)), .line(CGPoint(x: 30, y: 0)), .line(CGPoint(x: 0, y: 30)), .close])), red))
         XCTAssertEqual(triangle.pixel(5, 5), isRed)
         XCTAssertEqual(triangle.pixel(25, 25), clear)
         let rounded = shot(.fill(.path(CGPath(roundedRect: CGRect(x: 0, y: 0, width: 30, height: 30), cornerWidth: 10, cornerHeight: 10, transform: nil)), red))

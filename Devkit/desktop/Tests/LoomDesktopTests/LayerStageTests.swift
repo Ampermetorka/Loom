@@ -78,7 +78,7 @@ final class LayerStageTests: LayerWindowTestCase {
         gradient.frame = CGRect(x: 0, y: 0, width: 50, height: 20)
         gradient.colors = [red, .white]
         shape.frame = CGRect(x: 10, y: 30, width: 40, height: 40)
-        shape.path = LoomEffects.ellipsesPath([CGRect(x: 0, y: 0, width: 40, height: 40)])
+        shape.path = try XCTUnwrap(LoomShapePath(data: "M40 20 C40 31.04569499661587 31.04569499661587 40 20 40 S0 31.04569499661587 0 20 S8.954305003384128 0 20 0 S40 8.954305003384128 40 20 Z"))
         [gradient, shape].forEach(parent.addSublayer)
         try hosted(parent)
         XCTAssertEqual(shown("picture").map { $0["pictureWidth"] }, [.double(50), .double(40)])
@@ -91,7 +91,7 @@ final class LayerStageTests: LayerWindowTestCase {
     func testAMaskedLayerIsDrawnAsOnePictureOfWhatTheMaskLeaves() throws {
         let layer = SimpleLayer(frame: CGRect(x: 0, y: 0, width: 80, height: 80)), mask = LoomEffects.shapeLayer(scale: 1)
         layer.addSublayer(part(CGRect(x: 0, y: 0, width: 80, height: 80), red))
-        mask.path = LoomEffects.ellipsesPath([CGRect(x: 20, y: 30, width: 40, height: 20)])
+        mask.path = try XCTUnwrap(LoomShapePath(data: "M60 40 C60 45.52284749830794 51.04569499661587 50 40 50 S20 45.52284749830794 20 40 S28.95430500338413 30 40 30 S60 34.47715250169206 60 40 Z"))
         layer.mask = mask
         try hosted(layer)
         let drawn = shown("picture")
@@ -468,7 +468,7 @@ final class LayerStageTests: LayerWindowTestCase {
         painted.magnificationFilter = .nearest
         painted.contents = try XCTUnwrap(LoomPixelImage(width: 2, height: 1, bytesPerRow: 8, pixels: [153, 51, 51, 255, 0, 0, 0, 0]))
         let cut = swatch(120, "plusL"), mask = LoomEffects.shapeLayer(scale: 1)
-        mask.path = LoomEffects.ellipsesPath([CGRect(x: 0, y: 0, width: 20, height: 20)])
+        mask.path = try XCTUnwrap(LoomShapePath(data: "M20 10 C20 15.522847498307936 15.522847498307936 20 10 20 S0 15.522847498307936 0 10 S4.477152501692064 0 10 0 S20 4.477152501692064 20 10 Z"))
         cut.mask = mask
         let revealed = swatch(160, "plusL"), window = SimpleLayer(frame: CGRect(x: 0, y: 0, width: 10, height: 20))
         (window.name, window.backgroundColor, window.cornerRadius) = (LoomKeyframeMirrorSampling.maskName, .black, 5)

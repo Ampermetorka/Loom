@@ -54,7 +54,7 @@ final class ContextWiringTests: XCTestCase {
         XCTAssertEqual(context.interpolationQuality, .high)
         XCTAssertEqual(context.boundingBoxOfClipPath, CGRect(x: -2, y: -1, width: 16, height: 8))
 
-        let path = CGPath(polygon: [CGPoint(x: 1, y: 1), CGPoint(x: 7, y: 1), CGPoint(x: 7, y: 5), CGPoint(x: 1, y: 5)])
+        let path = CGPath(elements: [.move(CGPoint(x: 1, y: 1)), .line(CGPoint(x: 7, y: 1)), .line(CGPoint(x: 7, y: 5)), .line(CGPoint(x: 1, y: 5)), .close])
         context.addPath(path)
         context.clip(using: .winding)
         XCTAssertEqual(context.boundingBoxOfClipPath, CGRect(x: 1, y: 1, width: 6, height: 4))

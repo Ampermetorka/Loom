@@ -522,7 +522,7 @@ final class PortableViewPictureTests: HeldMotionTestCase {
         (gradient.colors, gradient.locations) = ([LoomColor(red: 1, green: 0, blue: 0, alpha: 1), .black], [0.5, 0.5])
         XCTAssertEqual([try shown(gradient, 10, 5), try shown(gradient, 10, 15), try shown(gradient, 30, 5)], [red, black, white])
         let shape = LoomEffects.shapeLayer(scale: 1)
-        shape.path = LoomEffects.polygonPath([CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 0), CGPoint(x: 10, y: 20), CGPoint(x: 0, y: 20)])
+        shape.path = try XCTUnwrap(LoomShapePath(data: "M0 0 L10 0 L10 20 L0 20 Z"))
         XCTAssertEqual([try shown(shape, 5, 10), try shown(shape, 15, 10)], [black, white])
         let cut = filled(place), stencil = SimpleLayer(frame: CGRect(x: 0, y: 0, width: 10, height: 20))
         stencil.backgroundColor = .black

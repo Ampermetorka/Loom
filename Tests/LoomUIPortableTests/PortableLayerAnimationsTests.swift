@@ -392,7 +392,7 @@ final class PortableLayerAnimationsTests: XCTestCase {
     func testEveryDrawnPropertyPlaysFromTheScreen() throws {
         let shape = LoomShapeLayer(), gradient = LoomGradientLayer(), linear = LoomCurve.named("linear", 1)
         let (black, white, gray) = (LoomColor.loomSRGB(red: 0, green: 0, blue: 0, alpha: 1), LoomColor.loomSRGB(red: 1, green: 1, blue: 1, alpha: 1), LoomColor.loomSRGB(red: 0.5, green: 0.5, blue: 0.5, alpha: 1))
-        let square = LoomShapePath(polygon: [CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 0), CGPoint(x: 10, y: 10)])
+        let square = try XCTUnwrap(LoomShapePath(data: "M0 0 L10 0 L10 10 Z"))
         (shape.path, shape.fillColor, shape.strokeColor, shape.lineWidth, shape.miterLimit, shape.strokeStart, shape.strokeEnd) = (square, black, black, 2, 10, 0, 1)
         (gradient.colors, gradient.locations, gradient.startPoint, gradient.endPoint) = ([black, white], [0, 1], .zero, CGPoint(x: 1, y: 0))
         (layer.borderWidth, layer.borderColor, layer.backgroundColor) = (2, black, black)
@@ -443,7 +443,7 @@ final class PortableLayerAnimationsTests: XCTestCase {
         for (color, width, played, target) in [(LoomColor.black, 2.0, "lineWidth", 10.0 as Any), (nil, 10, "strokeColor", LoomColor.black)] {
             let masked = SimpleLayer(frame: host.bounds), mask = SimpleLayer(frame: host.bounds), line = LoomShapeLayer()
             (mask.backgroundColor, masked.mask, line.frame) = (.black, mask, host.bounds)
-            line.path = LoomShapePath(polygon: [CGPoint(x: 50, y: 50), CGPoint(x: 150, y: 50), CGPoint(x: 150, y: 150), CGPoint(x: 50, y: 150)])
+            line.path = try XCTUnwrap(LoomShapePath(data: "M50 50 L150 50 L150 150 L50 150 Z"))
             (line.fillColor, line.strokeColor, line.lineWidth, line.lineJoin) = (nil, color, CGFloat(width), .round)
             masked.addSublayer(line)
             host.hosted.addSublayer(masked)
@@ -552,7 +552,7 @@ final class PortableLayerAnimationsTests: XCTestCase {
         let card = SimpleLayer(frame: host.bounds), mask = SimpleLayer(frame: CGRect(x: 100, y: 0, width: 50, height: 200)), line = LoomShapeLayer()
         (card.mask, mask.backgroundColor) = (mask, .black)
         line.frame = card.bounds
-        line.path = LoomShapePath(polygon: [CGPoint(x: 90, y: 0), CGPoint(x: 120, y: 0), CGPoint(x: 120, y: 200), CGPoint(x: 90, y: 200)])
+        line.path = try XCTUnwrap(LoomShapePath(data: "M90 0 L120 0 L120 200 L90 200 Z"))
         host.hosted.addSublayer(card)
         card.addSublayer(line)
         XCTAssertEqual(try alpha(card, [(95, 100), (110, 100), (130, 100)]), [0, 255, 0])

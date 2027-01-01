@@ -123,12 +123,6 @@ public final class LoomShapeLayer: SimpleLayer {
 extension LoomShapePath {
     static let circle: CGFloat = 0.5522847498307936
 
-    init(polygon points: [CGPoint]) {
-        self.init()
-        guard let first = points.first else { return }
-        elements = [.move(first)] + points.dropFirst().map { .line($0) } + [.close]
-    }
-
     init(rounded rect: CGRect, corners: LoomCornerGeometry) {
         self.init(roundedRect: rect, topLeading: (corners.topLeading, corners.topLeading), topTrailing: (corners.topTrailing, corners.topTrailing),
                   bottomTrailing: (corners.bottomTrailing, corners.bottomTrailing), bottomLeading: (corners.bottomLeading, corners.bottomLeading))
@@ -148,18 +142,6 @@ extension LoomShapePath {
                     .line(CGPoint(x: l, y: t + tl.1)),
                     .curve(CGPoint(x: l, y: t + tl.1 * k), CGPoint(x: l + tl.0 * k, y: t), CGPoint(x: l + tl.0, y: t)),
                     .close]
-    }
-
-    mutating func add(ellipseIn rect: CGRect) {
-        let across = rect.width / 2 * Self.circle, down = rect.height / 2 * Self.circle
-        let right = CGPoint(x: rect.maxX, y: rect.midY), bottom = CGPoint(x: rect.midX, y: rect.maxY)
-        let left = CGPoint(x: rect.minX, y: rect.midY), top = CGPoint(x: rect.midX, y: rect.minY)
-        elements.append(.move(right))
-        elements.append(.curve(CGPoint(x: right.x, y: right.y + down), CGPoint(x: bottom.x + across, y: bottom.y), bottom))
-        elements.append(.curve(CGPoint(x: bottom.x - across, y: bottom.y), CGPoint(x: left.x, y: left.y + down), left))
-        elements.append(.curve(CGPoint(x: left.x, y: left.y - down), CGPoint(x: top.x - across, y: top.y), top))
-        elements.append(.curve(CGPoint(x: top.x + across, y: top.y), CGPoint(x: right.x, y: right.y - down), right))
-        elements.append(.close)
     }
 
     init?(data: String) {
@@ -244,14 +226,6 @@ public extension LoomEffects {
         let layer = LoomGradientLayer()
         layer.contentsScale = scale
         return layer
-    }
-
-    static func polygonPath(_ points: [CGPoint]) -> LoomShapePath { LoomShapePath(polygon: points) }
-
-    static func ellipsesPath(_ rects: [CGRect]) -> LoomShapePath {
-        var path = LoomShapePath()
-        for rect in rects { path.add(ellipseIn: rect) }
-        return path
     }
 }
 #endif

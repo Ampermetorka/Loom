@@ -5,10 +5,11 @@ import CLoomHost
 import LoomCompiler
 import LoomCore
 import LoomNavigation
-import LoomUI
+@testable import LoomUI
 import XCTest
 
 final class HostImageTests: LayerWindowTestCase {
+    private static let pictureMaskOval = "M112 24 C112 37.254833995939045 86.92794599052444 48 56 48 C25.07205400947556 48 0 37.254833995939045 0 24 S25.07205400947556 0 56 0 S112 10.745166004060955 112 24 Z"
     private var wasDrawing = false
 
     override func setUp() {
@@ -821,7 +822,7 @@ final class HostImageTests: LayerWindowTestCase {
         box.addSublayer(host.layer)
         if isMasked {
             let mask = LoomEffects.shapeLayer(scale: 1)
-            mask.path = LoomEffects.ellipsesPath([CGRect(x: 0, y: 0, width: 112, height: 48)])
+            mask.path = try XCTUnwrap(LoomShapePath(data: Self.pictureMaskOval))
             box.mask = mask
         }
         try XCTUnwrap(page.layer).addSublayer(box)
@@ -852,7 +853,7 @@ final class HostImageTests: LayerWindowTestCase {
         defer { Desktop.windows[7] = nil }
         let host = LoomLayerHost(document: try LoomCompiler.compile(shelf("late")), theme: album.theme, size: CGSize(width: 112, height: 48), trust: .app)
         let mask = LoomEffects.shapeLayer(scale: 1)
-        mask.path = LoomEffects.ellipsesPath([CGRect(x: 0, y: 0, width: 112, height: 48)])
+        mask.path = try XCTUnwrap(LoomShapePath(data: Self.pictureMaskOval))
         box.mask = mask
         box.addSublayer(host.layer)
         try XCTUnwrap(page.layer).addSublayer(box)

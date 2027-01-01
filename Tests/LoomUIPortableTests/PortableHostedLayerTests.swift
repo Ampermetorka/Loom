@@ -214,11 +214,11 @@ final class PortableHostedLayerTests: HeldMotionTestCase {
         XCTAssertNil(gradient.flattened(scale: 2, visible: CGRect(x: 0, y: 0, width: 1e7, height: 1e7)))
         let shape = LoomEffects.shapeLayer(scale: 2)
         XCTAssertNil(shape.paintedPicture)
-        shape.path = LoomEffects.polygonPath([])
+        shape.path = LoomShapePath()
         XCTAssertNil(shape.paintedPicture)
-        shape.path = LoomEffects.polygonPath([.zero, CGPoint(x: 1e9, y: 0), CGPoint(x: 0, y: 1e9)])
+        shape.path = LoomShapePath(elements: [.move(.zero), .line(CGPoint(x: 1e9, y: 0)), .line(CGPoint(x: 0, y: 1e9)), .close])
         XCTAssertNil(shape.paintedPicture)
-        shape.path = LoomEffects.polygonPath([.zero, CGPoint(x: CGFloat.infinity, y: 0), CGPoint(x: 0, y: CGFloat.nan)])
+        shape.path = LoomShapePath(elements: [.move(.zero), .line(CGPoint(x: CGFloat.infinity, y: 0)), .line(CGPoint(x: 0, y: CGFloat.nan)), .close])
         XCTAssertNil(shape.paintedPicture)
     }
 
@@ -280,7 +280,7 @@ final class PortableHostedLayerTests: HeldMotionTestCase {
         let layer = try placed(box()), child = box(at: .zero), mask = LoomEffects.shapeLayer(scale: 1), elsewhere = try placed(box())
         child.backgroundColor = red
         layer.addSublayer(child)
-        mask.path = LoomEffects.ellipsesPath([layer.bounds])
+        mask.path = try XCTUnwrap(LoomShapePath(data: "M20 10 C20 15.522847498307936 15.522847498307936 20 10 20 S0 15.522847498307936 0 10 S4.477152501692064 0 10 0 S20 4.477152501692064 20 10 Z"))
         layer.mask = mask
         let area = CGRect(x: 0, y: 0, width: 100, height: 100)
         let first = try XCTUnwrap(layer.flattened(scale: 1, visible: area)?.image)
@@ -485,7 +485,7 @@ final class PortableHostedLayerTests: HeldMotionTestCase {
         let gradient = LoomEffects.gradientLayer(scale: 1), shape = LoomEffects.shapeLayer(scale: 1), bare = SimpleLayer()
         gradient.colors = [red, red]
         shape.fillColor = blue
-        shape.path = LoomEffects.polygonPath([.zero, CGPoint(x: 20, y: 0), CGPoint(x: 20, y: 20), CGPoint(x: 0, y: 20)])
+        shape.path = try XCTUnwrap(LoomShapePath(data: "M0 0 L20 0 L20 20 L0 20 Z"))
         for layer in [gradient, shape, bare] {
             layer.frame = CGRect(x: 0, y: 0, width: 20, height: 20)
             let mask = box(20, at: .zero)
@@ -546,7 +546,7 @@ final class PortableHostedLayerTests: HeldMotionTestCase {
         let gradient = LoomEffects.gradientLayer(scale: 1), shape = LoomEffects.shapeLayer(scale: 1)
         gradient.frame = CGRect(x: 0, y: 0, width: 16, height: 16)
         gradient.colors = [red, blue]
-        shape.path = LoomEffects.polygonPath([.zero, CGPoint(x: 16, y: 0), CGPoint(x: 0, y: 16)])
+        shape.path = try XCTUnwrap(LoomShapePath(data: "M0 0 L16 0 L0 16 Z"))
         for layer in [gradient, shape] {
             let first = try XCTUnwrap(layer.paintedPicture?.image)
             XCTAssertTrue(layer.paintedPicture?.image === first)
@@ -561,7 +561,7 @@ final class PortableHostedLayerTests: HeldMotionTestCase {
         let area = CGRect(x: 0, y: 0, width: 100, height: 100)
         let first = try XCTUnwrap(masked.flattened(scale: 1, visible: area)?.image)
         XCTAssertTrue(masked.flattened(scale: 1, visible: area)?.image === first)
-        shape.path = LoomEffects.polygonPath([.zero, CGPoint(x: 8, y: 0), CGPoint(x: 0, y: 8)])
+        shape.path = try XCTUnwrap(LoomShapePath(data: "M0 0 L8 0 L0 8 Z"))
         XCTAssertFalse(masked.flattened(scale: 1, visible: area)?.image === first)
     }
 
@@ -626,7 +626,10 @@ final class PortableHostedLayerTests: HeldMotionTestCase {
         let shape = LoomEffects.shapeLayer(scale: 1)
         shape.frame = CGRect(x: 0, y: 0, width: 60, height: 60)
         shape.fillColor = red
-        shape.path = LoomEffects.ellipsesPath([CGRect(x: 0, y: 0, width: 60, height: 60), CGRect(x: 15, y: 15, width: 30, height: 30)])
+        shape.path = try XCTUnwrap(LoomShapePath(data: """
+            M60 30 C60 46.568542494923804 46.568542494923804 60 30 60 C13.431457505076192 60 0 46.568542494923804 0 30 C0 13.431457505076192 13.431457505076192 0 30 0 S60 13.431457505076192 60 30 Z
+            M45 30 C45 38.2842712474619 38.2842712474619 45 30 45 S15 38.2842712474619 15 30 S21.715728752538098 15 30 15 S45 21.715728752538098 45 30 Z
+            """))
         XCTAssertEqual(try pixel(shape, 30, 30), [255, 0, 0, 255])
         XCTAssertEqual(try pixel(shape, 2, 2)[3], 0)
         XCTAssertEqual(shape.fillRule, .winding)
@@ -636,7 +639,7 @@ final class PortableHostedLayerTests: HeldMotionTestCase {
         shape.fillColor = nil
         shape.strokeColor = blue
         shape.lineWidth = 6
-        shape.path = LoomEffects.polygonPath([CGPoint(x: 10, y: 10), CGPoint(x: 50, y: 10), CGPoint(x: 50, y: 50), CGPoint(x: 10, y: 50)])
+        shape.path = try XCTUnwrap(LoomShapePath(data: "M10 10 L50 10 L50 50 L10 50 Z"))
         XCTAssertEqual(try pixel(shape, 30, 10), [0, 0, 255, 255])
         XCTAssertEqual(try pixel(shape, 7, 7), [0, 0, 255, 255])
         XCTAssertEqual(try pixel(shape, 30, 30)[3], 0)
@@ -660,7 +663,7 @@ final class PortableHostedLayerTests: HeldMotionTestCase {
         child.backgroundColor = red
         layer.addSublayer(child)
         mask.frame = layer.bounds
-        mask.path = LoomEffects.ellipsesPath([layer.bounds])
+        mask.path = try XCTUnwrap(LoomShapePath(data: "M40 20 C40 31.04569499661587 31.04569499661587 40 20 40 S0 31.04569499661587 0 20 S8.954305003384128 0 20 0 S40 8.954305003384128 40 20 Z"))
         layer.mask = mask
         XCTAssertTrue(layer.needsFlattening)
         XCTAssertEqual(try pixel(layer, 20, 20), [255, 0, 0, 255])
