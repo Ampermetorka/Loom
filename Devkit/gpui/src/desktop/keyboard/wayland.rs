@@ -1,5 +1,5 @@
 use super::Changes;
-use std::{fs::File, os::unix::fs::FileExt, thread};
+use std::{collections::VecDeque, fs::File, os::unix::fs::FileExt, thread};
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, WEnum,
     protocol::{
@@ -14,6 +14,7 @@ const GROUP_LIMIT: usize = 32;
 
 struct State {
     seat: Option<(u32, WlSeat)>,
+    waiting: VecDeque<(u32, u32)>,
     keyboard: Option<WlKeyboard>,
     changes: Changes,
 }
@@ -48,10 +49,11 @@ impl State {
 impl Dispatch<WlRegistry, ()> for State {
     fn event(state: &mut Self, registry: &WlRegistry, event: wl_registry::Event, _: &(), _: &Connection, queue: &QueueHandle<Self>) {
         match event {
-            wl_registry::Event::Global { name, interface, version } if interface == WlSeat::interface().name && state.seat.is_none() => {
-                state.seat = Some((name, registry.bind(name, version.min(wl_seat::REQ_RELEASE_SINCE), queue, ())));
+            wl_registry::Event::Global { name, interface, version } if interface == WlSeat::interface().name => {
+                state.waiting.push_back((name, version));
             }
             wl_registry::Event::GlobalRemove { name } => {
+                state.waiting.retain(|(id, _)| *id != name);
                 if let Some((_, seat)) = state.seat.take_if(|(id, _)| *id == name) {
                     state.release();
                     if seat.version() >= wl_seat::REQ_RELEASE_SINCE {
@@ -60,6 +62,11 @@ impl Dispatch<WlRegistry, ()> for State {
                 }
             }
             _ => {}
+        }
+        if state.seat.is_none()
+            && let Some((name, version)) = state.waiting.pop_front()
+        {
+            state.seat = Some((name, registry.bind(name, version.min(wl_seat::REQ_RELEASE_SINCE), queue, ())));
         }
     }
 }
@@ -99,7 +106,7 @@ pub fn connect(changes: Changes) -> Option<()> {
     let connection = Connection::connect_to_env().ok()?;
     let mut queue = connection.new_event_queue();
     connection.display().get_registry(&queue.handle(), ());
-    let mut state = State { seat: None, keyboard: None, changes };
+    let mut state = State { seat: None, waiting: VecDeque::new(), keyboard: None, changes };
     for _ in 0..3 {
         queue.roundtrip(&mut state).ok()?;
     }
@@ -150,7 +157,7 @@ mod tests {
         let handle = queue.handle();
         let registry = connection.display().get_registry(&handle, ());
         let (sender, mut received) = mpsc::unbounded();
-        let mut state = State { seat: None, keyboard: None, changes: Changes(sender) };
+        let mut state = State { seat: None, waiting: Default::default(), keyboard: None, changes: Changes(sender) };
         super::super::keyboard().names.clear();
         let drain = |server: &mut UnixStream| -> Vec<Request> {
             let _ = connection.flush();
@@ -221,6 +228,7 @@ mod tests {
         assert!(first_seat.is_alive());
         assert!(first_keyboard.is_alive());
 
+        registry_event(&mut state, wl_registry::Event::GlobalRemove { name: 10 });
         registry_event(&mut state, wl_registry::Event::GlobalRemove { name: 1 });
         let after_remove_v5 = drain(&mut server);
         assert!(state.seat.is_none());
@@ -308,5 +316,30 @@ mod tests {
         assert!(state.keyboard.is_none());
         assert!(sent_pos(&after_remove_v2, third_keyboard.id().protocol_id(), wl_keyboard::REQ_RELEASE_OPCODE).is_none());
         assert!(sent_pos(&after_remove_v2, third_seat.id().protocol_id(), wl_seat::REQ_RELEASE_OPCODE).is_none());
+    }
+
+    #[test]
+    fn a_seat_announced_before_the_current_one_is_removed_gives_the_keyboard() {
+        let (client, _server) = UnixStream::pair().unwrap();
+        let connection = Connection::from_socket(client).unwrap();
+        let queue = connection.new_event_queue();
+        let handle = queue.handle();
+        let registry = connection.display().get_registry(&handle, ());
+        let (sender, _received) = mpsc::unbounded();
+        let mut state = State { seat: None, waiting: Default::default(), keyboard: None, changes: Changes(sender) };
+        let mut registry_event = |event| {
+            <State as Dispatch<WlRegistry, ()>>::event(&mut state, &registry, event, &(), &connection, &handle);
+            state.seat.as_ref().map(|(name, _)| *name)
+        };
+        let seat = |name| wl_registry::Event::Global { name, interface: "wl_seat".into(), version: 7 };
+        assert_eq!(registry_event(seat(1)), Some(1));
+        assert_eq!(registry_event(seat(2)), Some(1));
+        assert_eq!(registry_event(seat(3)), Some(1));
+        assert_eq!(registry_event(wl_registry::Event::GlobalRemove { name: 2 }), Some(1));
+        assert_eq!(registry_event(wl_registry::Event::GlobalRemove { name: 1 }), Some(3));
+        let next = state.seat.as_ref().unwrap().1.clone();
+        let capabilities = wl_seat::Event::Capabilities { capabilities: WEnum::Value(Capability::Keyboard) };
+        <State as Dispatch<WlSeat, ()>>::event(&mut state, &next, capabilities, &(), &connection, &handle);
+        assert!(state.keyboard.is_some());
     }
 }

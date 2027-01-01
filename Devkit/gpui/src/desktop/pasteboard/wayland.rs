@@ -12,6 +12,7 @@ macro_rules! data_control {
             use super::super::{Changes, Clipboard, Contents, FORMAT_LIMIT, TRANSFER_TIME, locked, receive, send};
             use super::OWN;
             use std::{
+                collections::VecDeque,
                 mem,
                 os::{fd::AsFd, unix::net::UnixStream},
                 sync::{Arc, Mutex},
@@ -46,6 +47,7 @@ macro_rules! data_control {
 
             struct State {
                 seat: Option<(u32, WlSeat)>,
+                waiting: VecDeque<(u32, u32)>,
                 manager: Option<(u32, $manager)>,
                 selection: Arc<Mutex<Selection>>,
                 changes: Changes,
@@ -135,11 +137,8 @@ macro_rules! data_control {
             impl Dispatch<WlRegistry, ()> for State {
                 fn event(state: &mut Self, registry: &WlRegistry, event: wl_registry::Event, _: &(), _: &Connection, queue: &QueueHandle<Self>) {
                     match event {
-                        wl_registry::Event::Global { name, interface, version } if interface == WlSeat::interface().name && state.seat.is_none() => {
-                            state.seat = Some((name, registry.bind(name, version.min(wl_seat::REQ_RELEASE_SINCE), queue, ())));
-                            if locked(&state.selection).started {
-                                state.sync_device(queue);
-                            }
+                        wl_registry::Event::Global { name, interface, version } if interface == WlSeat::interface().name => {
+                            state.waiting.push_back((name, version));
                         }
                         wl_registry::Event::Global { name, interface, .. } if interface == $manager::interface().name => {
                             let manager: $manager = registry.bind(name, 1, queue, ());
@@ -153,6 +152,7 @@ macro_rules! data_control {
                             }
                         }
                         wl_registry::Event::GlobalRemove { name } => {
+                            state.waiting.retain(|(id, _)| *id != name);
                             if let Some((_, seat)) = state.seat.take_if(|(id, _)| *id == name) {
                                 state.drop_device();
                                 if seat.version() >= wl_seat::REQ_RELEASE_SINCE {
@@ -164,6 +164,14 @@ macro_rules! data_control {
                             }
                         }
                         _ => {}
+                    }
+                    if state.seat.is_none()
+                        && let Some((name, version)) = state.waiting.pop_front()
+                    {
+                        state.seat = Some((name, registry.bind(name, version.min(wl_seat::REQ_RELEASE_SINCE), queue, ())));
+                        if locked(&state.selection).started {
+                            state.sync_device(queue);
+                        }
                     }
                 }
             }
@@ -262,7 +270,7 @@ macro_rules! data_control {
                 let mut events = connection.new_event_queue();
                 let queue = events.handle();
                 connection.display().get_registry(&queue, ());
-                let mut state = State { seat: None, manager: None, selection: Arc::default(), changes };
+                let mut state = State { seat: None, waiting: VecDeque::new(), manager: None, selection: Arc::default(), changes };
                 events.roundtrip(&mut state).ok()?;
                 if !state.sync_device(&queue) {
                     return None;
@@ -947,6 +955,7 @@ mod tests {
         }
         assert_eq!(clipboard.formats(), ["text/plain"]);
 
+        cmd_tx.send(WireCmd::GlobalRemove { name: 10 }).unwrap();
         cmd_tx.send(WireCmd::GlobalRemove { name: 1 }).unwrap();
         assert_eq!(obs_rx.recv_timeout(wait).unwrap(), Observed::Destroyed(dev1));
         let mut seat1_cleanup = Vec::new();
@@ -1040,5 +1049,47 @@ mod tests {
             PUBLISHED.fetch_add(1, Ordering::SeqCst);
         }
         verify_globals_lifecycle("zwlr_data_control_manager_v1", wlr::connect, &PUBLISHED, changed);
+    }
+
+    fn verify_seat_replacement(manager_iface: &'static str, connect_fn: fn(&wayland_client::Connection, Changes) -> Option<Box<dyn Clipboard>>) {
+        use std::{sync::mpsc, time::Duration};
+        let wait = Duration::from_secs(2);
+        let (client, server) = UnixStream::pair().unwrap();
+        let (cmd_tx, cmd_rx) = mpsc::channel();
+        let (obs_tx, obs_rx) = mpsc::channel();
+        let (ready_tx, ready_rx) = mpsc::channel();
+        thread::spawn(move || run_globals_compositor(server, manager_iface, cmd_rx, obs_tx, ready_tx));
+        let connection = wayland_client::Connection::from_socket(client).unwrap();
+        let clipboard = connect_fn(&connection, Changes(|_| ())).unwrap();
+        ready_rx.recv_timeout(wait).unwrap();
+
+        for name in [10, 11] {
+            cmd_tx.send(WireCmd::Global { name, interface: "wl_seat", version: 5 }).unwrap();
+        }
+        for name in [10, 1] {
+            cmd_tx.send(WireCmd::GlobalRemove { name }).unwrap();
+        }
+        let seen: Vec<_> = std::iter::from_fn(|| obs_rx.recv_timeout(wait).ok()).collect();
+        let bound: Vec<_> = seen
+            .iter()
+            .filter_map(|item| match item {
+                Observed::Bound { name, interface, id, .. } if interface == "wl_seat" => Some((*name, *id)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(bound.iter().map(|(name, _)| *name).collect::<Vec<_>>(), [1, 11]);
+        assert!(seen.iter().any(|item| matches!(item, Observed::CreatedDevice { seat, .. } if *seat == bound[1].1)));
+        assert_eq!(clipboard.formats(), ["text/plain"]);
+        assert!(clipboard.offer(vec![("text/plain".into(), b"hi"[..].into())]));
+    }
+
+    #[test]
+    fn ext_clipboard_moves_to_a_seat_announced_before_the_old_one_is_removed() {
+        verify_seat_replacement("ext_data_control_manager_v1", ext::connect);
+    }
+
+    #[test]
+    fn wlr_clipboard_moves_to_a_seat_announced_before_the_old_one_is_removed() {
+        verify_seat_replacement("zwlr_data_control_manager_v1", wlr::connect);
     }
 }
