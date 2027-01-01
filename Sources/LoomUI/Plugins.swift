@@ -155,10 +155,9 @@ extension LoomPluginLayerPose {
 
 extension LoomTransformSource {
     init(_ plugin: LoomViewPlugin) {
-        self.init(plugin: plugin, ownsPose: { plugin.ownsPose },
+        self.init(ownsPose: { plugin.ownsPose },
                   transform: { plugin.transform(for: $0).map { LoomTransform3D($0) } },
-                  hitTransform: { plugin.hitTransform(for: $0).map { LoomTransform3D($0) } },
-                  contentTransform: { plugin.contentTransform(for: $0) })
+                  hitTransform: { plugin.hitTransform(for: $0).map { LoomTransform3D($0) } })
     }
 }
 

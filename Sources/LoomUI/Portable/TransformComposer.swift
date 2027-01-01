@@ -8,11 +8,9 @@ protocol LoomTransformHost: LoomFrameDriver {
 }
 
 struct LoomTransformSource {
-    let plugin: AnyObject
     let ownsPose: () -> Bool
     let transform: (Element) -> LoomTransform3D?
     let hitTransform: (Element) -> LoomTransform3D?
-    let contentTransform: (Element) -> CGAffineTransform?
 }
 
 final class LoomTransformComposer {
@@ -53,11 +51,11 @@ final class LoomTransformComposer {
 
     func hasTween(for id: ObjectIdentifier) -> Bool { tweens[id] != nil }
 
-    private func contributions(_ e: Element, hitting: Bool = false, replacing plugin: AnyObject? = nil, with own: LoomTransform3D? = nil) -> (LoomTransform3D, Bool)? {
+    private func contributions(_ e: Element, hitting: Bool = false) -> (LoomTransform3D, Bool)? {
         var acc: LoomTransform3D?
         var owns = false
         for p in hitting ? hitters : transformers {
-            let t = hitting ? p.hitTransform(e) : (p.plugin === plugin ? own : p.transform(e))
+            let t = hitting ? p.hitTransform(e) : p.transform(e)
             guard let t else { continue }
             acc = acc.map { $0.concatenating(t) } ?? t
             if p.ownsPose() { owns = true }
@@ -91,21 +89,6 @@ final class LoomTransformComposer {
         lastLocal[id] = target
         guard let (c, _) = contributed else { return nil }
         return applying(c, to: tweens[id].map { value($0, at: now) } ?? target)
-    }
-
-    func compose(_ e: Element, from plugin: AnyObject, ownsPose: Bool, _ t: LoomTransform3D) -> LoomTransform3D {
-        var c = t
-        var owns = ownsPose
-        if transformers.count > 1, let (all, o) = contributions(e, replacing: plugin, with: t) {
-            c = all
-            owns = o
-        }
-        return applying(c, to: local(e, e.style, owns: owns))
-    }
-
-    func contentTransform(_ e: Element) -> CGAffineTransform? {
-        for p in hitters { if let t = p.contentTransform(e) { return t } }
-        return nil
     }
 
     func hitTransform(_ e: Element) -> LoomTransform3D? {

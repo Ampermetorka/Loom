@@ -80,15 +80,6 @@ public final class LoomPhysicsPlugin: LoomPage2D {
 
     public func hitTransform(for element: Element) -> LoomPluginTransform? { transform(for: element) }
 
-    public func contentTransform(for element: Element) -> CGAffineTransform? {
-        guard let view else { return nil }
-        var paths: [ObjectIdentifier: [Value]] = [:]
-        guard let way = view.runtime.pagePath(to: element, &paths),
-              var r = view.runtime.handle?.observe([.string("bodyCamera"), .list(way)]),
-              let x = r.double(), let y = r.double(), let zoom = r.double(), zoom > 0 else { return nil }
-        return CGAffineTransform(translationX: -x / zoom, y: -y / zoom).scaledBy(x: 1 / zoom, y: 1 / zoom)
-    }
-
     private static func transform(_ x: CGFloat, _ y: CGFloat, _ cosine: CGFloat, _ sine: CGFloat) -> LoomPluginTransform {
         var t = LoomPluginLayerPose.identity
         t.m11 = cosine

@@ -34,7 +34,6 @@ final class TransformComposerTests: XCTestCase {
         var ownsPose = false
         var transform: LoomTransform3D?
         var hitTransform: LoomTransform3D?
-        var contentTransform: CGAffineTransform?
 
         init(_ transform: LoomTransform3D? = nil, hit: LoomTransform3D? = nil, ownsPose: Bool = false) {
             self.transform = transform
@@ -43,8 +42,8 @@ final class TransformComposerTests: XCTestCase {
         }
 
         var source: LoomTransformSource {
-            LoomTransformSource(plugin: self, ownsPose: { self.ownsPose }, transform: { _ in self.transform },
-                                hitTransform: { _ in self.hitTransform }, contentTransform: { _ in self.contentTransform })
+            LoomTransformSource(ownsPose: { self.ownsPose }, transform: { _ in self.transform },
+                                hitTransform: { _ in self.hitTransform })
         }
     }
 
@@ -185,21 +184,6 @@ final class TransformComposerTests: XCTestCase {
         XCTAssertEqual(composer.tweenCount, 0)
     }
 
-    func testAPluginMovesItsOwnPartAndKeepsTheOthers() throws {
-        let session = try session(), box = try box(in: session)
-        Host.posed = move(5)
-        let body = Plugin(move(100), ownsPose: true), scene = Plugin(grow(2))
-        try assert(composer([body]).compose(box, from: body, ownsPose: true, move(1)), scale: 1, x: 1)
-        try assert(composer([body, scene]).compose(box, from: body, ownsPose: true, move(1)), scale: 2, x: 2)
-        try assert(composer([scene]).compose(box, from: scene, ownsPose: false, grow(3)), scale: 3, x: 15)
-        let tweening = composer([scene])
-        _ = tweening.transform(box, box.style, curve: second)
-        Host.posed = move(9)
-        _ = tweening.transform(box, box.style, curve: second)
-        now = 0.5
-        try assert(tweening.compose(box, from: scene, ownsPose: false, .identity), scale: 1, x: 7)
-    }
-
     func testHitsGoThroughTheSameTransforms() throws {
         let session = try session(), box = try box(in: session)
         Host.posed = move(5)
@@ -213,8 +197,5 @@ final class TransformComposerTests: XCTestCase {
         try assert(composer(hitters: [body, scene]).hitTransform(box), scale: 2, x: 10)
         scene.hitTransform = nil
         XCTAssertNil(composer(hitters: [body, scene]).hitTransform(box))
-        XCTAssertNil(composer(hitters: [body, scene]).contentTransform(box))
-        scene.contentTransform = CGAffineTransform(translationX: 4, y: 0)
-        XCTAssertEqual(composer(hitters: [body, scene]).contentTransform(box), CGAffineTransform(translationX: 4, y: 0))
     }
 }
