@@ -256,13 +256,9 @@ package final class LoomMacPageView: LoomTextInputView, LoomRuntimeDelegate, Loo
                         element.renderObject = hosted
                         hosted.mount(in: self)
                     }
-                    (hosted as? LoomHostedPlaybackLayer)?.onPlaybackEvent = { [weak self] event in
-                        guard let self, self.page?.closed == false else { return }
-                        session.pageSession?.send([.int(3), .int(Int(instance)), .int(36), .list([event])])
-                        needsLayout = true
-                    }
                     LoomHostedLayersPlan.syncLayer(hosted, element: element, bounds: CGRect(origin: .zero, size: frame.size),
                         previousSize: previous?.layer.bounds.size, scale: text.scale, space: LoomRasterSpace.of(window), theme: text.theme)
+                    (hosted as? LoomHostedPlaybackLayer)?.tell({ [weak self] in self?.session }, as: identity)
                     return hosted.layer
                 }
             }
@@ -946,6 +942,7 @@ package final class LoomMacPageView: LoomTextInputView, LoomRuntimeDelegate, Loo
     private func releaseSlot(_ element: Element) {
         if let hosted = element.renderObject as? LoomHostedLayer {
             element.renderObject = nil
+            playing.remove(ObjectIdentifier(hosted))
             hosted.setPlayable(false)
             hosted.mount(in: nil)
             hosted.layer.removeFromSuperlayer()
@@ -1054,28 +1051,28 @@ package final class LoomMacPageView: LoomTextInputView, LoomRuntimeDelegate, Loo
     }
 
     private func playSlots() {
+        let visible = layer?.convert(visibleRect, to: content) ?? .null
         let isShown = window != nil && !isHiddenOrHasHiddenAncestor, isForeground = window?.isForeground == true
         var shown: Set<ObjectIdentifier> = []
-        for element in slots.mounts.values.map(\.element) {
-            guard let control = element.renderObject as? LoomNativePlaybackControl else { continue }
-            let id = ObjectIdentifier(control), wasPlaying = playing.contains(id)
-            let plays = isShown && (isForeground || control.playsInBackgroundWindow) && LoomHostedPlayback.shows(element, in: bounds) { $0.frame }
+        func play(_ player: AnyObject, inBackground: Bool, again: Bool = false, isSeen: Bool, _ set: (Bool) -> Void) {
+            let id = ObjectIdentifier(player), plays = isShown && (isForeground || inBackground) && isSeen
             if plays { shown.insert(id) }
-            if plays != wasPlaying { control.setPlayable(plays) }
+            if LoomHostedLayersPlan.shouldNotifyPlayable(current: playing.contains(id), next: plays, retriggersWhenPlaying: again) { set(plays) }
+        }
+        for element in slots.mounts.values.map(\.element) + artworks.values {
+            if let control = element.renderObject as? LoomNativePlaybackControl {
+                play(control, inBackground: control.playsInBackgroundWindow, isSeen: LoomHostedPlayback.shows(element, in: bounds) { $0.frame }, control.setPlayable)
+            } else if let hosted = element.renderObject as? LoomHostedLayer, hosted.playsMedia {
+                let layer = hosted.layer, followsAncestor = hosted.playbackVisibleAncestorID != nil
+                let isSeen = loomIsVisible && layer.superlayer != nil && FlatLevels.overlaps(layer.convert(layer.bounds, to: content), visible)
+                play(hosted, inBackground: hosted.playsInBackgroundWindow || followsAncestor, again: followsAncestor, isSeen: isSeen, hosted.setPlayable)
+            }
         }
         playing = shown
-        playPictures()
+        if renderer.hasPlayableMedia { renderer.updateInlinePlayback(visible: isShown && isForeground && loomIsVisible ? visible : nil) }
     }
-    private func playPictures() {
-        guard let layer, session.document.has(.media) else { return }
-        let isActive = window?.isForeground == true && !isHiddenOrHasHiddenAncestor, visible = isActive ? layer.convert(visibleRect, to: content) : .null
-        func sync(_ element: Element) {
-            guard let hosted = element.renderObject as? LoomHostedLayer, hosted.playsMedia else { return }
-            hosted.setPlayable(FlatLevels.overlaps(hosted.layer.convert(hosted.layer.bounds, to: content), visible))
-        }
-        for mount in slots.mounts.values { sync(mount.element) }
-        for element in artworks.values { sync(element) }
-    }
+
+    private func playPictures() { if session.document.has(.media) || renderer.hasPlayableMedia { playSlots() } }
 
     private func mountSlots(again: Bool = false) -> Bool {
         var playing: [ObjectIdentifier: LoomSlotPlay] = [:]

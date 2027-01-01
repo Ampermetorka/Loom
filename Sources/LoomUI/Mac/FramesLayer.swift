@@ -70,10 +70,6 @@ final class LoomFramesLayer: LoomHostedPlaybackLayer {
         refresh()
     }
 
-    func tell(_ runtime: @escaping () -> LoomRustSession?, as instance: UInt32) {
-        onPlaybackEvent = { event in runtime()?.pageSession?.send([.int(3), .int(Int(instance)), .int(36), .list([event])]) }
-    }
-
     func setPlayable(_ playable: Bool) {
         guard playable != isPlayable else { return }
         if !playable { clearOutline(); layer.removeAnimation(forKey: kCATransition) }
@@ -268,3 +264,9 @@ final class LoomFramesLayer: LoomHostedPlaybackLayer {
 }
 
 extension LoomFramesLayer: LoomInlineMedia {}
+
+extension LoomHostedPlaybackLayer {
+    func tell(_ runtime: @escaping () -> LoomRustSession?, as identity: UInt64) {
+        onPlaybackEvent = { event in runtime()?.pageSession?.send([.int(3), .null, .int(36), .list([event]), .int(Int(truncatingIfNeeded: identity))]) }
+    }
+}

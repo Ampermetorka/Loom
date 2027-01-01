@@ -931,7 +931,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
             }
             let layer = old?.layer as? LoomLayer ?? (native ? FieldLayer() : LoomLayer()), renderer = view.renderer
             layer.owner = element; layer.bounds.size = frame.size; renderer.hostMedia(element, layer)
-            if !native { (layer.hosted as? LoomFramesLayer)?.tell({ [weak view] in view?.runtime }, as: instance) }
+            if !native { (layer.hosted as? LoomHostedPlaybackLayer)?.tell({ [weak view] in view?.runtime }, as: identity) }
             if let host = layer.hosted?.layer {
                 if host.superlayer !== layer { layer.insertSublayer(host, at: 0) }
                 let corners = LoomCornerRadii(element.style.corners, fallback: element.style.cornerRadius)
@@ -2896,7 +2896,7 @@ final class LoomRustLayerPage {
         if kind == .media || isParticles, let element = reader.hostedLeaf(size: frame.size) {
             let layer = old ?? LoomLayer()
             layer.owner = element; layer.bounds.size = frame.size
-            if kind == .media { pipeline.renderer.hostMedia(element, layer); (layer.hosted as? LoomFramesLayer)?.tell({ [weak host] in host?.runtime }, as: instance) }
+            if kind == .media { pipeline.renderer.hostMedia(element, layer); (layer.hosted as? LoomHostedPlaybackLayer)?.tell({ [weak host] in host?.runtime }, as: id) }
             else { pipeline.renderer.applyEmitter(layer, element, LoomHostedEmitter.read(tail)?.emitter) }
             parts[key] = (layer, element); return layer
         }

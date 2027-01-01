@@ -562,6 +562,167 @@ final class HostedPlaybackTests: XCTestCase {
     }
 }
 
+final class MovingPicturePageTests: LoomUITestCase, LoomFrameSource {
+    private final class Player: LoomHostedPlaybackLayer {
+        static var live = 0
+        let layer = CALayer(), playsMedia = true
+        var onPlaybackEvent: ((Value) -> Void)?
+        private(set) var playable: [Bool] = []
+        init() { Player.live += 1 }
+        deinit { Player.live -= 1 }
+        func update(_ element: Element, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
+        func setPlayable(_ playable: Bool) {
+            self.playable.append(playable)
+            guard self.playable == [true] else { return }
+            for event in [LoomMediaPlaybackEvent.loaded(frames: 4), LoomMediaPlaybackEvent.reached(frame: 2), LoomMediaPlaybackEvent.looped(frame: 3),
+                          LoomMediaPlaybackEvent.ended(frame: 3), LoomMediaPlaybackEvent.failed()] { onPlaybackEvent?(event) }
+        }
+    }
+
+    private var rate = 30
+
+    func open(_ key: String, reply: @escaping @Sendable (LoomFrameInfo?) -> Void) {
+        reply(key.hasPrefix("gone") ? nil : .init(width: 8, height: 8, frames: 4, rate: rate))
+    }
+    func frames(_ key: String, first: Int, count: Int, step: Int, width: Int, height: Int, reply: @escaping @Sendable (LoomFrameBytes?) -> Void) {
+        reply(.init(rowBytes: width * 4, data: Array(repeating: 255, count: width * height * count * 4)))
+    }
+    func close(_ key: String) {}
+
+    private func open(_ source: String, direct: Bool, state: [String: Value] = [:], made: @escaping (Player) -> Void = { _ in }) throws -> LoomApplicationPage {
+        hold(LoomFrames.source, self) { LoomFrames.source = $0 }
+        hold(LoomFramesLayer.reducesMotion, { false }) { LoomFramesLayer.reducesMotion = $0 }
+        hold(LoomFrameClock.assumeVisible, true) { LoomFrameClock.assumeVisible = $0 }
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.platform.directPage = direct ? "pictures" : "off"
+        let app = LoomApplicationPage(id: "pictures", document: try LoomCompiler.compile(source, trust: .app), context: context, initialState: state,
+                                      frame: CGRect(x: 0, y: 0, width: 200, height: 200), layers: { _ in let player = Player(); made(player); return player }, trust: .app)
+        app.onFailure = { XCTFail(String(describing: $0)) }
+        XCTAssertEqual(app.view == nil, direct)
+        addTeardownBlock { app.page?.close() }
+        app.startSources()
+        return app
+    }
+
+    private func settle(_ app: LoomApplicationPage, _ seconds: Double = 0.1, until done: () -> Bool = { false }) {
+        let limit = Date().addingTimeInterval(seconds)
+        repeat { app.platformView.updateNow(); RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) } while !done() && Date() < limit
+    }
+
+    private func told(_ app: LoomApplicationPage, _ name: String) -> [String] { app.value(of: name)?.asList?.compactMap(\.asString) ?? [] }
+
+    private func pictures(in layer: CALayer?) -> [CALayer] {
+        guard let layer else { return [] }
+        return (layer.contentsGravity == .resizeAspect && layer.contents != nil ? [layer] : []) + (layer.sublayers ?? []).flatMap { pictures(in: $0) }
+    }
+
+    func testEveryMovingPictureStartsAndTellsItsPage() throws {
+        let source = """
+        state once = []
+        state loops = []
+        state gone = []
+        state drawn = []
+        func line(e) = e.event + " " + string(e.frame ?? e.frames ?? "")
+        VStack {
+            Media("frames:NAMEonce:once").frame(width: 8, height: 8).onChange { once = once + [line(newValue)] }
+            Media("frames:NAMEloop:loop").frame(width: 8, height: 8).onChange { loops = loops + [line(newValue)] }
+            Media("frames:goneNAME:once").frame(width: 8, height: 8).onChange { gone = gone + [line(newValue)] }
+            Media("layer:art").frame(width: 8, height: 8).onChange { drawn = drawn + [line(newValue)] }
+            Text(spans: [["text": "a", "emoji": "frames:NAMEink:loop"]]).size(12)
+        }
+        """
+        var logs: [[[String]]] = []
+        for direct in [false, true] {
+            let app = try open(source.replacingOccurrences(of: "NAME", with: direct ? "direct" : "old"), direct: direct)
+            keepWindow(app.platformView)
+            settle(app, 3) { told(app, "once").count == 2 && !told(app, "loops").isEmpty && !told(app, "gone").isEmpty && told(app, "drawn").count == 5 }
+            XCTAssertEqual(pictures(in: app.platformView.layer).count, 3, "two pictures and the one in the text, direct: \(direct)")
+            logs.append(["once", "loops", "gone", "drawn"].map { told(app, $0) })
+        }
+        XCTAssertEqual(logs[0], [["load 4", "end 3"], ["load 4"], ["failed "], ["load 4", "frame 2", "loop 3", "end 3", "failed "]])
+        XCTAssertEqual(logs[1], logs[0])
+    }
+
+    func testAMovingPictureRestsWhileNobodySeesItAndGoesWithItsRow() throws {
+        let source = """
+        state shows = true
+        state above = 0
+        state taps = []
+        state plays = []
+        VStack(spacing: 0) {
+            for row in range(above) key row { Rect().frame(width: 8, height: 8) }
+            if shows {
+                Media("layer:art").frame(width: 8, height: 8).onChange { taps = taps + [newValue.event] }
+                Media("frames:restNAME:once").frame(width: 8, height: 8).onChange { plays = plays + [newValue.event] }
+            }
+        }
+        """
+        rate = 5
+        for direct in [false, true] {
+            let before = Player.live
+            weak var player: Player?
+            let app = try open(source.replacingOccurrences(of: "NAME", with: direct ? "direct" : "old"), direct: direct) { player = $0 }
+            let window = keepWindow(app.platformView), root = try XCTUnwrap(app.platformView)
+            func plays(_ expected: Bool, _ why: String) {
+                settle(app, 2) { player?.playable.last == expected }
+                XCTAssertEqual(player?.playable.last, expected, "\(why), direct: \(direct)")
+            }
+            plays(true, "shown")
+            settle(app, 2) { told(app, "plays") == ["load"] }
+            root.isHidden = true
+            plays(false, "hidden")
+            settle(app, 1)
+            XCTAssertEqual(told(app, "plays"), ["load"], "a hidden picture rests, direct: \(direct)")
+            root.isHidden = false
+            plays(true, "shown again")
+            window.contentView = NSView()
+            plays(false, "out of the window")
+            window.contentView = root
+            plays(true, "back in the window")
+            app.set(["above": .int(3), "taps": .list([])])
+            settle(app, 2) { told(app, "plays").count == 2 }
+            XCTAssertEqual(told(app, "plays"), ["load", "end"], "after rows came above it, direct: \(direct)")
+            player?.onPlaybackEvent?(LoomMediaPlaybackEvent.looped(frame: 3))
+            player?.onPlaybackEvent?(LoomMediaPlaybackEvent.ended(frame: 3))
+            XCTAssertEqual(told(app, "taps"), ["loop", "end"], "after rows came above it, direct: \(direct)")
+            settle(app)
+            let count = player?.playable.count
+            settle(app, 0.3)
+            XCTAssertEqual(player?.playable.count, count, "at rest, direct: \(direct)")
+            XCTAssertFalse(app.platformView.hasPendingUpdate)
+            let last = player?.onPlaybackEvent
+            app.set(["shows": .bool(false)])
+            settle(app, 2) { player == nil }
+            XCTAssertNil(player, "direct: \(direct)")
+            XCTAssertEqual(Player.live, before)
+            XCTAssertTrue(pictures(in: root.layer).isEmpty)
+            last?(LoomMediaPlaybackEvent.looped(frame: 3))
+            app.set(["above": .int(1)])
+            XCTAssertEqual(app.value(of: "above"), 1, "a late word of a picture that is gone, direct: \(direct)")
+        }
+    }
+
+    func testAMovingPictureStopsWhenItIsScrolledAway() throws {
+        let source = """
+        ScrollView { VStack(spacing: 0) {
+            Media("layer:art").frame(width: 8, height: 8).id("art")
+            Rect().frame(width: 8, height: 1200)
+            Rect().frame(width: 8, height: 8).id("low")
+        } }.frame(width: 200, height: 200)
+        """
+        for direct in [false, true] {
+            var player: Player?
+            let app = try open(source, direct: direct) { player = $0 }
+            keepWindow(app.platformView)
+            for (id, plays) in [("art", true), ("low", false), ("art", true)] {
+                XCTAssertTrue(app.platformView.reveal(id: id, animated: false, flash: false))
+                settle(app, 1) { player?.playable.last == plays }
+                XCTAssertEqual(player?.playable.last, plays, "\(id), direct: \(direct)")
+            }
+        }
+    }
+}
+
 final class FrameOutlineTests: LoomUITestCase, LoomFrameSource {
     private var pending: [String: (LoomPixelImage?) -> Void] = [:]
     private var opened: (@Sendable (LoomFrameInfo?) -> Void)?

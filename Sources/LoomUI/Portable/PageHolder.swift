@@ -193,10 +193,7 @@ package extension LoomPageHolder {
         for (id, mount) in slots.mounts {
             let element = mount.element
             guard page?.closed == false else { return nil }
-            if let artwork = element.renderObject as? LoomHostedLayer {
-                if artwork.playsMedia { artwork.setPlayable(LoomHostedPlayback.shows(element, in: bounds) { $0.frame }) }
-                continue
-            }
+            if element.renderObject is LoomHostedLayer { continue }
             let isField = element.kind == .textField
             let existing = element.renderObject as? LoomNativeControl
             if existing == nil, isReleased(element) { continue }

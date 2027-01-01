@@ -1323,6 +1323,11 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                             }
                             Event::Set(SlotId(integer(*slot)?), *value)
                         }
+                        [Input::Int(3), Input::Null, property, args, Input::Int(identity)] => Event::ActivateWith {
+                            instance: session.instances().iter().position(|item| item.identity.0 == u64::from(identity as u32))? as u32,
+                            property: integer(property)?,
+                            arguments: list(args)?,
+                        },
                         [Input::Int(9), action, args, Input::Text(name), Input::Bool(true)] => {
                             Event::UserAction(ActionId(integer(action)?), list(args)?, name)
                         }
