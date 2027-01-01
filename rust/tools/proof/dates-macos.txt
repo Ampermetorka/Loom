@@ -463,3 +463,96 @@ en_CA	1733912300	EEEEyMMMMd	Wednesday, December 11, 2024
 en_CA	1733912300	EMMMdhm	Wed, Dec 11 at 10:18 AM
 en_CA	1733912300	yMMMM	December 2024
 en_CA	1733912300	LLLL	December
+fr_CA		short	y-MM-dd
+fr_CA		medium	d MMM y
+fr_CA		long	d MMMM y
+fr_CA		full	EEEE d MMMM y
+fr_CA		time	HH:mm
+fr_CA		shortDateTime	y-MM-dd HH:mm
+fr_CA		dateTime	d MMM y 'à' HH:mm
+fr_CA		longDateTime	d MMMM y 'à' HH:mm
+fr_CA		mediumDateTime	d MMM y 'à' HH:mm:ss
+fr_CA		y	y
+fr_CA		yyyy	yyyy
+fr_CA		M	L
+fr_CA		LLLL	LLLL
+fr_CA		d	d
+fr_CA		dd	dd
+fr_CA		E	EEE
+fr_CA		EEEE	EEEE
+fr_CA		yM	y-MM
+fr_CA		yMMM	MMM y
+fr_CA		yyyyMMMM	MMMM yyyy
+fr_CA		Md	MM-dd
+fr_CA		MMMd	d MMM
+fr_CA		MMMMdd	dd MMMM
+fr_CA		yMd	y-MM-dd
+fr_CA		yyMMMd	d MMM yy
+fr_CA		yMMMMd	d MMMM y
+fr_CA		Ed	EEE d
+fr_CA		EMd	EEE MM-dd
+fr_CA		EMMMd	EEE d MMM
+fr_CA		EEEEMMMMd	EEEE d MMMM
+fr_CA		EyMd	EEE y-MM-dd
+fr_CA		EEEEyMMMd	EEEE d MMM y
+fr_CA		EyMMMMd	EEE d MMMM y
+fr_CA		j	HH 'h'
+fr_CA		jm	HH:mm
+fr_CA		jms	HH:mm:ss
+fr_CA		h	h 'h' a
+fr_CA		hm	h:mm a
+fr_CA		hms	h:mm:ss a
+fr_CA		ms	mm:ss
+fr_CA		m	m
+fr_CA		MMMMdjm	d MMMM 'à' HH:mm
+fr_CA		MMMdjm	d MMM 'à' HH:mm
+fr_CA		yMdjms	y-MM-dd HH:mm:ss
+fr_CA		EEEEMMMMdhm	EEEE d MMMM 'à' h:mm a
+fr_CA	1704844800	EEEEyMMMMd	mercredi 10 janvier 2024
+fr_CA	1704844800	EMMMdhm	mer. 10 janv. à 12:00 a.m.
+fr_CA	1704844800	yMMMM	janvier 2024
+fr_CA	1704844800	LLLL	janvier
+fr_CA	1707487300	EEEEyMMMMd	vendredi 9 février 2024
+fr_CA	1707487300	EMMMdhm	ven. 9 févr. à 2:01 p.m.
+fr_CA	1707487300	yMMMM	février 2024
+fr_CA	1707487300	LLLL	février
+fr_CA	1710129800	EEEEyMMMMd	lundi 11 mars 2024
+fr_CA	1710129800	EMMMdhm	lun. 11 mars à 4:03 a.m.
+fr_CA	1710129800	yMMMM	mars 2024
+fr_CA	1710129800	LLLL	mars
+fr_CA	1712772300	EEEEyMMMMd	mercredi 10 avril 2024
+fr_CA	1712772300	EMMMdhm	mer. 10 avr. à 6:05 p.m.
+fr_CA	1712772300	yMMMM	avril 2024
+fr_CA	1712772300	LLLL	avril
+fr_CA	1715414800	EEEEyMMMMd	samedi 11 mai 2024
+fr_CA	1715414800	EMMMdhm	sam. 11 mai à 8:06 a.m.
+fr_CA	1715414800	yMMMM	mai 2024
+fr_CA	1715414800	LLLL	mai
+fr_CA	1718057300	EEEEyMMMMd	lundi 10 juin 2024
+fr_CA	1718057300	EMMMdhm	lun. 10 juin à 10:08 p.m.
+fr_CA	1718057300	yMMMM	juin 2024
+fr_CA	1718057300	LLLL	juin
+fr_CA	1720699800	EEEEyMMMMd	jeudi 11 juillet 2024
+fr_CA	1720699800	EMMMdhm	jeu. 11 juill. à 12:10 p.m.
+fr_CA	1720699800	yMMMM	juillet 2024
+fr_CA	1720699800	LLLL	juillet
+fr_CA	1723342300	EEEEyMMMMd	dimanche 11 août 2024
+fr_CA	1723342300	EMMMdhm	dim. 11 août à 2:11 a.m.
+fr_CA	1723342300	yMMMM	août 2024
+fr_CA	1723342300	LLLL	août
+fr_CA	1725984800	EEEEyMMMMd	mardi 10 septembre 2024
+fr_CA	1725984800	EMMMdhm	mar. 10 sept. à 4:13 p.m.
+fr_CA	1725984800	yMMMM	septembre 2024
+fr_CA	1725984800	LLLL	septembre
+fr_CA	1728627300	EEEEyMMMMd	vendredi 11 octobre 2024
+fr_CA	1728627300	EMMMdhm	ven. 11 oct. à 6:15 a.m.
+fr_CA	1728627300	yMMMM	octobre 2024
+fr_CA	1728627300	LLLL	octobre
+fr_CA	1731269800	EEEEyMMMMd	dimanche 10 novembre 2024
+fr_CA	1731269800	EMMMdhm	dim. 10 nov. à 8:16 p.m.
+fr_CA	1731269800	yMMMM	novembre 2024
+fr_CA	1731269800	LLLL	novembre
+fr_CA	1733912300	EEEEyMMMMd	mercredi 11 décembre 2024
+fr_CA	1733912300	EMMMdhm	mer. 11 déc. à 10:18 a.m.
+fr_CA	1733912300	yMMMM	décembre 2024
+fr_CA	1733912300	LLLL	décembre

@@ -286,3 +286,125 @@ VStack {
         assert_eq!(output.trim(), "1 passed, 0 failed", "{locale}: {output}");
     }
 }
+
+#[test]
+fn negative_numbers_carry_the_minus_sign_of_foundation() {
+    let page = r#"import format
+VStack {
+    Text(formatNumber(-5)).id("small")
+    Text(formatNumber(-12345.5)).id("grouped")
+    Text(formatNumber(12345)).id("positive")
+}
+"#;
+    for (locale, expected) in [
+        ("en_US", ["-5", "-12,345.5", "12,345"]),
+        ("de_DE", ["-5", "-12.345,5", "12.345"]),
+        ("fr_FR", ["-5", "-12\u{202f}345,5", "12\u{202f}345"]),
+        ("ru_RU", ["-5", "-12\u{a0}345,5", "12\u{a0}345"]),
+        ("sv_SE", ["−5", "−12\u{a0}345,5", "12\u{a0}345"]),
+        ("sv_US", ["−5", "−12,345.5", "12,345"]),
+        ("fa_IR", ["\u{200e}−۵", "\u{200e}−۱۲٬۳۴۵٫۵", "۱۲٬۳۴۵"]),
+    ] {
+        let mut test = String::from("test \"minus\" {\n");
+        for (id, text) in ["small", "grouped", "positive"].into_iter().zip(expected) {
+            test += &format!("    expect(element(\"{id}\").text == \"{text}\")\n");
+        }
+        test += "}\n";
+        let output = shown(&format!("minus-{locale}"), page, &test, &[("LOOM_LOCALE", locale)]);
+        assert_eq!(output.trim(), "1 passed, 0 failed", "{locale}: {output}");
+    }
+}
+
+#[test]
+fn persian_keeps_its_separators_in_a_foreign_region() {
+    let page = r#"import format
+VStack {
+    Text(formatNumber(1234567.5)).id("number")
+    Text(formatNumber(-12345)).id("negative")
+}
+"#;
+    let test = r#"test "persian" {
+    expect(element("number").text == "۱٬۲۳۴٬۵۶۷٫۵")
+    expect(element("negative").text == "\u{200e}−۱۲٬۳۴۵")
+}
+"#
+    .replace("\\u{200e}", "\u{200e}");
+    for locale in ["fa_IR", "fa_US", "fa_GB", "fa_DE", "fa_RU", "fa_UA"] {
+        let output = shown(&format!("persian-{locale}"), page, &test, &[("LOOM_LOCALE", locale)]);
+        assert_eq!(output.trim(), "1 passed, 0 failed", "{locale}: {output}");
+    }
+}
+
+#[test]
+fn a_date_with_its_time_reads_as_foundation_does_in_a_foreign_region() {
+    let page = r#"import format
+VStack {
+    Text(formatDate(1710498030, "dateTime")).id("both")
+    Text(formatDate(1710498030, "shortDateTime")).id("short")
+    Text(formatDate(1710498030, "full")).id("full")
+}
+"#;
+    for (locale, both, short, full) in [
+        (
+            "es_US",
+            "mar 15, 2024, 10:20\u{202f}a.m.",
+            "3/15/24, 10:20\u{202f}a.m.",
+            "viernes, 15 de marzo de 2024",
+        ),
+        (
+            "de_US",
+            "3/15/24, 10:20\u{202f}AM",
+            "3/15/24, 10:20\u{202f}AM",
+            "Freitag, 15. März 2024",
+        ),
+        (
+            "ja_US",
+            "3/15/24 午前10:20",
+            "3/15/24 午前10:20",
+            "2024年3月15日 金曜日",
+        ),
+        (
+            "fr_DE",
+            "15.03.2024 à 10:20",
+            "15.03.24 10:20",
+            "vendredi 15 mars 2024",
+        ),
+    ] {
+        let test = format!(
+            "test \"date and time\" {{\n    expect(element(\"both\").text == \"{both}\")\n    expect(element(\"short\").text == \"{short}\")\n    expect(element(\"full\").text == \"{full}\")\n}}\n"
+        );
+        let settings = [("LOOM_LOCALE", locale), ("LOOM_TIMEZONE", "UTC")];
+        let output = shown(&format!("both-{locale}"), page, &test, &settings);
+        assert!(output.contains("1 passed, 0 failed"), "{locale}: {output}");
+    }
+}
+
+#[test]
+fn canadian_french_reads_dates_and_relative_dates_as_foundation_does() {
+    let page = r#"import format
+VStack {
+    Text(formatDate(1720699800, "short")).id("short")
+    Text(formatDate(1720699800, "medium")).id("medium")
+    Text(formatDate(1720699800, "time")).id("time")
+    Text(formatDate(1720699800, "dateTime")).id("both")
+    Text(datePattern("hm", "fr_CA")).id("pattern")
+    Text(relativeDate(1720699800, now: 1720707000)).id("past")
+    Text(relativeDate(1720699800, now: 1720698540)).id("future")
+}
+"#;
+    let test = r#"test "fr_CA" {
+    expect(element("short").text == "2024-07-11")
+    expect(element("medium").text == "11 juill. 2024")
+    expect(element("time").text == "12:10")
+    expect(element("both").text == "11 juill. 2024 à 12:10")
+    expect(element("pattern").text == "h:mm_a")
+    expect(element("past").text == "il y a 2 heures")
+    expect(element("future").text == "dans 21 minutes")
+}
+"#
+    .replace('_', "\u{202f}")
+    .replace("fr\u{202f}CA", "fr_CA");
+    let settings = [("LOOM_LOCALE", "fr_CA"), ("LOOM_TIMEZONE", "UTC")];
+    let output = shown("fr-ca", page, &test, &settings);
+    assert!(output.contains("1 passed, 0 failed"), "{output}");
+}

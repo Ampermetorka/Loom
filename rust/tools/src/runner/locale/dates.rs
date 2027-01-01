@@ -192,9 +192,6 @@ impl Names {
 
     fn style(&self, name: &str, region: Option<Region>) -> Option<String> {
         let (date, time) = parts(name)?;
-        if region.is_some() && (date == "full" || !date.is_empty() && !time.is_empty()) {
-            return None;
-        }
         let short = region.map_or(self.short, |region| self.short_for(region));
         let day = match date {
             "short" => short,
@@ -1034,7 +1031,7 @@ mod tests {
     #[test]
     fn region_and_script_fallbacks_do_not_change_unrelated_locales() {
         for name in [
-            "fr_CA",
+            "fr_BE",
             "zh-Hant",
             "zh-Hans-TW",
             "zh-hans-experimental",

@@ -37,6 +37,13 @@ const FR_WORDS: Words = Words {
     short_days: "dim. lun. mar. mer. jeu. ven. sam.",
 };
 
+const FR_CA_WORDS: Words = Words {
+    months: "janvier février mars avril mai juin juillet août septembre octobre novembre décembre",
+    short_months: "janv. févr. mars avr. mai juin juill. août sept. oct. nov. déc.",
+    days: "dimanche lundi mardi mercredi jeudi vendredi samedi",
+    short_days: "dim. lun. mar. mer. jeu. ven. sam.",
+};
+
 const KO_WORDS: Words = Words {
     months: "1월 2월 3월 4월 5월 6월 7월 8월 9월 10월 11월 12월",
     short_months: "1월 2월 3월 4월 5월 6월 7월 8월 9월 10월 11월 12월",
@@ -98,7 +105,7 @@ const ZH_CN: Names = Names {
     ],
 };
 
-pub(super) static LANGUAGES: [Names; 15] = [
+pub(super) static LANGUAGES: [Names; 16] = [
     Names {
         code: "de",
         region: "DE",
@@ -505,6 +512,38 @@ pub(super) static LANGUAGES: [Names; 15] = [
         ],
         weekday_dates: [
             ["EEE dd/MM/y", "EEEE dd/MM/y"],
+            ["EEE d MMM y", "EEEE d MMM y"],
+            ["EEE d MMMM y", "EEEE d MMMM y"],
+        ],
+    },
+    Names {
+        code: "fr",
+        region: "CA",
+        words: FR_CA_WORDS,
+        alone: FR_CA_WORDS,
+        markers: ["a.m.", "p.m."],
+        era: "ap. J.-C.",
+        first_day: 0,
+        short: "y-MM-dd",
+        medium: "d MMM y",
+        between: [" ", " 'à' ", " 'à' "],
+        hour: "HH 'h'",
+        clock: "HH:mm",
+        half: ["h 'h' a", "h:mm\u{202f}a"],
+        year: "y",
+        months: ["L", "LLL", "LLLL"],
+        day: "d",
+        year_months: ["y-MM", "MMM y", "MMMM y"],
+        month_days: ["MM-dd", "d MMM", "d MMMM"],
+        dates: ["y-MM-dd", "d MMM y", "d MMMM y"],
+        weekday_day: ["EEE d", "EEEE d"],
+        weekday_month_days: [
+            ["EEE MM-dd", "EEEE MM-dd"],
+            ["EEE d MMM", "EEEE d MMM"],
+            ["EEE d MMMM", "EEEE d MMMM"],
+        ],
+        weekday_dates: [
+            ["EEE y-MM-dd", "EEEE y-MM-dd"],
             ["EEE d MMM y", "EEEE d MMM y"],
             ["EEE d MMMM y", "EEEE d MMMM y"],
         ],

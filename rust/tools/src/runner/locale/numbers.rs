@@ -138,9 +138,11 @@ impl NumberSeparators {
             | "zh" | "zh_CN" | "zh-CN" | "zh_Hans" | "zh-Hans" | "zh_Hans_CN"
             | "zh-Hans-CN" => Some(Self::ENGLISH),
             "uk" | "uk_UA" | "uk-UA" => Some(Self::NONBREAKING_SPACE_GROUPING),
-            "sv" | "sv_SE" | "sv-SE" => {
-                Some(Self::NONBREAKING_SPACE_GROUPING.with_percent_suffix("\u{a0}%"))
-            }
+            "sv" | "sv_SE" | "sv-SE" => Some(Self {
+                minus: "−",
+                percent_suffix: "\u{a0}%",
+                ..Self::NONBREAKING_SPACE_GROUPING
+            }),
             "en_RU" | "en-RU" => Some(Self::NONBREAKING_SPACE_GROUPING.with_percent_suffix("\u{a0}%")),
             "en_DE" | "en-DE" => Some(Self::DOT_GROUPING.with_percent_suffix("\u{a0}%")),
             "en_UA" | "en-UA" => Some(Self::NONBREAKING_SPACE_GROUPING),
@@ -153,6 +155,9 @@ impl NumberSeparators {
                 }
                 let region = Region::named(region)?;
                 let base = Self::named(code)?;
+                if code == "fa" {
+                    return Some(base);
+                }
                 let (decimal, grouping) = match region {
                     Region::Us | Region::Gb => (".", ","),
                     Region::De => (",", "."),
