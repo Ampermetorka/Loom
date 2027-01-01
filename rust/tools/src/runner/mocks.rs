@@ -14,7 +14,7 @@ use std::{
     collections::BTreeMap,
     sync::{
         Mutex, OnceLock,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::Instant,
 };
@@ -24,6 +24,7 @@ use crate::check::HostFunctions;
 
 /// Libraries the runtime answers itself unless a scenario mocks them.
 const SYSTEM: [&str; 4] = ["format.", "text.", "time.", "image.size"];
+const MEDIA_START: f64 = 0.1;
 
 fn answer(v: Input<'_>) -> Option<Input<'_>> {
     v.get("value").or_else(|| v.envelope().whole.then_some(v))
@@ -46,6 +47,7 @@ pub(super) struct Mocks<'a> {
     trace: Mutex<Trace>,
     playing: AtomicBool,
     is_live: bool,
+    media: AtomicU64,
 }
 impl<'a> Mocks<'a> {
     pub(super) fn new(
@@ -66,10 +68,14 @@ impl<'a> Mocks<'a> {
             trace: Mutex::default(),
             playing: AtomicBool::new(false),
             is_live: false,
+            media: AtomicU64::new(0),
         }
     }
     pub(super) fn live(self) -> Self {
         Self { is_live: true, ..self }
+    }
+    pub(super) fn at(&self, millis: f64) {
+        self.media.store((millis / 1000.).to_bits(), Ordering::Relaxed)
     }
     pub(super) fn start(&self) {
         self.playing.store(true, Ordering::Relaxed)
@@ -165,7 +171,11 @@ impl PureHost for Mocks<'_> {
     fn reply(&self, name: &str, values: Values<'_>, args: &[Runtime]) -> Result<Option<Input<'_>>> {
         if name == "time.media" && !self.scripts.contains_key(name) {
             static ORIGIN: OnceLock<Instant> = OnceLock::new();
-            let media = ORIGIN.get_or_init(Instant::now).elapsed().as_secs_f64();
+            let media = if self.is_live {
+                ORIGIN.get_or_init(Instant::now).elapsed().as_secs_f64()
+            } else {
+                MEDIA_START + f64::from_bits(self.media.load(Ordering::Relaxed))
+            };
             return Ok(Some(Input::Double(media)));
         }
         if SYSTEM.iter().any(|library| name.starts_with(library)) && !self.scripts.contains_key(name)

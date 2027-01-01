@@ -527,6 +527,7 @@ impl Screen<'_> {
     }
     pub(super) fn frame(&mut self, millis: f64) -> Result<(), String> {
         self.time += millis;
+        self.mocks.at(self.time);
         self.runtime
             .step(&[Event::Clock(self.time / 1000.)])
             .map_err(|e| error(self.doc, e))?;
@@ -1066,6 +1067,7 @@ impl Screen<'_> {
                 .is_some_and(|deadline| before_order.is_none_or(|order| deadline.order < order));
             if runtime_due || next > self.time {
                 self.time = next;
+                self.mocks.at(next);
                 let budget = AtomicUsize::new(remaining);
                 let event = if let Some(deadline) = runtime_at_next {
                     Event::ClockLimited {
