@@ -707,6 +707,18 @@ fn an_accessibility_increment_follows_the_held_thumb_across_a_report() {
 }
 
 #[test]
+fn arrows_start_at_the_visible_end_when_the_level_is_out_of_range() {
+    for (level, key, expected) in [(125., "down", "95"), (-10., "up", "5")] {
+        let mut test = Test::new(false);
+        test.send(Input::Traverse { forward: false });
+        let set = Event::Set(SlotId(LEVEL as u32), Argument::Double(level));
+        test.page.step(&[set], &[], test.surface, &mut Host).unwrap();
+        test.send(Input::Key(key));
+        assert_eq!(test.state()[LEVEL], expected);
+    }
+}
+
+#[test]
 fn the_wheel_moves_a_vertical_slider() {
     let mut test = Test::new(false);
     test.wheel(220., 7., true);

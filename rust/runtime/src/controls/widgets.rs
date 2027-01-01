@@ -203,6 +203,7 @@ impl Slider {
     }
 
     pub fn adjust(self, current: f64, direction: i32) -> Option<f64> {
+        let current = swift_max(self.min, swift_min(self.max, current));
         self.value(
             current + f64::from(direction) * self.increment(),
             current,
