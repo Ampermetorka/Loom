@@ -29,6 +29,8 @@ public final class FlightPicture {
 public final class Flights {
     struct Mark: Equatable { let revision: Int, slide: CGPoint }
 
+    private struct Source { weak var layer: LoomHostLayer? }
+
     private struct Summary: Equatable {
         var next = Double.infinity, flags: UInt8 = 0, pending: [UInt64] = [], landed: [UInt64] = [], pictures: [UInt64] = []
 
@@ -43,7 +45,7 @@ public final class Flights {
 
     private let deck: LoomBridgeObject
     private var summary = Summary(), revision = 0, pages: Set<UInt64> = []
-    private var hidden: [UInt64: LoomHostLayer] = [:], captures: [UInt64: () -> FlightPicture?] = [:]
+    private var hidden: [UInt64: Source] = [:], captures: [UInt64: () -> FlightPicture?] = [:]
     private(set) var held: [UInt64: FlightPicture] = [:]
 
     init() {
@@ -67,7 +69,7 @@ public final class Flights {
         held = held.filter { next.pictures.contains($0.key) }
         captures = captures.filter { next.pending.contains($0.key) }
         for serial in ended {
-            if let layer = hidden.removeValue(forKey: serial), !hidden.values.contains(where: { $0 === layer }) { layer.isHidden = false }
+            if let layer = hidden.removeValue(forKey: serial)?.layer, !hidden.values.contains(where: { $0.layer === layer }) { layer.isHidden = false }
         }
         if (last.pending, last.landed) != (next.pending, next.landed) { LoomFlights.notifyChanged() }
         if !ended.isEmpty { requestHostFrame(170) }
@@ -86,7 +88,7 @@ public final class Flights {
         var reply = deck.tell([.string("launch"), .double(screen.top.clock.now)] + about + rest)
         guard let serial = reply?.integer(8) else { return false }
         launch.conceals?.isHidden = true
-        hidden[serial] = launch.conceals
+        hidden[serial] = launch.conceals.map(Source.init)
         if let picture { held[UInt64(picture.id)] = picture }
         if picture == nil, let capture {
             captures[serial] = { [weak screen, weak capture] in

@@ -596,6 +596,27 @@ final class FlightTests: XCTestCase {
         XCTAssertTrue(input.launchFlight("send"))
     }
 
+    func testAFlightShowsItsSourceAgainOnlyWhileTheSourceIsThere() throws {
+        let screen = try Self.document("Rect()"), flights = Flights(), kept = LoomHostView()
+        weak var gone: LoomHostView?
+        func launch(_ id: String, from view: LoomHostView) {
+            let launch = LoomFlightLaunch(id: id, frame: CGRect(x: 0, y: 0, width: 10, height: 10), conceals: view.layer)
+            XCTAssertTrue(flights.launch(launch, picture: nil, conceals: nil, from: screen))
+            XCTAssertTrue(view.isHidden)
+        }
+        func launchFromAClosingView() {
+            let view = LoomHostView()
+            launch("closing", from: view)
+            gone = view
+        }
+        launch("kept", from: kept)
+        launchFromAClosingView()
+        XCTAssertNil(gone)
+        flights.end()
+        XCTAssertTrue(flights.isIdle)
+        XCTAssertFalse(kept.isHidden)
+    }
+
     func testAPhotoInTheAirOutlivesTheDocumentItCameFrom() throws {
         let folder = try temporaryFolder()
         let devkit = (0..<4).reduce(URL(fileURLWithPath: #filePath)) { path, _ in path.deletingLastPathComponent() }
