@@ -1,6 +1,6 @@
 use super::{super::{field, window}, Input, Note, Page, running};
 use field::{Edit, LoomHostRect, REPEATED_TEXT};
-use loom_bridge::{Point, Pointer, PressTravel, Step, commands::{self, control, typing}, with_page};
+use loom_bridge::{Point, Pointer, PressTravel, Roll, Step, commands::{self, control, typing}, with_page};
 use std::cell::{Cell, RefCell};
 
 const NONE: u32 = u32::MAX;
@@ -327,7 +327,7 @@ impl Page {
     }
 
     fn turn(&self, at: [f64; 2], modifiers: u32, rows: &[Input<'_>]) -> bool {
-        let rests = [Input::List(&[Input::Int(control::HOST_BOUNCES), Input::Bool(true)]), Input::List(&[Input::Int(control::HOST_RESTS), Input::Bool(false)])];
+        let rests = [Input::List(&[Input::Int(control::HOST_BOUNCES), Input::Bool(!self.0.is_inner)]), Input::List(&[Input::Int(control::HOST_RESTS), Input::Bool(false)])];
         let reply = self.give(at, flags(modifiers), None, &[&rests[..], rows].concat());
         let is_consumed = reply.is_some_and(|reply| reply[4] & CONSUMED != 0);
         self.0.hands.turns.set(is_consumed);
@@ -348,12 +348,57 @@ impl Page {
         is_consumed
     }
 
+    fn roll(&self, roll: Roll, at: [f64; 2], by: [f64; 2], phases: [i64; 2], speed: Option<[f64; 2]>, modifiers: u32) -> bool {
+        let give = |page: &Self, at: [f64; 2]| {
+            if let Some(speed) = speed {
+                let [x, y] = point(speed);
+                page.touch(at, 0, &[Input::Int(control::LIFT_SPEED), x, y]);
+            }
+            if matches!(roll, Roll::Notch | Roll::Finger) {
+                page.0.hands.pointer.set(Some(at));
+            }
+            page.wheel(at, by, roll != Roll::Notch, phases, modifiers)
+        };
+        if self.0.inner.borrow().is_empty() {
+            return give(self, at);
+        }
+        let now = self.0.view.get().now;
+        let [x, y] = at;
+        let offers = self.0.holder.borrow_mut().roll(roll, Point { x, y }, by, now, |slot| self.held_in(slot));
+        let [mut is_consumed, mut gave_own] = [false; 2];
+        for offer in offers {
+            let Some(page) = self.held(offer.page) else { continue };
+            page.move_clock(now);
+            gave_own |= offer.page == self.0.id;
+            let places = loom_bridge::scroll_places(page.0.id, offer.at);
+            if give(&page, [offer.at.x, offer.at.y]) | (loom_bridge::scroll_places(page.0.id, offer.at) != places) {
+                self.0.holder.borrow_mut().took(offer.page);
+                is_consumed = true;
+                if roll != Roll::Lift {
+                    break;
+                }
+            }
+        }
+        if self.0.hands.pointer.get().is_some() || self.0.holder.borrow().under().is_some() {
+            let steps = self.0.holder.borrow_mut().rolled(gave_own, |slot| self.held_in(slot));
+            self.give_steps(steps, 0, modifiers);
+        }
+        is_consumed
+    }
+
+    pub(super) fn cancel_rolling(&self) {
+        self.0.holder.borrow_mut().stop_rolling();
+        let inner = self.0.inner.borrow().iter().map(|(.., page)| page.clone()).collect::<Vec<_>>();
+        for page in inner.iter().chain([self]) {
+            page.touch([0.; 2], 0, &[Input::Int(control::CANCEL_SCROLL)]);
+        }
+    }
+
     fn scroll(&self, at: [f64; 2], by: [f64; 2], is_precise: bool, modifiers: u32) {
         if self.has_popup() {
             self.over_popup(at, |page, at| page.scroll(at, by, is_precise, modifiers));
         } else if !self.shows_menu() {
-            self.0.hands.pointer.set(Some(at));
-            self.wheel(at, by, is_precise, [PHASE_NONE; 2], modifiers);
+            self.roll(if is_precise { Roll::Finger } else { Roll::Notch }, at, by, [PHASE_NONE; 2], None, modifiers);
         }
     }
 
@@ -362,17 +407,16 @@ impl Page {
             return self.over_popup(at, |page, at| page.glide(at, by)).unwrap_or(false);
         }
         let momentum = if by == [0.; 2] { PHASE_ENDED } else { PHASE_CHANGED };
-        self.wheel(at, by, true, [PHASE_NONE, momentum], 0)
+        self.roll(Roll::Momentum, at, by, [PHASE_NONE, momentum], None, 0)
     }
 
     fn lift(&self, velocity: [f64; 2]) -> bool {
         if let Some(page) = self.menu_under() {
             return page.lift(velocity);
         }
-        let Some(at) = self.0.hands.pointer.get() else { return false };
-        let [x, y] = point(velocity);
-        self.touch(at, 0, &[Input::Int(control::LIFT_SPEED), x, y]);
-        self.wheel(at, [0.; 2], true, [PHASE_ENDED, PHASE_NONE], 0);
+        let rolled = self.0.holder.borrow().rolled_at().map(|at| [at.x, at.y]);
+        let Some(at) = self.0.hands.pointer.get().or(rolled) else { return false };
+        self.roll(Roll::Lift, at, [0.; 2], [PHASE_ENDED, PHASE_NONE], Some(velocity), 0);
         false
     }
 
@@ -680,7 +724,7 @@ extern "C" fn lift(x: f64, y: f64, _: window::LoomScrollState) -> bool {
 
 extern "C" fn reset_scroll(_: bool, _: bool, _: window::LoomScrollState) {
     if let Some(page) = touched() {
-        page.touch([0.; 2], 0, &[Input::Int(control::CANCEL_SCROLL)]);
+        page.cancel_rolling();
     }
 }
 

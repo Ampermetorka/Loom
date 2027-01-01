@@ -1207,3 +1207,89 @@ fn nothing_typed_after_a_press_on_an_inner_page_reaches_the_outer_one() {
         assert_eq!(inside.unwrap().take(), Vec::<String>::new(), "{is_taken_away}");
     }
 }
+
+#[test]
+fn a_wheel_over_an_inner_page_scrolls_it_and_then_the_outer_one() {
+    let source = r##"
+        ScrollView {
+            VStack(spacing: 0) {
+                Media("inner").frame(width: 100, height: 60)
+                Rect().fill("#0000ff").frame(width: 100, height: 40)
+                Rect().fill("#ffff00").frame(width: 100, height: 100)
+            }
+        }.frame(width: 100, height: 100)
+    "##;
+    let inner = r##"
+        ScrollView {
+            VStack(spacing: 0) {
+                Rect().fill("#ff0000").frame(width: 100, height: 60)
+                Rect().fill("#00ff00").frame(width: 100, height: 60)
+            }
+        }.fillWidth().fillHeight()
+    "##;
+    let bytes = loom_compiler::compile(inner, &Options {
+        trust: loom_compiler::Trust::App, prelude: None, libraries: &Libraries::standard(), resolver: None, source_id: None, lints: false, pixels: false,
+    }).unwrap().document.encoded().unwrap();
+    for (wheels, seen) in [(0, ["red", "blue"]), (1, ["green", "blue"]), (2, ["white", "white"])] {
+        let (_, picture) = film(source, [100., 100.], |index, page| {
+            match index {
+                0 => {
+                    let environment = Environment::new(&[], &[]).unwrap();
+                    let document = Within { bytes: &bytes, trust: Trust::App, state: &[], functions: &[], environment, passes_through: false };
+                    page.embed("inner", document, Inner(Heard::default(), "inner")).unwrap();
+                }
+                1 | 3 => {
+                    if index / 2 < wheels {
+                        let delta = gpui::ScrollDelta::Pixels(point(px(0.), px(-200.)));
+                        page.input(PlatformInput::Scroll(gpui::ScrollEvent { position: at(50., 30.), delta, ..Default::default() }));
+                    }
+                }
+                2 | 4 => page.wait(2.),
+                5 => (),
+                _ => return false,
+            }
+            true
+        });
+        assert_eq!([color(&picture, [50, 30]), color(&picture, [50, 80])], seen, "{wheels}");
+    }
+}
+
+#[test]
+fn a_fling_of_an_inner_page_leaves_the_hover_gone_with_the_pointer() {
+    let source = r#"Media("inner").frame(width: 100, height: 120)"#;
+    let inner = r#"
+        ScrollView {
+            VStack(spacing: 0) {
+                for i in range(20) { Rect().fill(i < 2 ? .red : .green).frame(width: 100, height: 40).onHover { emit("row", i, hovering) } }
+            }
+        }.fillWidth().fillHeight()
+    "#;
+    let bytes = loom_compiler::compile(inner, &Options {
+        trust: loom_compiler::Trust::App, prelude: None, libraries: &Libraries::standard(), resolver: None, source_id: None, lints: false, pixels: false,
+    }).unwrap().document.encoded().unwrap();
+    let inside = Heard::default();
+    let (_, picture) = film(source, [100., 120.], |index, page| {
+        match index {
+            0 => {
+                let environment = Environment::new(&[], &[]).unwrap();
+                let document = Within { bytes: &bytes, trust: Trust::App, state: &[], functions: &[], environment, passes_through: false };
+                page.embed("inner", document, Inner(inside.clone(), "inner")).unwrap();
+            }
+            1 => mouse_at(page, 50., 20., false),
+            2 => {
+                let delta = gpui::ScrollDelta::Pixels(point(px(0.), px(-40.)));
+                page.input(PlatformInput::Scroll(gpui::ScrollEvent { position: at(50., 20.), delta, ..Default::default() }));
+            }
+            3 => page.pointer(3, [0.; 2], 0, 0, 0),
+            4 => {
+                let heard = inside.take();
+                assert_eq!(heard.last().unwrap(), "inner row Int(1) Bool(false)", "{heard:?}");
+            }
+            5 | 6 => _ = page.glide([50., 20.], [0., -40.]),
+            _ => return index < 9,
+        }
+        true
+    });
+    assert_eq!(color(&picture, [50, 20]), "green");
+    assert_eq!(inside.take(), Vec::<String>::new());
+}

@@ -1,3 +1,7 @@
+mod wheel;
+
+pub use wheel::{Offer, Roll, scroll_places};
+
 use super::{PageHandle, pointer};
 use loom_runtime::{controls::Point, identity::InstanceId, page::Page};
 
@@ -48,6 +52,7 @@ pub struct Holder {
     under: Option<Inner>,
     press: Option<Press>,
     keys_away: bool,
+    gesture: wheel::Gesture,
 }
 
 fn with<T>(page: u64, work: impl FnOnce(&mut Page<'static>) -> Option<T>) -> Option<T> {
@@ -70,7 +75,7 @@ pub fn inner_slots(page: u64) -> Vec<Slot> {
 
 impl Holder {
     pub fn new(page: u64) -> Self {
-        Self { page, at: Point::default(), under: None, press: None, keys_away: false }
+        Self { page, at: Point::default(), under: None, press: None, keys_away: false, gesture: Default::default() }
     }
 
     pub fn under(&self) -> Option<u64> {
