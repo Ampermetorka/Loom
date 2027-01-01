@@ -541,19 +541,20 @@ impl Rows {
         let estimate = if g.height > 0.0 { g.height } else { self.resolved_estimate() };
         let header_estimate =
             if self.header_estimate > 0.0 { self.header_estimate } else { estimate };
+        let uniform = g.height > 0.0;
         let row_start = if from == 0 { 0 } else { self.row_start(from.min(n - 1)) };
         let mut y = 0.0;
         if row_start > 0 {
             let start = self.row_start(row_start - 1);
             let header = start == row_start - 1 && self.section_start(start).1;
-            let guess = if header { header_estimate } else { estimate };
-            let mut tallest = 0.0;
-            for &height in &self.heights[start..row_start] {
-                tallest = max(tallest, known(height, guess));
-            }
+            let tallest = if uniform && !header {
+                g.height
+            } else {
+                let guess = if header { header_estimate } else { estimate };
+                self.heights[start..row_start].iter().fold(0.0, |tallest, &height| max(tallest, known(height, guess)))
+            };
             y = self.offsets[start] + tallest + g.row_spacing;
         }
-        let uniform = g.height > 0.0;
         let columns = g.columns;
         let first = self.headers.partition_point(|&h| h < row_start);
         let mut i = row_start;

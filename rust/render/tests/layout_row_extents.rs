@@ -214,3 +214,38 @@ fn lazy_list_spacing_reflows_unrealized_rows_and_places_existing_children() {
         }
     }
 }
+
+#[test]
+fn a_fixed_grid_reflows_a_header_from_its_fixed_preceding_band() {
+    let source = r#"
+        state extent = 20
+        state rows = range(12)
+        ScrollView {
+            LazyGrid(columns: 2, spacing: 0, rowSpacing: 4, cellHeight: 40) {
+                for row in rows key row {
+                    if row == 6 { Rect().frame(height: extent).section() }
+                    else { Rect().frame(height: 40) }
+                }.rowHeight(10)
+            }
+        }
+    "#;
+    for (source, before) in [(source.to_owned(), 132.), (source.replace(", cellHeight: 40", ""), 72.)] {
+        let open = |extent| {
+            let mut list = List::open(&source);
+            list.set(Input::Int(extent));
+            list.realize([0, 1, 6, 7, 8]);
+            list.place();
+            list
+        };
+        let mut list = open(20);
+        assert_eq!(list.rows().offsets[6], before);
+        assert_eq!(list.rows().offsets[7], before + 24.);
+        list.set(Input::Int(28));
+        list.place();
+        assert_eq!(list.rows().offsets[6], before);
+        assert_eq!(list.rows().offsets[7], before + 32.);
+        let fresh = open(28);
+        assert_eq!(list.rows().offsets, fresh.rows().offsets);
+        assert_eq!(list.rows().total, fresh.rows().total);
+    }
+}
