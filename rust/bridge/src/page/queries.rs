@@ -1211,7 +1211,12 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 &[scroll, distance] => super::interaction::slide(scroll, distance)?,
                 _ => return None,
             };
-            if let Some(at) = instance(page, identity).filter(|&at| page.tab_visible(at)) {
+            let at = if target.is_empty() {
+                instance(page, identity).filter(|&at| page.tab_visible(at))
+            } else {
+                page.host_tab_ring(loom_runtime::identity::InstanceId(identity as u64))
+            };
+            if let Some(at) = at {
                 w.u32(at)?;
                 if let Some(ring) = page.tab_ring(at, slide) {
                     w.floats(&[ring.frame.x, ring.frame.y, ring.frame.width, ring.frame.height, ring.radius])?;
@@ -5533,6 +5538,54 @@ VStack { Rect().frame(width: 40, height: 30).id("row").disabled(locked) }.disabl
         assert_eq!(ring(Int(second)), u32::MAX.to_le_bytes());
         assert_eq!(tab(false, Null), None);
         assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_lost_tab_ring_keeps_its_place_until_focus_or_a_click_moves_it() {
+        use crate::page::{Event, Output, SlotId, perform};
+        use loom_runtime::controls::{Point, actions::Tap, batch::{Input as Control, TimedInput}};
+        use Input::{Bool, Double, Int, Null, Text};
+        for event in [None, Some(Control::Focus(None)), Some(Control::ClickPress { point: Point { x: 1., y: 1. }, clicks: 1 })] {
+            let id = test_page(r#"state shown = true
+                VStack {
+                    Rect().frame(width: 80, height: 24).onTap {}.id("first")
+                    if shown { Rect().frame(width: 80, height: 24).onTap {}.id("middle") }
+                    Rect().frame(width: 80, height: 24).onTap {}.id("next")
+                    Rect().frame(width: 80, height: 24).onTap {}.id("last")
+                }"#);
+            let handle = find::<PageHandle>(id).unwrap();
+            let show = |shown| {
+                let mut guard = handle.lock().unwrap();
+                let live = guard.as_mut().unwrap();
+                perform(live, live.surface, &[Event::Set(SlotId(0), Bool(shown))], &[], Output::Advance).unwrap();
+            };
+            let tab = |forward, from| {
+                let row = query(id, &[Text("tabStop"), Bool(forward), from]).unwrap();
+                i64::from_le_bytes(row[12..20].try_into().unwrap())
+            };
+            let ring = |target| query(id, &[Text("tabRing"), Int(target), Null, Double(0.)]).unwrap();
+            let first = tab(true, Null);
+            let middle = tab(true, Int(first));
+            let next = tab(true, Int(middle));
+            let last = tab(false, Null);
+            assert_ne!(ring(middle), u32::MAX.to_le_bytes());
+            show(false);
+            assert_eq!(ring(middle), u32::MAX.to_le_bytes());
+            assert_eq!(tab(true, Null), next);
+            assert_eq!(tab(false, Null), first);
+            if let Some(event) = event {
+                let mut guard = handle.lock().unwrap();
+                let live = guard.as_mut().unwrap();
+                let inputs = [TimedInput { time: live.surface.now, event }];
+                live.page.step_inputs(&[], &inputs, live.surface, &mut live.metrics, |_, _, _| Tap::default()).unwrap();
+            }
+            show(true);
+            let returned = tab(true, Int(first));
+            assert_ne!(returned, middle);
+            assert_eq!(tab(false, Null), if event.is_some() { last } else { returned });
+            assert_eq!(tab(true, Null), if event.is_some() { first } else { next });
+            assert!(crate::free(id));
+        }
     }
 
     #[test]

@@ -350,30 +350,30 @@ set removed false | - | - | -
 key space | - | - | -
 key return | - | - | -
 key enter | - | - | -
-key shift+tab | last | 147.0 343.0 106.0 26.0 | -
-key space | last | 147.0 343.0 106.0 26.0 | last
+key shift+tab | gone | 147.0 287.0 106.0 26.0 | -
+key space | gone | 147.0 287.0 106.0 26.0 | gone
 case removed: Tab
 key shift+tab | last | 147.0 343.0 106.0 26.0 | -
 key shift+tab | leaves | 147.0 315.0 106.0 26.0 | -
 key shift+tab | gone | 147.0 287.0 106.0 26.0 | -
 set removed true | - | - | -
+key tab | leaves | 147.0 301.0 106.0 26.0 | -
+key space | - | - | leaves
+set removed false | - | - | -
+key space | - | - | -
 key tab | accept | 147.0 45.0 106.0 26.0 | -
 key space | accept | 147.0 45.0 106.0 26.0 | accept
-set removed false | accept | 147.0 31.0 106.0 26.0 | -
-key space | accept | 147.0 31.0 106.0 26.0 | accept
-key tab | own | 147.0 59.0 106.0 26.0 | -
-key space | own | 147.0 59.0 106.0 26.0 | own
 case removed: Shift+Tab
 key shift+tab | last | 147.0 343.0 106.0 26.0 | -
 key shift+tab | leaves | 147.0 315.0 106.0 26.0 | -
 key shift+tab | gone | 147.0 287.0 106.0 26.0 | -
 set removed true | - | - | -
-key shift+tab | last | 147.0 329.0 106.0 26.0 | -
-key return | last | 147.0 329.0 106.0 26.0 | last
-set removed false | last | 147.0 343.0 106.0 26.0 | -
-key return | last | 147.0 343.0 106.0 26.0 | last
-key shift+tab | leaves | 147.0 315.0 106.0 26.0 | -
-key return | - | - | leaves
+key shift+tab | toggle | 175.0 269.0 50.0 30.0 | -
+key return | toggle | 175.0 269.0 50.0 30.0 | toggle
+set removed false | toggle | 175.0 255.0 50.0 30.0 | -
+key return | toggle | 175.0 255.0 50.0 30.0 | toggle
+key shift+tab | neighbour | 147.0 171.0 106.0 26.0 | -
+key return | neighbour | 147.0 171.0 106.0 26.0 | neighbour
 case hidden by its own press
 key shift+tab | last | 147.0 343.0 106.0 26.0 | -
 key shift+tab | leaves | 147.0 315.0 106.0 26.0 | -

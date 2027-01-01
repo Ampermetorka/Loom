@@ -771,7 +771,8 @@ pub struct Controls {
     finger: FingerDrag,
     pub focus: Option<u32>,
     pub(crate) focus_is_removed: bool,
-    focus_follower: Option<crate::identity::InstanceId>,
+    focus_follower: Option<InstanceId>,
+    host_tab_path: Vec<(u32, InstanceId)>,
     pub(crate) has_marked_text: bool,
     pub(crate) pending_field: Option<usize>,
     pub(crate) tips: Option<TooltipState>,
@@ -1320,6 +1321,7 @@ impl Controls {
                     }
                 }
                 Input::Press { point } | Input::ClickPress { point, .. } => {
+                    self.clear_tab_place();
                     self.cancel_tracking(scene);
                     if self.drag.as_ref().is_some_and(|drag| drag.button == Some(DragButton::Right) && !drag.active) {
                         self.forget_drag();
@@ -2299,7 +2301,10 @@ impl Controls {
                     };
                     match request {
                         Request::Focus(id) => self.set_focus(Some(id)),
-                        Request::Clear => self.set_focus(None),
+                        Request::Clear => {
+                            self.clear_tab_place();
+                            self.set_focus(None);
+                        }
                         Request::Ignore => (),
                     }
                 }
@@ -3815,9 +3820,24 @@ impl Controls {
         })
     }
 
+    pub(crate) fn clear_tab_place(&mut self) {
+        self.host_tab_path.clear();
+        self.focus_follower = None;
+    }
+
+    pub(crate) fn track_tab_ring(&mut self, instances: &[crate::session::Instance], id: InstanceId, at: Option<u32>) {
+        if let Some(at) = at {
+            self.clear_tab_place();
+            self.host_tab_path.extend(focus_path(instances, Some(at)));
+        } else if self.host_tab_path.first().is_some_and(|&(_, held)| held == id) {
+            self.focus_follower = removed_follower(instances, &self.host_tab_path);
+            self.host_tab_path.clear();
+        }
+    }
+
     pub(crate) fn set_focus(&mut self, next: Option<u32>) {
         if self.focus != next {
-            self.focus_follower = None;
+            self.clear_tab_place();
             self.pending_field = None;
             self.has_marked_text = false;
             self.focus = next;
@@ -4073,6 +4093,17 @@ impl Controls {
     }
 }
 
+fn focus_path(instances: &[crate::session::Instance], focus: Option<u32>) -> impl Iterator<Item = (u32, InstanceId)> + '_ {
+    std::iter::successors(focus, |&at| instances.get(at as usize)?.parent.filter(|&up| up < at))
+        .filter_map(|at| Some((at, instances.get(at as usize)?.identity)))
+}
+
+fn removed_follower(instances: &[crate::session::Instance], path: &[(u32, InstanceId)]) -> Option<InstanceId> {
+    let is_gone = |id| instances.iter().all(|instance| instance.identity != id);
+    let &(at, _) = path.iter().rev().find(|(_, id)| is_gone(*id))?;
+    Some(instances.get(at as usize)?.identity)
+}
+
 #[derive(Default)]
 pub struct CapturedInstances {
     ids: [Option<crate::identity::InstanceId>; 18],
@@ -4306,9 +4337,7 @@ impl Controls {
                 id.and_then(|i| instances.get(i as usize))
                     .map(|i| i.identity)
             }),
-            focus_path: std::iter::successors(self.focus, |&at| instances.get(at as usize)?.parent.filter(|&up| up < at))
-                .filter_map(|at| Some((at, instances.get(at as usize)?.identity)))
-                .collect(),
+            focus_path: focus_path(instances, self.focus).collect(),
             drag_anchor: None,
             press_anchor: None,
         }
@@ -4389,9 +4418,7 @@ impl Controls {
         self.pinches[1].instance = rotate;
         if self.focus.is_some() && focus.is_none() {
             self.focus_is_removed = true;
-            let is_gone = |id| instances.iter().all(|instance| instance.identity != id);
-            let gone = captured.focus_path.iter().rev().find(|(_, id)| is_gone(*id));
-            self.focus_follower = gone.and_then(|&(at, _)| instances.get(at as usize)).map(|next| next.identity);
+            self.focus_follower = removed_follower(instances, &captured.focus_path);
         }
         self.focus = focus;
         self.hover = hover;

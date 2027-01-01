@@ -5107,6 +5107,13 @@ impl<'doc> Page<'doc> {
         Some(control.kind != Kind::Field && (key.is_empty() || focused_key(key, control) != KeyResult::Pass))
     }
 
+    pub fn host_tab_ring(&mut self, id: InstanceId) -> Option<u32> {
+        let at = self.snapshot().ok()?.session.instances().iter().position(|item| item.identity == id)
+            .map(|at| at as u32).filter(|&at| self.tab_visible(at));
+        self.interaction.as_mut()?.controls.track_tab_ring(self.session.instances(), id, at);
+        at
+    }
+
     pub fn tab_visible(&mut self, at: u32) -> bool {
         self.sync_controls().is_ok()
             && self.interaction.as_ref().and_then(|state| state.view.targets().get(at as usize)).is_some_and(|target| !target.control.is_disabled_field())
@@ -5143,6 +5150,7 @@ impl<'doc> Page<'doc> {
             return Ok(false);
         }
         let controls = &mut self.interaction.as_mut().ok_or(Error::PageFault)?.controls;
+        controls.clear_tab_place();
         if controls.focus == next {
             return Ok(false);
         }
