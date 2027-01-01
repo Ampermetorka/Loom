@@ -16,20 +16,21 @@ public struct LoomPreviewCheck {
     public static func compareSamples(_ samples: [(Document, (LoomTheme) -> LoomUIContext)], themes: [(name: String, theme: LoomTheme)]) throws -> [String: Any] {
         var reports = [[String: Any]]()
         guard !themes.isEmpty, !samples.isEmpty else { throw LoomToolError("Missing sample or themes") }
+        func open(_ document: Document, _ context: LoomUIContext) throws -> LoomDeveloperSession {
+            try LoomDeveloperSession(document, context: context, registry: context.libraries, scenario: LoomScenario(), diagnostics: nil, recordCalls: false, trust: .user)
+        }
         for (name, theme) in themes {
             try autoreleasepool {
                 let frames = try samples.map { document, makeContext -> LoomPreviewCheck in
                     let context = makeContext(theme)
                     let start = ProcessInfo.processInfo.systemUptime
-                    let session = try LoomDeveloperSession(document, context: context, registry: context.libraries, scenario: LoomScenario(), diagnostics: nil, recordCalls: false, trust: .user)
-                    return LoomPreviewCheck(session.view, started: start)
+                    return LoomPreviewCheck(try open(document, context).view, started: start)
                 }
                 guard let candidate = frames.last else { throw LoomToolError("No candidate") }
                 var result = candidate.compare(with: frames.dropLast().last)
                 if let (document, makeContext) = samples.last {
                     let context = makeContext(theme)
-                    let budget = try LoomDeveloperTools(trust: .user).measureBudget(document, file: nil, scenario: LoomScenario(),
-                                                                                     registry: context.libraries, trust: .user, preview: context)
+                    let budget = try LoomDeveloperSession.measureBudget(document) { try open(document, context) }
                     result["budget"] = budget
                     if budget["passed"] as? Bool != true { result["passed"] = false }
                 }

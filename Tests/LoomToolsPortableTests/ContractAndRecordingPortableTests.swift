@@ -23,7 +23,8 @@ final class ContractAndRecordingPortableTests: XCTestCase {
 
         var now = 0.0
         let trace = try LoomRecordingTrace<Int>(document: document, seconds: 1, live: false, clock: { now })
-        let session = try StubTestScreen(document, scenario: LoomScenario(), size: CGSize(width: 320, height: 240))
+        let session = try LoomDeveloperSession(document, context: LoomDeveloperTools().context(for: LoomScenario()), registry: .standard, scenario: LoomScenario(),
+                                              diagnostics: nil, recordCalls: false, frame: CGRect(x: 0, y: 0, width: 320, height: 240))
         let runtime = session.runtime
         try trace.attach(to: runtime)
         XCTAssertTrue(trace.isAttached(to: runtime))
@@ -101,7 +102,8 @@ final class ContractAndRecordingPortableTests: XCTestCase {
         XCTAssertFalse(fired)
 
         let trace = try LoomRecordingTrace<Int>(document: doc, seconds: 30, live: false)
-        let recSession = try StubTestScreen(doc, scenario: LoomScenario())
+        let recSession = try LoomDeveloperSession(doc, context: LoomDeveloperTools().context(for: LoomScenario()), registry: .standard, scenario: LoomScenario(),
+                                                 diagnostics: nil, recordCalls: false, frame: CGRect(x: 0, y: 0, width: 240, height: 120))
         try trace.attach(to: recSession.runtime)
         trace.capture(size: CGSize(width: 200, height: 100), slots: recSession.runtime.slots, scroll: nil, scrollKey: nil, rows: [["kind": "text", "id": "count", "text": "0", "depth": 0, "frame": [0, 0, 40, 20]]])
         trace.detach()
