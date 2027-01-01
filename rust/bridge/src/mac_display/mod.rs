@@ -479,8 +479,11 @@ fn snapped(frame: Frame, scale: f64) -> Frame {
 }
 
 fn set_hint_beside_caret(label: &mut loom_runtime::controls::field_label::FieldLabel) {
-    if label.hint && label.align == loom_runtime::layout::style::Align::Start && label.lines.is_some_and(|lines| lines.single_line()) {
-        (label.frame.x, label.frame.y, label.frame.width) = (label.frame.x + 1., label.frame.y + 1., (label.frame.width - 1.).max(0.));
+    if label.hint && label.lines.is_some_and(|lines| lines.single_line()) {
+        label.frame.y += 1.;
+        if label.align == loom_runtime::layout::style::Align::Start {
+            (label.frame.x, label.frame.width) = (label.frame.x + 1., (label.frame.width - 1.).max(0.));
+        }
     }
 }
 

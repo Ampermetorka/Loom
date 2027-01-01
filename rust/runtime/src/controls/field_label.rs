@@ -482,6 +482,10 @@ impl FieldLabel {
         if plain && !hint && values.truth(get(DISABLED))? {
             color[3] *= 0.5;
         }
+        let measured = layout.layout.tree.style(layer.element).height.is_nan();
+        if plain && !secure {
+            area.height += layout.fields.lines_growth(layer.frame.height, measured);
+        }
         Ok(Some(Self {
             lines: Some(FieldLines {
                 masked: secure && !hint,
@@ -505,7 +509,7 @@ impl FieldLabel {
             },
             align,
             hint,
-            centers_lines: plain && limit > 1 && layout.fields.centers_lines(layer.frame.height, layout.layout.tree.style(layer.element).height.is_nan()),
+            centers_lines: plain && limit > 1 && layout.fields.centers_lines(layer.frame.height, measured),
         }))
     }
 }

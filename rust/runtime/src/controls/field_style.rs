@@ -33,7 +33,7 @@ impl FieldHost {
         empty_secret_host: false,
         aligns_by_writing_direction: false,
     };
-    const CENTERED_HEIGHT: f64 = 34.0;
+    const CENTERED_HEIGHT: f64 = 33.0;
 
     pub(super) fn stands_for_app_fields(self) -> bool {
         self.text_field_inset <= -2.0
@@ -51,6 +51,11 @@ impl FieldHost {
 
     pub(super) fn centers_lines(self, height: f64, is_measured: bool) -> bool {
         self.stands_for_app_fields() && (is_measured || height <= Self::CENTERED_HEIGHT)
+    }
+
+    pub(super) fn lines_growth(self, height: f64, is_measured: bool) -> f64 {
+        let grows = !is_measured && height > 16.0 && self.centers_lines(height, is_measured);
+        if grows { Self::CENTERED_HEIGHT - 1.0 - height } else { 0.0 }
     }
 }
 
@@ -76,8 +81,9 @@ impl FieldStyle {
     }
 
     pub fn plain_area(self, size: Size, host: FieldHost) -> Frame {
+        let hinted = self.has_placeholder && host.stands_for_app_fields() && self.align != Align::Start;
         let bare = self.multiline() && host.stands_for_app_fields();
-        let hosted = bare || self.kind == Kind::TextField && host.hosts_text_fields;
+        let hosted = bare || hinted || self.kind == Kind::TextField && host.hosts_text_fields;
         let margin = if bare { 5.0 } else { 0.0 };
         let edge = if self.kind == Kind::TextField && !self.multiline() {
             host.text_field_inset + 2.0
@@ -89,7 +95,7 @@ impl FieldStyle {
         Frame {
             x: if !self.rtl {
                 leading
-            } else if bare {
+            } else if bare || hinted {
                 0.0
             } else {
                 trailing

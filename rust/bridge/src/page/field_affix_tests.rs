@@ -157,3 +157,27 @@ fn the_affixes_of_a_right_to_left_text_start_at_the_right() {
     assert_eq!(shown.align, loom_runtime::layout::style::Align::End);
     assert!(crate::free(id));
 }
+
+#[test]
+fn a_field_of_the_app_places_its_lines_and_hint_like_the_apps_field() {
+    for (height, value, options, centre, right) in [
+        (20, "Anna", "", 16., 0.), (28, "Anna", "", 16., 0.), (33, "Anna", "", 16., 0.), (28, "", "", 16., 0.),
+        (34, "Anna", "", 17., 0.), (16, "Anna", "", 8., 0.),
+        (28, "", ".textAlign(\"end\")", 16., 8.), (28, "Anna", ".textAlign(\"end\")", 16., 8.),
+    ] {
+        install_field_host();
+        let id = open(&format!("state name = \"{value}\"\nVStack {{ TextField(\"Name\", text: $name){options}.frame(width: 200, height: {height}) }}"));
+        crate::page::motion_tests::use_app_fields(id, true, false);
+        let found = crate::with_painted_page(id, |s| {
+            s.display.layers.iter().find_map(|layer| Some((layer.frame, FieldLabel::read(s.layout, s.session, layer).unwrap()?))).unwrap()
+        });
+        let (element, label) = found.unwrap();
+        assert_eq!(element.height, f64::from(height), "{height} {value:?} {options}");
+        let shown = label.clip();
+        assert_eq!(shown.y + shown.height / 2. - element.y, centre, "{height} {value:?} {options}");
+        if right > 0. {
+            assert_eq!(element.x + element.width - shown.x - shown.width, right, "{height} {value:?} {options}");
+        }
+        assert!(crate::free(id));
+    }
+}
