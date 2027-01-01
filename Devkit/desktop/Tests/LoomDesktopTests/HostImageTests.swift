@@ -970,8 +970,9 @@ final class HostImageTests: LayerWindowTestCase {
     private final class Peers: LoomImageSource {
         private(set) var asked: [String] = []
         private var pending: [(name: String, scale: CGFloat, update: (LoomPixelImage?, Bool) -> Void)] = []
+        var compared = 0, version = 0
         func handles(_ name: String) -> Bool { name.hasPrefix("peer:") }
-        func contentIdentity(_ name: String) -> String { String(name.prefix { $0 != "@" }) }
+        func contentIdentity(_ name: String) -> String { compared += 1; return name.prefix { $0 != "@" } + ":\(version)" }
         func imageSize(_ name: String, scale: CGFloat) -> CGSize? { nil }
 
         func loadImage(_ name: String, size: CGSize, scale: CGFloat, update: @escaping (LoomPixelImage?, Bool) -> Void) -> LoomImageRequest? {
@@ -1063,6 +1064,51 @@ final class HostImageTests: LayerWindowTestCase {
         XCTAssertTrue(picture.rgb(48, 48) == (220, 30, 20))
         XCTAssertTrue(picture.rgb(48, 8) == (255, 255, 255))
         XCTAssertTrue(picture.rgb(160, 8) == (220, 30, 20))
+    }
+
+    func testAPictureWhoseContentChangesIsShownUntilTheNextOneArrives() throws {
+        for arrives in [false, true] {
+            let window = LoomViewWindow(size: size), peers = Peers(), (red, green) = try pictures()
+            try DesktopStage(window, title: "Changes").show()
+            let view = try show(.light, peers, in: window, source: "state side = 40\nZStack(alignment: .topLeading) { Image(\"peer:1\").contentMode(\"stretch\").frame(width: side, height: 40) }.fillWidth().fillHeight()")
+            nextFrame = { turn in
+                switch turn {
+                case 0: peers.deliver(red, to: "peer:1")
+                case 1: (peers.version, _) = (1, view.runtime.set("side", .int(44)))
+                case 2 where arrives: peers.deliver(green, to: "peer:1")
+                default: return turn == 2
+                }
+                return true
+            }
+            XCTAssertEqual(seen(try capture(), 0)[0], arrives ? "green" : "red")
+            XCTAssertEqual(peers.asked, ["peer:1 40", "peer:1 44"])
+        }
+    }
+
+    func testANewPictureIsNotComparedWithEveryOtherPicture() throws {
+        func compared(among count: Int) throws -> Int {
+            let window = LoomViewWindow(size: size), peers = Peers(), red = try solid([20, 30, 220, 255])
+            try DesktopStage(window, title: "Many").show()
+            let view = try show(.light, peers, in: window, source: """
+            state last = "peer:0"
+            ZStack(alignment: .topLeading) {
+                for i in range(\(count)) key i { Image("peer:\\(i)").contentMode("stretch").frame(width: 4, height: 4) }
+                Image(last).contentMode("stretch").frame(width: 28, height: 40)
+            }.fillWidth().fillHeight()
+            """)
+            nextFrame = { turn in
+                switch turn {
+                case 0: (0..<count).forEach { peers.deliver(red, to: "peer:\($0)") }
+                case 1: (peers.compared, _) = (0, view.runtime.set("last", .string("peer:new")))
+                default: return false
+                }
+                return true
+            }
+            _ = try capture()
+            XCTAssertEqual(peers.asked.last, "peer:new 28")
+            return peers.compared
+        }
+        XCTAssertEqual(try compared(among: 4), try compared(among: 40))
     }
 
     func testAPictureOfASourceThatIsGoneIsNeitherShownNorLentByTheNextOne() throws {

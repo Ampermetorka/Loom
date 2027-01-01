@@ -843,10 +843,10 @@ public final class DesktopStage: LoomWindowSystem {
         var isOwed: Bool { answered == nil && request != nil && Loaded.clock - asked < DesktopStage.picturePatience }
         var isShown: Bool { loom_host_page_shows_picture(picture?.id ?? waiting ?? 0) }
         var isLate: Bool { isOwed || answered == turn && picture != nil }
-        let identity: UInt64
+        let identity: UInt64, name: String, content: String
 
-        init(_ source: LoomImageSource, scale: CGFloat, identity: UInt64) {
-            (self.source, self.identity) = (source, identity)
+        init(_ source: LoomImageSource, _ name: String, _ content: String, scale: CGFloat, identity: UInt64) {
+            (self.source, self.name, self.content, self.identity) = (source, name, content, identity)
             self.scale = Double(max(1, scale))
         }
 
@@ -1932,8 +1932,8 @@ public final class DesktopStage: LoomWindowSystem {
 
     private static var identities: UInt64 = 0
 
-    private static func identity(of source: LoomImageSource) -> UInt64 {
-        if let known = stages.live.lazy.flatMap({ $0.loaded.values }).first(where: { $0.source === source }) { return known.identity }
+    private static func identity(of name: String, _ content: String, in source: LoomImageSource) -> UInt64 {
+        if let known = stages.live.lazy.flatMap({ $0.loaded.values }).first(where: { ($0.content == content || $0.name == name) && $0.source === source }) { return known.identity }
         identities += 1
         return identities
     }
@@ -1943,7 +1943,8 @@ public final class DesktopStage: LoomWindowSystem {
         if let known = loaded[number], known.source === source { known.turn = turn; return known }
         let scale = window.backingScaleFactor
         let options = source.appliesTransforms(name) ? LoomImageOptions(contentMode: mode) : LoomImageOptions()
-        let entry = Loaded(source, scale: scale, identity: Self.identity(of: source))
+        let content = source.contentIdentity(name)
+        let entry = Loaded(source, name, content, scale: scale, identity: Self.identity(of: name, content, in: source))
         (entry.turn, loaded[number]) = (turn, entry)
         entry.request = source.loadImage(name, size: size, scale: scale, options: options) { [weak entry] image, animated in
             let show: () -> Void = { entry?.show(image, animated: animated) }
