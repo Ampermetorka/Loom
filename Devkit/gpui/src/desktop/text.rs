@@ -4,7 +4,7 @@ use gpui::{
 };
 use icu_properties::{
     CodePointMapData, CodePointSetData,
-    props::{BidiMirroringGlyph, DefaultIgnorableCodePoint, LineBreak},
+    props::{BidiMirroringGlyph, DefaultIgnorableCodePoint, EastAsianWidth, LineBreak},
 };
 use icu_segmenter::{GraphemeClusterSegmenter, LineSegmenter};
 use kept_lines::KeptLines;
@@ -882,8 +882,22 @@ fn breaks_between(text: &str, index: usize, before: LineBreak, after: LineBreak,
         (Class::Hyphen | Class::BreakAfter | Class::UnambiguousHyphen, Class::Alphabetic | Class::HebrewLetter | Class::Ambiguous | Class::ComplexContext) => {
             breaks_after_dash(&text[..index], after, is_standard)
         }
+        (_, Class::Quotation) if before != Class::OpenPunctuation && opens_a_quote_after_east_asian_text(text, index) => true,
+        (Class::Quotation, Class::Ideographic | Class::H2 | Class::H3 | Class::OpenPunctuation) => is_standard || closes_a_quote_before_east_asian_text(text, index),
         _ => is_standard,
     }
+}
+
+fn is_east_asian(c: char) -> bool {
+    matches!(CodePointMapData::<EastAsianWidth>::new().get(c), EastAsianWidth::Wide | EastAsianWidth::Fullwidth)
+}
+
+fn opens_a_quote_after_east_asian_text(text: &str, index: usize) -> bool {
+    text[index..].starts_with(['“', '‘', '«', '‹']) && text[..index].chars().next_back().is_some_and(is_east_asian)
+}
+
+fn closes_a_quote_before_east_asian_text(text: &str, index: usize) -> bool {
+    text[..index].ends_with(['”', '’', '»', '›']) && text[index..].chars().next().is_some_and(is_east_asian)
 }
 
 fn line_class(c: char) -> LineBreak {
@@ -3096,7 +3110,7 @@ fn measure_breaks(text: &str) -> u32 {
         let blocks = text.as_bytes().chunks_exact(64).zip(s.broken.as_bytes().chunks_exact(64)).take_while(|(a, b)| a == b).count() * 64;
         let same = blocks + text.bytes().skip(blocks).zip(s.broken.bytes().skip(blocks)).take_while(|(a, b)| a == b).count();
         s.breaks.truncate(s.breaks.partition_point(|(end, _)| *end < same).saturating_sub(2));
-        while s.breaks.last().is_some_and(|(end, _)| is_inside_a_text_without_spaces(text, *end)) {
+        while s.breaks.last().is_some_and(|(end, _)| is_inside_a_text_without_spaces(text, *end) || text[*end..].starts_with(['“', '‘', '«', '‹'])) {
             s.breaks.pop();
         }
         let (start, counted) = s.breaks.last().copied().unwrap_or_default();
@@ -3448,6 +3462,8 @@ pub mod tests {
             "قال ¦-نعم ¦و ¦١٢/١٢ ¦ثم ¦٥٪",
             "今¦天¦很¦好，¦我¦们¦走¦吧。¦（好）¦50%",
             "주¦세¦요 ¦-¦네 ¦10%",
+            "他¦说¦“好¦的”¦然¦后",
+            "中¦文¦“引¦号”¦中¦文",
             "one\u{a0}two ¦\u{a0}three",
             "-a\n¦-b\n¦c",
             "😀 ¦-¦👍 ¦😀-¦a ¦❤️/¦1",
@@ -3462,7 +3478,7 @@ pub mod tests {
     fn a_text_grown_from_any_cut_has_the_breaks_of_the_whole_text() {
         let parts = [
             "a", "я", "א", "1", "23", " ", " ", "\u{a0}", "\t", "\n", "/", ".", ",", ":", "-", "–", "־", "(", ")", "[", "]", "$", "%", "№", "!", "…", "\"", "»", "\u{301}", "\u{200b}", "\u{fffc}", "天",
-            "。", "ไทย", "가", "😀", "🇷🇺", "https://", "://",
+            "。", "ไทย", "가", "😀", "🇷🇺", "https://", "://", "“", "”",
         ];
         let mut seed = 11u64;
         let mut next = |below: usize| {
