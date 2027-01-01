@@ -27,20 +27,14 @@ package struct LoomGlidePlan {
     }
 
     package func speed(at t: TimeInterval) -> CGFloat {
-        rust?.use { loom_glide_speed($0, t) } ?? 0
+        rust?.use { loom_glide_sample($0, t).speed } ?? 0
     }
 
     package func offset(at t: TimeInterval) -> CGFloat {
-        rust?.use { loom_glide_offset($0, t) } ?? rest
+        rust?.use { loom_glide_sample($0, t).offset } ?? rest
     }
 
     package func stay(_ top: CGFloat, _ bottom: CGFloat, _ height: CGFloat, _ now: Double) -> Double? {
         rust?.use { loom_course_time($0, 0, 0, top, bottom, height, now) }
-    }
-    static func read(_ answer: LoomBridgeAnswer) -> (times: [TimeInterval], offsets: [CGFloat]) {
-        guard let samples = try? LoomBridgeObject(answer) else { return ([], []) }
-        var times = [Double](repeating: 0, count: answer.length), offsets = times
-        guard samples.use({ loom_glide_read($0, &times, &offsets, answer.length) }) else { return ([], []) }
-        return (times, offsets.map { CGFloat($0) })
     }
 }

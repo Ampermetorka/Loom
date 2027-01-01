@@ -1,14 +1,17 @@
 import CLoomBridge
 import Foundation
+import LoomBridge
 
 public enum LoomGlideFollow {
     public static func keyframes(times pathTimes: [TimeInterval], offsets pathOffsets: [CGFloat], origin: CGFloat = 0, kinks: [CGFloat], base: CGFloat,
                                  position: (CGFloat) -> CGFloat?) -> (times: [TimeInterval], values: [CGFloat]) {
         let count = min(pathTimes.count, pathOffsets.count)
-        guard count > 0 else { return ([], []) }
-        var last = base
-        let path = LoomGlidePlan.read(loom_follow_samples(pathTimes, pathOffsets.map { Double($0) }, count, origin, kinks.map { Double($0) }, kinks.count))
-        return (path.times, path.offsets.map { last = position($0) ?? last; return last - base })
+        guard count > 0, let bytes = try? loom_follow_samples(pathTimes, pathOffsets.map { Double($0) }, count, origin, kinks.map { Double($0) }, kinks.count).bytes() else { return ([], []) }
+        var reader = LoomRustReader(bytes), times: [TimeInterval] = [], values: [CGFloat] = [], last = base
+        while let time = reader.double(), let offset = reader.double() {
+            last = position(CGFloat(offset)) ?? last; times.append(time); values.append(last - base)
+        }
+        return (times, values)
     }
 }
 

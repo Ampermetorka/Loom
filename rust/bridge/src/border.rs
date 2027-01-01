@@ -2046,7 +2046,7 @@ mod tests {
     fn time_in_the_window_follows_the_glide_in_both_directions() {
         let edges = loom_motion::Edges { furthest: 20_000., length: 400., bounces_at_start: false, bounces_at_end: false };
         for velocity in [12_000., -12_000.] {
-            let plan = GlidePlan::new(50., 10_000., velocity, edges, 2., None);
+            let plan = loom_motion::GlidePlan::new(50., 10_000., velocity, edges, 2., None);
             let handle = crate::keep(|_| 0, || Some(plan));
             let stay = |top, now| loom_course_time(handle.id, 0., 0., top, top + 100., 400., now);
             let mut travel = 500.;
@@ -2055,12 +2055,13 @@ mod tests {
                 let (entry, exit) = if velocity > 0. { (top - 400., top + 100.) } else { (top + 100., top - 400.) };
                 let enters = plan.time_reaching(entry);
                 let leaves = plan.time_reaching(exit);
-                assert!((loom_glide_offset(handle.id, enters) - entry).abs() <= 2.);
-                assert!((loom_glide_offset(handle.id, leaves) - exit).abs() <= 2.);
+                assert!((loom_glide_sample(handle.id, enters).offset - entry).abs() <= 2.);
+                assert!((loom_glide_sample(handle.id, leaves).offset - exit).abs() <= 2.);
                 assert!((stay(top, 50.) - (leaves - enters)).abs() <= 1e-9);
                 assert_eq!(stay(top, leaves + 0.01), 0.);
                 travel += 700.;
             }
+            assert_eq!(loom_glide_sample(handle.id, plan.finish()).speed, 0.);
             assert_eq!(stay(plan.rest(), 50.), f64::INFINITY);
             assert_eq!(stay(plan.rest() + velocity.signum() * 2000., 50.), f64::INFINITY);
             assert!(loom_bridge_free(handle.id));
@@ -4000,8 +4001,7 @@ extern "C" fn loom_model_summary(payload: *const u8, length: usize, numbers: *co
     })
 }
 
-use crate::scroll::{self, GlideResult, ScrollEdges};
-use loom_motion::{GlidePlan, GlideSamples};
+use crate::scroll::{self, GlideResult, LoomGlideSample, ScrollEdges};
 
 macro_rules! control_calls {
     ($(fn $name:ident($($arg:ident:$ty:ty),*) -> $output:ty = $fallback:expr, $work:expr;)*) => {
@@ -4332,33 +4332,7 @@ control_calls! {
 control_calls! {
     fn loom_stretch_advance(id:u64,tick:scroll::StretchTick) -> scroll::StretchStep = scroll::StretchStep::EMPTY, scroll::advance(id,tick);
     fn loom_glide_new(time:f64,anchor:f64,velocity:f64,edges:ScrollEdges,scale:f64,phase:f64,period:f64) -> GlideResult = GlideResult::MISSING, scroll::glide(time,anchor,velocity,edges,scale,phase,period);
-    fn loom_glide_offset(id:u64,time:f64) -> f64 = 0., crate::with::<GlidePlan,_>(id,|p|p.offset(time)).unwrap_or_default();
-    fn loom_glide_speed(id:u64,time:f64) -> f64 = 0., crate::with::<GlidePlan,_>(id,|p|p.speed(time)).unwrap_or_default();
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_glide_read(id: u64, times: *mut f64, offsets: *mut f64, count: usize) -> bool {
-    guard(false, || {
-        let Some(s) = find::<GlideSamples>(id) else {
-            return false;
-        };
-        if count != s.times.len()
-            || count != s.offsets.len()
-            || overlaps(times, count, offsets, count)
-        {
-            return false;
-        }
-        lend_written(times, count, |t| {
-            lend_written(offsets, count, |o| {
-                let (Some(t), Some(o)) = (t, o) else {
-                    return false;
-                };
-                t.copy_from_slice(&s.times);
-                o.copy_from_slice(&s.offsets);
-                true
-            })
-        })
-    })
+    fn loom_glide_sample(id:u64,time:f64) -> LoomGlideSample = LoomGlideSample::default(), scroll::sample(id,time);
 }
 
 #[cfg(test)]

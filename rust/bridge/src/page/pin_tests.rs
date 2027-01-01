@@ -163,8 +163,6 @@ fn low_level_pins_lead_and_hold_away_from_their_rows() {
 
 #[test]
 fn gliding_pins_sample_each_crossing() {
-    use loom_motion::GlideSamples;
-
     let times: Vec<_> = (0..=20).map(|step| f64::from(step) / 20.).collect();
     let offsets: Vec<_> = (0..=20).map(|step| f64::from(step) * 40.).collect();
     for (start, added) in [(0., 1), (430., 1), (860., 0)] {
@@ -173,10 +171,13 @@ fn gliding_pins_sample_each_crossing() {
         let mut turns = Vec::new();
         bounds.turns(std::iter::empty(), |offset| turns.push(offset));
         let samples = crate::scroll::follow(&times, &offsets, 0., &turns);
-        let path = crate::find::<GlideSamples>(samples.id).unwrap();
-        assert_eq!(path.times.len(), times.len() + added);
-        assert_eq!(path.offsets.len(), path.times.len());
-        for (&time, &offset) in path.times.iter().zip(&path.offsets) {
+        let bytes = crate::find::<Vec<u8>>(samples.id).unwrap();
+        let (pairs, rest) = bytes.as_chunks::<16>();
+        assert!(rest.is_empty());
+        assert_eq!(pairs.len(), times.len() + added);
+        for pair in pairs {
+            let time = f64::from_le_bytes(pair[..8].try_into().unwrap());
+            let offset = f64::from_le_bytes(pair[8..].try_into().unwrap());
             let shift = top(offset) - offset - top(0.);
             assert!((top(0.) + shift - (top(time * 800.) - time * 800.)).abs() <= 0.001);
         }

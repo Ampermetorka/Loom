@@ -1,5 +1,7 @@
 use crate::{LoomBridgeAnswer, REFUSED_ANSWER, find, keep, with};
-use loom_motion::{Edges, GlideFrames, GlidePlan, GlideSamples};
+use loom_motion::{Edges, GlideFrames, GlidePlan};
+#[cfg(test)]
+use loom_motion::GlideSamples;
 pub use loom_runtime::controls::native_scroll::EditorScroll;
 use loom_runtime::controls::{
     paging::{self, Paging},
@@ -55,6 +57,21 @@ impl GlideResult {
             bounce: plan.bounce_time().unwrap_or(f64::NAN),
         }
     }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct LoomGlideSample {
+    pub offset: f64,
+    pub speed: f64,
+}
+
+pub fn sample(id: u64, time: f64) -> LoomGlideSample {
+    with::<GlidePlan, _>(id, |plan| LoomGlideSample {
+        offset: plan.offset(time),
+        speed: plan.speed(time),
+    })
+    .unwrap_or_default()
 }
 
 pub fn glide(
@@ -508,7 +525,7 @@ pub fn stay(
     }
 }
 
-pub(crate) fn crossed(times: &[f64], offsets: &[f64], origin: f64, kinks: &[f64]) -> Option<GlideSamples> {
+pub(crate) fn crossed(times: &[f64], offsets: &[f64], origin: f64, kinks: &[f64]) -> Option<Vec<(f64, f64)>> {
     let count = times.len().min(offsets.len());
     if count > 1_048_576 || kinks.len() > 1_048_576 {
         return None;
@@ -519,9 +536,7 @@ pub(crate) fn crossed(times: &[f64], offsets: &[f64], origin: f64, kinks: &[f64]
         .filter(|v| v.is_finite())
         .collect::<Vec<_>>();
     sorted.sort_by(f64::total_cmp);
-    let mut result = GlideSamples::default();
-    result.times.reserve(count);
-    result.offsets.reserve(count);
+    let mut samples = Vec::with_capacity(count);
     for i in 0..count {
         let track = origin + offsets[i];
         if i > 0 && !sorted.is_empty() {
@@ -529,7 +544,7 @@ pub(crate) fn crossed(times: &[f64], offsets: &[f64], origin: f64, kinks: &[f64]
             let low = sorted.partition_point(|&v| v <= prev.min(track));
             let high = sorted.partition_point(|&v| v < prev.max(track));
             if high > low {
-                if high - low + result.times.len() > 1_048_576 {
+                if high - low + samples.len() > 1_048_576 {
                     return None;
                 }
                 for at in low..high {
@@ -539,23 +554,27 @@ pub(crate) fn crossed(times: &[f64], offsets: &[f64], origin: f64, kinks: &[f64]
                         low + (high - 1 - at)
                     }];
                     let p = (kink - prev) / (track - prev);
-                    result
-                        .times
-                        .push(times[i - 1] + (times[i] - times[i - 1]) * p);
-                    result.offsets.push(prev + (track - prev) * p);
+                    samples.push((
+                        times[i - 1] + (times[i] - times[i - 1]) * p,
+                        prev + (track - prev) * p,
+                    ));
                 }
             }
         }
-        result.times.push(times[i]);
-        result.offsets.push(track);
+        samples.push((times[i], track));
     }
-    Some(result)
+    Some(samples)
 }
 pub fn follow(times: &[f64], offsets: &[f64], origin: f64, kinks: &[f64]) -> LoomBridgeAnswer {
-    keep(
-        |s: &GlideSamples| s.times.len(),
-        || crossed(times, offsets, origin, kinks),
-    )
+    crate::bytes(|| {
+        let samples = crossed(times, offsets, origin, kinks)?;
+        let mut bytes = Vec::with_capacity(samples.len() * 16);
+        for (time, offset) in samples {
+            bytes.extend_from_slice(&time.to_le_bytes());
+            bytes.extend_from_slice(&offset.to_le_bytes());
+        }
+        Some(bytes)
+    })
 }
 pub fn course(id: u64, from: f64, v: f64, top: f64, bottom: f64, height: f64, now: f64) -> f64 {
     if id == 0 {
@@ -572,9 +591,9 @@ mod anchor_tests {
     use super::*;
     #[test]
     fn offset_crossings_follow_backwards_and_forwards_in_order() {
-        let result = crossed(&[1., 2., 3.], &[10., 0., 10.], 5., &[7., 13., 7., 5., 15.]).unwrap();
-        assert_eq!(result.offsets, [15., 13., 7., 7., 5., 7., 7., 13., 15.]);
-        assert_eq!(result.times, [1., 1.2, 1.8, 1.8, 2., 2.2, 2.2, 2.8, 3.]);
+        let (times, offsets): (Vec<_>, Vec<_>) = crossed(&[1., 2., 3.], &[10., 0., 10.], 5., &[7., 13., 7., 5., 15.]).unwrap().into_iter().unzip();
+        assert_eq!(offsets, [15., 13., 7., 7., 5., 7., 7., 13., 15.]);
+        assert_eq!(times, [1., 1.2, 1.8, 1.8, 2., 2.2, 2.2, 2.8, 3.]);
     }
     #[test]
     fn order_preserves_the_earliest_surviving_anchor() {

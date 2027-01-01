@@ -23,7 +23,7 @@ fn plan(velocity: f64, limit: f64, bounces: bool) -> GlideResult {
 }
 
 fn offset(plan: &GlideResult, time: f64) -> f64 {
-    with::<GlidePlan, _>(plan.plan.id, |p| p.offset(time)).unwrap_or_default()
+    sample(plan.plan.id, time).offset
 }
 
 fn moments(plan: &GlideResult, rate: f64) -> impl Iterator<Item = f64> {
@@ -43,8 +43,9 @@ fn a_bridge_glide_moves_one_way_and_rests() {
     assert!(offsets.len() > 10);
     assert!(offsets.is_sorted());
     assert_eq!(offset(&plan, plan.finish), plan.rest);
-    let speed = with::<GlidePlan, _>(plan.plan.id, |p| p.speed(plan.finish));
-    assert_eq!(speed, Some(0.));
+    assert_eq!(sample(plan.plan.id, plan.finish).speed, 0.);
+    let missing = sample(0, 10.);
+    assert_eq!((missing.offset, missing.speed), (0., 0.));
     free(plan.plan.id);
 }
 

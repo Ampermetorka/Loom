@@ -15,13 +15,12 @@ LoomBridgeAnswer loom_horizontal_open(void);
 LoomTurnStep loom_horizontal_turn(uint64_t id, LoomTurnInput event);
 
 typedef struct { LoomBridgeAnswer plan; double anchor, velocity, finish, rest, bounce; } LoomGlideResult;
+typedef struct { double offset, speed; } LoomGlideSample;
 typedef struct { LoomScrollEdges track; double offset, delta, scale, now, timestamp; uint64_t phase; uint8_t action; } LoomStretchTick;
 typedef struct { LoomBridgeAnswer state; double offset; bool settling; } LoomStretchStep;
 LoomStretchStep loom_stretch_advance(uint64_t id, LoomStretchTick tick);
 LoomGlideResult loom_glide_new(double time, double anchor, double velocity, LoomScrollEdges edges, double scale, double phase, double period);
-double loom_glide_offset(uint64_t id, double time);
-double loom_glide_speed(uint64_t id, double time);
-bool loom_glide_read(uint64_t id, double *_Nonnull times, double *_Nonnull offsets, size_t count);
+LoomGlideSample loom_glide_sample(uint64_t id, double time);
 
 typedef struct { double start, track, visible, content; } LoomScrollBar;
 

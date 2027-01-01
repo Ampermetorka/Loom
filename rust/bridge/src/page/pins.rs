@@ -107,8 +107,7 @@ pub(super) fn render(live: &mut LivePage, surface: Surface, settings: &[Input<'_
         pins.read(&live.page, source, &mut follow, surface).ok()?
     };
     pins.render(&mut live.page, &follow, surface, &mut live.metrics, notices, |turns| {
-        let Some(path) = crate::scroll::crossed(&times, &follow.path, follow.native_offset.map_or(0., |(_, y)| y), turns) else { return Vec::new() };
-        path.times.into_iter().zip(path.offsets).collect()
+        crate::scroll::crossed(&times, &follow.path, follow.native_offset.map_or(0., |(_, y)| y), turns).unwrap_or_default()
     }).ok()?;
     super::effects::sync(&mut live.page);
     let scroll_changed = previous != pins.scroll;
