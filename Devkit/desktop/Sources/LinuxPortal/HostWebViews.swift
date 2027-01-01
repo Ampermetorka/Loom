@@ -11,12 +11,12 @@ public final class HostWebViews: PlatformWebViews {
 
     init(helper: String, folder: String) { (self.helper, self.folder) = (helper, folder) }
 
-    static func installed(app: String? = nil, data: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0],
+    static func installed(app: String? = nil, before: String = "telegram", data: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0],
                           environment: [String: String] = ProcessInfo.processInfo.environment, program: String? = Bundle.main.executablePath) -> HostWebViews? {
         let beside = program.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().deletingLastPathComponent().appendingPathComponent("loom-webkit").path }
         guard let helper = environment["LOOM_WEBKIT"] ?? beside, FileManager.default.isExecutableFile(atPath: helper) else { return nil }
         let folder = data.appendingPathComponent(app ?? "org.telegram.loom.desktop").appendingPathComponent("Web")
-        let earlier = data.appendingPathComponent(HostLauncher.applicationID(HostLauncher.desktopFile(environment: environment))).appendingPathComponent("web")
+        let earlier = data.appendingPathComponent(before).appendingPathComponent("web")
         if app != nil, FileManager.default.fileExists(atPath: earlier.path), !FileManager.default.fileExists(atPath: folder.path) {
             try? FileManager.default.createDirectory(at: folder.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             try? FileManager.default.moveItem(at: earlier, to: folder)

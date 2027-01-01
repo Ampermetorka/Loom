@@ -714,7 +714,7 @@ impl Backend for DbusBackend {
     }
 
     fn notify(&mut self, ticket: u64, replaces: u32, call: &Call) -> bool {
-        let entry = super::window::identity().unwrap_or_default();
+        let entry = super::launcher::identity().unwrap_or_default();
         let hints = call.dbus_hints(&entry, |file| notification_file(file, &entry));
         let actions = call.dbus_actions();
         let arguments = ("Telegram", replaces, "telegram", call.summary.as_str(), call.body.as_str(), actions, hints, -1i32);

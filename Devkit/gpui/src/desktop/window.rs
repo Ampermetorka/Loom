@@ -88,13 +88,6 @@ const SOON: f64 = 0.02;
 const SOFTWARE_PACE: f64 = 1. / 30.;
 const UNDRAWN: Duration = Duration::from_secs(2);
 
-static IDENTITY: Mutex<Option<String>> = Mutex::new(None);
-
-#[cfg(target_os = "linux")]
-pub(super) fn identity() -> Option<String> {
-    IDENTITY.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
-}
-
 thread_local! {
     static ATTEND: Cell<Option<extern "C" fn()>> = const { Cell::new(None) };
     #[cfg(target_os = "windows")]
@@ -2646,7 +2639,8 @@ pub(super) fn pane_view(pane: u32, window: &mut Window, cx: &mut Context<Screen>
     wm::apply(pane, window);
     surface::opened();
     surface::set_visible(window.is_visible());
-    if let Some(id) = IDENTITY.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone() {
+    #[cfg(target_os = "linux")]
+    if let Some(id) = super::launcher::identity() {
         window.set_app_id(&id);
     }
     let focus = cx.focus_handle();
@@ -2755,11 +2749,6 @@ fn attend() {
         super::search::attend();
         panes::share_requests();
     }
-}
-
-#[ffi_export]
-pub fn loom_host_identify(id: char_p::Ref<'_>) {
-    *IDENTITY.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(id.to_str().to_owned());
 }
 
 #[cfg(target_os = "windows")]

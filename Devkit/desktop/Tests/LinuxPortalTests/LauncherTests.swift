@@ -1,77 +1,45 @@
+import CLoomHost
 import Foundation
-import PlatformLinux
 import PlatformServices
 import XCTest
 @testable import LinuxPortal
 
 final class LauncherTests: XCTestCase {
-    private func application(_ sent: @escaping (Int64) -> Void) throws -> PlatformApplication {
-        let badge = try XCTUnwrap(LinuxLauncherBadge(desktopFile: "telegram.desktop") {
-            sent($0.count)
+    func testTheLabelReachesTheLauncherAndTheInstalledApplication() {
+        let saved = Platform.current, base = saved.application
+        defer {
+            Platform.install(saved)
+            base.dockBadgeLabel = nil
+        }
+        var labels: [String?] = []
+        Platform.install(LinuxPlatform(portal: nil, notifications: nil, monitors: nil, idle: { 0 }, control: HostWindowControl(watch: { _ in }, quit: {}, badge: { labels.append($0) })))
+        let application = Platform.current.application
+        application.dockBadgeLabel = "2"
+        XCTAssertTrue(LinuxPlatform.run {
+            for label in ["3", "3", "12", "new", nil, "7"] { application.dockBadgeLabel = label }
+            XCTAssertEqual(application.dockBadgeLabel, base.dockBadgeLabel)
+            application.terminate()
+            application.dockBadgeLabel = "8"
             return true
         })
-        let idle = { TimeInterval(0) }
-        return LinuxPlatform(portal: nil, notifications: nil, monitors: nil, idle: idle, launcher: badge).application
+        XCTAssertEqual(labels, ["2", "2", "3", "12", "new", nil, "7", nil])
     }
 
-    private func wait(_ seconds: TimeInterval) {
-        let end = Date().addingTimeInterval(seconds)
-        while Date() < end {
-            _ = RunLoop.main.run(mode: .default, before: .distantPast)
-            Thread.sleep(forTimeInterval: 0.01)
-        }
-    }
-
-    func testTheLabelReachesTheLauncherAndTheInstalledApplication() throws {
-        let base = Platform.current.application
-        defer { base.dockBadgeLabel = nil }
-        var counts: [Int64] = []
-        let application = try application { counts.append($0) }
-        for label in ["3", "3", "12", "new", nil] { application.dockBadgeLabel = label }
-        XCTAssertEqual(counts, [0, 3, 12, 0])
-        application.dockBadgeLabel = "7"
-        XCTAssertEqual(application.dockBadgeLabel, base.dockBadgeLabel)
-    }
-
-    func testTheDesktopFileOfTheProcessIsUsed() {
-        func file(_ environment: [String: String]) -> String { HostLauncher.desktopFile(environment: environment, process: 41) }
-        XCTAssertEqual(file([:]), "telegram.desktop")
-        XCTAssertEqual(file(["FLATPAK_ID": "org.example.App"]), "org.example.App.desktop")
-        XCTAssertEqual(file(["GIO_LAUNCHED_DESKTOP_FILE": "/usr/share/applications/chat.desktop", "GIO_LAUNCHED_DESKTOP_FILE_PID": "41"]), "chat.desktop")
-        XCTAssertEqual(file(["GIO_LAUNCHED_DESKTOP_FILE": "/usr/share/applications/terminal.desktop", "GIO_LAUNCHED_DESKTOP_FILE_PID": "40"]), "telegram.desktop")
-    }
-
-    func testTheWindowHasTheNameOfItsDesktopFile() {
-        XCTAssertEqual(HostLauncher.applicationID("org.example.App.desktop"), "org.example.App")
-        XCTAssertEqual(HostLauncher.applicationID("org.example.App"), "org.example.App")
-        XCTAssertEqual(HostLauncher.applicationID("telegram"), "telegram")
-        XCTAssertEqual(HostLauncher.applicationID("app"), "app")
-        XCTAssertEqual(HostLauncher.applicationID(""), "")
-    }
-
-    func testLauncherUsesTheDesktopIDRelativeToTheApplicationsDirectory() {
-        func file(_ path: String) -> String {
-            HostLauncher.desktopFile(environment: [
-                "XDG_DATA_HOME": "/home/me/.local/share",
-                "XDG_DATA_DIRS": "/usr/local/share:/opt/share/",
-                "GIO_LAUNCHED_DESKTOP_FILE": path,
-                "GIO_LAUNCHED_DESKTOP_FILE_PID": "41"
-            ], process: 41)
-        }
-        XCTAssertEqual(file("/home/me/.local/share/applications/vendor/chat/Telegram.desktop"), "vendor-chat-Telegram.desktop")
-        XCTAssertEqual(file("/opt/share/applications/work/Telegram.desktop"), "work-Telegram.desktop")
-        XCTAssertEqual(file("/tmp/applications/work/Telegram.desktop"), "Telegram.desktop")
+    func testTheApplicationIsIdentifiedByItsDesktopFile() {
+        XCTAssertEqual(HostFiles.text(loom_host_identify()), "telegram")
     }
 
     func testTheCountOnTheSessionBus() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["LOOM_LAUNCHER_SMOKE"] == "1")
         XCTAssertTrue(LinuxPlatform.install())
         let application = Platform.current.application
-        for label in ["3", "120", nil] {
-            application.dockBadgeLabel = label
-            wait(0.3)
-        }
-        application.dockBadgeLabel = "5"
-        wait(3)
+        XCTAssertTrue(LinuxPlatform.run {
+            for label in ["3", "120", nil, "5"] {
+                application.dockBadgeLabel = label
+                Thread.sleep(forTimeInterval: 0.3)
+            }
+            Thread.sleep(forTimeInterval: 3)
+            return true
+        })
     }
 }

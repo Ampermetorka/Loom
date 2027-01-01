@@ -18,9 +18,11 @@ final class HostFiles {
         return loom_file_picture_copy(&bytes, length) ? bytes : []
     }
 
+    static func text(_ length: Int) -> String { String(decoding: answer(length), as: UTF8.self) }
+
     static func mimeType(forFileName name: String) -> String? {
-        let type = answer(loom_file_type(name, folders))
-        return type.isEmpty ? nil : String(decoding: type, as: UTF8.self)
+        let type = text(loom_file_type(name, folders))
+        return type.isEmpty ? nil : type
     }
 
     static func icon(named name: String, pixels: Int) -> PlatformImage? {

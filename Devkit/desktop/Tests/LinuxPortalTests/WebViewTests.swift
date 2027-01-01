@@ -455,8 +455,8 @@ final class WebViewTests: XCTestCase {
     func testThePagesKeepTheirDataInTheFolderOfTheAppAlsoAfterAnUpdate() throws {
         let files = FileManager.default, data = files.temporaryDirectory.appendingPathComponent("web-folder-\(UUID().uuidString)")
         defer { try? files.removeItem(at: data) }
-        func folder(_ started: [String: String] = [:], of app: String? = "org.example.App") -> String? {
-            HostWebViews.installed(app: app, data: data, environment: ["LOOM_WEBKIT": "/bin/sh"].merging(started) { $1 })?.folder
+        func folder(before: String = "telegram", of app: String? = "org.example.App") -> String? {
+            HostWebViews.installed(app: app, before: before, data: data, environment: ["LOOM_WEBKIT": "/bin/sh"])?.folder
         }
         let own = data.appendingPathComponent("org.example.App/Web").path
         XCTAssertEqual(folder(), own)
@@ -467,8 +467,8 @@ final class WebViewTests: XCTestCase {
         }
         XCTAssertEqual(folder(of: nil), data.appendingPathComponent("org.telegram.loom.desktop/Web").path)
         XCTAssertTrue(files.fileExists(atPath: data.appendingPathComponent("telegram/web").path))
-        for started in [[:], ["FLATPAK_ID": "org.example.Other"]] {
-            XCTAssertEqual(folder(started), own)
+        for name in ["telegram", "org.example.Other"] {
+            XCTAssertEqual(folder(before: name), own)
             XCTAssertEqual(files.contents(atPath: own + "/cookies"), Data("telegram".utf8))
             XCTAssertEqual((try files.attributesOfItem(atPath: own)[.posixPermissions] as? NSNumber)?.intValue, 0o700)
         }

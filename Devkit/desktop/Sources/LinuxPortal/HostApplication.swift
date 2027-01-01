@@ -17,12 +17,13 @@ struct HostWindowControl {
         HostMainQueue.wake()
     }
     var icon: (PlatformApplicationIcon?) -> Void = HostWindowIcon.show
+    var badge: (String?) -> Void = { loom_launcher_update($0) }
 }
 
 final class HostApplication: LinuxWindowWatchHost {
     fileprivate static var presence: ((Bool, Bool) -> Void)?
 
-    private static let deviceModel = String(decoding: HostFiles.answer(loom_device_model()), as: UTF8.self)
+    private static let deviceModel = HostFiles.text(loom_device_model())
 
     private final class Window {}
 
@@ -33,6 +34,7 @@ final class HostApplication: LinuxWindowWatchHost {
     private let window = Window()
     private let watch = LinuxWindowWatch()
     private var loop: (() -> Void)?
+    private weak var owner: LinuxApplication?
     private weak var application: LinuxApplication?
     private var isFocused = false
     private var isShown = false
@@ -49,13 +51,16 @@ final class HostApplication: LinuxWindowWatchHost {
     func run(_ application: LinuxApplication, _ loop: @escaping () -> Bool) -> Bool {
         var finished = false
         self.loop = { finished = loop() }
+        owner = application
         application.run()
+        control.badge(nil)
         self.loop = nil
         return finished
     }
 
     func run(_ application: LinuxApplication) {
         self.application = application
+        control.badge(badge)
         control.watch { [weak self] in self?.follow(active: $0, visible: $1) }
         loop?()
         self.application = nil
@@ -102,7 +107,10 @@ final class HostApplication: LinuxWindowWatchHost {
 
     var badge: String? {
         get { base.dockBadgeLabel }
-        set { base.dockBadgeLabel = newValue }
+        set {
+            base.dockBadgeLabel = newValue
+            if owner?.isTerminating != true { control.badge(newValue) }
+        }
     }
     var icon: PlatformApplicationIcon? {
         get { base.icon }

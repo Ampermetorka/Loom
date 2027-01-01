@@ -278,7 +278,6 @@ bool loom_host_run(const char *_Nonnull title, float width, float height,
                    void (*_Nonnull mouse)(uint32_t kind, float x, float y, uint32_t button, uint32_t clicks, uint32_t modifiers),
                    void (*_Nonnull scroll)(float x, float y, float dx, float dy, bool precise, uint32_t modifiers),
                    void (*_Nonnull key)(uint32_t kind, uint32_t code, uint32_t modifiers));
-void loom_host_identify(const char *_Nonnull id);
 void loom_host_keep_shaders(const char *_Nonnull folder);
 void loom_host_title(const char *_Nonnull text);
 void loom_host_on_window(void (*_Nonnull shown)(uint32_t id), void (*_Nonnull closed)(uint32_t id));
@@ -467,6 +466,7 @@ void loom_memory_observe(void (*_Nonnull changed)(uint32_t level));
 void loom_memory_stop(void);
 typedef struct { double seconds; uint64_t memory; bool timed, measured; } LoomProcessUsage;
 LoomProcessUsage loom_process_usage(void);
+void loom_keyboard_languages(void (*_Nonnull found)(const char *_Nonnull language, bool selected));
 void loom_power_observe(uint64_t id, void (*_Nonnull changed)(uint64_t id, bool present, double percentage));
 void loom_power_stop(uint64_t id);
 void loom_session_observe(uint64_t id, void (*_Nonnull event)(uint32_t signal, uint64_t id, int32_t on, uint64_t delay));
@@ -621,7 +621,6 @@ static inline bool loom_copy_picture(uint8_t *_Nonnull data, size_t length) {
 }
 double loom_idle_time(void);
 void loom_keyboard_observe(void (*_Nonnull changed)(void));
-void loom_keyboard_languages(void (*_Nonnull found)(const char *_Nonnull language, bool selected));
 void loom_displays_observe(void (*_Nonnull changed)(void));
 void loom_displays_screens(void (*_Nonnull screen)(LoomScreen screen));
 bool loom_dialog_show(uint32_t id, bool save, uint64_t owner, bool files, bool folders, bool multiple,
@@ -971,8 +970,8 @@ static inline bool loom_tray_publish_menu(uint32_t connection, const char *_Nonn
     return loom_tray_publish(connection, id, title, icon, tooltip, (LoomTrayEntries){entries, count}, (LoomTrayText){text, length});
 }
 void loom_tray_withdraw(uint32_t connection);
-bool loom_launcher_connect(void (*_Nonnull restarted)(void));
-bool loom_launcher_update(const char *_Nonnull uri, int64_t count);
+size_t loom_host_identify(void);
+void loom_launcher_update(const char *_Nullable label);
 typedef struct { uint32_t width, height, uri, modified; } LoomFilePicture;
 LoomFilePicture loom_file_picture(const char *_Nonnull path, uint32_t pixels);
 size_t loom_file_type(const char *_Nonnull file_name, const char *_Nonnull data_folders);
@@ -999,7 +998,6 @@ int32_t loom_programs_frontmost(void);
 uint32_t loom_programs_window(int32_t process);
 void loom_programs_activate(uint32_t window);
 bool loom_keyboard_observe(void (*_Nonnull changed)(void));
-void loom_keyboard_layouts(void (*_Nonnull found)(const char *_Nonnull layouts, const char *_Nonnull variants, int32_t selected));
 typedef struct { const uint8_t *_Nonnull data; size_t length; } LoomSecretBytes;
 typedef struct { uint8_t *_Nonnull data; size_t length; } LoomSecretBuffer;
 void loom_secrets_argument(LoomSecretBytes bytes);

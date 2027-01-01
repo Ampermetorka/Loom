@@ -48,7 +48,7 @@ public final class LinuxPlatform: HostServices {
     public let fonts: PlatformFonts = LinuxFonts()
     public var biometricsAvailable: Bool { fprintVerification?.biometry.isAvailable ?? base.biometricsAvailable }
 
-    init(portal: PortalProxyBus?, notifications: PlatformNotifications?, monitors: LinuxDisplaySource?, idle: @escaping () -> TimeInterval, media: PlatformMediaControls? = nil, statusItem: (() -> PlatformStatusItem)? = nil, launcher: LinuxLauncherBadge? = nil, sounds: HostSounds? = nil, secrets: SecretServiceBus? = nil, keyboard: HostKeyboard? = nil, previewer: LinuxPreviewerBus? = nil, pasteboard: PlatformPasteboard? = nil, workspaceHost: PlatformWorkspace? = nil, control: HostWindowControl = HostWindowControl(), fprint: FprintBus? = nil, session: DesktopSessionBus? = nil, web: HostWebViews? = nil, shortcuts: DesktopShortcutMonitor? = nil, assistive: HostAssistive? = nil, screenCast: PortalScreenCastBus? = nil, appearance: (DesktopAppearance<PortalRGB> & PlatformAccentSource)? = nil, environment: [String: String] = ProcessInfo.processInfo.environment, devices: PlatformCaptureDevices = HostCaptureDevices(), camera: ((String, @escaping (PlatformCameraEvent) -> Void) -> PlatformObservation?)? = nil, permissions: PlatformCapturePermissions? = nil, address: @escaping () -> Data? = HostAddress.current, awake: PortalInhibitBus = HostDisplayAwake()) {
+    init(portal: PortalProxyBus?, notifications: PlatformNotifications?, monitors: LinuxDisplaySource?, idle: @escaping () -> TimeInterval, media: PlatformMediaControls? = nil, statusItem: (() -> PlatformStatusItem)? = nil, sounds: HostSounds? = nil, secrets: SecretServiceBus? = nil, keyboard: (() -> (all: [String], selected: String?)?)? = nil, previewer: LinuxPreviewerBus? = nil, pasteboard: PlatformPasteboard? = nil, workspaceHost: PlatformWorkspace? = nil, control: HostWindowControl = HostWindowControl(), fprint: FprintBus? = nil, session: DesktopSessionBus? = nil, web: HostWebViews? = nil, shortcuts: DesktopShortcutMonitor? = nil, assistive: HostAssistive? = nil, screenCast: PortalScreenCastBus? = nil, appearance: (DesktopAppearance<PortalRGB> & PlatformAccentSource)? = nil, environment: [String: String] = ProcessInfo.processInfo.environment, devices: PlatformCaptureDevices = HostCaptureDevices(), camera: ((String, @escaping (PlatformCameraEvent) -> Void) -> PlatformObservation?)? = nil, permissions: PlatformCapturePermissions? = nil, address: @escaping () -> Data? = HostAddress.current, awake: PortalInhibitBus = HostDisplayAwake()) {
         base = Platform.current
         self.web = web
         fprintVerification = fprint.map { FprintUserVerification(bus: $0, deliver: HostMainQueue.async) }
@@ -76,7 +76,7 @@ public final class LinuxPlatform: HostServices {
         self.camera = camera ?? { device, receive in CameraFrames.observe(receive) { loom_camera_start($0, device, CameraFrames.frame, CameraFrames.finish) } }
         self.notifications = notifications ?? base.notifications
         screens = monitors?.makeScreens() ?? base.screens
-        input = HostInput(base: base.input, idle: idle, languages: keyboard?.languages ?? { nil }, shortcuts: shortcuts)
+        input = HostInput(base: base.input, idle: idle, languages: keyboard ?? { nil }, shortcuts: shortcuts)
         mediaControls = media ?? base.mediaControls
         screenSharing = base.screenSharing ?? HostScreenShare(environment: environment, portal: screenCast, makeSurface: { LinuxPlatform.makeSharePreview() })
         fallbackSearchIndex = (base as? LinuxPlatform)?.fallbackSearchIndex ?? base.searchIndex
@@ -86,7 +86,7 @@ public final class LinuxPlatform: HostServices {
         self.sounds = sounds.map { LinuxFeedback(cursorHost: $0, soundHost: $0) } ?? base.sounds
         self.secrets = secrets.map { SecretServiceSecrets(bus: $0) } ?? base.secrets
         host = HostApplication(base: base.application, status: statusItem, appearance: appearance, control: control)
-        linux = LinuxApplication(host: host, launcher: launcher, displayAwake: portal.map { _ in PortalDisplayAwake(bus: awake) })
+        linux = LinuxApplication(host: host, displayAwake: portal.map { _ in PortalDisplayAwake(bus: awake) })
     }
 
     public static var speak: (String) -> Void = { _ in }
@@ -167,20 +167,19 @@ public final class LinuxPlatform: HostServices {
         let monitors = HostMonitors.connect()
         let media = HostMediaControls.connect(deliver: HostMainQueue.async)
         let status = HostStatusItem.connect()
-        let launcher = HostLauncher.connect()
         let secrets = HostSecretBus.connect()
         let keyboard = HostKeyboard.connect()
         let previewer = HostPreviewer.connect()
         let pasteboard = HostPasteboard.connect(schedule: HostMainQueue.async)
         let fprint = HostFprintBus.connect()
-        loom_host_identify(HostLauncher.applicationID())
-        let platform = LinuxPlatform(portal: portal, notifications: notifications, monitors: monitors, idle: systemIdleTime(), media: media, statusItem: status, launcher: launcher, sounds: HostSounds(), secrets: secrets, keyboard: keyboard, previewer: previewer, pasteboard: pasteboard, fprint: fprint, session: HostSessionBus.shared, web: HostWebViews.installed(app: app), shortcuts: globalShortcuts(),
+        let id = HostFiles.text(loom_host_identify())
+        let platform = LinuxPlatform(portal: portal, notifications: notifications, monitors: monitors, idle: systemIdleTime(), media: media, statusItem: status, sounds: HostSounds(), secrets: secrets, keyboard: keyboard, previewer: previewer, pasteboard: pasteboard, fprint: fprint, session: HostSessionBus.shared, web: HostWebViews.installed(app: app, before: id), shortcuts: globalShortcuts(),
                                      assistive: HostAssistive { text in HostMainQueue.async { speak(text) } }, screenCast: portal,
                                      appearance: HostAppearance(observe: HostPortalBus.shared.observeAppearance),
                                      permissions: capturePermissions(portal: portal, base: Platform.current.capturePermissions))
         platform.search = HostSearchBus.install(searchProvider)
         Platform.install(platform)
-        return portal != nil || notifications != nil || monitors != nil || media != nil || status != nil || launcher != nil || secrets != nil || keyboard != nil || previewer != nil || pasteboard != nil || fprint != nil
+        return portal != nil || notifications != nil || monitors != nil || media != nil || status != nil || secrets != nil || keyboard != nil || previewer != nil || pasteboard != nil || fprint != nil
     }
 }
 

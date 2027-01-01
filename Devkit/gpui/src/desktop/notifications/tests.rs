@@ -332,7 +332,7 @@ fn notifications_keep_their_actions_hints_and_replies() {
     let (daemon, address) = bus::testing::daemon();
     let (service, calls) = server(&address);
     let (receive, events) = told();
-    super::super::window::loom_host_identify(c"telegram".into());
+    super::super::launcher::identify("telegram");
     let connection = connect(bus::testing::client(&address), receive).unwrap();
     service.reply(&next(&calls, "GetCapabilities").header(), &vec!["actions", "body", "body-markup", "inline-reply", "sound"]).unwrap();
     wait_for(&events, |event| matches!(event, Event::Ready));
@@ -426,7 +426,7 @@ fn empty_entry_falls_back_to_host_identity() {
     let (daemon, address) = bus::testing::daemon();
     let (service, calls) = server(&address);
     let (receive, events) = told();
-    super::super::window::loom_host_identify(c"org.telegram.desktop".into());
+    super::super::launcher::identify("org.telegram.desktop.desktop");
     let connection = connect(bus::testing::client(&address), receive).unwrap();
     service.reply(&next(&calls, "GetCapabilities").header(), &vec!["body"]).unwrap();
     wait_for(&events, |event| matches!(event, Event::Ready));
