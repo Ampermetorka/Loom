@@ -921,20 +921,11 @@ static CABasicAnimation *arcTrack(NSString *path, double from, double to, double
     return a;
 }
 
-@interface LoomArcLayer : CAShapeLayer
-@property (nonatomic, strong) CAAnimation *turn;
-@property (nonatomic, strong) CAAnimation *sweep;
-@end
-
-@implementation LoomArcLayer
-@end
-
-static void updateArc(CALayer *layer, const LayerStyle *s, NSHashTable<LoomArcLayer *> *arcs) {
-    LoomArcLayer *shape = (LoomArcLayer *)layer.sublayers.firstObject;
+static void updateArc(CALayer *layer, const LayerStyle *s) {
+    CAShapeLayer *shape = (CAShapeLayer *)layer.sublayers.firstObject;
     BOOL fresh = !shape;
     if (fresh) {
-        shape = LoomArcLayer.layer;
-        [arcs addObject:shape];
+        shape = CAShapeLayer.layer;
         shape.fillColor = nil;
         shape.lineCap = kCALineCapRound;
         shape.strokeEnd = 0;
@@ -959,7 +950,7 @@ static void updateArc(CALayer *layer, const LayerStyle *s, NSHashTable<LoomArcLa
         a.repeatCount = HUGE_VALF;
         a.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
         a.beginTime = now;
-        shape.turn = a;
+        a.removedOnCompletion = NO;
         [shape addAnimation:a forKey:@"progressRotation"];
     }
     if (s->args[2] < 0) {
@@ -977,11 +968,10 @@ static void updateArc(CALayer *layer, const LayerStyle *s, NSHashTable<LoomArcLa
         group.repeatCount = HUGE_VALF;
         group.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
         group.beginTime = now;
-        shape.sweep = group;
+        group.removedOnCompletion = NO;
         [shape addAnimation:group forKey:@"progressIndefinite"];
     } else {
-        if (!fresh && shape.strokeEnd == s->args[2] && !shape.sweep) return;
-        shape.sweep = nil;
+        if (!fresh && shape.strokeEnd == s->args[2] && ![shape animationForKey:@"progressIndefinite"]) return;
         [shape removeAnimationForKey:@"progressIndefinite"];
         shape.strokeEnd = s->args[2];
         CABasicAnimation *a = arcTrack(@"strokeEnd", s->args[3], s->args[2], s->args[4]);
@@ -1450,7 +1440,6 @@ id LoomMacPaintGrown(CGFloat scale, CALayerContentsGravity gravity, BOOL clips, 
     NSMutableArray<LoomDisplayLayer *> *_poolRes;
     NSMutableArray<LoomDisplayLayer *> *_plainPool;
     NSMutableArray<LoomDisplayShapeLayer *> *_shapePool;
-    NSHashTable<LoomArcLayer *> *_arcs;
     NSMutableDictionary<NSData *, CAKeyframeAnimation *> *_loops;
     NSMutableArray<LoomDisplayGradientLayer *> *_gradientPool;
     NSUInteger _clean28, _clean4, _cleanRes, _cleanPlain, _cleanShape, _cleanGrad;
@@ -2017,21 +2006,6 @@ static void finishPooledLayers(LoomMacDisplay *display) {
     if (_prepared) CFRelease(_prepared);
     if (_preparedSources) CFRelease(_preparedSources);
     if (_inputs) CFRelease(_inputs);
-}
-
-- (void)reviveArcs {
-    for (LoomArcLayer *shape in _arcs) {
-        if (!shape.superlayer) continue;
-        double now = [shape convertTime:CACurrentMediaTime() fromLayer:nil];
-        if (shape.turn && ![shape animationForKey:@"progressRotation"]) {
-            shape.turn.beginTime = now;
-            [shape addAnimation:shape.turn forKey:@"progressRotation"];
-        }
-        if (shape.sweep && ![shape animationForKey:@"progressIndefinite"]) {
-            shape.sweep.beginTime = now;
-            [shape addAnimation:shape.sweep forKey:@"progressIndefinite"];
-        }
-    }
 }
 
 - (NSString *)fallbackReason { return _fallbackReason; }
@@ -2679,8 +2653,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
     switch (s->kind) {
         case rotatingArc:
             if (dl) dl->_dirty |= LoomDirtyUnpoolable;
-            if (!display->_arcs) display->_arcs = NSHashTable.weakObjectsHashTable;
-            updateArc(layer, s, display->_arcs);
+            updateArc(layer, s);
             break;
         case vectorBitmap:
             if (dl) dl->_dirty |= LoomDirtyUnpoolable;
