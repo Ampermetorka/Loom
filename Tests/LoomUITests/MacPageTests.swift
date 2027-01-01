@@ -1356,6 +1356,27 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(app.value(of: "taps"), .int(2))
     }
 
+    func testADoubleClickReachesADirectPageThatAlsoDrags() throws {
+        let document = try LoomCompiler.compile("""
+            state doubles = 0
+            Rect().fill(.accent).frame(width: 80, height: 40).onDoubleTap { doubles += 1 }.onDrag {}
+            """)
+        let app = LoomApplicationPage(id: "double", document: document, context: context(.light, nil), initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 80, height: 40), trust: .app)
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView), window = self.window(host.frame, host)
+        defer { app.page?.close(); window.close() }
+        app.onFailure = { XCTFail(String(describing: $0)) }
+        app.startSources()
+        host.updateNow()
+        for (clicks, doubles) in [(1, 0), (2, 1), (1, 1)] {
+            for (type, press) in [(NSEvent.EventType.leftMouseDown, host.mouseDown), (.leftMouseUp, host.mouseUp)] {
+                press(try XCTUnwrap(NSEvent.mouseEvent(with: type, location: CGPoint(x: 40, y: 20), modifierFlags: [], timestamp: 1,
+                                                       windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: clicks, pressure: 1)))
+            }
+            XCTAssertEqual(app.value(of: "doubles"), .int(doubles))
+        }
+    }
+
     func testBothPagesOpenTheSameTextMenuAndCopyTheSameText() throws {
         let document = try LoomCompiler.compile("""
             state link = ""

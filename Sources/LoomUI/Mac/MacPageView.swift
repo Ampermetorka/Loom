@@ -1366,7 +1366,7 @@ package final class LoomMacPageView: LoomTextInputView, LoomRuntimeDelegate, Loo
     package override func mouseUp(with event: NSEvent) {
         if hostTakes(event) || pressDropped { return }
         if windowPress != nil, event.modifierFlags.contains(.control) || !pressReachesWindow(event.locationInWindow) { pointer(7, event, []) }
-        else { pointer(1, event, [.null, .bool(false)]) }
+        else { pointer(1, event, [.null, .bool(false), .int(event.clickCount)]) }
         windowPress = nil
     }
     package override func mouseDragged(with event: NSEvent) {
