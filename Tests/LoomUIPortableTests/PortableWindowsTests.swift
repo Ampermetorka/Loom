@@ -610,22 +610,5 @@ final class PortableWindowsTests: XCTestCase {
         _ = window.send(HostEvent(.moved, in: window, at: .zero))
         XCTAssertEqual(left, 1)
     }
-
-    func testAWindowOverAnotherKnowsThePointerThatTheOtherOneHeardLast() {
-        let overlay = Window(size: CGSize(width: 240, height: 140)), stranger = Window(size: CGSize(width: 200, height: 100))
-        window.setFrameOrigin(CGPoint(x: 50, y: 60))
-        overlay.setFrameOrigin(CGPoint(x: 30, y: 40))
-        overlay.pointerHost = window
-        func hear(_ kind: LoomEventKind, _ window: LoomViewWindow, _ x: CGFloat, _ y: CGFloat) { _ = window.send(HostEvent(kind, in: window, at: CGPoint(x: x, y: y))) }
-        hear(.primaryDragged, window, 10, 20)
-        XCTAssertEqual([window, overlay, stranger].map(\.mouseLocationOutsideOfEventStream), [CGPoint(x: 10, y: 20), CGPoint(x: 30, y: 40), CGPoint(x: -1, y: -1)])
-        hear(.moved, overlay, 5, 6)
-        XCTAssertEqual([window, overlay].map(\.mouseLocationOutsideOfEventStream), [CGPoint(x: -15, y: -14), CGPoint(x: 5, y: 6)])
-        hear(.moved, window, 7, 8)
-        hear(.exited, overlay, -1, -1)
-        XCTAssertEqual([window, overlay].map(\.mouseLocationOutsideOfEventStream), [CGPoint(x: 7, y: 8), CGPoint(x: 27, y: 28)])
-        hear(.moved, stranger, 1, 2)
-        XCTAssertEqual([window, stranger].map(\.mouseLocationOutsideOfEventStream), [CGPoint(x: 7, y: 8), CGPoint(x: 1, y: 2)])
-    }
 }
 #endif

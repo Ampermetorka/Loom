@@ -619,16 +619,7 @@ open class LoomViewWindow: NSObject, LoomHostWindow {
     public var contentView: LoomHostView? { root }
     public var firstResponder: LoomFocusTarget? { focusTarget }
     open var selectedText: String? { nil }
-    public weak var pointerHost: LoomViewWindow?
-    private static weak var underPointer: LoomViewWindow?
-    private var pointer = CGPoint(x: -1, y: -1)
-    public var mouseLocationOutsideOfEventStream: CGPoint {
-        get {
-            guard let other = Self.underPointer, other !== self, pointerHost === other || other.pointerHost === self else { return pointer }
-            return convertPoint(fromScreen: other.convertPoint(toScreen: other.pointer))
-        }
-        set { (pointer, Self.underPointer) = (newValue, self) }
-    }
+    public var mouseLocationOutsideOfEventStream = CGPoint(x: -1, y: -1)
     package weak var dragTarget: LoomHostView?
     public let windowNumber: Int
     public var origin = CGPoint.zero
@@ -676,7 +667,6 @@ open class LoomViewWindow: NSObject, LoomHostWindow {
         }
     }
 
-    package func pointerLeft(at point: CGPoint) { pointer = point }
     open func setFrameOrigin(_ origin: CGPoint) { self.origin = origin }
     public func convertPoint(toScreen point: CGPoint) -> CGPoint { CGPoint(x: point.x + origin.x, y: point.y + origin.y) }
     public func convertPoint(fromScreen point: CGPoint) -> CGPoint { CGPoint(x: point.x - origin.x, y: point.y - origin.y) }
