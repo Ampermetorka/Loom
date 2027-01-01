@@ -611,6 +611,24 @@ fn words_touching_an_emoji_keep_their_marks_in_both_presentations() {
 }
 
 #[test]
+fn the_information_emoji_separates_words_even_though_its_base_is_a_letter() {
+    let (folder, system) = (Folder::new(&[]), Arc::new(fake()));
+    let speller = folder.served(&system);
+    assert_eq!(ranges(&speller, "ℹ️wrold hello"), [2..7]);
+    assert_eq!(ranges(&speller, "wroldℹ️мошина"), [0..5, 7..13]);
+    assert_eq!(ranges(&speller, "helloℹ️привет"), []);
+}
+
+#[test]
+fn the_number_sign_keycap_is_not_a_hashtag() {
+    let (folder, system) = (Folder::new(&[]), Arc::new(fake()));
+    let speller = folder.served(&system);
+    assert_eq!(ranges(&speller, "#️⃣wrold"), [3..8]);
+    assert_eq!(ranges(&speller, "#\u{20e3}мошина"), [2..8]);
+    assert_eq!(ranges(&speller, "#wrold #️⃣#wrold #️⃣@wrold"), []);
+}
+
+#[test]
 fn only_the_wrong_part_of_a_word_with_a_hyphen_is_marked_at_once() {
     let (folder, system) = (Folder::new(&[]), Arc::new(fake()));
     let speller = folder.served(&system);
