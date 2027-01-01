@@ -204,6 +204,56 @@ fn a_list_with_something_raised_in_a_row_follows_a_pull_past_either_end() {
 }
 
 #[test]
+fn a_slide_goes_on_from_where_a_scrolled_frame_left_the_rows() {
+    let page = motion_tests::hosted(motion_tests::test_page(r##"
+        ScrollView {
+            List(spacing: 0) {
+                for i in range(20) key i {
+                    ZStack {
+                        Rect().fill("#3388cc").frame(width: 116, height: 150)
+                        if i % 3 == 1 { Rect().fill("#ff0000").frame(width: 40, height: 40).aboveNatives() }
+                    }.frame(height: 150)
+                }.rowHeight(150)
+            }
+        }.scrollIndicators(false).fillWidth().fillHeight()
+    "##));
+    let scroll = crate::with_page_snapshot(page, |s| s.session.instances().iter().position(|one| one.kind == Kind::Scroll as u8)).flatten().unwrap() as u32;
+    for raised in [false, true] {
+        let id = open().id;
+        assert_eq!(super::raise_in_scrolls(id, raised), Some(()));
+        scroll_on(page, scroll, true);
+        assert!(present(id, page, 2., 1, keep_layers).is_some());
+        let mut kept = 0;
+        for by in [7_i64, 9, -12, 15, -4, -10, 6] {
+            let mut packet = motion_tests::packet(None, Some(scroll));
+            let end = packet.len() - 8;
+            packet[end..].copy_from_slice(&by.to_le_bytes());
+            packet[60] = 16;
+            assert_eq!(step(page, Some(&packet), Output::Host).state, crate::DONE);
+            assert!(present(id, page, 2., 1, keep_layers).is_some());
+            let state = crate::find::<Mutex<Presenter>>(id).unwrap();
+            kept += usize::from(state.lock().unwrap().slide.as_ref().is_some_and(|plan| plan.slid.is_some()));
+            let other = open().id;
+            assert_eq!(super::raise_in_scrolls(other, raised), Some(()));
+            assert!(present(other, page, 2., 2, keep_layers).is_some());
+            let drawn = layers_on_page(other, 2);
+            for distance in [3., -2., 0.] {
+                if slide::slide(id, page, scroll, distance, 2., 1, keep_layers) != Some(true) { continue }
+                for (key, frame) in layers_on_page(id, 1).iter().filter(|(_, frame)| matches!(frame[2], 40. | 116.)) {
+                    if let Some(new) = drawn.get(key) {
+                        assert_eq!(frame[1], new[1] - distance, "raised {raised}, {by}, {distance}");
+                    }
+                }
+            }
+            assert!(crate::free(other));
+        }
+        assert!(kept > 0, "raised {raised}: no frame was slid");
+        assert!(crate::free(id));
+    }
+    assert!(crate::free(page));
+}
+
+#[test]
 fn a_held_row_keeps_its_content_in_place_while_the_list_scrolls() {
     static SENT: Mutex<Option<HashMap<u64, Style>>> = Mutex::new(None);
     extern "C" fn keep(_: usize, event: u32, id: u64, _: u64, _: u32, style: &Style, _: *const u8, _: usize, _: *const u64, _: usize) -> bool {

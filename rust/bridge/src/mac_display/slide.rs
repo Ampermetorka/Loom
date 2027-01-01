@@ -8,6 +8,7 @@ pub(super) struct Plan {
     scroll: u32,
     planes: Vec<Plane>,
     range: [f64; 2],
+    shown: f64,
     pub(super) slid: Option<f64>,
 }
 
@@ -123,6 +124,7 @@ impl Presenter {
             send(sink, ctx, 2, self.previous.nodes[at].0, &node);
             self.previous.nodes[at].1 = node;
         }
+        if let Some(plan) = &mut self.slide { plan.shown = distance; }
         self.move_planes(distance, ctx, sink);
         send_style(sink, ctx, 5, 0, &Style::default());
     }
@@ -201,7 +203,7 @@ fn plan(tree: &Tree, s: &Snapshot<'_, '_>, scroll: u32, (pinned, range): &Free, 
         }
         planes.push(Plane { parent: *parent, parent_at, fixed });
     }
-    (!planes.is_empty()).then_some(Plan { scroll, planes, range: *range, slid: None })
+    (!planes.is_empty()).then_some(Plan { scroll, planes, range: *range, shown: 0., slid: None })
 }
 
 pub(crate) fn slide(handle: u64, page: u64, scroll: u32, distance: f64, scale: f64, ctx: usize, sink: Sink) -> Option<bool> {
@@ -225,6 +227,7 @@ pub(crate) fn slide(handle: u64, page: u64, scroll: u32, distance: f64, scale: f
         super::recycle(&mut state.inside);
     }
     let Some(plan) = &state.slide else { return Some(false) };
+    let distance = plan.shown + distance;
     if distance < plan.range[0] || distance > plan.range[1] {
         return Some(false);
     }
