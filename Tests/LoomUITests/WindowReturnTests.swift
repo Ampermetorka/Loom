@@ -135,7 +135,7 @@ final class WindowReturnTests: XCTestCase {
         XCTAssertTrue(shown.isVisible)
         let view = LoomView(document: try LoomCompiler.compile("Text(\"x\").shader(\"shimmer\", animated: true).id(\"v\")"), frame: holder.bounds, trust: .app)
         view.updateNow()
-        let shader = try XCTUnwrap((view.element(id: "v")?.renderObject as? LoomLayer)?.shader)
+        let shader = try XCTUnwrap(view.mountedLayer("v")?.shader)
         XCTAssertFalse(LoomShaderTicker.shared.isRunning)
         let draws = shader.draws
         holder.addSubview(view)

@@ -716,7 +716,7 @@ public final class LoomRustSession {
         return true
     }
 
-    public var isHandlingDirectInput: Bool { pageSession?.directInput == true }
+    public var isHandlingDirectInput: Bool { !isDirectInputSuppressed && pageSession?.directInput == true }
     public private(set) var userActions: UInt64 = 0
     public private(set) var userActionUptime: Double = 0
     private var directInputSuppressed = 0
@@ -1851,27 +1851,23 @@ public final class LoomRustSession {
         }
         guard reply != nil || reader.isAtEnd else { return nil }
         failure = nil
-        let isPointer = command.first == .string("pointer") || command.first == .string("pointerWithRipples") || command.first == .string("pointerDown")
-        let pointerKind = isPointer ? command.dropFirst().first?.asList?.first?.asInt : nil
-        if pointerKind == 0 || pointerKind == 7 { countedPress = false }
-        if command.first != .string("send"), runtime?.isDirectInputSuppressed != true {
-            if pointerKind == 0 {
-                if activated || !changed.isEmpty {
-                    countedPress = true
+        if command.first != .string("send"), activated || !changed.isEmpty || countedPress {
+            let kind = command.dropFirst().first?.asList?.first?.asInt
+            if trust == .app {
+                if activated || !changed.isEmpty && (kind == 0 || kind == 1) { runtime?.countUserAction() }
+            } else {
+                let pointer = command.first == .string("pointer") || command.first == .string("pointerWithRipples") || command.first == .string("pointerDown")
+                let press = pointer && (kind == 0 || kind == 1)
+                let repeatPress = press && kind == 1 && countedPress
+                if press || pointer && kind == 7 {
+                    countedPress = kind == 0 && (activated || !changed.isEmpty) && !isDirectInputSuppressed
+                }
+                if repeatPress {
+                    if activated { runtime?.refreshUserActionUptime() }
+                } else if activated || press && !changed.isEmpty {
                     runtime?.countUserAction()
                 }
-            } else if pointerKind == 1 {
-                let already = countedPress
-                countedPress = false
-                if activated || !changed.isEmpty {
-                    if !already { runtime?.countUserAction() }
-                    else if activated { runtime?.refreshUserActionUptime() }
-                }
-            } else if activated {
-                runtime?.countUserAction()
             }
-        } else if pointerKind == 1 {
-            countedPress = false
         }
         if !changed.isEmpty { dirty = true; changesFromRender = command.first == .string("render") }
         let pageID = actions.isEmpty ? nil : handle?.id

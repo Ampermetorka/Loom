@@ -432,10 +432,10 @@ public extension LoomPageView {
 }
 
 extension LoomPageView {
-    func suppressDirectInputIfNeeded(_ event: LoomInputEvent) -> Bool {
-        let session = rowSession ?? runtime
-        guard session.trust != .app, LoomDeveloperInput.matches(event) else { return false }
+    func suppressDirectInputIfNeeded(_ event: LoomInputEvent) -> LoomRustSession? {
+        let session = runtime
+        guard session.trust != .app, LoomDeveloperInput.matches(event) else { return nil }
         session.beginSuppressingDirectInput()
-        return true
+        return session
     }
 }

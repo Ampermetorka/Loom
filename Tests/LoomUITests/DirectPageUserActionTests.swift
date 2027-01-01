@@ -202,6 +202,40 @@ final class DirectPageUserActionTests: LoomUITestCase {
         XCTAssertFalse(pageView.isHandlingDirectInput)
     }
 
+    func testAutomationNeverGrantsActivationThenRealClickGrantsExactlyOne() throws {
+        for trust in [LoomTrust.untrusted, .user] {
+            var calls: [Bool] = []
+            var libraries = LoomLibraries([LoomLibrary(name: "probe", summary: "", functions: [
+                LoomFunction("note", kind: .action, access: .public, summary: "")
+            ])])
+            weak var host: LoomMacPageView?
+            libraries.implementAction("probe.note") { _, _ in calls.append(host?.isHandlingDirectInput == true) }
+            let (page, direct, _) = try makeDirectPage("""
+                import probe
+                state text = ""
+                VStack {
+                    Button("Try") { probe.note() }.id("btn")
+                    TextField("Type", text: $text).frame(width: 160, height: 32).id("input")
+                }
+                """, libraries: libraries, trust: trust)
+            host = direct
+            let button = try XCTUnwrap(page.findTappable("btn"))
+            XCTAssertTrue(page.automationTap(button))
+            page.tap(button)
+            XCTAssertTrue(page.automationTap("btn"))
+            XCTAssertTrue(page.automationType("a", into: "input"))
+            direct.updateNow()
+            XCTAssertEqual(page.value(of: "text"), .string("a"))
+            XCTAssertEqual(calls, [false, false, false])
+            XCTAssertEqual(page.userActions, 0)
+            XCTAssertEqual(page.userActionUptime, 0)
+            let rect = try XCTUnwrap(page.pageRect(id: "btn"))
+            click(direct, CGPoint(x: rect.midX, y: rect.midY))
+            XCTAssertEqual(calls, [false, false, false, true])
+            XCTAssertEqual(page.userActions, 1)
+        }
+    }
+
     func testNonPressEventsAndDeveloperToolsNeverCountOnUntrustedDirectPage() throws {
         var directObserved = false
         var publishSource: ((LoomCore.Value) -> Void)?

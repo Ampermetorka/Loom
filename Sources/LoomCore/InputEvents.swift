@@ -128,9 +128,7 @@ public enum LoomDeveloperInput {
     @_spi(LoomTools) public static var isActive: Bool { depth > 0 }
 
     @_spi(LoomTools) public static func perform<T>(_ body: () throws -> T) rethrows -> T {
-        depth += 1
-        defer { depth -= 1 }
-        return try body()
+        try performInternal(body)
     }
 
     @_spi(LoomTools) public static func mark(_ event: LoomInputEvent) {

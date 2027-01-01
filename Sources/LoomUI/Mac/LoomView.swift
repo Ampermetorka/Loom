@@ -8,6 +8,22 @@ public struct LoomRenderCounters: Equatable {
     public var walked = 0, painted = 0, motionPainted = 0, moved = 0, flatPainted = 0, textRasterized = 0, liveTextDrawn = 0, skippedRevisits = 0
 }
 
+extension LoomPageView {
+    func useFrameTimers() {
+        runtime.actionTimerClock = { [weak self] _, interval, fire in
+            if self?.runtime.keepsTimers == true { return nil }
+            var elapsed = 0.0
+            return self?.loomFrames(maxFps: min(30, max(1, 1 / interval))) { dt in
+                elapsed += dt
+                if elapsed + 0.001 >= interval {
+                    elapsed = elapsed < interval ? 0 : elapsed.truncatingRemainder(dividingBy: interval)
+                    fire()
+                }
+            }
+        }
+    }
+}
+
 extension LoomView: LoomHitWalkHost {}
 extension LoomView: LoomScaledDocument {}
 
@@ -814,19 +830,7 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
         if let margin = margins.list { lazyMargin = margin }
         syncShaderLibrary()
         if !LoomPlugins.factories.isEmpty || runtime.document.hasRowPins || runtime.document.hasScrollPaths { attachPlugins() }
-        if native?.usesFrameTimers == true {
-            runtime.actionTimerClock = { [weak self] _, interval, fire in
-                if self?.runtime.keepsTimers == true { return nil }
-                var elapsed = 0.0
-                return self?.loomFrames(maxFps: min(30, max(1, 1 / interval))) { dt in
-                    elapsed += dt
-                    if elapsed + 0.001 >= interval {
-                        elapsed = elapsed < interval ? 0 : elapsed.truncatingRemainder(dividingBy: interval)
-                        fire()
-                    }
-                }
-            }
-        }
+        if native?.usesFrameTimers == true { useFrameTimers() }
         if startsSources { runtime.activateSources() }
         #if DEBUG
         liveAppearance = native?.liveAppearance?.observe { [weak self] in
@@ -2261,7 +2265,7 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
 
     public override func rightMouseDown(with event: NSEvent) {
         let suppressed = suppressDirectInputIfNeeded(event)
-        defer { if suppressed { runtime.endSuppressingDirectInput() } }
+        defer { suppressed?.endSuppressingDirectInput() }
         releasePointerLock()
         let point = convert(event.locationInWindow, from: nil)
         if onHostSecondaryPointer?(event, point) == true { return }
@@ -2385,7 +2389,7 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
 
     public override func mouseDown(with event: NSEvent) {
         let suppressed = suppressDirectInputIfNeeded(event)
-        defer { if suppressed { runtime.endSuppressingDirectInput() } }
+        defer { suppressed?.endSuppressingDirectInput() }
         if scenePress {
             scenePress = false
             _ = rustPage?.scenePointer(8, .zero)
@@ -2617,7 +2621,7 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
 
     public override func mouseUp(with event: NSEvent) {
         let suppressed = suppressDirectInputIfNeeded(event)
-        defer { if suppressed { runtime.endSuppressingDirectInput() } }
+        defer { suppressed?.endSuppressingDirectInput() }
         if let pluginPress { self.pluginPress = nil; _ = pluginPress.mouseUp(self, at: convert(event.locationInWindow, from: nil)); return }
         let pageInput = rustDeferredLayout || rustPress
         if pageInput, hostTakesPagePointer(event) { return }
@@ -2740,7 +2744,7 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
     public func routeGameKey(_ event: LoomInputEvent, down: Bool) {
         guard let event = event as? NSEvent else { return }
         let suppressed = suppressDirectInputIfNeeded(event)
-        defer { if suppressed { runtime.endSuppressingDirectInput() } }
+        defer { suppressed?.endSuppressingDirectInput() }
         guard !down || allowsKeys else { return }
         if down, event.keyCode == 53 { releasePointerLock() }
         if pluginOrSceneKey(event, down: down) { return }
@@ -2754,7 +2758,7 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
 
     public override func keyDown(with event: NSEvent) {
         let suppressed = suppressDirectInputIfNeeded(event)
-        defer { if suppressed { runtime.endSuppressingDirectInput() } }
+        defer { suppressed?.endSuppressingDirectInput() }
         guard allowsKeys else { return }
         if event.keyCode == 53, rustPress { return cancelPressForReorder() }
         if documentTextInput != nil { return super.keyDown(with: event) }

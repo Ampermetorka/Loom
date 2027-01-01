@@ -11,6 +11,20 @@ final class DirectPageAddonLimitsTests: LoomUITestCase {
         func perform(_ kind: LoomHapticKind, timing: LoomHapticTiming) { calls.append(kind) }
     }
 
+    func testAppOnlyMeasuresUpdatesWhileObserved() throws {
+        let view = try openPage("state count = 0\nText(count)", trust: .app)
+        XCTAssertEqual(view.metrics.lastLayout, 0)
+        var observed = 0.0
+        view.onUpdate = { observed = $0.lastLayout }
+        view.set("count", .int(1))
+        view.updateNow()
+        XCTAssertGreaterThan(observed, 0)
+        view.onUpdate = nil
+        view.set("count", .int(2))
+        view.updateNow()
+        XCTAssertEqual(view.metrics.lastLayout, observed)
+    }
+
     func testUntrustedDirectPageReportsUpdateMetricsAndLimitExceeded() throws {
         let document = try LoomCompiler.compile("""
             state count = 1
