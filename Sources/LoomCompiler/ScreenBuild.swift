@@ -76,7 +76,7 @@ public enum LoomScreenBuild {
     }
 
     private static func build(_ request: [String: String], prepare: () throws -> (String, LoomLibraries)) throws -> (Reply, Data?) {
-        let input = Array(try JSONEncoder().encode(request))
+        let input = Array(try JSONEncoder().encode(request.merging(["operation": "build"]) { _, new in new }))
         var registry: LoomLibraries?
         let bytes = try withoutActuallyEscaping(prepare) { prepare in
             try CompilerReply.run(input, fixture: { bytes in
@@ -94,7 +94,7 @@ public enum LoomScreenBuild {
                     if bytes.isEmpty { return try? Array(JSONEncoder().encode(["error": String(describing: error)])) }
                     return Array("does not decode with the bundled limits (maxDepth \(DecodeLimits.bundled.maxDepth)): \(error)".utf8)
                 }
-            }, build: true)
+            })
         }
         guard let split = bytes.firstIndex(of: 10) else { throw LoomBridgeError.failed }
         let reply = try JSONDecoder().decode(Reply.self, from: Data(bytes[..<split]))

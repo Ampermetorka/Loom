@@ -19,13 +19,20 @@ struct Checkout {
     longest: Duration,
 }
 
-pub(crate) fn open(debounce: f64, longest: f64) -> crate::LoomBridgeAnswer {
+pub(super) fn open(request: &Value) -> crate::LoomBridgeAnswer {
+    let duration = |key| {
+        request
+            .field(key)
+            .as_finite_double()
+            .and_then(|seconds| Duration::try_from_secs_f64(seconds).ok())
+            .unwrap_or_default()
+    };
     crate::keep(
         |_| 0,
         || {
             Some(Mutex::new(Checkout {
-                debounce: Duration::try_from_secs_f64(debounce).unwrap_or_default(),
-                longest: Duration::try_from_secs_f64(longest).unwrap_or_default(),
+                debounce: duration("debounce"),
+                longest: duration("longest"),
                 ..Default::default()
             }))
         },

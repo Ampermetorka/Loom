@@ -28,9 +28,11 @@ impl Host {
         let folder = Folder::new();
         fs::create_dir_all(folder.join(APP)).unwrap();
         fs::create_dir_all(folder.join("bundle")).unwrap();
+        let watch = super::super::request(5, br#"{"action":"open","debounce":0.15,"longest":1}"#);
+        assert_eq!(watch.state, crate::DONE);
         let host = Self {
             folder,
-            watch: Value::Int(open(0.15, 1.0).id as i64),
+            watch: Value::Int(watch.id as i64),
             prelude: prelude.into(),
             library: None,
             bundled: BTreeMap::new(),

@@ -56,9 +56,7 @@ fn prepare(ask: Ask<'_>, ready: Option<Prelude>) -> Result<Profile, String> {
     Ok(Profile::with_modules(libraries, prelude, host))
 }
 
-fn run(data: &[u8], ask: Ask<'_>) -> Result<Option<Vec<u8>>, String> {
-    let value = read(data).ok_or("invalid build inputs")?;
-    let config = value.as_record().ok_or("missing build inputs")?;
+fn run(config: &Record, ask: Ask<'_>) -> Result<Option<Vec<u8>>, String> {
     let text = |name| config.get(name).and_then(Value::as_str);
     let path = |name| {
         text(name)
@@ -122,8 +120,8 @@ fn run(data: &[u8], ask: Ask<'_>) -> Result<Option<Vec<u8>>, String> {
     ]))
 }
 
-pub(crate) fn build(data: &[u8], ask: Ask<'_>) -> Option<Vec<u8>> {
-    run(data, ask).unwrap_or_else(|error| encode([("error", error.as_str().into())]))
+pub(crate) fn build(config: &Record, ask: Ask<'_>) -> Option<Vec<u8>> {
+    run(config, ask).unwrap_or_else(|error| encode([("error", error.as_str().into())]))
 }
 
 pub(crate) fn inputs(mode: u64, data: &[u8]) -> crate::LoomBridgeAnswer {

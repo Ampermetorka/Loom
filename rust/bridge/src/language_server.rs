@@ -55,13 +55,7 @@ use loom_tools::elements::query as elements_query;
 mod deliveries;
 mod scenarios;
 #[cfg(feature = "page-tests")]
-pub(crate) mod live;
-#[cfg(not(feature = "page-tests"))]
-pub(crate) mod live {
-    pub(crate) fn open(_: f64, _: f64) -> crate::LoomBridgeAnswer {
-        crate::FAILED_ANSWER
-    }
-}
+mod live;
 mod mockups;
 mod manifest;
 mod sheets;
@@ -198,8 +192,13 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
     use loom_compiler::language::Fields;
     use std::sync::Mutex;
     if kind == 5 {
+        let request = loom_compiler::json::read(input, 12, 2, true);
+        #[cfg(feature = "page-tests")]
+        if let Some(request) = request.as_ref().filter(|r| r.string("action") == Some("open")) {
+            return live::open(request);
+        }
         return crate::keep(|_| 0, || {
-            let request = loom_compiler::json::read(input, 12, 2, true)?;
+            let request = request?;
             demo::Transfer::open(
                 request.string("folder")?,
                 request.string("revision")?,

@@ -75,6 +75,13 @@ pub(crate) fn request(
     if let Some(input) = input.strip_prefix(&[0]) {
         return editor::query(input, ask);
     }
+    if !input.contains(&b'\n')
+        && let Some(value) = json::read(input, 16, 2, true)
+        && let Some(config) = value.as_record()
+        && config.get("operation").and_then(Value::as_str) == Some("build")
+    {
+        return screens::build(config, ask);
+    }
     let validate = |kind, bytes: Vec<u8>| {
         if kind == 4 {
             loom_runtime::document::decode(&bytes, loom_runtime::binary::DecodeProfile::Standard).ok()?;
@@ -257,5 +264,16 @@ mod tests {
         assert!(tokens.contains(&(6, 11, 8)));
         assert_eq!(tokens.last(), Some(&(8, 27, 5)));
         assert_eq!(highlight(0, &[255]), crate::REFUSED_ANSWER);
+    }
+
+    #[test]
+    fn build_operation_routes_through_compiler_request() {
+        let missing = request(br#"{"operation":"build"}"#, &|_, _| None).unwrap();
+        let line = missing.split(|&b| b == b'\n').next().unwrap();
+        let reply = json::read(line, 16, 4, true).unwrap();
+        assert_eq!(
+            reply.as_record().unwrap().get("error").and_then(Value::as_str),
+            Some("missing build identity")
+        );
     }
 }

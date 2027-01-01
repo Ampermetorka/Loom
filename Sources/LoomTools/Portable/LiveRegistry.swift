@@ -70,7 +70,8 @@ public final class LoomLiveRegistry {
         self.readPrelude = readPrelude
         let canonicalRoot = self.root
         let absolute = { (path: String) in canonicalRoot.appendingPathComponent(path).path }
-        self.rules = LoomLiveRules(watch: try? LoomBridgeObject(loom_live_open(debounce, longestDelay)), themePath: tooling.themeOverridePath.map(absolute), preludePath: preludePath.map(absolute),
+        let open = try? Array(JSONSerialization.data(withJSONObject: ["action": "open", "debounce": debounce.isFinite ? debounce : 0, "longest": longestDelay.isFinite ? longestDelay : 0]))
+        self.rules = LoomLiveRules(watch: open.flatMap { try? LoomBridgeObject(loom_cli_request(5, $0, $0.count)) }, themePath: tooling.themeOverridePath.map(absolute), preludePath: preludePath.map(absolute),
                                    librariesPath: librariesPath.map(absolute), preludeFamiliesDirectory: preludeFamiliesPath.map { absolute($0) + "/" })
         self.readStrings = readStrings
         self.bundledLibraries = libraries

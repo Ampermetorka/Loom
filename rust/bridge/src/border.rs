@@ -283,24 +283,19 @@ crate::border! {
 
 #[unsafe(no_mangle)]
 extern "C" fn loom_compiler_run(call: Option<crate::page::host::Call>) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || compiler_call(call, crate::compiler::request))
+    guard(FAILED_ANSWER, || {
+        crate::bytes(|| {
+            let host = crate::page::host::Asker::new(0, call?);
+            let input = host.ask_with(0, &mut Vec::new(), |bytes| Some(bytes.to_vec()))?;
+            crate::compiler::request(&input, &|kind, mut request| {
+                host.ask_with(kind, &mut request, |bytes| Some(bytes.to_vec()))
+            })
+        })
+    })
 }
 
 crate::border! {
     answer loom_screen_inputs = crate::compiler::screens::inputs;
-}
-
-fn compiler_call(
-    call: Option<crate::page::host::Call>,
-    run: impl FnOnce(&[u8], &dyn Fn(u32, Vec<u8>) -> Option<Vec<u8>>) -> Option<Vec<u8>>,
-) -> LoomBridgeAnswer {
-    crate::bytes(|| {
-        let host = crate::page::host::Asker::new(0, call?);
-        let input = host.ask_with(0, &mut Vec::new(), |bytes| Some(bytes.to_vec()))?;
-        run(&input, &|kind, mut request| {
-            host.ask_with(kind, &mut request, |bytes| Some(bytes.to_vec()))
-        })
-    })
 }
 
 crate::border! {
@@ -3827,11 +3822,6 @@ control_calls! {
     };
 }
 
-control_calls! {
-    fn loom_compiler_build(call:Option<crate::page::host::Call>) -> LoomBridgeAnswer = FAILED_ANSWER,
-        compiler_call(call, crate::compiler::screens::build);
-}
-
 use crate::code_editor as code;
 
 
@@ -3843,7 +3833,6 @@ fn code_text<R>(text: *const u8, length: usize, failed: R, work: impl FnOnce(&st
 }
 
 control_calls! {
-    fn loom_live_open(debounce:f64,longest:f64) -> LoomBridgeAnswer = FAILED_ANSWER, crate::language_server::live::open(debounce, longest);
     fn loom_code_chrome(dark:bool) -> LoomBridgeAnswer = FAILED_ANSWER, code::chrome(dark);
 }
 
