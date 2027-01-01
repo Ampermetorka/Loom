@@ -223,6 +223,54 @@ fn what_a_display_tick_writes_reaches_the_host_with_the_next_render() {
 }
 
 #[test]
+fn a_frame_clock_of_a_ticked_page_steps_once_between_display_ticks() {
+    use crate::mac_display::{open_with_controls, slide_tests::accept};
+    let document = motion_tests::test_document(r#"import time
+        state restart = 0
+        state ms = 0 from time.frame(0, restart, true)
+        state steps = 0
+        on change(name) { if name == "ms" { steps = steps + 1 } }
+        on again() { restart = restart + 1 }
+        Rect().frame(width: 10, height: 10)"#);
+    for (flags, first) in [(1 << 25, [1, 2]), (0, [3, 6])] {
+        let page = host::tests::hosted_document(&document, 1);
+        let display = open_with_controls(true).id;
+        let show = |now| { crate::border::loom_ca_present(display, page, 2., 0, Some(accept), now); };
+        let render = |now| {
+            let surface = list(&[int(300), int(300), num(now), int(1), int(2), int(flags), int(0), int(1)]);
+            ask(page, &[text("render"), surface, list(&[])]).unwrap();
+        };
+        let read = |name| ask(page, &[text("read"), int(name)]).unwrap();
+        for now in [1., 1.002, 1.004, 1.006] {
+            render(now);
+        }
+        assert_eq!([read(2), read(1)], first.map(int), "{flags}");
+        if flags != 0 {
+            let mut seen = Vec::new();
+            show(1.016);
+            seen.push(read(2));
+            show(1.050);
+            render(1.020);
+            render(1.022);
+            seen.push(read(2));
+            show(1.066);
+            assert_eq!(read(1), int(66));
+            seen.push(read(2));
+            ask(page, &[text("send"), num(1.070), list(&[int(1), text("again"), list(&[])])]).unwrap();
+            for now in [1.070, 1.071, 1.072] {
+                render(now);
+            }
+            show(1.082);
+            assert_eq!(read(1), int(12));
+            seen.push(read(2));
+            assert_eq!(seen, [2, 3, 4, 6].map(int));
+        }
+        assert!(crate::free(page));
+        assert!(crate::free(display));
+    }
+}
+
+#[test]
 fn a_picture_brought_by_a_tick_of_a_running_clock_asks_for_one_render() {
     use crate::mac_display::{Sink, open_with_controls};
     static SENT: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());

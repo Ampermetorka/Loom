@@ -1143,6 +1143,14 @@ impl<'doc> Page<'doc> {
         &self.session
     }
 
+    pub fn follow_frame_ticks(&mut self, follows: bool) {
+        self.session.follow_frame_ticks(follows);
+    }
+
+    pub fn frame_tick(&mut self) {
+        self.session.frame_tick();
+    }
+
     pub fn document_scope(&self) -> Option<&crate::document_scope::DocumentScope> {
         self.session.document_scope()
     }

@@ -995,6 +995,7 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                     live.page.set_looks_ahead(looks_ahead(settings));
                     let flags: u32 = integer(*list(settings)?.get(5)?)?;
                     live.display_link = flags & (1 << 25) != 0;
+                    live.page.follow_frame_ticks(live.display_link);
                     live.page.set_flat_tabs(flags & 2048 != 0);
                     live.page.set_tab_motion(flags & 131072 != 0);
                     live.page.set_lifts_over_media(flags & 2097152 != 0);

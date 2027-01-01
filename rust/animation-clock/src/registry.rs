@@ -40,6 +40,10 @@ impl Subscriber {
         }
     }
 
+    pub fn is_started(&self) -> bool {
+        self.started
+    }
+
     pub fn pause(&mut self, seconds: f64) {
         self.paused += seconds;
     }

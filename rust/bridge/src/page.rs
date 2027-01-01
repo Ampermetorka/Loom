@@ -3652,6 +3652,7 @@ pub(crate) fn advance_display(id: u64, now: f64) -> Option<bool> {
     let page = find::<PageHandle>(id)?;
     let mut guard = page.try_lock().ok()?;
     let live = guard.as_mut()?;
+    live.page.frame_tick();
     let snap = live.page.snapshot().ok()?;
     if !live.display_link || !snap.layout.follows(snap.session) { return None }
     if live.page.holds_effects() || snap.layout.asks_for_more() || live.page.owes_document_events(now) { return Some(false) }

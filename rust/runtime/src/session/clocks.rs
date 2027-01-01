@@ -29,6 +29,7 @@ pub(super) struct Clocks {
     ahead: Option<f64>,
     entries: BTreeMap<usize, Clock>,
     held: bool,
+    tick_open: Option<bool>,
 }
 
 pub(super) fn is_clock(name: &str) -> bool {
@@ -159,12 +160,16 @@ impl Clocks {
         if self.held {
             return Vec::new();
         }
+        let waits = self.tick_open == Some(false);
         let entries = self.entries.iter_mut();
         entries
             .filter_map(|(&index, clock)| {
                 let Beat::Frame { elapsed, exact, pace: Some(pace) } = &mut clock.beat else {
                     return None;
                 };
+                if waits && pace.is_started() {
+                    return None;
+                }
                 let step = pace.notify(now).filter(|step| step.dt > 0.0)?.dt;
                 *elapsed += step.min(LONGEST_FRAME) * 1000.0;
                 Some((index, if *exact { Input::Double(*elapsed) } else { Input::Int(elapsed.round() as i64) }))
@@ -226,9 +231,19 @@ impl Session<'_> {
             .into_iter()
             .map(|(at, value)| Event::Source { slot: sources[at].slot, generation: self.frame.subscriptions[at].generation, value })
             .collect();
+        self.frame.clocks.tick_open = self.frame.clocks.tick_open.map(|_| false);
         self.project(|session| session.step(&events))?;
         self.frame.clocks.frames(now);
         Ok(())
+    }
+
+    pub fn follow_frame_ticks(&mut self, follows: bool) {
+        let open = self.frame.clocks.tick_open.unwrap_or(true);
+        self.frame.clocks.tick_open = follows.then_some(open);
+    }
+
+    pub fn frame_tick(&mut self) {
+        self.frame.clocks.tick_open = self.frame.clocks.tick_open.map(|_| true);
     }
 
     pub fn pause_frames(&mut self, seconds: f64) {
