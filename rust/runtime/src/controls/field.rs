@@ -131,8 +131,8 @@ pub struct TextEdit {
     origin: Option<Snapshot>,
     group: Option<Snapshot>,
     run: EditRun,
-    undo: VecDeque<Snapshot>,
-    future: Vec<Snapshot>,
+    undo: VecDeque<(Snapshot, [usize; 2])>,
+    future: Vec<(Snapshot, [usize; 2])>,
 }
 
 impl TextEdit {
@@ -326,17 +326,17 @@ impl TextEdit {
         self.group = None;
     }
 
-    fn append_undo(&mut self, old: Snapshot) {
+    fn append_undo(&mut self, old: Snapshot, after: [usize; 2]) {
         if self.undo.len() == Self::UNDO_LIMIT {
             self.undo.pop_front();
         }
-        self.undo.push_back(old);
+        self.undo.push_back((old, after));
     }
 
     fn commit(&mut self, old: Snapshot) {
         self.run = EditRun::default();
         self.future.clear();
-        self.append_undo(old);
+        self.append_undo(old, [self.anchor(), self.caret()]);
     }
 
     fn record(&mut self, old: Snapshot, kind: EditKind, range: Range<usize>) {
@@ -346,6 +346,8 @@ impl TextEdit {
         let step = self.run.record(kind, range, self.caret());
         if step.begin {
             self.commit(old);
+        } else if let Some((_, after)) = self.undo.back_mut() {
+            *after = [self.state.anchor, self.state.caret];
         }
         self.run = step.run;
     }
@@ -829,18 +831,20 @@ impl TextEdit {
             self.restore(original);
             return;
         }
-        let old = if let Some(pending) = self.pending().cloned() {
+        let (old, after) = if let Some(pending) = self.pending().cloned() {
             self.future.clear();
             if self.undo.len() == Self::UNDO_LIMIT {
                 self.undo.pop_front();
             }
-            pending
+            (pending, [self.anchor(), self.caret()])
         } else if let Some(old) = self.undo.pop_back() {
             old
         } else {
             return;
         };
-        self.future.push(self.state.clone());
+        let mut next = self.state.clone();
+        [next.anchor, next.caret] = after;
+        self.future.push((next, [old.anchor, old.caret]));
         self.restore(old);
         if self.group.is_some() {
             self.group = Some(self.state.clone());
@@ -851,8 +855,10 @@ impl TextEdit {
         if !self.can_redo() {
             return;
         }
-        if let Some(next) = self.future.pop() {
-            self.append_undo(self.state.clone());
+        if let Some((next, before)) = self.future.pop() {
+            let mut old = self.state.clone();
+            [old.anchor, old.caret] = before;
+            self.append_undo(old, [next.anchor, next.caret]);
             self.restore(next);
             if self.group.is_some() {
                 self.group = Some(self.state.clone());

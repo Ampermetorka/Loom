@@ -531,6 +531,25 @@ fn undo_and_redo_within_batch_rebase_the_next_commit() {
 }
 
 #[test]
+fn history_restores_the_selection_at_the_edit() {
+    let mut edit = TextEdit::new("meet me after work", 0, true);
+    edit.select(8, 2);
+    for letter in ["a", "b"] {
+        edit.replace(&FixtureCharacters, letter, EditKind::Typing).unwrap();
+    }
+    edit.select(4, 3);
+
+    edit.undo();
+    assert_eq!((edit.text(), edit.anchor(), edit.caret()), ("meet me after work", 8, 2));
+    edit.select(0, 0);
+
+    edit.redo();
+    assert_eq!((edit.text(), edit.anchor(), edit.caret()), ("meabafter work", 4, 4));
+    edit.undo();
+    assert_eq!((edit.text(), edit.anchor(), edit.caret()), ("meet me after work", 8, 2));
+}
+
+#[test]
 fn bounded_history_round_trip() {
     let mut edit = TextEdit::new("", 0, false);
     for _ in 0..=TextEdit::UNDO_LIMIT {
