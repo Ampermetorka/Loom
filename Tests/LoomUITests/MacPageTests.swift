@@ -2049,6 +2049,19 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
+    func testBothPagesNameTheLinkUnderThePointer() throws {
+        try onBothPages("""
+            VStack(spacing: 0, alignment: .leading) {
+                VStack { Text(spans: [["text": "Read "], ["text": "the guide", "link": "guide"]]).id("text") }.onLink { emit("open", url) }
+                Text("Plain").id("plain")
+            }.fillWidth().fillHeight()
+            """) { _, host, choice in
+            let text = try XCTUnwrap(host.pageRect(id: "text")), plain = try XCTUnwrap(host.pageRect(id: "plain"))
+            XCTAssertEqual(host.linkTarget(at: CGPoint(x: text.maxX - 10, y: text.midY)), "guide", choice)
+            XCTAssertNil(host.linkTarget(at: CGPoint(x: text.minX + 5, y: text.midY)), choice)
+            XCTAssertNil(host.linkTarget(at: CGPoint(x: plain.minX + 5, y: plain.midY)), choice)
+        }
+    }
 
     func testADirectPageTellsThePhasesOfALiveScroll() throws {
         runFrames()

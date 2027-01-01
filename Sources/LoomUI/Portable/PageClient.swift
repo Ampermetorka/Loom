@@ -351,6 +351,12 @@ public extension LoomPageView {
     internal func pageTakesClick(at point: CGPoint) -> Bool { hitQuery("takesClick", point)?.firstFlag == true }
     func hitsDrag(at point: CGPoint) -> Bool { hitQuery("hitDrag", point)?.firstFlag == true }
     func hitsHorizontalScroll(at point: CGPoint) -> Bool { hitQuery("hitStrip", point)?.firstFlag == true }
+    func linkTarget(at point: CGPoint) -> String? {
+        #if os(macOS) && !LOOM_PORTABLE
+        if let page = self as? LoomMacPageView { return page.linkTarget(at: point) }
+        #endif
+        return (self as? LoomView)?.textLink(at: point)?.target
+    }
     var pageEnvironment: LoomEnvironment? { rowSession?.environment }
     func publish(_ name: String, _ value: Value) { rowSession?.publish(name, value) }
     func pageValue(_ name: String) -> Value? { rowSession?.value(of: name) }

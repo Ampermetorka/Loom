@@ -1314,6 +1314,10 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         spellingRevision += 1
         checkSpelling(clearing: true)
     }
+    func linkTarget(at point: CGPoint) -> String? {
+        guard var menu = session.handle?.observe([.string("textMenuAt"), .double(point.x), .double(point.y)]), menu.count() != nil, menu.byte() == 1 else { return nil }
+        return menu.text()
+    }
     package override func menu(for event: NSEvent) -> NSMenu? {
         guard var reply = session.handle?.observe([.string("selectionMenu")]), let count = reply.count(), count > 0 else { return nil }
         let menu = NSMenu()
