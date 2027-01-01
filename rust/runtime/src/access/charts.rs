@@ -1,9 +1,8 @@
-use super::{as_string, items, named, time_fields::word};
+use super::{as_string, named, time_fields::word};
 use crate::model::Value;
 use crate::session::Session;
 use crate::values::{Error, Result, Values};
 
-const SERIES_LIMIT: usize = 256;
 const BASE_DEPTH: usize = 32;
 
 type Said = (String, String);
@@ -66,23 +65,6 @@ pub fn plot(session: &Session<'_>, value: Value, kind: &str, count: Option<usize
 pub fn range(span: loom_charts::Span) -> Said {
     let percent = |v: f64| (v * 100.0).round() as i64;
     ("Chart range".to_owned(), format!("{}%–{}%", percent(span.lower), percent(span.upper)))
-}
-
-pub fn legend(values: Values<'_>, series: Value) -> Result<Said> {
-    let mut names = Vec::new();
-    for (index, &item) in items(values, series)?.iter().take(SERIES_LIMIT).enumerate() {
-        if !matches!(item, Value::Record(_)) {
-            continue;
-        }
-        let mut name = None;
-        for key in ["name", "title", "id"] {
-            if name.is_none() && let Some(found) = named(values, item, key)? {
-                name = as_string(values, found)?;
-            }
-        }
-        names.push(name.unwrap_or_else(|| format!("y{index}")));
-    }
-    Ok(shown(&names))
 }
 
 pub fn shown(names: &[String]) -> Said {

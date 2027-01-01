@@ -78,7 +78,6 @@ pub(crate) mod key {
     pub const CHECKMARK: u16 = 140;
     pub const MOVE_DISABLED: u16 = 176;
     pub const CHART_TYPE: u16 = 206;
-    pub const SERIES: u16 = 207;
     pub const CHART_OPTIONS: u16 = 211;
     pub const SELECTED: u16 = 218;
     pub const ON_PRESS: u16 = 223;
@@ -572,7 +571,7 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
                 view.value = self.segment(e).filter(|title| !title.is_empty());
             }
             kind @ (Kind::Chart | Kind::ChartPreview | Kind::ChartLegend) => {
-                let told = if self.drawn_controls || kind == Kind::ChartPreview {
+                let told = if self.drawn_controls || kind != Kind::Chart {
                     Some(self.page.told_chart(self.session, e)?)
                 } else {
                     None
@@ -580,7 +579,6 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
                 let (label, value) = match told {
                     Some(ToldChart::Range(range)) => charts::range(range),
                     Some(ToldChart::Names(names)) => charts::shown(&names),
-                    None if kind == Kind::ChartLegend => charts::legend(values, self.value(e, key::SERIES)?)?,
                     _ => {
                         let count = match told {
                             Some(ToldChart::Count(count)) => Some(count),

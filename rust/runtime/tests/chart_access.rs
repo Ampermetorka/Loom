@@ -187,6 +187,8 @@ fn the_legend_tells_the_shown_series_and_hides_all_but_the_last() {
     assert_eq!(charts.said(Role::Group), "Chart series: Joined, Left");
     assert!(charts.act(Role::Group, 0));
     assert_eq!((charts.visible(), charts.said(Role::Group)), (vec!["y1".into()], "Chart series: Left".into()));
+    let rows = charts.page.spoken_nodes(&Host).unwrap();
+    assert_eq!(rows.iter().find(|row| row.role == Role::Group).unwrap().value.as_deref(), Some("Left"));
     assert!(!charts.act(Role::Group, 1));
     assert_eq!(charts.visible(), ["y1"]);
     assert_eq!(charts.offered(Role::Group), ["Joined", "Left"]);
@@ -201,6 +203,8 @@ fn a_page_that_binds_nothing_keeps_the_choice_and_tells_it() {
     assert!(charts.act(Role::Slider, 0) && charts.act(Role::Group, 1));
     assert_eq!(charts.said(Role::Slider), "Chart range: 15%–85%");
     assert_eq!(charts.said(Role::Group), "Chart series: Joined");
+    let rows = charts.page.spoken_nodes(&Host).unwrap();
+    assert_eq!(rows.iter().find(|row| row.role == Role::Group).unwrap().value.as_deref(), Some("Joined"));
 }
 
 #[test]
