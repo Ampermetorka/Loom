@@ -1,4 +1,4 @@
-use super::{desktop_rows::{self, Flow}, face, resources};
+use super::{desktop_rows::{self, Flow}, desktop_text_cache::shaping_properties, face, resources};
 use loom_render::{
     Frame, Kind,
     page_text::{FieldLines, TextPlace, TextRequest, requested},
@@ -51,7 +51,8 @@ pub(super) fn page_text(host: &loom_bridge::Hosted, instance: u32, width: f64, s
     let private = string(244).filter(|s| !s.is_empty());
     let (text, spans) = if private.is_some() { (String::new(), Value::Null) } else { content(values, Kind::Text, props).ok()? };
     measuring(|paragraphs, theme| {
-        requested(session, instance, props, text, spans, place(width), |mut request| {
+        let props = shaping_properties(session, instance, props);
+        requested(session, instance, &props, text, spans, place(width), |mut request| {
             let mut page = None;
             let flow = if let Some(name) = private {
                 if let Some((owner, supplied)) = host.private_label(name) {
@@ -118,9 +119,25 @@ pub(super) fn page_icon(name: &str) -> Option<Size> {
     PICTURES.with_borrow_mut(|measurer| measurer.icon_size(name))
 }
 
+fn with_ink<T>(read: impl FnOnce() -> T) -> T {
+    struct Ink;
+
+    impl Drop for Ink {
+        fn drop(&mut self) {
+            loom_ink_end();
+        }
+    }
+
+    let _ink = loom_ink_begin().then(|| Ink);
+    read()
+}
+
 fn measuring<T>(measure: impl FnOnce(&mut resources::Paragraphs, &mut Theme) -> Option<T>) -> Option<T> {
-    let is_owner = loom_ink_begin();
-    let measured = PAGES.with(|pages| {
+    with_ink(|| with_paragraphs(measure))
+}
+
+fn with_paragraphs<T>(measure: impl FnOnce(&mut resources::Paragraphs, &mut Theme) -> Option<T>) -> Option<T> {
+    PAGES.with(|pages| {
         let (generation, paragraphs, theme) = &mut *pages.try_borrow_mut().ok()?;
         let current = crate::desktop::text::generation();
         if *generation != current {
@@ -128,15 +145,23 @@ fn measuring<T>(measure: impl FnOnce(&mut resources::Paragraphs, &mut Theme) -> 
             *generation = current;
         }
         measure(paragraphs, theme)
-    });
-    if is_owner {
-        loom_ink_end();
-    }
-    measured
+    })
 }
 
-fn at_spot<T>(spot: TextSpot, session: &Session<'_>, read: impl FnOnce(&TextRequest<'_>) -> Option<T>) -> Option<T> {
+pub(super) fn at_spot<T>(
+    spot: TextSpot,
+    session: &Session<'_>,
+    read: impl FnOnce(&TextRequest<'_>) -> Option<T>,
+) -> Option<T> {
     let item = session.instances().get(spot.instance as usize)?;
+    if item.kind != Kind::Text as u8 || spot.layout != [0; 3] && spot.layout[1] != session.revision() {
+        return None;
+    }
+    let props = item.properties.slice(session.properties())?;
+    let (text, spans) = content(session.values(), Kind::Text, props).ok()?;
+    if spot.text != text || spot.spans != spans {
+        return None;
+    }
     let place = TextPlace {
         inner: spot.inner,
         color: spot.color,
@@ -149,8 +174,20 @@ fn at_spot<T>(spot: TextSpot, session: &Session<'_>, read: impl FnOnce(&TextRequ
         marked: None,
         reveal: None,
     };
-    let props = item.properties.slice(session.properties())?;
-    requested(session, spot.instance, props, spot.text, spot.spans, place, |request| read(&request)).ok()?
+    let props = shaping_properties(session, spot.instance, props);
+    requested(session, spot.instance, &props, spot.text, spot.spans, place, |request| read(&request)).ok()?
+}
+
+fn with_spot_palette<'a, T>(
+    session: &'a Session<'_>,
+    request: &TextRequest<'_>,
+    fallback: &mut Theme,
+    mut layout: impl FnMut(&mut Theme, Option<&mut super::desktop_text_cache::Lookup<'a>>) -> T,
+) -> T {
+    session.with_text_palette(None, |theme| {
+        let mut lookup = super::desktop_text_cache::PageText::of(session).query(request, theme.generation());
+        layout(theme, lookup.as_mut())
+    }).unwrap_or_else(|| layout(fallback, None))
 }
 
 fn on_page<T>(
@@ -162,10 +199,25 @@ fn on_page<T>(
     let pictures = |rows: &mut loom_render::page_images::PageImages| {
         PICTURES.with_borrow_mut(|measurer| measurer.pictures.answer_inline(rows, measurer.scale))
     };
-    measuring(|paragraphs, theme| at_spot(spot, session, |request| {
-        let laid = desktop_rows::lay(paragraphs, Flow::Page(Some(host)), request, theme, None, pictures, |_, _| Err(super::Error::Resource)).ok()?;
-        read(&laid, request).ok()
-    }))
+    with_ink(|| {
+        at_spot(spot, session, |request| {
+            let laid = with_paragraphs(|paragraphs, fallback| {
+                with_spot_palette(session, request, fallback, |theme, lookup| {
+                    desktop_rows::resolve_layout(
+                        paragraphs,
+                        Flow::Page(Some(host)),
+                        request,
+                        theme,
+                        None,
+                        pictures,
+                        |_, _| Err(super::Error::Resource),
+                        lookup,
+                    )
+                }).ok()
+            })?;
+            read(&laid, request).ok()
+        })
+    })
 }
 
 pub(super) fn page_shown(host: &loom_bridge::Hosted, spot: TextSpot, session: &Session<'_>) -> Option<ShownText> {
@@ -335,7 +387,18 @@ impl DesktopMeasurer {
         read: impl FnOnce(&desktop_rows::Laid<'_>, &TextRequest<'_>) -> Result<T, super::Error>,
     ) -> Option<T> {
         at_spot(spot, session, |request| {
-            let laid = self.laid(request, None)?;
+            let laid = with_spot_palette(session, request, &mut self.theme, |theme, lookup| {
+                desktop_rows::resolve_layout(
+                    &mut self.paragraphs,
+                    Flow::Drawn,
+                    request,
+                    theme,
+                    None,
+                    |rows| self.pictures.answer_inline(rows, self.scale),
+                    |_, _| Ok(()),
+                    lookup,
+                )
+            }).ok()?;
             read(&laid, request).ok()
         })
     }
@@ -428,7 +491,8 @@ impl TextHost for DesktopMeasurer {
     }
 
     fn text_lines(&mut self, item: TextItem<'_>, width: f64, session: &Session<'_>) -> Option<(f64, usize)> {
-        requested(session, item.instance, &[], item.text.to_owned(), Value::Null, place(width), |request| {
+        let props = shaping_properties(session, item.instance, &[]);
+        requested(session, item.instance, &props, item.text.to_owned(), Value::Null, place(width), |request| {
             let laid = self.laid(&request, None)?;
             let size = laid.measured(&mut Vec::new(), width).ok()?.answer(true).size;
             Some((size.width, laid.rows.len()))
@@ -472,10 +536,11 @@ impl TextHost for DesktopMeasurer {
         spans: Value,
         _: Option<bool>,
     ) -> TextAnswer {
+        let props = shaping_properties(session, item.instance, props);
         let answer = requested(
             session,
             item.instance,
-            props,
+            &props,
             item.text.to_owned(),
             spans,
             place(width.max(0.)),

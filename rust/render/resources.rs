@@ -44,6 +44,24 @@ fn valid_face(face: Face<'_>) -> bool {
 mod blocks;
 pub use blocks::TextBlocks;
 
+#[derive(Clone)]
+pub(super) struct SharedText {
+    block: std::sync::Arc<text::Block>,
+    rows: usize,
+    truncated: bool,
+}
+
+impl SharedText {
+    pub(super) fn attach(&self) -> ShapedText {
+        ShapedText {
+            handle: text::batch::attach(self.block.clone()),
+            rows: self.rows,
+            truncated: self.truncated,
+            owner: PhantomData,
+        }
+    }
+}
+
 pub struct ShapedText {
     pub(super) truncated: bool,
     rows: usize,
@@ -112,6 +130,14 @@ impl ShapedText {
             rows: rows.len(),
             truncated: rows.iter().any(|row| row.cut.is_some()),
             owner: PhantomData,
+        })
+    }
+
+    pub(super) fn share(&self) -> Result<SharedText, Error> {
+        Ok(SharedText {
+            block: text::block(self.handle).ok_or(Error::Resource)?,
+            rows: self.rows,
+            truncated: self.truncated,
         })
     }
 
@@ -366,6 +392,7 @@ pub use glyph::{
 mod measured;
 pub use loom_render::text::{FirstLineIndent, LineGrid, TextAnswer, TextHost, TextItem};
 pub use measured::Measured;
+pub(in crate::desktop) use measured::Placement;
 
 pub use media::named_pictures::NamedPictures;
 pub use media::media_players::MediaPlayers;

@@ -934,3 +934,98 @@ fn a_look_at_a_link_gives_its_frame_on_the_line_and_selects_nothing() {
         assert_ne!(loom_bridge::loom_page_observe(page.id, [&b"LPI1"[..], &copy].concat().as_ptr(), 4 + copy.len()).state, 0);
     }
 }
+
+#[test]
+fn looking_up_a_never_link_keeps_the_selection_in_another_text() {
+    let _guard = exclusive();
+    let mut page = opened(
+        r#"VStack(alignment: .leading) {
+        Text("keep this").selectable("page")
+        Text("[open](https://example.com)").markdown().selectable("never").onLink { }
+    }"#,
+        vec![0],
+    );
+    page.flags |= 1 << 25;
+    page.request(&[text("render"), page.surface(), list(&[])]);
+    let [[x, y, _, h], [left, top, width, height]]: [[f64; 4]; 2] =
+        places(&page).try_into().unwrap();
+    assert_eq!(clicked(&mut page, [x + 2., y + h / 2.], 2), "keep");
+    let ink = crate::desktop::text::loom_ink_begin();
+    let [first, second]: [u32; 2] = loom_bridge::with_page_snapshot(page.id, |snapshot| {
+        snapshot
+            .session
+            .instances()
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| item.kind == loom_render::Kind::Text as u8)
+            .map(|(index, _)| index as u32)
+            .collect::<Vec<_>>()
+            .try_into()
+            .unwrap()
+    })
+    .unwrap();
+    let [keep, shown] = loom_bridge::with_page(page.id, |live| {
+        let mut reader = DesktopMeasurer::new(1.);
+        [first, second].map(|index| live.shown_text(index, &mut reader).unwrap().unwrap())
+    })
+    .unwrap();
+    if ink {
+        crate::desktop::text::loom_ink_end();
+    }
+    assert_eq!(keep.text, "keep this");
+    let glyph = keep.letters[1].frame;
+    let at = [
+        x + glyph.x + glyph.width / 2.,
+        y + glyph.y + glyph.height / 2.,
+    ];
+    assert_eq!(clicked(&mut page, at, 2), "keep");
+    let selection =
+        || loom_bridge::ask_page(page.id, &[loom_bridge::Input::Text("selectionCopy")]).unwrap();
+    let before = selection();
+    assert_eq!(Reader(&before).text(), "keep");
+    assert_eq!(shown.text, "open");
+    let mut places: Vec<_> = shown
+        .letters
+        .iter()
+        .map(|letter| num(letter.frame.x))
+        .collect();
+    let last = shown.letters.last().unwrap().frame;
+    let end = last.x + last.width;
+    places.push(num(end));
+    let row = list(&[int(0), num(0.), num(height), list(&places)]);
+    let link = list(&[int(0), int(4), text("https://example.com")]);
+    *LINKED.lock().unwrap() = Some([
+        list(&[row]),
+        list(&[flag(false), text("open"), list(&[link])]),
+    ]);
+    let glyph = shown.letters[1].frame;
+    let hit = [
+        loom_bridge::Input::Text("textMenuAt"),
+        loom_bridge::Input::Double(left + glyph.x + glyph.width / 2.),
+        loom_bridge::Input::Double(top + glyph.y + glyph.height / 2.),
+        loom_bridge::Input::Bool(true),
+    ];
+    let center = [
+        loom_bridge::Input::Text("textMenuAt"),
+        loom_bridge::Input::Double(left + width / 2.),
+        loom_bridge::Input::Double(top + height / 2.),
+        loom_bridge::Input::Bool(true),
+    ];
+    let centered = loom_bridge::ask_page(page.id, &center);
+    let menu = loom_bridge::ask_page(page.id, &hit[..3]);
+    let reply = loom_bridge::ask_page(page.id, &hit);
+    *LINKED.lock().unwrap() = None;
+    assert!(menu.is_none());
+    assert_eq!(reply, centered);
+    let reply = reply.unwrap();
+    let mut reader = Reader(&reply);
+    assert_eq!(reader.text(), "https://example.com");
+    let frame: Vec<_> = reader
+        .0
+        .chunks_exact(8)
+        .map(|part| f64::from_le_bytes(part.try_into().unwrap()))
+        .collect();
+    let start = shown.letters.first().unwrap().frame.x;
+    assert_eq!(frame, [left + start, top, end - start, height]);
+    assert_eq!(selection(), before);
+}

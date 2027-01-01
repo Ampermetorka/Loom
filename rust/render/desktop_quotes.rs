@@ -116,7 +116,7 @@ impl<'a> Quote<'a> {
         width + self.header.map_or(0., |_| self.space * 2. + GAP)
     }
 
-    fn title(&self, title: Face<'_>) -> Result<Option<Title>, Error> {
+    fn title(&self, title: Face<'_>, private: bool) -> Result<Option<Title>, Error> {
         let Some(header) = self.header.filter(|s| !s.is_empty()) else {
             return Ok(None);
         };
@@ -135,9 +135,13 @@ impl<'a> Quote<'a> {
             gap: 0.,
             attachment: None,
         };
-        let block = ShapedText::prepare(header, face, &[span], &[Row { bytes, cut: None }])?;
+        let block = ShapedText::shape(header, face, &[span], &[Row { bytes, cut: None }], private)?;
         let metrics = face.metrics()?;
-        Ok(Some(Title { block, baseline: header_baseline(metrics.ascent.into(), metrics.descent.into()) }))
+        Ok(Some(Title {
+            block: block.share()?,
+            width: block.measured_line(0, false)?.width,
+            baseline: header_baseline(metrics.ascent.into(), metrics.descent.into()),
+        }))
     }
 }
 
@@ -146,7 +150,8 @@ fn header_baseline(ascent: f64, descent: f64) -> f64 {
 }
 
 pub(super) struct Title {
-    pub block: ShapedText,
+    pub block: super::resources::SharedText,
+    width: f64,
     baseline: f64,
 }
 
@@ -190,11 +195,15 @@ impl<'a> Quotes<'_, 'a> {
         self.at(byte).map_or(0., |index| self.ranges[index].quote.space * 2. + GAP)
     }
 
-    pub(super) fn titles(&self, face: Face<'_>) -> Result<Vec<(Option<Title>, f64)>, Error> {
+    pub(super) fn titles(
+        &self,
+        face: Face<'_>,
+        private: bool,
+    ) -> Result<Vec<(Option<Title>, f64)>, Error> {
         let titled = |part: &Quoted<'_>| {
-            let title = part.quote.title(face)?;
-            let width = title.as_ref().map(|title| title.block.measured_line(0, false)).transpose()?;
-            Ok((title, part.quote.header_room(width.map_or(0., |line| line.width.ceil()))))
+            let title = part.quote.title(face, private)?;
+            let width = title.as_ref().map_or(0., |title| title.width.ceil());
+            Ok((title, part.quote.header_room(width)))
         };
         self.ranges.iter().map(titled).collect()
     }
@@ -212,7 +221,7 @@ impl<'a> Quotes<'_, 'a> {
         (room, measured): (f64, &[[f64; 2]]),
         limit: usize,
         clips: bool,
-    ) -> Result<Layout<'a>, Error> {
+    ) -> Result<Layout, Error> {
         let mut widths = Vec::new();
         let [ascent, descent] = block.measure_lines(&mut widths)?;
         let mut bands = Vec::with_capacity(widths.len());
@@ -288,7 +297,15 @@ impl<'a> Quotes<'_, 'a> {
         let widest = boxed.iter().fold(0_f64, |widest, (_, frame)| widest.max(frame.width));
         let boxes = boxed
             .into_iter()
-            .map(|(part, frame)| QuoteFrame { part, frame: Frame { width: widest, ..frame }, quote: self.ranges[part].quote, title: titles[part].0.take() })
+            .map(|(part, frame)| QuoteFrame {
+                part,
+                frame: Frame {
+                    width: widest,
+                    ..frame
+                },
+                quote: Paint::from(self.ranges[part].quote),
+                title: titles[part].0.take(),
+            })
             .collect();
         Ok(Layout { size: Size { width: width.ceil(), height }, boxes, bands, widths })
     }
@@ -298,21 +315,43 @@ impl<'a> Quotes<'_, 'a> {
     }
 }
 
-pub(super) struct QuoteFrame<'a> {
+struct Paint {
+    color: Rgba,
+    code: bool,
+    secondary: Option<Rgba>,
+    tertiary: Option<Rgba>,
+    icon: Option<Box<str>>,
+    link: Option<Box<str>>,
+}
+
+impl From<Quote<'_>> for Paint {
+    fn from(quote: Quote<'_>) -> Self {
+        Self {
+            color: quote.color,
+            code: quote.code,
+            secondary: quote.secondary,
+            tertiary: quote.tertiary,
+            icon: quote.icon.map(Into::into),
+            link: quote.link.map(Into::into),
+        }
+    }
+}
+
+pub(super) struct QuoteFrame {
     pub part: usize,
     pub frame: Frame,
-    quote: Quote<'a>,
+    quote: Paint,
     pub title: Option<Title>,
 }
 
-pub(super) struct Layout<'a> {
+pub(super) struct Layout {
     pub size: Size,
-    pub boxes: Vec<QuoteFrame<'a>>,
+    pub boxes: Vec<QuoteFrame>,
     pub(super) bands: Vec<Band>,
     widths: Vec<MeasuredLine>,
 }
 
-impl<'a> Layout<'a> {
+impl Layout {
     pub(super) fn lines(&self) -> usize {
         self.bands.len()
     }
@@ -335,14 +374,17 @@ impl<'a> Layout<'a> {
         self.bands.iter().zip(&self.widths).map(place).collect()
     }
 
-    pub(super) fn link_headers(&self, request: &TextRequest<'_>) -> impl Iterator<Item = (&'a str, Frame)> + Clone {
+    pub(super) fn link_headers(&self, request: &TextRequest<'_>) -> impl Iterator<Item = (&str, Frame)> + Clone {
         self.headers(request).filter_map(|(link, frame)| Some((link?, frame)))
     }
 
-    pub(super) fn headers(&self, request: &TextRequest<'_>) -> impl Iterator<Item = (Option<&'a str>, Frame)> + Clone {
+    pub(super) fn headers(
+        &self,
+        request: &TextRequest<'_>,
+    ) -> impl Iterator<Item = (Option<&str>, Frame)> + Clone {
         let [x, y] = request.block_origin(self.size);
         self.boxes.iter().filter(|part| part.title.is_some()).map(move |part| {
-            (part.quote.link, Frame { x: part.frame.x + x, y: part.frame.y + y, height: HEADER_BAR, ..part.frame })
+            (part.quote.link.as_deref(), Frame { x: part.frame.x + x, y: part.frame.y + y, height: HEADER_BAR, ..part.frame })
         })
     }
 
@@ -350,6 +392,7 @@ impl<'a> Layout<'a> {
         &self,
         request: &TextRequest<'_>,
         block: &ShapedText,
+        headers: &mut Vec<ShapedText>,
         output: &mut TextOutput<'_>,
     ) -> Result<Vec<Band>, Error> {
         let [x, y] = request.block_origin(self.size);
@@ -369,7 +412,13 @@ impl<'a> Layout<'a> {
                 header: part.title.as_ref().map(|_| faded(quote.color, 0.2)),
             })?;
             if let Some(title) = &part.title {
-                output.line(line(title.block.handle(), 0, [frame.x + 8., frame.y + title.baseline]))?;
+                let header = title.block.attach();
+                output.line(line(
+                    header.handle(),
+                    0,
+                    [frame.x + 8., frame.y + title.baseline],
+                ))?;
+                headers.push(header);
             }
         }
         for (index, band) in bands.iter().enumerate() {
@@ -400,12 +449,12 @@ impl<'a> Layout<'a> {
         mut resolve: impl FnMut(&mut PageImages) -> Result<(), Error>,
         output: &mut TextOutput<'_>,
     ) -> Result<(), Error> {
-        let ask = |part: &QuoteFrame<'_>, name: &str| {
+        let ask = |part: &QuoteFrame, name: &str| {
             let color = packed(part.quote.color, 1.);
             ImageRequest { optional: false, ..SearchField::icon(request, name.to_owned(), HEADER_BAR, Some(color), color) }
         };
         let (marked, asked): (Vec<_>, Vec<_>) =
-            self.boxes.iter().filter_map(|part| Some(((part, part.quote.icon?), ask(part, part.quote.icon?)))).unzip();
+            self.boxes.iter().filter_map(|part| Some(((part, part.quote.icon.as_deref()?), ask(part, part.quote.icon.as_deref()?)))).unzip();
         if asked.is_empty() {
             return Ok(());
         }
@@ -470,7 +519,11 @@ mod tests {
             link: None,
         };
 
-    fn laid(parts: &[(&str, Option<Quote<'static>>)], limit: usize, cut: desktop_rows::Cut) -> Layout<'static> {
+    fn laid(
+        parts: &[(&str, Option<Quote<'static>>)],
+        limit: usize,
+        cut: desktop_rows::Cut,
+    ) -> Layout {
         laid_in(200., parts, limit, cut)
     }
 
@@ -479,7 +532,7 @@ mod tests {
         parts: &[(&str, Option<Quote<'static>>)],
         limit: usize,
         cut: desktop_rows::Cut,
-    ) -> Layout<'static> {
+    ) -> Layout {
         crate::desktop::text::tests::install_bundled();
         let mut text = String::new();
         let mut ranges = Vec::new();
@@ -500,10 +553,28 @@ mod tests {
             desktop_rows::rows(&mut cache, &text, &spans, FACE, width, inset, limit, cut, desktop_rows::Flow::Drawn).unwrap();
         let block = ShapedText::prepare(&text, FACE, &spans, &rows).unwrap();
         let ends = rows[1..].iter().map(|row| row.bytes.start).chain([end]);
-        quotes.layout(&block, quotes.titles(Face { weight: 500., ..FACE }).unwrap(), ends, [16., 2.], (0., &[]), limit, clips).unwrap()
+        quotes
+            .layout(
+                &block,
+                quotes
+                    .titles(
+                        Face {
+                            weight: 500.,
+                            ..FACE
+                        },
+                        false,
+                    )
+                    .unwrap(),
+                ends,
+                [16., 2.],
+                (0., &[]),
+                limit,
+                clips,
+            )
+            .unwrap()
     }
 
-    fn lefts(layout: &Layout<'_>) -> Vec<f64> {
+    fn lefts(layout: &Layout) -> Vec<f64> {
         layout.bands.iter().map(|band| band.origin[0]).collect()
     }
 
@@ -512,7 +583,14 @@ mod tests {
         let quote = Quote { code: true, header: Some("Swift"), ..QUOTE };
         let layout = laid(&[("i", Some(quote))], usize::MAX, desktop_rows::Cut::End);
         assert_eq!(layout.size.height, 50.);
-        let title = layout.boxes[0].title.as_ref().unwrap().block.measured_line(0, false).unwrap();
+        let title = layout.boxes[0]
+            .title
+            .as_ref()
+            .unwrap()
+            .block
+            .attach()
+            .measured_line(0, false)
+            .unwrap();
         assert_eq!(layout.size.width, title.width.ceil() + 28.);
         assert_eq!(layout.bands[0].origin, [8., 38.]);
     }

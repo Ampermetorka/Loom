@@ -43,6 +43,7 @@ pub(super) struct Coverage {
     revision: Option<(u64, u64, bool, bool)>,
     guarded: Vec<u8>,
     hidden: Vec<u8>,
+    pub(super) names_secrets: bool,
 }
 
 impl Coverage {
@@ -50,6 +51,7 @@ impl Coverage {
         let key = (s.session_id, s.session.revision(), empty_secret_host, redacting);
         if self.revision == Some(key) { return Ok(()); }
         self.revision = None;
+        self.names_secrets = false;
         self.guarded.clear();
         self.hidden.clear();
         let instances = s.session.instances();
@@ -57,7 +59,10 @@ impl Coverage {
         let values = s.session.values();
         for (index, item) in instances.iter().enumerate() {
             let props = item.properties.slice(properties).ok_or(Error::Index)?;
-            let (secret, capture) = loom_render::runtime::classification(item.kind, props, values, empty_secret_host);
+            let classify = |empty_host| loom_render::runtime::classification(item.kind, props, values, empty_host);
+            let (named, capture) = classify(false);
+            let secret = named && (!empty_secret_host || classify(true).0);
+            self.names_secrets |= named;
             if capture || redacting && s.session.is_protected(item.identity) {
                 if self.guarded.is_empty() { self.guarded.resize(instances.len(), 0); }
                 self.guarded[index] = 3;

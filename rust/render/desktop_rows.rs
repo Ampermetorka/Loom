@@ -87,6 +87,8 @@ impl Cut {
 pub(super) enum Flow<'a> {
     Page(Option<&'a loom_bridge::Hosted>),
     Private,
+    ProtectedPage,
+    ProtectedDrawn,
     Drawn,
     Contained,
     Shaped,
@@ -304,7 +306,10 @@ fn clusters(cache: &mut Paragraphs, text: &str, spans: &[Span<'_>], private: boo
         let shaped = if count == 1 {
             cache.clusters(part, first.face, first.kern, !private)?
         } else if private {
-            return Err(Error::Index);
+            if part.len() > 1 << 20 {
+                return Err(Error::Limit);
+            }
+            crate::desktop::text::batch::joined(part, group, true)
         } else {
             cache.joined(part, group)?
         };
@@ -442,24 +447,26 @@ fn fit_joined(
     }
     while end > start {
         let bytes = range(byte(start), byte(end));
-        let ink = if matches!(flow, Flow::Page(_) | Flow::Private) && let [span] = spans && span.gap == 0.
+        let ink = if matches!(flow, Flow::Page(_) | Flow::ProtectedPage | Flow::Private)
+            && let [span] = spans
+            && span.gap == 0.
             && let Some(row) = text.get(byte(start) as usize..byte(end) as usize)
         {
             if row.contains('\t') {
                 let run = Span { bytes: range(0, row.len() as u32), ..*span };
-                held(&clusters(cache, row, &[run], matches!(flow, Flow::Private))?, rtl)
+                held(&clusters(cache, row, &[run], matches!(flow, Flow::Private | Flow::ProtectedPage))?, rtl)
             } else {
-                cache.clusters(row.trim_end(), span.face, span.kern, !matches!(flow, Flow::Private))?
+                cache.clusters(row.trim_end(), span.face, span.kern, !matches!(flow, Flow::Private | Flow::ProtectedPage))?
                     .iter().map(|c| f64::from(c.advance)).sum()
             }
         } else if matches!(flow, Flow::Private) {
             return Err(Error::Index);
         } else {
-            resources::ShapedText::prepare(text, face, spans, &[Row { bytes, cut: None }])?
+            resources::ShapedText::shape(text, face, spans, &[Row { bytes, cut: None }], matches!(flow, Flow::ProtectedPage | Flow::ProtectedDrawn))?
                 .measured_line(0, false)?.width
         };
         if ink <= width || end == start + 1
-            || !matches!(flow, Flow::Drawn | Flow::Page(_) | Flow::Private) && cs[start + 1..end].iter().all(|c| c.whitespace())
+            || !matches!(flow, Flow::Drawn | Flow::ProtectedDrawn | Flow::Page(_) | Flow::ProtectedPage | Flow::Private) && cs[start + 1..end].iter().all(|c| c.whitespace())
         {
             return Ok((end, Some(ink)));
         }
@@ -526,7 +533,7 @@ fn balanced(cache: &mut Paragraphs, text: &str, spans: &[Span<'_>], face: Face<'
         let (mut start, mut count) = (0, 0usize);
         while start < cs.len() && count <= limit {
             let end = next(cs, start, w, rtl);
-            start = if matches!(flow, Flow::Page(_) | Flow::Private) {
+            start = if matches!(flow, Flow::Page(_) | Flow::ProtectedPage | Flow::Private) {
                 fit_joined(cache, text, spans, face, cs, start, end, w, flow, rtl)?.0
             } else { end };
             count += 1;
@@ -563,7 +570,10 @@ pub(super) fn rows(
     cut: Cut,
     flow: Flow<'_>,
 ) -> Result<(Vec<Row>, u32, Option<f64>, f64, u32), Error> {
-    let private = matches!(flow, Flow::Private);
+    let private = matches!(
+        flow,
+        Flow::Private | Flow::ProtectedPage | Flow::ProtectedDrawn
+    );
     let mut cs = clusters(cache, text, spans, private)?;
     if matches!(flow, Flow::Measured) && text.contains(['\n', '\r']) {
         let mut start = 0;
@@ -578,8 +588,8 @@ pub(super) fn rows(
             Cluster { advance: part.len() as f64 * kern.max(0.), ..*c }
         }).collect();
     }
-    let page = matches!(flow, Flow::Page(_) | Flow::Private);
-    let drawn = page || matches!(flow, Flow::Drawn);
+    let page = matches!(flow, Flow::Page(_) | Flow::ProtectedPage | Flow::Private);
+    let drawn = page || matches!(flow, Flow::Drawn | Flow::ProtectedDrawn);
     let cut = match cut {
         Cut::Clip | Cut::Balance if !drawn => Cut::End,
         cut => cut,
@@ -684,7 +694,7 @@ pub(super) fn rows(
                 let at = |i: usize| if i == 0 { bytes.start } else { offset + line[i - 1].end };
                 row = Row { bytes, cut: Some(range(at(head), at(tail))) };
                 cut_width = Some(inset + if !page && line[tail..].iter().any(|c| !c.blank()) {
-                    resources::ShapedText::prepare(text, face, spans, &[row])?.measured_line(0, false)?.width
+                    resources::ShapedText::shape(text, face, spans, &[row], private)?.measured_line(0, false)?.width
                 } else {
                     line[..head].iter().fold(0., advance) + token + held(&line[tail..], rtl)
                 });
@@ -717,14 +727,38 @@ pub(super) fn rows(
     Ok((rows, token_color, cut_width, narrowest, byte(start)))
 }
 
-pub(super) struct Laid<'a> {
-    pub block: resources::ShapedText,
+pub(super) struct Plan {
+    placed: Option<resources::Placement>,
     pub rows: Vec<Row>,
-    pub grid: loom_render::text::LineGrid,
     pub(super) indent: loom_render::text::FirstLineIndent,
-    pub font: Face<'a>,
     end: u32,
     fixed: Option<f64>,
+    pub quotes: Option<super::desktop_quotes::Layout>,
+    pub(super) counts: bool,
+    pub cut_width: Option<f64>,
+    pub(super) narrowest: f64,
+    height: f64,
+    descent: f64,
+}
+
+#[derive(Clone)]
+pub(super) struct Prepared {
+    grid: loom_render::text::LineGrid,
+    plan: Arc<Plan>,
+    block: resources::SharedText,
+}
+
+impl Prepared {
+    pub(super) fn is_held(&self) -> bool {
+        Arc::strong_count(&self.plan) > 1
+    }
+}
+
+pub(super) struct Laid<'a> {
+    pub grid: loom_render::text::LineGrid,
+    plan: Arc<Plan>,
+    pub block: resources::ShapedText,
+    pub font: Face<'a>,
     pub spans: Vec<Span<'a>>,
     marks: Vec<loom_render::inline::Mark>,
     emoji: Vec<(loom_render::inline::Mark, loom_render::page_paint::ImageRequest<'static>)>,
@@ -732,12 +766,21 @@ pub(super) struct Laid<'a> {
     spoilers: Vec<TableRange>,
     pictured: Vec<TableRange>,
     links: Vec<super::desktop_highlights::Link<'a>>,
-    pub quotes: Option<super::desktop_quotes::Layout<'a>>,
-    pub(super) counts: bool,
-    pub cut_width: Option<f64>,
-    pub(super) narrowest: f64,
-    height: f64,
-    descent: f64,
+}
+
+impl std::ops::Deref for Laid<'_> {
+    type Target = Plan;
+
+    fn deref(&self) -> &Plan {
+        &self.plan
+    }
+}
+
+#[cfg(test)]
+impl std::ops::DerefMut for Laid<'_> {
+    fn deref_mut(&mut self) -> &mut Plan {
+        Arc::get_mut(&mut self.plan).expect("only unshared rows can be edited")
+    }
 }
 
 impl<'t> Laid<'t> {
@@ -753,7 +796,8 @@ impl<'t> Laid<'t> {
         }
         let mut widths = Vec::new();
         let measured = self.measured(&mut widths, request.inner.width)?;
-        let bands = self.bands(measured.origin(request), request, &measured)?;
+        let origin = measured.origin(request);
+        let bands = self.query_bands(origin, request, &measured)?;
         let holds = |frame: loom_render::Frame| {
             (frame.x..frame.x + frame.width).contains(&x) && (frame.y..frame.y + frame.height).contains(&y)
         };
@@ -762,7 +806,7 @@ impl<'t> Laid<'t> {
             return link(target);
         }
         let metrics = self.line_metrics()?;
-        let lines = self.lines(&metrics, &bands);
+        let lines = self.query_lines(&metrics, &bands, origin);
         if covers {
             let mut is_covered = false;
             lines.spoilers(&self.spoilers, self.fixed.unwrap_or(self.height), |frame| {
@@ -790,10 +834,11 @@ impl<'t> Laid<'t> {
     ) -> Result<Vec<Option<loom_render::Frame>>, Error> {
         let mut widths = Vec::new();
         let measured = self.measured(&mut widths, request.inner.width)?;
-        let bands = self.bands(measured.origin(request), request, &measured)?;
+        let origin = measured.origin(request);
+        let bands = self.query_bands(origin, request, &measured)?;
         let face = self.font.metrics()?;
         let metrics = vec![(f64::from(face.ascent), f64::from(face.descent)); self.rows.len()];
-        let lines = self.lines(&metrics, &bands);
+        let lines = self.query_lines(&metrics, &bands, origin);
         let mut offsets: Vec<u32> = Vec::new();
         for (at, c) in request.text.char_indices() {
             offsets.extend(std::iter::repeat_n(at as u32, c.len_utf16()));
@@ -838,9 +883,11 @@ impl<'t> Laid<'t> {
         let hidden: Vec<_> = self.spans.iter().filter(is_hidden).map(|span| span.bytes).collect();
         let mut widths = Vec::new();
         let measured = self.measured(&mut widths, request.inner.width)?;
-        let bands = self.bands(measured.origin(request), request, &measured)?;
+        let origin = measured.origin(request);
+        let bands = self.query_bands(origin, request, &measured)?;
         let metrics = self.line_metrics()?;
-        self.lines(&metrics, &bands).letters(&request.text, &hidden)
+        self.query_lines(&metrics, &bands, origin)
+            .letters(&request.text, &hidden)
     }
 
     pub fn page_letters(
@@ -850,7 +897,7 @@ impl<'t> Laid<'t> {
         let mut widths = Vec::new();
         let measured = self.measured(&mut widths, request.inner.width)?;
         let origin = measured.origin(request);
-        let bands = self.bands(origin, request, &measured)?;
+        let bands = self.query_bands(origin, request, &measured)?;
         let metrics = self.line_metrics()?;
         let middle = if self.quotes.is_some() {
             let font = self.font.metrics()?;
@@ -859,7 +906,7 @@ impl<'t> Laid<'t> {
             self.grid.baseline(0) - self.grid.advance() / 2.
         };
         let height = self.fixed.unwrap_or(self.height);
-        let lines = self.lines(&metrics, &bands).page_lines(&request.text, height, middle)?;
+        let lines = self.query_lines(&metrics, &bands, origin).page_lines(&request.text, height, middle)?;
         let headers = self.quotes.iter().flat_map(|quotes| quotes.headers(request)).map(|(_, frame)| frame).collect();
         Ok(loom_bridge::PageLetters { text: request.text.clone(), headers, top: origin[1], height: measured.size.height, lines })
     }
@@ -879,7 +926,38 @@ impl<'t> Laid<'t> {
         metrics: &'a [(f64, f64)],
         bands: &'a [loom_render::inline::Band],
     ) -> super::desktop_highlights::Lines<'a> {
-        super::desktop_highlights::Lines { block: self.block.handle(), rows: &self.rows, metrics, bands }
+        super::desktop_highlights::Lines {
+            block: self.block.handle(),
+            rows: &self.rows,
+            metrics,
+            bands,
+            offset: [0.; 2],
+        }
+    }
+
+    fn query_bands(
+        &self,
+        origin: [f64; 2],
+        request: &loom_render::page_text::TextRequest<'_>,
+        measured: &resources::Measured<'_>,
+    ) -> Result<Cow<'_, [loom_render::inline::Band]>, Error> {
+        if let Some(placed) = &self.placed {
+            return Ok(Cow::Borrowed(&placed.bands));
+        }
+        Ok(Cow::Owned(self.bands(origin, request, measured)?))
+    }
+
+    fn query_lines<'a>(
+        &'a self,
+        metrics: &'a [(f64, f64)],
+        bands: &'a [loom_render::inline::Band],
+        origin: [f64; 2],
+    ) -> super::desktop_highlights::Lines<'a> {
+        let mut lines = self.lines(metrics, bands);
+        if self.placed.is_some() {
+            lines.offset = origin;
+        }
+        lines
     }
 
     fn bands(
@@ -913,7 +991,19 @@ impl<'t> Laid<'t> {
         let steps = [line_height, self.grid.advance() - line_height];
         let titles = quotes.widths(widths);
         let narrowest = self.narrowest.ceil().min(width);
-        self.quotes = Some(quoted(quotes, &self.block, titles, &mut self.rows, &mut self.end, steps, (width, advances), limit, cut, narrowest)?);
+        let plan = Arc::get_mut(&mut self.plan).ok_or(Error::Resource)?;
+        plan.quotes = Some(quoted(
+            quotes,
+            &self.block,
+            titles,
+            &mut plan.rows,
+            &mut plan.end,
+            steps,
+            (width, advances),
+            limit,
+            cut,
+            narrowest,
+        )?);
         Ok(())
     }
 
@@ -929,6 +1019,9 @@ impl<'t> Laid<'t> {
         widths: &'a mut Vec<loom_render::text::MeasuredLine>,
         width: f64,
     ) -> Result<resources::Measured<'a>, Error> {
+        if let Some(placed) = &self.placed {
+            return Ok(resources::Measured::ready(&self.block, placed));
+        }
         let width = if self.counts { f64::INFINITY } else { width };
         let mut room = width;
         if self.quotes.is_none() && let Some(mut ink) = self.cut_width {
@@ -977,10 +1070,36 @@ pub(super) fn lay<'a>(
     resolve: impl FnOnce(&mut loom_render::page_images::PageImages) -> Result<(), Error>,
     missing: impl FnMut(&str, &str) -> Result<(), Error>,
 ) -> Result<Laid<'a>, Error> {
+    resolve_layout(
+        cache,
+        flow,
+        request,
+        theme,
+        field_lines,
+        resolve,
+        missing,
+        None,
+    )
+}
+
+pub(super) fn resolve_layout<'a>(
+    cache: &mut Paragraphs,
+    flow: Flow<'_>,
+    request: &loom_render::page_text::TextRequest<'a>,
+    theme: &mut loom_render::runtime::Theme,
+    field_lines: Option<loom_render::page_text::FieldLines>,
+    resolve: impl FnOnce(&mut loom_render::page_images::PageImages) -> Result<(), Error>,
+    missing: impl FnMut(&str, &str) -> Result<(), Error>,
+    mut lookup: Option<&mut super::desktop_text_cache::Lookup<'_>>,
+) -> Result<Laid<'a>, Error> {
     use super::{desktop_text, face};
     use loom_render::page_font::PageFont;
     use loom_render::text::{FirstLineIndent, LineGrid, Value};
     let mut font = face(request)?;
+    let protected = lookup.as_ref().map_or_else(
+        || super::desktop_text_cache::protected(request.properties, request.values),
+        |lookup| lookup.protected(),
+    );
     let bytes = TableRange {
         start: 0,
         count: request.text.len().try_into().map_err(|_| Error::Limit)?,
@@ -1014,9 +1133,10 @@ pub(super) fn lay<'a>(
     let mut marks = Vec::new();
     let mut emoji = Vec::new();
     if !inline.is_empty() {
-        let mut place = |index: usize, width: Option<f64>| {
+        let mut widths = vec![[0u8; 4]; if lookup.is_some() { inline.len() } else { 0 }];
+        let mut place = |at: usize, index: usize, width: Option<f64>| {
             let span = &mut spans[index];
-            span.attachment = Some(match width {
+            let advance = match width {
                 Some(width) => width as f32,
                 None => {
                     let piece = std::str::from_utf8(
@@ -1026,12 +1146,16 @@ pub(super) fn lay<'a>(
                     )
                     .map_err(|_| Error::Index)?;
                     cache
-                        .clusters(piece, span.face, span.kern, true)?
+                        .clusters(piece, span.face, span.kern, !protected)?
                         .iter()
                         .map(|c| c.advance)
                         .sum()
                 }
-            });
+            };
+            span.attachment = Some(advance);
+            if let Some(width) = widths.get_mut(at) {
+                *width = advance.to_bits().to_le_bytes();
+            }
             Ok::<_, Error>(loom_render::inline::Mark {
                 bytes: span.bytes,
                 image: None,
@@ -1047,19 +1171,19 @@ pub(super) fn lay<'a>(
         };
         let mut indices = Vec::new();
         let mut requests = Vec::new();
-        for item in inline {
+        for (at, item) in inline.into_iter().enumerate() {
             if let Flow::Page(Some(host)) = flow {
                 let width = if item.emoji { None } else { host.icon(&item.request.name).map(|size| size.width) };
-                place(item.span, width)?;
+                place(at, item.span, width)?;
             } else if item.emoji {
                 let mark = loom_render::inline::Mark {
                     image: Some(emoji.len() as u32),
                     emoji: true,
-                    ..place(item.span, None)?
+                    ..place(at, item.span, None)?
                 };
                 emoji.push((mark, item.request));
             } else {
-                indices.push(item.span);
+                indices.push((at, item.span));
                 requests.push(item.request);
             }
         }
@@ -1068,8 +1192,8 @@ pub(super) fn lay<'a>(
             if assets.len() != indices.len() {
                 return Err(Error::Index);
             }
-            for (index, asset) in indices.into_iter().zip(assets) {
-                let mark = place(index, asset.as_ref().map(|asset| asset.size.width))?;
+            for ((at, index), asset) in indices.into_iter().zip(assets) {
+                let mark = place(at, index, asset.as_ref().map(|asset| asset.size.width))?;
                 if let Some(asset) = asset {
                     marks.push(loom_render::inline::Mark {
                         image: Some(asset.handle), height: Some(asset.size.height), tint: asset.tint, ..mark
@@ -1077,7 +1201,33 @@ pub(super) fn lay<'a>(
                 }
             }
         }
+        if let Some(lookup) = &mut lookup {
+            lookup.inline(widths.as_flattened());
+        }
     }
+    if let Some(Prepared { block, plan, grid }) = lookup.as_mut().and_then(|lookup| lookup.find()) {
+        return Ok(Laid {
+            block: block.attach(),
+            plan,
+            grid,
+            font,
+            spans,
+            marks,
+            emoji,
+            highlights,
+            spoilers,
+            pictured,
+            links,
+        });
+    }
+    #[cfg(test)]
+    super::page_lines_tests::LAYOUTS.update(|count| count + 1);
+    let flow = match (lookup.is_some(), flow, protected) {
+        (true, _, true) | (_, Flow::Drawn, true) => Flow::ProtectedDrawn,
+        (true, _, false) => Flow::Drawn,
+        (_, Flow::Page(_), true) => Flow::ProtectedPage,
+        _ => flow,
+    };
     let mut limit = 0;
     let mut indent = 0.;
     let mut cut = Cut::End;
@@ -1102,7 +1252,15 @@ pub(super) fn lay<'a>(
         }
     }
     if limit == 0 {
-        limit = if matches!(flow, Flow::Drawn | Flow::Page(_) | Flow::Private) && matches!(cut, Cut::Middle | Cut::Start) {
+        limit = if matches!(
+            flow,
+            Flow::Drawn
+                | Flow::ProtectedDrawn
+                | Flow::Page(_)
+                | Flow::ProtectedPage
+                | Flow::Private
+        ) && matches!(cut, Cut::Middle | Cut::Start)
+        {
             1
         } else {
             usize::MAX
@@ -1126,6 +1284,10 @@ pub(super) fn lay<'a>(
     }
     let indent = FirstLineIndent::new(indent, width, request.indents_from_right);
     let quotes = super::desktop_quotes::Quotes { ranges: &quotes, length: bytes.count };
+    #[cfg(test)]
+    if let Some(lookup) = &lookup {
+        lookup.check_available();
+    }
     let (mut rows, token_color, cut_width, narrowest, mut end) = rows(
         cache,
         &request.text,
@@ -1155,7 +1317,16 @@ pub(super) fn lay<'a>(
     let block = if request.text.is_empty() && field_lines.is_none() {
         super::desktop_counter::single("\u{200b}", font, desktop_text::kerning(request))?
     } else {
-        resources::ShapedText::shape(&request.text, Face { color: token_color, ..font }, &spans, &rows, matches!(flow, Flow::Private))?
+        resources::ShapedText::shape(
+            &request.text,
+            Face {
+                color: token_color,
+                ..font
+            },
+            &spans,
+            &rows,
+            protected || matches!(flow, Flow::Private),
+        )?
     };
     let line_height = fixed.unwrap_or(height);
     let quotes = (!quotes.ranges.is_empty())
@@ -1164,22 +1335,29 @@ pub(super) fn lay<'a>(
                 weight: Some("medium"),
                 ..super::effective_font(request)?
             };
-            let titles = quotes.titles(desktop_text::face(&title, request.values)?)?;
+            let titles = quotes.titles(desktop_text::face(&title, request.values)?, protected)?;
             let steps = [line_height, grid.advance() - line_height];
             quoted(quotes, &block, titles, &mut rows, &mut end, steps, (0., &[]), limit, cut, narrowest.ceil().min(width))
         })
         .transpose()?;
-    Ok(Laid {
+    let plan = Arc::new(Plan {
+        placed: None,
         counts,
         cut_width,
         narrowest,
-        block,
         rows,
-        grid,
         indent,
-        font,
         end,
         fixed,
+        quotes,
+        height,
+        descent,
+    });
+    let mut laid = Laid {
+        block,
+        plan,
+        grid,
+        font,
         spans,
         marks,
         emoji,
@@ -1187,10 +1365,22 @@ pub(super) fn lay<'a>(
         spoilers,
         pictured,
         links,
-        quotes,
-        height,
-        descent,
-    })
+    };
+    if let Some(lookup) = lookup {
+        if laid.quotes.is_none() && !counts && !super::desktop_range::is_on(request) {
+            let mut widths = Vec::new();
+            let placed = laid
+                .measured(&mut widths, request.inner.width)?
+                .prepare(request)?;
+            Arc::get_mut(&mut laid.plan).ok_or(Error::Resource)?.placed = Some(placed);
+        }
+        lookup.insert(Prepared {
+            block: laid.block.share()?,
+            plan: laid.plan.clone(),
+            grid,
+        });
+    }
+    Ok(laid)
 }
 
 fn quoted<'a>(
@@ -1204,7 +1394,7 @@ fn quoted<'a>(
     limit: usize,
     cut: Cut,
     narrowest: f64,
-) -> Result<super::desktop_quotes::Layout<'a>, Error> {
+) -> Result<super::desktop_quotes::Layout, Error> {
     let ends = rows[1..].iter().map(|row| row.bytes.start).chain([*end]);
     let mut layout = quotes.layout(block, titles, ends, steps, room, limit, cut == Cut::Clip)?;
     layout.size.width = layout.size.width.max(narrowest);
@@ -1245,16 +1435,22 @@ pub(super) fn faces<'a>(
     let metrics = face.metrics()?;
     let height = (f64::from(metrics.ascent) + f64::from(metrics.descent)).floor();
     Ok(Laid {
-        counts: false,
-        cut_width,
-        narrowest,
         block: resources::ShapedText::prepare(text, Face { color: token_color, ..face }, &spans, &rows)?,
-        rows,
         grid: loom_render::text::LineGrid::new(height, (height * 0.12).floor(), 0.),
-        indent,
+        plan: Arc::new(Plan {
+            placed: None,
+            counts: false,
+            cut_width,
+            narrowest,
+            rows,
+            indent,
+            end,
+            fixed: None,
+            quotes: None,
+            height,
+            descent: f64::from(metrics.descent),
+        }),
         font: face,
-        end,
-        fixed: None,
         spans,
         marks: Vec::new(),
         emoji: Vec::new(),
@@ -1262,9 +1458,6 @@ pub(super) fn faces<'a>(
         highlights: Vec::new(),
         spoilers: Vec::new(),
         links: Vec::new(),
-        quotes: None,
-        height,
-        descent: f64::from(metrics.descent),
     })
 }
 
@@ -1424,10 +1617,49 @@ pub(super) fn shape<'a>(
     search: Option<&loom_render::search_field::SearchField>,
     scale: f64,
     mounted: &mut Vec<super::desktop_text::InlineMedia>,
-    mut resolve: impl FnMut(&mut loom_render::page_images::PageImages) -> Result<(), Error>,
+    resolve: impl FnMut(&mut loom_render::page_images::PageImages) -> Result<(), Error>,
     missing: impl FnMut(&str, &str) -> Result<(), Error>,
 ) -> Result<(resources::ShapedText, Vec<Span<'a>>), Error> {
-    let mut laid = lay(cache, Flow::Drawn, request, theme, field_lines, &mut resolve, missing)?;
+    shape_page(
+        cache,
+        headers,
+        request,
+        output,
+        theme,
+        field_lines,
+        search,
+        scale,
+        mounted,
+        resolve,
+        missing,
+        None,
+    )
+}
+
+pub(super) fn shape_page<'a>(
+    cache: &mut Paragraphs,
+    headers: &mut Vec<resources::ShapedText>,
+    request: &loom_render::page_text::TextRequest<'a>,
+    output: &mut loom_render::page_text::TextOutput<'_>,
+    theme: &mut loom_render::runtime::Theme,
+    field_lines: Option<loom_render::page_text::FieldLines>,
+    search: Option<&loom_render::search_field::SearchField>,
+    scale: f64,
+    mounted: &mut Vec<super::desktop_text::InlineMedia>,
+    mut resolve: impl FnMut(&mut loom_render::page_images::PageImages) -> Result<(), Error>,
+    missing: impl FnMut(&str, &str) -> Result<(), Error>,
+    lookup: Option<&mut super::desktop_text_cache::Lookup<'_>>,
+) -> Result<(resources::ShapedText, Vec<Span<'a>>), Error> {
+    let mut laid = resolve_layout(
+        cache,
+        Flow::Drawn,
+        request,
+        theme,
+        field_lines,
+        &mut resolve,
+        missing,
+        lookup,
+    )?;
     let emoji = std::mem::take(&mut laid.emoji);
     let mut widths = Vec::new();
     let room = if search.is_some() { f64::INFINITY } else { request.inner.width };
@@ -1441,23 +1673,26 @@ pub(super) fn shape<'a>(
             rows: bands.iter().map(|band| band.origin).collect(),
         });
     }
-    let Laid {
-        block,
+    let Plan {
         rows,
-        font,
         fixed,
-        spans,
-        marks,
-        highlights,
-        spoilers,
         quotes,
         height,
         descent,
         ..
+    } = &*laid.plan;
+    let Laid {
+        block,
+        font,
+        spans,
+        marks,
+        highlights,
+        spoilers,
+        ..
     } = &laid;
     let mut bands = if let Some(quotes) = quotes {
         quotes.icons(request, &mut resolve, output)?;
-        quotes.place(request, block, output)?
+        quotes.place(request, block, headers, output)?
     } else {
         Vec::new()
     };
@@ -1648,9 +1883,6 @@ pub(super) fn shape<'a>(
     }
     if let Some(quotes) = quotes {
         quotes.fit(request, |line| laid.metrics_of(line).ok(), output);
-    }
-    if let Some(quotes) = laid.quotes {
-        headers.extend(quotes.boxes.into_iter().filter_map(|part| part.title).map(|title| title.block));
     }
     Ok((laid.block, laid.spans))
 }

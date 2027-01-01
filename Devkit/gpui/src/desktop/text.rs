@@ -17,7 +17,7 @@ use std::{
     hash::{BuildHasherDefault, Hash, Hasher},
     ops::Range,
     rc::Rc,
-    sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError, atomic::{AtomicBool, Ordering}},
+    sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError, atomic::{AtomicBool, AtomicU64, Ordering}},
 };
 use unicode_bidi::{BidiClass, BidiDataSource, BidiInfo, HardcodedBidiData, Level, ParagraphBidiInfo, ParagraphInfo, bidi_class, data_source::BidiMatchedOpeningBracket};
 
@@ -549,8 +549,13 @@ impl State {
         self.recent.clear();
         self.recent_order.clear();
         self.clear_emoji_cache();
-        self.generation = self.generation.wrapping_add(1);
+        self.generation = next_generation();
     }
+}
+
+fn next_generation() -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    LAST.fetch_add(1, Ordering::Relaxed) + 1
 }
 
 pub(in crate::desktop) fn generation() -> u64 {
@@ -574,7 +579,7 @@ pub(super) use zoomed::kept_emoji;
 
 pub fn install(system: Rc<WindowTextSystem>) {
     STATE.with_borrow_mut(|s| {
-        if s.system.as_ref().is_none_or(|old| !Rc::ptr_eq(old, &system)) {
+        if s.system.as_ref().is_none_or(|old| !Arc::<TextSystem>::ptr_eq(old, &system)) {
             s.forget_measured();
         }
         s.system = Some(system);
@@ -705,7 +710,7 @@ pub fn count() -> u32 {
 
 pub fn reset() {
     STATE.with_borrow_mut(|s| {
-        let generation = s.generation.wrapping_add(1);
+        let generation = next_generation();
         let mut blocks = std::mem::take(&mut s.blocks);
         #[cfg(feature = "desktop")]
         blocks.retain(|id, _| s.retained.contains_key(id));

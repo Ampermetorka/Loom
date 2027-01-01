@@ -354,6 +354,14 @@ pub(in crate::desktop) fn shape(
 }
 
 pub(in crate::desktop) fn shape_joined(source: &str, spans: &[Span<'_>]) -> std::rc::Rc<[super::LoomTextCluster]> {
+    joined(source, spans, false)
+}
+
+pub(in crate::desktop) fn joined(
+    source: &str,
+    spans: &[Span<'_>],
+    private: bool,
+) -> std::rc::Rc<[super::LoomTextCluster]> {
     let plain;
     let source = if source.contains('\0') {
         plain = source.replace('\0', " ");
@@ -361,7 +369,7 @@ pub(in crate::desktop) fn shape_joined(source: &str, spans: &[Span<'_>]) -> std:
     } else {
         source
     };
-    let hash = if source.len() <= super::MAX_CACHED_TEXT {
+    let hash = if !private && source.len() <= super::MAX_CACHED_TEXT {
         let h = hash_joined_clusters(source, spans);
         let hit = super::STATE.with_borrow(|s| {
             s.system.as_ref()?;
@@ -405,10 +413,18 @@ pub(in crate::desktop) fn shape_joined(source: &str, spans: &[Span<'_>]) -> std:
             super::Span { range, style }
         })
         .collect();
-    let count = super::system().filter(|_| source.len() <= super::MAX_TEXT).map_or(0, |system| super::shape_spans(&system, source, &built, false));
+    let count = super::system()
+        .filter(|_| source.len() <= super::MAX_TEXT)
+        .map_or(0, |system| {
+            let layout = private.then(|| super::private_layout(&system));
+            super::shape_spans(layout.as_ref().unwrap_or(&system), source, &built, private)
+        });
     let shaped = super::STATE.with_borrow_mut(|s| {
         let shaped: std::rc::Rc<[super::LoomTextCluster]> =
             std::rc::Rc::from(&s.clusters[..count as usize]);
+        if private {
+            s.clusters.clear();
+        }
         if !borrowed
             && let Some(h) = hash
             && s.system.is_some()
@@ -532,6 +548,10 @@ fn remember_recent(state: &mut super::State, block: std::sync::Arc<super::Block>
         state.recent_order.push_back(key);
     }
     state.recent.insert(key, block);
+}
+
+pub(in crate::desktop) fn attach(block: std::sync::Arc<super::Block>) -> u32 {
+    super::STATE.with_borrow_mut(|state| super::store(state, block))
 }
 
 pub(in crate::desktop) fn release(handle: u32) {

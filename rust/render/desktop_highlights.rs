@@ -438,9 +438,15 @@ pub(super) struct Lines<'a> {
     pub rows: &'a [Row],
     pub metrics: &'a [(f64, f64)],
     pub bands: &'a [Band],
+    pub offset: [f64; 2],
 }
 
 impl Lines<'_> {
+    fn origin(&self, line: usize) -> Result<[f64; 2], Error> {
+        let [x, y] = self.bands.get(line).ok_or(Error::Index)?.origin;
+        Ok([x + self.offset[0], y + self.offset[1]])
+    }
+
     pub fn spoilers(
         &self,
         hidden: &[TableRange],
@@ -452,7 +458,7 @@ impl Lines<'_> {
                 let (_, descent) = self.metrics[index];
                 add(Frame {
                     x,
-                    y: self.bands[index].origin[1] - line_height + 2.,
+                    y: self.bands[index].origin[1] + self.offset[1] - line_height + 2.,
                     width,
                     height: line_height + descent.ceil(),
                 })
@@ -494,7 +500,7 @@ impl Lines<'_> {
             let (ascent, descent) = self.metrics[index];
             add(Frame {
                 x,
-                y: self.bands[index].origin[1] - ascent - by,
+                y: self.bands[index].origin[1] + self.offset[1] - ascent - by,
                 width,
                 height: ascent + descent + by * 2.,
             });
@@ -525,7 +531,7 @@ impl Lines<'_> {
                 continue;
             }
             let Some([left, right]) = self.edges(character, from, line, end(row.bytes)) else { continue };
-            let [x, y] = self.bands.get(line).ok_or(Error::Index)?.origin;
+            let [x, y] = self.origin(line)?;
             let (ascent, descent) = *self.metrics.get(line).ok_or(Error::Index)?;
             let frame = Frame { x: x + left, y: y - ascent, width: right - left, height: ascent + descent };
             letters.push(ShownLetter { units, frame, line });
@@ -555,7 +561,7 @@ impl Lines<'_> {
                 letters.push(PageLetter { bytes: from as usize..next as usize, left, right, backwards });
                 from = next;
             }
-            let [left, baseline] = self.bands.get(line).ok_or(Error::Index)?.origin;
+            let [left, baseline] = self.origin(line)?;
             let (y, height) = selection_shape::band(baseline, line_height, self.metrics.get(line).ok_or(Error::Index)?.1);
             let width = renderer::loom_text_line_width(self.block, index);
             lines.push(PageLine {
@@ -594,7 +600,7 @@ impl Lines<'_> {
         mut add: impl FnMut(usize, f64, f64) -> Result<(), Error>,
     ) -> Result<(), Error> {
         use crate::desktop::text;
-        let Self { block, rows, bands, .. } = *self;
+        let Self { block, rows, .. } = *self;
         let end = part.start + part.count;
         let first = rows.partition_point(|row| row.bytes.start + row.bytes.count <= part.start);
         for (index, row) in rows
@@ -610,7 +616,7 @@ impl Lines<'_> {
             if from >= to {
                 continue;
             }
-            let x = bands.get(index).ok_or(Error::Index)?.origin[0];
+            let x = self.origin(index)?[0];
             let mut add = |left: f32, right: f32| {
                 add(index, x + f64::from(left), f64::from(right) - f64::from(left))
             };
@@ -773,7 +779,13 @@ mod tests {
                 line_metrics(&laid.spans, row, next, face).unwrap()
             }).collect();
             let leading = (laid.grid.advance() - (metrics[0].0 + metrics[0].1).floor()).max(0.);
-            let lines = Lines { block: laid.block.handle(), rows: &laid.rows, metrics: &metrics, bands: &bands };
+            let lines = Lines {
+                block: laid.block.handle(),
+                rows: &laid.rows,
+                metrics: &metrics,
+                bands: &bands,
+                offset: [0.; 2],
+            };
             check(&lines, frame, leading);
         };
         let reveal = |lines: &Lines<'_>, frame, leading, source: &str, count| {
@@ -827,4 +839,3 @@ mod tests {
         assert_eq!(reveal_byte_end("e\u{0301}x", 2), 3);
     }
 }
-

@@ -3240,6 +3240,7 @@ impl<'doc> Page<'doc> {
     pub fn fonts_changed(&mut self) {
         self.resources += 1;
         self.fonts += 1;
+        self.session.release_prepared_text(true);
         self.host_changed = true;
         self.invalidate_host_layout();
     }

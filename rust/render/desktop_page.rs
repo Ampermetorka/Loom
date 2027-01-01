@@ -98,7 +98,6 @@ pub struct NativePage {
     blocks: Vec<resources::ShapedText>,
     text_cache: desktop_text_cache::PreparedTextCache,
     host_images: desktop_text::HostImageCache,
-    palette: Option<(u64, loom_render::runtime::Theme)>,
     labels: desktop_morph::Labels,
     letters: desktop_letters::Letters,
     rolls: desktop_roll::Rolls,
@@ -796,7 +795,12 @@ impl NativePage {
                 .prepare_scrolled(&mut self.resources.images, snapshot, kept)
                 .map_err(|e| ("picture placement".into(), e))?;
             self.blocks.clear();
-            self.text_cache.begin(env);
+            let page_text = desktop_text_cache::PageText::of(snapshot.session);
+            page_text.begin();
+            self.text_cache.begin(
+                env,
+                self.unprotected != Some(session_key) || self.coverage.names_secrets || snapshot.session.has_protected(),
+            );
             self.host_images.begin(snapshot.session_id);
             self.labels.begin(env);
             self.letters.begin();
@@ -814,11 +818,6 @@ impl NativePage {
                     desktop_steps::lines(&mut self.blocks, &mut self.paragraphs),
                 ).map_err(|e| ("segment labels".into(), e))?;
             }
-            let theme_gen = snapshot.layout.theme.generation();
-            if self.palette.as_ref().is_none_or(|(known, _)| *known != theme_gen) {
-                self.palette = None;
-            }
-            let palette_slot = &mut self.palette;
             let mut resource = None;
 
             let mut caches = (&mut self.text_cache, &mut self.labels, &mut self.host_images);
@@ -853,8 +852,8 @@ impl NativePage {
                         let (layout, fast) = (&snapshot.layout, &key.fast);
                         Ok(layout.text_path(fast.element).is_none()
                             && layout.text_roll(fast.element).is_none()
-                            && (text_cache.reuse(key, output)?
-                                || labels.reuse_laid(fast, text_cache.laid(fast.identity.0), layout.text_morph(fast.element), output)?))
+                            && (text_cache.reuse(key, snapshot.session, output)?
+                                || labels.reuse_laid(fast, text_cache.laid(fast), layout.text_morph(fast.element), output)?))
                     },
                     |(text_cache, labels, host_images), layer, field_lines, mut request, cache_key, output| {
                     let kind = snapshot.layout.layout.tree.n(layer.element).kind;
@@ -884,8 +883,6 @@ impl NativePage {
                     let search = loom_render::search_field::SearchField::read(snapshot, layer, &request)?;
                     let blocks_before = self.blocks.len();
                     let mut used_inline = false;
-                    let (_, palette) = palette_slot
-                        .get_or_insert_with(|| (theme_gen, snapshot.layout.theme.clone()));
                     let ranged = field_lines.is_none() && desktop_range::is_on(&request);
                     if field_lines.is_none()
                         && let Some((name, generation)) =
@@ -912,7 +909,7 @@ impl NativePage {
                                     && let Some(letters) = desktop_text::host_letters(layout, &request, output)?
                                 {
                                     request.text = letters.text;
-                                    let laid = cache_key.and_then(|key| Some((&key.fast, text_cache.laid(key.fast.identity.0)?)));
+                                    let laid = cache_key.and_then(|key| Some((&key.fast, text_cache.laid(&key.fast)?)));
                                     let host = desktop_morph::Host {
                                         registration: (name.into(), generation),
                                         view: output.view(),
@@ -946,7 +943,7 @@ impl NativePage {
                                 {
                                     let mut produced = self.blocks.split_off(blocks_before);
                                     let first = produced.remove(0);
-                                    if let Some((block, headers)) = text_cache.store(cache_key, output, first, produced) {
+                                    if let Some((block, headers)) = text_cache.store(cache_key, output, first, produced, None) {
                                         self.blocks.extend(headers);
                                         self.blocks.push(block);
                                     }
@@ -967,7 +964,16 @@ impl NativePage {
                         }
                     }
                     let before = self.media.len();
-                    match desktop_rows::shape(
+                    let mut lookup = cache_key
+                        .filter(|_| kind == loom_render::Kind::Text && !request.is_keyframed)
+                        .and_then(|key| text_cache.lookup(key.fast.identity.0, page_text));
+                    let properties;
+                    let mut request = request;
+                    if lookup.is_none() && kind == loom_render::Kind::Text {
+                        properties = desktop_text_cache::shaping_properties(snapshot.session, request.instance, request.properties);
+                        request.properties = &properties;
+                    }
+                    let shape = |palette: &mut loom_render::runtime::Theme| desktop_rows::shape_page(
                         &mut self.paragraphs,
                         &mut self.blocks,
                         &request,
@@ -989,7 +995,9 @@ impl NativePage {
                             Self::omit(&mut self.reported, snapshot, layer.element, "missing inline resource");
                             Ok(())
                         },
-                    ).and_then(|laid| {
+                        lookup.as_mut(),
+                    );
+                    match snapshot.session.with_text_palette(Some(&snapshot.layout.theme), shape).ok_or(Error::Resource)?.and_then(|laid| {
                         let images = host_images.inline(&request, snapshot.layout.layout.scale);
                         desktop_rows::host_media(images, &request, output, &mut self.media, |batch| {
                             used_inline = true;
@@ -1024,7 +1032,7 @@ impl NativePage {
                             }
                             let laid = cache_key
                                 .filter(|_| !used_inline && search.is_none())
-                                .and_then(|key| Some((&key.fast, text_cache.laid(key.fast.identity.0)?)));
+                                .and_then(|key| Some((&key.fast, text_cache.laid(&key.fast)?)));
                             let lasts = labels.prepare(
                                 &request,
                                 layer.frame,
@@ -1064,7 +1072,7 @@ impl NativePage {
                                 && output.written_pictures().is_empty()
                             {
                                 let headers = self.blocks.split_off(blocks_before);
-                                if let Some((block, headers)) = text_cache.store(cache_key, output, block, headers) {
+                                if let Some((block, headers)) = text_cache.store(cache_key, output, block, headers, lookup) {
                                     self.blocks.extend(headers);
                                     self.blocks.push(block);
                                 }
@@ -1079,7 +1087,7 @@ impl NativePage {
                     }
                     Ok(())
                 });
-            self.text_cache.finish();
+            page_text.finish(self.text_cache.finish());
             self.host_images.finish();
             self.labels.finish();
             self.counters.finish();
@@ -2678,6 +2686,10 @@ fn borrow_children(
 #[cfg(test)]
 #[path = "desktop_content_tests.rs"]
 mod content_tests;
+
+#[cfg(test)]
+#[path = "desktop_page_lines_tests.rs"]
+mod page_lines_tests;
 
 #[cfg(test)]
 #[path = "desktop_font_tests.rs"]

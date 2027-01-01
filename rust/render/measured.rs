@@ -10,7 +10,7 @@ pub struct Measured<'a> {
     block: &'a ShapedText,
     pub(in crate::desktop) size: Size,
     pub(in crate::desktop) reach: f64,
-    flow: TextFlow<'a>,
+    flow: Flow<'a>,
     ascent: f64,
     descent: f64,
 }
@@ -47,7 +47,7 @@ impl ShapedText {
             block: self,
             size: Size { width, height },
             reach,
-            flow,
+            flow: Flow::Measured(flow),
             ascent,
             descent,
         })
@@ -62,7 +62,70 @@ fn alignment(align: Align) -> TextAlignment {
     }
 }
 
-impl Measured<'_> {
+enum Flow<'a> {
+    Measured(TextFlow<'a>),
+    Ready(&'a Placement),
+}
+
+pub(in crate::desktop) struct Placement {
+    pub size: Size,
+    reach: f64,
+    pub bands: Vec<Band>,
+}
+
+impl Placement {
+    fn lines(&self) -> impl ExactSizeIterator<Item = super::PlacedLine> + '_ {
+        self.bands.iter().enumerate().map(|(line, band)| {
+            let [x, baseline] = band.origin;
+            super::PlacedLine { line, x, baseline }
+        })
+    }
+}
+
+impl<'a> Measured<'a> {
+    pub(in crate::desktop) fn ready(block: &'a ShapedText, placed: &'a Placement) -> Self {
+        let metrics = placed
+            .bands
+            .first()
+            .map_or((0., 0.), |band| (band.ascent, band.descent));
+        Self {
+            block,
+            size: placed.size,
+            reach: placed.reach,
+            flow: Flow::Ready(placed),
+            ascent: metrics.0,
+            descent: metrics.1,
+        }
+    }
+
+    pub(in crate::desktop) fn prepare(
+        &self,
+        request: &loom_render::page_text::TextRequest<'_>,
+    ) -> Result<Placement, Error> {
+        let mut bands = Vec::new();
+        self.bands([0.; 2], request.alignment, request.natural, &mut bands)?;
+        Ok(Placement {
+            size: self.size,
+            reach: self.reach,
+            bands,
+        })
+    }
+
+    fn positions(
+        &self,
+        align: Align,
+        natural: bool,
+    ) -> impl Iterator<Item = super::PlacedLine> + '_ {
+        let (measured, ready) = match &self.flow {
+            Flow::Measured(flow) => (Some(flow.place(alignment(align), natural)), None),
+            Flow::Ready(placed) => (None, Some(placed.lines())),
+        };
+        measured
+            .into_iter()
+            .flatten()
+            .chain(ready.into_iter().flatten())
+    }
+
     pub fn answer(&self, reusable: bool) -> TextAnswer {
         TextAnswer {
             size: self.size,
@@ -76,14 +139,35 @@ impl Measured<'_> {
         natural: bool,
         target: &mut Vec<TextLine>,
     ) -> Result<TableRange, Error> {
-        place_lines(
-            target,
-            self.block.handle(),
-            &self.flow,
-            origin,
-            alignment(align),
-            natural,
-        )
+        match &self.flow {
+            Flow::Measured(flow) => place_lines(
+                target,
+                self.block.handle(),
+                flow,
+                origin,
+                alignment(align),
+                natural,
+            ),
+            Flow::Ready(placed) => {
+                let start = target.len();
+                if start.saturating_add(placed.bands.len()) > MAX_COMMANDS {
+                    return Err(Error::Limit);
+                }
+                for line in placed.lines() {
+                    match TextLine::placed(self.block.handle(), line, origin) {
+                        Ok(line) => target.push(line),
+                        Err(error) => {
+                            target.truncate(start);
+                            return Err(error);
+                        }
+                    }
+                }
+                Ok(TableRange {
+                    start: start as u32,
+                    count: placed.bands.len() as u32,
+                })
+            }
+        }
     }
     pub fn origin(&self, request: &loom_render::page_text::TextRequest<'_>) -> [f64; 2] {
         request.block_origin(self.size)
@@ -105,7 +189,7 @@ impl Measured<'_> {
         output.fit(
             bounds,
             || {
-                self.flow.place(alignment(request.alignment), request.natural).map(|line| {
+                self.positions(request.alignment, request.natural).map(|line| {
                     let baseline = line.baseline + y;
                     let (ascent, descent) = metrics(line.line).unwrap_or((self.ascent, self.descent));
                     (baseline - ascent, baseline + descent)
@@ -123,7 +207,7 @@ impl Measured<'_> {
         natural: bool,
         output: &mut loom_render::page_text::TextOutput<'_>,
     ) -> Result<(), Error> {
-        for line in self.flow.place(alignment(align), natural) {
+        for line in self.positions(align, natural) {
             output.line(TextLine::placed(self.block.handle(), line, origin)?)?;
         }
         Ok(())
@@ -135,13 +219,16 @@ impl Measured<'_> {
         natural: bool,
         target: &mut Vec<Band>,
     ) -> Result<(), Error> {
-        let positions = self.flow.place(alignment(align), natural);
-        if positions.len() > MAX_COMMANDS {
+        let count = match &self.flow {
+            Flow::Measured(flow) => flow.place(alignment(align), natural).len(),
+            Flow::Ready(placed) => placed.bands.len(),
+        };
+        if count > MAX_COMMANDS {
             return Err(Error::Limit);
         }
         target.clear();
-        target.reserve(positions.len());
-        for line in positions {
+        target.reserve(count);
+        for line in self.positions(align, natural) {
             let xy = [line.x + origin[0], line.baseline + origin[1]];
             if !xy.iter().all(|v| v.is_finite()) {
                 target.clear();

@@ -1493,6 +1493,7 @@ impl PageLayout {
         let (frame, padding) = (self.layout.tree.n(e).frame, self.insets(e));
         let ink = self.paint(e).foreground;
         let ink = if ink.is_none() { self.inherited_ink(e, NIL, ink) } else { ink };
+        session.prepare_text_palette(&self.theme);
         Ok(Some(TextSpot {
             color: self.theme.color(ink, "text"),
             layout: self.shape(),

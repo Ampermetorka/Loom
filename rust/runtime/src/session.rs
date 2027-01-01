@@ -552,7 +552,24 @@ impl Session<'_> {
     }
 }
 
+struct PageText<T> {
+    owner: T,
+    replaced: fn(&mut T, bool),
+}
+
+trait PreparedText: std::any::Any + Send {
+    fn replaced(&mut self, all: bool);
+}
+
+impl<T: Send + 'static> PreparedText for PageText<T> {
+    fn replaced(&mut self, all: bool) {
+        (self.replaced)(&mut self.owner, all);
+    }
+}
+
 pub struct Session<'a> {
+    prepared_text: std::cell::OnceCell<Box<dyn PreparedText>>,
+    text_palette: std::cell::Cell<Option<Box<crate::display::Theme>>>,
     overlays: Vec<crate::page::effects::Call>,
     document_scope: Option<crate::document_scope::ScopeMembership>,
     scope_clock: f64,
@@ -1869,6 +1886,8 @@ impl<'a> Session<'a> {
             list_patch_base: 1,
             row_window_base: 1,
             row_resource_base: 1,
+            prepared_text: Default::default(),
+            text_palette: Default::default(),
             plans: Default::default(),
             calls,
         })
@@ -2315,6 +2334,46 @@ impl<'a> Session<'a> {
         self.hosts.environment.as_deref().is_some_and(|env| env.has_table)
     }
 
+    pub(crate) fn prepare_text_palette(&self, source: &crate::display::Theme) {
+        let mut palette = self.text_palette.take();
+        if palette.as_ref().is_none_or(|theme| theme.generation() != source.generation()) {
+            palette = Some(Box::new(source.clone()));
+        }
+        self.text_palette.set(palette);
+    }
+
+    pub fn with_text_palette<R>(
+        &self,
+        source: Option<&crate::display::Theme>,
+        use_palette: impl FnOnce(&mut crate::display::Theme) -> R,
+    ) -> Option<R> {
+        if let Some(theme) = source {
+            self.prepare_text_palette(theme);
+        }
+        let mut palette = self.text_palette.take()?;
+        let result = use_palette(&mut palette);
+        self.text_palette.set(Some(palette));
+        Some(result)
+    }
+
+    pub(crate) fn release_prepared_text(&mut self, all: bool) {
+        if let Some(text) = self.prepared_text.get_mut() {
+            text.replaced(all);
+        }
+    }
+
+    pub fn prepared_text<T: Default + Send + 'static>(&self, replaced: fn(&mut T, bool)) -> Option<&T> {
+        let owner = self.prepared_text.get_or_init(|| {
+            Box::new(PageText {
+                owner: T::default(),
+                replaced,
+            })
+        });
+        (owner.as_ref() as &dyn std::any::Any)
+            .downcast_ref::<PageText<T>>()
+            .map(|page| &page.owner)
+    }
+
     pub fn revision(&self) -> u64 {
         self.revision
     }
@@ -2325,6 +2384,14 @@ impl<'a> Session<'a> {
 
     pub fn row_updates(&self) -> u64 {
         self.frame.row_updates
+    }
+
+    pub fn protected_ancestor(&self, instance: u32) -> bool {
+        crate::controls::field_capture::protected_ancestor(self, instance as usize)
+    }
+
+    pub fn has_protected(&self) -> bool {
+        !self.protected.is_empty()
     }
 
     pub fn is_protected(&self, id: InstanceId) -> bool {
@@ -2348,7 +2415,7 @@ impl<'a> Session<'a> {
             self.frame.compact_changes = None;
             self.frame.rearranged = None;
             self.frame.kept.clear();
-            self.accept_revision(self.revision + 1);
+            self.accept_revision_with_protection(self.revision + 1, true);
         }
         true
     }
@@ -2372,6 +2439,11 @@ impl<'a> Session<'a> {
     }
 
     fn accept_revision(&mut self, revision: u64) {
+        self.accept_revision_with_protection(revision, false);
+    }
+
+    fn accept_revision_with_protection(&mut self, revision: u64, protection_changed: bool) {
+        self.release_prepared_text(protection_changed);
         self.row_window_base = revision;
         self.row_resource_base = revision;
         if !self.protected.is_empty() {
