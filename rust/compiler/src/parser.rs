@@ -1300,7 +1300,17 @@ impl Parser {
             self.next();
             let ml = self.loc();
             let name = self.ident()?;
-            let mut args = if self.is_symbol("(") { self.arg_list()? } else { Vec::new() };
+            let mut args = if self.is_symbol("(") {
+                self.arg_list()?
+            } else if self.is_symbol(":") {
+                return Err(self.error(format!(
+                    "a modifier takes its value in ( ), not after ':'; write .{name}(…)"
+                )));
+            } else if self.is_symbol("-") && self.is_symbol_at(":", 2) && self.peek_ident(1).is_some() {
+                return Err(self.error("a modifier name has no '-' and takes its value in ( ), as in .cornerRadius(8)"));
+            } else {
+                Vec::new()
+            };
             if name == "mask" && args.is_empty() && self.is_symbol("{") {
                 let views = self.view_block()?;
                 modifiers.push(Modifier { name, args, loc: ml, views: Some(views) });
