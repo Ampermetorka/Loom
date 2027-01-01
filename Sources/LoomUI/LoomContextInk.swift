@@ -448,7 +448,7 @@ public final class LoomContextInk {
             if let data = r["path"]?.asString {
                 guard let source = LoomPathData.path(data) else { return content }
                 var transform = CGAffineTransform(translationX: bounds.minX, y: bounds.minY)
-                let outline = LoomEffects.outline(r)
+                let outline = LoomPathOutlineSpec(r)
                 guard let path = (outline?.path(around: source) ?? source).copy(using: &transform) else { return nil }
                 let width = outline == nil ? max(0, r["stroke"]?.asCoordinate ?? 0) : 0
                 let cap = r["cap"]?.asString

@@ -80,18 +80,10 @@ public extension LoomPathData {
 private let parsedPathsLock = NSLock()
 private var parsedPaths: [String: CGPath] = [:]
 
-public struct LoomPathOutline: Equatable {
-    let widths: [CGFloat]
-    let cap: CGLineCap
-    let join: CGLineJoin
-
-    public init(widths: [CGFloat], cap: CGLineCap, join: CGLineJoin) {
-        self.widths = widths
-        self.cap = cap
-        self.join = join
-    }
-
-    public func path(around path: CGPath) -> CGPath {
+package extension LoomPathOutlineSpec {
+    func path(around path: CGPath) -> CGPath {
+        let cap: CGLineCap = self.cap == .round ? .round : self.cap == .square ? .square : .butt
+        let join: CGLineJoin = self.join == .round ? .round : self.join == .bevel ? .bevel : .miter
         let combined = CGMutablePath()
         for width in widths { combined.addPath(path.copy(strokingWithWidth: width, lineCap: cap, lineJoin: join, miterLimit: 10)) }
         return combined

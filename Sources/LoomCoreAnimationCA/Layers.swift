@@ -17,8 +17,6 @@ open class LoomActionlessGradient: CAGradientLayer {
 }
 
 public final class LoomWallpaperLayer: LoomActionlessCALayer {
-    public var phase: Int?
-
     public override init() {
         super.init()
         contentsGravity = .resize
