@@ -473,8 +473,8 @@ impl PageLayout {
         let Some(held) = &self.tokens.held else { return Ok(()) };
         let field = session.instances().iter().position(|node| node.identity == held.field);
         let is_there = match field {
-            Some(at) => token_keys(session, at as u32)?.contains(&held.token),
-            None => false,
+            Some(at) if self.element(at).is_some_and(|e| !self.is_hidden(e)) => token_keys(session, at as u32)?.contains(&held.token),
+            _ => false,
         };
         if !is_there {
             self.tokens.held = None;

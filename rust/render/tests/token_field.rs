@@ -336,3 +336,39 @@ TokenField("To", text: $text, tokens: people).id("people").frame(width: 200, hei
     });
     assert_eq!(shown[0], shown[1]);
 }
+
+#[test]
+fn a_held_token_clear_is_cancelled_only_if_its_field_is_hidden() {
+    use loom_runtime::{controls::{Point, batch::Input as Touch}, layout::box_model::Size, page::Surface, session::Input};
+    for (field, parent, sibling, cancels) in [(".hidden(off)", "", "", true), ("", ".hidden(off)", "", true), ("", "", "Rect().frame(width: 1, height: 1).hidden(off)", false)] {
+        let source = format!(r#"state text = ""
+state off = false
+ZStack {{ {sibling}
+    VStack(spacing: 0) {{ TokenField("To", text: $text, tokens: [["id": 1, "title": "Alice"]]).id("people").frame(width: 200, height: 100){field}.onRemove {{ emit("remove", id) }} }}{parent} }}"#);
+        for right_to_left in [false, true] {
+            let mut screen = desktop_input::Screen::open(&source, Surface { viewport: Size { width: 200., height: 100. }, right_to_left, ..Surface::default() });
+            screen.page.set_native_loops();
+            screen.page.set_scene_only(true);
+            screen.surface.resources += 1;
+            screen.frame_at(1.);
+            let point = {
+                let instance = screen.page.named_instance("people").unwrap();
+                let shot = screen.page.snapshot().unwrap();
+                let token = &shot.layout.token_state(instance).unwrap().chips[0];
+                Point { x: token.frame.x + token.frame.width - 14.5, y: token.frame.y + 11. }
+            };
+            screen.input(&[Touch::Press { point }]);
+            screen.set("off", Input::Bool(true));
+            screen.frame_at(1.1);
+            screen.set("off", Input::Bool(false));
+            screen.frame_at(1.2);
+            let release = Touch::Release { point, window_local: Some(point), cancelled: false };
+            screen.input(&[release]);
+            if cancels {
+                assert_eq!(screen.take(), Vec::<String>::new(), "stale clear: {field}/{parent}, rtl={right_to_left}");
+                screen.input(&[Touch::Press { point }, release]);
+            }
+            assert_eq!(screen.take(), ["remove 1"], "clear: {field}/{parent}/{sibling}, rtl={right_to_left}");
+        }
+    }
+}
