@@ -85,6 +85,46 @@ final class InterfaceScaleTests: XCTestCase {
         }
     }
 
+    func testADirectPageIsSharpAtEveryScaleAndDrawnAgainWhenTheScaleChanges() throws {
+        let window = makeWindow(frame: CGRect(x: 0, y: 0, width: 600, height: 300))
+        defer { window.close() }
+        let root = try XCTUnwrap(window.contentView), source = FakeImageSource()
+        root.wantsLayer = true
+        let document = try LoomCompiler.compile("""
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Sharp text").font(size: 15).id("label")
+            Image("peer:photo").frame(width: 40, height: 40).id("photo")
+            Image("star.fill").frame(width: 24, height: 24).foreground("#ff0000").id("icon")
+        }
+        """)
+        let app = LoomApplicationPage(id: nil, document: document, context: LoomUIContext(theme: .light, localize: { $0 }), initialState: [:], frame: root.bounds, images: source, trust: .app)
+        defer { app.page?.close() }
+        let view = try XCTUnwrap(app.platformView as? LoomMacPageView), controller = LoomWindowScale()
+        view.autoresizingMask = [.width, .height]
+        root.addSubview(view)
+        controller.install(on: window, percent: 125) { _ in .zero }
+        controller.attach(view, to: window)
+        app.startSources()
+        view.updateNow()
+        for percent in [125, 150, 100, 125] {
+            let passes = view.renderPasses, before = controller.percent
+            controller.setPercent(percent)
+            let metrics = controller.metrics(for: window)
+            XCTAssertEqual(metrics.factor, CGFloat(percent) / 100)
+            XCTAssertEqual(view.renderPasses > passes, percent != before)
+            XCTAssertEqual(view.bounds.width, 600 / metrics.factor, accuracy: 0.01)
+            XCTAssertEqual(source.loads.last?.scale, metrics.density)
+            for id in ["label", "photo", "icon"] {
+                let drawn = view.attachmentLayers(id: id).flatMap { $0.sublayers ?? [] }
+                XCTAssertFalse(drawn.isEmpty, id)
+                XCTAssertTrue(drawn.allSatisfy { $0.contentsScale == metrics.density }, id)
+                guard id == "icon" else { continue }
+                let picture = try XCTUnwrap(drawn.first?.contents as AnyObject?) as! CGImage
+                XCTAssertEqual(CGFloat(picture.width), 24 * metrics.density)
+            }
+        }
+    }
+
     func testScaleCommitsNewLayoutWithoutReplayingTransitions() throws {
         final class VisibleWindow: NSWindow {
             override var isVisible: Bool { true }

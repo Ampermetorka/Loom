@@ -8,7 +8,7 @@ import LoomCore
 import LoomCoreAnimationCA
 import LoomNavigation
 
-package final class LoomMacPageView: LoomTextInputView, LoomRuntimeDelegate, LoomFlightPage, LoomChildHost, LoomRowPinSource, LoomPageHolder {
+package final class LoomMacPageView: LoomTextInputView, LoomRuntimeDelegate, LoomScaledDocument, LoomFlightPage, LoomChildHost, LoomRowPinSource, LoomPageHolder {
     package weak var page: Page?
     package var session: LoomRustSession
     package var windowAttachment: UInt64 = 0, windowOverlays: [LoomWindowOverlay] = []
@@ -463,6 +463,22 @@ package final class LoomMacPageView: LoomTextInputView, LoomRuntimeDelegate, Loo
 
     private let themeListeners = LoomThemeListeners()
     package var loomBackingScale: LoomApp.Value { .double(text.scale) }
+    package func notifyThemeListeners() { themeListeners.notify() }
+    package weak var scaleController: LoomWindowScale?
+    package var isRescaling: Bool { get { renderer.rescaling } set { renderer.rescaling = newValue } }
+    package private(set) var renderPasses = 0
+    package var isCommitted: Bool { renderPasses > 0 }
+    package func prepareScale(_ metrics: LoomInterfaceScale) -> Bool {
+        renderer.interfaceScale = metrics.factor
+        guard text.scale != metrics.density else { return false }
+        text.scale = metrics.density
+        renderer.scale = metrics.density
+        return true
+    }
+    package func renderAtNewScale() {
+        needsLayout = true
+        updateNow()
+    }
     package func loomObserveTheme(_ changed: @escaping () -> Void) -> () -> Void { themeListeners.add(changed) }
     private func dress(_ theme: LoomTheme) {
         let changes = base.identity != theme.identity || base.isDark != theme.isDark
@@ -505,6 +521,7 @@ package final class LoomMacPageView: LoomTextInputView, LoomRuntimeDelegate, Loo
         followedWindow = window
         windowStateChanged()
         renderer.space = LoomRasterSpace.of(window)
+        if let window { LoomWindowScale.shared.attach(self, to: window) }
         setFrames(false)
         if window != nil { needsLayout = true } else { closeWindowOverlays() }
         watchFocus()
@@ -767,11 +784,7 @@ package final class LoomMacPageView: LoomTextInputView, LoomRuntimeDelegate, Loo
             if session.hasPendingChanges { session.deferFlushForRust(); onUpdate?(LoomMetrics()) }
             return
         }
-        if let window, text.scale != window.backingScaleFactor {
-            text.scale = window.backingScaleFactor
-            renderer.scale = text.scale
-            themeListeners.notify()
-        }
+        if let window, prepareScale((scaleController ?? .shared).metrics(for: window)) { notifyThemeListeners() }
         if content.bounds.size != bounds.size {
             let previous = content.bounds.size
             for plane in planes { plane.bounds.size = bounds.size }
@@ -785,6 +798,7 @@ package final class LoomMacPageView: LoomTextInputView, LoomRuntimeDelegate, Loo
         let appearance = owesAppearance
         let applied = session.render(surface, [], theme: appearance ? (LoomRustSession.colors(theme), LoomWallpaperMode.packet((theme.wallpaper, theme.wallpaperPhase))) : nil, pins: pins?.prepare())
         guard applied, session.handle === handle else { session.onPagePresentation?(false); return }
+        renderPasses += 1
         owesAppearance = false
         if let provider = theme.wallpaperProvider, session.document.uses(.gradient), handle.observe([.string("needsWallpaper")])?.firstFlag == true {
             let wallpaper = provider()
@@ -1356,7 +1370,7 @@ package final class LoomMacPageView: LoomTextInputView, LoomRuntimeDelegate, Loo
     }
     package override func mouseDragged(with event: NSEvent) {
         if hostTakes(event) || pressDropped { return }
-        pointer(6, event, [.double(dragThreshold)])
+        pointer(6, event, [.double(dragThreshold * renderer.interfaceScale)])
         let point = convert(event.locationInWindow, from: nil)
         if pressesEntry { send([.int(21), .double(point.x), .double(point.y), .bool(event.modifierFlags.contains(.shift))]); return }
         dragTextOut(event)
