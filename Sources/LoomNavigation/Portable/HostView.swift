@@ -585,14 +585,12 @@ public protocol LoomWindowSystem: AnyObject {
     func titleChanged(of window: LoomViewWindow)
     func hasSheetOrMenu(_ window: LoomViewWindow) -> Bool
     func perform(in window: LoomViewWindow, _ work: () -> Void)
-    func isOpen(_ window: LoomViewWindow) -> Bool
     var isComposingText: Bool { get }
     var isWriting: Bool { get }
 }
 
 public extension LoomWindowSystem {
     func perform(in window: LoomViewWindow, _ work: () -> Void) { work() }
-    func isOpen(_ window: LoomViewWindow) -> Bool { true }
     var isComposingText: Bool { false }
     var isWriting: Bool { false }
 }

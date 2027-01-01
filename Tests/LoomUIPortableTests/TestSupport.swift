@@ -195,14 +195,13 @@ final class TestWindowSystem: LoomWindowSystem {
     var exclusionResult = true
     var fullScreen: Bool?
     var covers = false
-    var open = true
     var isComposingText = false
     var rects: [CGRect?] = []
     var titles: [String] = []
     var performed: [ObjectIdentifier] = []
 
-    init(occluded: Bool? = nil, visibleFrame: CGRect? = nil, open: Bool = true) {
-        (self.occluded, self.visibleFrame, self.open) = (occluded, visibleFrame, open)
+    init(occluded: Bool? = nil, visibleFrame: CGRect? = nil) {
+        (self.occluded, self.visibleFrame) = (occluded, visibleFrame)
     }
 
     func isOccluded(_: LoomViewWindow) -> Bool? { occlusionReads += 1; return occluded }
@@ -211,7 +210,6 @@ final class TestWindowSystem: LoomWindowSystem {
     func isFullScreen(_: LoomViewWindow) -> Bool? { fullScreen }
     func titleChanged(of window: LoomViewWindow) { titles.append(window.title) }
     func hasSheetOrMenu(_: LoomViewWindow) -> Bool { covers }
-    func isOpen(_: LoomViewWindow) -> Bool { open }
 
     func perform(in window: LoomViewWindow, _ work: () -> Void) {
         performed.append(ObjectIdentifier(window))

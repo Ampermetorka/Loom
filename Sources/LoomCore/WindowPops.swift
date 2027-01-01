@@ -15,7 +15,6 @@ package protocol WindowPopHost: AnyObject {
     func orderFrontRegardless()
     func orderOut(_ sender: Any?)
     func startPop(_ content: PopContent?)
-    func whenOpen(_ play: @escaping () -> Void)
     func scalePop(_ content: PopContent, hiding: Bool, _ curve: LoomCurve)
     func fadePop(to opacity: CGFloat, _ timing: LoomTiming, duration: Double, completion: @escaping () -> Void)
     func endPop(_ content: PopContent?)
@@ -26,16 +25,12 @@ package final class WindowPopMotion<Window: WindowPopHost> {
 
     package init() {}
 
-    package func cancel(_ window: Window) { pops.show(window) }
-
     package func show(_ window: Window, content: Window.PopContent?, fade: Double, scale: Double) {
         pops.show(window)
         window.startPop(content)
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
-        window.whenOpen { [self, weak window] in
-            if let window { play(window, content, hiding: false, fade: fade, scale: scale) {} }
-        }
+        play(window, content, hiding: false, fade: fade, scale: scale) {}
     }
 
     package func hide(_ window: Window, content: Window.PopContent?, duration: Double, completion: (() -> Void)?) {
@@ -91,9 +86,9 @@ package struct WindowPopScale: Equatable {
     package let to: LoomTransform3D
     package let holds: Bool
 
-    package init?(hiding: Bool, reducesMotion: Bool, size: CGSize, anchor: CGPoint = .zero, scale: CGFloat?) {
+    package init?(hiding: Bool, reducesMotion: Bool, size: CGSize, scale: CGFloat?) {
         guard !reducesMotion else { return nil }
-        let pivot = PixelPivot(size: size, scale: scale ?? 2, anchor: anchor)
+        let pivot = PixelPivot(size: size, scale: scale ?? 2)
         from = pivot.scaled(hiding ? 1 : Self.away)
         to = pivot.scaled(hiding ? Self.away : 1)
         holds = hiding

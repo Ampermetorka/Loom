@@ -10,8 +10,8 @@ extension LoomTransform3D {
 package struct PixelPivot: Equatable {
     package private(set) var point = CGPoint.zero
 
-    package init(size: CGSize, scale: CGFloat, anchor: CGPoint = .zero) {
-        point = CGPoint(x: (size.width / 2 * scale).rounded(.down) / scale - size.width * anchor.x, y: (size.height / 2 * scale).rounded(.down) / scale - size.height * anchor.y)
+    package init(size: CGSize, scale: CGFloat) {
+        point = CGPoint(x: (size.width / 2 * scale).rounded(.down) / scale, y: (size.height / 2 * scale).rounded(.down) / scale)
     }
 
     package func scaled(_ s: CGFloat) -> LoomTransform3D { .scale(s, about: point) }

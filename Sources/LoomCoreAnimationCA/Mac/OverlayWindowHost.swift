@@ -123,7 +123,6 @@ public enum LoomWindowPop {
 
 extension NSWindow: WindowPopHost {
     package func startPop(_: NSView?) { alphaValue = 0 }
-    package func whenOpen(_ play: @escaping () -> Void) { play() }
 
     package func scalePop(_ content: NSView, hiding: Bool, _ curve: LoomCurve) {
         guard let pop = WindowPopScale(hiding: hiding, reducesMotion: LoomWindowPop.reducesMotion(), size: content.frame.size, scale: content.window?.loomRasterScale) else { return }
