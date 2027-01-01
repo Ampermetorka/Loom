@@ -6,7 +6,9 @@ public final class LoomEditorText {
     let layout: TextEditorLines
     var refresh: () -> Void = {}
 
-    public convenience init(width: CGFloat, padding: CGFloat = 5) { self.init(TextEditorLines(width: width, padding: padding)) }
+    public convenience init(width: CGFloat, padding: CGFloat = 5, attributes: LoomEditorAttributes? = nil) {
+        self.init(TextEditorLines(width: width, padding: padding, formatted: true, attributes: attributes))
+    }
 
     init(_ layout: TextEditorLines) { self.layout = layout }
 
@@ -92,8 +94,8 @@ public final class LoomFormattedText {
     private var hidden: [NSRange] = []
     public var onEdit: (() -> Void)?
 
-    public init(_ text: NSAttributedString, width: CGFloat) {
-        layout = TextEditorLines(width: min(width, TextEditorLines.unlimited))
+    public init(_ text: NSAttributedString, width: CGFloat, attributes: LoomEditorAttributes? = nil) {
+        layout = TextEditorLines(width: min(width, TextEditorLines.unlimited), formatted: true, attributes: attributes)
         layout.setText(text)
         layout.onEdit = { [weak self] _, _, _, _ in self?.onEdit?() }
     }

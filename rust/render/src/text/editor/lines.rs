@@ -333,7 +333,7 @@ impl Line {
             free.max(0.) / spaces.len() as f64
         };
         let shift = match edge {
-            Edge::Right => edges.left + free - ink.left,
+            Edge::Right if spaces.is_empty() => edges.left + free - ink.left,
             Edge::Center => edges.left + (free / 2.).max(0.) - ink.left,
             _ => edges.left - ink.left,
         };
@@ -744,7 +744,7 @@ struct Setter<'a> {
 
 impl<'a> Setter<'a> {
     fn new(text: &'a Text, range: Range<usize>, first: bool, settings: &'a Settings) -> Self {
-        let style = text
+        let mut style = text
             .style(range.start)
             .map(|style| style.paragraph)
             .unwrap_or_default();
@@ -752,6 +752,9 @@ impl<'a> Setter<'a> {
         let rtl = style.base.unwrap_or_else(|| {
             starts_right_to_left(&text.string(range.start..range.start + contents))
         });
+        if text.numbered && style.alignment == Edge::Natural && rtl {
+            style.alignment = Edge::Right;
+        }
         Self {
             text,
             range,

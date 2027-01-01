@@ -76,6 +76,16 @@ impl<T> History<T> {
             limit,
         }
     }
+    pub fn values(&self) -> impl Iterator<Item = &T> {
+        self.past
+            .actions
+            .iter()
+            .chain(&self.future.actions)
+            .chain(&self.open)
+            .chain(&self.active)
+            .map(|change| &change.value)
+    }
+
     pub fn phase(&self) -> Phase {
         self.phase
     }

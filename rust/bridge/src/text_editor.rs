@@ -2,10 +2,11 @@
 
 use crate::{LoomBridgeAnswer, bytes, find, keep, spelling, with};
 use loom_render::text::editor::{
-    Attachment, Cell, Edge, Editor, Font, Given, Hit, Layout, ParagraphStyle, Room, Rules, Selection,
-    Place, Settings, Style, Styled, Typing, Underline, Words,
+    Attachment, Cell, Edge, Editor, Font, Given, Hit, Layout, NumberedStep, ParagraphStyle, Place,
+    Room, Rules, Selection, Settings, Style, Typing, Underline, Words,
 };
 use loom_runtime::{controls::{Point, text_checking::{self, Span}}, model::Frame};
+use loom_runtime::controls::numbers::{Attribute, EmptyTexts, Look, Run};
 use loom_spelling::{Speller, Turn};
 use std::{
     ops::Range,
@@ -134,6 +135,37 @@ impl Input<'_> {
         }))
     }
 
+    fn id(&mut self) -> Option<u32> {
+        self.take().map(u32::from_le_bytes)
+    }
+
+    fn empty_texts(&mut self) -> Option<EmptyTexts> {
+        Some(EmptyTexts {
+            paragraph: self.id()?,
+            code: self.id()?,
+            quote: self.id()?,
+            author: self.id()?,
+            caption: self.id()?,
+        })
+    }
+
+    fn registration(&mut self, styles: &[Arc<Style>]) -> Option<Registration> {
+        let number = self.id()?;
+        let attribute = Attribute {
+            indivisible: self.flag()?,
+            code: self.flag()?,
+            link: self.id()?,
+            next: self.id()?,
+            without_link: self.id()?,
+        };
+        let style = styles.get(self.count()?)?.clone();
+        let [fields] = self.take()?;
+        if fields & !15 != 0 {
+            return None;
+        }
+        Some((number, attribute, look(style, fields)))
+    }
+
     fn room(&mut self) -> Option<Room> {
         Some(Room {
             x: self.number()?,
@@ -240,10 +272,36 @@ enum MarkOp {
     Edit(Range<usize>, usize),
 }
 
+fn look(style: Arc<Style>, fields: u8) -> Look<Arc<Style>> {
+    let font = &style.font;
+    Look {
+        size: (fields & 1 != 0).then_some(font.size),
+        family: (fields & 2 != 0).then(|| font.family.clone()),
+        weight: (fields & 4 != 0).then_some(font.weight),
+        italic: (fields & 8 != 0).then_some(font.flags & 1 != 0),
+        style,
+    }
+}
+
+type Registration = (u32, Attribute, Look<Arc<Style>>);
+
+enum Change {
+    Styled {
+        formatted: bool,
+        range: Range<usize>,
+        units: Vec<u16>,
+        runs: Vec<Run<usize>>,
+        styles: Vec<Arc<Style>>,
+    },
+    Numbered {
+        registrations: Vec<Registration>,
+        empty: Option<EmptyTexts>,
+        step: NumberedStep,
+    },
+}
+
 struct State {
-    range: Range<usize>,
-    units: Vec<u16>,
-    runs: Vec<Styled>,
+    change: Change,
     settings: Settings,
     typing: Typing,
     given: Option<(Frame, Frame, Vec<Given>)>,
@@ -252,11 +310,17 @@ struct State {
 
 impl State {
     fn read(input: &mut Input) -> Option<Self> {
+        let [tag] = input.take()?;
         let range = input.range()?;
         let units = input.list(|input| input.take().map(u16::from_le_bytes))?;
         let fonts = input.list(Input::font)?;
         let styles = input.list(|input| input.style(&fonts))?;
-        let runs = input.list(|input| Some((input.count()?, styles.get(input.count()?)?.clone())))?;
+        let runs = input.list(|input| {
+            Some(Run {
+                text: input.count()?,
+                number: input.id()?,
+            })
+        })?;
         let settings = Settings {
             width: input.number()?,
             padding: input.number()?,
@@ -276,20 +340,141 @@ impl State {
             style,
             caret_width,
         };
-        input.end(Self { range, units, runs, settings, typing, given, marks })
-    }
-
-    fn apply(self, editor: &mut Editor) -> Option<()> {
-        let layout = &mut editor.layout;
-        let length = self.runs.iter().try_fold(0, |all: usize, run| all.checked_add(run.0))?;
-        if self.range.end > layout.text().len() || length != self.units.len() {
+        if tag != 0 && given.is_some() {
             return None;
         }
-        if !self.range.is_empty() || !self.units.is_empty() {
-            layout.replace(self.range, &self.units, self.runs);
+        let change = match tag {
+            0 | 5 => Change::Styled {
+                formatted: tag == 5,
+                range,
+                units,
+                runs,
+                styles,
+            },
+            1 | 2 => {
+                let empty = input.some(Input::empty_texts)?;
+                let registrations = input.list(|input| input.registration(&styles))?;
+                let typing = input.some(Input::id)?;
+                let step = NumberedStep::Replace {
+                    range,
+                    units,
+                    runs,
+                    typing,
+                    remember: tag == 2,
+                };
+                Change::Numbered {
+                    registrations,
+                    empty,
+                    step,
+                }
+            }
+            3 | 4 if range == (0..0) && units.is_empty() && runs.is_empty() => {
+                let step = if tag == 3 {
+                    NumberedStep::Undo
+                } else {
+                    NumberedStep::Redo
+                };
+                Change::Numbered {
+                    registrations: vec![],
+                    empty: None,
+                    step,
+                }
+            }
+            _ => return None,
+        };
+        input.end(Self {
+            change,
+            settings,
+            typing,
+            given,
+            marks,
+        })
+    }
+
+    fn apply(self, editor: &mut Editor) -> Option<Option<Vec<u32>>> {
+        let layout = &mut editor.layout;
+        let mut released = None;
+        let change = match self.change {
+            Change::Styled {
+                formatted,
+                range,
+                units,
+                mut runs,
+                styles,
+            } => {
+                let length = runs.iter().try_fold(0usize, |all, run| {
+                    styles.get(run.number as usize)?;
+                    all.checked_add(run.text)
+                })?;
+                if range.end > layout.text().len() || length != units.len() {
+                    return None;
+                }
+                if formatted
+                    && (!range.is_empty() || !units.is_empty() || layout.typing_number().is_none())
+                {
+                    let first = layout.next_number()?;
+                    let mut registrations = Vec::with_capacity(styles.len());
+                    let mut registered = vec![false; styles.len()];
+                    for run in &mut runs {
+                        let index = run.number as usize;
+                        run.number = first.checked_add(run.number)?;
+                        if std::mem::replace(&mut registered[index], true) {
+                            continue;
+                        }
+                        let style = styles[index].clone();
+                        let atom = style.attachment.is_some();
+                        let next = if atom { 0 } else { run.number };
+                        let attribute = Attribute {
+                            next,
+                            indivisible: atom,
+                            without_link: run.number,
+                            ..Attribute::default()
+                        };
+                        registrations.push((run.number, attribute, look(style, 15)));
+                    }
+                    let step = NumberedStep::Replace {
+                        range,
+                        units,
+                        runs,
+                        typing: None,
+                        remember: false,
+                    };
+                    Some((None, registrations, step))
+                } else {
+                    if !range.is_empty() || !units.is_empty() {
+                        if layout.typing_number().is_some() {
+                            return None;
+                        }
+                        layout.replace(
+                            range,
+                            &units,
+                            runs.into_iter()
+                                .map(|run| (run.text, styles[run.number as usize].clone())),
+                        );
+                    }
+                    None
+                }
+            }
+            Change::Numbered {
+                registrations,
+                empty,
+                step,
+            } => Some((empty, registrations, step)),
+        };
+        if let Some((mut empty, mut registrations, step)) = change {
+            if layout.typing_number().is_none() && empty.is_none() {
+                empty = Some(EmptyTexts::default());
+                let mut plain = self.typing.style.clone();
+                Arc::make_mut(&mut plain).font = self.settings.plain.clone();
+                registrations.insert(0, (0, Attribute::default(), look(plain, 15)));
+            }
+            released = Some(layout.numbered_step(empty, registrations, step)?);
+            layout.typing.caret_width = self.typing.caret_width;
+            layout.typing.line_height = self.typing.line_height;
+        } else if layout.typing_number().is_none() {
+            layout.typing = self.typing;
         }
         layout.set(self.settings);
-        layout.typing = self.typing;
         if let Some((used, extra, lines)) = self.given {
             layout.give(used, extra, &lines);
         }
@@ -305,7 +490,7 @@ impl State {
                 }
             }
         }
-        Some(())
+        Some(released)
     }
 }
 
@@ -475,7 +660,7 @@ pub fn spelling_frames(id: u64, x: f64, y: f64) -> LoomBridgeAnswer {
 
 pub fn lay(id: u64, input: &[u8]) -> LoomBridgeAnswer {
     answer(id, |editor, output| {
-        State::read(&mut Input(input))?.apply(editor)?;
+        let released = State::read(&mut Input(input))?.apply(editor)?;
         let layout = &mut editor.layout;
         output.some(layout.used(), Output::frame);
         output.frame(layout.last_empty_line());
@@ -490,6 +675,11 @@ pub fn lay(id: u64, input: &[u8]) -> LoomBridgeAnswer {
             output.range(range);
             output.flag(*kind == Underline::Clause);
         });
+        if let Some(released) = released {
+            output.list(released.into_iter(), |output, number| {
+                output.count(number as usize)
+            });
+        }
         Some(())
     })
 }

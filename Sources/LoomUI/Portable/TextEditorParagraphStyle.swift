@@ -2,7 +2,7 @@ import Foundation
 import LoomCore
 
 struct TextEditorParagraphStyle: Equatable {
-    enum Edge { case left, right, center }
+    enum Edge: Int { case left, right, center }
 
     var alignment = Edge?.none
     var isJustified = false

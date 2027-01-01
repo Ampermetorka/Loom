@@ -11,7 +11,6 @@ mod keys;
 mod media;
 mod model;
 mod navigate;
-mod numbers;
 mod places;
 mod positions;
 mod repair;
@@ -27,10 +26,10 @@ pub use format::Target;
 pub use navigate::{Movement, Offer, Vertical};
 pub use tables::{TableAction, TableColumns, TableSelection};
 
+pub use loom_runtime::controls::numbers::{Attribute, EmptyTexts, Numbers};
 pub use model::{
     Alignment, Block, BlockId, ButtonAlignment, Cell, Color, Direction, Document, Group, GroupKind, Kind, List, Marker,
     Media, MediaKind, Paragraph, ParagraphFormat, Row, Run, Style, Table, VerticalAlignment,
 };
-pub use numbers::{Attribute, EmptyTexts, Numbers};
 pub use places::BlockPlacement;
 pub use positions::{Field, Region, length};

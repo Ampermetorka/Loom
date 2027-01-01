@@ -38,15 +38,27 @@ const FONT: [f64; 7] = [10. / 0.62, 400., 15., -5., 0., -2., 1.];
 const PLAIN: Words = Words::Dictionary(|_| Vec::new());
 
 fn state(range: Range<usize>, text: &str, width: f64) -> Packet {
+    let length = text.encode_utf16().count();
+    let runs = if length == 0 { vec![] } else { vec![length] };
+    state_runs(range, text, width, &runs)
+}
+
+fn state_runs(range: Range<usize>, text: &str, width: f64, runs: &[usize]) -> Packet {
     let units: Vec<_> = text.encode_utf16().collect();
-    let mut packet = Packet::default().counts(&[range.start, range.end, units.len()]);
+    let mut packet =
+        Packet::default()
+            .flags(&[false])
+            .counts(&[range.start, range.end, units.len()]);
     for unit in &units {
         packet.0.0.extend(unit.to_le_bytes());
     }
     let mut packet = packet.counts(&[1]).text("").text("").text("").numbers(&FONT[..2]);
     packet = packet.counts(&[0]).flags(&[true]).numbers(&FONT[2..]);
     packet = packet.counts(&[1, 0]).numbers(&[0.]).flags(&[false; 6]).numbers(&[0.; 9]).flags(&[false]);
-    packet = if units.is_empty() { packet.counts(&[0]) } else { packet.counts(&[1, units.len(), 0]) };
+    packet = packet.counts(&[runs.len()]);
+    for &length in runs {
+        packet = packet.counts(&[length, 0]);
+    }
     packet.numbers(&[width, 0.]).flags(&[false]).counts(&[0]).flags(&[false])
 }
 
@@ -449,4 +461,192 @@ fn underlines_and_inks_follow_edits_and_snapshots_in_the_editor() {
     assert_eq!(edit(live, |e| e.inks.runs().to_vec()), [(4..6, [1., 0., 0., 1.])]);
     assert_eq!(edit(live, |e| e.shown_marks(Some(1..5))), (vec![(1..2, Underline::Marked), (4..5, Underline::Marked)], vec![(0..1, [0., 0., 0., 0.]), (4..5, [1., 0., 0., 1.]), (5..6, [0., 0., 0., 0.])]));
     assert!(free(live) && free(id));
+}
+
+fn with_numbers(range: Range<usize>, value: &str, first: bool, tag: u8) -> Vec<u8> {
+    let mut packet = Packet(Output(typed(state(range, value, 160.))));
+    packet.0.0[0] = tag;
+    if tag == 1 || tag == 2 {
+        packet.0.flag(first);
+        if first {
+            packet = packet.counts(&[1; 5]).counts(&[2]);
+            for (id, link, fields) in [(1, 0, 15), (0, 7, 4)] {
+                packet = packet
+                    .counts(&[id])
+                    .flags(&[false, true])
+                    .counts(&[link, id, 1, 0]);
+                packet.0.0.push(fields);
+            }
+        } else {
+            packet.0.count(0);
+        }
+        packet.0.flag(false);
+    }
+    packet.0.0
+}
+
+fn released(id: u64, packet: &[u8]) -> Vec<u32> {
+    let bytes = read(lay(id, packet));
+    let mut output = Input(&bytes);
+    output.some(Input::frame).unwrap();
+    output.frame().unwrap();
+    output.number().unwrap();
+    assert_eq!(output.count(), Some(0));
+    assert_eq!(output.flag(), Some(false));
+    assert_eq!(output.count(), Some(0));
+    let numbers = output.list(Input::id).unwrap();
+    output.end(numbers).unwrap()
+}
+
+#[test]
+fn the_layout_packet_returns_an_empty_list_then_frees_the_lost_redo_branch() {
+    let id = open(0, &[]).id;
+    assert!(released(id, &with_numbers(0..0, "a🦆", true, 1)).is_empty());
+    assert!(released(id, &with_numbers(0..3, "", false, 2)).is_empty());
+    assert!(released(id, &with_numbers(0..0, "", false, 3)).is_empty());
+    assert_eq!(text(id), "a🦆");
+    assert_eq!(edit(id, |editor| editor.layout.text().number(2)), Some(0));
+    assert!(released(id, &with_numbers(0..0, "", false, 4)).is_empty());
+    assert_eq!(text(id), "");
+    assert_eq!(released(id, &with_numbers(0..0, "", false, 1)), [0]);
+    assert!(free(id));
+}
+
+#[test]
+fn numbered_packets_reject_unknown_steps_missing_references_and_trailing_bytes() {
+    let id = open(0, &[]).id;
+    let valid = with_numbers(0..0, "abc", true, 1);
+    for end in 0..valid.len() {
+        assert_eq!(lay(id, &valid[..end]).state, REFUSED);
+    }
+    for bad in [
+        with_numbers(0..0, "", false, 9),
+        with_numbers(1..1, "abc", false, 2),
+        [valid.as_slice(), &[1]].concat(),
+    ] {
+        assert_eq!(lay(id, &bad).state, REFUSED);
+    }
+    assert_eq!(text(id), "");
+    assert!(released(id, &valid).is_empty());
+    assert_eq!(lay(id, &valid).state, REFUSED);
+    assert_eq!(text(id), "abc");
+    assert!(free(id));
+}
+
+#[test]
+fn labels_keep_their_numbers_across_width_changes_and_partial_replacement() {
+    let id = open(0, &[]).id;
+    let label = |range, value: &str, width| {
+        let mut bytes = typed(state(range, value, width));
+        bytes[0] = 5;
+        read(lay(id, &bytes))
+    };
+    label(0..0, "ab", 200.);
+    let before = edit(id, |editor| editor.layout.text().number(1)).unwrap();
+    label(0..0, "", 100.);
+    assert_eq!(
+        edit(id, |editor| editor.layout.text().number(1)),
+        Some(before)
+    );
+    label(0..1, "c", 100.);
+    assert_eq!(text(id), "cb");
+    assert_eq!(
+        edit(id, |editor| editor.layout.text().number(1)),
+        Some(before)
+    );
+    assert!(free(id));
+}
+
+#[test]
+fn size_family_weight_and_italic_can_be_omitted_independently() {
+    let style = Arc::new(Style {
+        font: Arc::new(Font {
+            family: "Serif".into(),
+            size: 24.,
+            weight: 500.,
+            flags: 1,
+            ..Font::default()
+        }),
+        ..Style::default()
+    });
+    for fields in 0..16 {
+        let partial = look(style.clone(), fields);
+        assert_eq!(partial.size, (fields & 1 != 0).then_some(24.));
+        assert_eq!(
+            partial.family.as_deref(),
+            (fields & 2 != 0).then_some("Serif")
+        );
+        assert_eq!(partial.weight, (fields & 4 != 0).then_some(500.));
+        assert_eq!(partial.italic, (fields & 8 != 0).then_some(true));
+    }
+}
+
+#[test]
+fn an_unregistered_target_cannot_change_the_text_or_reserve_its_number() {
+    let id = open(0, &[]).id;
+    let valid = with_numbers(0..0, "abc", true, 1);
+    let mut invalid = valid.clone();
+    let next = invalid.len() - 14;
+    invalid[next..next + 4].copy_from_slice(&12u32.to_le_bytes());
+    assert_eq!(lay(id, &invalid).state, REFUSED);
+    assert_eq!(text(id), "");
+    assert!(released(id, &valid).is_empty());
+    assert_eq!(text(id), "abc");
+    assert!(free(id));
+}
+
+#[test]
+fn a_label_can_reuse_one_style_in_separate_runs() {
+    let id = open(0, &[]).id;
+    let mut packet = typed(state_runs(0..0, "a🦆b", 200., &[1, 2, 1]));
+    packet[0] = 5;
+    assert!(released(id, &packet).is_empty());
+    edit(id, |editor| {
+        let text = editor.layout.text();
+        assert_eq!(text.string(0..4), "a🦆b");
+        assert_eq!(text.number(0), text.number(3));
+        assert_eq!(text.numbers(0..4).count(), 1);
+    });
+    assert!(free(id));
+}
+
+#[test]
+fn measuring_again_keeps_explicit_typing_and_undo() {
+    let id = open(0, &[]).id;
+    assert!(released(id, &with_numbers(0..0, "a", true, 1)).is_empty());
+    let mut edit_packet = with_numbers(1..1, "b", false, 2);
+    *edit_packet.last_mut().unwrap() = 1;
+    edit_packet.extend(0u32.to_le_bytes());
+    assert!(released(id, &edit_packet).is_empty());
+    let mut measure = typed(state(0..0, "", 70.));
+    measure[0] = 5;
+    read(lay(id, &measure));
+    assert_eq!(edit(id, |e| e.layout.typing_number()), Some(0));
+    assert!(released(id, &with_numbers(0..0, "", false, 3)).is_empty());
+    assert_eq!(text(id), "a");
+    assert_eq!(edit(id, |e| e.layout.typing_number()), Some(1));
+    assert!(free(id));
+}
+
+#[test]
+fn an_empty_language_label_uses_the_plain_line_height_until_given_a_number() {
+    let height = |tag| {
+        let mut bytes = typed(state(0..0, "", 160.));
+        bytes[0] = tag;
+        if tag == 1 {
+            bytes.extend([0; 6]);
+        }
+        let mut state = State::read(&mut Input(&bytes)).unwrap();
+        let plain = Arc::make_mut(&mut state.settings.plain);
+        plain.size = 12.;
+        plain.ascender = 10.;
+        plain.descender = -2.;
+        let mut editor = Editor::new(Layout::new(Settings::default()));
+        state.apply(&mut editor).unwrap();
+        editor.layout.last_empty_line().height
+    };
+    let original = height(0);
+    assert!(original > 0.);
+    assert_eq!(height(5), original);
+    assert_eq!(height(1), original);
 }

@@ -1417,3 +1417,288 @@ fn french_marks_after_a_space_never_start_a_line() {
         assert!(!lines.iter().any(|line| line.starts_with(['?', '!', ':', ';'])), "{width}: {lines:?}");
     }
 }
+
+fn registration(
+    number: u32,
+    link: u32,
+    next: u32,
+    without_link: u32,
+) -> (
+    u32,
+    loom_runtime::controls::numbers::Attribute,
+    loom_runtime::controls::numbers::Look<Arc<Style>>,
+) {
+    use loom_runtime::controls::numbers::{Attribute, Look};
+    let marks = Attribute {
+        indivisible: next != number,
+        code: false,
+        link,
+        next,
+        without_link,
+    };
+    let look = Look {
+        size: Some(14.),
+        family: Some("Body".into()),
+        weight: Some(400.),
+        italic: Some(false),
+        style: Arc::new(style(14.)),
+    };
+    (number, marks, look)
+}
+
+fn numbered_change(
+    range: Range<usize>,
+    text: &str,
+    parts: &[(usize, u32)],
+    remember: bool,
+) -> NumberedStep {
+    NumberedStep::Replace {
+        range,
+        units: text.encode_utf16().collect(),
+        runs: parts
+            .iter()
+            .map(|&(text, number)| loom_runtime::controls::numbers::Run { text, number })
+            .collect(),
+        typing: None,
+        remember,
+    }
+}
+
+fn numbered(text: &str, parts: &[(usize, u32)]) -> Layout {
+    let mut layout = Layout::new(settings(300., 0.));
+    let registrations = vec![
+        registration(0, 0, 0, 0),
+        registration(1, 0, 1, 1),
+        registration(2, 7, 2, 1),
+        registration(3, 7, 2, 1),
+    ];
+    layout
+        .numbered_step(
+            Some(Default::default()),
+            registrations,
+            numbered_change(0..0, text, parts, false),
+        )
+        .unwrap();
+    layout
+}
+
+#[test]
+fn equal_looks_keep_different_numbers_through_a_utf16_edit() {
+    let mut layout = numbered("a🦆b", &[(1, 1), (2, 3), (1, 2)]);
+    let numbers = |layout: &Layout| {
+        (0..layout.text().len())
+            .map(|i| layout.text().number(i).unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(numbers(&layout), [1, 3, 3, 2]);
+    assert_eq!(layout.typing_number(), Some(1));
+    let edit = numbered_change(3..3, "hi", &[(2, 2)], true);
+    assert_eq!(layout.numbered_step(None, vec![], edit), Some(vec![]));
+    assert_eq!(numbers(&layout), [1, 3, 3, 2, 2, 2]);
+    assert_eq!(layout.typing_number(), Some(2));
+    assert_eq!(
+        layout.numbered_step(None, vec![], NumberedStep::Undo),
+        Some(vec![])
+    );
+    assert_eq!(numbers(&layout), [1, 3, 3, 2]);
+    assert_eq!(layout.typing_number(), Some(1));
+    assert_eq!(
+        layout.numbered_step(None, vec![], NumberedStep::Redo),
+        Some(vec![])
+    );
+    assert_eq!(layout.typing_number(), Some(2));
+    assert_eq!(layout.text().string(0..6), "a🦆hib");
+}
+
+#[test]
+fn undo_and_redo_keep_both_references_until_the_branch_is_lost() {
+    let mut layout = numbered("", &[]);
+    let edits = vec![
+        registration(1, 0, 1, 1),
+        registration(2, 7, 2, 1),
+        registration(3, 7, 2, 1),
+    ];
+    assert_eq!(
+        layout.numbered_step(None, edits, numbered_change(0..0, "🦆", &[(2, 3)], true)),
+        Some(vec![])
+    );
+    assert_eq!(layout.typing_number(), Some(1));
+    assert_eq!(
+        layout.numbered_step(None, vec![], numbered_change(0..2, "", &[], true)),
+        Some(vec![])
+    );
+    for action in [
+        NumberedStep::Undo,
+        NumberedStep::Redo,
+        NumberedStep::Undo,
+        NumberedStep::Undo,
+    ] {
+        assert_eq!(layout.numbered_step(None, vec![], action), Some(vec![]));
+    }
+    assert!(layout.text().is_empty());
+    assert_eq!(
+        layout.numbered_step(None, vec![], numbered_change(0..0, "a", &[(1, 0)], true)),
+        Some(vec![1, 2, 3])
+    );
+    assert_eq!(layout.numbered_step(None, vec![], NumberedStep::Redo), None);
+}
+
+#[test]
+fn a_bad_number_or_incomplete_run_never_partly_applies() {
+    let mut layout = numbered("a", &[(1, 0)]);
+    for edit in [
+        numbered_change(0..1, "b", &[(1, 9)], true),
+        numbered_change(0..1, "🦆", &[(1, 1)], true),
+    ] {
+        assert_eq!(
+            layout.numbered_step(None, vec![registration(1, 0, 1, 1)], edit),
+            None
+        );
+    }
+    assert_eq!(layout.text().string(0..1), "a");
+    assert_eq!(layout.numbered_step(None, vec![], NumberedStep::Undo), None);
+    assert_eq!(
+        layout.numbered_step(
+            None,
+            vec![registration(1, 0, 1, 1)],
+            numbered_change(0..1, "b", &[(1, 1)], true)
+        ),
+        Some(vec![])
+    );
+}
+
+#[test]
+fn numbered_natural_lines_and_the_next_empty_caret_follow_the_paragraph() {
+    let mut layout = numbered("שלום\n", &[(5, 0)]);
+    assert!((right(&rows(&mut layout)[0].used) - 300.).abs() < 0.1);
+    assert!(layout.stem(5).x > 299.);
+    assert!(layout.caret_frame(5, false).x > 298.);
+    layout
+        .numbered_step(None, vec![], numbered_change(0..4, "ab", &[(2, 0)], true))
+        .unwrap();
+    assert_eq!(layout.stem(3).x, 0.);
+    assert_eq!(layout.caret_frame(3, false).x, 0.);
+}
+
+#[test]
+fn explicit_direction_wins_over_the_first_strong_letter() {
+    for (text, rtl) in [("abc\n", true), ("אבג\n", false)] {
+        let mut layout = Layout::new(settings(300., 0.));
+        let mut item = registration(0, 0, 0, 0);
+        Arc::make_mut(&mut item.2.style).paragraph.base = Some(rtl);
+        let step = numbered_change(0..0, text, &[(4, 0)], false);
+        layout
+            .numbered_step(Some(Default::default()), vec![item], step)
+            .unwrap();
+        assert_eq!(rows(&mut layout)[0].used.x > 150., rtl);
+        assert_eq!(layout.caret_frame(4, false).x > 150., rtl);
+        assert_eq!(layout.stem(4).x > 150., rtl);
+    }
+}
+
+#[test]
+fn empty_kinds_and_explicit_typing_hold_their_own_numbers() {
+    let mut layout = Layout::new(settings(300., 0.));
+    let empty = loom_runtime::controls::numbers::EmptyTexts {
+        paragraph: 1,
+        code: 2,
+        quote: 3,
+        author: 4,
+        caption: 5,
+    };
+    let mut registrations: Vec<_> = (1..=7).map(|id| registration(id, 0, id, id)).collect();
+    registrations[1].1.code = true;
+    registrations[5].2.style = Arc::new(style(27.));
+    let step = NumberedStep::Replace {
+        range: 0..0,
+        units: vec![],
+        runs: vec![],
+        typing: Some(6),
+        remember: false,
+    };
+    assert_eq!(
+        layout.numbered_step(Some(empty), registrations, step),
+        Some(vec![7])
+    );
+    assert_eq!(layout.typing_number(), Some(6));
+    assert_eq!(layout.typing.style.font.size, 27.);
+    assert_eq!(
+        layout.numbered_step(Some(empty), vec![], numbered_change(0..0, "", &[], false)),
+        None
+    );
+    assert_eq!(
+        layout.numbered_step(None, vec![], numbered_change(0..0, "a", &[(1, 1)], true)),
+        Some(vec![])
+    );
+    assert_eq!(
+        layout.numbered_step(None, vec![], NumberedStep::Undo),
+        Some(vec![])
+    );
+    assert_eq!(layout.typing_number(), Some(6));
+    assert_eq!(layout.typing.style.font.size, 27.);
+    assert_eq!(
+        layout.numbered_step(None, vec![], numbered_change(0..0, "", &[], false)),
+        Some(vec![6])
+    );
+    assert_eq!(layout.typing_number(), Some(1));
+}
+
+#[test]
+fn numbered_text_honours_explicit_alignment_and_justification() {
+    for edge in [Edge::Left, Edge::Right, Edge::Center, Edge::Natural] {
+        let text = if edge == Edge::Natural {
+            "one two three four five six seven eight"
+        } else {
+            "ab"
+        };
+        let mut layout = Layout::new(settings(120., 0.));
+        let mut entry = registration(0, 0, 0, 0);
+        let paragraph = &mut Arc::make_mut(&mut entry.2.style).paragraph;
+        paragraph.alignment = edge;
+        paragraph.justified = edge == Edge::Natural;
+        let step = numbered_change(0..0, text, &[(text.len(), 0)], false);
+        layout
+            .numbered_step(Some(Default::default()), vec![entry], step)
+            .unwrap();
+        let lines = rows(&mut layout);
+        assert_eq!(lines.len() > 1, edge == Edge::Natural);
+        let first = &lines[0].used;
+        match edge {
+            Edge::Left => near(first.x, 0.),
+            Edge::Right => near(right(first), 120.),
+            Edge::Center => near(first.x, 120. - right(first)),
+            Edge::Natural => near(layout.trailing(lines[0].range.end - 2), 120.),
+        }
+    }
+}
+
+#[test]
+fn justified_rtl_keeps_the_first_letters_hittable_and_aligns_the_last_line() {
+    let text = "אבג דהו זחט יכל מנס עפצ קרש";
+    let length = text.encode_utf16().count();
+    let mut layout = Layout::new(settings(120., 0.));
+    let mut entry = registration(0, 0, 0, 0);
+    let mut look = style(13.);
+    look.paragraph.justified = true;
+    entry.2.style = Arc::new(look);
+    let step = numbered_change(0..0, text, &[(length, 0)], false);
+    layout
+        .numbered_step(Some(Default::default()), vec![entry], step)
+        .unwrap();
+    let lines = layout.frame_segments(&(0..length), true);
+    assert!(lines.len() > 1);
+    for at in 0..3 {
+        let letter = layout.frame(&(at..at + 1)).unwrap();
+        assert!(letter.width > 0., "{at}: {letter:?}");
+        assert!(letter.x >= 0. && right(&letter) <= 120.);
+        let hit = layout.hit(Point {
+            x: letter.x + letter.width / 2.,
+            y: letter.y + letter.height / 2.,
+        });
+        assert_eq!(hit.0, at);
+        near(hit.1, 0.5);
+    }
+    let last = &lines.last().unwrap().bounds;
+    assert!(last.x > 0.);
+    near(right(last), 120.);
+}

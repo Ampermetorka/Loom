@@ -13,16 +13,8 @@ class TextEditorStoredText: NSMutableAttributedString {
     override func replaceCharacters(in range: NSRange, with text: NSAttributedString) { stored.replaceCharacters(in: range, with: text) }
     override func setAttributes(_ fields: [NSAttributedString.Key: Any]?, range: NSRange) { stored.setAttributes(fields, range: range) }
 }
-
-extension TextEditorStorage {
-    static func empty() -> TextEditorStorage { TextEditorStorage() }
-}
 #else
 typealias TextEditorStoredText = NSMutableAttributedString
-
-extension TextEditorStorage {
-    static func empty() -> TextEditorStorage { TextEditorStorage(string: "") }
-}
 #endif
 
 final class TextEditorStorage: TextEditorStoredText {
@@ -46,20 +38,8 @@ final class TextEditorStorage: TextEditorStoredText {
         change(range, to: text.length) { super.replaceCharacters(in: range, with: text) }
     }
 
-    override func insert(_ text: NSAttributedString, at location: Int) {
-        change(NSRange(location: location, length: 0), to: text.length) { super.insert(text, at: location) }
-    }
-
-    override func append(_ text: NSAttributedString) {
-        change(NSRange(location: length, length: 0), to: text.length) { super.append(text) }
-    }
-
     override func deleteCharacters(in range: NSRange) {
         change(range, to: 0) { super.deleteCharacters(in: range) }
-    }
-
-    override func setAttributedString(_ text: NSAttributedString) {
-        change(NSRange(location: 0, length: length), to: text.length) { super.setAttributedString(text) }
     }
 
     override func setAttributes(_ fields: [NSAttributedString.Key: Any]?, range: NSRange) {

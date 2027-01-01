@@ -45,6 +45,7 @@ pub mod menu;
 pub mod menu_events;
 pub mod menu_stack;
 pub mod native_scroll;
+pub mod numbers;
 pub mod opening;
 pub mod page;
 pub mod paging;

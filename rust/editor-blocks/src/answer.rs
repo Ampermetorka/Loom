@@ -66,18 +66,7 @@ impl Editor {
         }
         held.extend(self.typed_as);
         held.extend(self.marked.as_ref().map(|marked| marked.number));
-        let empty = self.numbers.empty;
-        held.extend([empty.paragraph, empty.code, empty.quote, empty.author, empty.caption]);
-        // A number that another one points to stays.
-        let mut pointed: Vec<u32> = held.iter().copied().collect();
-        while let Some(number) = pointed.pop() {
-            let attribute = self.numbers.attribute(number);
-            for next in [attribute.next, attribute.without_link] {
-                if held.insert(next) {
-                    pointed.push(next);
-                }
-            }
-        }
+        self.numbers.include_references(&mut held);
         held
     }
 

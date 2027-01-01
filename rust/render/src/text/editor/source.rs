@@ -1,3 +1,4 @@
+use loom_runtime::controls::numbers::Run;
 use std::{ops::Range, sync::Arc};
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -116,7 +117,7 @@ impl Style {
 }
 
 #[derive(Clone, Debug)]
-struct Run {
+struct Span {
     end: usize,
     style: Arc<Style>,
 }
@@ -124,7 +125,8 @@ struct Run {
 #[derive(Clone, Debug, Default)]
 pub struct Text {
     units: Vec<u16>,
-    runs: Vec<Run>,
+    runs: Vec<Run<Span>>,
+    pub(super) numbered: bool,
 }
 
 pub type Styled = (usize, Arc<Style>);
@@ -146,23 +148,41 @@ impl Text {
         String::from_utf16_lossy(&self.units[range])
     }
 
-    pub fn style(&self, at: usize) -> Option<&Arc<Style>> {
+    fn at(&self, at: usize) -> Option<&Run<Span>> {
         self.runs
-            .get(self.runs.partition_point(|run| run.end <= at))
-            .map(|run| &run.style)
+            .get(self.runs.partition_point(|run| run.text.end <= at))
+    }
+
+    pub fn style(&self, at: usize) -> Option<&Arc<Style>> {
+        self.at(at).map(|run| &run.text.style)
+    }
+
+    pub fn number(&self, at: usize) -> Option<u32> {
+        self.at(at).filter(|_| self.numbered).map(|run| run.number)
+    }
+
+    fn spans(&self, range: Range<usize>) -> impl Iterator<Item = (Range<usize>, &Run<Span>)> {
+        let first = self.runs.partition_point(|run| run.text.end <= range.start);
+        let mut start = range.start;
+        self.runs[first..].iter().map_while(move |run| {
+            let part = start..run.text.end.min(range.end);
+            start = run.text.end;
+            (part.start < part.end).then_some((part, run))
+        })
+    }
+
+    pub fn numbers(&self, range: Range<usize>) -> impl Iterator<Item = Run<usize>> + '_ {
+        self.spans(range).map(|(part, run)| Run {
+            text: part.len(),
+            number: run.number,
+        })
     }
 
     pub(super) fn runs(
         &self,
         range: Range<usize>,
     ) -> impl Iterator<Item = (Range<usize>, &Arc<Style>)> {
-        let first = self.runs.partition_point(|run| run.end <= range.start);
-        let mut start = range.start;
-        self.runs[first..].iter().map_while(move |run| {
-            let part = start..run.end.min(range.end);
-            start = run.end;
-            (part.start < part.end).then_some((part, &run.style))
-        })
+        self.spans(range).map(|(part, run)| (part, &run.text.style))
     }
 
     pub fn replace(
@@ -171,52 +191,74 @@ impl Text {
         units: &[u16],
         styles: impl IntoIterator<Item = Styled>,
     ) {
-        self.units.splice(range.clone(), units.iter().copied());
-        self.restyle(range, units.len(), styles);
+        self.numbered = false;
+        self.replace_runs(
+            range,
+            units,
+            styles.into_iter().map(|text| Run { text, number: 0 }),
+        );
     }
 
-    pub(super) fn restyle(
+    pub(super) fn replace_runs(
         &mut self,
         range: Range<usize>,
-        length: usize,
-        styles: impl IntoIterator<Item = Styled>,
+        units: &[u16],
+        styles: impl IntoIterator<Item = Run<Styled>>,
     ) {
+        self.units.splice(range.clone(), units.iter().copied());
         let old = std::mem::take(&mut self.runs);
         for run in &old {
-            self.push(run.end.min(range.start), &run.style);
-            if run.end >= range.start {
+            self.push(run.text.end.min(range.start), run.number, &run.text.style);
+            if run.text.end >= range.start {
                 break;
             }
         }
-        let limit = range.start + length;
+        let limit = range.start + units.len();
         let mut end = range.start;
-        for (count, style) in styles {
+        for Run {
+            text: (count, style),
+            number,
+        } in styles
+        {
             end = (end + count).min(limit);
-            self.push(end, &style);
+            self.push(end, number, &style);
         }
         if end < limit {
-            let style = self
+            let (number, style) = self
                 .runs
                 .last()
-                .map(|run| run.style.clone())
+                .map(|run| (run.number, run.text.style.clone()))
                 .unwrap_or_default();
-            self.push(limit, &style);
+            self.push(limit, number, &style);
         }
-        for run in old.iter().filter(|run| run.end > range.end) {
-            self.push(run.end - range.end + limit, &run.style);
+        for run in old.iter().filter(|run| run.text.end > range.end) {
+            self.push(
+                run.text.end - range.end + limit,
+                run.number,
+                &run.text.style,
+            );
         }
     }
 
-    fn push(&mut self, end: usize, style: &Arc<Style>) {
-        let start = self.runs.last().map_or(0, |run| run.end);
+    fn push(&mut self, end: usize, number: u32, style: &Arc<Style>) {
+        let start = self.runs.last().map_or(0, |run| run.text.end);
         if end <= start {
             return;
         }
         match self.runs.last_mut() {
-            Some(last) if last.style.attachment.is_none() && last.style == *style => last.end = end,
+            Some(last)
+                if last.number == number
+                    && last.text.style.attachment.is_none()
+                    && last.text.style == *style =>
+            {
+                last.text.end = end
+            }
             _ => self.runs.push(Run {
-                end,
-                style: style.clone(),
+                number,
+                text: Span {
+                    end,
+                    style: style.clone(),
+                },
             }),
         }
     }

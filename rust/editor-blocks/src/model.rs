@@ -1,11 +1,7 @@
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct BlockId(pub String);
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Run {
-    pub text: String,
-    pub number: u32,
-}
+pub use loom_runtime::controls::numbers::Run;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Direction {

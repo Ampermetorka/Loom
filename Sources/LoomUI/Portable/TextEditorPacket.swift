@@ -56,7 +56,7 @@ struct TextEditorPacket {
     mutating func point(_ value: CGPoint) { numbers(value.x, value.y) }
     mutating func rect(_ value: CGRect) { numbers(value.minX, value.minY, value.width, value.height) }
 
-    mutating func list<Item>(_ items: [Item], _ write: (inout Self, Item) -> Void) {
+    mutating func list<Items: Collection>(_ items: Items, _ write: (inout Self, Items.Element) -> Void) {
         count(items.count)
         for item in items { write(&self, item) }
     }
@@ -78,12 +78,7 @@ struct TextEditorPacket {
     }
 
     mutating func paragraph(_ style: TextEditorParagraphStyle) {
-        switch style.alignment {
-        case nil: bytes.append(0)
-        case .left: bytes.append(1)
-        case .right: bytes.append(2)
-        case .center: bytes.append(3)
-        }
+        byte(style.alignment.map { UInt8($0.rawValue + 1) } ?? 0)
         flag(style.isJustified)
         some(style.baseIsRightToLeft) { $0.flag($1) }
         numbers(style.firstIndent, style.indent, style.tailIndent, style.lineSpacing, style.spacingBefore, style.spacing)

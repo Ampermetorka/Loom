@@ -90,15 +90,10 @@ impl Editor {
             return number;
         }
         let runs = block.and_then(|block| block.runs(region.field)).filter(|_| !code);
-        let Some((runs, last)) = runs.and_then(|runs| Some((runs, length(runs).checked_sub(1)?))) else {
-            return self.empty_text(&region.id, region.field);
-        };
-        let link = |at: usize| number_at(runs, at).map_or(0, |number| self.numbers.attribute(number).link);
-        let inside_link = local.checked_sub(1).is_some_and(|before| link(before) != 0 && link(before) == link(local));
-        let neighbour = number_at(runs, local.saturating_sub(1).min(last)).unwrap_or_default();
-        let next = self.numbers.attribute(neighbour).next;
-        let attribute = self.numbers.attribute(next);
-        if attribute.link != 0 && !inside_link { attribute.without_link } else { next }
+        let Some(runs) = runs else { return self.empty_text(&region.id, region.field) };
+        self.numbers
+            .typing(local, length(runs), |at| number_at(runs, at))
+            .unwrap_or_else(|| self.empty_text(&region.id, region.field))
     }
 
     fn typing_at(&self, position: usize) -> u32 {

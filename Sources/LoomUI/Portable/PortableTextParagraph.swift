@@ -73,7 +73,7 @@ extension TextEditorLines {
     }
 
     convenience init(_ label: LoomCoreTextBackend.Label, width: CGFloat, padding: CGFloat) {
-        self.init(width: min(width, TextEditorLines.unlimited), padding: padding)
+        self.init(width: min(width, TextEditorLines.unlimited), padding: padding, formatted: true)
         let text = NSMutableAttributedString(attributedString: label.bridged)
         label.bridged.enumerateAttribute(LoomCoreTextBackend.alignmentKey, in: NSRange(location: 0, length: text.length), options: []) { value, range, _ in
             guard let alignment = (value as? Int).flatMap(LoomLabelAlignment.init) else { return }
@@ -85,15 +85,7 @@ extension TextEditorLines {
 
 extension LoomLabelAlignment {
     var paragraph: TextEditorParagraphStyle {
-        var style = TextEditorParagraphStyle()
-        switch self {
-        case .left: style.alignment = .left
-        case .right: style.alignment = .right
-        case .center: style.alignment = .center
-        case .justified: style.isJustified = true
-        case .natural: break
-        }
-        return style
+        TextEditorParagraphStyle(alignment: TextEditorParagraphStyle.Edge(rawValue: rawValue), isJustified: self == .justified)
     }
 }
 #endif
