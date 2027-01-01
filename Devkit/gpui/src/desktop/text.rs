@@ -2852,8 +2852,8 @@ fn finish_block(s: &mut State, system: Rc<WindowTextSystem>, base: Style, known_
     let shaper = Shaper::new(&system, &s.text, &s.spans);
     let first_end = s.rows.first().map(|r| r.range.end).filter(|&end| end < s.text.len());
     let last_start = s.rows.last().map(|r| r.range.start).unwrap_or(0);
-    let best = first_end.zip(source_key(&s.text, &base)).and_then(|(first_end, key)| {
-        let ids = s.sources.get(&key)?;
+    let best = first_end.and_then(|first_end| {
+        let ids = s.sources.get(&source_key(&s.text, &base)?)?;
         let mut found: Option<(&Arc<Block>, usize)> = None;
         for id in ids.iter().rev() {
             let Some(candidate) = s.blocks.get(id) else { continue };
@@ -2872,11 +2872,12 @@ fn finish_block(s: &mut State, system: Rc<WindowTextSystem>, base: Style, known_
         found
     });
     let best = best.or_else(|| {
+        let first_end = first_end?;
         let released = s.recent_order.iter().rev().take(RELEASED_CANDIDATES).filter_map(|key| s.recent.get(key));
         released.into_iter().find_map(|candidate| {
-            let source = candidate.source.as_ref().filter(|source| source.base == base)?;
+            let source = candidate.source.as_ref().filter(|source| source.text.len() > first_end && source.base == base)?;
             let unchanged = shaper.unchanged(source);
-            (unchanged > first_end?).then_some((candidate, unchanged))
+            (unchanged > first_end).then_some((candidate, unchanged))
         })
     });
     let (known, kept) = best.map_or((None, 0), |(candidate, unchanged)| (Some(&**candidate), unchanged));
@@ -5241,6 +5242,29 @@ pub mod tests {
         }
         STATE.with_borrow_mut(|s| (s.base, s.rows) = (Some(base.clone()), rows.to_vec()));
         loom_text_end()
+    }
+
+    #[test]
+    fn a_released_line_needs_a_common_prefix_past_its_end() {
+        reset();
+        install(system());
+        let base = style(400., 0.);
+        let make = |text: &str, rows: &[Row]| {
+            let id = laid_out(&[(text, base.clone())], &base, rows);
+            let saved = block(id).unwrap();
+            batch::release(id);
+            saved
+        };
+        let line = |range| Row { range, cut: None };
+        let first = make("hello one", &[line(0..6), line(6..9)]);
+        let single = make("hello ", &[line(0..6)]);
+        assert!(!Arc::ptr_eq(&single.lines[0], &first.lines[0]));
+        let changed = make("hello two", &[line(0..6), line(6..9)]);
+        assert!(!Arc::ptr_eq(&changed.lines[0], &first.lines[0]));
+        let continued = make("hello only", &[line(0..6), line(6..10)]);
+        assert!(Arc::ptr_eq(&continued.lines[0], &first.lines[0]));
+        assert!(!Arc::ptr_eq(&continued.lines[1], &first.lines[1]));
+        reset();
     }
 
     #[test]
