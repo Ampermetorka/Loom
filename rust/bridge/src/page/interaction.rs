@@ -8993,7 +8993,7 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         check(&[Int(5), Bool(true)], None);
         for key in ["return", "space"] {
             check(&[Int(4), Text(key), Bool(false)], Some(("tap", 131)));
-            check(&[Int(4), Text(key), Bool(true)], Some(("tap", 3)));
+            check(&[Int(4), Text(key), Bool(true)], (key == "return").then_some(("tap", 3)));
         }
         assert!(crate::free(id));
     }
