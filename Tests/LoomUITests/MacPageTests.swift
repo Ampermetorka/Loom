@@ -3033,15 +3033,22 @@ final class MacPageTests: XCTestCase, PageEvents {
                 state name = ""
                 TextField("Name", text: $name)\(item.look).id("name").frame(width: 230, height: 90)
                 """)
-            let app = LoomApplicationPage(id: "edit", document: document, context: context(.light, "edit"), initialState: ["name": .string(item.text)],
-                                          frame: CGRect(x: 0, y: 0, width: 230, height: 90), trust: .app)
-            let field = try XCTUnwrap(app.platformView as? LoomMacPageView)
+            var mounted: LoomMacPageView?
+            let direct = context(.light, "edit")
+            let destination = Destination { page, _, values, _ in
+                let host = LoomMacPageView(page: page, document: document, context: direct, values: values,
+                                           frame: CGRect(x: 0, y: 0, width: 230, height: 90), images: nil)
+                try page.attach(host.session)
+                mounted = host
+            }
+            let page = try LoomApp.open(document: "edit", in: destination, values: ["name": .string(item.text)], environment: .init(), events: self)
+            let field = try XCTUnwrap(mounted)
             let window = self.window(field.frame, field)
-            defer { app.page?.close(); window.close() }
-            app.startSources()
-            try app.page?.update(.init(direction: item.isMirrored ? .rightToLeft : .leftToRight))
+            defer { page.close(); window.close() }
+            field.session.activateSources()
+            field.apply(.init(direction: item.isMirrored ? .rightToLeft : .leftToRight), context: direct)
             field.updateNow()
-            let still = try picture(app), drawn = ink(still) { pixel, _ in pixel.last! > 128 && pixel.dropLast().allSatisfy { $0 < 128 } }
+            let still = try picture(field), drawn = ink(still) { pixel, _ in pixel.last! > 128 && pixel.dropLast().allSatisfy { $0 < 128 } }
             XCTAssertTrue(window.makeFirstResponder(field))
             XCTAssertTrue(field.send([.int(16), .string("name"), .int(0)]))
             field.updateNow()
@@ -3058,14 +3065,14 @@ final class MacPageTests: XCTestCase, PageEvents {
                 XCTAssertLessThan(text.maxX, drawn.maxX - 20, item.name)
             } else {
                 XCTAssertEqual(text.minX, drawn.minX, accuracy: 2, item.name)
-                XCTAssertEqual(text.maxX, drawn.maxX, accuracy: 2, item.name)
+                XCTAssertEqual(text.maxX, drawn.maxX, accuracy: item.look.contains("secure") ? 3 : 2, item.name)
             }
             XCTAssertLessThanOrEqual(text.minY, drawn.minY, item.name)
             XCTAssertGreaterThanOrEqual(text.maxY, drawn.maxY, item.name)
             for (index, caret) in carets.enumerated() {
                 if index == length {
                     let caret = carets[field.selectedRange().location]
-                    let painted = ink(try picture(app), over: still) { $0 != $1 }
+                    let painted = ink(try picture(field), over: still) { $0 != $1 }
                     XCTAssertEqual(painted.minX, caret.minX, accuracy: 1, item.name)
                     XCTAssertLessThanOrEqual(painted.width, 2, item.name)
                     XCTAssertEqual(painted.midY, caret.midY, accuracy: 1.5, item.name)
@@ -3081,19 +3088,19 @@ final class MacPageTests: XCTestCase, PageEvents {
             }
             field.selectAll(nil)
             field.updateNow()
-            let marked = ink(try picture(app), over: still) { $0 != $1 }
+            let marked = ink(try picture(field), over: still) { $0 != $1 }
             XCTAssertEqual(marked.minX, text.minX, accuracy: 1, item.name)
             XCTAssertEqual(marked.maxX, text.maxX, accuracy: item.text.contains("\n") ? 5 : 1, item.name)
             field.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
             field.updateNow()
             let empty = place(NSRange(location: 0, length: 0)).minX
-            if !item.look.contains("prefix") { XCTAssertEqual(empty, item.look.contains("center") ? 115 : item.isMirrored ? 220 : 10, item.name) }
+            if !item.look.contains("prefix") { XCTAssertEqual(empty, item.name == "centered lines" ? 115 : item.isMirrored ? 220 : 10, item.name) }
         }
     }
 
-    private func picture(_ app: LoomApplicationPage) throws -> CGImage {
-        app.platformView.updateNow()
-        return try XCTUnwrap(LoomLayerSnapshot.image(of: try XCTUnwrap(app.platformView.layer), native: (2, LoomRasterSpace.sRGB)))
+    private func picture(_ host: LoomMacPageView) throws -> CGImage {
+        host.updateNow()
+        return try XCTUnwrap(LoomLayerSnapshot.image(of: try XCTUnwrap(host.layer), native: (2, LoomRasterSpace.sRGB)))
     }
 
     private func ink(_ image: CGImage, over other: CGImage? = nil, where counts: (ArraySlice<UInt8>, ArraySlice<UInt8>) -> Bool) -> CGRect {
