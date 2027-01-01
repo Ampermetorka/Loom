@@ -268,7 +268,26 @@ fn run_file<'a>(
             return Ok(());
         }
     };
-    let scenarios = Scenarios::load(&screen).map_err(|s| (1, None, s))?;
+    let scenarios = match Scenarios::load(&screen) {
+        Ok(scenarios) => scenarios,
+        Err(error) => {
+            let Some((mock, (line, column, message))) = Scenarios::sidecars(&screen).find_map(|mock| {
+                Scenarios::error_position(&mock, &error).map(|position| (mock, position))
+            }) else {
+                return Err((1, None, error));
+            };
+            report.0.push(Test {
+                file: mock.to_string_lossy().into_owned(),
+                name: file.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+                scenario: selected.map(str::to_owned),
+                line,
+                column,
+                error: Some(message.into()),
+                unanswered: vec![],
+            });
+            return Ok(());
+        }
+    };
     let prepared = runner
         .prepare(compiled.document, registry, compiled.document_functions)
         .map_err(|e| (1, None, e))?;

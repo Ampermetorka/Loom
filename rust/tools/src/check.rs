@@ -41,17 +41,7 @@ impl Issue {
     }
 
     fn scenario(file: &Path, error: &str) -> Self {
-        let named = format!("{}: ", crate::files::readable(&file.to_string_lossy()));
-        let message = error.strip_prefix(&named).unwrap_or(error);
-        let position = message.strip_prefix("line ").and_then(|rest| {
-            let (position, message) = rest.split_once(": ")?;
-            let (line, column) = match position.split_once(" column ") {
-                Some((line, column)) => (line, Some(column.parse().ok()?)),
-                None => (position, None),
-            };
-            Some((line.parse().ok()?, column, message))
-        });
-        match position {
+        match crate::scenario::Scenarios::error_position(file, error) {
             Some((line, column, message)) => Self {
                 line: Some(line),
                 column,

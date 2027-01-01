@@ -3257,6 +3257,23 @@ fn a_syntax_or_compile_error_is_reported_with_its_line_and_column() {
 }
 
 #[test]
+fn a_broken_mock_points_at_the_mock_instead_of_the_test() {
+    let dir = document_cases(&[
+        ("reset.loom", "state phone = \"\"\nText(phone)"),
+        ("reset.test.loom", r#"test "phone" { expect(true) }"#),
+        ("reset.mock.json", "{\n  \"state\": {\"phone\": \"123\"}\n  \"libraries\": {}\n}"),
+    ]);
+    let report = runner::run(&dir, &Environment::default(), None, None).unwrap();
+    let summary = report.summary();
+    assert!(summary.contains("reset.mock.json:3:3 reset.test.loom: Invalid JSON"), "{summary}");
+    let data = json::parse(&report.json()).unwrap();
+    let test = &data.field("tests").as_list().unwrap()[0];
+    assert!(test.string("file").unwrap().ends_with("reset.mock.json"));
+    assert_eq!(test.integer("line"), Some(3));
+    assert_eq!(test.integer("column"), Some(3));
+}
+
+#[test]
 fn desktop_profile_counts_evaluations_and_scroll_on_the_forty_row_feed() {
     let dir = document_cases(&[(
         "feed.loom",

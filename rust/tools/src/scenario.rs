@@ -527,6 +527,17 @@ impl Scenarios {
         loaded.map_err(|message| format!("{}: {message}", super::files::readable(&file.to_string_lossy())))
     }
 
+    pub(crate) fn error_position<'a>(file: &Path, error: &'a str) -> Option<(u32, Option<u32>, &'a str)> {
+        let named = format!("{}: ", crate::files::readable(&file.to_string_lossy()));
+        let message = error.strip_prefix(&named).unwrap_or(error);
+        let (position, message) = message.strip_prefix("line ")?.split_once(": ")?;
+        let (line, column) = match position.split_once(" column ") {
+            Some((line, column)) => (line, Some(column.parse().ok()?)),
+            None => (position, None),
+        };
+        Some((line.parse().ok()?, column, message))
+    }
+
     pub fn json(bytes: &[u8]) -> Result<Self, String> {
         let Some(value) = json::read(bytes, 65536, 24, false) else {
             let (line, column) = loom_compiler::json::error_position(bytes, 65536, 24);
