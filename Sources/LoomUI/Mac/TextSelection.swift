@@ -195,7 +195,7 @@ extension LoomView {
         }
     }
 
-    func refreshInlinePlayback() {
+    public func refreshInlinePlayback() {
         refreshParticlePlayback()
         inlinePlaybackRuns &+= 1
         renderer.updateHostedVisibility()

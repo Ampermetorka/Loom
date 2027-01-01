@@ -111,6 +111,41 @@ final class DocumentModalTests: XCTestCase {
         }
     }
 
+    func testASheetStopsThePlayersOfThePageItCoversAndStartsThemAgain() throws {
+        final class Player: LoomNativePlaybackControl {
+            let view = NSView(frame: .zero)
+            var playable: [Bool] = []
+            func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+            func setPlayable(_ playable: Bool) { self.playable.append(playable) }
+        }
+        hold(LoomFrameClock.assumeVisible, true) { LoomFrameClock.assumeVisible = $0 }
+        let document = try LoomCompiler.compile("VStack { VStack { Media(\"film\").frame(width: 30, height: 30) }.id(\"row\") }.fillWidth().fillHeight()")
+        for choice in ["off", "covered"] {
+            for ancestor in [nil, "row"] as [String?] {
+                let window = window(), root = try XCTUnwrap(window.contentView), player = Player(), hosted = TestPlayer(key: "film", playbackVisibleAncestorID: ancestor)
+                window.key = true
+                var context = LoomUIContext(theme: .light, localize: { $0 })
+                context.platform.directPage = choice
+                let app = LoomApplicationPage(id: "covered", document: document, context: context, initialState: [:], frame: root.bounds,
+                                              media: ancestor == nil ? { _, _ in player } : nil, layers: ancestor == nil ? nil : { _ in hosted }, trust: .app)
+                defer { app.page?.close(); window.close() }
+                root.addSubview(app.platformView)
+                app.startSources()
+                app.platformView.updateNow()
+                awaitMain()
+                func plays() -> Bool? { ancestor == nil ? player.playable.last : hosted.playable.last }
+                XCTAssertEqual(plays(), true, choice)
+                let modal = LoomDocumentModal(content: try content(motion: "Rect().fill(\"#202020\").fillWidth().fillHeight()"), window: window, animated: false)
+                modal.show()
+                XCTAssertEqual(plays(), false, choice)
+                app.platformView.updateNow()
+                XCTAssertEqual(plays(), false, choice)
+                close(modal)
+                XCTAssertEqual(plays(), true, choice)
+            }
+        }
+    }
+
     func testDismissingStackedModalsRestoresTheResponderInTheirWindow() throws {
         let window = window(), first = try content(), second = try content()
         window.key = true

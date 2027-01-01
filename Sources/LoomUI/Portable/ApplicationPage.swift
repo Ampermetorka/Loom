@@ -229,6 +229,7 @@ public protocol LoomPageView: LoomDocumentHost, LoomSplitPane, LoomHostFramedCon
     func interactiveRegion(at point: CGPoint) -> (id: String, frame: CGRect)?
     func interactionView(id: String) -> LoomPlatformView?
     func setInteractionHidden(_ hidden: Bool, id: String)
+    func refreshInlinePlayback()
     func attachmentLayer(id: String) -> LoomPlatformLayer?
     func attachmentLayers(id: String) -> [LoomPlatformLayer]
     func snapshot(id: String, scale: CGFloat?) -> LoomPixelImage?

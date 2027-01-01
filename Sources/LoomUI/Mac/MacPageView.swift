@@ -543,7 +543,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     func windowStateChanged() {
         syncInactivePause()
         guardTyping()
-        playSlots()
+        refreshInlinePlayback()
         renderer.setWindowInactive(loomWindowState(LoomMaterialTemplates.isInactiveWindow) ?? false)
         guard renderer.dustFrozen != freezesWindowParticles || session.document.uses(.glassWave) || selectedPageText != nil else { return }
         renderer.dustFrozen = freezesWindowParticles
@@ -576,8 +576,8 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         }
     }
 
-    package override func viewDidHide() { super.viewDidHide(); setFrames(false); playSlots(); onHostHide?() }
-    package override func viewDidUnhide() { super.viewDidUnhide(); needsLayout = true; playSlots(); onHostUnhide?() }
+    package override func viewDidHide() { super.viewDidHide(); setFrames(false); refreshInlinePlayback(); onHostHide?() }
+    package override func viewDidUnhide() { super.viewDidUnhide(); needsLayout = true; refreshInlinePlayback(); onHostUnhide?() }
     package override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
         renderer.space = LoomRasterSpace.of(window)
@@ -1107,9 +1107,9 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         }
     }
 
-    private func playSlots() {
+    package func refreshInlinePlayback() {
         let visible = layer?.convert(visibleRect, to: content) ?? .null
-        let isShown = window != nil && !isHiddenOrHasHiddenAncestor, isForeground = window?.isForeground == true
+        let isShown = window != nil && !isHiddenOrHasHiddenAncestor, isCovered = coveredByModal, isForeground = window?.isForeground == true && !isCovered
         var shown: Set<ObjectIdentifier> = []
         func play(_ player: AnyObject, inBackground: Bool, again: Bool = false, isSeen: Bool, _ set: (Bool) -> Void) {
             let id = ObjectIdentifier(player), plays = isShown && (isForeground || inBackground) && isSeen
@@ -1122,14 +1122,14 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
             } else if let hosted = element.renderObject as? LoomHostedLayer, hosted.playsMedia {
                 let layer = hosted.layer, followsAncestor = hosted.playbackVisibleAncestorID != nil
                 let isSeen = loomIsVisible && layer.superlayer != nil && FlatLevels.overlaps(layer.convert(layer.bounds, to: content), visible)
-                play(hosted, inBackground: hosted.playsInBackgroundWindow || followsAncestor, again: followsAncestor, isSeen: isSeen, hosted.setPlayable)
+                play(hosted, inBackground: hosted.playsInBackgroundWindow || followsAncestor && !isCovered, again: followsAncestor, isSeen: isSeen, hosted.setPlayable)
             }
         }
         playing = shown
         if renderer.hasPlayableMedia { renderer.updateInlinePlayback(visible: isShown && isForeground && loomIsVisible ? visible : nil) }
     }
 
-    private func playPictures() { if session.document.has(.media) || renderer.hasPlayableMedia { playSlots() } }
+    private func playPictures() { if session.document.has(.media) || renderer.hasPlayableMedia { refreshInlinePlayback() } }
 
     private func mountSlots(again: Bool = false) -> Bool {
         var playing: [ObjectIdentifier: LoomSlotPlay] = [:]
@@ -1169,7 +1169,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         playTracks(playing, in: &slotTracks, frameTime: now, stepped: now)
         if let ordered = HostedPaintOrder.restacked(subviews, hosted: hosted) { subviews = ordered }
         if !reusableMedia.isEmpty { releaseReusableMedia() }
-        playSlots()
+        refreshInlinePlayback()
         if !again, slots.mounts.contains(where: { isStill($1) && !$1.isAtRest && !stillSlots.contains($0) }) { return updateSlots() != nil && mountSlots(again: true) }
         return true
     }

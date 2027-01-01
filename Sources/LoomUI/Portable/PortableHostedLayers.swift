@@ -217,7 +217,7 @@ extension LoomView {
         refreshInlinePlayback()
     }
 
-    func refreshInlinePlayback() {
+    public func refreshInlinePlayback() {
         syncEmojiPlayback(mountedEmoji.values)
         let viewport = visibleRect, isCovered = coveredByModal
         var starts = hostedPace.starts(in: viewport, at: LoomHostMotion.now())
