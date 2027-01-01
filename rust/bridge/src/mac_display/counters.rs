@@ -355,6 +355,7 @@ fn counter_glyphs_use_one_line_of_tabular_digits_without_replacing_the_control()
             r#"VStack {
         Text("25").font(size: 16).counter(count: 25)
         Text("00:06").counter(reversed: true)
+        Text("42").monospaced().counter()
         Text("Ordinary")
     }"#,
         ),
@@ -372,11 +373,11 @@ fn counter_glyphs_use_one_line_of_tabular_digits_without_replacing_the_control()
         .map(|(_, n)| n)
         .filter(|n| n.style.kind == 9)
         .collect();
-    let [first, time, ordinary] = nodes[..] else {
+    let [first, time, mono, ordinary] = nodes[..] else {
         panic!()
     };
     assert_eq!(ordinary.resource_instance, 0);
-    for (node, text) in [(first, "25"), (time, "00:06")] {
+    for (node, text, tabular) in [(first, "25", true), (time, "00:06", true), (mono, "42", false)] {
         assert_eq!(node.name, text);
         assert_ne!(node.resource_instance, 0);
         let bytes = |instance| {
@@ -386,7 +387,7 @@ fn counter_glyphs_use_one_line_of_tabular_digits_without_replacing_the_control()
             buf[..row.length].to_vec()
         };
         let glyphs = bytes(node.resource_instance);
-        assert!(glyphs.windows(6).any(|s| s == b"digits"));
+        assert_eq!(glyphs.windows(6).any(|s| s == b"digits"), tabular);
         assert!(glyphs.windows(4).any(|s| s == [27, 0, 3, 1]));
         assert!(!glyphs.windows(2).any(|s| s == [131, 0]));
         assert!(bytes(node.instance).windows(2).any(|s| s == [131, 0]));

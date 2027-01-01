@@ -387,10 +387,21 @@ pub(crate) mod tests {
         assert_eq!(texts(&part), ["1", "2", " participants"]);
         assert_eq!(part.iter().map(|s| s.numeric).collect::<Vec<_>>(), [true, true, false]);
         assert_eq!(texts(&split("1.2K", "1234")), ["1.2K"]);
+        assert_eq!(texts(&split("128", "128")), ["1", "2", "8"]);
+        assert_eq!(texts(&split("ab", "")), ["ab"]);
         assert_eq!(numeric_value(&split("1:05", "1:05")), 105);
         assert_eq!(numeric_value(&split("-5", "-5")), -5);
         assert_eq!(numeric_value(&split("\u{2212}3 km", "3")), -3);
         assert_eq!(numeric_value(&split("COVID-19", "19")), 19);
+    }
+
+    #[test]
+    fn a_text_that_is_all_count_is_cut_into_its_characters() {
+        for text in ["1,234", "-42", "+7", "12 345", "3.5%", "\u{663}4", "9"] {
+            let parts: Vec<_> = split(text, text).into_iter().map(|s| (s.text, s.numeric, s.separator)).collect();
+            let characters: Vec<_> = text.chars().map(|c| (c.to_string(), c.is_numeric(), false)).collect();
+            assert_eq!(parts, characters, "{text}");
+        }
     }
 
     #[test]

@@ -9,7 +9,7 @@ final class SecretCounterTests: XCTestCase {
         try withExtendedLifetime(runtime) { try check(runtime, XCTUnwrap(runtime.root), TextSystem(theme: .light)) }
     }
 
-    private func shown(_ e: Element, _ system: TextSystem) -> String { system.counterBox(e).segments.map(\.text).joined() }
+    private func shown(_ e: Element, _ system: TextSystem) -> String { system.counterBox(e).string as String }
 
     func testACounterShowsTheTextOfTheHost() throws {
         try counter(#"Text("own").secretText("code", format: "No. %@").counter()"#) { _, e, system in
@@ -26,30 +26,57 @@ final class SecretCounterTests: XCTestCase {
         }
     }
 
-    func testOnlyTheDigitsOfASecretAreMarkedAsSecret() throws {
+    func testOnlyTheLineOfASecretIsMarkedAsSecret() throws {
         try counter(#"Text("1234").secretText("code").counter()"#) { _, e, system in
             XCTAssertTrue(system.setSecretText("1234", for: "code"))
-            XCTAssertTrue(system.counterBox(e).boxes.allSatisfy(\.key.secret))
+            XCTAssertTrue(system.counterBox(e).key.secret)
         }
         try counter(#"Text("1234").counter()"#) { _, e, system in
             XCTAssertEqual(shown(e, system), "1234")
-            XCTAssertFalse(system.counterBox(e).boxes.contains(where: \.key.secret))
+            XCTAssertFalse(system.counterBox(e).key.secret)
         }
     }
 
-    func testTheDigitsOfASecretStayOutOfTheSharedCache() throws {
+    func testTheLineOfASecretStaysOutOfTheSharedCache() throws {
         for slot in ["code", ""] {
             try counter("Text(\"1234\").secretText(\"\(slot)\").counter()") { _, e, system in
                 XCTAssertTrue(system.setSecretText("1234", for: "code"))
-                let digits = system.counterBox(e).boxes.map(\.key)
-                var whole = try XCTUnwrap(digits.first)
-                whole.text = "1234"
-                for key in digits + [whole] { XCTAssertEqual(system.cachedBox(key, width: .infinity) != nil, slot.isEmpty, key.text) }
+                let line = system.counterBox(e).key
+                XCTAssertEqual(line.text, "1234")
+                XCTAssertEqual(system.cachedBox(line, width: .infinity) != nil, slot.isEmpty)
             }
         }
     }
 
-    func testACounterThatTurnsIntoASecretAndBackDoesNotReuseItsDigits() throws {
+    func testAPrivateCounterTakesTheMarkOfOtherTexts() throws {
+        try counter(#"Text("4711").secure().counter()"#) { _, e, system in
+            let line = system.counterBox(e).key
+            XCTAssertTrue(line.secret)
+            XCTAssertNil(system.cachedBox(line, width: .infinity))
+        }
+    }
+
+    func testTheSizeAndTheBaselineOfASecretCounterComeFromOneLine() throws {
+        try counter(#"Text("").secretText("code").counter()"#) { _, e, system in
+            XCTAssertTrue(system.setSecretText("1234", for: "code"))
+            XCTAssertNil(system.firstBaseline(e))
+            let shaped = system.layouts
+            XCTAssertGreaterThan(system.measureText(e, maxWidth: 400).width, 0)
+            XCTAssertGreaterThan(try XCTUnwrap(system.firstBaseline(e)), 0)
+            _ = system.measureText(e, maxWidth: 200)
+            XCTAssertEqual(system.layouts, shaped + 1)
+        }
+    }
+
+    func testACounterHasDigitsOfOneWidthUnlessAllItsLettersAre() throws {
+        for (look, digits) in [("", true), (".monospaced(false)", true), (".monospaced()", false)] {
+            try counter("Text(\"1234\")\(look).counter()") { _, e, system in
+                XCTAssertEqual(system.counterBox(e).key.font.digits == true, digits, look)
+            }
+        }
+    }
+
+    func testACounterThatTurnsIntoASecretAndBackDoesNotReuseItsLine() throws {
         for secret in ["1234", "1734"] {
             try counter("state slot = \"\"\nText(\"1234\").secretText(slot).counter()") { runtime, e, system in
                 XCTAssertTrue(system.setSecretText(secret, for: "code"))
@@ -57,7 +84,7 @@ final class SecretCounterTests: XCTestCase {
                     runtime.set("slot", .string(slot))
                     runtime.flush()
                     XCTAssertEqual(shown(e, system), slot.isEmpty ? "1234" : secret)
-                    XCTAssertTrue(system.counterBox(e).boxes.allSatisfy { $0.key.secret != slot.isEmpty }, slot)
+                    XCTAssertEqual(system.counterBox(e).key.secret, !slot.isEmpty, slot)
                 }
             }
         }

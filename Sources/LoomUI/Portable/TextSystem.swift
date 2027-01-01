@@ -1367,7 +1367,7 @@ public final class TextSystem: TextMeasurer {
     }
 
     public func firstBaseline(_ element: Element) -> CGFloat? {
-        if let c = element.textLayout as? CounterBox { return c.baseline }
+        if let counter = element.textLayout as? CounterLine { return counter.box.origins.first?.y ?? 0 }
         return (element.textLayout as? TextBox)?.origins.first?.y
     }
 
@@ -1389,8 +1389,28 @@ public final class TextSystem: TextMeasurer {
         return box.truncated || box.lines.count > 1
     }
 
+    func counterBox(_ element: Element) -> TextBox {
+        let style = element.style, isSecret = !style.secretText.isEmpty
+        var font = element.effectiveFont
+        if font.monospaced != true { font.digits = true }
+        let text = isSecret ? secretText(for: style.secretText, format: style.secretFormat) ?? "" : style.text
+        var key = TextKey(text: text, font: font, lineLimit: 1, align: .start, strike: false, underline: false)
+        key.secret = isSecret || element.withStyle { $0.isPrivateInput }
+        if let line = (element.textLayout as? CounterLine)?.box, line.key == key { return line }
+        return box(for: key)
+    }
+
+    private final class CounterLine {
+        let box: TextBox
+        init(_ box: TextBox) { self.box = box }
+    }
+
     public func measureText(_ element: Element, maxWidth: CGFloat) -> CGSize {
-        if !element.style.counter.isEmpty { return counterBox(element).size }
+        if !element.style.counter.isEmpty {
+            let counter = CounterLine(counterBox(element))
+            element.textLayout = counter
+            return counter.box.size
+        }
         return box(element, maxWidth: maxWidth).size
     }
 
