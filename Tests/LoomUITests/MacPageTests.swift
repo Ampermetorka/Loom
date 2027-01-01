@@ -3665,6 +3665,20 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTFail("Missing theme pattern")
     }
 
+    func testBothPagesLeaveTheAccessibilityTreeWhenTheAppSwitchesItOff() throws {
+        let document = try LoomCompiler.compile("Text(\"One\")"), frame = CGRect(x: 0, y: 0, width: 60, height: 30)
+        defer { LoomPlatformView.accessibilityTreeEnabled = { true } }
+        for direct in [false, true] {
+            let app = LoomApplicationPage(id: "parent", document: document, context: context(.light, "parent"), initialState: [:], frame: frame, trust: .app, mountsPlatformView: direct)
+            let host: NSView = try XCTUnwrap(app.platformView), window = self.window(frame, host)
+            defer { app.page?.close(); window.close() }
+            LoomPlatformView.accessibilityTreeEnabled = { true }
+            XCTAssertNotNil(host.accessibilityParent())
+            LoomPlatformView.accessibilityTreeEnabled = { false }
+            XCTAssertNil(host.accessibilityParent())
+        }
+    }
+
     func testDirectPageShowsAPatternOfThePictureSourceUnderAHostViewThatLiesUnderThePage() throws {
         let document = try LoomCompiler.compile(#"""
             ZStack(alignment: .topLeading) {

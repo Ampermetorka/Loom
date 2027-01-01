@@ -212,7 +212,7 @@ public class LoomPageHostView: NSView, NSServicesMenuRequestor, NSTextInputClien
     public override func isAccessibilityElement() -> Bool { documentTextInput != nil || super.isAccessibilityElement() }
     public override func accessibilityRole() -> NSAccessibility.Role? { documentTextInput == nil ? super.accessibilityRole() : .textArea }
     public override func accessibilityParent() -> Any? {
-        guard documentTextInput != nil else { return super.accessibilityParent() }
+        guard documentTextInput != nil else { return LoomPlatformView.accessibilityTreeEnabled() ? super.accessibilityParent() : nil }
         return window == nil ? nil : superview.flatMap { NSAccessibility.unignoredAncestor(of: $0) }
     }
     public override func accessibilityIsIgnored() -> Bool { documentTextInput == nil ? super.accessibilityIsIgnored() : false }
