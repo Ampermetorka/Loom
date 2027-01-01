@@ -308,6 +308,10 @@ impl MediaPlayers {
         self.playback.held()
     }
 
+    pub fn release(&self) -> Option<f64> {
+        self.playback.release()
+    }
+
     pub fn moves(&self) -> bool {
         self.runs() || self.holds()
     }

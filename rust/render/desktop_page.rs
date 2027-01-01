@@ -1794,6 +1794,10 @@ impl DesktopPages {
         self.last().is_some_and(DesktopPage::holds)
     }
 
+    pub(crate) fn release(&self) -> Option<f64> {
+        self.last().and_then(DesktopPage::release)
+    }
+
     pub(crate) fn next_frame(&self) -> Option<f64> {
         self.last().and_then(DesktopPage::next_frame)
     }
@@ -2486,6 +2490,11 @@ impl DesktopPage {
     fn holds(&self) -> bool {
         self.root.holds()
             || self.children.iter().enumerate().any(|(i, (_, _, page))| self.active_children.has(i) && page.holds())
+    }
+
+    fn release(&self) -> Option<f64> {
+        let children = self.children.iter().enumerate().filter(|(i, _)| self.active_children.has(*i)).map(|(_, child)| &child.2);
+        std::iter::once(&self.root).chain(children).filter_map(|page| page.players.release()).reduce(f64::min)
     }
 
     pub(crate) fn next_frame(&self) -> Option<f64> {

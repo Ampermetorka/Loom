@@ -3956,6 +3956,26 @@ fn a_loop_in_a_row_prepared_below_the_view_starts_when_it_comes_in() {
 }
 
 #[test]
+fn a_held_loop_asks_for_one_page_when_its_hold_ends() {
+    play_hosted(r##"ScrollView { List(spacing: 0) { for i in range(200) key i {
+        HStack { if i == 6 { Media("frames:k:loop").frame(width: 16, height: 16) } }.frame(width: 120, height: 20).background("#333333")
+    } } }.frame(width: 120, height: 90)"##, |stand| {
+        for (i, distance) in [0, 60, -60].into_iter().enumerate() {
+            scroll_hosted(stand, distance);
+            paints_in_a_second(stand, 90 * i as u32 + 1);
+        }
+        SCROLL.set(60);
+        stand.repaint();
+        let asked: Vec<_> = (271..=285).filter(|&tick| {
+            let pages = stand.painted().0;
+            play_tick(stand, 10. + f64::from(tick) / 90.);
+            stand.painted().0 != pages
+        }).collect();
+        assert_eq!(asked, [278]);
+    });
+}
+
+#[test]
 fn stationary_strips_pause_offscreen_arcs_particles_dust_and_bars_until_they_return() {
     use loom_render::presentation::Motion;
     let _guard = exclusive();

@@ -105,6 +105,7 @@ pub struct PlaybackPace {
     turn: u64,
     budget: isize,
     held: bool,
+    release: f64,
     capable: Option<bool>,
     shown: f64,
     scrolls: loom_runtime::hashing::Map<u64, ScrollPace>,
@@ -142,7 +143,7 @@ impl PlaybackPace {
         self.turn += 1;
         if now != self.now { self.budget = 4; }
         self.now = now;
-        self.held = false;
+        (self.held, self.release) = (false, f64::INFINITY);
         let layout = page.layout;
         for &at in layout.scroll_elements() {
             let p = layout.layout.tree.offset(at);
@@ -173,6 +174,8 @@ impl PlaybackPace {
     }
 
     pub fn held(&self) -> bool { self.held }
+
+    pub fn release(&self) -> Option<f64> { self.held.then(|| (self.release - self.now).max(0.)) }
 
     pub(super) fn moved(&mut self, layout: &PageLayout) -> bool {
         if self.scrolls.is_empty() { return false }
@@ -205,6 +208,11 @@ impl PlaybackPace {
                 || rect.bottom - view.top < y * 0.25 || view.bottom - rect.top < -y * 0.25;
             start = loom_render::text::paint::start(false, true, fast || leaves, since, self.now, 0.08, self.budget);
             self.budget = start.budget;
+            if start.held {
+                let calm = self.scrolls.values().map(|scroll| scroll.time + 0.15).filter(|&calm| calm > self.now).fold(f64::INFINITY, f64::min);
+                let ready = if fast || leaves { f64::INFINITY } else { start.since + 0.08 };
+                self.release = self.release.min(calm.min(ready));
+            }
         }
         self.held |= start.held;
         self.players.insert(id, (self.turn, if start.held { start.since } else { 0. }));
