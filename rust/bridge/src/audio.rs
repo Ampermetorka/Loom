@@ -453,7 +453,25 @@ fn is_inside(folder: &Path, file: &Path) -> bool {
 }
 
 fn parse_manifest_json(bytes: &[u8]) -> Option<HashMap<String, String>> {
-    let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
+    let utf16 = match bytes {
+        [0xff, 0xfe, rest @ ..] => Some((rest, true)),
+        [0xfe, 0xff, rest @ ..] => Some((rest, false)),
+        [_, 0, ..] => Some((bytes, true)),
+        [0, _, ..] => Some((bytes, false)),
+        _ => None,
+    };
+    let decoded;
+    let bytes = if let Some((data, little_endian)) = utf16 {
+        let (pairs, rest) = data.as_chunks::<2>();
+        if !rest.is_empty() {
+            return None;
+        }
+        let unit = if little_endian { u16::from_le_bytes } else { u16::from_be_bytes };
+        decoded = char::decode_utf16(pairs.iter().copied().map(unit)).collect::<Result<String, _>>().ok()?;
+        decoded.as_bytes()
+    } else {
+        bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes)
+    };
     let mut scanner = Scanner::new(bytes, false);
     scanner.skip_whitespace();
     if !scanner.take(b'{') {
@@ -992,6 +1010,25 @@ mod tests {
         assert!(payload(&log.open(&map, DEFAULT_MOST_BYTES).unwrap(), "ding").is_some());
         assert!(payload(&log.found(&map).unwrap(), "ding").is_some());
         assert_eq!(log.said(), [""; 0]);
+    }
+
+    #[test]
+    fn a_utf16_manifest_names_its_files() {
+        let folder = TestFolder::new();
+        let file = folder.write("sounds/a.wav", &wave(8192, 0.2));
+        for encode in [u16::to_le_bytes, u16::to_be_bytes] {
+            for mark in ["\u{feff}", ""] {
+                let text = format!("{mark} {{\"🔔\":\"a.wav\"}}");
+                let mut bytes: Vec<_> = text.encode_utf16().flat_map(encode).collect();
+                let map = folder.write("sounds/sounds.json", &bytes);
+                for found in [false, true] {
+                    let (files, _) = manifest(&map, found).unwrap();
+                    assert_eq!(files["🔔"], file);
+                }
+                bytes.pop();
+                assert!(parse_manifest_json(&bytes).is_none());
+            }
+        }
     }
 
     #[test]
