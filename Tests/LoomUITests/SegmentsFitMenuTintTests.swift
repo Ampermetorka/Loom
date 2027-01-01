@@ -32,7 +32,7 @@ final class SegmentsFitMenuTintTests: XCTestCase {
         """)
         let plain = try XCTUnwrap(v.element(id: "plain"))
         let fit = try XCTUnwrap(v.element(id: "fit"))
-        let widths = v.textSystem.segmentsBox(fit).sizes.map { ceil($0.width) + 32 }
+        let widths = ["A", "B"].map { ceil(v.textSystem.box(for: TextKey(text: $0, font: FontSpec(size: 14, weight: "medium"), lineLimit: 1, align: .start, strike: false, underline: false)).size.width) + 32 }
         let content = widths.reduce(6, +)
         XCTAssertEqual(plain.frame.width, 2 * 68 + 6)
         XCTAssertEqual(fit.frame.width, content)

@@ -26,8 +26,4 @@ public struct LoomCompactSegmentStyle: Equatable {
         self.inactiveText = inactiveText
         self.rightToLeft = rightToLeft
     }
-
-    public func slotWidths(_ labelSizes: [CGSize]) -> [CGFloat] {
-        labelSizes.map { max(minimumSlotWidth, ceil($0.width) + titleInset * 2) }
-    }
 }

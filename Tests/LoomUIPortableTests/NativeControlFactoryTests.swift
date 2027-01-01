@@ -139,15 +139,6 @@ final class NativeControlFactoryTests: XCTestCase {
         XCTAssertEqual(value(view, "log"), .list([.string("toggle"), .string("row")]))
     }
 
-    func testCompactSegmentsOfTheThemeAreNotMeasuredByTheHost() throws {
-        var theme = LoomTheme.light
-        let source = "Segments(titles: [\"A\", \"B\"], selected: 0, compact: true)", view = try show(source, context()), segments = try XCTUnwrap(view.elements(where: { $0.kind == .segments }, limit: 1).first)
-        XCTAssertTrue(LoomNativeControlChange.isMeasuredByHost(segments, theme: theme))
-        theme.compactSegmentStyle = LoomCompactSegmentStyle(height: 28, fontSize: 12, minimumSlotWidth: 50, titleInset: 5, selectionInset: 2, springDuration: 0.2,
-                                                            track: .token("card"), selection: .token("accent"), inactiveText: .token("text"))
-        XCTAssertFalse(LoomNativeControlChange.isMeasuredByHost(segments, theme: theme))
-    }
-
     func testMediaIsNeverAskedOfTheControlFactory() throws {
         let slot = LoomHostView(frame: .zero)
         let view = try show("""

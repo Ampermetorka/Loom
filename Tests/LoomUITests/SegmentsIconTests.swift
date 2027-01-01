@@ -113,8 +113,7 @@ final class SegmentsIconTests: XCTestCase {
         let a = try parts(plain, count: 2), b = try parts(withIcon, count: 2)
         XCTAssertEqual(b.names, ["icon:b"])
         XCTAssertEqual(b.slots[0].width, a.slots[0].width)
-        XCTAssertEqual(b.slots[1].width, a.slots[1].width + LoomSegmentsGeometry.iconsExtent(1))
-        XCTAssertEqual(LoomSegmentsGeometry.iconsExtent(1), 20)
+        XCTAssertEqual(b.slots[1].width, a.slots[1].width + 20)
         let icon = try XCTUnwrap(b.icons.first).frame, text = b.titles[1].frame
         XCTAssertEqual(icon.size, CGSize(width: 18, height: 18))
         XCTAssertEqual(icon.minX, text.maxX + 2)
@@ -134,7 +133,7 @@ final class SegmentsIconTests: XCTestCase {
         """, images: images)
         let e = try XCTUnwrap(v.element(id: "s"))
         let layout = try parts(v, count: 2)
-        let content = layout.titles.reduce(CGFloat(6)) { $0 + ceil($1.frame.width) + 32 } + LoomSegmentsGeometry.iconsExtent(1)
+        let content = layout.titles.reduce(CGFloat(6)) { $0 + ceil($1.frame.width) + 32 } + 20
         XCTAssertEqual(layout.names, ["icon:a"])
         XCTAssertEqual(v.rect(of: e).width, content)
         XCTAssertLessThan(v.rect(of: e).width, 2 * 68 + 6)
@@ -194,7 +193,7 @@ final class SegmentsIconTests: XCTestCase {
         XCTAssertEqual(a.count, 2)
         XCTAssertEqual(b.count, 2)
         guard a.count == 2, b.count == 2 else { return }
-        XCTAssertEqual(b[0].width, a[0].width + LoomSegmentsGeometry.iconsExtent(1))
+        XCTAssertEqual(b[0].width, a[0].width + 20)
         XCTAssertEqual(b[1].width, a[1].width)
     }
 
@@ -207,7 +206,6 @@ final class SegmentsIconTests: XCTestCase {
         VStack(alignment: .leading) { Segments(titles: [["id": "a", "title": "Posts"], ["id": "g", "title": "Gifts", "icons": ["icon:1", "icon:2", "icon:3"]]], selected: 0).id("s") }
         """, images: images)
         let a = try parts(plain, count: 2), b = try parts(three, count: 2)
-        XCTAssertEqual(LoomSegmentsGeometry.iconsExtent(3), 58)
         XCTAssertEqual(b.slots[1].width, a.slots[1].width + 58)
         let end = b.titles[1].frame.maxX
         XCTAssertEqual(b.icons.map { $0.frame.minX }, [end + 2, end + 21, end + 40])

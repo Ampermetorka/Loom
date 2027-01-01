@@ -34,15 +34,6 @@ enum LoomNativeControlChange {
 
     static func flushes(_ e: Element) -> Bool { e.kind == .searchField || e.kind == .keyEntry }
 
-    static func isMeasuredByHost(_ e: Element, theme: LoomTheme) -> Bool {
-        switch e.kind {
-        case .media, .tokenField, .chart, .chartLegend: return false
-        case .segments: return !MetalGlassSegmentedLayout.isSize(e.style.glassSize) && !e.style.overlapping
-            && LoomSegmentsLabels(e, themed: theme.compactSegmentStyle).compactStyle == nil
-        default: return true
-        }
-    }
-
     private static func entered(_ value: Value, in e: Element) -> Value? {
         guard case let .record(fields) = value else { return nil }
         switch e.kind {

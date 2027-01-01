@@ -197,23 +197,10 @@ public final class TextSystem: TextMeasurer {
 
     public func measureControl(_ element: Element, maxWidth: CGFloat) -> CGSize? {
         if element.kind == .media { return measureChildDocument?(element, maxWidth) ?? measureMedia?(element, maxWidth) }
-        if element.kind == .segments, !element.style.glassSize.isEmpty, MetalGlassSegmentedLayout.isSize(element.style.glassSize) {
-            let titles = segmentsBox(element).key.titles
-            let c = MetalGlassSegmentedLayout.controlSize(name: element.style.glassSize, advances: titles.map(LoomGlassSegmentedText.advance))
-            return CGSize(width: ceil(c.width * 2) / 2, height: c.height)
-        }
-        let segments = element.kind == .segments ? segmentsBox(element) : nil
-        if let segments {
-            if element.style.overlapping { return segments.size(element.style, maxWidth: maxWidth) }
-            if let style = segments.key.compactStyle {
-                return CGSize(width: min(maxWidth, style.slotWidths(segments.sizes).reduce(0, +)), height: style.height)
-            }
-        }
         if element.kind == .tokenField {
             return Self.controlSize(element, maxWidth: maxWidth, theme: current)
         }
         if let m = measureNativeControl?(element, maxWidth) { return m }
-        if let size = segments?.size(element.style, maxWidth: maxWidth) { return size }
         if element.kind == .textField, LoomFieldStep.takesLines(element) {
             return LoomMultilineField.size(element, font: cachedFont(element.effectiveFont), maxWidth: maxWidth)
         }

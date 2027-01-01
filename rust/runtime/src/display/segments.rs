@@ -401,6 +401,49 @@ mod tests {
     }
 
     #[test]
+    fn titles_give_the_size_unless_the_page_gives_a_width() {
+        let measured = |titles: &SegmentTitles, style: LayoutStyle, widths: &[f64], available: f64| {
+            let titles = SegmentTitles { labels: vec![String::new(); widths.len()], ..titles.clone() };
+            let mut widths = widths.iter().copied();
+            titles.measure(&style, available, |_, _| widths.next()).map(|size| (size.width, size.height))
+        };
+        let plain = SegmentTitles::default();
+        let compact = SegmentTitles { compact: true, ..plain.clone() };
+        let fit = SegmentTitles { fit: true, ..plain.clone() };
+        for (titles, widths, available, expected) in [
+            (&plain, [99.5, 60.], f64::INFINITY, Some((230., 40.))),
+            (&compact, [99.5, 60.], f64::INFINITY, Some((230., 30.))),
+            (&plain, [99.5, 60.], 200., Some((200., 40.))),
+            (&plain, [99.5, 60.], 100., Some((142., 40.))),
+            (&fit, [99.5, 60.], 100., Some((100., 40.))),
+            (&plain, [20., 30.], f64::INFINITY, None),
+            (&fit, [20., 30.], f64::INFINITY, Some((120., 40.))),
+        ] {
+            assert_eq!(measured(titles, LayoutStyle::default(), &widths, available), expected);
+        }
+        let overlapping = SegmentTitles { overlapping: true, ..plain.clone() };
+        let small = SegmentTitles { compact: true, ..overlapping.clone() };
+        let fixed = || LayoutStyle { width: 300., ..Default::default() };
+        let filled = LayoutStyle { max_width: f64::INFINITY, ..Default::default() };
+        let shared = LayoutStyle { width_share: 0.5, ..Default::default() };
+        for style in [fixed(), filled, shared] {
+            assert_eq!(measured(&plain, style, &[99.5, 60.], f64::INFINITY), None);
+        }
+        assert_eq!(measured(&overlapping, LayoutStyle::default(), &[20., 30.], f64::INFINITY), Some((90., 40.)));
+        assert_eq!(measured(&small, fixed(), &[20., 30.], 50.), Some((90., 30.)));
+        assert_eq!(measured(&overlapping, LayoutStyle::default(), &[], f64::INFINITY), Some((0., 40.)));
+    }
+
+    #[test]
+    fn icons_widen_their_title_and_set_its_least_height() {
+        let icons = [0, 1, 2, 3].map(|count| vec!["star".to_owned(); count]).to_vec();
+        let titles = SegmentTitles { icons, ..Default::default() };
+        let text = Size { width: 40., height: 14. };
+        let items = [0, 1, 2, 3].map(|index| titles.item(index, text)).map(|item| (item.width, item.height));
+        assert_eq!(items, [(40., 14.), (60., 18.), (79., 18.), (98., 18.)]);
+    }
+
+    #[test]
     fn overlapping_segments_allow_no_selection() {
         let titles = SegmentTitles {
             overlapping: true,

@@ -1048,7 +1048,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         surface.hostsTextFields = nativeKinds.contains(.textField)
         let measure = context.makeNativeControl == nil ? nil : context.measureNativeControl
         surface.measuresControls = measure.map { measure in
-            { [weak self] element, maxWidth in self.map { LoomNativeControlChange.isMeasuredByHost(element, theme: $0.theme) } == true ? measure(element, maxWidth) : nil }
+            { element, maxWidth in element.kind == .textField ? measure(element, maxWidth) : nil }
         }
         observeControlFocus()
     }

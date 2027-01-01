@@ -30,6 +30,10 @@ impl TextHost for Host {
     fn image(&mut self, _: &str) -> Size {
         Size::default()
     }
+
+    fn page_control(&mut self, _: u32, _: f64, _: &Session<'_>) -> Option<Size> {
+        Some(Size { width: 7., height: 7. })
+    }
 }
 
 const SIZE: Size = Size {

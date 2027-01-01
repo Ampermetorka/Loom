@@ -4118,6 +4118,8 @@ fn a_hosted_compact_segment_style_reaches_only_plain_compact_segments() {
         Segments(titles: ["Auto", "Chat Completions"], selected: 0, compact: true)
         Segments(titles: ["A", "B"], selected: 0, compact: true, overlapping: true)
         Segments(titles: ["A", "B"], selected: 0)
+        Segments(titles: [["id": "a", "title": "A", "icon": "star"]], selected: 0, compact: true)
+        Segments(titles: ["A", "B"], selected: 0, compact: true).glass(tint: "accent", tintAlpha: 0.5)
     }"#);
     let surface = list(&[400, 200, 1, 1, 1, 0, 0, 0].map(int));
     let key = |s: &str| text(s)[1..].to_vec();
@@ -4147,6 +4149,8 @@ fn a_hosted_compact_segment_style_reaches_only_plain_compact_segments() {
         (Some((26., 62., 11., 2., 0.35, 12.)), Some([0.25, 0.5, 0.75, 1.]), [0.5, 0.5, 0.5, 1.]),
         (None, None, text_ink),
         (None, None, text_ink),
+        (None, None, text_ink),
+        (None, None, [1.; 4]),
     ]);
     assert!(crate::free(page));
 }

@@ -101,6 +101,30 @@ fn a_segmented_layout_follows_the_native_rules() {
 }
 
 #[test]
+fn a_segmented_layout_has_the_known_sizes_of_its_names() {
+    let names = [
+        (SegmentSize::ExtraLarge, &["xl", "extraLarge", "x-large", "unified"][..]),
+        (SegmentSize::Large, &["l", "large", "expanded"]),
+        (SegmentSize::Regular, &["r", "Regular", "compact", "unifiedCompact"]),
+    ];
+    for (size, names) in names {
+        for name in names {
+            assert_eq!(SegmentSize::from_name(name), Some(size), "{name}");
+        }
+    }
+    for name in ["", "small", "mini", "xxl"] {
+        assert_eq!(SegmentSize::from_name(name), None, "{name}");
+    }
+    let size = |advances: &[f64], size| {
+        let control = SegmentedLayout::new(advances, size).control_size;
+        (control.width, control.height)
+    };
+    assert_eq!(size(&[24., 25., 36.], SegmentSize::ExtraLarge), (151., 36.));
+    assert_eq!(size(&[23.5, 34.], SegmentSize::Large), (94.5, 28.));
+    assert_eq!(size(&[], SegmentSize::Regular), (4., 24.));
+}
+
+#[test]
 fn a_selected_segment_stops_on_its_frame() {
     let layout = SegmentedLayout::new(&[40.0, 90.0, 55.0], SegmentSize::Large);
     let target = layout.pill_frames[1];
