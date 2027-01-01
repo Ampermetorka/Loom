@@ -197,9 +197,6 @@ public final class TextSystem: TextMeasurer {
 
     public func measureControl(_ element: Element, maxWidth: CGFloat) -> CGSize? {
         if element.kind == .media { return measureChildDocument?(element, maxWidth) ?? measureMedia?(element, maxWidth) }
-        if element.kind == .tokenField {
-            return Self.controlSize(element, maxWidth: maxWidth, theme: current)
-        }
         if let m = measureNativeControl?(element, maxWidth) { return m }
         if element.kind == .textField, LoomFieldStep.takesLines(element) {
             return LoomMultilineField.size(element, font: cachedFont(element.effectiveFont), maxWidth: maxWidth)

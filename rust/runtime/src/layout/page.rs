@@ -3638,16 +3638,14 @@ impl<'a, H: TextHost> PageMeasurer<'a, '_, H> {
 
 impl<H: TextHost> Measurer for PageMeasurer<'_, '_, H> {
     fn control(&mut self, tree: &Tree, e: u32, max_width: f64) -> Option<Size> {
-        if matches!(tree.n(e).kind, Kind::TextField | Kind::TokenField)
-            && let Some(size) = self.host.page_control(self.bound[e as usize].instance, max_width, self.session)
-        {
-            return Some(size);
-        }
         if tree.n(e).kind == Kind::TokenField {
             return crate::controls::tokens::measure(self.session, self.properties(e).1, max_width, self.native, self.host);
         }
         if tree.n(e).kind == Kind::TextField {
             let (instance, props) = self.properties(e);
+            if let Some(size) = self.host.page_control(instance, max_width, self.session) {
+                return Some(size);
+            }
             let (bound, _) = content(self.session.values(), Kind::TextField, props).ok()?;
             return crate::controls::field_label::measure_field(
                 self.session, instance, props, bound, max_width, tree.style(e).padding, self.fields, self.host,
