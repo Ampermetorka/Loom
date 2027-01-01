@@ -1,10 +1,10 @@
 use super::*;
 
-pub(super) fn keys(v: &Value, allowed: &str) -> Result<(), String> {
+pub(super) fn keys(v: &Value, path: &str, allowed: &str) -> Result<(), String> {
     for (key, _) in entries(v) {
         if !allowed.split_ascii_whitespace().any(|k| k == &**key) {
             return Err(format!(
-                "Remove unknown style field {key}. See loom_docs telegram-skins."
+                "Remove unknown style field {path}{key}. See loom_docs telegram-skins."
             ));
         }
     }
@@ -108,6 +108,7 @@ pub(super) fn check_keys(s: &Value) -> Result<(), String> {
 
     keys(
         s,
+        "",
         "tokens day night palette accents glass sidebar folders foldersWidth sidebarWidth bubbles bubbleTail settingsOrder titlebar fontFamily presentations motion chatHeader composer menu scrollbar wallpaper tabBar chatListButtons modal toast",
     )?;
     for (key, allowed) in [
@@ -128,17 +129,19 @@ pub(super) fn check_keys(s: &Value) -> Result<(), String> {
         ("accents", "day night"),
         ("titlebar", "style color text unread"),
     ] {
-        keys(s.field(key), allowed)?
+        keys(s.field(key), &format!("{key}."), allowed)?
     }
     for side in ["day", "night"] {
         keys(
             s.field("wallpaper").field(side),
+            &format!("wallpaper.{side}."),
             "colors rotation pattern intensity",
         )?
     }
-    for (_, p) in entries(s.field("presentations")) {
+    for (id, p) in entries(s.field("presentations")) {
         keys(
             p,
+            &format!("presentations.{id}."),
             "kind width height margin verticalMargin top anchor animation dim",
         )?
     }
@@ -361,4 +364,32 @@ fn chrome(s: &Value, catalog: &Value) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unknown_field_is_named_with_its_section() {
+        let read = |text: &str| crate::json::read(text.as_bytes(), 65536, 24, true).unwrap();
+        let message = |path: &str| {
+            format!("Remove unknown style field {path}. See loom_docs telegram-skins.")
+        };
+        for (style, path) in [
+            (r#"{"widht":1}"#, "widht"),
+            (r#"{"menu":{"radis":1}}"#, "menu.radis"),
+            (r#"{"wallpaper":{"day":{"dya":1}}}"#, "wallpaper.day.dya"),
+            (
+                r#"{"presentations":{"contacts.list":{"kind":"modal","widht":300}}}"#,
+                "presentations.contacts.list.widht",
+            ),
+        ] {
+            assert_eq!(check_keys(&read(style)), Err(message(path)));
+        }
+        let skin = read(
+            r#"{"formatVersion":2,"manifest":{"name":"Skin","id":"test","author":"Proof","version":"1.0.0","minimumBuild":0,"maximumBuild":20,"minimumLoom":9,"maximumLoom":10},"theme":{"icon":{}}}"#,
+        );
+        assert_eq!(parse(&skin).err(), Some(message("theme.icon")));
+    }
 }

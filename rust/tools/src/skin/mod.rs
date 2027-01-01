@@ -172,7 +172,7 @@ fn parse(layer: &Value) -> Result<&Value, String> {
         );
     }
     style::check_keys(layer.field("style"))?;
-    style::keys(layer.field("theme"), "icons")?;
+    style::keys(layer.field("theme"), "theme.", "icons")?;
     Ok(m)
 }
 
