@@ -42,4 +42,18 @@ final class LiveScrollTests: ScreenTestCase {
         XCTAssertGreaterThan(Set(places).count, 5)
         XCTAssertEqual(places.last, 120)
     }
+
+    func testAScrollThatRestsEndsWithoutAFrame() throws {
+        hold(GlassHost.capturing, false) { GlassHost.capturing = $0 }
+        let screen = try open(), list = try XCTUnwrap(screen.runtime.root.firstScrollDescendant), due = screen.clock.next
+        screen.scrollLive(on: list, precise: true)
+        XCTAssertTrue(screen.documentLiveScroll === list)
+        XCTAssertEqual(screen.clock.next, due)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        screen.scrollLive(on: list, precise: true)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))
+        XCTAssertTrue(screen.documentLiveScroll === list)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))
+        XCTAssertNil(screen.documentLiveScroll)
+    }
 }

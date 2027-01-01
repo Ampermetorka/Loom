@@ -1,3 +1,4 @@
+import CLoomHost
 import Foundation
 import LoomCore
 
@@ -17,7 +18,21 @@ extension Screen: DocumentEventHost {
             liveScrolled(e, started: true)
         }
         cancelLiveEnd()
-        cancelLiveEnd = clock.schedule(precise ? scrollRouter.gestureTimeout : Self.wheelRest) { [weak self] in self?.liveScrollRests = true }
+        let seconds = precise ? scrollRouter.gestureTimeout : Self.wheelRest
+        guard !clockHoldsTimers else {
+            cancelLiveEnd = clock.schedule(seconds) { [weak self] in self?.liveScrollRests = true }
+            return
+        }
+        let end = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            RenderWindows.holding(frameRoot ?? self).perform { self.endLiveScroll() }
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + seconds) {
+            guard !end.isCancelled else { return }
+            DispatchQueue.main.async(execute: end)
+            loom_host_signal()
+        }
+        cancelLiveEnd = { end.cancel() }
     }
 
     func endLiveScroll() {
