@@ -100,6 +100,13 @@ pub fn focused_key(key: &str, control: Control) -> KeyResult {
                 })
             }
         }
+        "home" | "end" if matches!(control.kind, Kind::Slider | Kind::StepSlider) => {
+            if control.busy || control.disabled {
+                KeyResult::Consume
+            } else {
+                KeyResult::Adjust(if key == "home" { i32::MIN } else { i32::MAX })
+            }
+        }
         "up" | "down" if control.kind == Kind::Slider && control.vertical => {
             if control.busy || control.disabled {
                 KeyResult::Consume
@@ -450,6 +457,30 @@ mod key_tests {
                 let dir = if mirrored { -1 } else { 1 };
                 assert_eq!(focused_key("left", c), KeyResult::Adjust(-dir));
                 assert_eq!(focused_key("right", c), KeyResult::Adjust(dir));
+            }
+        }
+    }
+    #[test]
+    fn home_and_end_take_a_slider_to_its_ends() {
+        use crate::controls::{step_slider::StepSlider, widgets::Slider};
+
+        for kind in [Kind::Slider, Kind::StepSlider] {
+            for (mirrored, vertical) in [(false, false), (true, false), (false, true)] {
+                let c = Control { kind, mirrored, vertical, ..Default::default() };
+                for (key, end, step) in [("home", -20., 0), ("end", 75., 4)] {
+                    let KeyResult::Adjust(direction) = focused_key(key, c) else { panic!("{kind:?} {key}") };
+                    for slider in [Slider { min: -20., max: 75., step: Some(10.) }, Slider { min: -20., max: 75., step: None }] {
+                        assert_eq!(slider.adjust(10., direction), Some(end));
+                        assert_eq!(slider.adjust(end, direction), None);
+                    }
+                    let mut steps = StepSlider { current: 2, count: 5, ..Default::default() };
+                    assert_eq!(steps.step(direction as isize), Some(step));
+                    assert_eq!(steps.step(direction as isize), None);
+                }
+            }
+            for c in [Control { kind, busy: true, ..Default::default() }, Control { kind, disabled: true, ..Default::default() }] {
+                assert_eq!(focused_key("home", c), KeyResult::Consume);
+                assert_eq!(focused_key("end", c), KeyResult::Consume);
             }
         }
     }
