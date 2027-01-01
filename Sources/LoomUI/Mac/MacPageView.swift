@@ -142,7 +142,7 @@ package final class LoomMacPageView: LoomTextInputView, LoomRuntimeDelegate, Loo
             plane.prepareLoomContent()
             layer?.addSublayer(plane)
         }
-        display.upperRoot.zPosition = 1
+        (display.lowerRoot.zPosition, display.upperRoot.zPosition) = (LoomRaisedPlane.belowZ, 1)
         renderer.hostView = self
         finishShaders = display.bindShaders(passthrough: true)
         display.bindCaptureMasks()
@@ -180,8 +180,15 @@ package final class LoomMacPageView: LoomTextInputView, LoomRuntimeDelegate, Loo
         display.maskImage = { [weak self] name, use in
             if let image = self?.text.theme.images?(name) { use(image) }
         }
-        display.wallpaperImage = { [weak self] name, _, _, use in
-            guard let theme = self?.text.theme else { return nil }
+        display.wallpaperImage = { [weak self] name, kept, size, use in
+            guard let self else { return nil }
+            let theme = text.theme
+            if let source = imageSource, !name.isEmpty, source.handles(name) {
+                return LoomWallpaperPattern.show(name, from: source, kept: kept, size: size, scale: text.scale, use) { [weak self] in
+                    self?.shaderGeneration &+= 1
+                    self?.resourcesChanged()
+                }
+            }
             if name.isEmpty, case let .pattern(image, _, _, _, _)? = theme.wallpaper { use(image) }
             else if let image = theme.images?(name) { use(image) }
             return nil
@@ -412,7 +419,7 @@ package final class LoomMacPageView: LoomTextInputView, LoomRuntimeDelegate, Loo
                                               return control.hitPolicy.passes(isHitItself: isItself, isClipped: LoomHitClip.cuts(p, off: element, owners: clips) { $0.frame })
                                           },
                                           hit: { $0.hitTest($1.convert(point, from: outer)) }, raisedHit: { _ in nil }).resolve(hit)
-            guard let found, found !== self, !mounted.contains(where: { $0.0.view.layer?.zPosition != 0 && found.isDescendant(of: $0.0.view) }) else { return found }
+            guard let found, found !== self, !mounted.contains(where: { ($0.0.view.layer?.zPosition ?? 0) > 0 && found.isDescendant(of: $0.0.view) }) else { return found }
             return session.handle?.observe([.string("foreground"), .double(p.x), .double(p.y)])?.firstFlag == true ? self : found
         })
     }
@@ -975,7 +982,7 @@ package final class LoomMacPageView: LoomTextInputView, LoomRuntimeDelegate, Loo
         guard let layer = view.layer else { return }
         followedTargets.release(layer)
         LoomLayerTransaction.still {
-            layer.zPosition = 0
+            layer.zPosition = min(layer.zPosition, 0)
             if layer.mask?.name == LoomNativeFollow.clipMaskName { layer.mask = nil }
         }
     }
@@ -1102,7 +1109,8 @@ package final class LoomMacPageView: LoomTextInputView, LoomRuntimeDelegate, Loo
                 clips = HostedClipPlan.clip(control, at: frame, ancestors: element.parent, isFlipped: isFlipped) { $0.frame }
             }
             let level = mount.flags & 8 != 0 ? 2 : mount.isRaised && (display.raisesInScrolls || mount.scrolls.last?.1.isEmpty == true) ? 1 : 0
-            if layer.zPosition != CGFloat(level * 2) { LoomLayerTransaction.still { layer.zPosition = CGFloat(level * 2) } }
+            let depth = level == 0 ? min(layer.zPosition, 0) : CGFloat(level * 2)
+            if layer.zPosition != depth { LoomLayerTransaction.still { layer.zPosition = depth } }
             if control.followsAncestorOpacity { followedOpacity.apply(mount.level * Float(element.parent?.style.opacity ?? 1), to: child) }
             else if let opacity = mount.pathOpacity { followedOpacity.apply(Float(opacity), to: child) }
             else { followedOpacity.reset(child) }

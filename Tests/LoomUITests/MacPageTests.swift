@@ -3583,6 +3583,45 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTFail("Missing theme pattern")
     }
 
+    func testDirectPageShowsAPatternOfThePictureSourceUnderAHostViewThatLiesUnderThePage() throws {
+        let document = try LoomCompiler.compile(#"""
+            ZStack(alignment: .topLeading) {
+                Rect().gradient(colors: ["#ffffff"], type: "wallpaper", phase: 0, pattern: "photo:pattern", patternSize: [32, 32], intensity: 50).fillWidth().fillHeight().belowNatives()
+                Text("over").margin(leading: 10, top: 10)
+                Media("sunk").frame(width: 200, height: 80)
+            }.fillWidth().fillHeight()
+            """#)
+        let images = FakeImageSource()
+        (images.synchronous, images.prefix) = (false, "photo:")
+        let sunk = PageSlot()
+        sunk.view.wantsLayer = true
+        let child = try XCTUnwrap(sunk.view.layer)
+        child.zPosition = -1
+        let app = LoomApplicationPage(id: "sunk", document: document, context: context(.light, "sunk"), initialState: [:], frame: CGRect(x: 0, y: 0, width: 240, height: 100),
+                                      images: images, media: { _, _ in sunk }, trust: .app)
+        app.startSources()
+        let host = try XCTUnwrap(app.platformView), window = self.window(host.frame, host)
+        defer { app.page?.close(); window.close() }
+        host.updateNow()
+        XCTAssertNil(app.view)
+        XCTAssertEqual(child.zPosition, -1)
+        let pattern = try XCTUnwrap(LoomBitmap.image([0, 0, 255, 255], width: 1, height: 1, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB()))
+        func holder() -> CALayer? {
+            var layers = host.layer?.sublayers ?? []
+            while let layer = layers.popLast() {
+                if layer.contents as AnyObject? === pattern { return layer }
+                layers += layer.sublayers ?? []
+            }
+            return nil
+        }
+        XCTAssertNil(holder())
+        try XCTUnwrap(images.loads.last).update(pattern, false)
+        host.updateNow()
+        let paper = try XCTUnwrap(holder())
+        let root = try XCTUnwrap(sequence(first: paper, next: \.superlayer).first { $0.superlayer === host.layer })
+        XCTAssertLessThan(root.zPosition, child.zPosition)
+    }
+
     func testStyledLabelMatchesTheOriginalPageInBothThemes() throws {
         let doc = try LoomCompiler.compile("""
             VStack {

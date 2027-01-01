@@ -638,12 +638,10 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
                 let paper = view.renderer.suppliedWallpaper ?? (mode: theme.wallpaper, phase: theme.wallpaperPhase)
                 if case let .pattern(image, _, _, _, _)? = paper.mode { use(image) }
             } else if let source = view.images, source.handles(name) {
-                let pattern = kept as? LoomWallpaperPattern ?? LoomWallpaperPattern()
-                if let image = pattern.load(name, from: source, size: size, scale: view.themeScale, arrived: { [weak self] in
+                return LoomWallpaperPattern.show(name, from: source, kept: kept, size: size, scale: view.themeScale, use) { [weak self] in
                     self?.resources += 1
                     self?.sync(.update)
-                }) { use(image) }
-                return pattern
+                }
             } else if let image = theme.images?(name) { use(image) }
             return nil
         }

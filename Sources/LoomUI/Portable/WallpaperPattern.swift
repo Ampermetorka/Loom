@@ -31,6 +31,12 @@ public final class LoomWallpaperPattern {
         return image
     }
 
+    static func show(_ name: String, from source: LoomImageSource, kept: Any?, size: CGSize, scale: CGFloat, _ use: (LoomPixelImage) -> Void, arrived: @escaping () -> Void) -> LoomWallpaperPattern {
+        let pattern = kept as? LoomWallpaperPattern ?? LoomWallpaperPattern()
+        if let image = pattern.load(name, from: source, size: size, scale: scale, arrived: arrived) { use(image) }
+        return pattern
+    }
+
     public func drop() {
         request.cancel()
         name = ""
