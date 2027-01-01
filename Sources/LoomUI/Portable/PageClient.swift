@@ -51,15 +51,6 @@ public extension LoomView {
         return element(id: id)
     }
     func clearTextSelection(inID id: String) { if let item = pageElement(id: id) { clearTextSelection(in: item) } }
-    func shownOpacity(id: String) -> Double? {
-        #if os(macOS) && !LOOM_PORTABLE
-        if rustPage?.isLive == true {
-            if let layer = attachmentLayer(id: id) { return Double(layer.presentation()?.opacity ?? layer.opacity) }
-            return visualStyle(ofElement: id).map { Double($0.opacity) }
-        }
-        #endif
-        return pageElement(id: id).flatMap(shownOpacity(of:))
-    }
     func attachmentLayer(id: String) -> LoomPlatformLayer? {
         #if os(macOS) && !LOOM_PORTABLE
         if let page = rustPage, page.isLive {
@@ -86,6 +77,19 @@ public extension LoomView {
         if let rustPage, rustPage.isLive { return rustPage.layers(of: [element])[ObjectIdentifier(element)]?.isEmpty == false }
         #endif
         return element.appKitLayer != nil || element.children.contains(where: hasDrawing(in:))
+    }
+}
+
+public extension LoomPageView {
+    func shownOpacity(id: String) -> Double? {
+        let view = self as? LoomView
+        #if os(macOS) && !LOOM_PORTABLE
+        if view == nil || view?.rustPage?.isLive == true {
+            if let layer = attachmentLayer(id: id) { return Double(layer.presentation()?.opacity ?? layer.opacity) }
+            return view?.visualStyle(ofElement: id).map { Double($0.opacity) }
+        }
+        #endif
+        return view?.pageElement(id: id).flatMap { view?.shownOpacity(of: $0) }
     }
 }
 
