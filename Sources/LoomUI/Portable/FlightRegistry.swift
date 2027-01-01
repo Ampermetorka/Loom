@@ -8,12 +8,11 @@ public final class LoomFlightRecord {
     package private(set) weak var window: AnyObject?
     private var pageTargets: [UInt64: [Value]] = [:]
     package var parked: LoomHostLayer?
-    public private(set) weak var concealedElement: Element?
 
-    init(serial: Int, launch: LoomFlightLaunch, at time: Double, window: AnyObject, concealedElement: Element? = nil) {
+    init(serial: Int, launch: LoomFlightLaunch, at time: Double, window: AnyObject) {
         deadline = time + launch.wait
         (self.serial, self.launch) = (serial, launch)
-        (self.window, self.concealedElement) = (window, concealedElement)
+        self.window = window
     }
 
     package var ghost: String { Self.ghostPrefix + String(serial) }
@@ -130,9 +129,9 @@ public struct LoomFlightRegistry<Landing: LoomFlightLandingEntry> {
     public func revealed(by record: LoomFlightRecord) -> LoomHostLayer? { record.launch.conceals.flatMap { holdsConcealed($0) ? nil : $0 } }
 
     @discardableResult
-    public mutating func launch(_ launch: LoomFlightLaunch, in window: AnyObject, known: [LoomFlightWeakElement], concealedElement: Element? = nil, at time: Double = LoomTraceClock.uptime()) -> LoomFlightRecord {
+    public mutating func launch(_ launch: LoomFlightLaunch, in window: AnyObject, known: [LoomFlightWeakElement], at time: Double = LoomTraceClock.uptime()) -> LoomFlightRecord {
         serial &+= 1
-        let record = LoomFlightRecord(serial: serial, launch: launch, at: time, window: window, concealedElement: concealedElement)
+        let record = LoomFlightRecord(serial: serial, launch: launch, at: time, window: window)
         pending.append(record)
         return record
     }
