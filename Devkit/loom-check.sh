@@ -26,8 +26,13 @@ while [ $# -gt 0 ]; do
 done
 ARGS+=("--trust" "$TRUST")
 if [ -z "${LOOMC:-}" ]; then
-    (cd "$ENGINE/rust" && cargo build --locked --release -p loom-cli --target-dir target -q) >&2
-    LOOMC="$ENGINE/rust/target/release/loomc"
+    target="${CARGO_TARGET_DIR:-target}"
+    LOOMC="$(
+        cd "$ENGINE/rust" &&
+        cargo build --locked --release -p loom-cli --target-dir "$target" -q >&2 &&
+        cd -- "$target" &&
+        printf '%s/release/loomc\n' "$(pwd -P)"
+    )"
 fi
 FOLDER="$(cd "$FOLDER" && pwd -P)"
 status=0

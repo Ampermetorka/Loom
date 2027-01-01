@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -10,6 +11,47 @@ SCRIPT = Path(__file__).resolve().parents[1] / "loom-check.sh"
 
 
 class LoomCheck(unittest.TestCase):
+    def test_build_uses_cargo_target_dir(self):
+        for target_dir in (None, "../external target", "absolute"):
+            with self.subTest(target_dir=target_dir), tempfile.TemporaryDirectory() as work:
+                root = Path(work).resolve()
+                engine = root / "checkout"
+                script = engine / "Devkit" / SCRIPT.name
+                script.parent.mkdir(parents=True)
+                shutil.copyfile(SCRIPT, script)
+                for directory in (engine / "rust", root / "widget", root / "bin"):
+                    directory.mkdir()
+                cargo = root / "bin" / "cargo"
+                cargo.write_text(
+                    '#!/bin/sh\n'
+                    'set -eu\n'
+                    'while [ "$1" != --target-dir ]; do shift; done\n'
+                    'mkdir -p -- "$2/release"\n'
+                    "printf '%s\\n' '#!/bin/sh' 'echo \"$1\"' > \"$2/release/loomc\"\n"
+                    'chmod +x "$2/release/loomc"\n',
+                    encoding="utf-8", newline="\n",
+                )
+                cargo.chmod(0o755)
+                (root / "widget" / "counter.test.loom").touch()
+                environment = {**os.environ, "PATH": f"{cargo.parent}{os.pathsep}{os.environ['PATH']}"}
+                environment.pop("LOOMC", None)
+                environment.pop("CARGO_TARGET_DIR", None)
+                expected = engine / "rust" / "target"
+                if target_dir == "absolute":
+                    expected = root / "external target"
+                    environment["CARGO_TARGET_DIR"] = expected.as_posix()
+                elif target_dir is not None:
+                    expected = engine / "external target"
+                    environment["CARGO_TARGET_DIR"] = target_dir
+                result = subprocess.run(
+                    ["bash", str(script), "widget"], cwd=root, env=environment,
+                    capture_output=True, text=True, check=True,
+                )
+                self.assertEqual(result.stdout.splitlines(), ["check", "test"])
+                self.assertTrue((expected / "release" / "loomc").is_file())
+                if target_dir is not None:
+                    self.assertFalse((engine / "rust" / "target").exists())
+
     def test_find_failure_makes_the_check_fail(self) -> None:
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
