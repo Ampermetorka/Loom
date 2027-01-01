@@ -12,12 +12,12 @@ pub(super) use kept_lines::ShownLines;
 use safer_ffi::prelude::*;
 use std::{
     borrow::Cow,
-    cell::{Cell, OnceCell, RefCell},
+    cell::{Cell, RefCell},
     collections::{HashMap, VecDeque},
     hash::{BuildHasherDefault, Hash, Hasher},
     ops::Range,
     rc::Rc,
-    sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError},
+    sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError, atomic::{AtomicBool, Ordering}},
 };
 use unicode_bidi::{BidiClass, BidiDataSource, BidiInfo, HardcodedBidiData, Level, ParagraphBidiInfo, ParagraphInfo, bidi_class, data_source::BidiMatchedOpeningBracket};
 
@@ -68,7 +68,7 @@ struct Segment {
     layout: Option<Arc<LineLayout>>,
     styles: Vec<(usize, Style)>,
     gaps: Vec<Gap>,
-    clusters: OnceCell<Vec<Cluster>>,
+    clusters: OnceLock<Vec<Cluster>>,
 }
 
 #[derive(Clone)]
@@ -177,9 +177,9 @@ struct ReadingOrder {
 }
 
 impl ReadingOrder {
-    fn of(text: &str) -> Option<Rc<Self>> {
+    fn of(text: &str) -> Option<Arc<Self>> {
         right_to_left(text).then(|| {
-            let order = || Rc::new(Self::new(text));
+            let order = || Arc::new(Self::new(text));
             STATE.with_borrow_mut(|s| if s.broken == text { s.order.get_or_insert_with(order).clone() } else { order() })
         })
     }
@@ -278,18 +278,18 @@ fn turning_parts(paragraph: &str) -> Option<Vec<Range<usize>>> {
 
 struct Source {
     key: u64,
-    order: Option<Rc<ReadingOrder>>,
+    order: Option<Arc<ReadingOrder>>,
     text: String,
     spans: Vec<Span>,
     base: Style,
-    is_outdated: Cell<bool>,
+    is_outdated: AtomicBool,
 }
 
 enum Storage {
     Private(Box<Style>),
     Plain,
-    Saved(Rc<Source>),
-    Piece(Rc<Block>, Vec<Pass>),
+    Saved(Arc<Source>),
+    Piece(Arc<Block>, Vec<Pass>),
 }
 
 impl Storage {
@@ -311,7 +311,7 @@ fn system_line(size: f32) -> Option<[f32; 2]> {
 }
 
 pub struct Block {
-    lines: Vec<Rc<Line>>,
+    lines: Vec<Arc<Line>>,
     source: Storage,
     ascent: f32,
     descent: f32,
@@ -439,21 +439,21 @@ pub(in crate::desktop) struct State {
     pub(in crate::desktop) clusters: Vec<LoomTextCluster>,
     parts: Vec<LoomTextLevel>,
     broken: String,
-    order: Option<Rc<ReadingOrder>>,
+    order: Option<Arc<ReadingOrder>>,
     breaks: Vec<(usize, u32)>,
     break_cache: FastMap<u64, (Box<str>, Rc<[u32]>)>,
     break_order: VecDeque<u64>,
     face_metrics: FastMap<(SharedString, u32, u32, u32), (LoomTextFace, bool)>,
     cluster_cache: FastMap<u64, CachedClusters>,
     cluster_order: VecDeque<u64>,
-    recent: FastMap<u64, Rc<Block>>,
+    recent: FastMap<u64, Arc<Block>>,
     recent_order: VecDeque<u64>,
     emoji_cache: FastMap<RenderGlyphParams, (Bounds<DevicePixels>, Vec<u8>)>,
     emoji_order: VecDeque<RenderGlyphParams>,
     emoji_bytes: usize,
     features: FastMap<u32, Vec<String>>,
     feature_cache: FastMap<u64, FontFeatures>,
-    blocks: FastMap<u32, Rc<Block>>,
+    blocks: FastMap<u32, Arc<Block>>,
     private: HashMap<u64, private::Frame>,
     #[cfg(feature = "desktop")]
     retained: FastMap<u32, batch::Lease>,
@@ -661,7 +661,7 @@ impl Drop for FrozenLine {
     }
 }
 
-pub fn block(id: u32) -> Option<Rc<Block>> {
+pub fn block(id: u32) -> Option<Arc<Block>> {
     STATE.with_borrow(|s| s.blocks.get(&id).cloned())
 }
 
@@ -732,7 +732,7 @@ pub fn outdate(letters: &[String]) {
             if let Some(source) = block.source.as_ref()
                 && letters.iter().any(|letter| source.text.contains(letter))
             {
-                source.is_outdated.set(true);
+                source.is_outdated.store(true, Ordering::Relaxed);
                 outdated.push((id, block.clone()));
             }
         }
@@ -745,7 +745,7 @@ pub fn outdate(letters: &[String]) {
 
 #[ffi_export]
 pub fn loom_text_is_outdated(id: u32) -> bool {
-    STATE.with_borrow(|s| s.blocks.get(&id).and_then(|block| block.source.as_ref()).is_some_and(|source| source.is_outdated.get()))
+    STATE.with_borrow(|s| s.blocks.get(&id).and_then(|block| block.source.as_ref()).is_some_and(|source| source.is_outdated.load(Ordering::Relaxed)))
 }
 
 fn remove_source(s: &mut State, id: u32, block: &Block) {
@@ -910,13 +910,13 @@ struct Shaper<'a> {
     system: &'a WindowTextSystem,
     text: &'a str,
     spans: &'a [Span],
-    order: Option<Rc<ReadingOrder>>,
+    order: Option<Arc<ReadingOrder>>,
     has_tabs: bool,
 }
 
 impl<'a> Shaper<'a> {
     fn new(system: &'a WindowTextSystem, text: &'a str, spans: &'a [Span]) -> Self {
-        let order = right_to_left(text).then(|| Rc::new(ReadingOrder::new(text)));
+        let order = right_to_left(text).then(|| Arc::new(ReadingOrder::new(text)));
         Self { system, text, spans, order, has_tabs: text.contains('\t') }
     }
 
@@ -1090,7 +1090,7 @@ impl<'a> Shaper<'a> {
             if let Some(width) = first.attachment {
                 let gaps = vec![Gap { glyph: usize::from(!rtl), end: end - start, width: gap(&self.spans[i]) }];
                 let width = width + gaps[0].width;
-                segments.push(Segment { x: 0., width, start, len: end - start, rtl, text: SharedString::default(), layout: None, styles: vec![], gaps, clusters: OnceCell::new() });
+                segments.push(Segment { x: 0., width, start, len: end - start, rtl, text: SharedString::default(), layout: None, styles: vec![], gaps, clusters: OnceLock::new() });
                 i += 1;
                 continue;
             }
@@ -1375,7 +1375,7 @@ impl<'a> Shaper<'a> {
         let descent = f32::from(self.system.descent(id, px(base.size))).abs();
         let lines = rows.iter().enumerate().map(|(i, row)| {
             let same = known.and_then(|b| b.lines.get(i)).filter(|l| l.row == *row && row.range.end < kept);
-            same.cloned().unwrap_or_else(|| Rc::new(self.line(row, base)))
+            same.cloned().unwrap_or_else(|| Arc::new(self.line(row, base)))
         });
         Block { lines: lines.collect(), source: Storage::Plain, ascent, descent }
     }
@@ -1546,7 +1546,7 @@ fn placed(text: &str, start: usize, rtl: bool, mut layout: Arc<LineLayout>, styl
     if !gaps.is_empty() {
         layout = Arc::new(parted(&layout, &gaps));
     }
-    Segment { x: 0., width: layout.width.into(), start, len: text.len(), rtl, text: SharedString::from(text), layout: Some(layout), styles, gaps, clusters: OnceCell::new() }
+    Segment { x: 0., width: layout.width.into(), start, len: text.len(), rtl, text: SharedString::from(text), layout: Some(layout), styles, gaps, clusters: OnceLock::new() }
 }
 
 const TAB_INTERVAL: f32 = 28.;
@@ -2753,7 +2753,7 @@ fn finish_block(s: &mut State, system: Rc<WindowTextSystem>, base: Style, known_
             let shaper = Shaper { system: &system, text: &source.text, spans: &source.spans, order: source.order.clone(), has_tabs: source.text.contains('\t') };
             let mut block = shaper.block_with_kept(&s.rows, &base, Some(&known), usize::MAX);
             block.source = Storage::Saved(source);
-            return store(s, Rc::new(block));
+            return store(s, Arc::new(block));
         }
     }
     let shaper = Shaper::new(&system, &s.text, &s.spans);
@@ -2761,7 +2761,7 @@ fn finish_block(s: &mut State, system: Rc<WindowTextSystem>, base: Style, known_
     let last_start = s.rows.last().map(|r| r.range.start).unwrap_or(0);
     let best = first_end.zip(source_key(&s.text, &base)).and_then(|(first_end, key)| {
         let ids = s.sources.get(&key)?;
-        let mut found: Option<(&Rc<Block>, usize)> = None;
+        let mut found: Option<(&Arc<Block>, usize)> = None;
         for id in ids.iter().rev() {
             let Some(candidate) = s.blocks.get(id) else { continue };
             let Some(source) = candidate.source.as_ref() else { continue };
@@ -2788,15 +2788,15 @@ fn finish_block(s: &mut State, system: Rc<WindowTextSystem>, base: Style, known_
     });
     let (known, kept) = best.map_or((None, 0), |(candidate, unchanged)| (Some(&**candidate), unchanged));
     let mut block = shaper.block_with_kept(&s.rows, &base, known, kept);
-    block.source = Storage::Saved(Rc::new(Source {
+    block.source = Storage::Saved(Arc::new(Source {
         key,
         order: shaper.order,
         text: std::mem::take(&mut s.text),
         spans: std::mem::take(&mut s.spans),
         base,
-        is_outdated: Cell::default(),
+        is_outdated: AtomicBool::default(),
     }));
-    store(s, Rc::new(block))
+    store(s, Arc::new(block))
 }
 
 pub(in crate::desktop) struct Typed {
@@ -2841,7 +2841,7 @@ fn finish_private(s: &mut State) -> u32 {
     s.breaks.clear();
     s.order = None;
     block.source = Storage::Private(Box::new(base));
-    store(s, Rc::new(block))
+    store(s, Arc::new(block))
 }
 
 #[cfg(test)]
@@ -2878,7 +2878,7 @@ pub fn loom_text_end() -> u32 {
     })
 }
 
-fn store(s: &mut State, block: Rc<Block>) -> u32 {
+fn store(s: &mut State, block: Arc<Block>) -> u32 {
     s.next = s.next.wrapping_add(1).max(1);
     let id = s.next;
     if let Some(removed) = s.blocks.remove(&id) {
@@ -2924,7 +2924,7 @@ pub(in crate::desktop) fn loom_text_piece(id: u32, start: u32, end: u32, token: 
             descent: source.descent,
             source: Storage::Piece(source, passes),
         };
-        LoomTextPiece { id: store(s, Rc::new(piece)), count }
+        LoomTextPiece { id: store(s, Arc::new(piece)), count }
     })
 }
 
@@ -3526,10 +3526,10 @@ pub mod tests {
         loom_text_breaks(text.into());
         loom_text_levels(text.into());
         let order = kept().unwrap();
-        assert!(Rc::ptr_eq(&order, &ReadingOrder::of("שלום 12").unwrap()));
+        assert!(Arc::ptr_eq(&order, &ReadingOrder::of("שלום 12").unwrap()));
         assert_eq!(ReadingOrder::of("12 שלום").unwrap().paragraphs[0].level, Level::rtl());
         loom_text_levels(c"abc שלום".into());
-        assert!(Rc::ptr_eq(&order, &kept().unwrap()));
+        assert!(Arc::ptr_eq(&order, &kept().unwrap()));
         loom_text_breaks(c"".into());
         assert!(kept().is_none());
     }
@@ -3605,7 +3605,7 @@ pub mod tests {
             let spans = sized(&text, &[(text.len(), 13.)]);
             let shaper = Shaper::new(&system, &text, &spans);
             let mut block = shaper.block(&rows, &base, known);
-            block.source = Storage::Saved(Rc::new(Source { key: 0, order: shaper.order, text, spans, base: base.clone(), is_outdated: Cell::default() }));
+            block.source = Storage::Saved(Arc::new(Source { key: 0, order: shaper.order, text, spans, base: base.clone(), is_outdated: AtomicBool::default() }));
             block
         };
         let old = layout("call", None);
@@ -3613,7 +3613,7 @@ pub mod tests {
         let fresh = layout("אב", None);
         assert_ne!(old.lines[2].x(6), fresh.lines[2].x(6));
         assert_eq!(shown(&edited), shown(&fresh));
-        assert!(Rc::ptr_eq(&old.lines[0], &edited.lines[0]));
+        assert!(Arc::ptr_eq(&old.lines[0], &edited.lines[0]));
     }
 
     #[test]
@@ -3903,7 +3903,7 @@ pub mod tests {
         let spans = [Span { range: 0..text.len(), style: style(400., 0.) }];
         let shaper = Shaper::new(&system, text, &spans);
         let rows = [Row { range: 0..6, cut: None }, Row { range: 7..text.len(), cut: None }];
-        let source = Rc::new(shaper.block(&rows, &spans[0].style, None));
+        let source = Arc::new(shaper.block(&rows, &spans[0].style, None));
         let layout = source.lines[0].segments[0].layout.as_ref().unwrap();
         let original = layout.runs.iter().flat_map(|run| run.glyphs.iter()).collect::<Vec<_>>();
         let passes = source.passes(1..4, false);
@@ -3916,7 +3916,7 @@ pub mod tests {
             source: Storage::Piece(source.clone(), passes),
         };
         let Storage::Piece(whole, passes) = &view.source else { panic!() };
-        assert!(Rc::ptr_eq(whole, &source));
+        assert!(Arc::ptr_eq(whole, &source));
         let mut actual = Vec::new();
         for index in 0..passes.len() {
             let (_, segments, part) = view.drawing(index).unwrap();
@@ -4001,7 +4001,7 @@ pub mod tests {
         }
         let shaper = Shaper::new(&system, text, &spans);
         let row = Row { range: 0..text.len(), cut: None };
-        let source = Rc::new(shaper.block(&[row], &spans[0].style, None));
+        let source = Arc::new(shaper.block(&[row], &spans[0].style, None));
         let passes = source.passes(2..5, false);
         assert!(passes.iter().any(|p| matches!(p.part, Part::Bars) && p.clip.is_some()));
         let count = passes.len();
@@ -4030,7 +4030,7 @@ pub mod tests {
         let spans = [Span { range: 0..text.len(), style }];
         let shaper = Shaper::new(&system, text, &spans);
         let row = Row { range: 0..text.len(), cut: None };
-        let source = Rc::new(shaper.block(&[row], &spans[0].style, None));
+        let source = Arc::new(shaper.block(&[row], &spans[0].style, None));
         let line = &source.lines[0];
         let cut = "אב".len();
         let edge = line.x(cut);
@@ -4098,9 +4098,9 @@ pub mod tests {
         let public = make(false);
         let second = make(true);
         let shared = block(public).unwrap();
-        assert!(!Rc::ptr_eq(&held, &shared));
-        assert!(!Rc::ptr_eq(&block(second).unwrap(), &shared));
-        assert!(!Rc::ptr_eq(&block(second).unwrap(), &held));
+        assert!(!Arc::ptr_eq(&held, &shared));
+        assert!(!Arc::ptr_eq(&block(second).unwrap(), &shared));
+        assert!(!Arc::ptr_eq(&block(second).unwrap(), &held));
         let layout = |block: &Block| block.lines[0].segments[0].layout.clone().unwrap();
         assert!(!Arc::ptr_eq(&layout(&held), &layout(&shared)));
         assert!(!Arc::ptr_eq(&layout(&held), &layout(&block(second).unwrap())));
@@ -4110,7 +4110,7 @@ pub mod tests {
         loom_text_free(first);
         loom_text_free(second);
         loom_text_free(piece.id);
-        assert_eq!(Rc::strong_count(&held), 1);
+        assert_eq!(Arc::strong_count(&held), 1);
         assert_eq!(count(), 1);
         loom_text_free(public);
         assert_eq!(count(), 0);
@@ -4136,7 +4136,7 @@ pub mod tests {
         assert_eq!(loom_text_pass(b.id, 0).line, 0);
         loom_text_free(a.id);
         loom_text_free(b.id);
-        assert_eq!(Rc::strong_count(&original), 1);
+        assert_eq!(Arc::strong_count(&original), 1);
         assert_eq!(count(), 0);
         reset();
     }
@@ -4154,8 +4154,8 @@ pub mod tests {
             let rows = rows(&text, 40);
             let mut block = shaper.block(&rows, &base, known.as_ref());
             assert_eq!(shown(&block), shown(&shaper.block(&rows, &base, None)), "{text}");
-            kept += known.as_ref().map_or(0, |b| b.lines.iter().zip(&block.lines).filter(|(a, b)| Rc::ptr_eq(a, b)).count());
-            block.source = Storage::Saved(Rc::new(Source { key: 0, order: shaper.order, text: text.clone(), spans: spans.into(), base: base.clone(), is_outdated: Cell::default() }));
+            kept += known.as_ref().map_or(0, |b| b.lines.iter().zip(&block.lines).filter(|(a, b)| Arc::ptr_eq(a, b)).count());
+            block.source = Storage::Saved(Arc::new(Source { key: 0, order: shaper.order, text: text.clone(), spans: spans.into(), base: base.clone(), is_outdated: AtomicBool::default() }));
             known = Some(block);
         }
         assert!(kept > 1000, "{kept}");
@@ -4233,7 +4233,7 @@ pub mod tests {
             asked: Default::default(),
         };
         let width = layout.width.into();
-        let segment = Segment { x: 5., width, start: 0, len, rtl, text: SharedString::default(), layout: Some(Arc::new(layout)), styles: vec![(len, style)], gaps: vec![], clusters: OnceCell::new() };
+        let segment = Segment { x: 5., width, start: 0, len, rtl, text: SharedString::default(), layout: Some(Arc::new(layout)), styles: vec![(len, style)], gaps: vec![], clusters: OnceLock::new() };
         Line::new(Row { range: 0..len, cut: None }, width, vec![segment])
     }
 
@@ -4257,10 +4257,10 @@ pub mod tests {
                 dots[0].start = set.bytes.end;
                 line.segments.append(&mut dots);
             }
-            Rc::new(Line::new(Row { range: set.bytes, cut: None }, set.width, line.segments))
+            Arc::new(Line::new(Row { range: set.bytes, cut: None }, set.width, line.segments))
         });
         let set = Block { lines: lines.collect(), source: Storage::Plain, ascent: 0., descent: 0. };
-        STATE.with_borrow_mut(|s| s.blocks.insert(block, Rc::new(set)));
+        STATE.with_borrow_mut(|s| s.blocks.insert(block, Arc::new(set)));
     }
 
     pub fn set_metrics(family: &str, size: f32, weight: f32, [ascent, descent]: [f32; 2]) {
@@ -4817,7 +4817,7 @@ pub mod tests {
             let [first, second] = [(); 2].map(|()| super::batch::prepare(family, face, &[Span { bytes, face, gap: 0., kern: 0., attachment: None }], &[Row { bytes, cut: None }], false));
             let chosen = super::text_font(family.into(), weight, 0, 0.);
             STATE.with_borrow(|s| {
-                assert!(first != second && Rc::ptr_eq(&s.blocks[&first], &s.blocks[&second]), "{family}");
+                assert!(first != second && Arc::ptr_eq(&s.blocks[&first], &s.blocks[&second]), "{family}");
                 let super::Storage::Saved(saved) = &s.blocks[&first].source else { panic!("{family}") };
                 for font in [&saved.base.font, &saved.spans[0].style.font] {
                     assert_eq!((&font.family, font.weight, font.style), (&chosen.family, chosen.weight, chosen.style), "{family}");
@@ -4906,8 +4906,8 @@ pub mod tests {
         let line0_match = block(id_match).unwrap().lines[0].clone();
         let line0_wrong = block(id_wrong).unwrap().lines[0].clone();
         let line0_next = block(id_next).unwrap().lines[0].clone();
-        assert!(Rc::ptr_eq(&line0_match, &line0_next));
-        assert!(!Rc::ptr_eq(&line0_wrong, &line0_next));
+        assert!(Arc::ptr_eq(&line0_match, &line0_next));
+        assert!(!Arc::ptr_eq(&line0_wrong, &line0_next));
         assert_eq!(STATE.with_borrow(|s| s.sources.len()), 1);
         assert_eq!(STATE.with_borrow(|s| s.sources.values().map(Vec::len).sum::<usize>()), 3);
 
@@ -4947,7 +4947,7 @@ pub mod tests {
         let mut first = batch::Retained::default();
         let mut second = batch::Retained::default();
         let id = laid_out(&[("see you now", base.clone())], &base, &rows);
-        let original = Rc::downgrade(&block(id).unwrap());
+        let original = Arc::downgrade(&block(id).unwrap());
         first.replace([id].into_iter());
         second.replace([id].into_iter());
         batch::release(id);
@@ -4961,12 +4961,38 @@ pub mod tests {
             let id = laid_out(&[(text, base.clone())], &base, &rows);
             let current = block(id).unwrap();
             assert_eq!(current.source.as_ref().unwrap().text, text);
-            let same = original.ptr_eq(&Rc::downgrade(&current));
+            let same = original.ptr_eq(&Arc::downgrade(&current));
             assert_eq!(same, text == "see you now");
             reused += usize::from(same);
             batch::release(id);
         }
         assert_eq!(reused, 2);
+        reset();
+    }
+
+    #[test]
+    fn a_text_shaped_on_another_thread_is_taken_as_it_is() {
+        reset();
+        install(system());
+        let platform = Arc::clone(&*system());
+        let text = "one \u{5e9}\u{5dc}\u{5d5}\u{5dd} two three";
+        let base = style(400., 0.);
+        let rows = [Row { range: 0..12, cut: None }, Row { range: 12..text.len(), cut: Some(15..18) }];
+        let (style, cut) = (base.clone(), rows.to_vec());
+        let shaped = std::thread::spawn(move || {
+            install(Rc::new(WindowTextSystem::new(platform)));
+            block(laid_out(&[(text, style.clone())], &style, &cut)).unwrap()
+        })
+        .join()
+        .unwrap();
+        let key = shaped.source.as_ref().unwrap().key;
+        let own = block(laid_out(&[(text, base.clone())], &base, &rows)).unwrap();
+        let places = |block: &Block| -> Vec<_> { (0..rows.len()).map(|line| (block.lines[line].width, block.ink(line, 3., 20., 2.))).collect() };
+        assert_eq!(places(&shaped), places(&own));
+        reset();
+        install(system());
+        STATE.with_borrow_mut(|s| s.recent.insert(key, shaped.clone()));
+        assert!(Arc::ptr_eq(&shaped, &block(laid_out(&[(text, base.clone())], &base, &rows)).unwrap()));
         reset();
     }
 
@@ -4982,8 +5008,8 @@ pub mod tests {
         let kept = block(first).unwrap();
         let second = laid_out(&[(text, base.clone())], &base, &cut(15..18));
         loom_text_free(first);
-        assert!(Rc::ptr_eq(&kept, &block(second).unwrap()));
-        assert!(Rc::ptr_eq(&kept, &made(&[(text, base.clone())], &base, &cut(15..18))));
+        assert!(Arc::ptr_eq(&kept, &block(second).unwrap()));
+        assert!(Arc::ptr_eq(&kept, &made(&[(text, base.clone())], &base, &cut(15..18))));
         let red = Style { color: rgba(0xff0000ff).into(), ..base.clone() };
         let slanted = Style { font: Font { style: FontStyle::Italic, ..base.font.clone() }, ..base.clone() };
         let changed = text.replace("two", "six");
@@ -4996,7 +5022,7 @@ pub mod tests {
             (vec![(&changed, base.clone())], &base, cut(15..18)),
         ] {
             let kept = made(&[(text, base.clone())], &base, &cut(15..18));
-            assert!(!Rc::ptr_eq(&kept, &made(&parts, other, &rows)));
+            assert!(!Arc::ptr_eq(&kept, &made(&parts, other, &rows)));
         }
         let ids: Vec<_> = STATE.with_borrow(|s| s.blocks.keys().copied().collect());
         for id in ids {
@@ -5018,8 +5044,8 @@ pub mod tests {
         };
         let (first, second) = (made(&[4, 17, text.len()]), made(&[13, 17, text.len()]));
         let order = |block: &Block| block.source.as_ref().unwrap().order.clone().unwrap();
-        assert!(Rc::ptr_eq(&order(&first), &order(&second)));
-        let kept: Vec<_> = first.lines.iter().zip(&second.lines).map(|(a, b)| Rc::ptr_eq(a, b)).collect();
+        assert!(Arc::ptr_eq(&order(&first), &order(&second)));
+        let kept: Vec<_> = first.lines.iter().zip(&second.lines).map(|(a, b)| Arc::ptr_eq(a, b)).collect();
         assert_eq!(kept, [false, false, true]);
         reset();
     }
@@ -5070,7 +5096,7 @@ pub mod tests {
             let fresh = Shaper::new(&system, &whole, &spans).block(&rows, base, None);
             assert_eq!(looks(&made).len(), rows.len());
             assert!(looks(&made) == looks(&fresh), "{whole:?} {rows:?}");
-            again += usize::from(ids[..known].iter().any(|id| Rc::ptr_eq(&block(*id).unwrap(), &made)));
+            again += usize::from(ids[..known].iter().any(|id| Arc::ptr_eq(&block(*id).unwrap(), &made)));
             if ids.len() > 12 {
                 loom_text_free(ids.swap_remove(next(ids.len())));
             }

@@ -1,6 +1,6 @@
 use super::{Letters, Look, Part, Segment, spot};
 use gpui::{App, Bounds, Pixels, ShapedLine, Priority, TextAlign, Window, WindowTextSystem, point, px};
-use std::{cell::{Cell, OnceCell}, rc::Rc};
+use std::{cell::{Cell, OnceCell}, rc::Rc, sync::Arc};
 
 const NEAR: usize = 8;
 const FLING: usize = 64;
@@ -113,7 +113,7 @@ impl KeptLines {
             }).detach();
             return;
         }
-        let block = Rc::downgrade(&block);
+        let block = Arc::downgrade(&block);
         let system = Rc::downgrade(window.text_system());
         self.now.push(kept);
         cx.spawn_with_priority(Priority::Low, async move |_| {

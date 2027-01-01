@@ -1,6 +1,6 @@
 use super::{Fill, Item, Shape, Stage, replay::{self, LoomStretch}, text};
 use gpui::{App, Bounds, ContentMask, CornerCurve, ImageId, Pixels, Point, Window, px};
-use std::rc::Rc;
+use std::{rc::Rc, sync::Arc};
 
 pub(super) const MIN_ITEMS: usize = 4;
 pub(super) const MAX_ROW_PIXELS: f32 = 262_144.;
@@ -117,7 +117,7 @@ impl Row {
         (self.ink + by).intersects(&viewport.dilate(px(48.)))
     }
 
-    pub(super) fn paint(&self, by: Point<Pixels>, window: &mut Window, cx: &mut App, last: &mut Option<(u32, Rc<text::Block>)>, letters: &mut text::Letters) {
+    pub(super) fn paint(&self, by: Point<Pixels>, window: &mut Window, cx: &mut App, last: &mut Option<(u32, Arc<text::Block>)>, letters: &mut text::Letters) {
         if !self.near(by, window.content_mask().bounds) { return; }
         for item in &self.items {
             let mut paint = |window: &mut Window| item.shape.paint_at(by, &[], window, cx, last, letters);

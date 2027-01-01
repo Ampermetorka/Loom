@@ -9,6 +9,7 @@ use std::{
     hash::{BuildHasherDefault, Hasher},
     mem::size_of_val,
     rc::Rc,
+    sync::Arc,
 };
 
 const HARD: u8 = 1;
@@ -139,7 +140,7 @@ struct CachedClusters {
     key_start: u32,
     key_len: u32,
     next: u32,
-    clusters: Rc<[Cluster]>,
+    clusters: Arc<[Cluster]>,
 }
 
 #[derive(Default)]
@@ -200,7 +201,7 @@ impl ClusterCache {
         Some(hash_bytes(&self.scratch))
     }
 
-    fn lookup(&self, hash: u64) -> Option<Rc<[Cluster]>> {
+    fn lookup(&self, hash: u64) -> Option<Arc<[Cluster]>> {
         let mut index = *self.heads.get(&hash)?;
         let needle = self.scratch.as_slice();
         while index != u32::MAX {
@@ -215,7 +216,7 @@ impl ClusterCache {
         None
     }
 
-    fn insert(&mut self, hash: u64, clusters: Rc<[Cluster]>) {
+    fn insert(&mut self, hash: u64, clusters: Arc<[Cluster]>) {
         let bytes = self.scratch.len() + size_of_val(clusters.as_ref());
         if bytes > MAX_CLUSTER_STORAGE {
             return;
@@ -254,7 +255,7 @@ fn range(start: u32, end: u32) -> TableRange {
     }
 }
 
-fn clusters(cache: &mut Paragraphs, text: &str, spans: &[Span<'_>], private: bool) -> Result<Rc<[Cluster]>, Error> {
+fn clusters(cache: &mut Paragraphs, text: &str, spans: &[Span<'_>], private: bool) -> Result<Arc<[Cluster]>, Error> {
     let generation = crate::desktop::text::generation();
     let cached = if private { None } else { CLUSTERS.with_borrow_mut(|table| {
         table.sync(generation);
@@ -381,7 +382,7 @@ fn clusters(cache: &mut Paragraphs, text: &str, spans: &[Span<'_>], private: boo
             return Err(Error::Resource);
         }
     }
-    let out: Rc<[Cluster]> = Rc::from(result);
+    let out: Arc<[Cluster]> = Arc::from(result);
     if let Some((hash, None)) = cached {
         let now = crate::desktop::text::generation();
         if now == generation {
@@ -1806,7 +1807,7 @@ mod tests {
         for width in [20., 90., 160., 300.] {
             rows(&mut cache, text, &spans, face, width, Inset::First(0.), usize::MAX, Cut::End, Flow::Drawn).unwrap();
         }
-        assert!(Rc::ptr_eq(&first, &clusters(&mut cache, text, &spans, false).unwrap()));
+        assert!(Arc::ptr_eq(&first, &clusters(&mut cache, text, &spans, false).unwrap()));
     }
 
     #[test]
@@ -1995,9 +1996,9 @@ mod tests {
         for letter in ["a", "b", "c", "d", "e"] {
             let text = letter.repeat(16_000);
             let key = cache.encode(&text, &[]).unwrap();
-            let clusters: Rc<[Cluster]> = (1..=16_000).map(|end| Cluster { end, advance: 1., flags: ONE_UNIT }).collect();
+            let clusters: Arc<[Cluster]> = (1..=16_000).map(|end| Cluster { end, advance: 1., flags: ONE_UNIT }).collect();
             cache.insert(key, clusters.clone());
-            assert!(Rc::ptr_eq(&cache.lookup(key).unwrap(), &clusters));
+            assert!(Arc::ptr_eq(&cache.lookup(key).unwrap(), &clusters));
             let runs: usize = cache.items.iter().map(|item| size_of_val(item.clusters.as_ref())).sum();
             assert!(cache.key_bytes.len() + runs <= MAX_CLUSTER_STORAGE);
             assert_eq!(cache.storage, cache.key_bytes.len() + runs);

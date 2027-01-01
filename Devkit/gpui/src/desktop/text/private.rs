@@ -68,7 +68,7 @@ fn shape(s: &mut State, system: &WindowTextSystem, base: &Style, text: &str) -> 
         cut: None,
     };
     let block = Shaper::new(system, text, &[span]).block(&[row], base, None);
-    store(s, Rc::new(block))
+    store(s, Arc::new(block))
 }
 
 impl Track {

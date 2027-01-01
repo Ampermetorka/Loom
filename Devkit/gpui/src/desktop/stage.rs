@@ -1355,7 +1355,7 @@ impl Scene {
     fn paint_run(&self, range: Range<usize>, letters: &mut text::Letters, window: &mut Window, cx: &mut gpui::App) {
         let (items, stops) = (&self.items()[..range.end], self.stops());
         let mut turning = self.cycles_in(&range).iter().peekable();
-        let mut last_text: Option<(u32, Rc<text::Block>)> = None;
+        let mut last_text: Option<(u32, Arc<text::Block>)> = None;
         let mut painted = 0;
         let mut i = match items {
             [background, next, ..] if range.start == 0 && next.covers(background) => 1,
@@ -1427,11 +1427,11 @@ impl Shape {
         }
     }
 
-    fn paint(&self, stops: &[Stop], window: &mut Window, cx: &mut gpui::App, last_text: &mut Option<(u32, Rc<text::Block>)>, letters: &mut text::Letters) {
+    fn paint(&self, stops: &[Stop], window: &mut Window, cx: &mut gpui::App, last_text: &mut Option<(u32, Arc<text::Block>)>, letters: &mut text::Letters) {
         self.paint_at(Point::default(), stops, window, cx, last_text, letters);
     }
 
-    fn paint_at(&self, by: Point<Pixels>, stops: &[Stop], window: &mut Window, cx: &mut gpui::App, last_text: &mut Option<(u32, Rc<text::Block>)>, letters: &mut text::Letters) {
+    fn paint_at(&self, by: Point<Pixels>, stops: &[Stop], window: &mut Window, cx: &mut gpui::App, last_text: &mut Option<(u32, Arc<text::Block>)>, letters: &mut text::Letters) {
         match self {
             Shape::Row(row, offset) => row.paint(*offset + by, window, cx, last_text, letters),
             Shape::Masked(shape, bands) => {

@@ -36,7 +36,7 @@ mod tests {
     };
     use super::*;
     use gpui::TestAppContext;
-    use std::rc::Rc;
+    use std::{rc::Rc, sync::Arc};
 
     thread_local! {
         static TOLD: Cell<u32> = const { Cell::new(0) };
@@ -66,7 +66,7 @@ mod tests {
         let before = texts.map(build);
         tell(&["\u{e02}".to_owned()]);
         let after = texts.map(build);
-        let is_kept = |index: usize| Rc::ptr_eq(&block(before[index]).unwrap(), &block(after[index]).unwrap());
+        let is_kept = |index: usize| Arc::ptr_eq(&block(before[index]).unwrap(), &block(after[index]).unwrap());
         assert_eq!([is_kept(0), is_kept(1)], [false, true]);
         assert_eq!(before.map(|id| loom_text_is_outdated(id)), [true, false]);
         assert_eq!(after.map(|id| loom_text_is_outdated(id)), [false, false]);
@@ -87,7 +87,7 @@ mod tests {
         };
         let known = released(build(text));
         let held = build(text);
-        assert!(Rc::ptr_eq(&known, &block(held).unwrap()));
+        assert!(Arc::ptr_eq(&known, &block(held).unwrap()));
         let face = Face { family: ".SystemUIFont", size: 14., weight: 400., flags: 0, color: 0x111111ff };
         let measured = batch::shape("\u{e04}", face, 0.);
         assert!(Rc::ptr_eq(&measured, &batch::shape("\u{e04}", face, 0.)));
@@ -96,8 +96,8 @@ mod tests {
         assert_ne!(generation(), before);
         assert!(!Rc::ptr_eq(&measured, &batch::shape("\u{e04}", face, 0.)));
         let new = released(build(text));
-        assert!(!Rc::ptr_eq(&known, &new));
+        assert!(!Arc::ptr_eq(&known, &new));
         released(held);
-        assert!(Rc::ptr_eq(&new, &released(build(text))));
+        assert!(Arc::ptr_eq(&new, &released(build(text))));
     }
 }

@@ -142,7 +142,7 @@ pub(in crate::desktop) fn prepare(
                 };
                 let mut block = shaper.block_with_kept(&s.rows, &saved.base, Some(&known), usize::MAX);
                 block.source = super::Storage::Saved(saved);
-                return super::store(s, std::rc::Rc::new(block));
+                return super::store(s, std::sync::Arc::new(block));
             }
         }
         s.text.clear();
@@ -515,14 +515,14 @@ pub(super) struct Lease {
     released: bool,
 }
 
-fn remember_recent(state: &mut super::State, block: std::rc::Rc<super::Block>) {
+fn remember_recent(state: &mut super::State, block: std::sync::Arc<super::Block>) {
     if block.lines.len() > 24 {
         return;
     }
     let Some(source) = block.source.as_ref() else {
         return;
     };
-    if source.is_outdated.get() || source.text.len() > super::MAX_CACHED_TEXT {
+    if source.is_outdated.load(super::Ordering::Relaxed) || source.text.len() > super::MAX_CACHED_TEXT {
         return;
     }
     let key = source.key;
@@ -576,7 +576,7 @@ impl Retained {
                     state.retained.remove(&handle);
                     if released && let Some(block) = state.blocks.remove(&handle) {
                         super::remove_source(&mut state, handle, &block);
-                        if std::rc::Rc::strong_count(&block) == 1 {
+                        if std::sync::Arc::strong_count(&block) == 1 {
                             remember_recent(&mut state, block);
                         }
                     }
