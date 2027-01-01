@@ -60,14 +60,14 @@ final class RippleTests: LoomUITestCase {
 
     func testExplicitHoverColorsAndRipplesSurviveDisablingFallbackFill() throws {
         let window = window()
-        let old = (LoomView.buttonFeedback, LoomView.buttonHoverFallback)
-        defer { (LoomView.buttonFeedback, LoomView.buttonHoverFallback) = old }
-        LoomView.buttonFeedback = true
-        LoomView.buttonHoverFallback = true
+        let old = (LoomMacPageView.buttonFeedback, LoomMacPageView.buttonHoverFallback)
+        defer { (LoomMacPageView.buttonFeedback, LoomMacPageView.buttonHoverFallback) = old }
+        LoomMacPageView.buttonFeedback = true
+        LoomMacPageView.buttonHoverFallback = true
         let view = try pressableRow(".background(.accent).accessibility(\"Title\", role: \"button\")", window: window)
         let row = try XCTUnwrap(view.element(id: "row"))
         XCTAssertTrue(row.defaultHoverFeedback)
-        LoomView.buttonHoverFallback = false
+        LoomMacPageView.buttonHoverFallback = false
         XCTAssertFalse(row.defaultHoverFeedback)
         XCTAssertEqual(view.renderer.stateBackground(row, pressed: false, hovered: true), view.renderer.stateBackground(row, pressed: false, hovered: false))
         let point = CGPoint(x: 30, y: 20)

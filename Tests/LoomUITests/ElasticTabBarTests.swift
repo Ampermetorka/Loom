@@ -29,7 +29,7 @@ final class ElasticTabBarTests: LoomUITestCase {
 
     private func spin() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2)) }
 
-    private func element(_ view: LoomView, id: String) -> Element? { view.runtime.root.descendant(id: id) }
+    private func element(_ view: LoomMacPageView, id: String) -> Element? { view.tree.descendant(id: id) }
 
     private func bytes(_ contents: Any?) throws -> (width: Int, height: Int, data: [UInt8]) {
         let object = try XCTUnwrap(contents as AnyObject?)

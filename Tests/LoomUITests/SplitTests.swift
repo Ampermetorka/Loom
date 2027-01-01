@@ -221,7 +221,7 @@ final class SplitTests: XCTestCase {
         split.layout()
         XCTAssertEqual(split.view.backgroundToken, "clear")
         XCTAssertEqual(split.view.content.backgroundColor?.alpha ?? 0, 0)
-        split.view.theme = .dark
+        split.view.replaceTheme(.dark)
         split.layout()
         XCTAssertEqual(split.view.content.backgroundColor?.alpha ?? 0, 0)
     }
@@ -556,11 +556,11 @@ final class SplitTests: XCTestCase {
     }
 
     func testRightToLeftMovesTheLeadingSidebarToTheRightAndFollowsTheInterface() throws {
-        defer { LoomView.setInterfaceRightToLeft(false) }
+        defer { LoomMacPageView.setInterfaceRightToLeft(false) }
         let fixture = try DragFixture(fixedLeadingWidth: 70, side: .leading)
         let main = fixture.delegate.trailing
         XCTAssertEqual(fixture.handle.midX, 370)
-        LoomView.setInterfaceRightToLeft(true)
+        LoomMacPageView.setInterfaceRightToLeft(true)
         XCTAssertTrue(fixture.split.needsLayout)
         fixture.split.layout()
         XCTAssertEqual(fixture.handle.midX, 700)
@@ -748,9 +748,9 @@ final class SplitTests: XCTestCase {
     }
 
     func testRightToLeftTrailingPaneSitsBesideTheRailWhenTheSidebarMovesRight() throws {
-        defer { LoomView.setInterfaceRightToLeft(false) }
+        defer { LoomMacPageView.setInterfaceRightToLeft(false) }
         let fixture = try DragFixture(fixedLeadingWidth: 70, side: .leading)
-        LoomView.setInterfaceRightToLeft(true)
+        LoomMacPageView.setInterfaceRightToLeft(true)
         fixture.split.layout()
         let topics = SplitTestPane()
         fixture.split.setTrailing(pane: topics, width: 400, minimumLeadingWidth: 380, overlayWhenNarrow: true)

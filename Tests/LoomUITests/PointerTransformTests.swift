@@ -147,7 +147,7 @@ final class PointerTransformTests: XCTestCase {
         }.frame(width: 200, height: 120).id("card")
         """
         let document = try Document(data: LoomCompiler.compile(source).encoded())
-        let view = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: 200, height: 120), trust: .app, rendersInitially: false)
+        let view = openPage(document: document, frame: CGRect(x: 0, y: 0, width: 200, height: 120), trust: .app, rendersInitially: false)
         view.media = { element, _ in element.style.image == "probe" ? probe : nil }
         let window = makeWindow(view)
         defer { window.close() }
@@ -185,7 +185,7 @@ final class PointerTransformTests: XCTestCase {
             let probe = Probe()
             probe.radius = radius
             let document = try Document(data: LoomCompiler.compile(source).encoded())
-            let view = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: 200, height: 120), trust: .app, rendersInitially: false)
+            let view = openPage(document: document, frame: CGRect(x: 0, y: 0, width: 200, height: 120), trust: .app, rendersInitially: false)
             view.media = { element, _ in element.style.image == "probe" ? probe : nil }
             let window = makeWindow(view)
             view.updateNow()

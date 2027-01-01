@@ -7,7 +7,7 @@ import LoomNavigation
 
 final class LayoutDirectionTests: LoomUITestCase {
     override func tearDown() {
-        LoomView.setInterfaceRightToLeft(false)
+        LoomMacPageView.setInterfaceRightToLeft(false)
         super.tearDown()
     }
 
@@ -240,11 +240,11 @@ final class LayoutDirectionTests: LoomUITestCase {
     func testInterfaceDirectionSwitchesLiveViewsAndBack() throws {
         let live = try view(row, rtl: false)
         XCTAssertEqual(try minX(live, "a"), 6)
-        LoomView.setInterfaceRightToLeft(true)
+        LoomMacPageView.setInterfaceRightToLeft(true)
         XCTAssertEqual(live.userInterfaceLayoutDirection, .rightToLeft)
         XCTAssertEqual(try minX(live, "a"), 74)
         XCTAssertEqual(try minX(live, "m"), 87)
-        LoomView.setInterfaceRightToLeft(false)
+        LoomMacPageView.setInterfaceRightToLeft(false)
         XCTAssertEqual(try minX(live, "a"), 6)
         XCTAssertEqual(try minX(live, "m"), 3)
         XCTAssertFalse(try XCTUnwrap(live.element(id: "a")).mirroredInParent)

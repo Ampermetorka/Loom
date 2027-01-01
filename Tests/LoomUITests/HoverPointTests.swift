@@ -12,17 +12,17 @@ final class HoverPointTests: LoomUITestCase {
         "4. A name the document defines keeps its meaning",
     ]
 
-    private func makeView(_ source: String) throws -> LoomView {
+    private func makeView(_ source: String) throws -> LoomMacPageView {
         let frame = NSRect(x: 0, y: 0, width: 300, height: 400)
         let window = makeWindow(frame: frame)
-        let view = LoomView(document: try Document(data: LoomCompiler.compile(source).encoded()), frame: frame)
+        let view = openPage(document: try Document(data: LoomCompiler.compile(source).encoded()), frame: frame)
         window.contentView = view
         windows.append(window)
         view.updateNow()
         return view
     }
 
-    private func move(_ view: LoomView, _ p: CGPoint) throws {
+    private func move(_ view: LoomMacPageView, _ p: CGPoint) throws {
         let window = try XCTUnwrap(view.window)
         let event = try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: view.convert(p, to: nil), modifierFlags: [],
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
@@ -31,7 +31,7 @@ final class HoverPointTests: LoomUITestCase {
         view.updateNow()
     }
 
-    private func slot(_ view: LoomView, _ name: String) -> Value { view.runtime.value(of: name) ?? .null }
+    private func slot(_ view: LoomMacPageView, _ name: String) -> Value { view.runtime.value(of: name) ?? .null }
 
     func testHoverReadsThePointerOnEveryMove() throws {
         let view = try makeView(Self.fixture("hover-point-move"))

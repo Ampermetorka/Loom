@@ -47,7 +47,7 @@ final class AccessibilityGroupRefreshTests: XCTestCase {
         let frame = CGRect(x: 0, y: 0, width: 400, height: 280)
         let window = makeWindow(frame: frame, deferred: true)
         defer { window.close() }
-        let view = LoomView(document: document, frame: frame)
+        let view = openPage(document: document, frame: frame)
         window.contentView = view
         view.updateNow()
         let group = try XCTUnwrap(view.accessibilityChildren()?.first as? LoomAccessibilityElement)

@@ -274,7 +274,7 @@ final class DocumentModalTests: XCTestCase {
         let assumed = LoomFrameClock.assumeVisible, window = window(), root = try XCTUnwrap(window.contentView), player = TestPlayer(key: "clip")
         defer { LoomFrameClock.assumeVisible = assumed }
         (LoomFrameClock.assumeVisible, window.key) = (true, true)
-        let page = LoomView(document: try LoomCompiler.compile("Media(\"clip\").frame(width: 40, height: 40)"), frame: root.bounds, trust: .app)
+        let page = openPage(document: try LoomCompiler.compile("Media(\"clip\").frame(width: 40, height: 40)"), frame: root.bounds, trust: .app)
         page.hostedLayers = { _ in player }
         root.addSubview(page)
         page.updateNow()

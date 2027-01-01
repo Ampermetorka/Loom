@@ -35,7 +35,7 @@ final class CollageDragTests: LoomUITestCase {
     }
 
     func testDoubleTapRunsOnTheSecondClickWithThePointInTheViewsOwnCoordinates() throws {
-        let view = try hostedView("""
+        let view = try hostedPage("""
         state moved = false
         state doubles = 0
         state px = -1

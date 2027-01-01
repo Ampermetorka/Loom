@@ -366,7 +366,7 @@ final class LazyGridTests: LoomUITestCase {
     }
 
     func testHorizontalRevealRealisesAnUnrealisedColumn() throws {
-        let view = try loomView(Self.fixture("platform-scroll-column"), width: 300, height: 30)
+        let view = try openPage(Self.fixture("platform-scroll-column"), width: 300, height: 30)
         set(view, "items", items(Array(0..<300)))
         let cell = try XCTUnwrap(view.element(id: "c250"))
         let r = view.rect(of: cell)

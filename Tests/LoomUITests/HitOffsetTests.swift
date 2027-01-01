@@ -60,7 +60,7 @@ final class HitOffsetTests: LoomUITestCase {
     func testOnlyATrustedPageGivesTheWholeFrameOfAPartlyShownRow() throws {
         for (trust, height) in [(LoomTrust.app, CGFloat(80)), (.untrusted, 50)] {
             let frame = CGRect(x: 0, y: 0, width: 300, height: 200)
-            let view = LoomView(document: try LoomCompiler.compile(#"VStack { ScrollView { Button("Half") {}.frame(width: 100, height: 80).accessibilityUnclippedFrame() }.frame(width: 100, height: 50) }"#), frame: frame, trust: trust)
+            let view = openPage(document: try LoomCompiler.compile(#"VStack { ScrollView { Button("Half") {}.frame(width: 100, height: 80).accessibilityUnclippedFrame() }.frame(width: 100, height: 50) }"#), frame: frame, trust: trust)
             let window = makeWindow(view, frame: frame)
             defer { window.close() }
             view.updateNow()

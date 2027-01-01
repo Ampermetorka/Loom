@@ -60,9 +60,9 @@ final class OffMainLayoutTests: XCTestCase {
         return out
     }
 
-    func lazyRows(_ view: LoomView) -> Element {
+    func lazyRows(_ view: LoomMacPageView) -> Element {
         var found: Element?
-        view.runtime.root.forEachDescendant { if $0.isLazy { found = $0 } }
+        view.tree.forEachDescendant { if $0.isLazy { found = $0 } }
         return found!
     }
 

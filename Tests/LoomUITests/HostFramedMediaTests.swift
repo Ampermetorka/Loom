@@ -17,8 +17,8 @@ final class HostFramedMediaTests: LoomUITestCase {
         "1. A LoomHostFramedControl keeps the frame its host gives it: no layout pass, move, structural animation or theme change writes it",
         "2. It gets the Loom slot (the rect the layout gives the Media, after its padding) once on creation and again only when the slot changes",
         "3. Loom adds no appear, move or exit animation and no rounded-clip mask to it; it leaves at once when its element goes",
-        "4. Other hosted views in the same LoomView keep Loom-owned frames (unchanged default)",
-        "5. The view stays a subview of the LoomView, in paint order with nativesFollowPaintOrder",
+        "4. Other hosted views in the same LoomMacPageView keep Loom-owned frames (unchanged default)",
+        "5. The view stays a subview of the LoomMacPageView, in paint order with nativesFollowPaintOrder",
     ]
 
     private static let source = """
@@ -38,7 +38,7 @@ final class HostFramedMediaTests: LoomUITestCase {
     func testTheHostOwnsTheFrameAndGetsTheSlot() throws {
         let framed = HostFramed()
         let plain = EmptyControl(layerBacked: true)
-        let view = try hostedView(Self.source, media: { e, _ in e.style.image == "framed" ? framed as LoomNativeControl : plain })
+        let view = try hostedPage(Self.source, media: { e, _ in e.style.image == "framed" ? framed as LoomNativeControl : plain })
         XCTAssertTrue(framed.view.superview === view, Self.behaviors[4])
         XCTAssertEqual(framed.slots, [NSRect(x: 0, y: 0, width: 50, height: 40)], Self.behaviors[1])
         XCTAssertEqual(framed.view.frame, .zero, Self.behaviors[0])
@@ -59,7 +59,7 @@ final class HostFramedMediaTests: LoomUITestCase {
         XCTAssertNil(framed.view.layer?.mask, Self.behaviors[2])
         XCTAssertEqual(plain.view.frame, NSRect(x: 90, y: 200, width: 30, height: 30), Self.behaviors[3])
 
-        view.theme = .dark
+        view.replaceTheme(.dark)
         view.updateNow()
         XCTAssertEqual(framed.view.frame, hostFrame, Self.behaviors[0])
         XCTAssertEqual(framed.slots.count, 2, Self.behaviors[1])
@@ -72,7 +72,7 @@ final class HostFramedMediaTests: LoomUITestCase {
 
     func testARecreatedControlGetsItsSlotAgain() throws {
         var made: [HostFramed] = []
-        let view = try hostedView(Self.source, media: { e, _ in
+        let view = try hostedPage(Self.source, media: { e, _ in
             guard e.style.image == "framed" else { return EmptyControl(layerBacked: true) }
             let m = HostFramed()
             made.append(m)

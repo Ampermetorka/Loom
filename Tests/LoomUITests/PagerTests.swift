@@ -715,7 +715,7 @@ final class PagerTests: PagerSwipeTestCase {
         XCTAssertEqual(decoded, compiled)
         XCTAssertTrue(decoded.nodes.contains { $0.kind == .hscroll && $0.prop(.pager) == .constant(.bool(true)) && $0.prop(.onPage) != nil })
         XCTAssertTrue(decoded.nodes.contains { $0.kind == .segments && $0.prop(.position) != nil })
-        let view = LoomView(document: decoded, frame: NSRect(x: 0, y: 0, width: 400, height: 330))
+        let view = openPage(document: decoded, frame: NSRect(x: 0, y: 0, width: 400, height: 330))
         view.updateNow()
         XCTAssertTrue(view.element(id: "pager")?.isPager == true)
     }

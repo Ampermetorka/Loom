@@ -240,6 +240,6 @@ final class ScrollGestureTests: LoomUITestCase {
             ([], []), (.shift, .shift), (.control, .control), (.option, .option), (.command, .command), ([.shift, .command], [.shift, .command]),
         ]
         for (native, portable) in modifiers { XCTAssertEqual(LoomModifierFlags(native), portable) }
-        XCTAssertEqual(LoomView.keyModifiers([.control, .option, .command, .shift, .capsLock]), ["shift", "cmd", "option", "ctrl"])
+        XCTAssertEqual(LoomMacPageView.keyModifiers([.control, .option, .command, .shift, .capsLock]), ["shift", "cmd", "option", "ctrl"])
     }
 }
