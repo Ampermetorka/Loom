@@ -20,6 +20,7 @@ struct Ancestry {
     transitions: Vec<u32>,
     own: [f64; 2],
     opacity: f64,
+    scales: bool,
     arrival: f64,
     media_scale: Option<f64>,
     path_scale: Option<f64>,
@@ -259,6 +260,7 @@ fn ancestry_within(page: &Snapshot<'_, '_>, at: usize, controls: bool, presented
                     if i == at { opacity = level; }
                 }
             }
+            found.scales |= page.layout.is_scaling(e);
             let mut moved = if found.tracks.last() == Some(&(i as u32)) { [0.; 2] } else { page.layout.moving_offset_delta(e) };
             if moves_in_host { found.offset_by_host = std::mem::take(&mut moved); }
             found.offset_shift = [found.offset_shift[0] + moved[0], found.offset_shift[1] + moved[1]];
@@ -300,6 +302,18 @@ fn motion(page: &mut Page<'_>, found: &Ancestry, from: usize, inside: [f64; 2]) 
     }
     rest = rest.then(Affine::moved(found.offset_shift[0] - inside[0], found.offset_shift[1] - inside[1]));
     Some(rest.inverse().map_or(Affine::scaled(0., 0.), |back| back.then(shown)))
+}
+
+fn scaling(page: &mut Page<'_>, found: &Ancestry, from: usize) -> Option<Affine> {
+    let mut shown = Affine::scaled(1., 1.);
+    for &at in &found.ancestors[from..] {
+        let frame = page.resting_unposed_frame(at).ok()?;
+        let layout = page.snapshot().ok()?.layout;
+        let element = layout.element(at as usize)?;
+        if layout.layout.tree.n(element).kind.transparent() { continue }
+        if let Some(turn) = layout.moving_transform(element, frame).or_else(|| layout.turn_of(element, frame)) { shown = shown.then(turn); }
+    }
+    Some(shown).filter(|shown| (shown.b, shown.c) == (0., 0.) && (shown.a - shown.d).abs() < 1e-9 && shown.a >= 0.)
 }
 
 fn drawable(pose: Matrix, [x, y]: [f64; 2]) -> Matrix {
@@ -1039,7 +1053,14 @@ fn record(page: &mut Page<'_>, now: f64, at: u32, controls: bool, apart: bool, s
         && !has_projection
         && cube.is_none()
         && path_scale >= 0.;
-    let scale = if keeps_bounds {
+    let scaled = if keeps_bounds && found.scales && !moves && found.path_scale.is_none() && found.host.is_none() { scaling(page, &found, 0) } else { None };
+    let offset_shift = found.offset_shift;
+    let steady = |rect: Frame, inside: [f64; 2]| Frame { x: rect.x - offset_shift[0] + inside[0], y: rect.y - offset_shift[1] + inside[1], ..rect };
+    if let Some(shown) = scaled { frame = steady(shown.bounds(page.resting_unposed_frame(at as u32).ok()?), [0.; 2]); }
+    let layout = page.snapshot().ok()?.layout;
+    let scale = if let Some(shown) = scaled {
+        shown.a
+    } else if keeps_bounds {
         path_scale * found.media_scale.unwrap_or(1.)
     } else {
         path_scale
@@ -1129,6 +1150,9 @@ fn record(page: &mut Page<'_>, now: f64, at: u32, controls: bool, apart: bool, s
         None => [0., 0.],
     };
     for (clip, rect) in found.clips.iter().zip(&mut clips) {
+        if scaled.is_some() && let Some(from) = found.ancestors.iter().position(|&at| at == clip.owner) && let Some(shown) = scaling(page, &found, from) {
+            *rect = steady(shown.bounds(page.resting_unposed_frame(clip.owner).ok()?), clip.offset_inside);
+        }
         rect.x += found.shift[0] - clip.inside[0];
         rect.y += found.shift[1] - clip.inside[1];
         let inner = found.ancestors.iter().position(|&at| at == clip.owner).unwrap_or(0);
@@ -2787,9 +2811,10 @@ fn what_cuts_a_hosted_view_is_shown_where_the_card_is_drawn() {
     let down = r#".keyframes(y: on ? [-50, 0] : [], duration: 1, curve: "linear")"#;
     let grows = r#".keyframes(scale: on ? [0.5, 1] : [], x: on ? [30, 0] : [], duration: 1, curve: "linear")"#;
     let slides = format!(r#"{down}.margin(leading: 20, top: on ? 140 : 100).animation(duration: 0.4, curve: "linear")"#);
+    let scaled = r#".scale(on ? 1 : 0.5).animation(duration: 0.4, curve: "linear")"#;
     let moved = format!(".offset(x: 6){grows}");
     let mirrored = format!(".scaleX(-1){down}");
-    for (own, card) in [("", down), (down, ""), (down, grows), (grows, &moved), ("", &slides), (grows, &mirrored), (&mirrored, down)] {
+    for (own, card) in [("", down), (down, ""), (down, grows), (grows, &moved), ("", &slides), ("", scaled), (scaled, scaled), (grows, &mirrored), (&mirrored, down)] {
         let id = test_page(&format!(r#"state on = false
             ZStack(alignment: .topLeading) {{
                 ZStack(alignment: .topLeading) {{
@@ -3761,4 +3786,33 @@ fn a_hosted_view_is_hidden_where_the_drawn_view_is_too_large_to_be_drawn() {
         assert_eq!([last[0] - first[0], last[1] - first[1]], if is_drawn { [40., 24.] } else { [0., 0.] });
     }
     assert!(crate::free(id));
+}
+
+#[test]
+fn a_hosted_view_keeps_step_with_a_scale_that_changes_smoothly() {
+    use super::motion_tests::{change, test_page};
+    for (inner, outer) in [
+        ("", ".scale(on ? 0.5 : 1)"),
+        ("", r#".opacity(on ? 0 : 1).scale(on ? 0.01 : 1).transition("softGrow@0.1/0.35")"#),
+        ("", ".scale(on ? 0 : 1)"),
+        ("", ".scale(on ? 0.5 : 1).offset(x: on ? 30 : 0)"),
+        ("", ".scale(on ? 0.5 : 1).anchor(.topLeading)"),
+        (".scale(on ? 1 : 0.5)", ".scale(on ? 0.5 : 1).offset(y: on ? 12 : 0)"),
+        (".offset(x: on ? 8 : 0)", ".scale(on ? 0.5 : 1)"),
+    ] {
+        let smooth = |turn: &str| if turn.is_empty() { String::new() } else { format!(r#"{turn}.animation(duration: 0.4, curve: "linear")"#) };
+        let (inner, outer) = (smooth(inner), smooth(outer));
+        let twin = |content: &str| format!("ZStack(alignment: .topLeading) {{ ZStack {{ {content} }}.frame(width: 40, height: 24){inner} }}.frame(width: 100, height: 60){outer}");
+        let id = test_page(&format!(
+            "state on = false\nZStack(alignment: .topLeading) {{ {} {} }}.fillWidth().fillHeight()",
+            twin(r#"Rect().fill("blue").frame(width: 40, height: 24).id("twin")"#),
+            twin(r#"Media("probe").frame(width: 40, height: 24)"#),
+        ));
+        change(id, 0.5, false);
+        for time in [1., 1.1, 1.2, 1.3] {
+            change(id, time, true);
+            assert_corners_near(played_corners(id, "mediaUpdates", true), drawn_twin_corners(id), &format!("{inner}{outer} at {time}"));
+        }
+        assert!(crate::free(id));
+    }
 }

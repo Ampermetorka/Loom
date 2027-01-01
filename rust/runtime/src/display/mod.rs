@@ -309,6 +309,10 @@ impl crate::layout::page::PageLayout {
         [shown.turn.offset[0] - rest[0], shown.turn.offset[1] - rest[1]]
     }
 
+    pub fn is_scaling(&self, element: u32) -> bool {
+        self.movers.shown(element).is_some_and(|shown| shown.turn.scale != self.turn(element).scale)
+    }
+
     pub fn matched_offset_delta(&self, element: u32) -> [f64; 2] {
         self.matching.shift(element)
     }
