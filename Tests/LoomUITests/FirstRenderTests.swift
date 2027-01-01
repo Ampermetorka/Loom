@@ -81,7 +81,7 @@ final class FirstRenderTests: LoomUITestCase {
     }
 
     func testStandaloneDocumentKeepsHalfPointAlignmentBeforeAttachment() throws {
-        let view = try loomView(#"HStack { Rect().frame(width: 10, height: 37); Rect().frame(width: 10, height: 30).id("child") }.pixelCenter()"#, width: 100, height: 37)
+        let view = try openPage(#"HStack { Rect().frame(width: 10, height: 37); Rect().frame(width: 10, height: 30).id("child") }.pixelCenter()"#, width: 100, height: 37)
         XCTAssertEqual(view.element(id: "child")?.frame.minY, 3.5)
     }
 

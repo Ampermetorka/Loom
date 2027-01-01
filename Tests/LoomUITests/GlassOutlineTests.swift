@@ -161,7 +161,7 @@ final class GlassOutlineTests: XCTestCase {
         XCTAssertEqual(try layer(view, id: "glass").surface?.glass?.key, LoomGlassKey(dark: false, tint: [0, 0, 1, 0.5]))
         var theme = LoomTheme.light
         theme.colors["background"] = LoomTheme.rgb(0x000000)
-        view.theme = theme
+        view.replaceTheme(theme)
         view.updateNow()
         XCTAssertEqual(try layer(view, id: "glass").surface?.glass?.key, LoomGlassKey(dark: true, tint: [0, 0, 1, 0.5]))
     }
@@ -208,7 +208,7 @@ final class HostedGlassSlotTests: XCTestCase {
     }
 
     @MainActor func testProvidedHostRestoresLayerOrderAndClearsClippingOnUnmount() throws {
-        let view = LoomView(document: try LoomCompiler.compile("Rect()"), rendersInitially: false)
+        let view = openPage(document: try LoomCompiler.compile("Rect()"), rendersInitially: false)
         let root = try XCTUnwrap(view.layer as? LoomRootLayer)
         let surface = Surface()
         surface.providesHost = true
@@ -242,7 +242,7 @@ final class HostedGlassSlotTests: XCTestCase {
     }
 
     @MainActor func testWrapperIsReusedAndDoesNotInterceptHitsOrExposeAccessibilityChildren() throws {
-        let view = LoomView(document: try LoomCompiler.compile("Rect()"), rendersInitially: false)
+        let view = openPage(document: try LoomCompiler.compile("Rect()"), rendersInitially: false)
         let root = try XCTUnwrap(view.layer as? LoomRootLayer)
         let surface = Surface(), owner = LoomLayer()
         let slot = LoomHostedGlassSlot(surface, poolKey: "test")

@@ -19,7 +19,7 @@ final class NativeSnapshotTests: XCTestCase {
     }
 
     func testDetachedSnapshotIncludesTheLastPageUpdate() throws {
-        let view = LoomView(document: try LoomCompiler.compile("state ink = \"#ff0000\"\nRect().fill(ink).frame(width: 20, height: 20)"), frame: CGRect(x: 0, y: 0, width: 20, height: 20), trust: .app)
+        let view = openPage(document: try LoomCompiler.compile("state ink = \"#ff0000\"\nRect().fill(ink).frame(width: 20, height: 20)"), frame: CGRect(x: 0, y: 0, width: 20, height: 20), trust: .app)
         XCTAssertEqual(pixel(try XCTUnwrap(view.snapshotImage(scale: 1)), 10, 10), [255, 0, 0, 255])
         view.set("ink", "#0000ff"); view.updateNow()
         XCTAssertEqual(pixel(try XCTUnwrap(view.snapshotImage(scale: 1)), 10, 10), [0, 0, 255, 255])

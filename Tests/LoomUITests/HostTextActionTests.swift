@@ -199,7 +199,7 @@ final class HostTextActionTests: OneWindowTestCase {
         VStack { Text("[Terms](terms)").markdown().disabled(true).onLink { opened = url } }
         """
         let frame = CGRect(x: 0, y: 0, width: 320, height: 100)
-        let view = LoomView(document: try LoomCompiler.compile(source), frame: frame, trust: .app)
+        let view = openPage(document: try LoomCompiler.compile(source), frame: frame, trust: .app)
         let window = makeWindow(view, frame: frame)
         self.window = window
         view.updateNow()

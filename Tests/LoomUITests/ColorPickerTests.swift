@@ -227,7 +227,7 @@ final class ColorPickerTests: XCTestCase {
         state taps = 0
         ColorPicker(color: "#2481cc").frame(width: 350, height: 122).onTap { taps += 1 }.accessibility("Tint")
         """)
-        let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 350, height: 122), trust: .app)
+        let view = openPage(document: doc, frame: NSRect(x: 0, y: 0, width: 350, height: 122), trust: .app)
         let window = RetinaTestWindow(view)
         defer { window.close() }
         view.updateNow()
@@ -265,7 +265,7 @@ final class ColorPickerTests: XCTestCase {
             Rect().frame(width: 60, height: 60).background("#ff0000").onTap { taps = taps + 1 }
         }
         """)
-        let view = LoomView(document: doc, context: LoomUIContext(theme: .light, localize: { $0 }), frame: NSRect(x: 0, y: 0, width: 350, height: 122), trust: .app)
+        let view = openPage(document: doc, context: LoomUIContext(theme: .light, localize: { $0 }), frame: NSRect(x: 0, y: 0, width: 350, height: 122), trust: .app)
         let window = RetinaTestWindow(view)
         view.updateNow()
         gesture(view, [CGPoint(x: 30, y: 30)])

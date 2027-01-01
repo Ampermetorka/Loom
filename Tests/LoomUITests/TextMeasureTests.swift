@@ -93,10 +93,10 @@ final class TextMeasureTests: XCTestCase {
             Text(str(text.measure("", 13)[0])).id("empty")
         }
         """
-        let view = try rendered(source, width: 400, height: 300, encoded: true)
+        let view = try openPage(source, width: 400, height: 300, encoded: true)
         let expected = LoomTextMeasure.measure("Sample Contact", font: .record(["size": .int(26), "weight": .string("medium")]), maxWidth: .int(300), lineLimit: nil)
         var texts: [String: String] = [:]
-        view.runtime.root.forEachDescendant { if !$0.style.id.isEmpty { texts[$0.style.id] = $0.style.text } }
+        view.tree.forEachDescendant { if !$0.style.id.isEmpty { texts[$0.style.id] = $0.style.text } }
         XCTAssertEqual(texts["w"], Value.double(expected[0]).text)
         XCTAssertEqual(texts["h"], Value.double(expected[1]).text)
         XCTAssertEqual(texts["n"], "1")
@@ -254,9 +254,9 @@ final class TextMeasureTests: XCTestCase {
             Text(str(text.size("0000", ["name": "Menlo-Regular", "size": 11.5, "kern": 0.5])[0])).id("menlo")
         }
         """
-        let view = try rendered(source, width: 400, height: 100, encoded: true)
+        let view = try openPage(source, width: 400, height: 100, encoded: true)
         var shown: [String: String] = [:]
-        view.runtime.root.forEachDescendant { if !$0.style.id.isEmpty { shown[$0.style.id] = $0.style.text } }
+        view.tree.forEachDescendant { if !$0.style.id.isEmpty { shown[$0.style.id] = $0.style.text } }
         XCTAssertEqual(shown["key"], String(Int(legacyKey)))
         XCTAssertEqual(shown["rounded"], String(Int(legacyKey) + 1))
         let menlo = NSAttributedString(string: "0000", attributes: [.font: NSFont(name: "Menlo-Regular", size: 11.5)!, .kern: CGFloat(0.5)]).size().width
@@ -340,7 +340,7 @@ final class TextMeasureTests: XCTestCase {
                 XCTAssertEqual(exact[0], Double(attributed.size().width), accuracy: 0.01, attributed.string)
             }
         }
-        let view = try rendered("""
+        let view = try openPage("""
         import text
         VStack {
             let size = text.measure([["text": "Plush Pepe", "size": 20], ["text": " #12345", "size": 15]], ["weight": "medium"], 120)
@@ -349,7 +349,7 @@ final class TextMeasureTests: XCTestCase {
         }
         """, width: 400, height: 200, encoded: true)
         var shown: [String: String] = [:]
-        view.runtime.root.forEachDescendant { if !$0.style.id.isEmpty { shown[$0.style.id] = $0.style.text } }
+        view.tree.forEachDescendant { if !$0.style.id.isEmpty { shown[$0.style.id] = $0.style.text } }
         let title = NSMutableAttributedString(string: "Plush Pepe", attributes: [.font: medium20])
         title.append(NSAttributedString(string: " #12345", attributes: [.font: medium15]))
         let legacy = try XCTUnwrap(TextSystem.shapeAttributedText(title, maxWidth: 120, alignment: .leading))

@@ -193,7 +193,7 @@ final class InlineEmojiTests: XCTestCase {
         state label = []
         Text(spans: label).id("line").frame(width: 240, height: 32)
         """).encoded())
-        let view = LoomView(document: doc, theme: theme, frame: NSRect(x: 0, y: 0, width: 260, height: 44), images: source, trust: .app, rendersInitially: false)
+        let view = openPage(document: doc, theme: theme, frame: NSRect(x: 0, y: 0, width: 260, height: 44), images: source, trust: .app, rendersInitially: false)
         view.runtime.set("label", .list([
             .record(["text": .string("\u{1F921}"), "emoji": .string("theme:lock:white")]),
             .record(["text": .string("\u{1F921}"), "emoji": .string("42")]),
@@ -207,19 +207,19 @@ final class InlineEmojiTests: XCTestCase {
         XCTAssertEqual(source.names, ["emoji:42"])
     }
 
-    private func makeLabel(_ spans: Value, id: String = "label", height: Int = 28) throws -> (MediaSource, LoomView, TextLayer) {
+    private func makeLabel(_ spans: Value, id: String = "label", height: Int = 28) throws -> (MediaSource, LoomMacPageView, TextLayer) {
         let source = MediaSource()
         let doc = try LoomCompiler.compile("""
         state label = []
         VStack { Text(spans: label).frame(width: 240, height: \(height)).id("\(id)") }
         """)
-        let view = LoomView(document: doc, initialState: ["label": spans], frame: NSRect(x: 0, y: 0, width: 260, height: 44), images: source)
+        let view = openPage(document: doc, initialState: ["label": spans], frame: NSRect(x: 0, y: 0, width: 260, height: 44), images: source)
         view.updateNow()
         let layer = try XCTUnwrap(view.element(id: id)?.renderObject as? TextLayer)
         return (source, view, layer)
     }
 
-    private func setLabel(_ spans: Value, in view: LoomView) {
+    private func setLabel(_ spans: Value, in view: LoomMacPageView) {
         view.runtime.set("label", spans)
         view.updateNow()
     }

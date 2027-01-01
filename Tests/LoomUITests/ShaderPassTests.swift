@@ -226,7 +226,7 @@ final class ShaderPassTests: XCTestCase {
         }.frame(width: 48, height: 36)
         """#, trust: .app)
         let images = TwoToneImages()
-        let view = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: 48, height: 36), images: images, trust: .app)
+        let view = openPage(document: document, frame: CGRect(x: 0, y: 0, width: 48, height: 36), images: images, trust: .app)
         let state = try XCTUnwrap(view.mountedLayer("target")?.shader)
         XCTAssertTrue(state.software)
         let blurred = try softwareStill(state) { try self.softwareSample($0, 0, 0)[3] == 255 }
@@ -312,7 +312,7 @@ final class ShaderPassTests: XCTestCase {
             .frame(width: 8, height: 8).id("target")
         """#, trust: .app)
         try LoomShaderBuild.embedLibrary(&document, file: "passes.loom")
-        let view = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: 8, height: 8), trust: .app)
+        let view = openPage(document: document, frame: CGRect(x: 0, y: 0, width: 8, height: 8), trust: .app)
         let passes = try XCTUnwrap(view.mountedLayer("target")?.shader).passes
         XCTAssertEqual(passes.map(\.name), ["keepSharp", nil])
         XCTAssertEqual([passes[0].scale, passes[0].scaleY], [0.5, 0.5])

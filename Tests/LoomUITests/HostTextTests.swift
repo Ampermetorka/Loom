@@ -642,7 +642,7 @@ final class HostTextTests: HostTextTestCase {
         let dark = try layout("Dark host wraps onto several lines", width: 70, theme: .dark)
         LoomHostText.shared.register(id, dark)
 
-        view.theme = .dark
+        view.replaceTheme(.dark)
 
         XCTAssertTrue(try drawnBox(view).lines.first === dark.lines.first)
         XCTAssertEqual(view.element(id: "t")?.frame.height, dark.size.height)
@@ -665,7 +665,7 @@ final class HostTextTests: HostTextTestCase {
             }
             LoomHostText.shared.register(id, dark.withPaletteIdentity(next.identity))
             push(view, id: id, text: "Span fallback", width: 298)
-            view.theme = next
+            view.replaceTheme(next)
 
             XCTAssertTrue(try drawnBox(view).lines.first === dark.lines.first, "rebuilds: \(rebuilds)")
             XCTAssertEqual(view.element(id: "t")?.frame.height, dark.size.height, "rebuilds: \(rebuilds)")

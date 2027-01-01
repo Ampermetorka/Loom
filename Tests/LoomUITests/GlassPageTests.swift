@@ -48,7 +48,7 @@ final class GlassPageTests: XCTestCase {
     }
 
     func testThemeSwitchesReachTheGlassAndTheNativeSegments() throws {
-        try LoomView.withSoftwareSnapshot {
+        try LoomMacPageView.withSoftwareSnapshot {
             let (view, window) = try mount("""
             state tab = 0
             ZStack(alignment: .topLeading) {
@@ -66,7 +66,7 @@ final class GlassPageTests: XCTestCase {
             func dark() throws -> Bool { try XCTUnwrap(try layer(view, "glass").surface?.glass?.key).dark }
             let light = try picture()
             XCTAssertFalse(try dark())
-            view.theme = .dark
+            view.replaceTheme(.dark)
             view.updateNow()
             let night = try picture()
             XCTAssertTrue(try dark())

@@ -7,9 +7,9 @@ import XCTest
 
 final class FontDesignTests: XCTestCase {
     private func texts(_ source: String) throws -> [Element] {
-        let view = try rendered(source, width: 300, height: 300, encoded: true)
+        let view = try openPage(source, width: 300, height: 300, encoded: true)
         var out: [Element] = []
-        view.runtime.root.forEachDescendant { if $0.kind == .text { out.append($0) } }
+        view.tree.forEachDescendant { if $0.kind == .text { out.append($0) } }
         return out
     }
 

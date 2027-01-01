@@ -12,7 +12,7 @@ final class RenderBugTests: XCTestCase {
         return (view, window)
     }
 
-    func assertLayersFollowLayout(_ view: LoomView, _ label: String, file: StaticString = #filePath, line: UInt = #line) {
+    func assertLayersFollowLayout(_ view: LoomMacPageView, _ label: String, file: StaticString = #filePath, line: UInt = #line) {
         var checked = 0
         func visit(_ e: Element) {
             if e.style.hidden { return }
@@ -27,7 +27,7 @@ final class RenderBugTests: XCTestCase {
             }
             e.children.forEach(visit)
         }
-        visit(view.runtime.root)
+        visit(view.tree)
         XCTAssertGreaterThan(checked, 0, label, file: file, line: line)
     }
 

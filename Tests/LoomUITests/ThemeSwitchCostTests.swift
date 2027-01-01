@@ -88,16 +88,16 @@ final class ThemeSwitchCostTests: LoomUITestCase {
 
     func testTheSwitchedScreenLooksLikeAFreshOpenInTheNewTheme() throws {
         let switched = try makeView(.light)
-        switched.theme = .dark
+        switched.replaceTheme(.dark)
         let fresh = try makeView(.dark)
         XCTAssertEqual(pixelsOver(2, snapshot(switched), snapshot(fresh)), 0)
-        switched.theme = .light
+        switched.replaceTheme(.light)
         XCTAssertEqual(pixelsOver(2, snapshot(switched), snapshot(try makeView(.light))), 0)
     }
 
     func testRowsCreatedAfterTheSwitchUseTheNewTheme() throws {
         let switched = try makeView(.light, height: 260)
-        switched.theme = .dark
+        switched.replaceTheme(.dark)
         let fresh = try makeView(.dark, height: 260)
         for view in [switched, fresh] {
             guard let scroll = view.firstScroll() else { return XCTFail("no scroll") }

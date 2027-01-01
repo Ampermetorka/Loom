@@ -233,7 +233,7 @@ final class OverlayEffectTests: XCTestCase {
             Rect().fill("blue").frame(width: 200, height: 30).offset(x: 10, y: 100).id("row")
         }.frame(width: 300, height: 300)
         """, trust: .user)
-        let view = LoomView(document: document, frame: NSRect(x: 0, y: 0, width: 300, height: 300), trust: .user)
+        let view = openPage(document: document, frame: NSRect(x: 0, y: 0, width: 300, height: 300), trust: .user)
         let effect = TestOverlayEffect()
         view.overlayEffects = { _, _ in effect }
         view.runtime.set("size", .double(.infinity))
@@ -254,7 +254,7 @@ final class OverlayEffectTests: XCTestCase {
         on land() { landed = true }
         Text("x").id("status")
         """, trust: .app)
-        let view = LoomView(document: document, frame: NSRect(x: 0, y: 0, width: 100, height: 100), trust: .app)
+        let view = openPage(document: document, frame: NSRect(x: 0, y: 0, width: 100, height: 100), trust: .app)
         view.overlayEffects = { _, _ in TestOverlayEffect() }
         view.updateNow()
         view.runtime.handle("go", [])

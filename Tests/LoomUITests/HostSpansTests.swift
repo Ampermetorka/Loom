@@ -146,14 +146,14 @@ final class HostSpansTests: HostTextTestCase {
     func testAppDesignTextLaysOutWithTheHostFamily() throws {
         LoomTextMetrics.setHostFonts { size, _ in NSFont(name: "Menlo-Regular", size: size) ?? .systemFont(ofSize: size) }
         defer { LoomTextMetrics.setHostFonts(nil) }
-        let view = try rendered("VStack(alignment: .leading) { Text(\"Family\").font(size: 14).fontDesign(\"app\").id(\"t\") }", width: 300, height: 100)
+        let view = try openPage("VStack(alignment: .leading) { Text(\"Family\").font(size: 14).fontDesign(\"app\").id(\"t\") }", width: 300, height: 100)
         let width = try XCTUnwrap(view.element(id: "t")).frame.width
         XCTAssertEqual(width, ceil(NSAttributedString(string: "Family", attributes: [.font: try XCTUnwrap(NSFont(name: "Menlo-Regular", size: 14))]).size().width), accuracy: 1)
     }
 
     func testPrivateTextUsesSlotStyleWithoutPublishingContent() throws {
         let source = #"VStack { Media("secure").monospaced().kerning(1.5).frame(width: 180, height: 50).id("field") }.font(size: 18, weight: "medium").color(.text)"#
-        let view = try rendered(source, width: 200, height: 60)
+        let view = try openPage(source, width: 200, height: 60)
         let element = try XCTUnwrap(view.element(id: "field"))
         let font = LoomTheme.light.font(element.effectiveFont)
         let native = LoomCoreTextBackend.Label("private", font: font, kern: element.style.kerning)
@@ -339,7 +339,7 @@ final class HostSpansTests: HostTextTestCase {
         let plain = try XCTUnwrap(TextSystem.shapeSpans("Xk7-p2Qa", font: spec, theme: .light, maxWidth: 400, alignment: .leading, lineLimit: 1))
         XCTAssertEqual(shaped.size.width, plain.size.width + 1.5 * 8, accuracy: 1)
 
-        let view = try rendered("""
+        let view = try openPage("""
         VStack(alignment: .leading) {
             Text(spans: [["text": "Xk7-p2Qa", "kern": 1.5]]).font(size: 18, weight: .medium).monospaced().id("spans")
             Text { Span("Xk7-p2Qa").kerning(1.5) }.font(size: 18, weight: .medium).monospaced().id("span")

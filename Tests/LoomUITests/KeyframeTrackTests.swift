@@ -63,7 +63,7 @@ final class KeyframeTrackTests: XCTestCase {
                 XCTAssertEqual(try called("springSettle", distance, tolerance, spring.omega, spring.damping), channel.settlingTime, accuracy: 1e-12)
             }
         }
-        let view = try rendered("""
+        let view = try openPage("""
         import motion
         Rect().frame(width: 10, height: 10).keyframes(x: motion.springSamples(10, 20, 21, 0.84, 5, 0.4),
             y: [motion.springSettle(600, 0.2, 22.5, 0.74), motion.springImpulse(0.05, 20, 0.45), motion.springRemaining(0.1, 23.56, 1)], duration: 1).id("a")

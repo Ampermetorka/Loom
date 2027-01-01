@@ -33,7 +33,7 @@ final class ShaderInstanceTests: XCTestCase {
     @MainActor func testPlacedInstancesAreComputedOnTheGPUFromTheirIndex() throws {
         guard LoomShaders.isAvailable, LoomShaders.shared.instancePipeline("quad") != nil else { throw XCTSkip("Metal device and LoomUI shader library required") }
         let document = try LoomCompiler.compile(Self.placed, trust: .untrusted)
-        let view = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: 24, height: 8), trust: .untrusted)
+        let view = openPage(document: document, frame: CGRect(x: 0, y: 0, width: 24, height: 8), trust: .untrusted)
         let window = makeWindow(view)
         defer { window.close() }
         view.updateNow()

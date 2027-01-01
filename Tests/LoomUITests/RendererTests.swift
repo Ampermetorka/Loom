@@ -52,7 +52,7 @@ final class RendererTests: XCTestCase {
     #endif
 
     func testTitledButtonsHaveTheDefaultLookAndTheirOwnModifiersWin() throws {
-        let view = try rendered("""
+        let view = try openPage("""
         state off = true
         HStack {
             Button("Default") { }.id("default")
@@ -62,7 +62,7 @@ final class RendererTests: XCTestCase {
         }
         """, width: 600, height: 100)
         XCTAssertTrue(try XCTUnwrap(view.runtime.pageSession).adoptFrames(view.runtime, placed: true))
-        let plain = try XCTUnwrap(view.runtime.root.descendant(id: "default"))
+        let plain = try XCTUnwrap(view.tree.descendant(id: "default"))
         XCTAssertEqual(plain.style.background, .token("accent"))
         XCTAssertEqual(plain.style.foreground, .token("accentText"))
         XCTAssertEqual(plain.style.cornerRadius, 8)
@@ -410,7 +410,7 @@ final class InsetTests: XCTestCase {
 }
 
 final class DrawnTextBoxTests: XCTestCase {
-    private func make(_ count: String = "12", animated: Bool = false) throws -> LoomView {
+    private func make(_ count: String = "12", animated: Bool = false) throws -> LoomMacPageView {
         let animation = animated ? ".animation(0.2)" : ""
         let source = """
         state count = "\(count)"
@@ -419,7 +419,7 @@ final class DrawnTextBoxTests: XCTestCase {
             HStack(spacing: 0) { Text(count).font(size: 12, weight: .medium).color("#ffffff").padding(h: 4) }.justify(.center).frame(minWidth: 20, height: 20).background(.accent).cornerRadius(10, curve: "drawn")\(animation).id("b")
         }
         """
-        return try rendered(source, width: 200, height: 100, encoded: true)
+        return try openPage(source, width: 200, height: 100, encoded: true)
     }
 
     func testSharedBitmapFollowsTheSpanColorsOfItsTheme() throws {
@@ -565,7 +565,7 @@ final class ExtremeNumberTests: XCTestCase {
                     let node = Node(kind: kind, props: fixed.filter { $0.key != key } + [Prop(key, .expr(0))], children: [1])
                     let child = Node(kind: .rect, props: [Prop(.background, .constant("red"))])
                     let document = Document(state: [StateSlot(name: "v", initial: .null)], exprs: [Expr(code: [.slot(0)])], nodes: [node, child])
-                    let view = LoomView(document: document, frame: NSRect(x: 0, y: 0, width: 200, height: 120))
+                    let view = openPage(document: document, frame: NSRect(x: 0, y: 0, width: 200, height: 120))
                     window.contentView = view
                     for number in numbers {
                         let record = Value.record(LoomRecord(Dictionary(uniqueKeysWithValues: Self.fields.map { ($0, Value.double(number)) }).merging(Self.words) { $1 }))
@@ -594,7 +594,7 @@ final class ExtremeNumberTests: XCTestCase {
             #"Particles(engine: "spritekit", size: "nan").frame(width: 80, height: 80)"#,
             #"Particles(engine: "spritekit", size: "inf").frame(width: 80, height: 80)"#
         ] {
-            let view = LoomView(document: try LoomCompiler.compile(source, trust: .untrusted), theme: theme, frame: NSRect(x: 0, y: 0, width: 200, height: 120))
+            let view = openPage(document: try LoomCompiler.compile(source, trust: .untrusted), theme: theme, frame: NSRect(x: 0, y: 0, width: 200, height: 120))
             window.contentView = view
             view.updateNow()
             CATransaction.flush()
