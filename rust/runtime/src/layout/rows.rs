@@ -180,9 +180,34 @@ impl Waiting {
     }
 }
 
+struct Sources {
+    aligned: Range<usize>,
+    rest: Vec<usize>,
+}
+
+impl Sources {
+    fn get(&self, at: usize) -> Option<usize> {
+        if at < self.aligned.len() {
+            return Some(self.aligned.start + at);
+        }
+        self.rest.get(at - self.aligned.len()).copied().filter(|&i| i != usize::MAX)
+    }
+}
+
 impl Rows {
-    fn sources(&self, known: &[u64], old: Range<usize>, keys: &[u64], in_place: bool) -> Vec<Option<usize>> {
-        let mut sources = vec![None; keys.len()];
+    fn sources(&self, known: &[u64], old: Range<usize>, keys: &[u64], in_place: bool) -> Sources {
+        let prefix = if in_place {
+            known[old.clone()].iter().zip(keys).take_while(|(a, b)| a == b).count()
+        } else {
+            0
+        };
+        let aligned = old.start..old.start + prefix;
+        let old = aligned.end..old.end;
+        let keys = &keys[prefix..];
+        if old.is_empty() || keys.is_empty() {
+            return Sources { aligned, rest: Vec::new() };
+        }
+        let mut sources = vec![usize::MAX; keys.len()];
         let mut waiting = if in_place {
             let mut left = Vec::new();
             let mut next = old.start;
@@ -193,7 +218,7 @@ impl Rows {
                     next += 1;
                 }
                 if known[next..old.end].first() == Some(key) {
-                    *source = Some(next);
+                    *source = next;
                     next += 1;
                 }
             }
@@ -204,9 +229,11 @@ impl Rows {
             Waiting::of(known, old.filter(is_built), 0)
         };
         for (source, &key) in sources.iter_mut().zip(keys) {
-            *source = source.or_else(|| waiting.pop(key));
+            if *source == usize::MAX && let Some(index) = waiting.pop(key) {
+                *source = index;
+            }
         }
-        sources
+        Sources { aligned, rest: sources }
     }
 
     pub fn count(&self) -> usize {
@@ -293,7 +320,7 @@ impl Rows {
         } else if !middle {
             let sources = self.sources(known, 0..known.len(), keys, in_place || refresh);
             let retained = |at: usize| {
-                let old = sources.get(at).copied().flatten()?;
+                let old = sources.get(at)?;
                 let &height = self.heights.get(old)?;
                 if let Some(changes) = sparse {
                     let after = hint(at);
@@ -366,10 +393,9 @@ impl Rows {
         }
         let sources = self.sources(known, start..old_end, &keys[start..new_end], in_place);
         let middle: Vec<f64> = (start..new_end)
-            .zip(sources)
-            .map(|(at, source)| {
+            .map(|at| {
                 let hinted = hint(at);
-                match source {
+                match sources.get(at - start) {
                     Some(old) if sparse.is_some_and(|changes| prior_hint(changes, old, &hint).to_bits() == hinted.to_bits()) => {
                         self.heights[old]
                     }
@@ -784,6 +810,35 @@ mod hint_tests {
         assert_eq!(rows.reflow_through, Some(2));
         apply_reflow(&mut rows);
         assert_eq!(rows.offsets, [0.0, 10.0, 20.0, 40.0, 50.0, 60.0, 70.0]);
+    }
+
+    #[test]
+    fn aligned_height_sources_need_no_entries_even_with_an_inserted_tail() {
+        let rows = Rows::default();
+        let known = [90, 10, 20, 10];
+        let keys = [10, 20, 10, 30];
+        for end in 1..=known.len() {
+            let sources = rows.sources(&known, 1..end, &keys, true);
+            assert_eq!(sources.rest.capacity(), 0);
+            for at in 0..=keys.len() {
+                assert_eq!(sources.get(at), (at + 1 < end).then_some(at + 1));
+            }
+        }
+        assert_eq!(rows.sources(&known, 1..4, &[], false).rest.capacity(), 0);
+    }
+
+    #[test]
+    fn a_moved_duplicate_keeps_its_source_after_the_aligned_rows() {
+        let mut rows = Rows::default();
+        let known = [90, 10, 20, 10, 30, 10, 20];
+        rows.elements = vec![0, 1, 2, NIL, 4, 5, 6];
+        let keys = [10, 20, 30, 10, 10, 20, 90];
+        let sources = rows.sources(&known, 1..7, &keys, true);
+        assert_eq!(sources.aligned, 1..3);
+        assert_eq!(sources.rest.len(), 5);
+        assert_eq!([0, 1, 2, 3, 4, 5, 6].map(|i| sources.get(i)), [Some(1), Some(2), Some(4), Some(5), Some(3), Some(6), None]);
+        let built = rows.sources(&known, 1..7, &keys, false);
+        assert_eq!([0, 1, 2, 3, 4, 5, 6].map(|i| built.get(i)), [Some(1), Some(2), Some(4), Some(5), None, Some(6), None]);
     }
 
     #[test]
