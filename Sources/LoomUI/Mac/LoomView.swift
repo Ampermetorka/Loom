@@ -2820,19 +2820,19 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
         return step.consumed
     }
 
-    private func strip(taking event: NSEvent, at p: CGPoint) -> Element? {
+    private func strip(taking event: NSEvent, at p: CGPoint) -> (Element, CGFloat)? {
         guard runtime.document.has(.hscroll), let page = rustPage, page.isLive, let turn = page.stripTurn(event, at: p, replayed: event === replayingWheel) else { return nil }
         if turn.reset { releasedStripEvents = turn.release ? bufferedStripEvents : [] }
         if turn.clear { bufferedStripEvents.removeAll() }
         if turn.hold { bufferedStripEvents.append(event) }
-        return turn.strip
+        return turn.move
     }
 
     private func scrollWheelPastSegments(_ event: NSEvent, at p: CGPoint) {
-        if let strip = strip(taking: event, at: p) {
+        if let (strip, distance) = strip(taking: event, at: p) {
             guard shouldScroll?(event) ?? true, !stretchStrip(strip, with: event) else { return }
             let previous = strip.scrollPosition
-            scroll(strip, byX: LoomLayerScrolling.wheelDistance(event, strip: strip))
+            scroll(strip, byX: distance)
             if strip.scrollPosition != previous { refreshHover(scrolled: strip) }
             return
         }
@@ -3042,10 +3042,6 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
     public func scroll(_ e: Element, byX dx: CGFloat) {
         if e === stretchedStrip { endStripStretch() }
         moveScroll(e, by: dx)
-    }
-
-    func navigateScroll(_ e: Element, by dy: CGFloat) {
-        moveScroll(e, by: dy)
     }
 
     func moveScroll(_ e: Element, by dy: CGFloat) {

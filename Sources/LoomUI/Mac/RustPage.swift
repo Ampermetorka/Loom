@@ -1479,12 +1479,13 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
         if bits & 2 != 0 { surface = nil; sync(.scroll); flushPendingSync() }
         return (consumed, bits & 4 != 0, bits & 8 != 0, bits & 16 != 0)
     }
-    func stripTurn(_ event: NSEvent, at p: CGPoint, replayed: Bool) -> (strip: Element?, hold: Bool, clear: Bool, release: Bool, reset: Bool)? {
+    func stripTurn(_ event: NSEvent, at p: CGPoint, replayed: Bool) -> (move: (Element, CGFloat)?, hold: Bool, clear: Bool, release: Bool, reset: Bool)? {
         guard !places.isEmpty, var reply = observe([.string("stripTurn"), .double(p.x), .double(p.y)] + slideArgs + [
             .int(Int(bitPattern: event.phase.rawValue)), .int(Int(bitPattern: event.momentumPhase.rawValue)),
             .double(event.scrollingDeltaX), .double(event.scrollingDeltaY), .bool(event.hasPreciseScrollingDeltas), .bool(replayed)
         ]), let bits = reply.byte() else { return nil }
-        return (reply.count().flatMap(scrollElement), bits & 1 != 0, bits & 2 != 0, bits & 4 != 0, bits & 8 != 0)
+        let move = reply.count().flatMap(scrollElement).flatMap { strip in reply.double().map { (strip, CGFloat($0)) } }
+        return (move, bits & 1 != 0, bits & 2 != 0, bits & 4 != 0, bits & 8 != 0)
     }
     func stripMove(_ question: [Value]) -> (offset: CGFloat, settling: Bool)? {
         guard isLive, var reply = observe(question), let offset = reply.double(), let settling = reply.byte() else { return nil }
