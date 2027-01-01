@@ -107,7 +107,7 @@ fn a_code_editor_takes_its_events_and_the_host_gets_the_rest_in_order() {
     let editor = Editor::open("meta codeEditor = true", 2);
     assert_eq!(editor.send("open", &[text("let a = 1"), flag(true), text("plain")]), [""; 0]);
     assert_eq!(editor.text(), text("let a = 1"));
-    assert_eq!(editor.send("insert", &[text("x")]), ["after", "changed", "complete"]);
+    assert_eq!(editor.send("insert", &[text("x")]), ["after", "changed"]);
     assert_eq!(editor.text(), text("xlet a = 1"));
 }
 
