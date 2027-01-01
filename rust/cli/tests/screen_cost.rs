@@ -32,6 +32,25 @@ fn assert_over_budget(report: &Value, regressions: &Value) {
 }
 
 #[test]
+fn the_cost_of_a_loop_names_its_line() {
+    let dir = Folder::new();
+    let file = dir.join("rows.loom");
+    let page =
+        "state items = [1, 2]\nVStack {\n    for item in items key item { Text(\"Row\") }\n}\n";
+    fs::write(&file, page).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_loomc"))
+        .arg("check")
+        .arg(&file)
+        .output()
+        .unwrap();
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        text.contains("rows.loom:3:5 — forEach workPerRow="),
+        "{text}"
+    );
+}
+
+#[test]
 fn over_budget_screen_reports_cost_in_text_and_cli_json() {
     let dir = Folder::new();
     let file = dir.join("bad.loom");

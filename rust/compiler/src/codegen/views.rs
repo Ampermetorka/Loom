@@ -321,6 +321,14 @@ fn collect_free(names: &[&str], stmts: &[Stmt], bound: &HashSet<String>, found: 
 }
 
 impl Codegen<'_> {
+    fn add_at(&mut self, loc: Option<Location>, node: Node, scope: &Scope) -> i32 {
+        let index = self.add(node);
+        if let (Some(loc), Some(sites)) = (loc, &mut self.view_sites) {
+            sites.symbols.node_sites.insert(index, sites.site(loc, scope.module()));
+        }
+        index
+    }
+
     pub(super) fn views(&mut self, list: &[View], scope: &Scope) -> Result<Vec<i32>> {
         self.spend(list.len(), None)?;
         let mut out = Vec::new();
@@ -333,6 +341,7 @@ impl Codegen<'_> {
             }
             let inner = scope.child();
             let mut props: Vec<Prop> = Vec::new();
+            let mut first = None;
             while i < list.len() && props.len() < 64 {
                 let View::Local(name, e, l, declared) = &list[i] else { break };
                 if self.branches.tracking() {
@@ -368,6 +377,7 @@ impl Codegen<'_> {
                     }
                     let reference = self.expr_ref(e, &inner)?;
                     props.push(Prop::new(PropKey::Items, PropValue::Expr(reference)));
+                    first.get_or_insert(*l);
                     inner.bind_local(name, false);
                 }
                 inner.mark_let(name);
@@ -380,7 +390,7 @@ impl Codegen<'_> {
             } else if !rest.is_empty() {
                 let mut node = Node::new(NodeKind::Bind, props, rest);
                 node.locals = scope.local_count().clamp(0, 255) as u8;
-                out.push(self.add(node));
+                out.push(self.add_at(first, node, scope));
             }
             return Ok(out);
         }
@@ -515,11 +525,8 @@ impl Codegen<'_> {
                     let pick = if c.is_truthy() { children.first() } else { children.get(1) };
                     return Ok(pick.map(|&p| self.nodes[p as usize].children.clone()).unwrap_or_default());
                 }
-                Ok(vec![self.add(Node::new(
-                    NodeKind::Conditional,
-                    vec![Prop::new(PropKey::Condition, condition)],
-                    children,
-                ))])
+                let props = vec![Prop::new(PropKey::Condition, condition)];
+                Ok(vec![self.add_at(location_of(cond), Node::new(NodeKind::Conditional, props, children), scope)])
             }
             View::ForEach { inline: true, item, index, items, body, loc, .. } => {
                 let Some((elements, origin)) = self.unrolled_items(items, scope) else {
@@ -702,7 +709,7 @@ impl Codegen<'_> {
         let mut node = Node::new(NodeKind::ForEach, props, children.clone());
         node.locals = base.clamp(0, 255) as u8;
         let is_dynamic = matches!(node.props[0].value, PropValue::Expr(_));
-        let index_node = self.add(node);
+        let index_node = self.add_at(Some(loc), node, scope);
         if reorderable {
             for e in &mut self.exprs[first_expr..] {
                 for i in &mut e.code {

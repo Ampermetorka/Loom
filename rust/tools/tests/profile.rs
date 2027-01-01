@@ -54,6 +54,45 @@ ScrollView {
 }
 
 #[test]
+fn a_loop_a_condition_and_a_let_are_named_with_their_lines() {
+    let root = std::env::temp_dir().join(format!("loom-profile-lines-{}", std::process::id()));
+    fs::create_dir_all(&root).unwrap();
+    let file = root.join("page.loom");
+    let page = r#"state parts = [3, 1, 2]
+component Rows(items) {
+    for item in reversed(items) key item * 10 { Text("\(item)") }
+}
+VStack {
+    for part in parts key part {
+        let double = part * 2
+        if double > 2 { Text("\(double)") }
+    }
+    Rows(items: parts)
+}
+"#;
+    fs::write(&file, page).unwrap();
+    let report = command(&[file.to_str().unwrap().into(), "--json".into()]).unwrap();
+    let report = json::parse(&report).unwrap();
+    let rows = report.field("functions").as_list().unwrap()[0].field("rows").as_list().unwrap();
+    let mut lines: Vec<_> = rows
+        .iter()
+        .map(|row| (row.string("name").unwrap(), row.field("site").integer("line")))
+        .filter(|(name, _)| !name.starts_with("text."))
+        .collect();
+    lines.sort_unstable();
+    let expected = [
+        ("bind.items", Some(7)),
+        ("conditional.condition", Some(8)),
+        ("forEach.items", Some(6)),
+        ("forEach.items in Rows", Some(3)),
+        ("forEach.key", Some(6)),
+        ("forEach.key in Rows", Some(3)),
+    ];
+    assert_eq!(lines, expected);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn changing_one_progress_value_keeps_the_other_rows_keys_and_heights() {
     let root = std::env::temp_dir().join(format!("loom-profile-list-{}", std::process::id()));
     fs::create_dir_all(&root).unwrap();
