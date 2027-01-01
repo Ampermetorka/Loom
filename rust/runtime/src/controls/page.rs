@@ -725,8 +725,12 @@ fn read_properties_iter<'a>(
                 | Element::Chart | Element::ChartPreview | Element::ChartLegend
         );
     let color = |value| Color::named(values, value).map(|name| name.is_some());
+    let mut corners = Value::Null;
     for p in iter {
         let v = p.value;
+        if p.key == 109 {
+            corners = v;
+        }
         has_fill |= matches!(p.key, 75 | 79 | 80 | 87 | 135) && v != Value::Null;
         match p.key {
             17 => has_background = color(v)?,
@@ -926,7 +930,7 @@ fn read_properties_iter<'a>(
     target.covers |= has_background;
     has_fill |= has_background || target.hover_color;
     if node.clips {
-        node.clip_radius = target.corner_radius as f32;
+        node.clip_radii = clip_radii(values, corners, target.corner_radius)?;
     }
     let is_stack = matches!(
         kind,
@@ -956,6 +960,27 @@ fn read_properties_iter<'a>(
         _ => true,
     };
     Ok(z)
+}
+
+fn clip_radii(values: Values<'_>, corners: Value, radius: f64) -> Result<[f32; 4]> {
+    let Value::Record(id) = corners else {
+        return Ok([radius as f32; 4]);
+    };
+    let (keys, vals) = values.record(id)?;
+    let mut all = radius;
+    let mut named = [None; 4];
+    for (&key, &val) in keys.iter().zip(vals) {
+        let Some(number) = values.double(val).filter(|number| !number.is_nan()) else { continue };
+        match values.string(key)? {
+            "all" => all = number,
+            "topLeading" => named[0] = Some(number),
+            "topTrailing" => named[1] = Some(number),
+            "bottomTrailing" => named[2] = Some(number),
+            "bottomLeading" => named[3] = Some(number),
+            _ => (),
+        }
+    }
+    Ok(named.map(|corner| corner.unwrap_or(all).max(0.) as f32))
 }
 
 fn translation_offset(poses: &[ProjectivePose], node: &HitNode) -> (f64, f64) {
@@ -1690,6 +1715,10 @@ impl ControlPage {
                 }
             };
             let target = self.targets.last_mut().unwrap();
+            if target.rtl && !target.control.mirrored {
+                let [top_leading, top_trailing, bottom_trailing, bottom_leading] = node.clip_radii;
+                node.clip_radii = [top_trailing, top_leading, bottom_leading, bottom_trailing];
+            }
             if n.kind == Element::CodeField {
                 target.code_cells = tree.style(e).columns.max(1);
             }

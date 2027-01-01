@@ -131,7 +131,7 @@ pub struct HitNode {
     pub lazy: Option<u32>,
     pub round_hit: bool,
     pub mask: Option<crate::display::MaskKind>,
-    pub clip_radius: f32,
+    pub clip_radii: [f32; 4],
     pub hit_through: bool,
     pub clips: bool,
     pub invisible: bool,
@@ -358,7 +358,14 @@ fn inside_foreground_clip(node: &HitNode, inside: bool, p: Point) -> bool {
         if !inside {
             return false;
         }
-        let r = f64::from(node.clip_radius).min(frame.width.min(frame.height) / 2.);
+        let [top_leading, top_trailing, bottom_trailing, bottom_leading] = node.clip_radii;
+        let radius = match (p.x < frame.width / 2., p.y < frame.height / 2.) {
+            (true, true) => top_leading,
+            (false, true) => top_trailing,
+            (false, false) => bottom_trailing,
+            (true, false) => bottom_leading,
+        };
+        let r = f64::from(radius).min(frame.width.min(frame.height) / 2.);
         if r > 0. && !rounded(frame, r) {
             return false;
         }
