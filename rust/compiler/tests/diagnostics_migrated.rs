@@ -53,7 +53,7 @@ Row(
         width: 100,
         hieght: 20
     )"#,
-            "4:9: unknown modifier argument .frame(hieght:)",
+            "4:9: unknown modifier argument .frame(hieght:) (did you mean height:?)",
         ),
         (
             r#"Chart(

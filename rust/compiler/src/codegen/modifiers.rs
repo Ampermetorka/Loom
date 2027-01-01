@@ -1,7 +1,7 @@
 mod physics;
 use crate::{Prop, PropKey, PropValue, Value};
 
-use super::lint::edit_distance;
+use super::lint::{edit_distance, near_argument};
 use super::{Codegen, Result, Scope, error, refuse};
 use crate::features::{self, Kind};
 use crate::syntax::{Arg, ArgValue, Expr as Ast, Location, LoomType, Modifier, Stmt};
@@ -290,6 +290,19 @@ fn names_value(name: &str, label: &str) -> bool {
         "xyz" => matches!(name, "position"),
         _ => false,
     }
+}
+
+fn modifier_labels(name: &str) -> Option<&'static [&'static str]> {
+    Some(match name {
+        "onLongPress" => &["delay"],
+        "counter" => &["count", "kerned", "reversed"],
+        "padding" | "margin" => &["horizontal", "vertical", "top", "bottom", "leading", "left", "trailing", "right", "all"],
+        "lineHeight" => &["points", "multiple"],
+        "border" => &["width", "color", "dash", "background"],
+        "accessibility" => &["label", "role", "value", "help", "selected", "unclippedFrame"],
+        "offset" | "scale" => &[],
+        _ => return None,
+    })
 }
 
 fn similar_modifiers(name: &str) -> String {
@@ -1238,8 +1251,12 @@ impl Codegen<'_> {
                     let message = format!("unknown modifier .{}{}", m.name, similar_modifiers(&m.name));
                     return Err(error(message, Some(m.loc)));
                 }
+                let own = modifier_labels(&m.name);
+                let near = a.label.as_deref().map_or_else(String::new, |label| {
+                    near_argument(label, own.unwrap_or_default(), own.is_none())
+                });
                 return Err(error(
-                    format!("unknown modifier argument .{}({}:)", m.name, a.label.as_deref().unwrap_or("_")),
+                    format!("unknown modifier argument .{}({}:){near}", m.name, a.label.as_deref().unwrap_or("_")),
                     Some(loc),
                 ));
             };

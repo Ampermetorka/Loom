@@ -1,3 +1,4 @@
+use crate::document::PROP_ALIASES;
 use crate::{BinaryOp, ColorRef, EachOp, NodeKind, Prop, PropKey, PropValue, Value};
 
 use super::{Codegen, PRELUDE_BASE, Scope, error};
@@ -219,6 +220,29 @@ pub(crate) fn edit_distance(a: &str, b: &str) -> usize {
         std::mem::swap(&mut previous, &mut current);
     }
     previous[y.len()]
+}
+
+pub(crate) fn near_argument(label: &str, own: &[&str], takes_properties: bool) -> String {
+    let written = label.to_lowercase();
+    let count = written.chars().count();
+    if count < 3 {
+        return String::new();
+    }
+    let limit = if count == 3 { 1 } else { 2.max(count / 3) };
+    let properties = PropKey::ALL.iter().filter_map(|&key| (PropKey::named(key.name()) == Some(key)).then(|| key.name()));
+    let aliases = PROP_ALIASES.iter().map(|&(alias, _)| alias);
+    own.iter()
+        .copied()
+        .chain(properties.chain(aliases).filter(|_| takes_properties))
+        .filter(|name| !matches!(*name, "condition" | "key" | "physics" | "scene3d" | "node3d" | "panel3d" | "maskContent"))
+        .filter_map(|name| {
+            let lower = name.to_lowercase();
+            let distance = edit_distance(&written, &lower);
+            let shared = lower.chars().zip(written.chars()).take_while(|(a, b)| a == b).count();
+            (distance <= limit && shared > 0).then_some((distance, std::cmp::Reverse(shared), name))
+        })
+        .min()
+        .map_or_else(String::new, |(_, _, name)| format!(" (did you mean {name}:?)"))
 }
 
 fn literal_color_token(m: &Modifier) -> Option<String> {

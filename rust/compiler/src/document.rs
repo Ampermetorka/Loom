@@ -484,7 +484,7 @@ impl NodeKind {
     }
 }
 
-const PROP_ALIASES: &[(&str, PropKey)] = &[
+pub(crate) const PROP_ALIASES: &[(&str, PropKey)] = &[
     ("action", PropKey::OnTap),
     ("alignment", PropKey::Align),
     ("color", PropKey::Foreground),

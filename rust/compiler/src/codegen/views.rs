@@ -5,6 +5,7 @@ use std::rc::Rc;
 use crate::{BinaryOp, ColorRef, Instr, Node, NodeKind, Prop, PropKey, PropValue, Value};
 
 use super::exprs::location_of;
+use super::lint::near_argument;
 use super::{
     Codegen, CompileError, ComponentSlots, MAX_LOCALS, PRELUDE_BASE, Result, Scope, SlotBinding, error, refuse,
 };
@@ -1519,7 +1520,8 @@ impl Codegen<'_> {
                 (K::Waveform, "played") => put(self, PropKey::Tint)?,
                 _ => {
                     let Some(key) = PropKey::named(label) else {
-                        return Err(error(format!("unknown argument {label}"), Some(loc)));
+                        let near = near_argument(label, element_labels(kind), true);
+                        return Err(error(format!("unknown argument {label}{near}"), Some(loc)));
                     };
                     let value = self.prop_value(e, scope)?;
                     self.lint_theme(key, &value, e, scope, loc);
@@ -2077,3 +2079,27 @@ fn check_scroll_insets(kind: NodeKind, props: &[Prop], loc: Location) -> Result<
 }
 
 pub(super) use super::modifiers::{argument_action_key, color_modifier, titled_button_style, unknown_action_argument};
+
+fn element_labels(kind: NodeKind) -> &'static [&'static str] {
+    use NodeKind as K;
+    match kind {
+        K::TextField => &["text"],
+        K::SearchField => &["text", "chrome"],
+        K::TokenField => &["text", "chrome", "tokens", "failed"],
+        K::Slider => &["value"],
+        K::Toggle | K::RadioButton => &["isOn"],
+        K::CheckBox => &["isOn", "mixed"],
+        K::CodeField => &["code", "chrome", "count"],
+        K::Vstack | K::Hstack | K::Zstack => &["alignment"],
+        K::Hscroll => &["reveal", "offset", "wheel"],
+        K::Scroll => &["offset"],
+        K::Media => &["state"],
+        K::FireTimer => &["deadline", "timeout", "colors", "disc", "paused", "sparksWhilePaused"],
+        K::ColorPicker => &["color"],
+        K::TimePicker => &["time"],
+        K::PieChart => &["items"],
+        K::KeyEntry => &["text", "selection"],
+        K::Waveform => &["from", "to", "outside", "played"],
+        _ => &[],
+    }
+}
