@@ -198,7 +198,7 @@ func adoptPlacedRows(_ view: LoomView) -> Bool {
     return view.runtime.pageSession?.adoptFrames(view.runtime, placed: true) == true
 }
 
-func set(_ view: LoomView, _ name: String, _ value: Value) {
+func set(_ view: any LoomPageView, _ name: String, _ value: Value) {
     view.runtime.set(name, value)
     view.updateNow()
 }
@@ -241,7 +241,7 @@ func event(_ view: NSView, _ type: NSEvent.EventType, _ p: CGPoint, clicks: Int 
     NSEvent.mouseEvent(with: type, location: view.convert(p, to: nil), modifierFlags: flags, timestamp: time ?? ProcessInfo.processInfo.systemUptime, windowNumber: view.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: clicks, pressure: pressure)!
 }
 
-func hoverPointer(_ view: LoomView, _ p: CGPoint) {
+func hoverPointer(_ view: any LoomPageView, _ p: CGPoint) {
     view.mouseMoved(with: event(view, .mouseMoved, p, clicks: 0, pressure: 0))
 }
 
@@ -392,11 +392,11 @@ func loomLayer(in layer: CALayer) -> LoomLayer? {
 
 func layer(_ view: LoomView, _ id: String) throws -> LoomLayer { try XCTUnwrap(view.mountedLayer(id)) }
 
-func slot(_ view: LoomView, _ name: String) -> Value {
+func slot(_ view: any LoomPageView, _ name: String) -> Value {
     view.runtime.value(of: name) ?? .null
 }
 
-func field(_ view: LoomView, _ name: String, _ key: String) -> Double? {
+func field(_ view: any LoomPageView, _ name: String, _ key: String) -> Double? {
     guard case let .record(r) = slot(view, name) else { return nil }
     return r[key]?.asDouble
 }
@@ -532,12 +532,12 @@ func click(_ view: LoomView, _ p: CGPoint) {
     view.mouseUp(with: event(view, .leftMouseUp, p))
 }
 
-func list(_ view: LoomView, _ name: String) -> [Value] {
+func list(_ view: any LoomPageView, _ name: String) -> [Value] {
     if case let .list(items)? = view.runtime.value(of: name) { return items }
     return []
 }
 
-func open(_ view: LoomView) {
+func open(_ view: any LoomPageView) {
     view.runtime.set("open", .bool(true))
     view.updateNow()
 }
@@ -555,7 +555,7 @@ func fill(_ view: LoomView, _ id: String) throws -> CGColor? {
     (try XCTUnwrap(view.element(id: id)).renderObject as? CALayer)?.backgroundColor
 }
 
-func integer(_ view: LoomView, _ name: String) -> Int {
+func integer(_ view: any LoomPageView, _ name: String) -> Int {
     view.runtime.value(of: name)?.asInt ?? -1
 }
 
@@ -563,7 +563,7 @@ func color(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat, _ alpha: CGFloat =
     CGColor(srgbRed: red, green: green, blue: blue, alpha: alpha)
 }
 
-func int(_ view: LoomView, _ name: String) -> Int { view.runtime.value(of: name)?.asInt ?? -1 }
+func int(_ view: any LoomPageView, _ name: String) -> Int { view.runtime.value(of: name)?.asInt ?? -1 }
 
 func rows(_ list: Element) -> [Int: Element] {
     Dictionary(uniqueKeysWithValues: list.children.compactMap { row in row.locals.last?.asInt.map { ($0, row) } })

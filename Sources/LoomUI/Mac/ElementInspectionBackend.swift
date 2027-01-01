@@ -62,7 +62,8 @@ extension Document {
         guard let session = rowSession else { return nil }
         if hasPendingUpdate { updateNow() }
         var branch: [Element] = []
-        session.document.inspect(true, { session.handle?.observe($0) }) { _, element, depth, _ in
+        session.document.inspect(true, { session.handle?.observe($0) }) { identity, element, depth, _ in
+            readScroll(of: element, identity)
             branch.removeLast(max(0, branch.count - depth))
             element.adoptSlot(element.frame, under: branch.last)
             branch.last?.children.append(element)
@@ -70,6 +71,11 @@ extension Document {
             return true
         }
         return branch.first
+    }
+
+    package func readScroll(of element: Element, _ identity: UInt64) {
+        guard element.kind.isScroll, let scroll = LoomPageScroll(rowSession?.handle, named: element.style.id), scroll.identity == identity else { return }
+        (element.scrollOffset, element.contentSize) = (scroll.scrollOffset, scroll.contentSize)
     }
 
     package func automationElement(_ id: String, in root: Element) -> Element? {
