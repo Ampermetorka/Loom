@@ -94,30 +94,30 @@ extension LoomTextEditor {
         return found.length > 0 ? NSRange(location: found.location, length: found.length) : nil
     }
 
-    static func setting(_ toggle: LoomEditorChecking) -> ReferenceWritableKeyPath<LoomTextEditor, Bool>? {
-        switch toggle {
-        case LOOM_CHECK_SPELLING: return \.isContinuousSpellCheckingEnabled
-        case LOOM_CHECK_GRAMMAR: return \.isGrammarCheckingEnabled
-        case LOOM_CHECK_CORRECTION: return \.isAutomaticSpellingCorrectionEnabled
-        case LOOM_CHECK_QUOTES: return \.isAutomaticQuoteSubstitutionEnabled
-        case LOOM_CHECK_DASHES: return \.isAutomaticDashSubstitutionEnabled
-        case LOOM_CHECK_REPLACEMENT: return \.isAutomaticTextReplacementEnabled
-        case LOOM_CHECK_SMART: return \.smartInsertDeleteEnabled
-        case LOOM_CHECK_LINKS: return \.isAutomaticLinkDetectionEnabled
-        case LOOM_CHECK_DETECTORS: return \.isAutomaticDataDetectionEnabled
+    static func checkingSetting(_ name: String) -> ReferenceWritableKeyPath<LoomTextEditor, Bool>? {
+        switch name {
+        case "toggleContinuousSpellChecking:": return \.isContinuousSpellCheckingEnabled
+        case "toggleGrammarChecking:": return \.isGrammarCheckingEnabled
+        case "toggleAutomaticSpellingCorrection:": return \.isAutomaticSpellingCorrectionEnabled
+        case "toggleAutomaticQuoteSubstitution:": return \.isAutomaticQuoteSubstitutionEnabled
+        case "toggleAutomaticDashSubstitution:": return \.isAutomaticDashSubstitutionEnabled
+        case "toggleAutomaticTextReplacement:": return \.isAutomaticTextReplacementEnabled
+        case "toggleSmartInsertDelete:": return \.smartInsertDeleteEnabled
+        case "toggleAutomaticLinkDetection:": return \.isAutomaticLinkDetectionEnabled
+        case "toggleAutomaticDataDetection:": return \.isAutomaticDataDetectionEnabled
         default: return nil
         }
     }
 
+    static func isCheckingCommand(_ name: String) -> Bool {
+        checkingSetting(name) != nil || ["checkSpelling:", "showGuessPanel:", "ignoreSpelling:", "learnSpelling:", "changeSpelling:"].contains(name)
+    }
+
     func performTextAction(_ name: String) -> Bool? {
         if let change = TextEditorCaseChange(rawValue: name) { return changeCase(change) }
-        let checking = command(name).checking
-        if let key = Self.setting(checking) {
-            self[keyPath: key].toggle()
-            return true
-        }
-        if checking == LOOM_CHECK_NEXT { return selectNextMisspelling() }
+        if let key = Self.checkingSetting(name) { self[keyPath: key].toggle(); return true }
         switch name {
+        case "checkSpelling:": return selectNextMisspelling()
         case "replaceQuotesInSelection:": return replaceInSelection(.quote)
         case "replaceDashesInSelection:": return replaceInSelection(.dash)
         case "replaceTextInSelection:": return replaceInSelection(.replacement)

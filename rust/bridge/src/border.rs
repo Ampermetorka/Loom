@@ -1797,12 +1797,6 @@ mod tests {
     }
 
     #[test]
-    fn a_navigation_swipe_keeps_its_bridge_codes() {
-        assert_eq!(loom_nav_swipe(true, 1, 5, true), 6);
-        assert_eq!(loom_nav_swipe(true, 3, 2, false), 9);
-    }
-
-    #[test]
     fn editing_an_initialized_buffer_keeps_the_background_and_checks_both_ranges() {
         let mut out = [4u32, 9];
         let at = out.as_mut_ptr();
@@ -4718,9 +4712,7 @@ control_calls! {
 
 control_calls! {
     fn loom_nav_frame(input:nav::Layout) -> nav::PageFrame = nav::PageFrame::default(), input.frame();
-    fn loom_nav_columns(w:f64,l:f64,t:f64,k:f64,rtl:bool,own:f64,host:f64,reserved:bool,hosted:bool) -> nav::Columns = nav::Columns::default(), nav::columns(w,l,t,k,rtl,own,host,reserved,hosted);
     fn loom_nav_advance(swipe:nav::SwipeUpdate,event:u64,x:f64,y:f64,time:f64,inverted:bool,rtl:bool,width:f64,flings:bool) -> nav::SwipeUpdate = nav::SwipeUpdate::default(), nav::advance(swipe,event,x,y,time,inverted,rtl,width,flings);
-    fn loom_nav_swipe(back:bool,phase:u8,previous:u8,answer:bool) -> u8 = 0, nav::navigate(back,phase,previous,answer);
 }
 
 control_calls! {
@@ -4840,13 +4832,6 @@ control_calls! {
         lend(names, length, |names| lend(sizes, count, |sizes| lend(values, count, |values| split::set_tokens(id, names, sizes, values))));
     fn loom_split_tell(id:u64,page:u64,host:split::LoomSplitHost,ask:split::LoomSplitAsk,panes:*const split::LoomSplitInsets,count:usize) -> split::LoomSplitPlan = Default::default(),
         lend(panes, count, |panes| split::tell(id, page, host, ask, panes));
-}
-
-use loom_runtime::controls::editor_menu;
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_editor_decide(name: *const c_char, length: usize, editable: bool, text_length: usize, selected: bool) -> editor_menu::Decision {
-    guard(editor_menu::Decision::default(), || shown_string(name.cast(), length, |s| Some(editor_menu::decide(s, editable, text_length, selected))).unwrap_or_default())
 }
 
 #[cfg(test)]

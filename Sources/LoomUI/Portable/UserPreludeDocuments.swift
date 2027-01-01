@@ -1,4 +1,3 @@
-import CLoomBridge
 import Foundation
 import LoomCore
 
@@ -63,12 +62,18 @@ extension LoomUserPrelude {
         mutating func keep(_ memo: Resolved, id: String, use: Use) -> Resolved {
             let old = documents.lastIndex { $0.id == id }
             if let old, documents[old].memo.key == memo.key { return documents[old].memo }
-            let plan = loom_prelude_retain(documents.map { Int64($0.memo.cost) }, count, old ?? -1,
-                                           Int64(memo.cost), maxCount, Int64(maxCost), use != .prewarm(evicting: false))
-            if plan.replace, let old { documents.remove(at: old) }
-            documents.removeFirst(plan.evictions)
-            epoch &+= plan.evictions + (plan.replace ? 1 : 0)
-            if plan.retain { documents.append((id, memo)) }
+            let limit = max(0, maxCount)
+            var bytes = cost + memo.cost, evictions = 0
+            if use == .prewarm(evicting: false), count >= limit || bytes > maxCost { return memo }
+            if let old { bytes -= documents.remove(at: old).memo.cost; epoch &+= 1 }
+            guard limit > 0, memo.cost <= maxCost else { return memo }
+            while evictions < documents.count, documents.count - evictions >= limit || bytes > maxCost {
+                bytes -= documents[evictions].memo.cost
+                evictions += 1
+            }
+            documents.removeFirst(evictions)
+            epoch &+= evictions
+            documents.append((id, memo))
             return memo
         }
 

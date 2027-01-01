@@ -26,12 +26,9 @@ bool loom_stack_unlock(uint64_t stack, uint64_t turn);
 LoomStackSwipe loom_stack_swipe(LoomStageInput stage, LoomRouteInput active, LoomRouteInput previous, double shift, double delta);
 typedef struct { LoomControlRect rect; double offset, keep; } LoomPagePlacement;
 typedef struct { double width, height, host, inset, overflow, left, top, right, bottom, requested, reserve, bar; bool behind, absorbs, full, resize, show, swipe, update, tied; } LoomPageLayoutInput;
-typedef struct { double leading, trailing, headerX, width; } LoomHeaderColumns;
 typedef struct { double distance, velocity, time, finger; uint8_t phase; bool back, moved, starts; } LoomSwipeUpdate;
 LoomPagePlacement loom_nav_frame(LoomPageLayoutInput input);
-LoomHeaderColumns loom_nav_columns(double width, double leading, double trailing, double keep, bool rtl, double own, double host, bool reserved, bool hosted);
 LoomSwipeUpdate loom_nav_advance(LoomSwipeUpdate swipe, uint64_t event, double x, double y, double time, bool inverted, bool rtl, double width, bool flings);
-uint8_t loom_nav_swipe(bool back, uint8_t phase, uint8_t previous, bool answer);
 typedef struct { double reserved, bottom, top, overflow; bool returns; } LoomHeaderStep;
 LoomHeaderStep loom_nav_header(double reserved, double bottom, double height, double realHeight, uint64_t id);
 

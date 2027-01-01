@@ -1,4 +1,3 @@
-import CLoomBridge
 import Foundation
 import LoomCore
 import LoomGeometry
@@ -292,23 +291,24 @@ public class LoomTextEditor: NSObject {
         select(range)
     }
 
-    func command(_ name: String) -> LoomEditorDecision {
-        loom_editor_decide(name, name.utf8.count, isEditable, length, anchor != head)
-    }
-
     func validation(_ name: String) -> (allowed: Bool?, toggle: Bool?) {
-        let decision = command(name)
+        if let key = Self.checkingSetting(name) { return (true, self[keyPath: key]) }
         let allowed: Bool?
-        switch decision.permission {
-        case LOOM_EDITOR_ALLOW: allowed = true
-        case LOOM_EDITOR_DENY: allowed = false
-        case LOOM_EDITOR_PASTE: allowed = canPaste
-        case LOOM_EDITOR_UNDO: allowed = history.canUndo
-        case LOOM_EDITOR_REDO: allowed = history.canRedo
-        case LOOM_EDITOR_SPEAKING: allowed = isSpeaking
+        switch name {
+        case "checkSpelling:", "showGuessPanel:", "selectAll:", "startSpeaking:": allowed = length > 0
+        case "ignoreSpelling:", "learnSpelling:", "changeSpelling:": allowed = isEditable
+        case "copy:": allowed = anchor != head
+        case "cut:", "delete:": allowed = isEditable && anchor != head
+        case "paste:", "pasteAsPlainText:": allowed = isEditable && canPaste
+        case "undo:": allowed = isEditable && history.canUndo
+        case "redo:": allowed = isEditable && history.canRedo
+        case "stopSpeaking:": allowed = isSpeaking
+        case "toggleBoldface:", "toggleItalics:", "toggleUnderline:": allowed = false
+        case "uppercaseWord:", "lowercaseWord:", "capitalizeWord:", "replaceQuotesInSelection:", "replaceDashesInSelection:", "replaceTextInSelection:": allowed = isEditable && length > 0
+        case "orderFrontSubstitutionsPanel:", "lookUpInDictionary:": allowed = true
         default: allowed = nil
         }
-        return (allowed, Self.setting(decision.checking).map { self[keyPath: $0] })
+        return (allowed, nil)
     }
 
     func performAction(_ name: String, sender: Any?) -> Bool {

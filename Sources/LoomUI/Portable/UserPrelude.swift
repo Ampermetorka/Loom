@@ -902,7 +902,7 @@ public final class LoomUserPrelude {
         ]
         if full { request["older"] = older }
         guard let input = Self.input(request) else { return }
-        _ = cache(host)?.use { loom_prelude_cache_settle($0, input, input.count) }
+        _ = cache(host)?.use { loom_prelude_cache_store($0, input, input.count, [], 0) }
     }
 
     private func restoreLaunchIndex() {

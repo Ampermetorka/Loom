@@ -106,15 +106,15 @@ fn a_settled_table_is_restored_when_the_cache_opens_again() {
             r#"{{"prelude":"p","components":"/skins/a","entries":{{"a":["file","s","k"],"b":["memory","","stashed"]}},"ineligible":["c"],"skin":true{more}}}"#
         )
     };
-    assert!(settle(cache, table("").as_bytes()));
+    assert!(store(cache, table("").as_bytes(), &[]));
     assert!(root.0.join("gone.loomc").exists());
-    assert!(settle(cache, table(r#","older":[["gone"]]"#).as_bytes()));
+    assert!(store(cache, table(r#","older":[["gone"]]"#).as_bytes(), &[]));
     assert!(root.0.join("gone.loomc").exists());
-    assert!(settle(cache, table(r#","older":[]"#).as_bytes()));
+    assert!(store(cache, table(r#","older":[]"#).as_bytes(), &[]));
     assert!(!root.0.join("gone.loomc").exists());
     assert!(root.0.join("k.loomc").exists() && root.0.join("stashed.loomc").exists());
     for broken in ["{}", r#"{"prelude":"p"}"#] {
-        assert!(!settle(cache, broken.as_bytes()));
+        assert!(!store(cache, broken.as_bytes(), &[]));
     }
 
     let index = r#","index":{"prelude":"p","components":"/skins/a","stale":false}"#;

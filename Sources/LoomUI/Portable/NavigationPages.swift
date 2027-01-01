@@ -44,8 +44,10 @@ struct NavigationColumns {
     let leading: Value, trailing: Value, headerX: CGFloat, headerWidth: CGFloat
 
     init(width: CGFloat, leading: CGFloat, trailing: CGFloat, keepLeft: CGFloat, rightToLeft: Bool, reserved: CGFloat?, hosted: CGFloat?) {
-        let c = loom_nav_columns(width, leading, trailing, keepLeft, rightToLeft, Double(reserved ?? 0), Double(hosted ?? 0), reserved != nil, hosted != nil)
-        (self.leading, self.trailing, headerX, headerWidth) = (.double(c.leading), .double(c.trailing), CGFloat(c.headerX), CGFloat(c.width))
+        let keep = width == keepLeft ? 0 : keepLeft
+        let left = rightToLeft && reserved == nil ? hosted.map { max(0, leading - max(0, $0 - trailing)) } ?? leading : leading
+        let right = rightToLeft ? trailing : reserved ?? (hosted != nil ? 0 : trailing)
+        (self.leading, self.trailing, headerX, headerWidth) = (.double(left), .double(right), leading + (rightToLeft ? 0 : keep), max(0, width - keep - leading - trailing))
     }
 
     func enteringHeader(height: CGFloat) -> CGRect {

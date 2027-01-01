@@ -100,32 +100,27 @@ pub fn store(cache: u64, request: &[u8], document: &[u8]) -> bool {
         return false;
     };
     with(cache, |cache: &PreludeCache| {
-        let Some(entry) = request.get("entry") else {
-            text(&request, "broken").inspect(|key| cache.discard(key));
-            return false;
-        };
-        let (Some(entry), Some(modules), Some(id)) = (
-            Entry::from_value(entry),
-            request.get("modules").and_then(texts),
-            text(&request, "id"),
-        ) else {
-            return false;
-        };
-        cache.store(id, &StoredCopy { entry, modules }, document)
-    })
-    .unwrap_or(false)
-}
-
-pub fn settle(cache: u64, request: &[u8]) -> bool {
-    let Some((table, older, is_skin)) = record(request).and_then(|request| settled(&request))
-    else {
-        return false;
-    };
-    with(cache, |cache: &PreludeCache| {
-        if let Some(older) = older {
-            cache.clean(&table, older, is_skin);
+        if let Some(entry) = request.get("entry") {
+            let (Some(entry), Some(modules), Some(id)) = (
+                Entry::from_value(entry),
+                request.get("modules").and_then(texts),
+                text(&request, "id"),
+            ) else {
+                return false;
+            };
+            return cache.store(id, &StoredCopy { entry, modules }, document);
         }
-        cache.store_index(&table)
+        if request.get("entries").is_some() {
+            let Some((table, older, is_skin)) = settled(&request) else {
+                return false;
+            };
+            if let Some(older) = older {
+                cache.clean(&table, older, is_skin);
+            }
+            return cache.store_index(&table);
+        }
+        text(&request, "broken").inspect(|key| cache.discard(key));
+        false
     })
     .unwrap_or(false)
 }

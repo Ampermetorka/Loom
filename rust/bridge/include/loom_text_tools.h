@@ -225,15 +225,4 @@ LoomTextMorphPlan loom_text_morph_tracks(const uint16_t *_Nonnull units, size_t 
 
 LoomBridgeAnswer loom_field_text_runs(const uint8_t *_Nullable text, size_t length, const int64_t *_Nullable starts, size_t count, const int64_t *_Nullable backwards, size_t backwards_count);
 
-typedef enum {
-    LOOM_EDITOR_PASS, LOOM_EDITOR_DENY, LOOM_EDITOR_ALLOW, LOOM_EDITOR_PASTE, LOOM_EDITOR_UNDO, LOOM_EDITOR_REDO, LOOM_EDITOR_SPEAKING
-} LoomEditorPermission;
-typedef enum {
-    LOOM_CHECK_OTHER, LOOM_CHECK_NEXT, LOOM_CHECK_PANEL, LOOM_CHECK_IGNORE, LOOM_CHECK_LEARN, LOOM_CHECK_CHANGE,
-    LOOM_CHECK_SPELLING, LOOM_CHECK_GRAMMAR, LOOM_CHECK_CORRECTION, LOOM_CHECK_QUOTES, LOOM_CHECK_DASHES,
-    LOOM_CHECK_REPLACEMENT, LOOM_CHECK_SMART, LOOM_CHECK_LINKS, LOOM_CHECK_DETECTORS
-} LoomEditorChecking;
-typedef struct { LoomEditorPermission permission; LoomEditorChecking checking; } LoomEditorDecision;
-LoomEditorDecision loom_editor_decide(const char *_Nonnull name, size_t length, bool editable, size_t textLength, bool selected);
-
 #endif

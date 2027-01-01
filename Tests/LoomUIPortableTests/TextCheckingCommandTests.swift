@@ -1,4 +1,3 @@
-import CLoomBridge
 import Foundation
 @testable import LoomUI
 import XCTest
@@ -45,9 +44,8 @@ final class TextCheckingCommandTests: XCTestCase {
     }
 
     func testOtherCommandsAreLeftToTheMenu() {
-        let editor = GridEditor("word")
         for name in ["uppercaseWord:", "startSpeaking:", "checkSpelling", "togglecontinuousSpellChecking:", ""] {
-            XCTAssertEqual(editor.command(name).checking, LOOM_CHECK_OTHER, name)
+            XCTAssertFalse(LoomTextEditor.isCheckingCommand(name), name)
         }
     }
 
@@ -63,8 +61,7 @@ final class TextCheckingCommandTests: XCTestCase {
         }
         var menu = TextEditorMenu()
         menu.misspelling = .init(range: NSRange(location: 0, length: 3), word: "teh", guesses: ["the"])
-        let editor = GridEditor()
-        let known = Set(actions(menu.items).filter { editor.command($0).checking != LOOM_CHECK_OTHER })
+        let known = Set(actions(menu.items).filter(LoomTextEditor.isCheckingCommand))
         XCTAssertEqual(known, Set(toggles.keys).union(["checkSpelling:", "showGuessPanel:", "ignoreSpelling:", "learnSpelling:"]))
     }
 
