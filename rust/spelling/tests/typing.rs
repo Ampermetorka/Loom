@@ -20,7 +20,9 @@ impl Marks {
 
 fn changed(letters: &[u16], language: &str, quote: bool, dash: bool) -> Vec<(usize, usize, Vec<u16>)> {
     let (english, russian, german, hebrew) = (Marks::new("“”‘’"), Marks::new("«»„“"), Marks::new("„“‚‘"), Marks::new("”“’‘"));
+    let french = Marks::new("«»«»");
     let marks = |script: Option<Script>| match (script, language) {
+        (Some(Script::Latin) | None, "fr") => french.marks(),
         (Some(Script::Cyrillic), _) | (None, "ru") => russian.marks(),
         (Some(Script::Hebrew), _) => hebrew.marks(),
         (Some(Script::Latin) | None, "de") => german.marks(),
@@ -41,6 +43,18 @@ fn applied(text: &str, language: &str, quote: bool, dash: bool) -> String {
         letters.splice(location..location + length, replacement);
     }
     String::from_utf16(&letters).unwrap()
+}
+
+#[test]
+fn a_quoted_punctuation_mark_keeps_its_closing_quote() {
+    for mark in ["¿", "¡", "（"] {
+        for (straight, open, close) in [('"', '“', '”'), ('\'', '‘', '’')] {
+            let expected = format!("Type {open}{mark}{close}");
+            for first in [straight, open] {
+                assert_eq!(applied(&format!("Type {first}{mark}{straight}"), "en", true, false), expected);
+            }
+        }
+    }
 }
 
 #[test]
@@ -102,6 +116,24 @@ fn quotes_open_after_spanish_and_full_width_marks_and_a_slash() {
     ] {
         assert_eq!(applied(text, "en", true, false), wanted, "{text}");
     }
+}
+
+#[test]
+fn french_quotes_close_after_the_nonbreaking_space_inside_the_pair() {
+    for space in ['\u{a0}', '\u{202f}'] {
+        assert_eq!(applied(&format!("«{space}\""), "fr", true, false), format!("«{space}«"));
+        assert_eq!(applied(&format!("«{space} {space}\""), "fr", true, false), format!("«{space} {space}«"));
+        let nested = format!("«{space}\"Oui\" dit-il.{space}\"");
+        assert_eq!(applied(&nested, "fr", true, false), format!("«{space}«Oui» dit-il.{space}»"));
+        let wanted = format!("Il dit «{space}Bonjour !{space}»");
+        for start in ['«', '"'] {
+            let text = format!("Il dit {start}{space}Bonjour !{space}\"");
+            assert_eq!(applied(&text, "fr", true, false), wanted);
+        }
+        assert_eq!(applied(&format!("Il dit{space}\""), "fr", true, false), format!("Il dit{space}«"));
+    }
+    assert_eq!(applied("«\u{a0}Oui\u{202f}\"", "fr", true, false), "«\u{a0}Oui\u{202f}»");
+    assert_eq!(applied("«\u{a0}Il dit \"oui\"\u{a0}\"", "fr", true, false), "«\u{a0}Il dit «oui»\u{a0}»");
 }
 
 #[test]

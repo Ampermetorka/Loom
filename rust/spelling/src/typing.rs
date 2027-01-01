@@ -52,7 +52,7 @@ pub fn quotes<'a>(letters: &[u16], marks: impl Fn(Option<Script>) -> QuoteMarks<
     if !letters.iter().any(|&letter| letter == DOUBLE_QUOTE || letter == QUOTE) {
         return found;
     }
-    let mut opened: Vec<(bool, QuoteMarks<'a>)> = Vec::new();
+    let mut opened: Vec<(bool, QuoteMarks<'a>, usize)> = Vec::new();
     let mut script = None;
     let mut last_close = None;
     for (at, &letter) in letters.iter().enumerate() {
@@ -63,7 +63,7 @@ pub fn quotes<'a>(letters: &[u16], marks: impl Fn(Option<Script>) -> QuoteMarks<
         let marks = marks(script);
         let inside = at > 0 && letters.get(at + 1).is_some_and(|&next| Script::of(letters[at - 1]).and(Script::of(next)).is_some());
         if letter != DOUBLE_QUOTE && letter != QUOTE {
-            if let Some(place) = opened.iter().rposition(|&(inner, pair)| {
+            if let Some(place) = opened.iter().rposition(|&(inner, pair, _)| {
                 [letter] == *if inner { pair.inner_close } else { pair.close }
             }) {
                 if !inside {
@@ -71,7 +71,7 @@ pub fn quotes<'a>(letters: &[u16], marks: impl Fn(Option<Script>) -> QuoteMarks<
                     last_close = Some(at);
                 }
             } else if marks.open == [letter] || marks.inner_open == [letter] {
-                opened.push((marks.open != [letter], marks));
+                opened.push((marks.open != [letter], marks, at));
             }
             continue;
         }
@@ -80,20 +80,28 @@ pub fn quotes<'a>(letters: &[u16], marks: impl Fn(Option<Script>) -> QuoteMarks<
             .last()
             .is_some_and(|value| value.is_ok_and(char::is_numeric));
         let mut add = |replacement: &'a [u16]| found.push(Substitution { is_dash: false, location: at, length: 1, replacement });
-        let closed = opened.iter().rposition(|&(inner, pair)| {
+        let closed = opened.iter().rposition(|&(inner, pair, _)| {
             if letter == QUOTE { inner } else { pair.nests_doubles() || !inner }
         }).filter(|_| !inside);
         let closes_outer = closed.is_some() && last_close.is_some_and(|last| last + 1 == at);
-        if !closes_outer
+        let closes_spaced_pair = matches!(before, Some(0xA0 | 0x202F)) && closed.is_some_and(|place| {
+            let (inner, pair, start) = opened[place];
+            let open = if inner { pair.inner_open } else { pair.open };
+            open == [0xAB] && matches!(letters[start + 1], 0xA0 | 0x202F)
+                && letters[start + 1..at].iter().any(|&letter| !is_space(letter))
+        });
+        let quoted_mark = matches!(before, Some(0xA1 | 0xBF | 0xFF08))
+            && closed.is_some_and(|place| place + 1 == opened.len() && opened[place].2 + 2 == at);
+        if !closes_outer && !closes_spaced_pair && !quoted_mark
             && before.is_none_or(|before| {
                 marks.opens_after(before) || closed.is_none() && JOINERS.contains(&before)
             })
         {
             let is_inner = letter == QUOTE || marks.nests_doubles() && !opened.is_empty();
             add(if is_inner { marks.inner_open } else { marks.open });
-            opened.push((is_inner, marks));
+            opened.push((is_inner, marks, at));
         } else if let Some(place) = closed {
-            let (inner, pair) = opened[place];
+            let (inner, pair, _) = opened[place];
             add(if inner { pair.inner_close } else { pair.close });
             opened.truncate(place);
         } else if letter == QUOTE {

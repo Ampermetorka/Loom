@@ -209,6 +209,13 @@ mod tests {
     }
 
     #[test]
+    fn typing_the_last_quote_around_a_question_mark_closes_the_pair() {
+        let letters = units("“¿\"");
+        let answer = substitutions(Some(&letters), 2, true, false, Some(&[]));
+        assert_eq!(take(answer), [0, 2, 1, 1, 0x201D]);
+    }
+
+    #[test]
     fn a_search_of_a_speller_that_is_gone_answers_with_nothing() {
         assert_eq!(found(&search(None, units("wrold"))), Default::default());
     }
