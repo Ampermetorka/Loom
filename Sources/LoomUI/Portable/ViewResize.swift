@@ -53,12 +53,4 @@ struct LoomSizeChange {
     func needsUpdate(hasHost: Bool, passes: Int) -> Bool {
         !hasHost || passes == self.passes
     }
-
-    static func repaint(_ wallpapers: [Element]) {
-        for wallpaper in wallpapers {
-            wallpaper.dirty.insert(.paint)
-            wallpaper.uniformPaint = false
-            wallpaper.touchToRoot()
-        }
-    }
 }

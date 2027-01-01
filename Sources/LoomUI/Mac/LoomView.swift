@@ -56,7 +56,7 @@ public final class LoomView: LoomTextInputView, LoomRuntimeDelegate, NSTextField
     weak var renderLayerHost: CALayer?
     var concealedInteractionLayers: [String: Set<CALayer>] = [:]
     var interactionProxies: [String: LoomInteractionView] = [:], interactionHidden: Set<String> = []
-    var raisedView: LoomRaisedView?, belowView: LoomRaisedView?
+    var raisedView: LoomRaisedView?
     @_spi(LoomTools) public var traceFrame: ((LoomView) -> Void)?
     var plugins: [LoomViewPlugin] = []
     var rowPinFollowers: [LoomRowPinFollower] = [], composer: LoomTransformComposer?, hitTransforms = false
@@ -136,7 +136,7 @@ public final class LoomView: LoomTextInputView, LoomRuntimeDelegate, NSTextField
     var scrollObservers = LoomScrollObserverRegistry(), scrollIndex = LoomScrollIndex()
     private var rowMotion: Double?
 
-    var heldRows = LoomHeldRows(), loadMore = LoomLoadMoreTracker(), geometryTargets: [LoomGeometryTarget] = [], scrollRequests: [LoomScrollRequest] = []
+    var heldRows = LoomHeldRows(), loadMore = LoomLoadMoreTracker(), scrollRequests: [LoomScrollRequest] = []
     var hapticState: LoomHapticState?
     var storedHapticBudget: LoomHapticBudget?
     public var routesKeys = false, routesShortcutKeys = false
@@ -390,8 +390,7 @@ public final class LoomView: LoomTextInputView, LoomRuntimeDelegate, NSTextField
         if LoomThemeChange.skips(force: request.force, resizesImages: !resizedImages.isEmpty || readsImageSizes,
                                  sameWallpaper: next.wallpaper == old.wallpaper && next.wallpaperPhase == old.wallpaperPhase,
                                  readsThemeWallpaper: renderer.readsThemeWallpaper, providesWallpaper: next.wallpaperProvider != nil || old.wallpaperProvider != nil,
-                                 sameLook: next.samePalette(old) && next.hostTextContentFilter?.id == old.hostTextContentFilter?.id,
-                                 hasScreenWallpaper: renderer.screenWallpapers.count > 0) {
+                                 sameLook: next.samePalette(old) && next.hostTextContentFilter?.id == old.hostTextContentFilter?.id) {
             themeStats.skipped += 1
             return
         }
@@ -1053,7 +1052,6 @@ public final class LoomView: LoomTextInputView, LoomRuntimeDelegate, NSTextField
         }
         super.setFrameSize(newSize)
         if newSize != previous {
-            if renderer.screenWallpapers.count > 0 { LoomSizeChange.repaint(renderer.screenWallpapers.allObjects) }
             runtime.publishViewSize(newSize)
             let change = LoomSizeChange(keepsLayout: keepsLayoutOnResize, committed: committed, passes: renderPasses)
             if change.forcesUpdate { frameSizeUpdateRequiresForce = true }
@@ -1181,7 +1179,7 @@ public final class LoomView: LoomTextInputView, LoomRuntimeDelegate, NSTextField
            !applyScrollInsets() {
             let resized = content.frame.size != bounds.size, changed = resized || runtime.hasPendingChanges
             runtime.deferFlushForRust(); rustDeferredLayout = true
-            if resized { placedForInput = nil; renderer.resizeRoot(CGRect(origin: .zero, size: bounds.size)); raisedView?.fit(bounds); belowView?.fit(bounds) }
+            if resized { placedForInput = nil; renderer.resizeRoot(CGRect(origin: .zero, size: bounds.size)); raisedView?.fit(bounds) }
             syncRustPage(.update)
             for p in plugins where listens(p) { p.didRender(self) }
             traceFrame?(self)
@@ -1354,7 +1352,6 @@ public final class LoomView: LoomTextInputView, LoomRuntimeDelegate, NSTextField
     private func controlFrame(_ e: Element, raised space: CALayer? = nil) -> (frame: CGRect, stamp: CGSize)? {
         let stamp = e.kind == .media ? e.frame.size : .zero
         if let frame = rustPage?.inputFrame(e, in: space) { return (frame, stamp) }
-        if e.kind == .media, let frame = space == nil ? renderer.contentFrameInRoot(e) : renderer.contentFrame(e, in: space) { return (frame, frame.size) }
         return (space.flatMap { renderer.layerFrame(e, in: $0) } ?? renderer.layerFrameInRoot(e)).map { ($0, stamp) }
     }
 
@@ -2769,7 +2766,7 @@ public final class LoomView: LoomTextInputView, LoomRuntimeDelegate, NSTextField
 
     func projectedFrame(of e: Element) -> CGRect {
         let layerFrame = rustPage?.isLive == true ? nil : renderer.layerFrameInRoot(e)
-        return rustPage?.inputFrame(e) ?? rustPage?.displayFrame(e) ?? renderer.contentFrameInRoot(e) ?? layerFrame ?? drawnFrameInRoot(e)
+        return rustPage?.inputFrame(e) ?? rustPage?.displayFrame(e) ?? layerFrame ?? drawnFrameInRoot(e)
     }
 
     func pickSegment(_ e: Element, _ index: Int, changed: Bool) {
@@ -3186,8 +3183,7 @@ public final class LoomView: LoomTextInputView, LoomRuntimeDelegate, NSTextField
 
     func uncoveredControl(_ kind: NodeKind, at p: CGPoint) -> Element? {
         if rustDeferredLayout, NodeKind.pageEditors.contains(kind) { return rustPage?.field(kind, at: p) }
-        var cover = LoomNativeCover(in: runtime.document) { [renderer] in renderer.raised[ObjectIdentifier($0)] != nil }
-        return hit(runtime.root, p) { !cover.hides($0) && $0.kind == kind }.map { rustPage?.hostedInput(for: $0.0) ?? $0.0 }
+        return hit(runtime.root, p) { $0.kind == kind }.map { rustPage?.hostedInput(for: $0.0) ?? $0.0 }
     }
 
     private func hitsColorPicker(_ p: CGPoint) -> Bool {

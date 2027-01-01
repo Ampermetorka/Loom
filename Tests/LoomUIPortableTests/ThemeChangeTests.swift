@@ -32,8 +32,8 @@ final class ThemeChangeTests: XCTestCase {
         }
     }
 
-    private func skips(force: Bool = false, resizes: Bool = false, wallpaper: Bool = true, reads: Bool = false, provides: Bool = false, look: Bool = true, screen: Bool = false) -> Bool {
-        LoomThemeChange.skips(force: force, resizesImages: resizes, sameWallpaper: wallpaper, readsThemeWallpaper: reads, providesWallpaper: provides, sameLook: look, hasScreenWallpaper: screen)
+    private func skips(force: Bool = false, resizes: Bool = false, wallpaper: Bool = true, reads: Bool = false, provides: Bool = false, look: Bool = true) -> Bool {
+        LoomThemeChange.skips(force: force, resizesImages: resizes, sameWallpaper: wallpaper, readsThemeWallpaper: reads, providesWallpaper: provides, sameLook: look)
     }
 
     func testAThemeThatLooksTheSameIsSkippedUnlessForced() {
@@ -45,7 +45,6 @@ final class ThemeChangeTests: XCTestCase {
     func testPicturesAndWallpapersThatMayDifferAreDrawnAgain() {
         XCTAssertFalse(skips(resizes: true))
         XCTAssertFalse(skips(wallpaper: false))
-        XCTAssertFalse(skips(screen: true))
         XCTAssertFalse(skips(reads: true, provides: true))
         XCTAssertTrue(skips(reads: true))
         XCTAssertTrue(skips(provides: true))
@@ -56,6 +55,6 @@ final class ThemeChangeTests: XCTestCase {
             XCTFail("compared")
             return true
         }
-        XCTAssertFalse(LoomThemeChange.skips(force: true, resizesImages: false, sameWallpaper: compares(), readsThemeWallpaper: true, providesWallpaper: compares(), sameLook: compares(), hasScreenWallpaper: compares()))
+        XCTAssertFalse(LoomThemeChange.skips(force: true, resizesImages: false, sameWallpaper: compares(), readsThemeWallpaper: true, providesWallpaper: compares(), sameLook: compares()))
     }
 }

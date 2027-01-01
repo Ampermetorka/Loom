@@ -7,13 +7,11 @@ import LoomCoreAnimationCA
 class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, LoomImageLayerHost, LoomShaderHost, LoomGlassHost {
     weak var hostView: LoomHost?
     var theme: LoomTheme { didSet { themeGeneration &+= 1; suppliedWallpaper = nil } }
-    var isPiece = false
-    private(set) lazy var screenWallpapers = NSHashTable<Element>.weakObjects()
     var materialTint: (value: Value, generation: Int, color: CGColor)?
     private(set) var themeGeneration = 0
     var readsThemeWallpaper = false
     var suppliedWallpaper: (mode: LoomWallpaperMode?, phase: Int)?
-    var detaches = 0, renders = 0, placements = 0
+    var detaches = 0, renders = 0
     var imagesReleased = false
     let root: CALayer
     var scale: CGFloat = 2, interfaceScale: CGFloat = 1
@@ -43,21 +41,14 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
     func offersHostedLayer(_ e: Element) -> Bool {
         hostedLayers != nil && (hostedLayerFilter?(e) ?? true)
     }
-    var presentations: [ObjectIdentifier: LoomHostedPresentation] = [:] { didSet { noteRoutes() } }
-    var raised: [ObjectIdentifier: LoomRaisedAnchor] = [:] { didSet { noteRoutes() } }
+    var presentations: [ObjectIdentifier: LoomHostedPresentation] = [:]
     var raisedHost: (() -> CALayer?)?
-    var lowered: [ObjectIdentifier: LoomRaisedAnchor] = [:] { didSet { noteRoutes() } }
-    private(set) var hostsLeaveTheirTree = false
-
-    private func noteRoutes() {
-        hostsLeaveTheirTree = !raised.isEmpty || !lowered.isEmpty || !presentations.isEmpty
-    }
+    var hostsLeaveTheirTree: Bool { !presentations.isEmpty }
     let followHub = LoomFollowHub()
     private(set) lazy var pausedLayers = NSHashTable<CALayer>.weakObjects()
     var createdSincePause: [CALayer] = []
     var slideSerial = 0
     var controls: [ObjectIdentifier: Element] = [:]
-    var mediaFrames: [ObjectIdentifier: (frame: CGRect, host: CALayer)] = [:]
     var nativeKinds: Set<NodeKind> = [.searchField, .tokenField]
 
     var composer: LoomTransformComposer?
@@ -185,19 +176,6 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
     func layerFrame(_ e: Element, in target: CALayer) -> CGRect? {
         guard let l = e.renderObject as? CALayer, l.superlayer != nil else { return nil }
         return l.convert(l.bounds, to: target)
-    }
-
-    func contentFrame(_ e: Element, in host: CALayer? = nil) -> CGRect? {
-        guard e.kind == .media, let entry = mediaFrames[ObjectIdentifier(e)] else { return nil }
-        if let host, entry.host !== host { return entry.host.convert(entry.frame, to: host) }
-        return entry.frame
-    }
-
-    func contentFrame(_ e: Element, convertedTo target: CALayer) -> CGRect? { contentFrame(e, in: target) }
-
-    func contentFrameInRoot(_ e: Element) -> CGRect? {
-        guard e.kind == .media, let entry = mediaFrames[ObjectIdentifier(e)] else { return nil }
-        return frameInRoot(entry.frame, in: entry.host)
     }
 
     func layerFrameInRoot(_ e: Element) -> CGRect? {

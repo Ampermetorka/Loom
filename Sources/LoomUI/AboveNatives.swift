@@ -1,23 +1,16 @@
 import Foundation
 import LoomCore
 
-final class LoomRaisedAnchor {
-    var origin = CGPoint.zero, clip = CGRect.zero
-    let layer = CALayer()
-}
-
 extension LoomView: LoomRaisedOwner {
     package func takesRaisedPress(at point: CGPoint, in content: CALayer) -> Bool { rustPage?.hitsForeground(point) ?? false }
 }
 
 extension LoomView {
-    static let belowPlaneZ = LoomRaisedPlane.belowZ
-
     public func mountedMediaDocument(for _: Element) -> LoomPlatformView? { nil }
 
-    func raisedLayerHost(forLift: Bool = false, below: Bool = false) -> LoomRaisedView {
-        if !forLift, let view = below ? belowView : raisedView { return view }
-        let v = LoomRaisedView(frame: bounds, plane: below ? .below : .above)
+    func raisedLayerHost(forLift: Bool = false) -> LoomRaisedView {
+        if !forLift, let raisedView { return raisedView }
+        let v = LoomRaisedView(frame: bounds)
         if forLift {
             if focusedInputElement != nil, window?.makeFirstResponder(self) == true { focus(nil) }
             return v
@@ -25,29 +18,28 @@ extension LoomView {
         v.owner = self
         if rustPage?.isLive == true { v.content.opacity = 0 }
         v.fit(bounds)
-        if below { belowView = v } else { raisedView = v }
-        addSubview(v, positioned: below ? .below : .above, relativeTo: nil)
+        raisedView = v
+        addSubview(v, positioned: .above, relativeTo: nil)
         return v
     }
 
-    func syncRaisedView(animation: Double, below: Bool = false) {
-        guard let view = below ? belowView : raisedView, !prunePlane(below: below, delay: animation) else { return }
-        view.fit(bounds)
-        if !below { raiseAboveNatives() }
+    func syncRaisedView(animation: Double) {
+        guard let raisedView, !prunePlane(delay: animation) else { return }
+        raisedView.fit(bounds)
+        raiseAboveNatives()
     }
 
     @discardableResult
-    private func prunePlane(below: Bool, delay: Double, tries: Int = LoomRaisedPrune.tries) -> Bool {
-        guard let view = below ? belowView : raisedView else { return false }
-        let used = below ? !renderer.lowered.isEmpty : !renderer.raised.isEmpty || rustPage?.hasUpperPlane == true
-        switch LoomRaisedPrune(used: used, empty: view.subviews.isEmpty && view.content.sublayers?.isEmpty != false, delay: delay, tries: tries) {
+    private func prunePlane(delay: Double, tries: Int = LoomRaisedPrune.tries) -> Bool {
+        guard let view = raisedView else { return false }
+        switch LoomRaisedPrune(used: rustPage?.hasUpperPlane == true, empty: view.subviews.isEmpty && view.content.sublayers?.isEmpty != false, delay: delay, tries: tries) {
         case .keep: return false
         case .remove:
             view.removeFromSuperview()
-            if below { belowView = nil } else { raisedView = nil }
+            raisedView = nil
             return true
         case let .retry(wait, tries):
-            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in self?.prunePlane(below: below, delay: LoomRaisedPrune.retryDelay, tries: tries) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in self?.prunePlane(delay: LoomRaisedPrune.retryDelay, tries: tries) }
             return false
         }
     }

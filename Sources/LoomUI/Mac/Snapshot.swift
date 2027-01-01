@@ -20,7 +20,7 @@ extension LoomView {
         }
         rustPage?.prepareSnapshot()
         LoomLayerTransaction.flush()
-        let planes = rustPage?.snapshotPlanes, main = planes?.main ?? content, lower = planes?.lower ?? belowView?.content
+        let planes = rustPage?.snapshotPlanes, main = planes?.main ?? content, lower = planes?.lower
         let roots: [CALayer] = [main, lower, planes?.upper ?? raisedView?.content].compactMap { $0 }
         let shaderFrames = LoomShaders.snapshotFrames(under: roots)
         defer { LoomLayerTransaction.still { shaderFrames.forEach { $0.removeFromSuperlayer() } } }

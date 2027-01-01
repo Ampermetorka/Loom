@@ -292,7 +292,7 @@ public final class LoomShaders {
         autoreleasepool {
             batched {
                 for state in s.states.all {
-                    if let host, state.fill || host.isPiece, state.shaderHost !== host { continue }
+                    if let host, state.fill, state.shaderHost !== host { continue }
                     if host == nil || state.shaderHost === host { state.inputs?.refresh() }
                     state.refresh()
                 }
@@ -1278,7 +1278,6 @@ protocol LoomEffectHost: AnyObject {
 }
 
 protocol LoomShaderHost: LoomEffectHost {
-    var isPiece: Bool { get }
     var nativeKinds: Set<NodeKind> { get }
     var shaderLibrary: Int? { get set }
     var portableShaders: Set<String> { get set }

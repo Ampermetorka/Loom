@@ -131,38 +131,4 @@ final class ViewResizeTests: XCTestCase {
             XCTAssertEqual(runtime.value(of: "tall"), .int(tall), meta)
         }
     }
-
-    func testOnlyTheWallpaperIsPaintedAgainAndOnlyItsParentsAreVisited() throws {
-        let runtime = try page("""
-        VStack {
-            HStack {
-                Rect().id("wallpaper")
-                Rect().id("neighbour")
-            }.id("row")
-            Rect().id("below")
-        }.id("page")
-        """).runtime
-        var elements: [Element] = [runtime.root]
-        runtime.root.forEachDescendant { elements.append($0) }
-        for element in elements {
-            element.dirty = [.opacity]
-            element.touched = false
-            element.uniformPaint = true
-        }
-        let wallpaper = try XCTUnwrap(elements.first { $0.style.id == "wallpaper" })
-        LoomSizeChange.repaint([wallpaper])
-        var ancestors: [Element] = []
-        var parent = wallpaper.parent
-        while let element = parent {
-            ancestors.append(element)
-            parent = element.parent
-        }
-        XCTAssertTrue(ancestors.contains { $0.style.id == "page" })
-        for element in elements {
-            let isWallpaper = element === wallpaper
-            XCTAssertEqual(element.dirty, isWallpaper ? [.opacity, .paint] : [.opacity], element.style.id)
-            XCTAssertEqual(element.uniformPaint, !isWallpaper, element.style.id)
-            XCTAssertEqual(element.touched, isWallpaper || ancestors.contains { $0 === element }, element.style.id)
-        }
-    }
 }

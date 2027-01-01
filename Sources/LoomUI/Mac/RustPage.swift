@@ -1367,7 +1367,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
         layer.insertSublayer(root, above: view.content)
         display.lowerRoot.actions = root.actions; display.upperRoot.actions = root.actions
         display.upperRoot.masksToBounds = true; display.lowerRoot.masksToBounds = true
-        display.lowerRoot.zPosition = LoomView.belowPlaneZ
+        display.lowerRoot.zPosition = LoomRaisedPlane.belowZ
         layer.insertSublayer(display.lowerRoot, at: 0)
     }
 
@@ -2685,7 +2685,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
     }
 
     private func paintSwift(opacity: Float) {
-        [view.content, view.belowView?.content, view.raisedView?.content].forEach { $0?.opacity = opacity }
+        [view.content, view.raisedView?.content].forEach { $0?.opacity = opacity }
     }
 
     func prepareSnapshot() {

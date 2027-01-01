@@ -12,7 +12,7 @@ extension LoomView {
             roots = attachmentLayers(id: id)
         } else if !inactivePaused {
             let planes = rustPage?.snapshotPlanes
-            roots = [planes?.main, planes?.lower, planes?.upper, content, raisedView?.content, belowView?.content]
+            roots = [planes?.main, planes?.lower, planes?.upper, content, raisedView?.content]
         } else {
             roots = renderer.createdSincePause
         }
