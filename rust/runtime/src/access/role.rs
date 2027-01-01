@@ -21,6 +21,8 @@ pub enum Role {
     TimePicker,
     Tokens,
     ScrollArea,
+    /// Only told to a Mac, for a text field of many lines.
+    TextArea,
 }
 
 impl Role {

@@ -27,7 +27,7 @@ public struct LoomCodeToken: Equatable {
 }
 
 extension LoomCodeToken {
-    static func classify(_ text: String, syntax: CodeTyping.Syntax, libraries: Set<String>) -> [LoomCodeToken] {
+    static func classify(_ text: String, syntax: LoomCodeEditorView.Language, libraries: Set<String>) -> [LoomCodeToken] {
         CodeTokenPages(text, syntax: syntax, libraries: libraries).tokens()
     }
 
@@ -92,30 +92,18 @@ struct CodeTokenPages {
     static let pageLength = 256
     private static let state = try? NSRegularExpression(pattern: "\\bstate\\s+([A-Za-z_][A-Za-z0-9_]*)")
 
-    let syntax: CodeTyping.Syntax
+    let syntax: LoomCodeEditorView.Language
     let libraries: Set<String>
     private(set) var length = 0
     private var pages: [Page] = []
     private var states: [String: Int] = [:]
 
-    init(_ text: String = "", syntax: CodeTyping.Syntax = .plain, libraries: Set<String> = []) {
+    init(_ text: String = "", syntax: LoomCodeEditorView.Language = .plain, libraries: Set<String> = []) {
         (self.syntax, self.libraries) = (syntax, libraries)
         replace(NSRange(), with: text.utf16.count, in: text)
     }
 
     func tokens() -> [LoomCodeToken] { pages.flatMap(\.placed) }
-
-    func tokens(in range: Range<Int>) -> [LoomCodeToken] {
-        var found: [LoomCodeToken] = []
-        for page in pages[pageIndex(at: range.lowerBound)...] {
-            guard page.start < range.upperBound else { break }
-            for token in page.tokens[page.tokens.prefixEnd { NSMaxRange($0.range) + page.start <= range.lowerBound }...] {
-                guard token.range.location + page.start < range.upperBound else { break }
-                found.append(token.moved(by: page.start))
-            }
-        }
-        return found
-    }
 
     func kind(at offset: Int) -> LoomCodeToken.Kind? {
         guard offset >= 0, offset < length, !pages.isEmpty else { return nil }
@@ -219,7 +207,7 @@ struct CodeTokenPages {
         }
     }
 
-    private static func states(in text: NSString, syntax: CodeTyping.Syntax) -> [String] {
+    private static func states(in text: NSString, syntax: LoomCodeEditorView.Language) -> [String] {
         guard syntax == .loom, let state else { return [] }
         return state.matches(in: text as String, range: NSRange(location: 0, length: text.length)).map { text.substring(with: $0.range(at: 1)) }
     }
@@ -269,98 +257,4 @@ struct CodeTokenPages {
 
 private extension LoomCodeToken {
     func moved(by offset: Int) -> LoomCodeToken { LoomCodeToken(kind: kind, range: NSRange(location: range.location + offset, length: range.length)) }
-}
-
-struct CodeRepaint: Equatable {
-    let range: NSRange
-    let tokens: [LoomCodeToken]
-}
-
-struct CodeHighlight {
-    private enum PendingJSONEdit {
-        case none
-        case single(range: NSRange, delta: Int)
-        case multiple
-    }
-
-    private var pendingJSONEdit: PendingJSONEdit = .none
-    private var jsonLinesAreIndependent = true
-    private var pendingEdit: NSRange?
-    private var highlighted = CodeTokenPages()
-
-    mutating func noteEdit(_ range: NSRange, changeInLength delta: Int, syntax: CodeTyping.Syntax) {
-        if let pending = pendingEdit {
-            let start = min(pending.location, range.location)
-            pendingEdit = NSRange(location: start, length: max(NSMaxRange(pending) + delta, NSMaxRange(range)) - start)
-        } else {
-            pendingEdit = range
-        }
-        guard syntax == .json else { return }
-        if case .none = pendingJSONEdit {
-            pendingJSONEdit = .single(range: range, delta: delta)
-        } else {
-            pendingJSONEdit = .multiple
-        }
-    }
-
-    mutating func discardEdits() {
-        pendingJSONEdit = .none
-        pendingEdit = nil
-    }
-
-    mutating func repaintAll(_ source: String, length: Int, syntax: CodeTyping.Syntax, libraries: Set<String>) -> CodeRepaint {
-        discardEdits()
-        if syntax == .json { jsonLinesAreIndependent = !source.contains("\\\n") }
-        guard syntax == .loom else {
-            highlighted = CodeTokenPages()
-            return CodeRepaint(range: NSRange(location: 0, length: length), tokens: LoomCodeToken.classify(source, syntax: syntax, libraries: libraries))
-        }
-        highlighted = CodeTokenPages(source, syntax: syntax, libraries: libraries)
-        return CodeRepaint(range: NSRange(location: 0, length: length), tokens: highlighted.tokens())
-    }
-
-    mutating func repaintEdit(_ source: @autoclosure () -> String, length: Int, syntax: CodeTyping.Syntax, libraries: Set<String>) -> CodeRepaint? {
-        guard syntax == .loom, highlighted.syntax == .loom, highlighted.libraries == libraries, let edited = pendingEdit else { return nil }
-        pendingEdit = nil
-        let delta = length - highlighted.length
-        guard NSMaxRange(edited) <= length, edited.length >= delta else { return nil }
-        let change = highlighted.replace(NSRange(location: edited.location, length: edited.length - delta), with: edited.length, in: source())
-        let new = change.tokens
-        var low = change.range.location, high = NSMaxRange(change.range), kept = new[...]
-        if let old = change.replaced {
-            var prefix = 0
-            while prefix < old.count && prefix < new.count && old[prefix] == new[prefix] && NSMaxRange(new[prefix].range) <= edited.location { prefix += 1 }
-            var suffix = 0
-            while suffix < old.count - prefix && suffix < new.count - prefix {
-                let a = old[old.count - 1 - suffix], b = new[new.count - 1 - suffix]
-                guard a.kind == b.kind, a.range.length == b.range.length, a.range.location + delta == b.range.location,
-                      b.range.location >= NSMaxRange(edited) else { break }
-                suffix += 1
-            }
-            kept = new[prefix..<(new.count - suffix)]
-            low = min(edited.location, prefix > 0 ? NSMaxRange(new[prefix - 1].range) : low)
-            high = max(NSMaxRange(edited), suffix > 0 ? new[new.count - suffix].range.location : high)
-        }
-        return CodeRepaint(range: NSRange(location: low, length: high - low), tokens: kept.map { $0.moved(by: -low) })
-    }
-
-    mutating func repaintJSONEdit(_ source: @autoclosure () -> String, length: Int, syntax: CodeTyping.Syntax, lines: inout LineOffsetIndex) -> CodeRepaint? {
-        guard syntax == .json, jsonLinesAreIndependent, case let .single(edited, delta) = pendingJSONEdit else { return nil }
-        let oldLength = lines.totalLength
-        guard length == oldLength + delta, edited.location <= oldLength,
-              edited.length >= delta, NSMaxRange(edited) <= length else { return nil }
-        let oldRange = NSRange(location: edited.location, length: edited.length - delta)
-        let line = lines.line(forOffset: edited.location)
-        let start = lines.offset(forLine: line)
-        let end = line < lines.lineCount ? lines.offset(forLine: line + 1) : oldLength
-        guard NSMaxRange(oldRange) <= end, line == lines.lineCount || NSMaxRange(oldRange) < end else { return nil }
-        let text = source() as NSString
-        let replacement = text.substring(with: edited)
-        let range = NSRange(location: start, length: end + delta - start)
-        let changedLine = text.substring(with: range)
-        guard !changedLine.contains("\\\n"),
-              lines.applyEdit(range: oldRange, replacement: replacement, newLength: length) else { return nil }
-        pendingJSONEdit = .none
-        return CodeRepaint(range: range, tokens: LoomCodeToken.json(changedLine))
-    }
 }

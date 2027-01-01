@@ -1,6 +1,6 @@
 use super::{Output, motion_tests, open, step};
 
-const STATES: [&str; 26] = [
+const STATES: [&str; 28] = [
     "width",
     "height",
     "contentHeight",
@@ -11,6 +11,8 @@ const STATES: [&str; 26] = [
     "waves",
     "swatches",
     "notes",
+    "pictures",
+    "linked",
     "caret",
     "caretMoves",
     "selection",

@@ -73,6 +73,7 @@ impl ToldRole {
             Role::RadioGroup => ToldRole::RadioGroup,
             Role::ScrollBar => ToldRole::ScrollBar,
             Role::TextField => ToldRole::Field,
+            Role::TextArea => ToldRole::Area,
             Role::CodeField | Role::TimePicker | Role::Tokens => return None,
         })
     }
@@ -236,10 +237,9 @@ impl<P: ToldPlaces> Teller<'_, '_, P> {
             }
         }
         Ok(match node.role {
-            Role::TextField if kind == Kind::KeyEntry => Some(ToldRole::Field),
-            Role::TextField if super::is_secret(self.session, node.instance)? => Some(ToldRole::Secret),
+            Role::TextField if kind != Kind::KeyEntry && super::is_secret(self.session, node.instance)? => Some(ToldRole::Secret),
             Role::TextField if kind == Kind::SearchField => Some(ToldRole::Search),
-            Role::TextField if kind == Kind::TextField && self.number(node.instance, crate::controls::field_label::LINE_LIMIT)?.is_some_and(|n| n > 1.) => Some(ToldRole::Area),
+            Role::TextField if matches!(kind, Kind::TextField | Kind::KeyEntry) && self.number(node.instance, crate::controls::field_label::LINE_LIMIT)?.is_some_and(|n| n > 1.) => Some(ToldRole::Area),
             role => ToldRole::plain(role),
         })
     }

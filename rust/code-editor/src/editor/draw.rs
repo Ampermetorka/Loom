@@ -4,15 +4,22 @@ use crate::geometry::{Rect, Size};
 use crate::highlight::Kind;
 use crate::ink::{BadgeStyle, Face, Ink, TextRun, badge, hex, hex_color, record, spans, tint_of_access, tint_of_kind};
 use crate::layout::CodeLayout;
+use crate::marks::CodeDiagnosticMark;
 use crate::matches::CodeMatches;
 use crate::palette;
 use crate::popup::{CompletionItem, CompletionList, DocEntry, EditorEntryRow, EditorPopupLayout, Title, popup_summary};
 use crate::range::NsRange;
-use crate::scanner::{InlineColor, color_tokens};
+use crate::scanner::{InlineColor, color_tokens, image_calls};
+use crate::text::string;
 use loom_compiler::Value;
 use std::ops::Range;
 
 const COLORS_OF_A_LINE: usize = 3;
+const JUMP_HINT: &str = if cfg!(target_os = "macos") {
+    "⌘-click or ⌥-click to jump to the declaration"
+} else {
+    "Ctrl-click or Alt-click to jump to the declaration"
+};
 
 pub(super) fn number(value: f64) -> Value {
     Value::Double(value)
@@ -67,12 +74,18 @@ impl CodeEditor {
         page.set("fills", Value::list(self.fills()));
         page.set("boxes", Value::list(self.boxes()));
         page.set("waves", Value::list(if self.popup.is_none() { self.waves() } else { Vec::new() }));
-        let (mut swatches, mut notes) = (Vec::new(), Vec::new());
+        let (mut swatches, mut pictures, mut notes, mut unknown) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for row in self.drawn.clone() {
-            self.decorate(row, &mut swatches, &mut notes);
+            self.decorate(row, &mut swatches, &mut pictures, &mut notes, &mut unknown);
+        }
+        if !unknown.is_empty() {
+            self.pictures.extend(unknown.iter().map(|name| (name.clone(), false)));
+            page.tell("pictures", vec![Value::list(unknown.iter().map(|name| Value::string(name)).collect())]);
         }
         page.set("swatches", Value::list(swatches));
         page.set("notes", Value::list(notes));
+        page.set("pictures", Value::list(pictures));
+        page.set("linked", Value::Bool(self.link.is_some()));
         let (x, y, is_shown) = self.caret;
         page.set("caret", record(vec![("x", number(x)), ("y", number(y)), ("shown", Value::Bool(is_shown))]));
         page.set("caretMoves", Value::Int(self.caret_moves));
@@ -116,7 +129,10 @@ impl CodeEditor {
         let mut add = |end: usize, kind: Option<Kind>| {
             if end > start {
                 let text = Value::string(&self.layout.string(start..end));
-                spans.push(record(vec![("text", text), ("color", Value::string(&text_color(kind, self.is_dark)))]));
+                let is_link = self.link.is_some_and(|link| link.location <= start && end <= link.max());
+                let accent = || hex_color(palette::accent(self.is_dark), 1.);
+                let color = if is_link { accent() } else { text_color(kind, self.is_dark) };
+                spans.push(record(vec![("text", text), ("color", Value::string(&color))]));
                 start = end;
             }
         };
@@ -193,7 +209,57 @@ impl CodeEditor {
         for frame in self.frames(self.buffer.selection(), true) {
             add(frame, &hex_color(palette::accent(dark), if dark { 0.30 } else { 0.18 }), 0.);
         }
+        for frame in self.link.into_iter().flat_map(|range| self.frames(range, false)) {
+            add(Rect::new(frame.min_x(), frame.max_y() - 2., frame.width, 1.), &accent, 0.);
+        }
+        for frame in self.buffer.draft().into_iter().flat_map(|range| self.frames(range, false)) {
+            add(Rect::new(frame.min_x(), frame.max_y() - 2., frame.width, 1.), &text_color(None, dark), 0.);
+        }
         fills
+    }
+
+    /// The documentation of a name, with the color or the picture that its text names.
+    pub(super) fn documentation(&self, range: NsRange, doc: &DocEntry, snippet: &str) -> Value {
+        let mut page = doc_page(self.is_dark, doc);
+        let written = self.buffer.units().get(range.location..range.max()).map(string).unwrap_or_default();
+        let written = written.trim_matches('"');
+        let picture = written.strip_prefix("sf:").unwrap_or(written);
+        let color = |theme: usize| self.themes[theme].get(&doc.name);
+        let preview = if doc.kind == "token" && let Some(shown) = color(self.is_dark.into()) {
+            let sides = [("Day", color(0)), ("Night", color(1))];
+            let sides: Vec<_> = sides.iter().filter_map(|(name, color)| Some(format!("{name} {}", (*color)?))).collect();
+            Some((format!(".{}", doc.name), sides.join("  ·  "), shown.clone(), ""))
+        } else if palette::parse_hex(written).is_some() {
+            Some((written.into(), "Literal color".into(), written.into(), ""))
+        } else if doc.kind == "string" && self.pictures.get(picture) == Some(&true) {
+            Some((written.into(), "14 × 14 pt".into(), String::new(), picture))
+        } else {
+            None
+        };
+        if let Some((title, detail, color, symbol)) = preview {
+            let runs = [
+                TextRun::new(&title, Face::StrongCode, Ink::Primary),
+                TextRun::new(&format!("\n{detail}"), Face::Code, Ink::Secondary),
+            ];
+            let at = page.blocks.len().min(2);
+            page.blocks.insert(
+                at,
+                record(vec![
+                    ("id", Value::string("preview")),
+                    ("kind", Value::string("preview")),
+                    ("color", Value::string(&color)),
+                    ("symbol", Value::string(symbol)),
+                    ("ink", Value::string(&hex_color(palette::text(self.is_dark), 1.))),
+                    ("spans", spans(self.is_dark, &runs, 11., false)),
+                ]),
+            );
+        }
+        if !snippet.is_empty() {
+            page.text("Definition", Face::Plain, Ink::Secondary, 11.);
+            page.text(snippet, Face::Code, Ink::Primary, 11.);
+        }
+        page.text(JUMP_HINT, Face::Plain, Ink::Tertiary, 10.);
+        Value::list(page.blocks)
     }
 
     fn boxes(&self) -> Vec<Value> {
@@ -223,7 +289,14 @@ impl CodeEditor {
         waves
     }
 
-    fn decorate(&self, row: usize, swatches: &mut Vec<Value>, notes: &mut Vec<Value>) {
+    fn decorate(
+        &self,
+        row: usize,
+        swatches: &mut Vec<Value>,
+        pictures: &mut Vec<Value>,
+        notes: &mut Vec<Value>,
+        unknown: &mut Vec<String>,
+    ) {
         let rows = self.layout.rows();
         let place = &rows[row];
         if rows.get(row + 1).is_some_and(|next| !next.is_first) {
@@ -248,6 +321,24 @@ impl CodeEditor {
                 x += 15.;
             }
         }
+        for name in image_calls(&line, COLORS_OF_A_LINE) {
+            let name = name.strip_prefix("sf:").unwrap_or(&name);
+            match self.pictures.get(name) {
+                Some(true) if x + 18. < self.size.width - 12. => {
+                    pictures.push(record(vec![
+                        ("id", Value::string(&format!("{row}.{index}"))),
+                        ("x", number(x)),
+                        ("y", number(Self::top(row) + 2.)),
+                        ("name", Value::string(name)),
+                        ("ink", Value::string(&hex_color(palette::text(self.is_dark), 1.))),
+                    ]));
+                    index += 1;
+                    x += 21.;
+                }
+                None if !unknown.iter().any(|known| known == name) => unknown.push(name.into()),
+                _ => {}
+            }
+        }
         let own = || self.marks.marks().iter().filter(|mark| mark.line == place.line);
         let Some(mark) = own().find(|mark| mark.is_error).or_else(|| own().next()) else { return };
         if self.popup.is_none() && x + 48. < self.size.width - 8. {
@@ -265,12 +356,47 @@ impl CodeEditor {
         }
     }
 
+    fn caret_at(&self, offset: usize) -> Rect {
+        self.layout.caret(offset, self.buffer.lines().line(offset)).offset_by(ORIGIN.x, ORIGIN.y - self.offset)
+    }
+
     fn popup_frame(&self, popup: EditorPopupLayout, size: Size, offset: usize) -> Rect {
-        let caret =
-            self.layout.caret(offset, self.buffer.lines().line(offset)).offset_by(ORIGIN.x, ORIGIN.y - self.offset);
+        let caret = self.caret_at(offset);
         let flipped = |rect: Rect| Rect::new(rect.x, self.size.height - rect.max_y(), rect.width, rect.height);
         let window = Rect::new(0., 0., self.size.width, self.size.height);
         flipped(popup.frame(size, flipped(caret), Some(window), window))
+    }
+
+    /// The highest that a popup may be above or below the line it belongs to.
+    fn room(&self, offset: usize) -> f64 {
+        let caret = self.caret_at(offset);
+        (self.size.height - caret.max_y()).max(caret.min_y())
+    }
+
+    /// The size of the list with its documentation and the width of the rows alone. In a small editor both columns
+    /// get narrower and fewer rows show, so that the line under the caret stays free.
+    pub(super) fn completion_size(&self, list: &CompletionList) -> (Size, f64) {
+        const GAP: f64 = 3.;
+        const PADDING: f64 = 8.;
+        const NARROWEST: f64 = 540.;
+        let full = list.size();
+        let width = full.width.min(self.size.width);
+        let rows = if full.width <= width || width <= CompletionList::LIST_WIDTH {
+            CompletionList::LIST_WIDTH.min(width)
+        } else if width >= NARROWEST {
+            (width * 0.54).round()
+        } else {
+            CompletionList::LIST_WIDTH
+        };
+        let width = if full.width > width && width < NARROWEST { rows } else { width };
+        let room = self.room(list.range.location) - GAP;
+        let height = if full.height <= room {
+            full.height
+        } else {
+            let fitting = ((room - PADDING) / CompletionList::ROW_HEIGHT).floor().max(1.);
+            (fitting * CompletionList::ROW_HEIGHT + PADDING).min(self.size.height)
+        };
+        (Size::new(width, height), rows)
     }
 
     fn draw_completion(&mut self, page: &mut EditorAnswer) {
@@ -279,9 +405,7 @@ impl CodeEditor {
             page.set("completions", Value::list(Vec::new()));
             return page.set("detail", Value::list(Vec::new()));
         };
-        let (list, full) = (CompletionList::LIST_WIDTH.min(self.size.width), popup.list.size());
-        let size =
-            Size::new(if full.width <= self.size.width { full.width } else { list }, full.height.min(self.size.height));
+        let (size, list) = self.completion_size(&popup.list);
         page.set(
             "completionFrame",
             frame(self.popup_frame(EditorPopupLayout::Completion, size, popup.list.range.location), list),
@@ -305,7 +429,9 @@ impl CodeEditor {
             Some(_) => (EditorPopupLayout::Signature, EditorPopupLayout::signature_size(width, self.help_height)),
             None => (EditorPopupLayout::Documentation, EditorPopupLayout::documentation_size(self.help_height)),
         };
-        let size = Size::new(width, size.height.min(self.size.height));
+        const SMALLEST: f64 = 60.;
+        let room = (self.room(help.offset) - 6.).max(SMALLEST).min(self.size.height);
+        let size = Size::new(width, size.height.min(room));
         page.set("helpFrame", frame(self.popup_frame(popup, size, help.offset), 0.));
     }
 }
@@ -392,7 +518,20 @@ fn trust(doc: &DocEntry) -> Option<String> {
     })
 }
 
+pub(super) fn problem_blocks(dark: bool, mark: &CodeDiagnosticMark) -> Value {
+    let mut page = Blocks { dark, blocks: Vec::new() };
+    let title = if mark.is_error { "Compile Error" } else { "Compiler Warning" };
+    page.text(title, Face::StrongCode, Ink::Primary, 13.);
+    page.text(&format!("Line {}, Column {}", mark.line, mark.column), Face::Code, Ink::Accent, 11.5);
+    page.text(&mark.message, Face::Plain, Ink::Primary, 12.);
+    Value::list(page.blocks)
+}
+
 pub(super) fn doc_blocks(dark: bool, doc: &DocEntry) -> Value {
+    Value::list(doc_page(dark, doc).blocks)
+}
+
+fn doc_page(dark: bool, doc: &DocEntry) -> Blocks {
     let mut page = Blocks { dark, blocks: Vec::new() };
     page.text(&doc.name, Face::StrongCode, Ink::Primary, 13.);
     let kind = if doc.kind == "enumCase" { "enum" } else { &doc.kind };
@@ -440,7 +579,7 @@ pub(super) fn doc_blocks(dark: bool, doc: &DocEntry) -> Value {
     if let Some(example) = doc.example.as_deref().filter(|example| !example.is_empty()) {
         page.section("Example", &[TextRun::new(example, Face::Code, Ink::Primary)], 11.);
     }
-    Value::list(page.blocks)
+    page
 }
 
 pub(super) fn signature_blocks(dark: bool, help: &Value) -> Value {

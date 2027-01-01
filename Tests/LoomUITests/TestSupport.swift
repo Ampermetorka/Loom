@@ -658,12 +658,6 @@ func textKitEditor(_ size: CGSize, font: NSFont = .systemFont(ofSize: 15), conta
     return (editor, view, window)
 }
 
-func codeEditor(_ source: String) throws -> (editor: LoomCodeEditorView, code: LoomCodeTextView) {
-    let editor = LoomCodeEditorView(frame: NSRect(x: 0, y: 0, width: 900, height: 600))
-    editor.setText(source, language: .loom)
-    return (editor, try XCTUnwrap(editor.subviews.compactMap { ($0 as? NSScrollView)?.documentView as? LoomCodeTextView }.first))
-}
-
 func pageForSelection() throws -> LoomBridgeObject {
     try XCTUnwrap(LoomHeadlessPage.start(document: LoomCompiler.compile("Text(\"\")"), trust: .app)?.pageSession?.handle)
 }

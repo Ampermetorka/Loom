@@ -12,10 +12,7 @@ struct CodeEditorInk: Equatable {
         return LoomTheme(colors: colors.mapValues(Self.color), isDark: isDark)
     }
 
-    static func color(_ value: EditorDesignPalette.ColorValue) -> LoomColor {
-        func part(_ shift: UInt32) -> CGFloat { CGFloat(value.hex >> shift & 255) / 255 }
-        return LoomColor(red: part(16), green: part(8), blue: part(0), alpha: CGFloat(value.alpha))
-    }
+    static func color(_ value: EditorDesignPalette.ColorValue) -> LoomColor { LoomTheme.rgb(value.hex, CGFloat(value.alpha)) }
 
     static func hex(_ value: EditorDesignPalette.ColorValue, alpha: Double = 1) -> String { hex(value.hex, alpha: value.alpha * alpha) }
 

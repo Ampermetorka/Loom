@@ -29,7 +29,7 @@ pub(super) fn scalar(value: Input<'_>) -> Option<f64> {
     n.is_finite().then_some(n)
 }
 
-fn point(x: Input<'_>, y: Input<'_>) -> Option<Point> {
+pub(super) fn point(x: Input<'_>, y: Input<'_>) -> Option<Point> {
     Some(Point {
         x: scalar(x)?,
         y: scalar(y)?,
@@ -62,7 +62,7 @@ pub struct TypingHost {
     pub room: fn(&PageLayout) -> Option<FieldRoom>,
 }
 
-static TYPING: OnceLock<TypingHost> = OnceLock::new();
+pub(super) static TYPING: OnceLock<TypingHost> = OnceLock::new();
 static WORDS: OnceLock<fn(&str) -> Vec<usize>> = OnceLock::new();
 
 pub fn set_typing_host(host: TypingHost) {
@@ -333,6 +333,7 @@ pub(super) fn editing(id: u64, live: &mut super::LivePage, args: &[Input<'_>], r
             *reason = super::Reason::Stale;
             None
         }
+        [Input::List(_), ref question @ ..] if !question.is_empty() && live.display_link && let Some(answer) = super::code::asked(live, args) => Some(answer),
         [Input::List(_), Input::Text("substring"), start, end] if !live.page.types_private() => {
             let edit = live.page.field_edit()?;
             let (start, end): (usize, usize) = (integer(start)?, integer(end)?);
@@ -580,6 +581,10 @@ fn field_reply(live: &mut super::LivePage, question: &[Input<'_>], header: Vec<u
         question
     };
     let identity = live.page.focused_identity()?;
+    if question.is_empty() && live.display_link && let Some(answer) = super::code::asked(live, &[]) {
+        w.put(&answer)?;
+        return Some(w.0);
+    }
     let offset = match question {
         &[start, _] => Some(integer(start)?),
         _ => None,
@@ -712,6 +717,17 @@ fn typed_reply(live: &mut super::LivePage, input: Typed<'_>, surface: Surface, r
         return chosen(&mut live.page, w.0);
     }
     let before = live.page.snapshot().ok()?.session.revision();
+    if super::code::takes(live, &input).is_some() {
+        live.surface = surface;
+        let mut w = frame::Writer(b"LPU1".to_vec());
+        w.byte(1)?;
+        let end = if report { w.0.len() } else { 0 };
+        if report {
+            w = frame::Writer(super::state::outcome(live, before, w)?);
+        }
+        w.count(end)?;
+        return Some(w.0);
+    }
     let system = SYSTEM;
     let press = match input {
         Typed::Focus(_, press) => press,
@@ -1329,7 +1345,8 @@ pub(super) fn receive(id: u64, asked: Asked<'_>) -> super::LoomBridgeAnswer {
                 live.library.replace(library::Replies::read(replies)?)?;
                 live.page.set_loop_pause(pause);
                 live.metrics.install(updates, reset, total);
-                live.page.set_host_asked_document(modifiers & DOCUMENT_ASKED != 0);
+                let asked = modifiers & DOCUMENT_ASKED != 0 || super::code::leaves_key(live, &input);
+                live.page.set_host_asked_document(asked);
                 let answer = typed_reply(live, input, surface, report);
                 live.page.set_host_asked_document(false);
                 live.drag_revision = None;

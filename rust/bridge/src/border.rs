@@ -335,8 +335,6 @@ crate::border! {
 }
 
 crate::border! {
-    fill loom_code_colors = crate::code_editor::colors;
-    fill loom_code_images = crate::code_editor::images;
     fill loom_cli_run = crate::language_server::run;
 }
 
@@ -4179,24 +4177,6 @@ control_calls! {
         code_text(key, length, 0, |key| u8::from(mock_clock::report(id, key)));
     fn loom_mock_next(id:u64,start:f64,millis:f64,delivered:usize) -> mock_clock::Due = Default::default(), mock_clock::next(id, start, millis, delivered);
     fn loom_code_chrome(dark:bool) -> LoomBridgeAnswer = FAILED_ANSWER, code::chrome(dark);
-    fn loom_code_lines(text:*const u8,length:usize,starts:*mut usize,count:usize) -> code::LineInfo = Default::default(),
-        if overlaps(text, length, starts, count) { Default::default() } else {
-            code_text(text, length, Default::default(), |s| lend_mut(starts, count, |a| code::line_starts(s, a.unwrap_or_default())))
-        };
-    fn loom_code_lines_edit(starts:*mut usize,count:usize,old:usize,range:code::Span,text:*const u8,length:usize,new:usize) -> code::LineInfo = Default::default(),
-        if overlaps(text, length, starts, count) { Default::default() } else {
-            code_text(text, length, Default::default(), |s| lend_written(starts, count, |a| code::line_edit(a.unwrap_or_default(), old, range, s, new)))
-        };
-    fn loom_code_lines_locate(starts:*const usize,count:usize,length:usize,offset:usize) -> usize = 1,
-        lend(starts, count, |a| loom_code_editor::LineOffsetIndex::locate(a.unwrap_or_default(), length, offset));
-    fn loom_code_typing(syntax:u8,action:u8,text:*const u16,count:usize,location:isize,length:isize,typed:*const u8,size:usize) -> code::Edit = code::NO_EDIT,
-        code_text(typed, size, code::NO_EDIT, |typed| lend(text, count, |text| {
-            text.map_or(code::NO_EDIT, |text| code::typing(syntax, action, text, (location, length), typed))
-        }));
-    fn loom_code_typing_brackets(text:*const u16,count:usize,caret:isize,search:code::Brackets,ignored:bool) -> code::Brackets = code::NO_BRACKETS,
-        lend(text, count, |text| code::text_brackets(text.unwrap_or_default(), caret, search, ignored));
-    fn loom_code_snippet_caret(snippet:*const u8,length:usize) -> isize = -1,
-        code_text(snippet, length, -1, |snippet| loom_code_editor::CodeTyping::caret_in_inserted(snippet).map_or(-1, |caret| caret as isize));
 }
 
 control_calls! {

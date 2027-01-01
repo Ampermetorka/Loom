@@ -2582,8 +2582,10 @@ impl ControlPage {
         });
         drop(tree);
         if let Some((i, local)) = field {
-            let shape = || part(i, local).map_or(super::hover::BEAM, |name| name.as_str());
-            return (!self.targets[i as usize].control.busy).then(shape);
+            let target = &self.targets[i as usize];
+            let named = target.cursor.and_then(|at| self.cursors.get(at as usize)).filter(|name| !name.is_empty());
+            let shape = || part(i, local).map_or(named.map_or(super::hover::BEAM, String::as_str), |name| name.as_str());
+            return (!target.control.busy).then(shape);
         }
         if let Some(name) = over_strip {
             return Some(name.as_str());

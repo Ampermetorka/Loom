@@ -87,6 +87,14 @@ impl Page {
         self.send("edit", &[record(&[&[("kind", word(kind))], fields].concat())]);
     }
 
+    fn compose(&mut self, text: &str, replacing: Option<std::ops::Range<usize>>, selected: Option<std::ops::Range<usize>>) {
+        let mut answer = EditorAnswer::default();
+        self.editor.compose(text, replacing, selected, &mut answer);
+        self.states.extend(answer.states);
+        self.told = answer.events;
+        self.host = self.text().encode_utf16().collect();
+    }
+
     fn select(&mut self, start: usize, end: usize) {
         self.edit("select", &[("start", Value::Int(start as i64)), ("end", Value::Int(end as i64))]);
     }
@@ -107,7 +115,8 @@ impl Page {
 
     fn shortcut(&mut self, code: i64, held: &[&str], has_owner: bool) {
         let held = held.iter().map(|name| word(name)).collect();
-        self.send("pressed", &[Value::Int(code), Value::list(held), Value::Bool(has_owner)]);
+        self.send("owned", &[Value::Bool(has_owner)]);
+        self.send("pressed", &[Value::Int(code), Value::list(held)]);
     }
 
     fn complete(&mut self, start: i64, length: i64, labels: &[&str]) {
@@ -278,12 +287,11 @@ fn a_short_editor_scrolls_to_the_selected_completion() {
     let mut page = Page::new("V", 1, "loom");
     page.send("resized", &[Value::Double(600.), Value::Double(128.), Value::Double(7.5)]);
     page.complete(0, 1, &["Va", "Vb", "Vc", "Vd", "Ve"]);
-    assert_eq!(field(&page.states["completionFrame"], "h"), &Value::Double(128.));
-    page.press("down", &[]);
+    assert_eq!(field(&page.states["completionFrame"], "h"), &Value::Double(88.));
     page.press("down", &[]);
     assert_eq!(page.told("scroll"), None);
     page.press("down", &[]);
-    assert_eq!(page.states["selected"], Value::Int(3));
+    assert_eq!(page.states["selected"], Value::Int(2));
     assert_eq!(page.told("scroll"), Some(&[word("completions"), Value::Double(40.)][..]));
 }
 
@@ -296,7 +304,7 @@ fn a_new_list_of_completions_starts_at_its_top() {
     for _ in 0..9 {
         page.press("down", &[]);
     }
-    assert_eq!(page.told, [("scroll", vec![word("completions"), Value::Double(120.)])]);
+    assert_eq!(page.told, [("scroll", vec![word("completions"), Value::Double(160.)])]);
     page.complete(0, 1, &labels);
     assert_eq!(page.told, []);
     page.press("escape", &[]);
@@ -413,9 +421,9 @@ fn documentation_stays_over_its_name_and_hides_on_an_edit() {
         ("summary", word("A column")),
     ]);
     page.send("documented", &[Value::Int(0), Value::Int(6), doc.clone()]);
-    assert_eq!(page.list("help").len(), 4);
+    assert_eq!(page.list("help").len(), 5);
     page.send("hover", &hover(5.4));
-    assert_eq!((page.list("help").len(), page.names()), (4, vec![]));
+    assert_eq!((page.list("help").len(), page.names()), (5, vec![]));
     page.send("hover", &hover(7.4));
     assert_eq!(page.list("help").len(), 0);
     assert_eq!(page.told, [("hovered", vec![Value::Null]), ("hovered", vec![Value::Int(7)])]);
@@ -588,89 +596,6 @@ fn a_place_in_characters_is_the_same_place_in_units() {
     }
 }
 
-fn sides(values: &[f64]) -> Value {
-    Value::list(values.iter().map(|&side| Value::Double(side)).collect())
-}
-
-fn panel() -> Page {
-    let mut page = Page::default();
-    let place = [Value::Bool(false), sides(&[100., 300., 1., 16.]), Value::Null, sides(&[0., 0., 900., 600.])];
-    page.send("panelPlaced", &place);
-    page
-}
-
-fn placed(page: &Page) -> Option<Vec<f64>> {
-    page.told("place").map(|sides| sides.iter().filter_map(Value::as_double).collect())
-}
-
-#[test]
-fn a_narrow_screen_keeps_the_completion_list_on_screen_without_the_detail_column() {
-    let mut page = Page::default();
-    let screen = sides(&[0., 0., 640., 900.]);
-    page.send("panelPlaced", &[Value::Bool(false), sides(&[100., 300., 1., 16.]), screen.clone(), screen]);
-    let top = record(&[("label", word("top")), ("kind", word("field")), ("doc", record(&[("name", word("top"))]))]);
-    page.send("panelList", &[Value::list(vec![top]), word("t")]);
-    assert_eq!(placed(&page), Some(vec![76., 87., 450., 210.]));
-    let frame = &page.states["completionFrame"];
-    assert_eq!(field(frame, "w"), field(frame, "list"));
-    assert_eq!(field(frame, "list"), &Value::Double(450.));
-}
-
-#[test]
-fn a_list_in_its_own_window_grows_with_a_documentation_and_goes_back_to_a_plain_one() {
-    let mut page = panel();
-    let top = record(&[("label", word("top")), ("kind", word("field")), ("doc", record(&[("name", word("top")), ("kind", word("field"))]))]);
-    page.send("panelList", &[Value::list(vec![item("total"), top]), word("t")]);
-    assert_eq!(placed(&page), Some(vec![76., 87., 811., 210.]));
-    assert_eq!((page.list("completions").len(), page.list("detail").len()), (2, 0));
-    page.send("panelStepped", &[Value::Int(1)]);
-    assert_eq!(page.told("selected"), Some(&[Value::Int(1)][..]));
-    assert!(!page.list("detail").is_empty());
-    page.send("panelList", &[Value::list(vec![item("total")]), word("t")]);
-    assert_eq!(placed(&page), Some(vec![76., 249., 450., 48.]));
-    assert_eq!((page.told("selected"), page.list("detail").len()), (Some(&[Value::Int(0)][..]), 0));
-}
-
-#[test]
-fn a_list_in_its_own_window_keeps_the_selected_row_in_view_and_gives_the_picked_one_to_the_host() {
-    let mut page = panel();
-    page.send("panelList", &[Value::list((0..12).map(|row| item(&format!("row{row}"))).collect()), word("")]);
-    page.send("panelStepped", &[Value::Int(6)]);
-    assert_eq!(page.told("scroll"), None);
-    page.send("panelStepped", &[Value::Int(1)]);
-    assert_eq!(page.told("scroll"), Some(&[word("completions"), Value::Double(40.)][..]));
-    page.send("listed", &[Value::Double(200.)]);
-    page.send("panelStepped", &[Value::Int(-7)]);
-    assert_eq!(page.told("scroll"), Some(&[word("completions"), Value::Double(0.)][..]));
-    page.send("pick", &[Value::Int(3)]);
-    assert_eq!(page.told, [("picked", vec![Value::Int(3)])]);
-}
-
-#[test]
-fn a_documentation_in_its_own_window_waits_for_its_height_and_shows_the_extras_of_the_host() {
-    let mut page = panel();
-    let doc = record(&[("name", word("accent")), ("kind", word("token")), ("summary", word("A colour"))]);
-    let extras = record(&[("title", word(".accent")), ("detail", word("Day #007AFF")), ("color", word("#007AFF")), ("snippet", word("let a = 1")), ("hint", word("Click"))]);
-    page.send("panelDocument", &[doc.clone(), extras]);
-    assert_eq!(placed(&page), None);
-    let kinds: Vec<_> = page.list("help").iter().map(|block| field(block, "kind").as_str().unwrap().to_string()).collect();
-    assert_eq!(kinds, ["text", "badges", "preview", "text", "text", "text", "text"]);
-    assert_eq!(field(&page.list("help")[2], "color"), &word("#007AFF"));
-    page.send("measured", &[Value::Double(120.)]);
-    assert_eq!(placed(&page), Some(vec![100., 322., 400., 120.]));
-    page.send("panelDocument", &[doc, Value::Null]);
-    assert_eq!((page.list("help").len(), placed(&page).is_some()), (3, true));
-}
-
-#[test]
-fn the_help_of_a_call_in_its_own_window_is_as_wide_as_its_text() {
-    let mut page = panel();
-    let help = record(&[("name", word("Text")), ("signature", word("Text(text)")), ("summary", word("A line"))]);
-    page.send("panelSigned", &[help, Value::Double(300.)]);
-    page.send("measured", &[Value::Double(50.)]);
-    assert_eq!(placed(&page), Some(vec![100., 320., 336., 50.]));
-}
-
 fn entry(fields: &[(&str, Value)]) -> Value {
     let plain = [("name", word("feed.load")), ("kind", word("pure")), ("signature", word("feed.load()")), ("summary", word("Loads rows"))];
     record(&[&plain[..], fields].concat())
@@ -685,14 +610,11 @@ fn lines(blocks: &[Value]) -> Vec<String> {
     blocks.iter().filter_map(line).collect()
 }
 
-fn shown(name: &str, values: &[Value], state: &str) -> Vec<Value> {
-    let mut page = panel();
-    page.send(name, values);
-    page.list(state).to_vec()
-}
-
 fn documented(fields: &[(&str, Value)]) -> Vec<Value> {
-    shown("panelDocument", &[entry(fields), Value::Null], "help")
+    let mut page = Page::new("load", 0, "loom");
+    page.send("documented", &[Value::Int(0), Value::Int(4), entry(fields)]);
+    let blocks = page.list("help");
+    blocks[..blocks.len() - 1].to_vec()
 }
 
 #[test]
@@ -729,7 +651,9 @@ fn the_help_of_a_call_marks_the_parameter_at_the_caret() {
     let spans = |active: i64| {
         let parameters = Value::list(vec![parameter("id", Value::Null), parameter("limit", Value::Null)]);
         let help = [("name", word("load")), ("parameters", parameters), ("active", Value::Int(active)), ("returns", word("Row"))];
-        let blocks = shown("panelSigned", &[record(&help), Value::Double(0.)], "help");
+        let mut page = Page::new("load(", 5, "loom");
+        page.send("signed", &[Value::Int(5), record(&help), Value::Double(0.)]);
+        let blocks = page.list("help").to_vec();
         assert_eq!(lines(&blocks), ["load(id: int, limit: int) -> Row"]);
         let spans = field(&blocks[0], "spans").as_list().unwrap().iter().filter(|span| field(span, "underline") == &Value::Bool(true));
         spans.map(|span| field(span, "text").as_str().unwrap().to_string()).collect::<Vec<_>>()
@@ -741,7 +665,184 @@ fn the_help_of_a_call_marks_the_parameter_at_the_caret() {
 #[test]
 fn the_title_of_a_row_marks_what_was_typed() {
     let row = record(&[("label", word("load")), ("kind", word("pure")), ("doc", entry(&[("returns", word("Row"))]))]);
-    let rows = shown("panelList", &[Value::list(vec![row]), word("LO")], "completions");
+    let mut page = Page::new("LO", 2, "loom");
+    page.send("completed", &[Value::Int(2), Value::Bool(false), Value::Int(0), Value::Int(2), Value::list(vec![row])]);
+    let rows = page.list("completions").to_vec();
     let title: Vec<_> = field(&rows[0], "title").as_list().unwrap().iter().map(|span| ["text", "weight"].map(|name| field(span, name).as_str().unwrap())).collect();
     assert_eq!(title, [["lo", "semibold"], ["ad", "regular"], ["() -> Row", "regular"]]);
+}
+
+#[test]
+fn a_draft_is_replaced_until_its_word_is_final_and_undone_at_once() {
+    let mut page = Page::new("let a = 1", 4, "plain");
+    page.compose("に", None, Some(1..1));
+    page.compose("にほ", None, Some(2..2));
+    assert_eq!((page.text(), page.editor.typing()), ("let にほa = 1".into(), (6..6, Some(4..6))));
+    page.compose("日本", None, Some(0..2));
+    assert_eq!((page.text(), page.editor.typing()), ("let 日本a = 1".into(), (4..6, Some(4..6))));
+    page.compose("日本", None, None);
+    assert_eq!((page.text(), page.editor.typing()), ("let 日本a = 1".into(), (6..6, None)));
+    page.shortcut(6, &["cmd"], false);
+    assert_eq!(page.text(), "let a = 1");
+    page.shortcut(6, &["cmd", "shift"], false);
+    assert_eq!(page.text(), "let 日本a = 1");
+}
+
+#[test]
+fn a_draft_takes_the_place_of_a_selection_or_a_range_and_an_empty_one_removes_it() {
+    let mut page = Page::new("name = e", 0, "plain");
+    page.select(0, 4);
+    page.compose("´", None, Some(1..1));
+    assert_eq!(page.text(), "´ = e");
+    page.compose("", None, Some(0..0));
+    assert_eq!((page.text(), page.editor.typing()), (" = e".into(), (0..0, None)));
+    page.compose("é", Some(3..4), None);
+    assert_eq!((page.text(), page.editor.typing()), (" = é".into(), (4..4, None)));
+    page.compose("x", None, Some(1..1));
+    page.press("left", &[]);
+    assert_eq!((page.text(), page.editor.typing()), (" = éx".into(), (4..4, None)));
+}
+
+#[test]
+fn a_mac_finds_the_letters_and_the_place_of_a_draft() {
+    let mut page = Page::new("a\n🎈b", 3, "plain");
+    page.compose("漢", None, Some(1..1));
+    assert_eq!(page.editor.part(0..90), Some((0..6, "a\n🎈漢b".into())));
+    assert_eq!(page.editor.part(3..4), Some((2..4, "🎈".into())));
+    assert_eq!(page.editor.part(7..8), None);
+    let (units, place) = page.editor.frame(0..6);
+    assert_eq!((units, place.min_x(), place.min_y()), (0..1, 6., 8.));
+    assert_eq!(page.editor.frame(4..5).1.min_y(), 27.);
+    assert_eq!(page.editor.unit_at(6., 9.), 0);
+}
+
+#[test]
+fn the_undo_of_a_menu_works_while_there_is_something_to_undo() {
+    let mut page = Page::new("a", 1, "plain");
+    assert!(!page.editor.turns_back(true));
+    page.insert("b");
+    assert!(page.editor.turns_back(true) && !page.editor.turns_back(false));
+    let mut answer = EditorAnswer::default();
+    page.editor.turn_back(true, &mut answer);
+    assert!(!page.editor.turns_back(true) && page.editor.turns_back(false));
+    page.send("owned", &[Value::Bool(true)]);
+    page.editor.turn_back(true, &mut answer);
+    assert_eq!(answer.events.last().map(|(name, _)| *name), Some("undo"));
+}
+
+#[test]
+fn a_documentation_shows_the_color_the_picture_and_the_source_of_its_name() {
+    let mut page = Page::new("Image(\"star\").color(.accent).fill(\"#FF0000\")", 0, "loom");
+    let theme = |color: &str| record(&[("accent", Value::list([color == "day", false, color != "day", true].map(|on| Value::Double(on.into())).to_vec()))]);
+    page.send("worn", &[Value::Bool(true), theme("night"), theme("day"), theme("night")]);
+    page.send("drawable", &[Value::list(vec![word("star")])]);
+    let mut shown = |start: i64, length: i64, kind: &str, name: &str| {
+        let doc = record(&[("name", word(name)), ("kind", word(kind)), ("snippet", word("let a = 1"))]);
+        page.send("documented", &[Value::Int(start), Value::Int(length), doc]);
+        let blocks = page.list("help");
+        assert_eq!(lines(blocks)[blocks.len() - 4..][..2], ["Definition", "let a = 1"], "{:?}", lines(blocks));
+        let preview = blocks.iter().find(|block| field(block, "kind") == &word("preview")).cloned().unwrap();
+        (lines(&[preview.clone()]).remove(0), ["color", "symbol"].map(|name| field(&preview, name).as_str().unwrap().to_string()))
+    };
+    assert_eq!(shown(21, 6, "token", "accent"), (".accent\nDay #FF0000  ·  Night #0000FF".into(), ["#0000FF".into(), "".into()]));
+    assert_eq!(shown(34, 9, "string", "text"), ("#FF0000\nLiteral color".into(), ["#FF0000".into(), "".into()]));
+    assert_eq!(shown(6, 6, "string", "text"), ("star\n14 × 14 pt".into(), ["".into(), "star".into()]));
+}
+
+#[test]
+fn a_problem_explains_itself_and_other_places_ask_the_host() {
+    let mut page = Page::new("Text(a)\n", 0, "plain");
+    let problem = [("line", Value::Int(1)), ("column", Value::Int(6)), ("message", word("unknown name")), ("isError", Value::Bool(true))];
+    page.send("diagnosed", &[Value::list(vec![record(&problem)])]);
+    page.send("looked", &[Value::Int(5)]);
+    assert_eq!(lines(page.list("help")), ["Compile Error", "Line 1, Column 6", "unknown name"]);
+    page.send("looked", &[Value::Int(0)]);
+    assert_eq!(page.told("explain"), Some(&[Value::Int(0)][..]));
+}
+
+#[test]
+fn a_held_key_marks_a_name_and_a_click_selects_its_declaration() {
+    let mut page = Page::new("state a = 1\nText(a)", 0, "loom");
+    page.send("aimed", &[Value::Double(46. + 7.5 * 5.5), Value::Double(30.)]);
+    assert_eq!(page.told("aim"), Some(&[Value::Int(17)][..]));
+    page.send("aimed", &[Value::Double(700.), Value::Double(30.)]);
+    assert_eq!(page.told("aim"), Some(&[Value::Null][..]));
+    let fills = page.list("fills").len();
+    page.send("linked", &[Value::Int(17), Value::Int(1)]);
+    assert_eq!((page.list("fills").len(), &page.states["linked"]), (fills + 1, &Value::Bool(true)));
+    page.send("jumped", &[Value::Int(6), Value::Int(1)]);
+    assert_eq!((page.editor.typing().0, &page.states["linked"]), (6..7, &Value::Bool(false)));
+}
+
+#[test]
+fn a_known_picture_stands_after_its_line_and_an_unknown_one_is_asked_once() {
+    let mut page = Page::default();
+    page.send("resized", &[Value::Double(900.), Value::Double(300.), Value::Double(7.5)]);
+    page.send("opened", &[word("Image(\"star\")\nImage(\"nothing\")"), Value::Bool(true), word("loom")]);
+    assert_eq!(page.told("pictures"), Some(&[Value::list(vec![word("star"), word("nothing")])][..]));
+    assert!(page.list("pictures").is_empty());
+    page.send("drawable", &[Value::list(vec![word("star")])]);
+    let names: Vec<_> = page.list("pictures").iter().map(|picture| field(picture, "name").clone()).collect();
+    assert_eq!((names, page.told("pictures")), (vec![word("star")], None));
+}
+
+#[test]
+fn the_keys_of_a_mac_keep_their_meaning_in_code() {
+    let mut page = Page::new("one two\n    three four\nfive", 14, "plain");
+    let mut perform = |name: &str| {
+        let mut answer = EditorAnswer::default();
+        assert!(page.editor.perform(name, &mut answer), "{name}");
+        page.editor.typing().0
+    };
+    assert_eq!(perform("moveUp:"), 6..6);
+    assert_eq!(perform("moveDown:"), 14..14);
+    assert_eq!(perform("moveWordRight:"), 17..17);
+    assert_eq!(perform("moveWordLeftAndModifySelection:"), 12..17);
+    assert_eq!(perform("moveToEndOfParagraph:"), 22..22);
+    assert_eq!(perform("moveToBeginningOfDocument:"), 0..0);
+    perform("deleteToEndOfParagraph:");
+    perform("moveToEndOfDocument:");
+    perform("deleteWordBackward:");
+    assert_eq!(page.editor.part(0..90).unwrap().1, "\n    three four\n");
+    assert!(!page.editor.perform("complete:", &mut EditorAnswer::default()));
+}
+
+#[test]
+fn lists_in_a_small_editor_leave_the_line_under_the_caret_free() {
+    let mut page = Page::default();
+    page.send("resized", &[Value::Double(588.), Value::Double(399.), Value::Double(7.5)]);
+    page.send("opened", &[word(&format!("{}V", "\n".repeat(11))), Value::Bool(true), word("loom")]);
+    let row = |name: &str| record(&[("label", word(name)), ("kind", word("view")), ("doc", record(&[("name", word(name))]))]);
+    let names: Vec<_> = (0..9).map(|index| row(&format!("V{index}"))).collect();
+    let list = |page: &mut Page, width: f64, height: f64| {
+        page.send("resized", &[Value::Double(width), Value::Double(height), Value::Double(7.5)]);
+        page.select(12, 12);
+        page.send("completed", &[Value::Int(12), Value::Bool(false), Value::Int(11), Value::Int(1), Value::list(names.clone())]);
+    };
+    list(&mut page, 588., 399.);
+    let side = |page: &Page, name: &str| field(&page.states["completionFrame"], name).as_double().unwrap();
+    let (y, h) = (side(&page, "y"), side(&page, "h"));
+    let line = 8. + 11. * 19.;
+    assert!(y + h <= line || y >= line + 19., "{y} {h}");
+    assert_eq!((h, side(&page, "w"), side(&page, "list")), (208., 588., 318.));
+    list(&mut page, 500., 399.);
+    assert_eq!((side(&page, "w"), side(&page, "list")), (450., 450.));
+    list(&mut page, 1200., 900.);
+    assert_eq!((side(&page, "h"), side(&page, "w"), side(&page, "list")), (288., 811., 450.));
+}
+
+#[test]
+fn the_next_match_is_found_while_the_search_field_has_the_keyboard() {
+    let mut page = Page::new("one two one two one", 0, "plain");
+    page.shortcut(5, &["cmd"], false);
+    assert_eq!(page.names(), ["pass"]);
+    page.shortcut(3, &["cmd"], false);
+    page.send("query", &[word("one")]);
+    page.edit("focus", &[("focused", Value::Bool(false))]);
+    for (held, found) in [(&["cmd"][..], "2 of 3"), (&["cmd"], "3 of 3"), (&["cmd", "shift"], "2 of 3")] {
+        page.shortcut(5, held, false);
+        assert_eq!(page.states["found"].as_str(), Some(found));
+    }
+    page.shortcut(44, &["cmd"], false);
+    assert_eq!((page.names(), page.text()), (vec!["pass"], "one two one two one"));
 }

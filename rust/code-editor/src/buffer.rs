@@ -63,6 +63,7 @@ pub struct CodeBuffer {
     undone: Vec<Step>,
     change: Option<CodeChange>,
     characters: Vec<usize>,
+    draft: Option<NsRange>,
 }
 
 fn is_lead(unit: u16) -> bool {
@@ -100,6 +101,7 @@ impl CodeBuffer {
             undone: Vec::new(),
             change: None,
             characters: vec![0],
+            draft: None,
         };
         buffer.reset(text);
         buffer
@@ -227,6 +229,7 @@ impl CodeBuffer {
         self.count(0..self.lines.line_count(), 0..0);
         self.done.clear();
         self.undone.clear();
+        self.draft = None;
         self.change = None;
         self.select(NsRange::new(0, 0));
     }
@@ -321,6 +324,32 @@ impl CodeBuffer {
         self.apply(edit, plain);
     }
 
+    /// The unfinished text of an input method.
+    pub fn draft(&self) -> Option<NsRange> {
+        self.draft
+    }
+
+    pub fn keep_draft(&mut self) {
+        self.draft = None;
+    }
+
+    /// Puts text of an input method in the place of its draft. All drafts of one word are one step of undo.
+    pub fn compose(&mut self, text: &str, replacing: Option<NsRange>, selected: Option<NsRange>) {
+        if self.draft.is_some() {
+            self.undo();
+            self.undone.clear();
+        } else if let Some(range) = replacing {
+            self.select(range);
+        }
+        let Some(selected) = selected.filter(|_| !text.is_empty()) else { return self.type_text(text) };
+        let start = self.selection.location;
+        self.insert(text, None);
+        let length = units(text).len();
+        let first = selected.location.min(length);
+        self.select(NsRange::new(start + first, selected.length.min(length - first)));
+        self.draft = Some(NsRange::new(start, length));
+    }
+
     pub fn newline(&mut self) {
         let edit = CodeTyping::new(&self.text, self.syntax).newline_replacing(self.selection);
         self.apply(CodeEdit { text: edit.text, range: Some(self.selection), selection: edit.selection }, false);
@@ -372,6 +401,7 @@ impl CodeBuffer {
     }
 
     pub fn undo(&mut self) {
+        self.draft = None;
         let Some(step) = self.done.pop() else { return };
         self.write(&step.removed, step.written());
         self.select(step.before);
@@ -379,6 +409,7 @@ impl CodeBuffer {
     }
 
     pub fn redo(&mut self) {
+        self.draft = None;
         let Some(step) = self.undone.pop() else { return };
         self.write(&step.inserted, NsRange::new(step.location, step.removed.len()));
         self.select(step.after);
@@ -417,6 +448,7 @@ impl CodeBuffer {
             }
             return;
         }
+        self.draft = None;
         let removed = self.text[range.location..range.max()].to_vec();
         let before = self.selection;
         self.write(inserted, range);

@@ -24,6 +24,7 @@ public struct Access {
             case .textField, .codeField: self = .field
             case .scrollBar: self = .scrollBar
             case .radioGroup: self = .radioGroup
+            case .textArea: self = .area
             }
         }
     }

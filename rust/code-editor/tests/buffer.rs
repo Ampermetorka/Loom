@@ -380,3 +380,102 @@ fn a_copy_is_edited_on_its_own() {
     second.undo();
     assert_eq!(second.text(), first.text());
 }
+
+fn keys(original: &str, keys: &str, expected: &str, syntax: Syntax) {
+    let place = |marked: &str| marked.split('|').next().unwrap().encode_utf16().count();
+    let mut buffer = CodeBuffer::new(&original.replacen('|', "", 1), syntax);
+    buffer.select(NsRange::new(place(original), 0));
+    for key in keys.chars() {
+        match key {
+            '⌫' => buffer.delete(Move::Left),
+            '\n' => buffer.newline(),
+            _ => buffer.type_text(&key.to_string()),
+        }
+    }
+    assert_eq!(buffer.text(), expected.replacen('|', "", 1), "{original}");
+    assert_eq!(buffer.selection(), NsRange::new(place(expected), 0), "{original}");
+}
+
+#[test]
+fn escaped_quotes_keep_the_closing_delimiter() {
+    keys(r#"Text("Say |")"#, "\\\"Hi\\\"", r#"Text("Say \"Hi\"|")"#, Syntax::Loom);
+    keys(r#"Text("Say \\\|")"#, "\"", r#"Text("Say \\\"|")"#, Syntax::Loom);
+    keys(r#"Text("Say \"|")"#, "⌫⌫", r#"Text("Say |")"#, Syntax::Loom);
+    keys(r#"Text("Say \\|")"#, "\"", r#"Text("Say \\"|)"#, Syntax::Loom);
+    keys(r#"Text("|")"#, "⌫", "Text(|)", Syntax::Loom);
+    keys(r#"{"title":"Say |"}"#, "\\\"", r#"{"title":"Say \"|"}"#, Syntax::Json);
+}
+
+#[test]
+fn bracket_edits_inside_text_keep_adjacent_characters() {
+    keys(r#"Text("Nice :|)")"#, ")", r#"Text("Nice :)|)")"#, Syntax::Loom);
+    keys(r#"Text("Sizes (|)")"#, "⌫", r#"Text("Sizes |)")"#, Syntax::Loom);
+    keys("Text(\"\"\"\r\n    |\n\"\"\")", "}", "Text(\"\"\"\r\n    }|\n\"\"\")", Syntax::Loom);
+    keys("Text(\"first\n| next\")", "[", "Text(\"first\n[| next\")", Syntax::Loom);
+    keys(r#"Text("Total \(trim("a [|]"))")"#, "⌫", r#"Text("Total \(trim("a |]"))")"#, Syntax::Loom);
+    keys(r#"{"🌿{|}":"x"}"#, "⌫", r#"{"🌿|}":"x"}"#, Syntax::Json);
+    keys(r#"{"key":"|]"}"#, "]", r#"{"key":"]|]"}"#, Syntax::Json);
+    keys("/* x (|) */", "⌫", "/* x |) */", Syntax::Loom);
+    keys("// | x", "{", "// {| x", Syntax::Loom);
+}
+
+#[test]
+fn plain_text_and_unfinished_json_keep_their_pairing_rules() {
+    keys("https://example.test (|)", "⌫", "https://example.test |", Syntax::Plain);
+    keys("https://example.test |", "(", "https://example.test (|)", Syntax::Plain);
+    keys("{\"title\":\"draft\n,\"items\":[|]}", "]", "{\"title\":\"draft\n,\"items\":[]|}", Syntax::Json);
+    keys("Text(\"|\"\"raw\"\"\")", "⌫", "Text(|\"\"raw\"\"\")", Syntax::Loom);
+}
+
+#[test]
+fn raw_quotes_only_skip_the_closing_delimiter() {
+    keys("Text(\"\"\"hello|\"\"\")", "\"\"\"", "Text(\"\"\"hello\"\"\"|)", Syntax::Loom);
+    keys("Text(\"\"\"one\ntwo|\"\"\")", "\"\"\"", "Text(\"\"\"one\ntwo\"\"\"|)", Syntax::Loom);
+    keys("Text(\"\"\"|\"left\"\"\")", "\"", "Text(\"\"\"\"|\"left\"\"\")", Syntax::Loom);
+}
+
+#[test]
+fn return_keeps_the_line_ending_and_the_caret() {
+    keys("  VStack {|}\r\nText()", "\n", "  VStack {\r\n      |\r\n  }\r\nText()", Syntax::Loom);
+    keys("Text(\"🌿\")\r\n  Text()|", "\n", "Text(\"🌿\")\r\n  Text()\r\n  |", Syntax::Loom);
+    keys("Text()\r\n|", "\n", "Text()\r\n\r\n|", Syntax::Loom);
+    keys("Text()\r\nVStack {|}\n", "\n", "Text()\r\nVStack {\n    |\n}\n", Syntax::Loom);
+}
+
+#[test]
+fn return_only_opens_brackets_in_code() {
+    keys("Text(\"\"\"Some {|} text\"\"\")", "\n", "Text(\"\"\"Some {\n|} text\"\"\")", Syntax::Loom);
+    keys("  /* (|) */", "\n", "  /* (\n  |) */", Syntax::Loom);
+    keys("VStack {|}", "\n", "VStack {\n    |\n}", Syntax::Loom);
+    keys("  [|]", "\n", "  [\n      |\n  ]", Syntax::Json);
+}
+
+#[test]
+fn interpolation_and_code_keep_their_pairs() {
+    keys(r#"Text("Total: \(round(|))")"#, ")", r#"Text("Total: \(round()|)")"#, Syntax::Loom);
+    keys(r#"Text("Total: \(round(|))")"#, "⌫", r#"Text("Total: \(round|)")"#, Syntax::Loom);
+    keys("/* \" */ Text(|)", "(", "/* \" */ Text((|))", Syntax::Loom);
+    keys("Text(|)", "⌫", "Text|", Syntax::Loom);
+    keys("[|]", "]", "[]|", Syntax::Json);
+}
+
+#[test]
+fn a_snippet_with_its_import_keeps_the_header_and_its_line_endings() {
+    let inserted = |source: &str, at: NsRange, library: &str, snippet: &str| {
+        let mut buffer = CodeBuffer::new(source, Syntax::Loom);
+        buffer.select(at);
+        buffer.import_library(library);
+        buffer.insert_snippet(snippet, None);
+        buffer.text()
+    };
+    for source in ["import time\nText()", "import format\nText()"] {
+        let all = NsRange::new(0, units(source).len());
+        assert_eq!(inserted(source, all, "format", "Text(format.bytes(1536))"), "import format\nText(format.bytes(1536))");
+    }
+    let end = |source: &str| NsRange::new(units(source).len(), 0);
+    let source = "import existing";
+    assert_eq!(inserted(source, end(source), "extra", "Text(\"demo\")"), "import existing\nimport extra\nText(\"demo\")");
+    let source = "import extra\r\n";
+    assert_eq!(inserted(source, end(source), "extra", "Text(\"demo\")"), "import extra\r\nText(\"demo\")");
+    assert_eq!(inserted(source, end(source), "other", "Text(\"demo\")"), "import extra\r\nimport other\r\nText(\"demo\")");
+}

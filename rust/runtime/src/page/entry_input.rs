@@ -6,6 +6,7 @@ use crate::{
         hit::HitWalk,
         input_keys::navigation,
         key_entry::{Action, Entry, Style, binding, desktop_key, markers},
+        keyboard::COMMAND,
         typing::{Outcome, Press, Report, Typed},
     },
     layout::{page::TextHost, tree::Kind},
@@ -116,7 +117,8 @@ impl Page<'_> {
             Typed::Drag(press) => return self.point_entry(instance, "drag", press, true),
             Typed::Text(text) | Typed::Replace { text, marked: None, .. } => Action::Text("insert", text),
             Typed::Paste(text) => Action::Text("paste", text),
-            Typed::Key { code, letter, flags } => match navigation(code).or(letter) {
+            // A letter is a command only while Command is held, else it is text and arrives as such.
+            Typed::Key { code, letter, flags } => match navigation(code).or(letter.filter(|name| name.ends_with(':') || flags & COMMAND != 0)) {
                 Some("c" | "copy:") => return Ok(Outcome { copied: self.entry(instance, rules)?.0.copied(), ..Outcome::default() }),
                 Some("a" | "x") if letter == Some("a") => Action::Command("selectAll", false),
                 Some(name) if name.ends_with(':') => binding(name),

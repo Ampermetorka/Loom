@@ -2,7 +2,7 @@ import LoomBridge
 import Foundation
 
 public enum LoomAccessibilityRole: UInt8 {
-    case button, checkBox, radioButton, toggle, staticText, link, image, slider, levelIndicator, progressIndicator, group, row, menuItem, tabGroup, textField, radioGroup, scrollBar, codeField, timePicker, tokens, scrollArea
+    case button, checkBox, radioButton, toggle, staticText, link, image, slider, levelIndicator, progressIndicator, group, row, menuItem, tabGroup, textField, radioGroup, scrollBar, codeField, timePicker, tokens, scrollArea, textArea
 
     public static func isWithheld(_ role: String?, readsSensitive: @autoclosure () -> Bool) -> Bool {
         role == "none" || role == "sensitive" && !readsSensitive()

@@ -1,31 +1,6 @@
 import Foundation
 import LoomCompiler
 
-struct CodeDiagnosticMark: Equatable {
-    let line: Int
-    let column: Int
-    let range: NSRange
-    let message: String
-    let isError: Bool
-    let hasQuickFix: Bool
-}
-
-struct CodeDiagnosticMarks {
-    private(set) var marks: [CodeDiagnosticMark] = []
-    private(set) var lines: [Int: Bool] = [:]
-
-    var errorLine: Int? { marks.first { $0.isError }?.line }
-
-    init(_ diagnostics: [LoomCodeDiagnostic], in source: String) {
-        let located = diagnostics.filter { $0.line > 0 }
-        let ranges = LoomSyntax.diagnosticRanges(source, locations: located.map { ($0.line, max(1, $0.column)) })
-        for (diagnostic, range) in zip(located, ranges) {
-            marks.append(CodeDiagnosticMark(line: diagnostic.line, column: diagnostic.column, range: range, message: diagnostic.message, isError: diagnostic.isError, hasQuickFix: false))
-            lines[diagnostic.line] = (lines[diagnostic.line] ?? false) || diagnostic.isError
-        }
-    }
-}
-
 enum CodeLineChanges {
     static func lines(from old: String, to new: String) -> Set<Int> {
         struct Lines {

@@ -154,7 +154,8 @@ fn typed_characters_and_keys_arrive_as_records() {
     screen.give_letters("1., ");
     assert_eq!(screen.log(), ["insert:1", "insert:.", "insert:,", "insert: "]);
     screen.take();
-    screen.give_keys(&["backspace", "delete", "left", "right", "home", "end", "up", "down", "a", "z", "pageup", "pagedown"], 0);
+    screen.give_keys(&["backspace", "delete", "left", "right", "home", "end", "up", "down", "a", "c", "x", "z", "pageup", "pagedown"], 0);
+    screen.give_key("a", COMMAND);
     assert_eq!(screen.log(), ["deleteBackward", "deleteForward", "left", "right", "home", "end", "home", "end", "selectAll"]);
     screen.take();
     screen.give_keys(&["backspace", "delete", "left", "right"], OPTION);
@@ -229,7 +230,8 @@ fn a_disabled_entry_keeps_the_keyboard_but_ignores_edits() {
     assert!(screen.edits());
     screen.give_letters("1");
     screen.give(Typed::Paste("2"));
-    screen.give_keys(&["backspace", "a", "x", "enter"], 0);
+    screen.give_keys(&["backspace", "enter"], 0);
+    screen.give_keys(&["a", "x"], COMMAND);
     screen.press_entry(30., 50., 1, false);
     assert_eq!(screen.spoken_entry().unwrap().1.allowed, Allowed::REVEAL);
     assert!(screen.log().is_empty());
@@ -252,7 +254,7 @@ fn a_busy_entry_keeps_the_keyboard_but_ignores_edits() {
     screen.turn_on(true);
     screen.give_letters("1");
     screen.give(Typed::Paste("2"));
-    assert_eq!(screen.give_key("x", 0), None);
+    assert_eq!(screen.give_key("x", COMMAND), None);
     screen.give_keys(&["backspace", "enter"], 0);
     assert!(!screen.spoken_entry().unwrap().1.is_enabled);
     assert!(screen.log().is_empty());

@@ -1,9 +1,12 @@
-#if LOOM_PORTABLE
+#if canImport(AppKit) && !LOOM_PORTABLE
+import AppKit
+#else
 import Foundation
+#endif
 import LoomCompiler
 import LoomCore
 import LoomNavigation
-import LoomUI
+@_spi(LoomTools) import LoomUI
 
 public protocol LoomUndoing: AnyObject {
     var canUndo: Bool { get }
@@ -24,31 +27,37 @@ public final class LoomCodeEditorView: LoomHostView {
 
     public var onChange: ((String) -> Void)?
     public var onSave: (() -> Void)?
-    public weak var fallbackUndoManager: LoomUndoing?
+    public weak var fallbackUndoManager: LoomUndoing? { didSet { page.handle("own", [.bool(fallbackUndoManager != nil)]) } }
     public private(set) var language: Language = .loom
     public private(set) var text = ""
-    public var isEditable = true { didSet { if isEditable != oldValue { view.handle("allow", [.bool(isEditable)]) } } }
-    public var changedLines: Set<Int> = [] { didSet { if changedLines != oldValue { view.handle("mark", [.list(changedLines.map(Value.int))]) } } }
+    public var isEditable = true { didSet { if isEditable != oldValue { page.handle("allow", [.bool(isEditable)]) } } }
+    public var changedLines: Set<Int> = [] { didSet { if changedLines != oldValue { page.handle("mark", [.list(changedLines.map(Value.int))]) } } }
     public var theme: LoomTheme? { didSet { wearTheme() } }
 
-    let view: LoomView
+    let page: LoomApplicationPage
+    var view: LoomView! { page.view }
     private(set) var isFocused = false
     var completionSource = CodeCompletionSource()
     private var ink = CodeEditorInk(isDark: false)
     private var offered: [LoomCompletionItem] = []
     private var isPassed = false
     private var hasRest = false
+    private var aim: Int?
+    private var pointer: CGPoint? { didSet { link(LoomView.input.modifiers) } }
     private var pendingHover: DispatchWorkItem?
     private var keys: LoomEventMonitor?
 
     public required init(frame: CGRect) {
-        view = LoomView(document: CodeEditorDocument.document, context: LoomUIContext(theme: ink.theme(), localize: { $0 }), frame: CGRect(origin: .zero, size: frame.size), trust: .app, rendersInitially: false)
+        page = LoomApplicationPage(id: "code.editor", document: CodeEditorDocument.document, context: LoomUIContext(theme: ink.theme(), localize: { $0 }), initialState: [:], frame: CGRect(origin: .zero, size: frame.size), trust: .app)
         super.init(frame: frame)
-        view.backgroundToken = "editorBg"
-        view.onEmit = { [weak self] name, values in self?.receive(name, values) }
-        addSubview(view)
+        page.platformView.backgroundToken = "editorBg"
+        page.onEvent = { [weak self] name, values in self?.receive(name, values) }
+        addSubview(page.platformView)
+        page.startSources()
+        page.platformView.onHostPrimaryPointer = { [weak self] event, point in event.type == .leftMouseDown && self?.jump(at: point, event.eventModifiers) == true }
+        page.platformView.onHostPointerMove = { [weak self] point in self?.pointer = point }
         resize()
-        view.handle("wear", [.bool(false), Self.colors(.light)])
+        page.handle("wear", [.bool(false), Self.colors(.light), Self.colors(.light), Self.colors(.dark)])
     }
 
     deinit { pendingHover?.cancel() }
@@ -66,12 +75,32 @@ public final class LoomCodeEditorView: LoomHostView {
     }
 
     private func resize() {
-        view.handle("resize", [.double(Double(bounds.width)), .double(Double(bounds.height)), .double(Double(Self.advance))])
+        page.handle("resize", [.double(Double(bounds.width)), .double(Double(bounds.height)), .double(Double(Self.advance))])
     }
 
+    #if LOOM_PORTABLE
     public override func frameSizeDidChange(from previous: CGSize) {
         super.frameSizeDidChange(from: previous)
-        view.frame = bounds
+        fit()
+    }
+    #else
+    required init?(coder: NSCoder) { fatalError() }
+
+    public override func setFrameSize(_ size: NSSize) {
+        super.setFrameSize(size)
+        fit()
+    }
+
+    public override func flagsChanged(with event: NSEvent) {
+        super.flagsChanged(with: event)
+        link(event.eventModifiers)
+    }
+
+    public override func performKeyEquivalent(with event: NSEvent) -> Bool { takesShortcut(event) || super.performKeyEquivalent(with: event) }
+    #endif
+
+    private func fit() {
+        page.platformView.frame = bounds
         resize()
     }
 
@@ -80,10 +109,16 @@ public final class LoomCodeEditorView: LoomHostView {
         guard window != nil else {
             completionSource.forgetScope()
             keys = nil
-            view.handle("leave")
+            page.handle("leave")
             return
         }
-        keys = LoomPortableInput.shared.monitor([.keyDown]) { [weak self] event in self?.takesShortcut(event) == true }
+        #if LOOM_PORTABLE
+        keys = LoomPortableInput.shared.monitor([.keyDown, .modifiersChanged]) { [weak self] event in
+            guard event.eventKind == .modifiersChanged else { return self?.takesShortcut(event) == true }
+            self?.link(event.eventModifiers)
+            return false
+        }
+        #endif
         wearTheme()
     }
 
@@ -99,50 +134,54 @@ public final class LoomCodeEditorView: LoomHostView {
         repeat {
             let part = rest.prefix(Self.partLength)
             rest = rest[part.endIndex...]
-            view.handle(name, [.string(String(part)), .bool(rest.isEmpty)] + values)
+            page.handle(name, [.string(String(part)), .bool(rest.isEmpty)] + values)
         } while !rest.isEmpty
     }
 
     public func setDiagnostics(_ diagnostics: [LoomCodeDiagnostic]) {
-        view.handle("diagnose", [.list(diagnostics.map { ["line": .int($0.line), "column": .int($0.column), "message": .string($0.message), "isError": .bool($0.isError)] })])
+        page.handle("diagnose", [.list(diagnostics.map { ["line": .int($0.line), "column": .int($0.column), "message": .string($0.message), "isError": .bool($0.isError)] })])
     }
 
     public func reveal(line: Int, column: Int) {
-        view.handle("reveal", [.int(line), .int(column)])
+        page.handle("reveal", [.int(line), .int(column)])
         focus()
     }
 
     public func focus() { focus("code") }
 
     private func focus(_ id: String) {
-        view.updateNow()
-        view.textInputResponder(id: id).map { _ = window?.makeFirstResponder($0) }
+        page.platformView.updateNow()
+        page.platformView.focusField(id: id, selectAll: false)
+        page.platformView.updateNow()
     }
 
-    func completionChanged() { view.handle("know", [.list(completionSource.libraryNames.map(Value.string))]) }
+    func completionChanged() { page.handle("know", [.list(completionSource.libraryNames.map(Value.string))]) }
 
     public func insert(_ template: String, importing library: String? = nil) {
         guard isEditable else { return }
         focus()
-        if let library, !library.isEmpty { view.handle("bring", [.string(library)]) }
+        if let library, !library.isEmpty { page.handle("bring", [.string(library)]) }
         send("insert", template)
     }
 
     public func tokens() -> [LoomCodeToken] { Self.classify(text, language: language, libraries: completionSource.libraryNames) }
 
     private func wearTheme() {
-        let nearest = theme ?? sequence(first: superview) { $0?.superview }.lazy.compactMap { ($0 as? LoomView)?.theme }.first
+        let nearest = theme ?? sequence(first: superview) { $0?.superview }.lazy.compactMap { ($0 as? any LoomPageView)?.theme }.first
         let next = CodeEditorInk(isDark: nearest?.isDark ?? false)
         guard next != ink || theme != nil else { return }
         ink = next
-        view.theme = ink.theme()
-        view.handle("wear", [.bool(ink.isDark), Self.colors(theme ?? (ink.isDark ? .dark : .light))])
+        page.update(context: LoomUIContext(theme: ink.theme(), localize: { $0 }), themeOnly: true)
+        page.handle("wear", [.bool(ink.isDark), Self.colors(theme ?? (ink.isDark ? .dark : .light)), Self.colors(.light), Self.colors(.dark)])
     }
 
     private func takesShortcut(_ event: LoomInputEvent) -> Bool {
-        guard isFocused, let window, event.eventWindow === window else { return false }
+        guard isFocused || page.value(of: "finding") == .bool(true), let window, event.eventWindow === window else { return false }
+        #if canImport(AppKit) && !LOOM_PORTABLE
+        guard event.eventModifiers.contains(.command) || event.keyCode == 49 else { return false }
+        #endif
         isPassed = false
-        view.handle("press", [.int(Int(event.keyCode)), event.eventModifiers.names, .bool(fallbackUndoManager != nil)])
+        page.handle("press", [.int(Int(event.keyCode)), event.eventModifiers.names])
         return !isPassed
     }
 
@@ -157,10 +196,10 @@ public final class LoomCodeEditorView: LoomHostView {
             let isFirst = !hasRest
             hasRest = values[3] == .bool(false)
             guard isFirst else { return }
-            while hasRest, view.handle("rest") {}
+            while hasRest, page.handle("rest") {}
             hasRest = false
             onChange?(text)
-        case "scroll": view.scroll(id: values.first?.asString ?? "", toOffset: values.last?.asDouble ?? 0, animated: false)
+        case "scroll": if view?.scroll(id: values.first?.asString ?? "", toOffset: values.last?.asDouble ?? 0, animated: false) == nil { page.handle("move", values) }
         case "focus": focus(values.first?.asString ?? "")
         case "focused": isFocused = values.first == .bool(true)
         case "save": onSave?()
@@ -168,32 +207,55 @@ public final class LoomCodeEditorView: LoomHostView {
         case "redo": fallbackUndoManager?.redo()
         case "pass":
             isPassed = true
-            view.passEvent()
+            page.platformView.passEvent()
         case "hovered": hover(values.first?.asInt)
+        case "explain": showDocumentation(at: first)
+        case "aim": aim = values.first?.asInt
+        case "pictures": page.handle("draw", [.list((values.first?.asList ?? []).filter { LoomSymbolAvailability.isAvailable($0.asString ?? "") })])
         case "complete":
             let (range, items) = completions(text, cursor: first)
             offered = Array(items.prefix(Self.maximumCompletions))
-            view.handle("complete", [.int(first), values.last ?? .null, .int(range.location), .int(range.length), .list(offered.map(\.record))])
+            page.handle("complete", [.int(first), values.last ?? .null, .int(range.location), .int(range.length), .list(offered.map(\.record))])
         case "choose" where offered.indices.contains(first):
             let item = offered[first], prefix = NSRange(location: values[1].asInt ?? 0, length: values[2].asInt ?? 0)
             let (range, insert) = language == .loom ? completion.completionEdit(for: item, in: text, prefix: prefix) : (prefix, item.insert)
-            view.handle("choose", [.int(range.location), .int(range.length), .string(insert), .bool(item.retriggerCompletion)])
+            page.handle("choose", [.int(range.location), .int(range.length), .string(insert), .bool(item.retriggerCompletion)])
         case "sign":
             let help = LoomCompletion.signatureHelp(text, cursor: first, data: indexedCompletion)
-            view.handle("sign", [.int(first), help?.record ?? .null, .double(help?.width ?? 0)])
+            page.handle("sign", [.int(first), help?.record ?? .null, .double(help?.width ?? 0)])
         default: break
         }
     }
 
     private func hover(_ offset: Int?) {
         pendingHover?.cancel()
-        pendingHover = offset.map { offset in DispatchWorkItem { [weak self] in self?.showDocumentation(at: offset) } }
+        pendingHover = offset.map { offset in DispatchWorkItem { [weak self] in self?.page.handle("look", [.int(offset)]) } }
         pendingHover.map { DispatchQueue.main.asyncAfter(deadline: .now() + Self.hoverDelay, execute: $0) }
+    }
+
+    private func declaration(at point: CGPoint, _ held: LoomModifierFlags) -> (name: NSRange, declaration: NSRange?)? {
+        guard !held.isDisjoint(with: [.command, .option]) else { return nil }
+        page.handle("aim", [.double(Double(point.x)), .double(Double(point.y))])
+        guard let aim, let (range, doc) = LoomCompletion.documentation(text, at: aim, data: indexedCompletion) else { return nil }
+        if case let .document(place)? = doc.sourceLocation { return (range, place) }
+        return (range, nil)
+    }
+
+    private func jump(at point: CGPoint, _ held: LoomModifierFlags) -> Bool {
+        guard let name = declaration(at: point, held) else { return false }
+        guard let place = name.declaration else { return true }
+        page.handle("jump", [.int(place.location), .int(place.length)])
+        focus()
+        return true
+    }
+
+    private func link(_ held: LoomModifierFlags) {
+        let name = pointer.flatMap { declaration(at: $0, held) }?.name
+        page.handle("link", [.int(name?.location ?? 0), .int(name?.length ?? 0)])
     }
 
     func showDocumentation(at offset: Int) {
         guard language == .loom, let (range, doc) = LoomCompletion.documentation(text, at: offset, data: indexedCompletion) else { return }
-        view.handle("document", [.int(range.location), .int(range.length), doc.record])
+        page.handle("document", [.int(range.location), .int(range.length), doc.record])
     }
 }
-#endif

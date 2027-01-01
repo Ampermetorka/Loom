@@ -63,3 +63,36 @@ fn direct_key_entry_copies_a_long_selection_and_a_locked_one_takes_no_text() {
     assert_eq!(page.log(), before);
     assert_eq!(page.command(&editor, "copy:"), Some(Some(text[5..25000].to_owned())));
 }
+
+#[test]
+fn the_code_editor_of_a_direct_page_takes_drafts_and_the_undo_of_the_menu() {
+    let states = "width height contentHeight rows numbers fills boxes waves swatches notes pictures linked caret caretMoves selection completions completionFrame selected detail help helpFrame finding query found scrollY gutter listY"
+        .split(' ').map(|name| format!("state {name} = 0\n")).collect::<String>();
+    let page = shown(&format!("meta codeEditor = true\nstate text = \"\"\nstate editable = false\n{states}
+        KeyEntry(text: text, selection: [0, 0]).id(\"key\").frame(width: 200, height: 300).onChange {{ emit(\"edit\", newValue) }}"), DIRECT);
+    let editor = page.focus("key");
+    let typing = || {
+        let reply = page.ask(&[string("editing")]).unwrap();
+        reply[28..44].chunks(4).map(|word| u32::from_le_bytes(word.try_into().unwrap())).collect::<Vec<_>>()
+    };
+    let part = |from, to| page.ask(&[string("editing"), editor.clone(), string("substring"), int(from), int(to)]).unwrap()[12..].to_vec();
+    assert!(!page.allows(&editor, "undo:"));
+    page.send(Some(&editor), &[int(14), string("´"), int(1), int(1)]).unwrap();
+    assert_eq!((typing(), page.log()), (vec![1, 1, 0, 1], "´".into()));
+    page.send(Some(&editor), &[int(12), string("é")]).unwrap();
+    assert_eq!((typing(), page.log()), (vec![1, 1, u32::MAX, u32::MAX], "é".into()));
+    page.send(Some(&editor), &[int(14), string("日本"), int(1), int(1), int(0), int(2)]).unwrap();
+    assert_eq!((typing(), part(1, 9)), (vec![1, 3, 1, 3], "日本".as_bytes().to_vec()));
+    page.send(Some(&editor), &[int(15)]).unwrap();
+    assert_eq!((typing(), page.log()), (vec![1, 3, u32::MAX, u32::MAX], "é日本".into()));
+    let frame = page.ask(&[string("editing"), editor.clone(), int(1), int(3)]).unwrap();
+    let place: Vec<f64> = frame[..32].chunks(8).map(|side| f64::from_le_bytes(side.try_into().unwrap())).collect();
+    assert_eq!((place[1], place[3]), (8., 19.));
+    assert!(page.allows(&editor, "undo:"));
+    page.command(&editor, "undo:");
+    assert_eq!(page.log(), "é");
+    let menu = || String::from_utf8_lossy(&page.ask(&[string("selectionMenu")]).unwrap()).into_owned();
+    assert!(menu().contains("undo:") && menu().contains("redo:") && menu().contains("paste:") && !menu().contains("cut:"));
+    page.command(&editor, "moveToBeginningOfParagraph:");
+    assert_eq!(typing(), [0, 0, u32::MAX, u32::MAX]);
+}
