@@ -129,7 +129,6 @@ typedef struct {
     uint32_t lines;
     double width;
     double height;
-    double line_height;
     double advance;
     double ascent;
     double descent;
@@ -139,7 +138,6 @@ typedef struct {
     uint32_t boxes;
     bool truncated;
     bool runs_right_to_left;
-    double middle;
 } LoomLaidText;
 typedef struct { const LoomLayQuote *_Nonnull data; size_t length; } LoomLayQuotes;
 typedef struct { LoomLaidLine *_Nonnull data; size_t length; } LoomLaidLines;
