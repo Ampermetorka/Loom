@@ -1924,6 +1924,7 @@ impl ControlPage {
             root.has_reveal_rows = reveal_rows;
             root.has_reveal_drags = reveal_drags;
             root.has_scroll_handlers = Some(scroll_handlers);
+            root.has_token_fields = Some(doc.facts().has_token_fields);
             root.hover_questions = Some(hover_questions);
         }
         self.has_text_actions = has_text_actions;
@@ -3751,6 +3752,25 @@ mod tests {
             .chunks_exact(2)
             .map(|b| u8::from_str_radix(std::str::from_utf8(b).unwrap(), 16).unwrap())
             .collect()
+    }
+
+    #[test]
+    fn wheel_search_can_rule_out_token_fields_only_for_the_current_document() {
+        let hex = include_str!("../../tests/fixtures/token-wheel.txt").lines().next().unwrap();
+        let tokens: Vec<_> = (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect();
+        let plain = swipe_fixture();
+        let mut view = ControlPage::default();
+        for (bytes, expected) in [(&plain, false), (&tokens, true), (&plain, false)] {
+            let mut session = Session::open(decode(bytes, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+            let mut page = PageLayout::default();
+            session.show(&mut page, &mut Measure, Size { width: 300., height: 200. }).unwrap();
+            view.sync(&session, &mut page).unwrap();
+            let scene = view.scene().unwrap();
+            assert_eq!(scene.targets[scene.root as usize].has_token_fields, Some(expected));
+        }
     }
 
     #[test]
