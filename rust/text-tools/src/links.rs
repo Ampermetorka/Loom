@@ -319,6 +319,7 @@ fn trimmed(units: &[u16], tail: Range<usize>, sentence_marks: bool) -> usize {
         | 0x17D4..=0x17D5
         | 0x1803
         | 0x1809
+        | 0x2020..=0x2021
         | 0xA4FF => sentence_marks,
         _ => false,
     };

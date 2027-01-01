@@ -191,6 +191,17 @@ fn links_keep_their_units_between_a_bracket_and_a_full_stop() {
 }
 
 #[test]
+fn footnote_marks_follow_the_link_in_a_bot_description() {
+    for mark in ['†', '‡'] {
+        for link in ["https://example.org/help", "t.me/telegram"] {
+            check_links(&format!("See {link}{mark} now"), &[(4, link)]);
+        }
+        let inside = format!("https://example.org/a{mark}b");
+        check_links(&inside, &[(0, &inside)]);
+    }
+}
+
+#[test]
 fn a_sentence_mark_ends_a_link_only_at_its_end() {
     let marks = concat!(
         "\u{61F}\u{60C}\u{61B}\u{6D4}\u{964}\u{965}\u{1362}\u{1363}\u{17D4}\u{5C3}\u{104B}\u{F0D}",
