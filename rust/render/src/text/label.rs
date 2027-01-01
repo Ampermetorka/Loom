@@ -284,10 +284,11 @@ impl Label {
             label.clusters[kept - 1].joins =
                 label.alike(label.clusters[kept - 1].style, label.clusters[kept].style).into();
         }
-        let back = kept.saturating_sub(1);
-        let again = label.clusters.get(back).map(|cluster| (cluster.location - 1).max(0));
-        let (kept, offset, appended) = match again.filter(|&at| kept > 0 && at >= first as isize && at < offset) {
-            Some(at) => (back, at, units.get(at as usize - first..)?),
+        let again = (kept.saturating_sub(3)..kept)
+            .map(|i| (i, label.clusters[i].location))
+            .find(|&(_, at)| at >= first as isize && at < offset);
+        let (kept, offset, appended) = match again {
+            Some((back, at)) => (back, at, units.get(at as usize - first..)?),
             None => (kept, offset, appended),
         };
         label.tabs = line_fit::prepare(&mut label.clusters, kept, appended, offset, breaks, fallback)?;

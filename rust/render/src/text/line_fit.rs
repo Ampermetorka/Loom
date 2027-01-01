@@ -51,6 +51,10 @@ pub fn kept_space(value: u32) -> bool {
     matches!(value, 0xa0 | 0x2007 | 0x202f)
 }
 
+fn french_mark(value: u32) -> bool {
+    matches!(value, 0x21 | 0x3a | 0x3b | 0x3f | 0xbb)
+}
+
 impl Scalar {
     fn ideograph(self) -> bool {
         matches!(self.value, 0x3040..=0x30ff | 0x3400..=0x4dbf | 0x4e00..=0x9fff |
@@ -73,7 +77,7 @@ impl Scalar {
 
     fn allows_break(self, whitespace: bool, next: Option<&Self>) -> bool {
         if whitespace {
-            let held = self.value == 0x20 && next.is_some_and(|s| matches!(s.value, 0x21 | 0x3a | 0x3b | 0x3f));
+            let held = self.value == 0x20 && next.is_some_and(|s| french_mark(s.value));
             return !kept_space(self.value) && !held;
         }
         if self.value == 0x2d && next.is_some_and(|s| (0x30..=0x39).contains(&s.value)) {
@@ -126,7 +130,11 @@ pub fn prepare(
         }
         let lone = i > 0 && !after_space;
         after_space = c.whitespace();
-        let marked = || matches!(units.get((end - offset) as usize), Some(0x21 | 0x3a | 0x3b | 0x3f));
+        let marked = || match units.get((end - offset) as usize..) {
+            Some([0x3a, 0x29, ..] | [0x3a, 0x2d, 0x29, ..]) => false,
+            Some([mark, ..]) => french_mark((*mark).into()),
+            _ => false,
+        };
         let space = || units.get((c.location - offset) as usize) == Some(&0x20);
         if i >= kept && c.allowed == 0 && c.length == 1 && lone && space() && marked() {
             c.blank = 0;
@@ -512,6 +520,61 @@ mod tests {
             .map(|c| c.location + c.length).collect::<Vec<_>>();
         assert_eq!(breaks("a。b？5"), [2, 4]);
         assert_eq!(breaks("a。\"b！'c，%d、/e？-"), [15]);
+    }
+
+    #[test]
+    fn lines_with_smiles_end_where_core_text_ends_them() {
+        let check = |text, breaks: &[isize], cases: &[(i32, &[isize])]| {
+            let cs = shaped(text, Some(breaks));
+            for &(columns, expected) in cases {
+                assert_eq!(
+                    ends(&cs, f64::from(columns) * 10.),
+                    expected,
+                    "{text} at {columns}"
+                );
+            }
+        };
+        check(
+            "nice to see you :) and you ... ok",
+            &[5, 8, 12, 19, 23, 31, 33],
+            &[(15, &[16, 31, 33]), (16, &[12, 23, 33]), (18, &[19, 33])],
+        );
+        check(
+            "ну привет :-) кто-то -ли",
+            &[3, 14, 18, 21, 24],
+            &[(9, &[10, 18, 24]), (10, &[3, 14, 24]), (22, &[21, 24])],
+        );
+        check(
+            "שלום בן-אדם :) טוב",
+            &[5, 8, 15, 18],
+            &[(7, &[5, 8, 15, 18]), (11, &[12, 18]), (12, &[8, 18])],
+        );
+    }
+
+    #[test]
+    fn a_space_before_a_smile_can_overflow_without_becoming_a_break() {
+        for face in [":)", ":-)"] {
+            for breaks in [None, Some(&[4][..])] {
+                let cs = shaped(&format!("one two {face}"), breaks);
+                let count = |start, width| {
+                    line_range(&cs, &[], cs.len() as isize, start, width, true, cs.len()).length
+                };
+                assert_eq!([count(0, 70.), count(0, 80.), count(4, 30.)], [8, 4, 4]);
+            }
+        }
+    }
+
+    #[test]
+    fn french_marks_stay_with_the_word_before_a_single_space() {
+        for breaks in [None, Some(&[4][..])] {
+            for mark in ["!", "?", ":", ";", "»", ":!", "?!", ";!", ":-", ":("] {
+                let cs = shaped(&format!("one two {mark}"), breaks);
+                assert_eq!(ends(&cs, 70.)[0], 4, "{mark}");
+            }
+            assert_eq!(ends(&shaped("one two  !", breaks), 70.)[0], 9);
+            assert_eq!(ends(&shaped("one two\t:)", breaks), 70.)[0], 8);
+            assert_eq!(ends(&shaped("one two\u{a0}:)", breaks), 70.)[0], 4);
+        }
     }
 
     #[test]

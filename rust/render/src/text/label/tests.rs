@@ -339,6 +339,27 @@ fn a_flow_goes_on_where_it_stopped_for_its_mark() {
 }
 
 #[test]
+fn completing_or_removing_a_smile_updates_the_space_in_the_reused_prefix() {
+    for face in [":)", ":-)"] {
+        let text: Vec<_> = format!("one more word {face}").encode_utf16().collect();
+        for cut in 14..text.len() {
+            let prefix = &text[..cut];
+            let prefix_end = if cut == 14 { 14 } else { 13 };
+            for (old, new, expected) in [(prefix, &text[..], 14), (&text[..], prefix, prefix_end)] {
+                let (edited, whole) = grown(old, new, cut);
+                let end = |label: &Label| label.count(0, 13.).unwrap();
+                assert_eq!(
+                    (end(&edited), end(&whole)),
+                    (expected, expected),
+                    "{face} at {cut} to {}",
+                    new.len()
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn a_french_mark_added_or_replaced_wraps_like_the_whole_text() {
     let looks = [Look::default(); 2];
     for (before, after) in [("aa Bonjour ", "aa Bonjour !"), ("aa Bonjour !", "aa Bonjour x")] {
