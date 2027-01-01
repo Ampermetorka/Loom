@@ -183,6 +183,14 @@ pub struct Node {
 const _: () = assert!(size_of::<Node>() <= 128);
 
 impl Node {
+    fn separate_laid(&self) -> Span {
+        if !self.kids.is_empty() && self.laid.start == self.kids.start {
+            Span::default()
+        } else {
+            self.laid
+        }
+    }
+
     #[inline(always)]
     pub fn has(&self, bits: u16) -> bool {
         self.bits & bits != 0
@@ -504,7 +512,7 @@ impl Tree {
     fn retire_node(&mut self, e: u32, stack: &mut Vec<u32>) {
         let node = &mut self.nodes[e as usize];
         let mut kids = node.kids;
-        let mut laid = node.laid;
+        let mut laid = node.separate_laid();
         let style = node.style;
         let memo = node.memo;
         let scroll = node.scroll;
@@ -604,10 +612,14 @@ impl Tree {
         self.styles.release(id);
     }
 
+    fn store_children(&mut self, e: u32, children: &[u32]) {
+        let node = &mut self.nodes[e as usize];
+        node.laid = node.separate_laid();
+        self.lists.store(&mut node.kids, children);
+    }
+
     pub fn set_children(&mut self, e: u32, children: &[u32]) {
-        let mut span = self.n(e).kids;
-        self.lists.store(&mut span, children);
-        self.m(e).kids = span;
+        self.store_children(e, children);
         for &child in children {
             let node = self.m(child);
             if node.parent != e {
@@ -622,18 +634,14 @@ impl Tree {
     }
 
     pub(super) fn attach_fresh_children(&mut self, e: u32, children: &[u32]) {
-        let mut span = self.n(e).kids;
-        self.lists.store(&mut span, children);
-        self.m(e).kids = span;
+        self.store_children(e, children);
         for &child in children {
             self.m(child).parent = e;
         }
     }
 
     pub(super) fn replace_list_children(&mut self, e: u32, children: &[u32], fresh: &[u32]) {
-        let mut span = self.n(e).kids;
-        self.lists.store(&mut span, children);
-        self.m(e).kids = span;
+        self.store_children(e, children);
         for &child in fresh {
             let node = self.m(child);
             node.bits &= !bit::REACHED;
@@ -719,15 +727,23 @@ impl Tree {
 
     #[inline(never)]
     fn build_laid(&mut self, e: u32) -> Span {
-        let mut ids = std::mem::take(&mut self.scratch);
-        ids.clear();
-        self.append_laid(e, &mut ids);
-        let mut span = self.n(e).laid;
-        self.lists.store(&mut span, &ids);
+        let kids = self.n(e).kids;
+        let mut span = self.n(e).separate_laid();
+        if self.children(e).iter().all(|&child| {
+            !self.n(child).kind.transparent() && !self.style(child).has(flag::HIDDEN)
+        }) {
+            self.lists.release(&mut span);
+            span = kids;
+        } else {
+            let mut ids = std::mem::take(&mut self.scratch);
+            ids.clear();
+            self.append_laid(e, &mut ids);
+            self.lists.store(&mut span, &ids);
+            self.scratch = ids;
+        }
         let node = self.m(e);
         node.laid = span;
         node.bits |= bit::LAID;
-        self.scratch = ids;
         span
     }
 
@@ -1419,6 +1435,56 @@ impl Tree {
 mod tests {
     use super::{Kind, NIL, Tree};
     use crate::layout::style::{LayoutStyle, flag};
+
+    #[test]
+    fn a_plain_stack_borrows_its_children_until_layout_filters_or_flattens_them() {
+        let mut tree = Tree::default();
+        let stack = tree.create_default(Kind::VStack);
+        let a = tree.create_default(Kind::Text);
+        let b = tree.create_default(Kind::Image);
+        let group = tree.create_default(Kind::Group);
+        tree.attach_fresh_children(stack, &[a, b]);
+        let used = tree.lists.ids.len();
+        assert_eq!(tree.laid(stack).start, tree.n(stack).kids.start);
+        assert_eq!(tree.lists.ids.len(), used);
+
+        tree.set_style(b, LayoutStyle { flags: flag::HIDDEN, ..LayoutStyle::default() });
+        tree.forget_laid(stack);
+        let visible = tree.laid(stack);
+        assert_eq!(tree.lists.slice(visible), &[a]);
+        assert_eq!(tree.children(stack), &[a, b]);
+
+        tree.set_style(b, LayoutStyle::default());
+        tree.forget_laid(stack);
+        assert_eq!(tree.laid(stack).start, tree.n(stack).kids.start);
+        tree.set_children(stack, &[group]);
+        tree.set_children(group, &[b, a]);
+        let flat = tree.laid(stack);
+        assert_eq!(tree.lists.slice(flat), &[b, a]);
+        assert_eq!(tree.children(stack), &[group]);
+        assert_eq!(tree.children(group), &[b, a]);
+    }
+
+    #[test]
+    fn replacing_and_retiring_children_returns_each_span_once() {
+        let mut tree = Tree::default();
+        let list = tree.create_default(Kind::List);
+        let a = tree.create_default(Kind::Text);
+        let b = tree.create_default(Kind::Text);
+        tree.set_children(list, &[a]);
+        tree.laid(list);
+        tree.replace_list_children(list, &[b, a], &[b]);
+        assert_eq!(tree.laid(list).start, tree.n(list).kids.start);
+        tree.remove(list);
+        tree.recycle();
+        assert_eq!(tree.lists.free[0].len(), 1);
+        assert_eq!(tree.lists.free[1].len(), 1);
+        let mut spans = [super::Span::default(); 2];
+        tree.lists.store(&mut spans[0], &[1, 2]);
+        tree.lists.store(&mut spans[1], &[3, 4]);
+        assert_eq!(tree.lists.slice(spans[0]), &[1, 2]);
+        assert_eq!(tree.lists.slice(spans[1]), &[3, 4]);
+    }
 
     #[test]
     fn selected_child_matches_fits_and_pager_before_and_after_laid() {
