@@ -147,6 +147,12 @@ pub(super) struct Rest {
     flags: [bool; 5],
 }
 
+impl Rest {
+    pub(super) fn differs_only_in_revision(&self, other: &Self) -> bool {
+        (self.edits, self.numbers, self.flags) == (other.edits, other.numbers, other.flags)
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct LayoutKey {
     revision: u64,
@@ -596,6 +602,7 @@ pub struct PageLayout {
     pub(super) dress: super::tokens::Dress,
     pub without_tokens: bool,
     pub(super) revision: u64,
+    pub(crate) look: u64,
 }
 
 static PAGES: AtomicU64 = AtomicU64::new(1);
@@ -841,6 +848,7 @@ impl Default for PageLayout {
             without_tokens: false,
             dirty: Dirty::default(),
             revision: 0,
+            look: 0,
         }
     }
 }
@@ -1802,11 +1810,11 @@ impl PageLayout {
 
     pub(crate) fn stamp(&self) -> [u64; 5] {
         let edits = self.layout.tree.scroll_print();
-        [self.serial, self.revision, self.worn, edits, self.passes]
+        [self.serial, self.look, self.worn, edits, self.passes]
     }
 
-    pub(crate) fn matches_scene_layout(&self, [serial, revision, _, _, passes]: [u64; 5]) -> bool {
-        (self.serial, self.revision, self.passes) == (serial, revision, passes)
+    pub(crate) fn matches_scene_layout(&self, [serial, look, _, _, passes]: [u64; 5]) -> bool {
+        (self.serial, self.look, self.passes) == (serial, look, passes)
     }
 
     pub(crate) fn shape(&self) -> [u64; 3] {
@@ -2277,6 +2285,9 @@ impl PageLayout {
             session.kept()
         };
         let opened = !same && !joined && self.elements.is_empty();
+        if all || !same || self.dirty.rows || !self.dirty.some.is_empty() || !self.dirty.elements.is_empty() {
+            self.look = session.revision();
+        }
         self.movers.updates.restructured |= !same;
         if !same && !joined {
             self.adopt(instances, kept);

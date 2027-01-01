@@ -778,6 +778,7 @@ impl PageLayout {
         tabs.settings = Settings::read(fields.values, state.unwrap_or(Value::Null))?;
         tabs.read(session, self)?;
         self.tabs.group = Some(tabs);
+        self.look = session.revision();
         Ok(())
     }
 

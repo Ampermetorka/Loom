@@ -1035,7 +1035,7 @@ impl PageLayout {
         host: &mut H,
         viewport: Size,
     ) -> Result<()> {
-        let before = self.rest(session, viewport);
+        let (before, look) = (self.rest(session, viewport), self.look);
         if self.host_kept.is_empty() && self.rested == Some(before) && self.is_calm() {
             return Ok(());
         }
@@ -1044,11 +1044,12 @@ impl PageLayout {
         self.begin_update(session);
         self.show_published(session, host, viewport)?;
         self.announce_update(session);
-        if self.rest(session, viewport) == before {
+        let after = self.rest(session, viewport);
+        if after == before {
             if self.host_kept.is_empty() && (!self.previewing_placement || self.targets.is_empty()) {
                 self.rested = Some(before);
             }
-        } else {
+        } else if self.look != look || !after.differs_only_in_revision(&before) {
             self.passes += 1;
         }
         Ok(())

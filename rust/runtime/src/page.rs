@@ -169,7 +169,7 @@ pub enum AccessAction {
 pub struct ScrollMark {
     pub scroll: u32,
     places: Vec<[f64; 5]>,
-    session: [u64; 2],
+    look: [u64; 2],
     turn: u64,
 }
 
@@ -184,11 +184,11 @@ fn only_wheel<'i>(inputs: &[TimedInput<'i>]) -> Option<crate::controls::batch::I
 impl Snapshot<'_, '_> {
     pub fn scroll_mark(&self) -> Option<ScrollMark> {
         let turn = self.display.drawing()?.turn();
-        Some(ScrollMark { scroll: self.layout.scrolled()?, places: self.layout.layout.tree.scroll_places().collect(), session: [self.session_id, self.session.revision()], turn })
+        Some(ScrollMark { scroll: self.layout.scrolled()?, places: self.layout.layout.tree.scroll_places().collect(), look: [self.session_id, self.layout.look], turn })
     }
 
     pub fn scrolled_since(&self, mark: &ScrollMark) -> Option<f64> {
-        let is_still = mark.session == [self.session_id, self.session.revision()] && !self.session.scene_moving()
+        let is_still = mark.look == [self.session_id, self.layout.look] && self.layout.follows(self.session) && !self.session.scene_moving()
             && self.display.drawing()?.only_scrolled_since(mark.turn);
         is_still.then(|| self.layout.layout.tree.distance_alone(mark.scroll, &mark.places)).flatten()
     }
@@ -973,7 +973,7 @@ impl<'doc> Page<'doc> {
 
     pub fn place_host_frames<H: TextHost>(&mut self, host: &mut H, surface: Surface, options: HostPlacement, previous: &[(u32, Option<u64>, [f64; 6], bool, bool)], kept: Vec<(u64, u32)>, opening: (bool, u8, Option<f64>)) -> Result<()> {
         self.validate_render(surface, &[], None)?;
-        let laid = self.layout.stamp();
+        let laid = (self.layout.stamp(), self.layout.revision());
         let held = self.interaction.as_ref().map(|state| state.controls.capture(&mut self.session));
         self.layout.host_heights = options.heights;
         let mut windows = self.session.instances().iter().filter_map(|item| {
@@ -1080,7 +1080,7 @@ impl<'doc> Page<'doc> {
         self.layout.free_scroll = None;
         self.layout.previewing_placement = false;
         self.layout.frames_only = false;
-        self.host_changed |= self.layout.stamp() != laid;
+        self.host_changed |= (self.layout.stamp(), self.layout.revision()) != laid;
         if let Some((state, held)) = self.interaction.as_mut().zip(held) {
             state.controls.rebind(held, &mut self.session);
             state.revision = None;

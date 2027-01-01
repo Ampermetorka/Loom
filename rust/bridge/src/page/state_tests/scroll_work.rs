@@ -25,6 +25,11 @@ VStack(spacing: 0) {
 const SIZE: [usize; 2] = [300, 640];
 const FLAGS: usize = 16 | 16777216 | 1 << 25;
 
+fn bound() -> String {
+    let hears = r#".id("list").onChange(of: ["part": floor(at / 900)]) { emit("part", newValue) }"#;
+    ROWS.replacen("VStack(spacing: 0) {", "state at = 0\nVStack(spacing: 0) {", 1).replace("ScrollView {", "ScrollView(offset: $at) {").replace(r#".id("list")"#, hears)
+}
+
 struct View {
     page: PointerPage,
     display: u64,
@@ -150,37 +155,41 @@ fn wheel_steps_between_two_frames_compose_one_scene_also_when_the_document_hears
 
 #[test]
 fn a_scroll_draws_the_scene_only_where_it_reaches_what_is_not_drawn() {
-    let mut view = View::open(ROWS, 100);
-    let mut drawn = 0;
-    for frame in 0..60 {
-        let before = view.offset();
-        let [scenes, _] = view.wheel(-20., if frame == 0 { 1 } else { 4 });
-        assert_eq!(view.offset(), before + 20.);
-        assert!(scenes <= 1, "frame {frame}: {scenes} scenes");
-        drawn += scenes;
-        view.agrees(&format!("frame {frame}"));
+    for (context, source) in [(100, ROWS), (120, &bound())] {
+        let mut view = View::open(source, context);
+        let mut drawn = 0;
+        for frame in 0..60 {
+            let before = view.offset();
+            let [scenes, _] = view.wheel(-20., if frame == 0 { 1 } else { 4 });
+            assert_eq!(view.offset(), before + 20.);
+            assert!(scenes <= 1, "{context} frame {frame}: {scenes} scenes");
+            drawn += scenes;
+            view.agrees(&format!("{context} frame {frame}"));
+        }
+        assert!(drawn <= 15, "{context}: {drawn} scenes in 60 frames");
     }
-    assert!(drawn <= 15, "{drawn} scenes in 60 frames");
 }
 
 #[test]
 fn a_scroll_writes_no_records_of_hosted_views_that_only_moved() {
-    let (mut view, mut twin) = (View::open(ROWS, 200), View::open(ROWS, 300));
-    let (mut written, mut all) = (0, 0);
-    for frame in 0..60 {
-        let momentum = if frame == 0 { 1 } else { 4 };
-        written += view.wheel(-20., momentum)[1];
-        twin.cursor = 0;
-        all += twin.wheel(-20., momentum)[1];
-        let ((records, places), (known, wanted)) = (view.records(), twin.records());
-        assert_eq!(places, wanted, "frame {frame}");
-        let known: HashMap<u64, Vec<u8>> = known.into_iter().collect();
-        assert_eq!(records.len(), known.len());
-        for (id, record) in records {
-            assert!(is_same_record([&record, &known[&id]], [view.page.0, twin.page.0]), "frame {frame}: the record of {id} differs");
+    for (context, source) in [(200, ROWS), (300, &bound())] {
+        let (mut view, mut twin) = (View::open(source, context), View::open(source, context + 50));
+        let (mut written, mut all) = (0, 0);
+        for frame in 0..60 {
+            let momentum = if frame == 0 { 1 } else { 4 };
+            written += view.wheel(-20., momentum)[1];
+            twin.cursor = 0;
+            all += twin.wheel(-20., momentum)[1];
+            let ((records, places), (known, wanted)) = (view.records(), twin.records());
+            assert_eq!(places, wanted, "{context} frame {frame}");
+            let known: HashMap<u64, Vec<u8>> = known.into_iter().collect();
+            assert_eq!(records.len(), known.len());
+            for (id, record) in records {
+                assert!(is_same_record([&record, &known[&id]], [view.page.0, twin.page.0]), "{context} frame {frame}: the record of {id} differs");
+            }
         }
+        assert!(written * 4 < all, "{context}: {written} of {all} records written");
     }
-    assert!(written * 4 < all, "{written} of {all} records written");
 }
 
 #[test]
@@ -248,11 +257,12 @@ fn a_view_that_leaves_after_a_scroll_stays_where_it_stood() {
 
 #[test]
 fn a_scroll_to_and_past_both_ends_keeps_every_layer_in_place() {
-    let source = ROWS.replace("range(60)", "range(4)");
-    let mut view = View::open(&source, 500);
-    for frame in 0..60 {
-        view.wheel(if (15..45).contains(&frame) { 60. } else { -60. }, if frame == 0 { 1 } else { 4 });
-        view.agrees(&format!("frame {frame} at {}", view.offset()));
+    for (context, source) in [(500, ROWS), (520, &bound())] {
+        let mut view = View::open(&source.replace("range(60)", "range(4)"), context);
+        for frame in 0..60 {
+            view.wheel(if (15..45).contains(&frame) { 60. } else { -60. }, if frame == 0 { 1 } else { 4 });
+            view.agrees(&format!("{context} frame {frame} at {}", view.offset()));
+        }
     }
 }
 

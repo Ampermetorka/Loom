@@ -464,7 +464,7 @@ fn rows_that_only_move_in_their_list_are_kept() {
         for shown in [&mut kept, &mut fresh] {
             shown.page.set_native_loops(true);
             if turn > 3 {
-                shown.session.step(&[Event::Handler("grow", &[Input::Int(turn % 2 - 1)])]).unwrap();
+                shown.session.step(&[Event::Handler("grow", &[Input::Int(-(turn % 2))])]).unwrap();
             }
             shown.draw(2. + turn as f64 * FRAME);
         }

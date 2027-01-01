@@ -1873,7 +1873,7 @@ impl PageLayout {
         if self.game_queries.is_some() && into.simulations.lock().is_ok_and(|mut s| std::mem::take(&mut s.changed)) {
             into.shown = None;
         }
-        if !flights && into.shown == shown && !self.tabs.is_stale() && (now == into.drawn || !into.passive_shader_clock && now < into.due && (now > into.drawn || !into.draws_emitters())) {
+        if !flights && into.shown == shown && into.native_loops == self.native_loops && !self.tabs.is_stale() && (now == into.drawn || !into.passive_shader_clock && now < into.due && (now > into.drawn || !into.draws_emitters())) {
             let passed = into.drawn - now;
             into.wake = into.wake.map(|wake| wake + passed);
             into.turns_at = into.turns_at.map(|at| at + passed);
