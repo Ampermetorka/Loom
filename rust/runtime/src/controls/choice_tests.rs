@@ -683,6 +683,22 @@ fn an_accessibility_step_goes_on_from_the_step_that_waits() {
 }
 
 #[test]
+fn a_reader_setting_a_step_supersedes_a_click_that_has_not_settled() {
+    let mut test = Test::new(false);
+    test.surface.accessibility = true;
+    test.click(65., 124.);
+    let snapshot = test.page.snapshot().unwrap();
+    let row = snapshot.access.iter().position(|n| n.role == Role::Slider).unwrap() as u32;
+    let revision = snapshot.revision;
+    let action = AccessAction::SetSlider(3.);
+    assert!(test.page.accessibility_action(revision, row, action, Tap::default(), &mut Host).unwrap());
+    assert_eq!(test.state()[STEP], "3");
+    test.wait(0.5);
+    assert_eq!(test.state()[STEP], "3");
+    assert_eq!(test.state()[LOG], "s");
+}
+
+#[test]
 fn an_accessibility_increment_follows_the_held_thumb_across_a_report() {
     let mut test = Test::new(false);
     test.surface.accessibility = true;

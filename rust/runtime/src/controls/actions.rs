@@ -804,6 +804,12 @@ impl Actions {
             change => change,
         };
         let dispatched = self.dispatch_input(session, targets, &[change], true, |_, _, _| tap)?;
+        if dispatched && let Change::Pick { instance, .. } = change {
+            let target = &targets[instance as usize];
+            if target.control.kind == Kind::StepSlider {
+                controls.steps.forget(target.identity);
+            }
+        }
         self.keep_sides(controls);
         Ok(dispatched)
     }

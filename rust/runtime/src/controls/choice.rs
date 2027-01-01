@@ -474,6 +474,10 @@ impl Steps {
         self.0.retain(|t| !t.state.tracking());
     }
 
+    pub fn forget(&mut self, id: InstanceId) {
+        self.0.retain(|thumb| thumb.id != id);
+    }
+
     pub fn step(&mut self, id: InstanceId, direction: i32) -> Option<Option<usize>> {
         let at = self.0.iter().position(|t| t.id == id)?;
         let next = self.0[at].state.step(direction as isize);

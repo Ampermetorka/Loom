@@ -707,7 +707,7 @@ pub struct Controls {
     dynamics: super::stretch::Dynamics,
     pub(super) edge: Option<super::edge::Edge>,
     scrub: super::seek::ScrubState,
-    steps: Steps,
+    pub(super) steps: Steps,
     pub(crate) reduces_motion: bool,
     pub(crate) mac_wheel: bool,
     pub(crate) reduces_transparency: bool,
