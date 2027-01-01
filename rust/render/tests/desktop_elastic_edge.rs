@@ -147,6 +147,27 @@ fn the_top_stretches_while_it_is_pulled_and_springs_back() {
     assert_eq!(screen.y(), 0.);
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn an_edge_waits_for_the_fingers_of_a_mac() {
+    let mut screen = EdgeScreen::open(&page(1000, ""), false, false);
+    for phase in [Phase::Began, Phase::Changed, Phase::Changed] {
+        screen.screen.now += 0.01;
+        screen.turn(0., 200., true, phase, Phase::None, None);
+        screen.frame(0.01);
+    }
+    let held = screen.y();
+    assert!(held < -1.);
+    for _ in 0..10 {
+        screen.frame(1.);
+    }
+    assert_eq!(screen.y(), held);
+    screen.turn(0., 0., true, Phase::Ended, Phase::None, None);
+    screen.frame(1.);
+    screen.frame(1.);
+    assert_eq!(screen.y(), 0.);
+}
+
 #[test]
 fn pulling_back_leaves_the_edge_first() {
     let mut screen = EdgeScreen::open(&page(1000, ""), false, false);

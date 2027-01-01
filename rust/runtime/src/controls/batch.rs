@@ -740,7 +740,7 @@ pub struct Controls {
     title_wheel: super::segments_wheel::TitleWheel,
     wheel_lifted: bool,
     pub(super) wheel_pulled: bool,
-    wheel_phased: bool,
+    pub(super) wheel_phased: bool,
     host_wheel: bool,
     handler_glide: Option<Point>,
     wheel_heard: Option<crate::identity::InstanceId>,

@@ -426,6 +426,8 @@ impl Controls {
         edge.until = now
             + if self.host_rests {
                 Router::TIMEOUT
+            } else if cfg!(target_os = "macos") && self.wheel_phased {
+                f64::INFINITY
             } else {
                 LONGEST_HOLD
             };
