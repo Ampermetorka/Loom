@@ -280,7 +280,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
             }
             let picture = style.leafImage, tint = ImageLayer.ownTint(style, theme: text.theme)
             if leaf != nil, ImageLayer.clips(picture.mode) { layer.masksToBounds = true }
-            if let images = images ?? imageSource, images.handles(name) {
+            if let images = deliveredImages ?? imageSource, images.handles(name) {
                 let transforms = imageSource?.appliesTransforms(name) == true
                 if leaf != nil, !transforms { layer.contentsGravity = ImageLayer.ordinaryGravity(picture.mode) }
                 let request = images.loadImage(name, size: frame.size, scale: text.scale, options: LoomImageOptions(contentMode: picture.mode.isEmpty ? "fill" : picture.mode)) { [weak self, weak layer] image, animated in

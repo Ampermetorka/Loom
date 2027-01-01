@@ -606,6 +606,39 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
+    func testPicturesOfTheHostStayAfterTheDocumentIsReplaced() throws {
+        let first = try LoomCompiler.compile(#"VStack { Image("peer:1").frame(width: 30, height: 20) }"#)
+        let second = try LoomCompiler.compile(#"VStack { Image("peer:1").frame(width: 40, height: 20); Image("peer:2").frame(width: 30, height: 20) }"#)
+        for direct in [true, false] {
+            let images = FakeImageSource()
+            images.synchronous = false
+            let app = LoomApplicationPage(id: "photos", document: first, context: context(.light, direct ? "photos" : "other"), initialState: [:],
+                                          frame: CGRect(x: 0, y: 0, width: 90, height: 90), images: images, trust: .app)
+            defer { app.page?.close() }
+            app.onFailure = { XCTFail("\($0)") }
+            app.startSources()
+            XCTAssertEqual(app.view == nil, direct)
+            app.platformView.updateNow()
+            drain()
+            XCTAssertEqual(images.loads.map(\.name), ["peer:1"], "direct = \(direct)")
+            app.reload(context: context(.light, direct ? "photos" : "other"), document: second)
+            app.platformView.updateNow()
+            drain()
+            let added = try XCTUnwrap(images.loads.last { $0.name == "peer:2" }, "direct = \(direct)")
+            let kept = try XCTUnwrap(images.loads.last { $0.name == "peer:1" })
+            XCTAssertEqual(kept.size, CGSize(width: 40, height: 20), "direct = \(direct)")
+            let root = try XCTUnwrap(app.platformView.layer)
+            func shows(_ image: CGImage, in layer: CALayer) -> Bool {
+                layer.contents as AnyObject? === image || layer.sublayers?.contains { shows(image, in: $0) } == true
+            }
+            for load in [kept, added] {
+                let picture = FakeImageSource.image(load.name)
+                load.update(picture, false)
+                XCTAssertTrue(shows(picture, in: root), "\(load.name), direct = \(direct)")
+            }
+        }
+    }
+
     func testProvidedPicturesLookLikeTheOriginalPageInEveryMode() throws {
         let doc = try LoomCompiler.compile("""
             HStack(spacing: 4) {
