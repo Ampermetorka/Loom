@@ -1,6 +1,6 @@
 use super::values::reason;
 use crate::{Value, protocol::object, scenario::Scenario};
-use loom_compiler::Document;
+use loom_compiler::{Document, PropKey};
 use loom_motion::transforms::Matrix;
 use loom_runtime::{
     controls::Point,
@@ -12,7 +12,7 @@ use loom_runtime::{
         page::{ImageDimensions, ImageItem, PageLayout, TextHost, TextItem},
         tree::Kind,
     },
-    model::Frame,
+    model::{self, Frame},
     session::{EvaluatedProperty, Session},
 };
 use std::{cell::RefCell, path::Path};
@@ -45,6 +45,15 @@ fn measure(text: &str, max_width: f64) -> (f64, usize) {
         (width.max(count), lines + 1)
     });
     (width as f64 * 7., lines)
+}
+
+pub(super) fn shown(session: &Session<'_>, instance: usize, text: &str) -> String {
+    let markdown = super::steps::property(session, instance, PropKey::Markdown);
+    let style = markdown.map_or(model::Value::Null, |p| p.value);
+    session
+        .values()
+        .with_markdown_runs(style, text.into(), model::Value::Null, |text, _, _| text)
+        .unwrap_or_else(|_| text.into())
 }
 
 #[derive(Clone, Copy)]
@@ -82,6 +91,18 @@ impl TextHost for Fallback {
             size: self.size(item.text, max_width, item.line_limit).0,
             reusable: true,
         }
+    }
+    fn page_text(
+        &mut self,
+        item: TextItem<'_>,
+        width: f64,
+        session: &Session<'_>,
+        _: &[EvaluatedProperty],
+        _: model::Value,
+        _: Option<bool>,
+    ) -> TextAnswer {
+        let text = &shown(session, item.instance as usize, item.text);
+        self.text(TextItem { text, ..item }, width)
     }
     fn segment_width(&mut self, label: &str, _: f32) -> Option<f64> {
         Some(measure(label, f64::INFINITY).0)

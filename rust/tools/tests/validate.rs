@@ -275,6 +275,21 @@ fn a_long_page_ends_with_a_note_and_a_line_limit_with_its_widths() {
 }
 
 #[test]
+fn a_markdown_text_is_cut_off_only_when_its_shown_letters_are() {
+    let page = r#"VStack {
+    Text("Read our [privacy policy](https://example.com/en/legal/privacy-policy-2027.html)").markdown().lineLimit(1).id("link")
+    Text("**Saved** `a` ||b||").markdown(.rich).lineLimit(1).frame(width: 63).id("rich")
+    Text(spans: [["text": "See "], ["text": "[here](https://example.com/a-long-address)"]]).markdown("links").lineLimit(1).frame(width: 56).id("spans")
+    Text("Read our [privacy policy](a)").markdown().lineLimit(1).frame(width: 90).id("narrow")
+}.frame(width: 320)"#;
+    let folder = Folder::new("validate-markdown", &[("page.loom", page)]);
+    assert_eq!(
+        folder.findings("page.loom"),
+        both(&["truncation | narrow | page.loom:5:5 | 161.0 pt in 90.0 pt"])
+    );
+}
+
+#[test]
 fn wrong_arguments_keep_the_words_and_the_order_of_the_checks() {
     let folder = Folder::new(
         "validate-arguments",

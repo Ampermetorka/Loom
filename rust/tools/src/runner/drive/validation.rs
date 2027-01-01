@@ -1,4 +1,4 @@
-use crate::runner::elements::Elements;
+use crate::runner::{elements::Elements, viewport::shown};
 use super::{
     Fields, Row, Scenarios, Screen, Value, bounds, contains, everything,
     font::Font,
@@ -79,7 +79,7 @@ pub(super) fn measured(screen: &impl Elements, index: usize) -> Option<Measured>
         .and_then(|v| v.as_double())
         .filter(|n| *n >= 1.)
         .unwrap_or_default() as usize;
-    let text = readable(screen, index)?;
+    let text = shown(screen.runtime(), index, &readable(screen, index)?);
     let page = screen.page();
     let element = page.element(index)?;
     let available =

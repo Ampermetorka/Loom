@@ -182,6 +182,14 @@ fn a_text_is_measured_inside_its_padding_against_its_line_limit() {
     }
 }
 
+#[test]
+fn a_markdown_text_takes_the_room_of_its_shown_letters() {
+    let text = r#"Text("**Our** [terms](https://example.com/terms)").markdown().id("row")"#;
+    let row = row(&format!("VStack {{ {text} }}"), "row", "frame");
+    let frame = row.field("frame").as_list().unwrap();
+    assert_eq!(frame[2..], [63, 16].map(Value::Int));
+}
+
 fn secure_fields() -> String {
     format!(
         r#"state pin = "sample-code"
