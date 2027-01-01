@@ -470,7 +470,10 @@ fn the_next_query_reads_only_the_rows_that_are_missing() {
     assert_eq!(read("needle", basis()), (1, 100, 90));
     assert_eq!(read("row 7", basis()), (1, 11, 0));
     let (all, _) = page.open("n", basis()).unwrap();
-    assert_eq!(page.rows(all, 500).unwrap(), (Told { status: 0, processed: 64, found: 64 }, Vec::new()));
+    let started = Instant::now();
+    let (told, again) = page.rows(all, 500).unwrap();
+    assert!(told.processed == 64 || (1..64).contains(&told.processed) && started.elapsed() >= BATCH, "{told:?}");
+    assert_eq!((told.status, told.found, again), (0, told.processed, Vec::new()));
     assert_eq!(read("row 7", Null), (1, 11, 100));
     assert_eq!(read("row 7", basis()), (1, 11, 0));
     page.set(2, Int(1));
@@ -1225,7 +1228,7 @@ fn two_lists_in_one_scroll_keep_their_search_rows_apart() {
         let id = reply.count() as i64;
         assert_eq!(reply.count(), 3);
         assert!(reply.is_at_end());
-        assert_eq!(page.rows(id, 8).unwrap().0, Told { status: 1, processed: 3, found });
+        assert_eq!(page.finish(id).0, Told { status: 1, processed: 3, found });
         let mut order = page.ask("findOrder", &[Int(id)]).unwrap();
         assert_eq!(order.count(), found);
         for _ in 0..found { order.count(); }

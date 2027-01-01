@@ -284,6 +284,7 @@ fn ancestry_within(page: &Snapshot<'_, '_>, at: usize, controls: bool, presented
     let stays = stays(session, at);
     let mut found = Ancestry { opacity: 1., arrival: 1., ..Default::default() };
     let presenter = presenter(session, at, presented);
+    let mut held = [0.; 2];
     let mut next = Some(at);
     while let Some(i) = next {
         if let Some((_, index)) = presenter.filter(|p| p.0 == i) {
@@ -376,7 +377,10 @@ fn ancestry_within(page: &Snapshot<'_, '_>, at: usize, controls: bool, presented
             found.shift[1] += pose.offset[1];
             found.arrival *= pose.opacity;
         }
-        let (inside, offset_inside, mut shown) = (found.shift, found.offset_shift, opacity);
+        let scroll = Kind::from_code(parent.kind).filter(|kind| matches!(kind, Kind::Scroll | Kind::HScroll));
+        if scroll.is_some() { held = [0.; 2]; }
+        let inside = [found.shift[0] - held[0], found.shift[1] - held[1]];
+        let (offset_inside, mut shown) = (found.offset_shift, opacity);
         if let Some(e) = page.layout.element(i) {
             shown = page.layout.moving_opacity(e).unwrap_or(opacity);
             if let Some((scale, fade)) = page.layout.mounted_scroll_path(e) {
@@ -393,16 +397,18 @@ fn ancestry_within(page: &Snapshot<'_, '_>, at: usize, controls: bool, presented
             found.offset_shift = [found.offset_shift[0] + moved[0], found.offset_shift[1] + moved[1]];
             let flown = if (controls || i != at) && !moves_in_host { page.layout.matched_offset_delta(e) } else { [0.; 2] };
             let swiped = [page.layout.row_offset(e), 0.];
-            for [dx, dy] in [moved, flown, swiped] {
+            let dragged = page.layout.dragged_offset(e);
+            let dragged = [dragged.x, dragged.y];
+            if page.layout.is_held_row(e) { held = dragged; }
+            for [dx, dy] in [moved, flown, swiped, dragged] {
                 found.shift[0] += dx;
                 found.shift[1] += dy;
             }
         }
         found.levels.push(shown);
         if i == at { (found.own, found.rounding) = ([opacity, shown], Some((corners, radius))); } else { found.opacity *= shown; }
-        let kind = Kind::from_code(parent.kind);
         if clips && i != at { found.clips.push(Clip { inside, offset_inside, depth: found.scrolls.len() as u32, kind: 0, owner: i as u32, corners, path, radius }) }
-        if let Some(scroll @ (Kind::Scroll | Kind::HScroll)) = kind {
+        if let Some(scroll) = scroll {
             found.scrolls.push(i as u32);
             found.clips.push(Clip { inside, offset_inside, depth: found.scrolls.len() as u32, kind: 1 + u8::from(scroll == Kind::Scroll), owner: i as u32, corners: Value::Null, path: Value::Null, radius: 0. });
         }
@@ -488,6 +494,7 @@ fn ordered(page: &mut Page<'_>, kinds: &[Input<'_>], controls: bool, shields: bo
         snapshot.layout.visit_paint_order(|kind, at| {
             if wanted[kind as usize] { order.push(at) }
         });
+        order.sort_by_key(|&at| snapshot.layout.element(at as usize).is_some_and(|e| snapshot.layout.lifted_offset(e).is_some()));
     }
     order.retain(|&at| shields && snapshot.session.instances()[at as usize].kind == Kind::Media as u8
         || !controls && is_hosted_field(&snapshot, at as usize) && is_protected_by_its_name_alone(snapshot.session, at as usize)
@@ -1214,10 +1221,6 @@ fn record(page: &mut Page<'_>, now: f64, at: u32, controls: bool, apart: bool, s
     let element = layout.element(at)?;
     let pad = layout.insets(element);
     let lift = layout.lifted_offset(element);
-    if let Some(offset) = lift {
-        found.shift[0] += offset.x;
-        found.shift[1] += offset.y;
-    }
     let path_scale = found.path_scale.filter(|_| !has_projection).unwrap_or(1.);
     let keeps_bounds = media
         && !found.unsupported
@@ -2864,6 +2867,7 @@ fn rows_with_media(own: &str) -> super::state_tests::PointerPage {
         HStack {{ Media(row).frame(width: 50, height: 50){own}; Rect().fill(.accent).frame(width: 50, height: 50) }}.frame(height: 60).fillWidth().id(row)
     }}.rowHeight(60).onMove {{}} }} }}.fillWidth().fillHeight()"#), 0, [300, 180], 1., (1 << 24) | (1 << 25));
     super::motion_tests::hosted(page.0);
+    super::motion_tests::resources_changed(page.0);
     page
 }
 
@@ -2932,6 +2936,89 @@ fn a_hosted_view_rides_with_its_row_and_keeps_its_own_motion() {
         let close = |a: f64, b: f64| (a - b).abs() < 0.01;
         assert!(close(way[0][2] - way[1][2], 60.) && close(way[1][1] - way[0][1], x), "{way:?}");
         assert!(close(way[0][3], opacity[0]) && close(way[1][3], opacity[1]), "{way:?}");
+    }
+}
+
+#[cfg(test)]
+fn view_tops(page: u64, controls: bool) -> Vec<f64> {
+    use loom_render::page_paint::PagePaint;
+    use std::collections::BTreeMap;
+    let (host, painted) = crate::with_page_snapshot(page, |s| {
+        let instances = s.session.instances();
+        let media = PagePaint::new(s.session).media_places(s.layout, s.display, true).unwrap();
+        let tops: BTreeMap<_, _> = media.iter().map(|media| {
+            let (frame, _) = PagePaint::media_geometry(s.layout, &media.layer).unwrap();
+            (instances[media.layer.instance as usize].identity.0, media.transform.apply(frame.x, frame.y).1)
+        }).collect();
+        (Input::Int(instances[0].identity.0 as i64), tops)
+    }).unwrap();
+    let (mode, edge, next) = if controls { ("mediaUpdates", 9, 67) } else { ("mediaSlots", 13, 47) };
+    let kinds = [Input::Int(Kind::Media as i64)];
+    let ask = |since: u64, presented: &[Input<'_>]| {
+        super::queries::query(page, &[Input::Text(mode), Input::List(&kinds), Input::Int(since as i64), Input::Bool(controls), Input::List(presented)]).unwrap()
+    };
+    let sent = || {
+        let handle = super::find::<super::PageHandle>(page).unwrap();
+        let guard = handle.lock().unwrap();
+        let media = &guard.as_ref().unwrap().media;
+        (media.cursor, media.all().into_iter().collect::<BTreeMap<_, _>>())
+    };
+    ask(sent().0, &[]);
+    let (_, changed) = sent();
+    for presented in [&[host][..], &[]] {
+        let packet = ask(0, presented);
+        let long = |at: usize| u64::from_le_bytes(packet[at..at + 8].try_into().unwrap());
+        let float = |at: usize| f64::from_bits(long(at));
+        let (mut at, mut shown) = (16, BTreeMap::new());
+        while at < packet.len() {
+            let mut card = at + 82;
+            while !controls && packet[card] == 6 { card += 49 + long(card + 41) as u32 as usize * (long(card + 45) as u32 as usize + 1) * 8; }
+            let scroll = card + next;
+            let around = scroll + next;
+            assert_eq!([packet[card], packet[scroll], packet[around]], [0, 2, 0]);
+            assert_eq!([scroll, around].map(|clip| float(clip + edge)), [20., 0.]);
+            assert!(packet[at + 69] & 8 == 0 || long(at + 4) as u32 as usize == painted.len() - 1, "a held view is covered");
+            let top = float(at + 37) + if controls { 20. } else { 0. };
+            let [start, height] = [0, 16].map(|by| float(card + edge + by));
+            assert!(start <= top && top + 50. <= start + height, "{top} is cut by {start} {height}");
+            shown.insert(long(at + 9), top);
+            at += 4 + long(at) as u32 as usize;
+        }
+        assert!(shown.keys().eq(painted.keys()) && shown.values().zip(painted.values()).all(|(a, b)| (a - b).abs() < 1e-6), "{shown:?} and {painted:?}");
+    }
+    assert_eq!(changed, sent().1);
+    painted.into_values().map(f64::round).collect()
+}
+
+#[test]
+fn a_view_stays_in_its_row_while_rows_change_places() {
+    use super::state_tests::{PointerPage, int};
+    let painted = ([[25., 85.], [72., 67.], [91., 44.], [95., 25.]], [88., 85.]);
+    for (host, controls, (held, dropped)) in [(4096, true, painted), (0, false, painted), (1 << 25, false, ([[95., 25.]; 4], [85.; 2]))] {
+        let page = PointerPage::at_size(r#"ZStack { ZStack {
+            ScrollView { VStack { List(spacing: 0) { for row in ["a", "b", "c", "d"] key row {
+                HStack { Media(row).frame(width: 50, height: 50) }.frame(height: 60).fillWidth()
+            }.rowHeight(60).onMove {} } }.clip() }.fillWidth().fillHeight().margin(top: 20)
+        }.fillWidth().fillHeight().clip() }.fillWidth().fillHeight()"#, 0, [300, 400], 1., (1 << 24) | host);
+        if host == 1 << 25 {
+            super::motion_tests::hosted(page.0);
+            super::motion_tests::resources_changed(page.0);
+        }
+        let tops = || view_tops(page.0, controls);
+        assert_eq!(tops(), [25., 85., 145., 205.]);
+        page.send_at(0, [150., 50.], &[int(1)], 2.);
+        for (time, [a, b]) in [2.1, 2.15, 2.2, 2.4].into_iter().zip(held) {
+            page.send_at(6, [150., 120.], &[int(3)], time);
+            assert_eq!(tops(), [a, b, 145., 205.], "{host} {time}");
+        }
+        page.send_at(1, [150., 120.], &[vec![0], vec![1]], 2.6);
+        for (time, a) in [2.7, 3.].into_iter().zip(dropped) {
+            page.send_at(6, [150., 120.], &[int(0)], time);
+            assert_eq!(tops(), [a, 25., 145., 205.], "{host} {time}");
+        }
+        page.send_at(0, [150., 230.], &[int(1)], 4.);
+        for time in [4.1, 4.4] { page.send_at(6, [150., 290.], &[int(3)], time); }
+        assert_eq!(tops(), [85., 25., 145., 265.], "{host}");
     }
 }
 

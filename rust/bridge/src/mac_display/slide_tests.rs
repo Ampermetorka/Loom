@@ -187,13 +187,13 @@ fn a_list_with_something_raised_in_a_row_follows_a_pull_past_either_end() {
     let scroll = crate::with_page_snapshot(page, |s| s.session.instances().iter().position(|one| one.kind == Kind::Scroll as u8)).flatten().unwrap() as u32;
     for (raised, groups) in [(false, 1), (true, 2)] {
         let id = open().id;
-        assert_eq!(super::present_raised(id, page, 2., raised, 1, keep_layers), Some(1));
+        assert_eq!(super::present_raised(id, page, 2., raised, 3, keep_layers), Some(1));
         let state = crate::find::<Mutex<Presenter>>(id).unwrap();
         assert_eq!(state.lock().unwrap().previous.nodes.iter().filter(|(_, node)| node.style.flags == super::LIST_CONTENT).count(), groups);
-        let before = layers_on_page(id, 1);
+        let before = layers_on_page(id, 3);
         for distance in [-40., 0., 24.] {
-            assert_eq!(slide::slide(id, page, scroll, distance, 2., 1, keep_layers), Some(true), "raised {raised}, {distance}");
-            let fills: Vec<f64> = layers_on_page(id, 1).iter().filter(|(_, frame)| matches!(frame[2], 40. | 116.)).map(|(key, frame)| before[key][1] - frame[1]).collect();
+            assert_eq!(slide::slide(id, page, scroll, distance, 2., 3, keep_layers), Some(true), "raised {raised}, {distance}");
+            let fills: Vec<f64> = layers_on_page(id, 3).iter().filter(|(_, frame)| matches!(frame[2], 40. | 116.)).map(|(key, frame)| before[key][1] - frame[1]).collect();
             assert!(fills.len() == 3 && fills.iter().all(|&by| by == distance), "raised {raised}, {distance}: {fills:?}");
         }
         assert!(crate::free(id));

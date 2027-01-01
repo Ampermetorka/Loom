@@ -153,7 +153,20 @@ impl RowDrag {
 impl PageLayout {
     pub fn lifted_offset(&self, e: u32) -> Option<Point> {
         let drag = self.row_drag.as_deref()?.shown()?;
-        self.is_inside(e, drag.row).then(|| Point { x: drag.at.x - drag.slot.x, y: drag.at.y - drag.slot.y })
+        self.is_inside(e, drag.row).then(|| self.dragged_offset(drag.row))
+    }
+
+    pub fn is_held_row(&self, e: u32) -> bool {
+        self.row_drag.as_deref().and_then(RowDrag::shown).is_some_and(|drag| drag.row == e)
+    }
+
+    pub fn dragged_offset(&self, row: u32) -> Point {
+        let Some(drag) = self.row_drag.as_deref() else { return Point::default() };
+        match drag.shown() {
+            Some(shown) if shown.row == row => Point { x: shown.at.x - shown.slot.x, y: shown.at.y - shown.slot.y },
+            Some(shown) => drag.slide(self.identity(row), shown.now),
+            None => Point::default(),
+        }
     }
 }
 
