@@ -4391,6 +4391,16 @@ impl<'doc> Page<'doc> {
         self.tips()?.current(|id| view.tooltip_for_identity(id).map(|(text, _)| text))
     }
 
+    pub fn is_tooltip_aimed(&self) -> bool {
+        self.tips().is_some_and(|tips| tips.is_aimed())
+    }
+
+    pub fn leave_tooltip(&mut self) {
+        if let Some(tips) = self.interaction.as_mut().and_then(|state| state.controls.tips.as_mut()) {
+            tips.exit();
+        }
+    }
+
     pub fn tooltip_due(&self) -> Option<f64> {
         self.tips()?.next_due()
     }
