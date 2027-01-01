@@ -1,4 +1,4 @@
-use super::{PointerPage, ask, int, list, num, text};
+use super::{PointerPage, ask, int, list, motion_tests, num, text};
 use crate::{border::loom_ca_present, mac_display::{COLLECTED, open_with_controls, raise_in_scrolls, slide_tests::{keep_layers, layers_on_page}}, page::{PageHandle, media_slots::RECORDS, queries}};
 use loom_runtime::{layout::tree::Kind, model::SlotId, session::{Event, Input}};
 use std::collections::HashMap;
@@ -36,6 +36,7 @@ struct View {
 impl View {
     fn open(source: &str, context: usize) -> Self {
         let page = PointerPage::at_size(source, 0, SIZE, 1000., FLAGS);
+        motion_tests::hosted(page.0);
         let mut view = Self { page, display: open_with_controls(true).id, context, now: 1000., cursor: 0 };
         view.render();
         view
