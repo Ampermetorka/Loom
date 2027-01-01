@@ -230,11 +230,10 @@ pub fn finished(letters: &[u16]) -> Option<Finished> {
     {
         return None;
     }
-    let before = letters[..start]
-        .iter()
-        .rev()
-        .copied()
-        .find(|&letter| !is_space(letter) && !is_quote(letter) && !matches!(letter, 0x29 | 0x5D));
+    let before =
+        letters[..start].iter().rev().copied().find(|&letter| {
+            !is_space(letter) && !is_quote(letter) && !matches!(letter, 0x29 | 0x5D)
+        });
     Some(Finished {
         word,
         starts_sentence: before.is_none_or(ends_sentence),
@@ -269,7 +268,9 @@ pub fn widened(letters: &[u16], wanted: Range<usize>, most: usize) -> Range<usiz
 }
 
 pub fn typed_at(words: &[Word], caret: usize) -> Option<usize> {
-    words.iter().position(|word| word.range.start <= caret && caret <= word.range.end)
+    words
+        .iter()
+        .position(|word| word.range.start <= caret && caret <= word.range.end)
 }
 
 pub fn in_turn<'a>(
@@ -320,7 +321,17 @@ fn is_quote(letter: u16) -> bool {
 fn ends_sentence(letter: u16) -> bool {
     matches!(
         letter,
-        0x21 | 0x2E | 0x3F | 0x61F | 0x2026 | 0x3002 | 0xFF01 | 0xFF0E | 0xFF1F
+        0x21 | 0x2E
+            | 0x3F
+            | 0x61F
+            | 0x6D4
+            | 0x964
+            | 0x965
+            | 0x2026
+            | 0x3002
+            | 0xFF01
+            | 0xFF0E
+            | 0xFF1F
     )
 }
 
@@ -331,7 +342,10 @@ fn opens(letter: u16) -> bool {
 fn closes(letter: u16) -> bool {
     is_quote(letter)
         || ends_sentence(letter)
-        || matches!(letter, 0x2C | 0x3A | 0x3B | 0x29 | 0x5D)
+        || matches!(
+            letter,
+            0x29 | 0x2C | 0x3A | 0x3B | 0x5D | 0x60C | 0x61B | 0x3001 | 0xFF0C | 0xFF1A | 0xFF1B
+        )
 }
 
 fn is_address(run: &[u16]) -> bool {

@@ -69,7 +69,10 @@ fn every_letter_of_the_first_plane_keeps_its_kind() {
         .fold(0xCBF2_9CE4_8422_2325_u64, |hash, &place| {
             (hash ^ place as u64).wrapping_mul(0x100_0000_01B3)
         });
-    assert_eq!((text.len(), found.len(), hash), (63_488, 110_222, 839_593_573_990_874_729));
+    assert_eq!(
+        (text.len(), found.len(), hash),
+        (63_488, 110_222, 839_593_573_990_874_729)
+    );
 }
 
 #[test]
@@ -184,7 +187,7 @@ fn a_word_is_finished_by_the_first_space_after_it() {
 
 #[test]
 fn sentence_marks_finish_a_word_and_start_the_next_sentence() {
-    for mark in ['؟', '。', '！', '．', '？'] {
+    for mark in ['؟', '۔', '।', '॥', '。', '！', '．', '？'] {
         assert_eq!(
             finished_text(&format!("one teh{mark} ")).as_deref(),
             Some("teh")
@@ -194,7 +197,20 @@ fn sentence_marks_finish_a_word_and_start_the_next_sentence() {
             Some("^Teh")
         );
     }
-    assert_eq!(finished_text("One， Teh ").as_deref(), Some("Teh"));
+}
+
+#[test]
+fn commas_colons_and_semicolons_finish_only_the_current_word() {
+    for mark in [',', ':', ';', '،', '؛', '、', '，', '：', '；'] {
+        assert_eq!(
+            finished_text(&format!("one teh{mark} ")).as_deref(),
+            Some("teh")
+        );
+        assert_eq!(
+            finished_text(&format!("One{mark} Teh ")).as_deref(),
+            Some("Teh")
+        );
+    }
 }
 
 #[test]
