@@ -3447,8 +3447,8 @@ final class MacPageTests: XCTestCase, PageEvents {
         check(plain, true)
         check(plain, false, acceptsMount: false)
         check(try LoomCompiler.compile("meta sections = \"pages\"\nText(\"Title\")"), true)
-        check(try LoomCompiler.compile("state hidden = false\nVStack { if hidden { TextField(\"Pin\").secure(hidden) } }"), false)
-        check(try LoomCompiler.compile(#"TextField("Credential").contentType("password")"#), false)
+        check(try LoomCompiler.compile("state hidden = false\nVStack { if hidden { TextField(\"Pin\").secure(hidden) } }"), true)
+        check(try LoomCompiler.compile(#"TextField("Credential").contentType("password")"#), true)
         check(try LoomCompiler.compile(#"TextField("Public").secure(false)"#), true)
         check(try LoomCompiler.compile(#"Button("Close") {}.glass(radius: 18)"#), true)
         check(try LoomCompiler.compile(#"HStack { Text("Rank") }.glass(radius: 10, look: "baked")"#), true)
@@ -3762,7 +3762,7 @@ final class MacPageTests: XCTestCase, PageEvents {
         let context = self.context(.light, "protected")
         let app = LoomApplicationPage(id: "protected", document: document, context: context, initialState: [:],
                                       frame: CGRect(x: 0, y: 0, width: 260, height: 120), trust: .app)
-        XCTAssertTrue(app.platformView is LoomView)
+        XCTAssertTrue(app.platformView is LoomMacPageView)
         app.page?.close()
         var mounted: LoomMacPageView?
         let destination = Destination { page, _, values, _ in

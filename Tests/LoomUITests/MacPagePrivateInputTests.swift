@@ -515,6 +515,45 @@ final class MacPagePrivateInputTests: XCTestCase, PageEvents {
         }
     }
 
+    func testAReloadForgetsThePrivateText() throws {
+        let body = """
+            VStack {
+                TextField("Pass", text: $pin).secure().frame(width: 200, height: 30).id("pin")
+                TextField("Named").secretField("named").frame(width: 200, height: 30).id("named")
+                CodeField(count: 5).secretField("code").frame(width: 200, height: 40).id("code")
+                TextField("Name", text: $name).frame(width: 200, height: 30).id("name")
+            }
+            """
+        let state = "state pin = \"\"\nstate name = \"\"\n", old = try LoomCompiler.compile(state + body)
+        let new = try LoomCompiler.compile(state + "state leak = \"\"\n" + body)
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.platform.directPage = "private"
+        let frame = CGRect(x: 0, y: 0, width: 260, height: 200)
+        let app = LoomApplicationPage(id: "private", document: old, context: context, initialState: [:], frame: frame, trust: .app)
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView), window = Window(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { app.page?.close(); window.close() }
+        app.startSources()
+        host.layoutSubtreeIfNeeded()
+        let secrets = [host.secretField("named"), host.secretField("code")]
+        for (id, text) in [("name", "Ann"), ("pin", "hunter2"), ("named", "swordfish"), ("code", "1234")] {
+            XCTAssertTrue(host.focusField(id: id, selectAll: false))
+            type(text, host)
+        }
+        XCTAssertEqual(secrets.map(\.text), ["swordfish", "1234"])
+        XCTAssertEqual(app.value(of: "pin"), .string("hunter2"))
+        app.reload(context: context, document: new)
+        host.layoutSubtreeIfNeeded()
+        XCTAssertTrue(app.platformView === host)
+        XCTAssertEqual(host.session.document, new)
+        XCTAssertEqual(app.value(of: "name"), .string("Ann"))
+        XCTAssertEqual(app.value(of: "pin"), .string(""))
+        XCTAssertEqual(secrets.map(\.text), ["", ""])
+        XCTAssertEqual([typed(host, "named"), typed(host, "code")], ["", ""])
+        XCTAssertFalse(host.holdsSecureEntry)
+    }
+
     func testAnActionReadsTheTextAndNeverTakesAMissingFieldForAnEmptyOne() throws {
         var context = LoomUIContext(theme: .light, localize: { $0 }), heard: [String?] = []
         let library = LoomLibrary(name: "host", summary: "", functions: [LoomFunction("read", ["name"], kind: .action, summary: "")])

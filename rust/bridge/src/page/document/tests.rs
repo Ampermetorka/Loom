@@ -229,45 +229,6 @@ fn nodes_tell_what_lists_and_scroll_areas_need_from_a_host() {
 }
 
 #[test]
-fn mac_page_selection_uses_compiled_features_including_inactive_branches() {
-    use super::tables::{MacPageException::*, mac_page_exception, tail};
-    let exception = |source: &str| {
-        let bytes = compiled(source).encoded().unwrap();
-        let doc = decode(&bytes, DecodeProfile::Bundled).unwrap();
-        mac_page_exception(&doc, &tail(&doc))
-    };
-    assert_eq!(exception(ROWS), None);
-    assert_eq!(exception(r#"Rect().reveal(leading: [["id": "read"]], trailing: [["id": "pin"]]) { emit("tap", action) }"#), None);
-    assert_eq!(exception("TextField(\"Name\").secure(false)"), None);
-    assert_eq!(exception("state locked = false\nTextField(\"\").secure(locked)"), Some(PrivateInput));
-    assert_eq!(exception("state hidden = true\nVStack { if !hidden { TextField(\"\").secure() } }"), Some(PrivateInput));
-    assert_eq!(exception("TextField(\"\").contentType(\"oneTimeCode\")"), Some(PrivateInput));
-    assert_eq!(exception("TextField(\"\").rich([:])"), None);
-    assert_eq!(exception("TextField(\"\").rich([:]).secure()"), Some(PrivateInput));
-    assert_eq!(exception("TextField(\"\").rich([:]).secretField(\"auth.password\")"), Some(PrivateInput));
-    assert_eq!(exception("VStack { TextField(\"\").rich([:])\n TextField(\"\").contentType(\"password\") }"), Some(PrivateInput));
-    assert_eq!(exception("TimePicker(time: 600)"), None);
-    assert_eq!(exception("KeyEntry(text: \"1\")"), None);
-    assert_eq!(exception("VStack { KeyEntry(text: \"1\")\n CodeField(count: 4) }"), Some(PrivateInput));
-    assert_eq!(exception("VStack { KeyEntry(text: \"1\")\n TextField(\"\").secure() }"), Some(PrivateInput));
-    assert_eq!(exception("meta nativesFollowPaintOrder = true\nText(\"tabs\")"), None);
-    assert_eq!(exception("state landings = 0\nRect().flightTarget(\"send\").onFlight { landings += 1 }"), None);
-    assert_eq!(exception("Media(\"avatar\").snapshotSource(\"photo\")"), None);
-    assert_eq!(exception("Button(\"Close\") {}.glass(radius: 18, interactive: true)"), None);
-    assert_eq!(exception(r#"HStack { Text("Rank") }.glass(radius: 10, look: "baked")"#), None);
-    assert_eq!(exception("meta host = \"Test.Host\"\nmeta containerBackground = \"card\"\nText(\"title\")"), None);
-    assert_eq!(exception("meta sections = \"tabs\"\nText(\"title\")"), None);
-    assert_eq!(exception("Rect().rowPin(from: 1, to: 5, line: 8)"), None);
-    assert_eq!(exception("state rows = [1]\nList { for r in rows key r { Text(\"row\") }.onMove { rows = [] } }"), None);
-    assert_eq!(exception(r#"Text("Ring").alongPath(rect: [0, 0, 120, 80], radius: 16, speed: 18)"#), None);
-    assert_eq!(exception(r#"Rect().sound("builtin:engine", loop: true).audio(range: 200)"#), None);
-    assert_eq!(exception("import audio\non hit() { audio.play(\"builtin:coin\") }\nRect()"), None);
-    assert_eq!(exception(r##"MetalView("aurora", "#3388ff", "#ff44aa", still: true)"##), None);
-    assert_eq!(exception(r##"Rect().fill("#ff0000").layerEffect("identity", passes: [["blur": 4]])"##), None);
-    assert_eq!(exception(r##"Rect().fill("#ff0000").shader("grayscale", 1)"##), None);
-}
-
-#[test]
 fn the_decoder_answers_which_kinds_the_nodes_of_a_document_have() {
     let document = compiled("VStack { Text(\"a\") if true { HStack { Rect() } } }");
     let bytes = document.encoded().unwrap();

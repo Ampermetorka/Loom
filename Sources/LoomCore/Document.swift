@@ -697,7 +697,6 @@ final class LoomNodeFacts {
     var uses: [(Int, UInt8)]? = nil
     var kinds: UInt64 = 0
     var properties: [UInt32] = []
-    var directMacPage = false
     var features: [LoomEngineFeature] = []
     var readsImageSizes = false
     var expressions = 0, actions = 0
@@ -829,7 +828,6 @@ public struct Document: Hashable {
 
     /// In the order in which an add-on's author is told about them.
     public var engineFeatures: [LoomEngineFeature] { nodeFacts.features }
-    package var supportsDirectMacPage: Bool { nodeFacts.directMacPage }
 
     public var constantImageNames: [String] { names.images }
 

@@ -417,9 +417,7 @@ pub(crate) fn validate(input: &[u8], limits: ReadLimits, mut vectors: VectorLimi
     for facts in super::node_facts::nodes(&doc) {
         out.word(facts);
     }
-    let mut has_secret_slot = false;
     for secret in super::node_facts::secrets(&doc) {
-        has_secret_slot |= secret;
         out.word(secret.into());
     }
     // The functions that the program calls, and how, for the check of an untrusted document.
@@ -432,9 +430,7 @@ pub(crate) fn validate(input: &[u8], limits: ReadLimits, mut vectors: VectorLimi
         }
         None => out.word(u32::MAX),
     }
-    let usage = tail(&doc);
-    out.words(usage);
-    out.word(u32::from(!has_secret_slot && mac_page_exception(&doc, &usage).is_none()));
+    out.words(tail(&doc));
     // What older engines of add-ons don't have: each with its version.
     let features = loom_page_rules::engine_features(&doc);
     out.word(features.len() as u32);
@@ -457,37 +453,6 @@ pub(super) fn tail(doc: &Document<'_>) -> [u32; 2 + PROPERTY_WORDS] {
         }
     }
     words
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub(super) enum MacPageException {
-    PrivateInput,
-}
-
-pub(super) fn mac_page_exception(doc: &Document<'_>, usage: &[u32; 2 + PROPERTY_WORDS]) -> Option<MacPageException> {
-    use MacPageException::*;
-    use loom_compiler::PropKey::{ContentType, SecretField, SecretFormat, SecretText, Secure};
-    use loom_runtime::layout::tree::Kind;
-    let has = |kind: Kind| usage[kind as usize / 32] & (1 << (kind as usize % 32)) != 0;
-    let uses = |key: loom_compiler::PropKey| usage[2 + key as usize / 32] & (1 << (key as usize % 32)) != 0;
-    if has(Kind::CodeField) || uses(SecretField) || uses(SecretText) || uses(SecretFormat) {
-        return Some(PrivateInput);
-    }
-    if (uses(Secure) || uses(ContentType)) && doc.tree.properties.iter().any(|p| {
-        if p.key == Secure as u16 {
-            !matches!(p.value, PropertyValue::Constant(v) if !doc.truth(v))
-        } else if p.key == ContentType as u16 {
-            match p.value {
-                PropertyValue::Constant(Value::String(id)) => doc.constants.string(id).is_some_and(loom_runtime::access::private_content),
-                _ => true,
-            }
-        } else {
-            false
-        }
-    }) {
-        return Some(PrivateInput);
-    }
-    None
 }
 
 /// Words that hold one bit for each property key.
@@ -566,11 +531,11 @@ mod tests {
         assert_eq!(&table[..9], &[1, 8, 0, 0, 0, 0, 0, 0, 3]);
         assert_eq!(&table[9..16], &[5, 1, 10, 3, 0xffff_fffd, u32::MAX, 0]);
         assert_eq!(&table[16..19], &[5, 1 << 31, 0]);
-        assert_eq!(&table[19..], &[7 << 8, 0, 1 << 31 | 2, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 | 1 << 5, 0, 1 << 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, u32::MAX, 8, 10, 11]);
+        assert_eq!(&table[19..], &[7 << 8, 0, 1 << 31 | 2, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 | 1 << 5, 0, 1 << 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, u32::MAX, 8, 10, 11]);
         input.swap(33, 34);
         assert_eq!(
             &result(read(&input))[19..],
-            &[7 << 8, 0, 2, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 | 1 << 5, 0, 1 << 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, u32::MAX, 8, 10, 11]
+            &[7 << 8, 0, 2, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 | 1 << 5, 0, 1 << 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, u32::MAX, 8, 10, 11]
         );
     }
 

@@ -567,7 +567,6 @@ private struct DocumentTables {
         if used != .max { facts.uses = (0..<Int(used)).map { _ in (count(), UInt8(truncatingIfNeeded: word())) } }
         facts.kinds = UInt64(word()) | UInt64(word()) << 32
         facts.properties = (0..<Int(LOOM_PROPERTY_WORDS)).map { _ in word() }
-        facts.directMacPage = word() == 1
         facts.features = items { LoomEngineFeature(version: $0.packed(), name: $0.packed()) }
         facts.readsImageSizes = word() & UInt32(LOOM_PAGE_READS_IMAGE_SIZES) != 0
         (facts.expressions, facts.actions) = (count(), count())

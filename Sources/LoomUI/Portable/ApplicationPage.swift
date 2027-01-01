@@ -110,7 +110,7 @@ public extension LoomView {
             try base.bind(page, document: document, trust: trust)
             #if os(macOS) && !LOOM_PORTABLE
             if base.platform.directPage == id, trust != .app { throw PageFailure(.refused, .open) }
-            if trust == .app, !isSheet, LoomMacPageView.self is Host.Type, base.platform.opensDirectly(document, id: id) {
+            if trust == .app, !isSheet, LoomMacPageView.self is Host.Type, base.platform.opensDirectly(id: id) {
                 let view = LoomMacPageView(page: page, document: document, context: base.applying(environment), values: values, frame: frame,
                                            images: mediaVersion.map { PageImages(page, $0) })
                 guard let host = view as? Host else { throw PageFailure(.unavailable, .open) }
@@ -278,7 +278,7 @@ public final class LoomApplicationPage: PageEvents {
                 layers: LoomHostedLayerFactory? = nil, trust: LoomTrust, hostTextRegistry: LoomHostText? = nil, events: PageEvents? = nil, mountsPlatformView: Bool = true) {
         (self.id, requests, base) = (id ?? "embedded", events, context)
         #if os(macOS) && !LOOM_PORTABLE
-        if mountsPlatformView, trust == .app, context.platform.opensDirectly(document, id: self.id) {
+        if mountsPlatformView, trust == .app, context.platform.opensDirectly(id: self.id) {
             let destination = Destination { [self] page, _, values, _ in
                 if requests != nil { try base.bind(page, document: document, trust: trust) }
                 let host = LoomMacPageView(page: page, document: document, context: base, values: values, frame: frame, images: delivery(page, document), media: media, mediaMeasure: mediaMeasure, layers: layers, source: images, texts: hostTextRegistry)
@@ -340,7 +340,7 @@ public final class LoomApplicationPage: PageEvents {
 
     private func reload(_ host: LoomMacPageView, context: LoomUIContext, document: Document, _ bindRows: ((any LoomPageView) -> Void)?) {
         guard let old = page?.session, old.document != document else { return update(context: context) }
-        guard context.platform.opensDirectly(document, id: id) else { onFailure?(PageFailure(.refused, .update)); return }
+        guard context.platform.opensDirectly(id: id) else { onFailure?(PageFailure(.refused, .update)); return }
         let destination = Destination { [self] page, _, values, _ in
             var next = context
             if requests != nil { try next.bind(page, document: document, trust: old.trust) }
