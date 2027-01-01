@@ -374,3 +374,56 @@ fn a_list_that_glides_under_a_resting_pointer_builds_no_page_for_rows_that_hear_
     assert_eq!(gone.1, "-");
     assert_ne!(resting.1, "-");
 }
+
+impl View {
+    fn notch(&mut self, dx: f64, dy: f64, precise: bool, shift: bool) -> [f64; 2] {
+        let before = self.scrolled();
+        self.now += 1.;
+        let exact = vec![1 + u8::from(precise)];
+        let held = if shift { loom_runtime::controls::keyboard::SHIFT } else { 0 };
+        self.page.send_at(3, [100., 100.], &[num(dx), num(dy), int(0), int(0), exact, int(held as usize), vec![1], num(dx), num(dy), int(1), num(self.now)], self.now);
+        for _ in 0..60 {
+            self.now += 1. / 60.;
+            self.render();
+        }
+        let after = self.scrolled();
+        [after[0] - before[0], after[1] - before[1]]
+    }
+
+    fn scrolled(&self) -> [f64; 2] {
+        crate::with_page_snapshot(self.page.0, |s| [Kind::HScroll, Kind::Scroll].map(|kind| {
+            let Some(at) = s.session.instances().iter().position(|i| i.kind == kind as u8) else { return 0. };
+            let offset = s.layout.layout.offset(s.layout.element(at).unwrap());
+            offset.x + offset.y
+        })).unwrap()
+    }
+}
+
+#[test]
+fn a_notch_of_the_wheel_moves_a_direct_page_by_the_steps_of_the_mac() {
+    let list = "ScrollView { VStack(spacing: 0) { for i in range(60) key i { Rect().frame(height: 40).fillWidth() } } }.fillWidth().fillHeight()";
+    let strip = |wheel: &str, count: usize| format!("ScrollView {{ VStack(spacing: 0) {{
+        ScrollView(.horizontal{wheel}) {{ HStack(spacing: 0) {{ for i in range({count}) key i {{ Rect().frame(width: 40, height: 200) }} }} }}.frame(height: 200).fillWidth()
+        Rect().frame(height: 2000).fillWidth()
+    }} }}.fillWidth().fillHeight()");
+    let (plain, sideways, passes) = (strip("", 60), strip(", wheel: \"horizontal\"", 60), strip(", wheel: \"pass\"", 60));
+    let cases = [
+        (list, 0., -1., false, false, [0., 24.]),
+        (list, 0., -7.5, false, false, [0., 180.]),
+        (list, 0., -30., true, false, [0., 30.]),
+        (&plain, 0., -1., false, false, [12., 0.]),
+        (&plain, -1., 0., false, false, [12., 0.]),
+        (&plain, -7.5, 0., false, true, [90., 0.]),
+        (&plain, 0., -15., true, false, [15., 0.]),
+        (&sideways, -1., 0., false, false, [12., 0.]),
+        (&sideways, -2., 0., false, true, [24., 0.]),
+        (&sideways, 0., -1., false, false, [0., 24.]),
+        (&passes, 0., -1., false, false, [12., 0.]),
+        (&passes, 0., -7.5, false, false, [90., 0.]),
+    ];
+    let moved: Vec<_> = cases.iter().enumerate().map(|(at, &(source, dx, dy, precise, shift, _))| View::open(source, 1100 + 20 * at).notch(dx, dy, precise, shift)).collect();
+    assert_eq!(moved, cases.map(|case| case.5));
+    let mut view = View::open(&strip(", wheel: \"pass\"", 8), 1400);
+    let steps: Vec<_> = (0..4).map(|_| view.notch(0., -1., false, false)).collect();
+    assert_eq!(steps, [[12., 0.], [8., 0.], [0., 24.], [0., 24.]]);
+}

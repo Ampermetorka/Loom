@@ -5840,6 +5840,7 @@ impl<'doc> Page<'doc> {
                 interaction.view.skips_document_keys = !self.routes_keys;
                 interaction.view.look_ahead = self.looks_ahead.then_some(surface.now - self.surface.now);
                 interaction.controls.reduces_motion = surface.reduces_motion;
+                interaction.controls.mac_wheel = surface.host_row_tracks;
                 interaction.controls.reduces_transparency = surface.reduces_transparency || surface.flat_glass;
                 let time = (!surface.reduces_motion).then_some(surface.now);
                 if inputs.iter().any(|input| crate::controls::token_input::follows(input.event)) {

@@ -296,6 +296,16 @@ fn the_wheel_and_a_drag_scroll_the_titles_without_picking_one() {
     }
 }
 
+#[test]
+fn a_notch_moves_the_titles_by_the_step_of_the_system() {
+    for (direct, step) in [(false, 40.), (true, 12.)] {
+        let source = format!("state folder = 0\nZStack {{ {FOLDERS} }}");
+        let mut screen = Screen::open(&source, Surface { host_row_tracks: direct, ..surface(400., 60.) });
+        assert!(screen.scrolls(at(200., 30.), -40., 0., false));
+        assert_eq!(screen.moved(), step);
+    }
+}
+
 fn over_a_page() -> Screen {
     let source = format!("state folder = 0\nScrollView {{ VStack {{ {FOLDERS}; Rect().frame(width: 10, height: 900) }} }}.id(\"page\")");
     Screen::open(&source, surface(400., 200.))

@@ -283,6 +283,9 @@ impl StripWheel {
     }
 }
 
+pub(super) const LIST_LINE: f64 = 24.;
+pub(super) const STRIP_LINE: f64 = 12.;
+
 pub fn wheel_distance(delta: Point, precise: bool, strip: Option<Strip>) -> f64 {
     let mut d = delta.y;
     if let Some(s) = strip {
@@ -290,18 +293,18 @@ pub fn wheel_distance(delta: Point, precise: bool, strip: Option<Strip>) -> f64 
             && d.abs() >= delta.x.abs()
             && let Some(distance) = s.passing_distance(d)
         {
-            return distance * 12.;
+            return distance * STRIP_LINE;
         }
         if s.horizontal_only || s.pager || d == 0. {
             d = delta.x;
         } else if !precise {
-            return s.plain_distance(d) * 12.;
+            return s.plain_distance(d) * STRIP_LINE;
         }
     }
     -(if precise {
         d
     } else {
-        d * if strip.is_some() { 12. } else { 24. }
+        d * if strip.is_some() { STRIP_LINE } else { LIST_LINE }
     })
 }
 

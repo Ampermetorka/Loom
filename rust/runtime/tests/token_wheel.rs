@@ -300,3 +300,15 @@ fn the_scroll_skin_leaves_the_token_field_bar_alone() {
     window.hover(100., y);
     assert_eq!(window.bars()[0][2], 6.);
 }
+
+#[test]
+fn a_notch_moves_the_tokens_by_the_step_of_the_system() {
+    for (direct, step) in [(false, 40.), (true, 24.)] {
+        let mut window = Window::open(PLAIN);
+        window.surface.host_row_tracks = direct;
+        window.lines([0., -1.]);
+        assert_eq!(window.tokens(), step);
+        window.wheel(-5.);
+        assert_eq!(window.tokens(), step + 5.);
+    }
+}

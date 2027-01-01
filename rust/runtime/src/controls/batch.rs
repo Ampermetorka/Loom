@@ -707,6 +707,7 @@ pub struct Controls {
     scrub: super::seek::ScrubState,
     steps: Steps,
     pub(crate) reduces_motion: bool,
+    pub(crate) mac_wheel: bool,
     pub(crate) reduces_transparency: bool,
     pub(crate) walk: HitWalk,
     press: Option<Press>,
@@ -2109,7 +2110,7 @@ impl Controls {
                                 self.release_edge(scene, input.time);
                             } else {
                                 if let Some(field) = field {
-                                    let lines = if precise { 1. } else { WHEEL_LINE };
+                                    let lines = self.wheel_line(precise, false);
                                     self.turn_tokens(scene, field, -dy * lines, momentum);
                                     continue;
                                 }
@@ -2714,7 +2715,7 @@ impl Controls {
         };
         self.title_wheel = wheel;
         if let Some((id, distance)) = scrolled {
-            self.scroll_titles(scene, id, distance * if precise { 1. } else { WHEEL_LINE });
+            self.scroll_titles(scene, id, distance * self.wheel_line(precise, true));
         }
         left
     }
@@ -3548,6 +3549,15 @@ impl Controls {
         true
     }
 
+    fn wheel_line(&self, precise: bool, strip: bool) -> f64 {
+        match (precise, self.mac_wheel, strip) {
+            (true, ..) => 1.,
+            (false, false, _) => WHEEL_LINE,
+            (false, true, false) => super::stretch::LIST_LINE,
+            (false, true, true) => super::stretch::STRIP_LINE,
+        }
+    }
+
     fn wheel_containers(
         &mut self,
         scene: &mut Scene<'_>,
@@ -3612,7 +3622,8 @@ impl Controls {
             }
             target = scene.tree.nodes[id as usize].parent.filter(|p| *p < id);
         }
-        let unit = if precise { 1. } else { WHEEL_LINE };
+        let strip = self.wheel_chain.iter().find(|t| t.axis == Axis::Horizontal && t.limit > 0.);
+        let unit = self.wheel_line(precise, strip.is_some_and(|t| t.redirects || delta.x.abs() > delta.y.abs()));
         let pixels = Point {
             x: delta.x * unit,
             y: delta.y * unit,
