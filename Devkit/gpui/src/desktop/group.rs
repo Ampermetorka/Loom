@@ -409,9 +409,10 @@ fn soften(sigma: f32, area: Bounds<ScaledPixels>, kept: Rc<EffectImage>) -> (Vec
 
 impl Group {
     pub fn paint(self, bounds: Bounds<Pixels>, window: &mut Window) {
-        let Some(area) = area(bounds, window.scale_factor()) else { return };
-        let [x, y, w, h] = [area.origin.x, area.origin.y, area.size.width, area.size.height].map(ScaledPixels::as_f32);
+        let scale = window.scale_factor();
+        let Some(area) = area(bounds, scale) else { return };
         if let Self::Keep { clears } = self {
+            let [w, h] = [area.size.width, area.size.height].map(ScaledPixels::as_f32);
             let image = KEPT.with_borrow_mut(|kept| {
                 let image = kept.take([w, h].map(|side| (side as u32).max(1).next_multiple_of(SIDE_STEP)));
                 kept.stack.push((Rc::clone(&image), clears));
@@ -420,25 +421,33 @@ impl Group {
             window.paint_backdrop_effect(Rc::new(capture_effect(image, area, [w, h], clears)));
             return;
         }
-        let (shader, params) = match self {
-            Self::Mix(blend, opacity) => (MIX, blend.over(area.map(|v| v.as_f32()), opacity)),
-            Self::Over(opacity) | Self::Cross(opacity) => (SHADER, vec![x, y, w, h, opacity, 0., 0., 0.]),
-            _ => (SHADER, vec![x, y, w, h, 1., 0., 0., 0.]),
-        };
-        let vertex = if shader.label == MIX.label { "blend_vert" } else { "group_vert" };
-        let mut bindings = vec![EffectBinding::Frame, EffectBinding::Uniform(params.into())];
-        let steps = KEPT.with_borrow_mut(|kept| {
-            let first = kept.stack.len().checked_sub(self.reads())?;
-            let images: Vec<_> = kept.stack.drain(first..).map(|(image, _)| image).collect();
-            if let (Self::Blur(sigma), [below]) = (self, images.as_slice()) {
-                return Some(soften(sigma * window.scale_factor(), area, Rc::clone(below)));
-            }
-            bindings.extend(images.into_iter().map(EffectBinding::Image));
-            Some((Vec::new(), vec![draw((shader, vertex), self.fragment(), bindings, EffectTarget::Frame, Some(area))]))
-        });
-        if let Some((textures, steps)) = steps {
-            window.paint_backdrop_effect(Rc::new(BackdropEffect { bounds: area, textures, steps }));
+        if let Some(effect) = KEPT.with_borrow_mut(|kept| self.effect(kept, area, scale)) {
+            window.paint_backdrop_effect(Rc::new(effect));
         }
+    }
+
+    fn effect(self, kept: &mut Kept, area: Bounds<ScaledPixels>, scale: f32) -> Option<BackdropEffect> {
+        if let Self::Blur(sigma) = self {
+            let (below, _) = kept.stack.pop()?;
+            let (textures, steps) = soften(sigma * scale, area, below);
+            return Some(BackdropEffect { bounds: area, textures, steps });
+        }
+        let count = self.reads();
+        let first = kept.stack.len().checked_sub(count)?;
+        let (shader, vertex, params): (_, _, Rc<[f32]>) = match self {
+            Self::Mix(blend, opacity) => (MIX, "blend_vert", blend.over(area.map(|v| v.as_f32()), opacity).into()),
+            _ => {
+                let [x, y, w, h] = [area.origin.x, area.origin.y, area.size.width, area.size.height].map(ScaledPixels::as_f32);
+                let opacity = match self { Self::Over(value) | Self::Cross(value) => value, _ => 1. };
+                (SHADER, "group_vert", Rc::from([x, y, w, h, opacity, 0., 0., 0.]))
+            }
+        };
+        let mut bindings = Vec::with_capacity(2 + count);
+        bindings.push(EffectBinding::Frame);
+        bindings.push(EffectBinding::Uniform(params));
+        bindings.extend(kept.stack.drain(first..).map(|(image, _)| EffectBinding::Image(image)));
+        let step = draw((shader, vertex), self.fragment(), bindings, EffectTarget::Frame, Some(area));
+        Some(BackdropEffect { bounds: area, textures: Vec::new(), steps: vec![step] })
     }
 }
 
@@ -446,6 +455,44 @@ impl Group {
 mod tests {
     use super::*;
     use gpui::px;
+
+    #[test]
+    fn closing_a_group_takes_just_its_inputs_in_stack_order() {
+        let mut kept = Kept::default();
+        let area = full([19, 13]);
+        let outer = kept.take([32, 32]);
+        let first = kept.take([32, 32]);
+        let second = kept.take([32, 32]);
+        kept.stack.push((outer.clone(), true));
+        assert!(Group::Mask.effect(&mut kept, area, 1.).is_none());
+        for group in [Group::Over(0.4), Group::Cross(0.7), Group::Mask, Group::Outside, Group::Erase, Group::Mix(Blend::new(1, false).unwrap(), 0.3)] {
+            kept.stack.push((first.clone(), false));
+            if group.reads() == 2 { kept.stack.push((second.clone(), true)); }
+            let effect = group.effect(&mut kept, area, 1.).unwrap();
+            let [EffectStep::Draw { bindings, fragment, vertex, .. }] = effect.steps.as_slice() else { panic!() };
+            assert_eq!(*fragment, group.fragment());
+            let [EffectBinding::Frame, EffectBinding::Uniform(values), EffectBinding::Image(base), rest @ ..] = bindings.as_slice() else { panic!() };
+            assert!(Rc::ptr_eq(base, &first));
+            match rest {
+                [] => assert_eq!(group.reads(), 1),
+                [EffectBinding::Image(top)] => assert!(Rc::ptr_eq(top, &second)),
+                _ => panic!(),
+            }
+            if let Group::Mix(_, opacity) = group {
+                assert_eq!((*vertex, values[11]), ("blend_vert", opacity));
+            } else {
+                let opacity = match group { Group::Over(o) | Group::Cross(o) => o, _ => 1. };
+                assert_eq!(*vertex, "group_vert");
+                assert_eq!(&**values, &[0., 0., 19., 13., opacity, 0., 0., 0.]);
+            }
+            assert_eq!(kept.stack.len(), 1);
+            assert!(Rc::ptr_eq(&kept.stack[0].0, &outer));
+        }
+        let blur = Group::Blur(2.).effect(&mut kept, area, 1.).unwrap();
+        assert!(matches!(blur.steps.last().unwrap().bindings().last(), Some(EffectBinding::Image(image)) if Rc::ptr_eq(image, &outer)));
+        assert!(kept.stack.is_empty());
+        assert!(Group::Blur(2.).effect(&mut kept, area, 1.).is_none());
+    }
 
     #[test]
     fn only_the_capture_reads_the_frame_when_a_group_is_cleared() {
