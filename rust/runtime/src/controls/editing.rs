@@ -384,6 +384,7 @@ impl Editing {
                     && let Some(step) = geometry
                         .visual_step(caret, motion.forward)
                         .or_else(|| geometry.across_lines(caret, motion.forward, edit.text()))
+                    && edit.grapheme_boundary(rules, step.index, false)? == step.index
                 {
                     return Ok(step);
                 } else if forward {

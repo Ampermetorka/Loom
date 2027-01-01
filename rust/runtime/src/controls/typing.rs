@@ -940,6 +940,30 @@ mod tests {
     }
 
     #[test]
+    fn an_arrow_right_after_a_replacement_does_not_stop_inside_a_character() {
+        let whole = super::Segmented { clusters: |s| vec![s.len()], words: |_| vec![] };
+        let each = super::Segmented { clusters: |s| s.char_indices().map(|(i, c)| i + c.len_utf8()).collect(), words: |_| vec![] };
+        let run = |rules: &super::Segmented, text: &'static str, inputs: &[Typed<'static>]| {
+            let rows = Rows { rows: vec![row(0..2, 0.)], ..Rows::default() };
+            let mut field = Typing::new(InstanceId(1), "ab", false, 0, System::Linux);
+            let first = [Typed::Select([0, 2]), Typed::Paste(text)];
+            for &input in first.iter().chain(inputs) {
+                field.apply(rules, &rows, System::Linux, input).unwrap();
+            }
+            (field.editor.edit.anchor(), field.editor.edit.caret())
+        };
+        let key = |code, flags| Typed::Key { code, letter: None, flags };
+        let (left, right, select_left) = (key(123, 0), key(124, 0), key(123, SHIFT));
+        for text in ["e\u{301}", "\u{5d1}\u{5b0}"] {
+            assert_eq!(run(&whole, text, &[left]), (0, 0));
+            assert_eq!(run(&whole, text, &[left, left]), (0, 0));
+            assert_eq!(run(&whole, text, &[left, right]), (2, 2));
+            assert_eq!(run(&whole, text, &[select_left]), (2, 0));
+        }
+        assert_eq!(run(&each, "cd", &[left]), (1, 1));
+    }
+
+    #[test]
     fn measured_rows_keep_soft_wraps_and_match_hard_breaks_in_utf16() {
         let rows = Rows { rows: vec![row(0..2, 0.), row(2..3, 16.), row(5..6, 32.)], ..Rows::default() };
         let fits = |text| rows.is_laid_for(&super::TextEdit::new(text, 0, true), true);
