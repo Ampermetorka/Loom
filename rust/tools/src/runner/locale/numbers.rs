@@ -325,6 +325,13 @@ pub(super) fn scaled(bytes: f64) -> (f64, usize) {
 #[derive(Clone, Copy)]
 pub(super) enum FileSize {
     English,
+    EnglishRussia,
+    Swedish,
+    Italian,
+    Dutch,
+    Spanish,
+    Portuguese,
+    Ukrainian,
     Russian,
     German,
     French,
@@ -351,18 +358,28 @@ impl FileSize {
             "ko" | "ko_KR" | "ko-KR" => Some(Self::Korean),
             "zh" | "zh_CN" | "zh-CN" | "zh_Hans" | "zh-Hans" | "zh_Hans_CN"
             | "zh-Hans-CN" => Some(Self::Chinese),
+            "sv" | "sv_SE" | "sv-SE" => Some(Self::Swedish),
+            "it" | "it_IT" | "it-IT" => Some(Self::Italian),
+            "nl" | "nl_NL" | "nl-NL" => Some(Self::Dutch),
+            "es" | "es_ES" | "es-ES" => Some(Self::Spanish),
+            "pt" | "pt_BR" | "pt-BR" => Some(Self::Portuguese),
+            "uk" | "uk_UA" | "uk-UA" => Some(Self::Ukrainian),
             "en_CA" | "en-CA" => Some(Self::English),
-            _ => English::named(identifier)
-                .filter(|&english| english != English::Russia)
-                .map(|_| Self::English),
+            _ => English::named(identifier).map(|english| match english {
+                English::Russia => Self::EnglishRussia,
+                _ => Self::English,
+            }),
         }
     }
 
     fn separators(self) -> NumberSeparators {
         match self {
-            Self::Russian | Self::CanadianFrench => NumberSeparators::NONBREAKING_SPACE_GROUPING,
+            Self::Russian | Self::CanadianFrench | Self::Swedish | Self::Ukrainian | Self::EnglishRussia => {
+                NumberSeparators::NONBREAKING_SPACE_GROUPING
+            }
             Self::Hungarian => NumberSeparators::NONBREAKING_SPACE_GROUPING_FROM_FIVE,
-            Self::German => NumberSeparators::DOT_GROUPING,
+            Self::German | Self::Dutch | Self::Portuguese => NumberSeparators::DOT_GROUPING,
+            Self::Italian | Self::Spanish => NumberSeparators::DOT_GROUPING_FROM_FIVE,
             Self::French => NumberSeparators::NARROW_NONBREAKING_SPACE_GROUPING,
             Self::English | Self::Japanese | Self::Korean | Self::Chinese => NumberSeparators::ENGLISH,
         }
@@ -373,6 +390,11 @@ impl FileSize {
             let tenths = (count * 10.0).round_ties_even() as u32;
             let whole = tenths / 10;
             return match self {
+                Self::Ukrainian if !tenths.is_multiple_of(10) => "байта",
+                Self::Ukrainian if (11..=14).contains(&(whole % 100)) => "байтів",
+                Self::Ukrainian if whole % 10 == 1 => "байт",
+                Self::Ukrainian if (2..=4).contains(&(whole % 10)) => "байти",
+                Self::Ukrainian => "байтів",
                 Self::Russian if !tenths.is_multiple_of(10) => "байта",
                 Self::Russian if (12..=14).contains(&(whole % 100)) => "байт",
                 Self::Russian if (2..=4).contains(&(whole % 10)) => "байта",
@@ -384,12 +406,14 @@ impl FileSize {
                 Self::Hungarian => "bájt",
                 Self::Korean => "바이트",
                 Self::Chinese => "字节",
-                Self::English if tenths == 10 => "byte",
-                Self::English => "bytes",
+                Self::Swedish | Self::Italian | Self::Dutch => "byte",
+                Self::Portuguese if whole < 2 => "byte",
+                Self::English | Self::EnglishRussia | Self::Spanish if tenths == 10 => "byte",
+                Self::English | Self::EnglishRussia | Self::Spanish | Self::Portuguese => "bytes",
             };
         }
         match self {
-            Self::Russian => ["кБ", "МБ", "ГБ", "ТБ", "ПБ"][exponent.min(5) - 1],
+            Self::Russian | Self::Ukrainian => ["кБ", "МБ", "ГБ", "ТБ", "ПБ"][exponent.min(5) - 1],
             Self::French | Self::CanadianFrench => {
                 ["ko", "Mo", "Go", "To", "Po"][exponent.min(5) - 1]
             }

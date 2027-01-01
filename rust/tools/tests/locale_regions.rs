@@ -288,6 +288,43 @@ VStack {
 }
 
 #[test]
+fn file_sizes_use_the_byte_forms_and_decimal_separator_of_the_page() {
+    let page = r#"import format
+VStack {
+    Text(formatFileSize(0)).id("zero")
+    Text(formatFileSize(1)).id("one")
+    Text(formatFileSize(2)).id("two")
+    Text(formatFileSize(11)).id("eleven")
+    Text(formatFileSize(21)).id("twentyOne")
+    Text(formatFileSize(2500000)).id("size")
+}
+"#;
+    for (locale, zero, one, two, eleven, twenty_one, mb) in [
+        ("sv_SE", "byte", "byte", "byte", "byte", "byte", "MB"),
+        ("it-IT", "byte", "byte", "byte", "byte", "byte", "MB"),
+        ("nl_NL", "byte", "byte", "byte", "byte", "byte", "MB"),
+        ("es_ES", "bytes", "byte", "bytes", "bytes", "bytes", "MB"),
+        ("pt_BR", "byte", "byte", "bytes", "bytes", "bytes", "MB"),
+        ("uk_UA", "байтів", "байт", "байти", "байтів", "байт", "МБ"),
+        ("en_RU", "bytes", "byte", "bytes", "bytes", "bytes", "MB"),
+    ] {
+        let test = format!(
+            r#"test "size" {{
+    expect(element("zero").text == "0 {zero}")
+    expect(element("one").text == "1 {one}")
+    expect(element("two").text == "2 {two}")
+    expect(element("eleven").text == "11 {eleven}")
+    expect(element("twentyOne").text == "21 {twenty_one}")
+    expect(element("size").text == "2,5 {mb}")
+}}
+"#
+        );
+        let output = shown(&format!("size-{locale}"), page, &test, &[("LOOM_LOCALE", locale)]);
+        assert_eq!(output.trim(), "1 passed, 0 failed", "{locale}: {output}");
+    }
+}
+
+#[test]
 fn negative_numbers_carry_the_minus_sign_of_foundation() {
     let page = r#"import format
 VStack {
