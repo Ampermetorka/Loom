@@ -16,8 +16,8 @@ final class SwipeScrollWheelTests: XCTestCase {
 
     private let inside = CGPoint(x: 150, y: 200)
 
-    private func make() throws -> (LoomView, Element) {
-        let view = try rendered(SwipeScrollWheelTests.source, width: 300, height: 400)
+    private func make() throws -> (LoomMacPageView, Element) {
+        let view = try openPage(SwipeScrollWheelTests.source, width: 300, height: 400)
         return (view, try XCTUnwrap(view.firstScroll()))
     }
 

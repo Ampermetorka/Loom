@@ -10,7 +10,7 @@ final class SectionDirectionTests: LoomUITestCase {
     private let frame = NSRect(x: 0, y: 0, width: 400, height: 300)
 
     override func tearDown() {
-        LoomView.setInterfaceRightToLeft(false)
+        LoomMacPageView.setInterfaceRightToLeft(false)
         super.tearDown()
     }
 
@@ -90,7 +90,7 @@ final class SectionDirectionTests: LoomUITestCase {
         let (sections, pages) = sections(3, selected: 1, rtl: false)
         sections.select(2, animated: true)
         XCTAssertEqual(pages[1].frame.minX, -400)
-        LoomView.setInterfaceRightToLeft(true)
+        LoomMacPageView.setInterfaceRightToLeft(true)
         sections.view.layoutSubtreeIfNeeded()
         XCTAssertEqual(sections.selectedIndex, 2)
         XCTAssertEqual(pages[2].frame.minX, 0)

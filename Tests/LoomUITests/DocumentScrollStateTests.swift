@@ -7,7 +7,7 @@ import XCTest
 final class DocumentScrollStateTests: XCTestCase {
 
     func testDocumentsWithoutBindingsPublishNothing() throws {
-        let view = try make("""
+        let view = try openPage("""
         state y = 0
         ScrollView { VStack { for i in range(40) { Text("\\(i)").frame(height: 40) } } }.id("s")
         """)
@@ -21,7 +21,7 @@ final class DocumentScrollStateTests: XCTestCase {
     }
 
     func testGeometryThatOscillatesSettles() throws {
-        let view = try make("""
+        let view = try openPage("""
         state size = ["width": 0, "height": 0]
         state widths = []
         HStack {
@@ -39,7 +39,7 @@ final class DocumentScrollStateTests: XCTestCase {
     }
 
     func testGeometryInLazyRowsRealisedLater() throws {
-        let view = try make("""
+        let view = try openPage("""
         state rows = map(range(200), i => ["id": i + 1])
         state last = ["width": 0, "height": 0]
         state seen = []

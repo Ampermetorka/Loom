@@ -16,7 +16,7 @@ private final class CountingMedia: EmptyControl {
 
 final class NativeMediaUpdateTests: XCTestCase {
     @MainActor func testAMediaControlIsUpdatedOnlyWhenItsElementChanges() throws {
-        let view = try loomView("""
+        let view = try openPage("""
         state label = "a"
         state name = "first"
         state x = 0

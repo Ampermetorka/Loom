@@ -11,7 +11,7 @@ final class MediaContainerClipTests: LoomUITestCase {
         var sources: [String] = []
         slot.onUpdate = { sources.append($0.style.image) }
         let doc = try LoomCompiler.compile(#"state icon = "idle"\#nMedia(icon).frame(width: 18, height: 18)"#)
-        let view = LoomView(document: try Document(data: doc.encoded()), frame: CGRect(x: 0, y: 0, width: 18, height: 18), media: { _, _ in slot })
+        let view = openPage(document: try Document(data: doc.encoded()), frame: CGRect(x: 0, y: 0, width: 18, height: 18), media: { _, _ in slot })
         view.updateNow()
         XCTAssertEqual(sources.last, "idle")
         XCTAssertEqual((slot as LoomNativeControl).hitPolicy, .none)
@@ -28,7 +28,7 @@ final class MediaContainerClipTests: LoomUITestCase {
             Media("preview").frame(width: 80, height: 80)
         }.frame(width: 80, height: 80).clip().mask(path: shaped ? "M40 0L80 40L40 80L0 40Z" : nil)
         """#)
-        let view = LoomView(document: doc, frame: CGRect(x: 0, y: 0, width: 80, height: 80), media: { _, _ in slot })
+        let view = openPage(document: doc, frame: CGRect(x: 0, y: 0, width: 80, height: 80), media: { _, _ in slot })
         view.updateNow()
         let path = try XCTUnwrap((slot.view.layer?.mask as? CAShapeLayer)?.path)
         XCTAssertTrue(path.contains(CGPoint(x: 40, y: 40)))

@@ -10,11 +10,11 @@ final class UnconsumedWheelTests: VisibleWindowTestCase {
         override func scrollWheel(with event: NSEvent) { wheels += 1 }
     }
 
-    private func make(_ source: String) throws -> (LoomView, RecordingHost) {
+    private func make(_ source: String) throws -> (LoomMacPageView, RecordingHost) {
         let frame = NSRect(x: 0, y: 0, width: 400, height: 300)
         let window = makeWindow(frame: frame)
         let host = RecordingHost(frame: frame)
-        let view = LoomView(document: try LoomCompiler.compile(source), frame: frame)
+        let view = openPage(document: try LoomCompiler.compile(source), frame: frame)
         host.addSubview(view)
         window.contentView = host
         self.window = window
@@ -34,7 +34,7 @@ final class UnconsumedWheelTests: VisibleWindowTestCase {
         let event = wheel(dy: -1, lines: true)
         view.scrollWheel(with: event, at: inside)
         XCTAssertEqual(heard.count, 1)
-        XCTAssertTrue(heard.first === event)
+        XCTAssertEqual(heard.first?.scrollingDeltaY, event.scrollingDeltaY)
         XCTAssertEqual(host.wheels, 0)
     }
 

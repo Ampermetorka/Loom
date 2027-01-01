@@ -10,8 +10,8 @@ final class MediaGridZoomTests: LoomUITestCase {
         .list((0..<count).map { .record(["id": .int($0), "video": .bool(video && $0 % 2 == 0)]) })
     }
 
-    private func make(_ source: String, count: Int = 24, width: CGFloat = 360, height: CGFloat = 360, video: Bool = false) throws -> LoomView {
-        let view = try loomView(source, width: width, height: height, encoded: true)
+    private func make(_ source: String, count: Int = 24, width: CGFloat = 360, height: CGFloat = 360, video: Bool = false) throws -> LoomMacPageView {
+        let view = try openPage(source, width: width, height: height, encoded: true)
         let window = keepWindow(view)
         window.orderFrontRegardless()
         view.runtime.set("items", items(count, video: video))
@@ -51,9 +51,9 @@ final class MediaGridZoomTests: LoomUITestCase {
         }
     }
 
-    private func makeView(_ source: String, state: [String: Value] = [:], width: CGFloat = 360, height: CGFloat = 360, dark: Bool = false) throws -> LoomView {
+    private func makeView(_ source: String, state: [String: Value] = [:], width: CGFloat = 360, height: CGFloat = 360, dark: Bool = false) throws -> LoomMacPageView {
         let doc = try LoomCompiler.compile(source)
-        let view = LoomView(
+        let view = openPage(
             document: try Document(data: doc.encoded()),
             context: LoomUIContext(theme: dark ? .dark : .light, localize: { $0 }),
             frame: NSRect(x: 0, y: 0, width: width, height: height)
@@ -195,12 +195,12 @@ final class MediaGridZoomTests: LoomUITestCase {
     }
 
     func testFollowHubTracksStampsFollowsNativeControls() throws {
-        let plainView = try makeView("""
+        let plainView = try loomView("""
         ZStack { Rect().fill("#3366cc").frame(width: 40, height: 40) }
         """, width: 80, height: 80)
         XCTAssertFalse(plainView.renderer.followHub.tracksStamps)
 
-        let fieldView = try makeView("""
+        let fieldView = try loomView("""
         state q = ""
         VStack { TextField("Query", text: $q) }
         """, width: 120, height: 60)

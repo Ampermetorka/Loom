@@ -13,7 +13,7 @@ private final class DiscShape: LoomHostedHitShape {
 
 final class AboveNativesInScrollTests: LoomUITestCase {
     static let behaviors = [
-        "1. Without LoomView.aboveNativesInScrolls, aboveNatives inside a ScrollView is ignored (unchanged default)",
+        "1. Without LoomMacPageView.aboveNativesInScrolls, aboveNatives inside a ScrollView is ignored (unchanged default)",
         "2. With it, on a natively scrolled page (an embedded page), an aboveNatives subtree inside a vertical ScrollView draws in a raised view inside the scroll's native container, above the scroll's hosted views",
         "3. The raised subtree keeps its place in the content: it scrolls with the rows and its frame in the view follows the offset",
         "4. The raised button takes its clicks over the native; the native keeps clicks outside the button's painted shape",
@@ -62,7 +62,7 @@ final class AboveNativesInScrollTests: LoomUITestCase {
         return pixels[at..<(at + 3)].allSatisfy { $0 < 40 } && pixels[at + 3] > 200
     }
 
-    private func layer(_ view: LoomView, _ id: String) throws -> CALayer {
+    private func layer(_ view: LoomMacPageView, _ id: String) throws -> CALayer {
         try XCTUnwrap(view.element(id: id)?.renderObject as? CALayer)
     }
 

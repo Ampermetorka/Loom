@@ -20,15 +20,15 @@ final class ListUpdateAnimationTests: XCTestCase {
         .list(ids.map { .record(["id": .int($0), "c": .string("#3366cc"), "h": .double(height($0))]) })
     }
 
-    func make(_ ids: [Int], source: String = ListUpdateAnimationTests.source) throws -> (LoomView, NSWindow) {
-        let view = try loomView(source, width: 400, height: 600, encoded: true)
+    func make(_ ids: [Int], source: String = ListUpdateAnimationTests.source) throws -> (LoomMacPageView, NSWindow) {
+        let view = try openPage(source, width: 400, height: 600, encoded: true)
         view.structuralAnimation = 0.2
         let window = makeWindow(view, style: [.titled])
         set(view, "items", rows(ids))
         return (view, window)
     }
 
-    func rowLayers(_ view: LoomView) -> [Int: CALayer] {
+    func rowLayers(_ view: LoomMacPageView) -> [Int: CALayer] {
         var out: [Int: CALayer] = [:]
         func visit(_ e: Element) {
             if e.kind == .group, e.parent?.isLazy == true, e.locals.count >= 2, case let .record(r) = e.locals[e.locals.count - 2], let id = r["id"]?.asInt {
@@ -36,7 +36,7 @@ final class ListUpdateAnimationTests: XCTestCase {
             }
             e.children.forEach(visit)
         }
-        visit(view.runtime.root)
+        visit(view.tree)
         return out
     }
 

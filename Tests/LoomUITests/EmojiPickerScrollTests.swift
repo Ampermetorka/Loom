@@ -68,7 +68,7 @@ final class EmojiPickerScrollTests: LoomUITestCase {
     }.grow()
     """
 
-    private func visibleLayers(_ view: LoomView) -> [String] {
+    private func visibleLayers(_ view: LoomMacPageView) -> [String] {
         var out: [String] = []
         func visit(_ layer: CALayer, _ depth: Int) {
             guard layer.convert(layer.bounds, to: view.renderer.root).intersects(view.renderer.root.bounds) else { return }

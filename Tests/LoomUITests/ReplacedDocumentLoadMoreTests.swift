@@ -18,7 +18,7 @@ final class ReplacedDocumentLoadMoreTests: XCTestCase {
         let frame = NSRect(x: 0, y: 0, width: 300, height: 240)
         let window = makeWindow(frame: frame, deferred: true)
         defer { window.close() }
-        let view = LoomView(document: try page("First screen"), frame: frame)
+        let view = openPage(document: try page("First screen"), frame: frame)
         window.contentView = view
         view.updateNow()
         XCTAssertEqual(view.runtime.value(of: "loads"), .int(1))

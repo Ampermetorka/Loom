@@ -763,7 +763,7 @@ final class ListOpsTests: XCTestCase {
         }
         var context = LoomUIContext(theme: .light, localize: { $0 })
         context.libraries = libraries
-        let view = LoomView(document: doc, context: context, frame: NSRect(x: 0, y: 0, width: 400, height: 600), startsSources: true)
+        let view = openPage(document: doc, context: context, frame: NSRect(x: 0, y: 0, width: 400, height: 600), startsSources: true)
         view.updateNow()
         func rows(_ tag: String) -> Value {
             .list((0..<30).map { .record(["id": .string("r\($0)"), "title": .string("\(tag)\($0)")]) })
