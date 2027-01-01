@@ -246,11 +246,12 @@ impl Plan {
                             && g.segment == glyph.segment
                     })
                 };
-                let revived = find(glyph.x).or_else(|| {
+                let moving_column = || {
                     let prior = view(&old[replaced?]);
                     let digit = glyph.segment.text.chars().all(char::is_numeric);
                     (digit && prior.animates && prior.x != glyph.x).then(|| find(prior.x))?
-                });
+                };
+                let revived = moving_column().or_else(|| find(glyph.x));
                 if let Some(i) = replaced {
                     if revived.is_none() && view(&old[i]).animates {
                         return Step::Keep(i);
@@ -592,6 +593,23 @@ mod tests {
                 assert_eq!(glyph.x, 10. * i as f64);
             }
         }
+    }
+
+    #[test]
+    fn reversing_a_badge_revives_both_zeroes_in_their_own_columns() {
+        let mut badge = roll("100", "99", false);
+        let visible = |badge: &CounterRoll| {
+            let mut glyphs = badge
+                .glyphs(MIDDLE)
+                .map(|g| (g.text.to_owned(), g.x, g.pose))
+                .collect::<Vec<_>>();
+            glyphs.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+            glyphs
+        };
+        let before = visible(&badge);
+        badge.change(whole("100"), false, MIDDLE);
+        assert_eq!(visible(&badge), before);
+        assert_eq!(text(&badge, MIDDLE + FINISH), "100");
     }
 
     #[test]
