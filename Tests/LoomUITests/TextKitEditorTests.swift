@@ -26,6 +26,27 @@ final class TextKitEditorTests: XCTestCase {
         XCTAssertFalse(view.hasMarkedText())
     }
 
+    func testTheCaretCanBeAskedForWhileAnEditEndsItsLayout() {
+        final class Asking: NSObject, NSLayoutManagerDelegate {
+            var ask: () -> Void = {}
+            func layoutManager(_: NSLayoutManager, didCompleteLayoutFor _: NSTextContainer?, atEnd finished: Bool) { if finished { ask() } }
+        }
+        let (editor, _, _) = makeEditor()
+        let asking = Asking(), home = editor.caretRect(at: 0)
+        var carets: [CGRect] = []
+        editor.layoutManager.delegate = asking
+        for text in ["ab", "", "a longer text\nof two lines", "b", ""] {
+            editor.textStorage.setAttributedString(NSAttributedString(string: text, attributes: [.font: font]))
+            editor.layoutManager.ensureLayout(for: editor.layoutManager.textContainers[0])
+            asking.ask = { [weak editor] in editor.map { carets.append($0.caretRect(at: 0)) } }
+        }
+        XCTAssertFalse(carets.isEmpty)
+        XCTAssertTrue(carets.allSatisfy { abs($0.minX - home.minX) < 0.5 && abs($0.minY - home.minY) < 0.5 }, "\(carets) \(home)")
+        XCTAssertEqual(editor.caretRect(at: 0).minY, home.minY, accuracy: 0.5)
+        editor.textStorage.setAttributedString(NSAttributedString(string: "one\ntwo", attributes: [.font: font]))
+        XCTAssertGreaterThan(editor.caretRect(at: 5).minY, home.minY + 10)
+    }
+
     func testMarkedTextSelectionAndUnmark() {
         let (editor, view, _) = makeEditor()
         view.insertText("ab", replacementRange: notFound)

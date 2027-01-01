@@ -7,8 +7,9 @@ final class TextKitLayout: TextEditorLines {
         weak var lines: TextKitLayout?
 
         override func processEditing(for textStorage: NSTextStorage, edited editMask: NSTextStorageEditActions, range newCharRange: NSRange, changeInLength delta: Int, invalidatedRange: NSRange) {
-            super.processEditing(for: textStorage, edited: editMask, range: newCharRange, changeInLength: delta, invalidatedRange: invalidatedRange)
             lines?.follow(newCharRange, delta: delta, invalidated: invalidatedRange)
+            super.processEditing(for: textStorage, edited: editMask, range: newCharRange, changeInLength: delta, invalidatedRange: invalidatedRange)
+            lines?.forget(NSUnionRange(newCharRange, invalidatedRange))
         }
 
         override func invalidateLayout(forCharacterRange range: NSRange, actualCharacterRange actual: NSRangePointer?) {
