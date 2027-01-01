@@ -10,7 +10,6 @@ import PlatformServices
 import PlatformWindows
 
 public final class WindowsPlatform: HostServices {
-    public static var speak: (String) -> Void = { _ in }
     #if os(Windows)
     package static var makeSharePreview: () -> PlatformShareSurface? = { nil }
     #endif
@@ -77,8 +76,8 @@ public final class WindowsPlatform: HostServices {
     public var biometricsAvailable: Bool { base.biometricsAvailable }
     #endif
 
-    init(_ pasteboard: PlatformPasteboard, notifications: PlatformNotifications? = nil, idle: (() -> TimeInterval)? = nil, tray: (() -> PlatformStatusItem?)? = nil, appearance: WindowsAppearanceCenter? = nil, window: HostWindowControl? = nil,
-         secrets: PlatformSecrets? = nil, webViews: PlatformWebViews? = nil, keyboard: (() -> (all: [String], selected: String?)?)? = nil, shortcuts: DesktopShortcutMonitor? = nil, assistive: WindowsAssistiveSource? = nil,
+    init(_ pasteboard: PlatformPasteboard, notifications: PlatformNotifications? = nil, idle: (() -> TimeInterval)? = nil, tray: (() -> PlatformStatusItem?)? = nil, appearance: HostAppearance? = nil, window: HostWindowControl? = nil,
+         secrets: PlatformSecrets? = nil, webViews: PlatformWebViews? = nil, keyboard: (() -> (all: [String], selected: String?)?)? = nil, shortcuts: DesktopShortcutMonitor? = nil, accessibility: HostAccessibility? = nil,
          program: String? = nil, devices: PlatformCaptureDevices? = nil, callSound: WindowsCallSoundHost? = nil, address: @escaping () -> Data? = { nil },
          base: PlatformServicing = Platform.current, isolatedHelpers: IsolatedBackend? = nil) {
         self.base = base
@@ -94,19 +93,11 @@ public final class WindowsPlatform: HostServices {
             : WindowsHostApplication(base: base.application, makeStatusItem: tray, appearance: appearance, control: window ?? HostWindowControl())
         host = appHost
         application = appHost.map { WindowsApplication(host: $0, displayAwake: WindowsDisplayAwake { _ in HostAwake() }) } ?? base.application
-        accessibility = appearance.map {
-            let source = assistive ?? HostAssistive()
-            #if os(Windows)
-            return WindowsAccessibility(appearance: $0, assistive: source, deliver: Self.onMain)
-            #else
-            return WindowsAccessibility(appearance: $0, assistive: source)
-            #endif
-        } ?? base.accessibility
+        self.accessibility = accessibility ?? base.accessibility
         self.pasteboard = pasteboard
         #if os(Windows)
         self.devices = devices ?? HostCaptureDevices()
-        let shell = WindowsWorkspace(shell: HostShell(), events: WindowsSessionEvents(bus: HostSessionEvents(), deliver: Self.onMain),
-                                     base: HostFileThumbnails(base: base.workspace, deliver: Self.onMain), deliver: Self.onMain)
+        let shell = WindowsWorkspace(shell: HostShell(), base: HostFileThumbnails(base: base.workspace, deliver: Self.onMain), deliver: Self.onMain)
         workspace = HostWorkspace(shell, program: program)
         screens = HostDisplays.connect() ?? base.screens
         screenSharing = HostScreenShare()
@@ -198,9 +189,8 @@ public final class WindowsPlatform: HostServices {
         if let shaders = place("Shaders", of: app) { loom_host_keep_shaders(shaders.path) }
         let notifications = HostNotifications.connect(app: app, name: name, icon: icon)
         let platform = WindowsPlatform(HostPasteboard.connect() ?? Platform.current.pasteboard, notifications: notifications, idle: { loom_idle_time() }, tray: { HostStatusItem.connect(deliver: onMain)?() },
-                                       appearance: WindowsAppearanceCenter(source: HostAppearance(), deliver: onMain),
-                                       window: HostWindowControl(), secrets: secrets(app: app, earlier: earlier), webViews: webViews(app: app),
-                                       keyboard: HostKeyboard.connect(), shortcuts: HostShortcuts(),
+                                       appearance: .shared, window: HostWindowControl(), secrets: secrets(app: app, earlier: earlier), webViews: webViews(app: app),
+                                       keyboard: HostKeyboard.connect(), shortcuts: HostShortcuts(), accessibility: .shared,
                                        program: program, devices: devices, address: address,
                                        base: (Platform.current as? WindowsPlatform)?.base ?? Platform.current, isolatedHelpers: ProcessIsolatedBackend(directory: IsolatedHelper.programs))
         Platform.install(platform)

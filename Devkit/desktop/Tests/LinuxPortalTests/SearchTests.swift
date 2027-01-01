@@ -1,6 +1,7 @@
 import CLoomHost
 import Foundation
 @testable import LinuxPortal
+import HostInput
 import PlatformServices
 import XCTest
 

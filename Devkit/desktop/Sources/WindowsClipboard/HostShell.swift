@@ -2,7 +2,6 @@
 import CLoomHost
 import Foundation
 import HostInput
-import class LoomCore.LoomAlignedClock
 import PlatformServices
 import PlatformWindows
 
@@ -30,7 +29,7 @@ final class HostWorkspace: DesktopWorkspace {
 
     init(_ windows: WindowsWorkspace, program: String? = nil) {
         (self.windows, self.program) = (windows, program)
-        super.init(base: windows, browserScheme: "windows-browser", deliver: windows.deliver)
+        super.init(base: windows, browserScheme: "windows-browser", sessionEvents: HostSession.shared, deliver: windows.deliver)
     }
 
     override func runningApplication(processIdentifier: Int32) -> PlatformRunningApplication? {
@@ -99,25 +98,6 @@ final class HostWorkspace: DesktopWorkspace {
         }
         done.wait()
         return try moved.get().first
-    }
-}
-
-final class HostSessionEvents: WindowsSessionBus {
-    func observe(_ handler: @escaping (WindowsSessionSignal, @escaping () -> Void) -> Void) -> PlatformObservation {
-        HostSessionBus.shared.observe { change, handled in
-            if change == .sleeping(false) { WindowsPlatform.onMain { NotificationCenter.default.post(name: LoomAlignedClock.clockDidChange, object: nil) } }
-            handler(Self.signal(change), handled)
-        }
-    }
-
-    private static func signal(_ change: DesktopSessionChange) -> WindowsSessionSignal {
-        switch change {
-        case let .sleeping(asleep): return asleep ? .suspend : .resume
-        case let .displaysAsleep(asleep): return .displayPower(on: !asleep)
-        case let .locked(locked): return .sessionLocked(locked)
-        case let .active(active): return .sessionConnected(active)
-        default: return .notificationLost
-        }
     }
 }
 #endif

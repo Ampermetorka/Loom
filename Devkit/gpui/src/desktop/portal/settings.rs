@@ -1,9 +1,9 @@
+use crate::desktop::appearance::LoomAppearance;
 use rustix::{
     event::{EventfdFlags, PollFd, PollFlags, Timespec, eventfd, poll},
     fs::inotify::{self, CreateFlags, ReadFlags, WatchFlags},
     io::{Errno, write},
 };
-use safer_ffi::prelude::*;
 use std::{
     collections::{HashMap, HashSet},
     env, fs,
@@ -24,6 +24,7 @@ const COLOR_SCHEME: &str = "color-scheme";
 const ACCENT: &str = "accent-color";
 const REDUCED_MOTION: &str = "reduced-motion";
 const CONTRAST: &str = "contrast";
+const DARK: u32 = 1;
 const BODY_LIMIT: usize = 64 << 10;
 const FILE_LIMIT: u64 = 1 << 20;
 const POLL_SECONDS: i64 = 10;
@@ -37,10 +38,8 @@ const WATCH_FILES: [&str; 4] = [
     "xfce4/xfconf/xfce-perchannel-xml/xsettings.xml",
 ];
 
-#[derive_ReprC]
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct LoomPortalAppearance {
+pub struct PortalAppearance {
     pub red: f64,
     pub green: f64,
     pub blue: f64,
@@ -48,6 +47,13 @@ pub struct LoomPortalAppearance {
     pub has_accent: bool,
     pub reduced_motion: bool,
     pub high_contrast: bool,
+}
+
+impl From<PortalAppearance> for LoomAppearance {
+    fn from(told: PortalAppearance) -> Self {
+        let PortalAppearance { red, green, blue, color_scheme, has_accent, reduced_motion, high_contrast } = told;
+        Self { red, green, blue, alpha: has_accent.into(), dark: color_scheme == DARK, reduced_motion, reduced_transparency: high_contrast }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -75,7 +81,7 @@ fn accent(value: &Value<'_>) -> Option<[f64; 3]> {
     valid_accent([*red, *green, *blue])
 }
 
-pub fn merge(portal: Option<PortalSnapshot>, files: Option<PortalSnapshot>) -> LoomPortalAppearance {
+pub fn merge(portal: Option<PortalSnapshot>, files: Option<PortalSnapshot>) -> PortalAppearance {
     let color_scheme = portal
         .and_then(|snapshot| snapshot.color_scheme)
         .filter(|scheme| matches!(scheme, 1 | 2))
@@ -89,7 +95,7 @@ pub fn merge(portal: Option<PortalSnapshot>, files: Option<PortalSnapshot>) -> L
     let animations_enabled = portal.and_then(|snapshot| snapshot.enable_animations) != Some(false)
         && files.and_then(|snapshot| snapshot.enable_animations) != Some(false);
     let high_contrast = portal.and_then(|snapshot| snapshot.high_contrast) == Some(true);
-    LoomPortalAppearance {
+    PortalAppearance {
         red,
         green,
         blue,
@@ -125,7 +131,7 @@ pub fn read_snapshot(message: &Message) -> Option<PortalSnapshot> {
 }
 
 #[cfg(test)]
-pub fn read(message: &Message) -> Option<LoomPortalAppearance> {
+pub fn read(message: &Message) -> Option<PortalAppearance> {
     read_snapshot(message).map(|snapshot| merge(Some(snapshot), None))
 }
 
@@ -541,7 +547,7 @@ struct AppearanceState {
     portal: Option<PortalSnapshot>,
     files: Option<ThemeFiles>,
     generation: u64,
-    current: LoomPortalAppearance,
+    current: PortalAppearance,
 }
 
 impl AppearanceState {
@@ -555,7 +561,7 @@ impl AppearanceState {
         }
     }
 
-    fn current(&self) -> LoomPortalAppearance {
+    fn current(&self) -> PortalAppearance {
         self.current
     }
 
@@ -564,7 +570,7 @@ impl AppearanceState {
         self.generation
     }
 
-    fn apply_portal(&mut self, generation: u64, snapshot: Option<PortalSnapshot>, files: Option<PortalSnapshot>) -> Option<LoomPortalAppearance> {
+    fn apply_portal(&mut self, generation: u64, snapshot: Option<PortalSnapshot>, files: Option<PortalSnapshot>) -> Option<PortalAppearance> {
         if generation != self.generation {
             return None;
         }
@@ -572,17 +578,17 @@ impl AppearanceState {
         self.commit(files)
     }
 
-    fn refresh_files(&mut self, files: Option<PortalSnapshot>) -> Option<LoomPortalAppearance> {
+    fn refresh_files(&mut self, files: Option<PortalSnapshot>) -> Option<PortalAppearance> {
         self.commit(files)
     }
 
-    fn clear_portal(&mut self, files: Option<PortalSnapshot>) -> Option<LoomPortalAppearance> {
+    fn clear_portal(&mut self, files: Option<PortalSnapshot>) -> Option<PortalAppearance> {
         self.generation += 1;
         self.portal = None;
         self.commit(files)
     }
 
-    fn commit(&mut self, files: Option<PortalSnapshot>) -> Option<LoomPortalAppearance> {
+    fn commit(&mut self, files: Option<PortalSnapshot>) -> Option<PortalAppearance> {
         let next = merge(self.portal, files);
         if next == self.current {
             return None;
@@ -614,7 +620,7 @@ fn tracker_lock() -> std::sync::MutexGuard<'static, Option<Tracker>> {
     TRACKER.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-pub fn current() -> LoomPortalAppearance {
+pub fn current() -> PortalAppearance {
     let files_to_refresh = {
         let mut slot = tracker_lock();
         let tracker = slot.get_or_insert_with(Tracker::from_env);
@@ -740,7 +746,7 @@ mod tests {
         Message::signal("/org/freedesktop/portal/desktop", INTERFACE, "SettingChanged").unwrap().build(body).unwrap()
     }
 
-    fn settings<const N: usize>(values: [(&str, Value<'_>); N]) -> Option<LoomPortalAppearance> {
+    fn settings<const N: usize>(values: [(&str, Value<'_>); N]) -> Option<PortalAppearance> {
         read(&message(&HashMap::from([(NAMESPACE, HashMap::from(values))])))
     }
 
@@ -838,7 +844,7 @@ mod tests {
             }
         }
 
-        fn current(&self) -> LoomPortalAppearance {
+        fn current(&self) -> PortalAppearance {
             self.state.lock().unwrap().current()
         }
 
@@ -850,7 +856,7 @@ mod tests {
             Token { id, harness: Arc::clone(self) }
         }
 
-        fn notify_diff(self: &Arc<Self>, previous: LoomPortalAppearance, next: LoomPortalAppearance) {
+        fn notify_diff(self: &Arc<Self>, previous: PortalAppearance, next: PortalAppearance) {
             let appearance_changed = (previous.color_scheme == 1) != (next.color_scheme == 1)
                 || previous.has_accent != next.has_accent
                 || (previous.has_accent && (previous.red, previous.green, previous.blue) != (next.red, next.green, next.blue));
@@ -905,16 +911,21 @@ mod tests {
             ("reduced-motion", Value::from(1u32)),
             ("contrast", Value::from(1u32)),
         ];
-        let expected = LoomPortalAppearance { red: 0.25, green: 0.5, blue: 1., color_scheme: 1, has_accent: true, reduced_motion: true, high_contrast: true };
+        let expected = PortalAppearance { red: 0.25, green: 0.5, blue: 1., color_scheme: 1, has_accent: true, reduced_motion: true, high_contrast: true };
         assert_eq!(settings(values), Some(expected));
+        let told = LoomAppearance { red: 0.25, green: 0.5, blue: 1., alpha: 1., dark: true, reduced_motion: true, reduced_transparency: true };
+        assert_eq!(LoomAppearance::from(expected), told);
+        for color_scheme in [0, 2] {
+            assert_eq!(LoomAppearance::from(PortalAppearance { color_scheme, ..PortalAppearance::default() }), LoomAppearance::default());
+        }
     }
 
     #[test]
     fn missing_settings_have_no_preference() {
-        assert_eq!(settings([]), Some(LoomPortalAppearance::default()));
-        assert_eq!(read(&message(&HashMap::<&str, HashMap<&str, Value>>::new())), Some(LoomPortalAppearance::default()));
+        assert_eq!(settings([]), Some(PortalAppearance::default()));
+        assert_eq!(read(&message(&HashMap::<&str, HashMap<&str, Value>>::new())), Some(PortalAppearance::default()));
         let other = HashMap::from([("org.gnome.desktop.interface", HashMap::from([("color-scheme", Value::from(1u32))]))]);
-        assert_eq!(read(&message(&other)), Some(LoomPortalAppearance::default()));
+        assert_eq!(read(&message(&other)), Some(PortalAppearance::default()));
     }
 
     #[test]
@@ -937,7 +948,7 @@ mod tests {
 
     #[test]
     fn an_invalid_accent_is_unset_and_keeps_the_other_settings() {
-        let dark = LoomPortalAppearance { color_scheme: 1, ..LoomPortalAppearance::default() };
+        let dark = PortalAppearance { color_scheme: 1, ..PortalAppearance::default() };
         let accents = [
             Value::from((-0.01, 0., 0.)),
             Value::from((0., 1.01, 0.)),
@@ -951,7 +962,7 @@ mod tests {
         for accent in accents {
             assert_eq!(settings([("color-scheme", Value::from(1u32)), ("accent-color", accent)]), Some(dark));
         }
-        let black = LoomPortalAppearance { has_accent: true, ..LoomPortalAppearance::default() };
+        let black = PortalAppearance { has_accent: true, ..PortalAppearance::default() };
         assert_eq!(settings([("accent-color", Value::from((0., 0., 0.)))]), Some(black));
     }
 
@@ -1023,7 +1034,7 @@ mod tests {
     fn missing_portal_and_keys_keep_defaults() {
         let harness = ObserverHarness::immediate(None);
         assert_eq!(harness.pending_count(), 1);
-        assert_eq!(harness.current(), LoomPortalAppearance::default());
+        assert_eq!(harness.current(), PortalAppearance::default());
 
         let notifications = Arc::new(AtomicUsize::new(0));
         let count_a = Arc::clone(&notifications);

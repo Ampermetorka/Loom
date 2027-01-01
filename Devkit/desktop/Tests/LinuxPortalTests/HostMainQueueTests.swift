@@ -28,18 +28,14 @@ final class HostMainQueueTests: XCTestCase {
 
     func testAnswersOfThePortalAndOfNotificationsWakeTheWindow() {
         let disconnected = HostPortalBus(connected: false)
-        var appearanceState = LoomPortalAppearance(red: 0, green: 0, blue: 0, color_scheme: 2, has_accent: false, reduced_motion: false, high_contrast: false)
-        let appearance = HostAppearance(read: { appearanceState }, observe: disconnected.observeAppearance)
+        let appearance = HostAppearance()
         let platform = LinuxPlatform(portal: disconnected, notifications: HostNotifications(connection: 0, state: .unavailable), monitors: nil, idle: LinuxPlatform.systemIdleTime(), appearance: appearance)
         assertWakes("file panel") { kept.append(platform.filePanels.open(PlatformOpenPanelRequest(), host: .modal) { _ in }) }
         assertWakes("location") { kept.append(platform.location.requestFix(accuracy: .street) { _ in }) }
         assertWakes("camera") { platform.capturePermissions.request(.video) { _ in } }
         assertWakes("known permission") { platform.capturePermissions.request(.audio) { _ in } }
         kept.append(platform.application.observeAppearance {})
-        var changed = LoomPortalEvent()
-        changed.kind = .appearanceChanged
-        appearanceState.color_scheme = 1
-        assertWakes("appearance") { disconnected.receive(changed) }
+        assertWakes("appearance") { appearance.receive(LoomAppearance(), look: true, display: false) }
         assertWakes("notifications") { platform.notifications.requestAuthorization { _ in } }
     }
 
@@ -104,25 +100,6 @@ final class HostMainQueueTests: XCTestCase {
         XCTAssertTrue(lateAnswered)
         XCTAssertEqual(sent.count, 5)
         XCTAssertEqual(bus.pendingReplyCount, 0)
-    }
-
-    func testHostAppearanceWakesTheWindowWithoutHostReplies() {
-        let bus = HostPortalBus(connected: true)
-        var state = LoomPortalAppearance(red: 0, green: 0, blue: 0, color_scheme: 2, has_accent: false, reduced_motion: false, high_contrast: false)
-        let appearance = HostAppearance(read: { state }, observe: bus.observeAppearance)
-        let platform = LinuxPlatform(portal: bus, notifications: nil, monitors: nil, idle: LinuxPlatform.systemIdleTime(), appearance: appearance)
-        kept.append(platform.application.observeAppearance {})
-        state = LoomPortalAppearance(red: 0.25, green: 0.5, blue: 1, color_scheme: 1, has_accent: true, reduced_motion: true, high_contrast: true)
-        var changed = LoomPortalEvent()
-        changed.kind = .appearanceChanged
-        assertWakes("host appearance") { bus.receive(changed) }
-        let settled = expectation(description: "settled")
-        DispatchQueue.main.async { settled.fulfill() }
-        wait(for: [settled], timeout: 5)
-        XCTAssertEqual(bus.pendingReplyCount, 0)
-        XCTAssertEqual(platform.application.effectiveAppearance, .dark)
-        XCTAssertTrue(platform.accessibility.reduceMotion)
-        XCTAssertTrue(platform.accessibility.reduceTransparency)
     }
 
     func testHostFilePanelsMapsRepliesCancellationAndFilters() throws {

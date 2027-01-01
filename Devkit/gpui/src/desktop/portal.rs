@@ -1,4 +1,4 @@
-use super::{activation, awake, bus, parent};
+use super::{activation, appearance, awake, bus, parent};
 pub use events::LoomPortalEvent;
 use events::{Event, LoomPortalEventKind as Kind, listen, tell};
 use safer_ffi::prelude::*;
@@ -32,7 +32,7 @@ mod location;
 mod network;
 mod proxy;
 mod screencast;
-mod settings;
+pub mod settings;
 mod workspace;
 
 #[cfg(test)]
@@ -164,7 +164,7 @@ impl Reply {
                 }
                 let snapshot = reply.and_then(settings::read_snapshot);
                 if settings::apply_portal(generation, snapshot) {
-                    tell(Event::new(Kind::AppearanceChanged));
+                    appearance::refresh();
                 }
             }
             Self::LocationCreate(id) => {
@@ -519,7 +519,7 @@ fn lose() {
     run_dialogs(p.dialogs.connection_lost());
     run_camera(p.camera.service_lost());
     if settings::clear_portal() {
-        tell(Event::new(Kind::AppearanceChanged));
+        appearance::refresh();
     }
 }
 
@@ -532,7 +532,6 @@ pub fn loom_portal_connect(event: extern "C" fn(LoomPortalEvent)) -> bool {
         return true;
     }
     listen(Arc::new(move |told| told.send(event)));
-    settings::watch(|| tell(Event::new(Kind::AppearanceChanged)));
     bus::session().and_then(connect).is_ok()
 }
 
@@ -682,11 +681,6 @@ pub fn loom_portal_proxies(id: u32, uri: char_p::Ref<'_>) {
 }
 
 #[ffi_export]
-pub fn loom_portal_appearance() -> settings::LoomPortalAppearance {
-    settings::current()
-}
-
-#[ffi_export]
 #[allow(clippy::too_many_arguments)]
 pub fn loom_portal_dialog(
     id: u32,
@@ -787,7 +781,7 @@ fn let_go(handle: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{super::appearance::LoomAppearance, *};
     use zbus::fdo::RequestNameFlags;
 
     fn results(uris: &[&str]) -> HashMap<String, OwnedValue> {
@@ -841,6 +835,13 @@ mod tests {
         service: Connection,
         calls: mpsc::Receiver<Message>,
         events: mpsc::Receiver<Event>,
+        looks: mpsc::Receiver<LoomAppearance>,
+    }
+
+    static LOOKS: Mutex<Option<mpsc::Sender<LoomAppearance>>> = Mutex::new(None);
+
+    extern "C" fn look(now: LoomAppearance, _: bool, _: bool) {
+        LOOKS.lock().unwrap().as_ref().unwrap().send(now).unwrap();
     }
 
     impl Desktop {
@@ -863,9 +864,12 @@ mod tests {
             });
             let (told, events) = mpsc::channel();
             listen(Arc::new(move |event| _ = told.send(event)));
+            let (seen, looks) = mpsc::channel();
+            *LOOKS.lock().unwrap() = Some(seen);
+            appearance::listen(look);
             connect(bus::testing::client(&address)).unwrap();
             portal(|p| p.dialogs.set_fallback_folders(Some(Vec::new())));
-            let desktop = Self { _turn: turn, daemon, address, service, calls, events };
+            let desktop = Self { _turn: turn, daemon, address, service, calls, events, looks };
             assert_eq!(desktop.event().kind, Kind::Connected);
             let initial = desktop.call("ReadAll");
             desktop.answer(&initial, &HashMap::<&str, HashMap<&str, Value>>::new());
@@ -880,6 +884,12 @@ mod tests {
 
         fn event(&self) -> Event {
             self.events.recv_timeout(bus::PATIENCE * 2).unwrap()
+        }
+
+        fn has_contrast(&self) -> bool {
+            let told = self.looks.recv_timeout(bus::PATIENCE * 2).unwrap();
+            assert_eq!(told, appearance::current());
+            told.reduced_transparency
         }
 
         fn answer(&self, call: &Message, body: &(impl serde::Serialize + DynamicType)) {
@@ -981,8 +991,7 @@ mod tests {
     fn a_restart_fails_what_waits_and_keeps_the_contrast() {
         let desktop = Desktop::new();
         desktop.change_contrast(1);
-        assert_eq!(desktop.event(), Event::new(Kind::AppearanceChanged));
-        assert!(loom_portal_appearance().high_contrast);
+        assert!(desktop.has_contrast());
         let _ = desktop.open(2);
         loom_portal_proxies(4, c"https://example.org".into());
         let lookup = desktop.call("Lookup");
@@ -994,12 +1003,12 @@ mod tests {
         }
         assert_eq!(desktop.event(), Event::new(Kind::Restarted));
         assert_eq!(desktop.event(), Event::failure(2));
-        assert!(loom_portal_appearance().high_contrast);
+        assert!(appearance::current().reduced_transparency);
         desktop.answer(&lookup, &["direct://"].as_slice());
         desktop.service.request_name(SERVICE).unwrap();
         let settings = HashMap::from([(settings::NAMESPACE, HashMap::from([("contrast", Value::from(1u32))]))]);
         desktop.answer(&desktop.call("ReadAll"), &settings);
-        assert!(loom_portal_appearance().high_contrast);
+        assert!(appearance::current().reduced_transparency);
         loom_portal_proxies(7, c"https://example.org".into());
         desktop.answer(&desktop.call("Lookup"), &["direct://"].as_slice());
         assert_eq!(desktop.event(), Event { items: Some(vec!["direct://".into()]), ..Event::answer(7) });
@@ -1009,21 +1018,20 @@ mod tests {
     fn a_lost_connection_answers_every_request_once() {
         let mut desktop = Desktop::new();
         desktop.change_contrast(1);
-        assert_eq!(desktop.event(), Event::new(Kind::AppearanceChanged));
-        assert!(loom_portal_appearance().high_contrast);
+        assert!(desktop.has_contrast());
         let _ = desktop.open(2);
         loom_portal_proxies(4, c"https://example.org".into());
         desktop.call("Lookup");
         loom_portal_screencast(5);
         desktop.call("Get");
         desktop.daemon.0.kill().unwrap();
-        let (mut waiting, rest): (Vec<_>, Vec<_>) = (0..5).map(|_| desktop.event()).partition(|event| event.id > 2);
+        let (mut waiting, rest): (Vec<_>, Vec<_>) = (0..4).map(|_| desktop.event()).partition(|event| event.id > 2);
         waiting.sort_by_key(|event| event.id);
-        let kinds = [Kind::Lost, Kind::Replied, Kind::AppearanceChanged];
+        let kinds = [Kind::Lost, Kind::Replied];
         assert_eq!(waiting, [4, 5].map(Event::failure));
         assert_eq!(rest.iter().map(|event| event.kind).collect::<Vec<_>>(), kinds);
         assert_eq!(rest[1], Event::failure(2));
-        assert!(!loom_portal_appearance().high_contrast);
+        assert!(!desktop.has_contrast());
         loom_portal_dialog(
             7,
             false,
@@ -1077,24 +1085,21 @@ mod tests {
         for (high, changed) in [(0, false), (1, true), (1, false), (0, true)] {
             desktop.change_contrast(high);
             if changed {
-                assert_eq!(desktop.event(), Event::new(Kind::AppearanceChanged));
+                assert_eq!(desktop.has_contrast(), high == 1);
             }
-            assert_eq!(loom_portal_appearance().high_contrast, high == 1);
         }
         desktop.change_contrast(1);
-        assert_eq!(desktop.event(), Event::new(Kind::AppearanceChanged));
-        assert!(loom_portal_appearance().high_contrast);
+        assert!(desktop.has_contrast());
         desktop.signal(PATH, settings::INTERFACE, "SettingChanged", &(settings::NAMESPACE, "contrast", Value::from(0u32)));
         desktop.service.reply_error(&desktop.call("ReadAll").header(), "org.freedesktop.DBus.Error.Failed", &("no",)).unwrap();
-        assert_eq!(desktop.event(), Event::new(Kind::AppearanceChanged));
-        assert!(!loom_portal_appearance().high_contrast);
+        assert!(!desktop.has_contrast());
         desktop.change_contrast(1);
-        assert_eq!(desktop.event(), Event::new(Kind::AppearanceChanged));
+        assert!(desktop.has_contrast());
         desktop.signal(PATH, settings::INTERFACE, "SettingChanged", &(settings::NAMESPACE, "contrast", Value::from(0u32)));
         desktop.call("ReadAll");
         desktop.service.release_name(SERVICE).unwrap();
         assert_eq!(desktop.event(), Event::new(Kind::Restarted));
-        assert!(loom_portal_appearance().high_contrast);
+        assert!(appearance::current().reduced_transparency);
     }
 
     #[test]

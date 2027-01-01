@@ -278,140 +278,26 @@ final class LinuxPlatformTests: XCTestCase {
         XCTAssertTrue([nil, 16].contains(HostAddress.current()?.count))
     }
 
-    func testAppearanceAndReducedMotionFollowThePortal() {
-        let bus = HostPortalBus(connected: true)
-        var raw = LoomPortalAppearance(red: 0.25, green: 0.5, blue: 1, color_scheme: 1, has_accent: true, reduced_motion: true, high_contrast: false)
-        let host = HostAppearance(read: { raw }, observe: bus.observeAppearance)
-        let platform = LinuxPlatform(portal: nil, notifications: nil, monitors: nil, idle: idle(), appearance: host)
-        let application = platform.application, accessibility = platform.accessibility
-        XCTAssertEqual(application.effectiveAppearance, .dark)
-        XCTAssertEqual(application.accentColor?.red, 0.25)
-        XCTAssertEqual(application.accentColor?.green, 0.5)
-        XCTAssertEqual(application.accentColor?.blue, 1)
-        XCTAssertTrue(accessibility.reduceMotion)
-
-        var events: [String] = []
-        let appearance = application.observeAppearance { events.append("appearance") }
-        let motion = accessibility.observeDisplayOptions { events.append("motion") }
-        var changed = LoomPortalEvent()
-        changed.kind = .appearanceChanged
-        bus.receive(changed)
-        settle()
-        XCTAssertEqual(events, [])
-
-        raw = LoomPortalAppearance(red: 0, green: 0, blue: 0, color_scheme: 2, has_accent: false, reduced_motion: false, high_contrast: false)
-        bus.receive(changed)
-        settle()
-        XCTAssertEqual(events.sorted(), ["appearance", "motion"])
-        XCTAssertEqual(application.effectiveAppearance, .light)
-        XCTAssertNil(application.accentColor)
-        XCTAssertFalse(accessibility.reduceMotion)
-
-        appearance.cancel()
-        motion.cancel()
-        raw = LoomPortalAppearance(red: 0, green: 0, blue: 0, color_scheme: 1, has_accent: false, reduced_motion: true, high_contrast: false)
-        bus.receive(changed)
-        settle()
-        XCTAssertEqual(events.sorted(), ["appearance", "motion"])
-        XCTAssertEqual(application.effectiveAppearance, .dark)
-        XCTAssertTrue(accessibility.reduceMotion)
-    }
-
-    func testTheScreenReaderIsReportedAndHearsAnnouncements() {
+    func testThePlatformShowsTheAppearanceAndTheReaderOfTheSystem() {
+        let appearance = HostAppearance(), reader = HostAccessibility(appearance: appearance, isReading: true)
         for portal in [DesktopPortal(), nil] {
-            var isRunning = true, spoken: [String] = []
-            let changes = HostObservers(), assistive = HostAssistive(isRunning: { isRunning }, changes: changes) { spoken.append($0) }
-            let accessibility = LinuxPlatform(portal: portal, notifications: nil, monitors: nil, idle: idle(), assistive: assistive).accessibility
+            appearance.receive(LoomAppearance(), look: false, display: false)
+            let platform = LinuxPlatform(portal: portal, notifications: nil, monitors: nil, idle: idle(), accessibility: reader, appearance: appearance)
+            let application = platform.application, accessibility = platform.accessibility
+            XCTAssertTrue(accessibility === reader)
             XCTAssertTrue(accessibility.voiceOverEnabled)
-            accessibility.announce(" New message\n")
-            XCTAssertEqual(spoken, ["New message"])
-
+            XCTAssertEqual(application.effectiveAppearance, .light)
+            XCTAssertNil(application.accentColor)
             var events: [String] = []
-            let reader = accessibility.observeAssistiveTechnology { events.append("reader") }
-            let display = accessibility.observeDisplayOptions { events.append("display") }
-            isRunning = false
-            let told = expectation(description: "told")
-            DispatchQueue.global().async {
-                changes.notify()
-                told.fulfill()
-            }
-            wait(for: [told], timeout: 5)
+            let observations = [application.observeAppearance { events.append("appearance") }, accessibility.observeDisplayOptions { events.append("display") }]
+            appearance.receive(LoomAppearance(red: 0.25, green: 0.5, blue: 1, alpha: 1, dark: true, reduced_motion: true, reduced_transparency: true), look: true, display: true)
             settle()
-            XCTAssertEqual(events, ["reader"])
-            XCTAssertFalse(accessibility.voiceOverEnabled)
-            accessibility.announce("Nobody listens")
-            XCTAssertEqual(spoken, ["New message"])
-            reader.cancel()
-            display.cancel()
+            XCTAssertEqual(events, ["appearance", "display"])
+            XCTAssertEqual(application.effectiveAppearance, .dark)
+            XCTAssertEqual(application.accentColor?.red, 0.25)
+            XCTAssertTrue(accessibility.reduceMotion && accessibility.reduceTransparency)
+            observations.forEach { $0.cancel() }
         }
-    }
-
-    func testHighContrastReducesTransparency() {
-        let bus = HostPortalBus(connected: true)
-        var raw = LoomPortalAppearance(red: 0, green: 0, blue: 0, color_scheme: 2, has_accent: false, reduced_motion: false, high_contrast: false)
-        let host = HostAppearance(read: { raw }, observe: bus.observeAppearance)
-        let accessibility = LinuxPlatform(portal: nil, notifications: nil, monitors: nil, idle: idle(), appearance: host).accessibility
-        XCTAssertFalse(accessibility.reduceTransparency)
-        XCTAssertFalse(accessibility.voiceOverEnabled)
-        var changes = 0
-        let observation = accessibility.observeDisplayOptions { changes += 1 }
-        defer { observation.cancel() }
-        var changed = LoomPortalEvent()
-        changed.kind = .appearanceChanged
-        raw.high_contrast = true
-        bus.receive(changed)
-        settle()
-        XCTAssertTrue(accessibility.reduceTransparency)
-        XCTAssertFalse(accessibility.reduceMotion)
-        XCTAssertEqual(changes, 1)
-        raw.high_contrast = false
-        bus.receive(changed)
-        settle()
-        XCTAssertFalse(accessibility.reduceTransparency)
-        XCTAssertEqual(changes, 2)
-    }
-
-    func testHostAppearanceSuppliesThemeAccentMotionAndContrast() {
-        let bus = HostPortalBus(connected: true)
-        var raw = LoomPortalAppearance(red: 0.25, green: 0.5, blue: 1, color_scheme: 1, has_accent: true, reduced_motion: true, high_contrast: false)
-        let host = HostAppearance(read: { raw }, observe: bus.observeAppearance)
-        let platform = LinuxPlatform(portal: nil, notifications: nil, monitors: nil, idle: idle(), appearance: host)
-        let application = platform.application, accessibility = platform.accessibility
-        XCTAssertEqual(application.effectiveAppearance, .dark)
-        XCTAssertEqual(application.accentColor?.red, 0.25)
-        XCTAssertEqual(application.accentColor?.green, 0.5)
-        XCTAssertEqual(application.accentColor?.blue, 1)
-        XCTAssertTrue(accessibility.reduceMotion)
-        XCTAssertFalse(accessibility.reduceTransparency)
-
-        var events: [String] = []
-        let appearanceToken = application.observeAppearance { events.append("appearance") }
-        let displayToken = accessibility.observeDisplayOptions { events.append("display") }
-        defer { appearanceToken.cancel(); displayToken.cancel() }
-
-        var changed = LoomPortalEvent()
-        changed.kind = .appearanceChanged
-        raw.high_contrast = true
-        bus.receive(changed)
-        settle()
-        XCTAssertEqual(events, ["display"])
-        XCTAssertTrue(accessibility.reduceTransparency)
-
-        events = []
-        raw.has_accent = false
-        bus.receive(changed)
-        settle()
-        XCTAssertEqual(events, ["appearance"])
-        XCTAssertNil(application.accentColor)
-
-        events = []
-        raw = LoomPortalAppearance(red: 0, green: 0, blue: 0, color_scheme: 2, has_accent: false, reduced_motion: false, high_contrast: false)
-        bus.receive(changed)
-        settle()
-        XCTAssertEqual(events.sorted(), ["appearance", "display"])
-        XCTAssertEqual(application.effectiveAppearance, .light)
-        XCTAssertFalse(accessibility.reduceMotion)
-        XCTAssertFalse(accessibility.reduceTransparency)
     }
 
     func testWithoutAPortalTheAppearanceComesFromTheInstalledPlatform() {
@@ -441,11 +327,11 @@ final class LinuxPlatformTests: XCTestCase {
     }
 
     func testTheWorkspaceReportsTheEventsOfTheSession() {
-        let session = Session()
+        let session = HostSession()
         let workspace = LinuxPlatform(portal: HostPortalBus(connected: true), notifications: nil, monitors: nil, idle: idle(), session: session).workspace
         var events: [PlatformWorkspaceEvent] = []
         let observations = PlatformWorkspaceEvent.allCases.map { event in workspace.observe(event) { events.append(event) } }
-        session.send?(.locked(true)) {}
+        session.receive(16 | 128, lock: 1, delay: 0)
         settle()
         XCTAssertEqual(events, [.screenDidLock, .sessionDidResignActive])
         observations.forEach { $0.cancel() }
@@ -456,10 +342,10 @@ final class LinuxPlatformTests: XCTestCase {
         var revealed: [String] = []
         var settings: [UInt32] = []
         var accept = true
-        let session = Session()
+        let session = HostSession()
         let host = HostWorkspace(
             base: Platform.headless().workspace,
-            sessionEvents: DesktopSessionEvents(bus: session, deliver: { $0() }),
+            sessionEvents: session,
             deliver: { $0() },
             openTarget: { opened.append($0); return accept },
             revealPaths: { revealed.append($0) },
@@ -503,22 +389,14 @@ final class LinuxPlatformTests: XCTestCase {
 
         var events: [PlatformWorkspaceEvent] = []
         let observation = workspace.observe(.screenDidLock) { events.append(.screenDidLock) }
-        session.send?(.locked(true)) {}
+        session.receive(16, lock: 1, delay: 0)
+        settle()
         XCTAssertEqual(events, [.screenDidLock])
         XCTAssertEqual(workspace.isScreenLocked, true)
         observation.cancel()
 
         let installed = LinuxPlatform(portal: HostPortalBus(connected: true), notifications: nil, monitors: nil, idle: idle())
         XCTAssertTrue(installed.workspace is HostWorkspace)
-    }
-
-    private final class Session: DesktopSessionBus {
-        var send: ((DesktopSessionSignal, @escaping () -> Void) -> Void)?
-
-        func observe(_ handler: @escaping (DesktopSessionSignal, @escaping () -> Void) -> Void) -> PlatformObservation {
-            send = handler
-            return PlatformBlockObservation {}
-        }
     }
 
     private final class ListedSharing: PlatformScreenSharing {

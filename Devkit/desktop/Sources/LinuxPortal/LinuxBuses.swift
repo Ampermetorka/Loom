@@ -54,10 +54,6 @@ public final class HostPortalBus: PortalProxyBus, PortalScreenCastBus, @unchecke
         ask({ reply($0.code == 0 ? .proxies($0.texts) : $0.code == 1 ? .missing : .failed) }) { loom_portal_proxies($0, uri) }
     }
 
-    func observeAppearance(_ handler: @escaping () -> Void) -> PlatformObservation {
-        settings.add { if $0.kind == .appearanceChanged { handler() } }
-    }
-
     private static func failedEvent() -> LoomPortalEvent {
         var event = LoomPortalEvent()
         event.kind = .replied
@@ -92,7 +88,7 @@ public final class HostPortalBus: PortalProxyBus, PortalScreenCastBus, @unchecke
             let failed = Self.failedEvent()
             pending.forEach { $0(failed) }
             if !pending.isEmpty { HostMainQueue.wake() }
-        case .appearanceChanged, .networkChanged: settings.notify(event)
+        case .networkChanged: settings.notify(event)
         default: break
         }
     }

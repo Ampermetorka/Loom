@@ -18,40 +18,26 @@ thread_local! {
     static WORDS: Cell<usize> = const { Cell::new(0) };
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod desk {
-    use super::{super::super::portal, System, changed};
+    use super::{super::super::appearance::{self, LoomAppearance}, System, changed};
 
-    extern "C" fn told(_: portal::LoomPortalEvent) {
+    extern "C" fn told(_: LoomAppearance, _: bool, _: bool) {
         changed();
     }
 
-    pub fn follow() {
-        portal::loom_portal_connect(told);
-    }
-
-    pub fn state() -> System {
-        const DARK: u32 = 1;
-        let told = portal::loom_portal_appearance();
-        System { is_dark: told.color_scheme == DARK, reduces_motion: told.reduced_motion, reduces_transparency: told.high_contrast }
-    }
-}
-
-#[cfg(target_os = "windows")]
-mod desk {
-    use super::{super::super::appearance, System, changed};
-
-    extern "C" fn told() {
-        changed();
-    }
+    #[cfg(target_os = "linux")]
+    extern "C" fn ignored(_: super::super::super::portal::LoomPortalEvent) {}
 
     pub fn follow() {
+        #[cfg(target_os = "linux")]
+        super::super::super::portal::loom_portal_connect(ignored);
         appearance::loom_appearance_observe(told);
     }
 
     pub fn state() -> System {
-        let told = appearance::loom_appearance_state();
-        System { is_dark: told.dark, reduces_motion: told.known && !told.animations, reduces_transparency: told.known && !told.transparency }
+        let LoomAppearance { dark, reduced_motion, reduced_transparency, .. } = appearance::current();
+        System { is_dark: dark, reduces_motion: reduced_motion, reduces_transparency: reduced_transparency }
     }
 }
 

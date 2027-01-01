@@ -1,68 +1,44 @@
 use safer_ffi::prelude::*;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-type Changed = extern "C" fn();
+type Changed = extern "C" fn(bool);
 
-static CALLBACK: Mutex<Option<Changed>> = Mutex::new(None);
+static TOLD: Mutex<Option<(Changed, bool)>> = Mutex::new(None);
 
-fn lock<T>(mutex: &'static Mutex<T>) -> MutexGuard<'static, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-fn emit_change() {
-    let callback = *lock(&CALLBACK);
-    if let Some(callback) = callback {
-        callback();
-    }
+fn told() -> MutexGuard<'static, Option<(Changed, bool)>> {
+    TOLD.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 pub fn notify_access_changed() {
-    emit_change();
-}
-
-#[ffi_export]
-pub fn loom_assistive_screen_reader() -> bool {
-    system::screen_reader()
-}
-
-#[ffi_export]
-pub fn loom_assistive_observe(changed: extern "C" fn()) -> bool {
-    system::stop();
-    *lock(&CALLBACK) = Some(changed);
-    let started = system::start();
-    if !started {
-        *lock(&CALLBACK) = None;
+    if let Some((changed, last)) = &mut *told() {
+        let now = system::screen_reader();
+        if std::mem::replace(last, now) != now {
+            changed(now);
+        }
     }
-    started
 }
 
 #[ffi_export]
-pub fn loom_assistive_stop() {
-    *lock(&CALLBACK) = None;
-    system::stop();
+pub fn loom_assistive_observe(changed: extern "C" fn(bool)) -> bool {
+    system::watch();
+    let mut told = told();
+    let now = system::screen_reader();
+    *told = Some((changed, now));
+    now
 }
 
 #[cfg(target_os = "windows")]
 mod system {
     use loom_win32_shell::assistive::{AssistiveWatch, screen_reader_is_running};
-    use std::sync::Mutex;
-
-    static WATCH: Mutex<Option<AssistiveWatch>> = Mutex::new(None);
+    use std::sync::OnceLock;
 
     pub fn screen_reader() -> bool {
         screen_reader_is_running() || crate::desktop::access::is_active()
     }
 
-    pub fn start() -> bool {
-        let watch = AssistiveWatch::start(super::emit_change);
-        let started = watch.is_some();
-        *super::lock(&WATCH) = watch;
-        started
-    }
-
-    pub fn stop() {
-        let previous = super::lock(&WATCH).take();
-        drop(previous);
+    pub fn watch() {
+        static WATCH: OnceLock<Option<AssistiveWatch>> = OnceLock::new();
+        WATCH.get_or_init(|| AssistiveWatch::start(super::notify_access_changed));
     }
 }
 
@@ -74,41 +50,31 @@ mod system {
         screen_reader::is_running()
     }
 
-    pub fn start() -> bool {
+    pub fn watch() {
         screen_reader::watch();
-        true
     }
-
-    pub fn stop() {}
 }
 
 #[cfg(all(test, target_os = "windows"))]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use crate::desktop::access::set_active_for_test;
+    use std::cell::RefCell;
 
-    static CHANGES: AtomicUsize = AtomicUsize::new(0);
+    thread_local! { static HEARD: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) }; }
 
-    extern "C" fn on_change() {
-        CHANGES.fetch_add(1, Ordering::SeqCst);
+    extern "C" fn hear(running: bool) {
+        HEARD.with_borrow_mut(|heard| heard.push(running));
     }
 
     #[test]
-    fn screen_reader_and_observer_follow_access_activity() {
+    fn the_app_hears_of_a_screen_reader_when_it_comes_and_goes() {
         let _guard = crate::desktop::media::tests::exclusive();
-        CHANGES.store(0, Ordering::SeqCst);
-        super::super::access::set_active_for_test(false);
-        assert!(loom_assistive_observe(on_change));
-        super::super::access::set_active_for_test(true);
-        assert!(loom_assistive_screen_reader());
-        assert_eq!(CHANGES.load(Ordering::SeqCst), 1);
-        super::super::access::set_active_for_test(true);
-        assert_eq!(CHANGES.load(Ordering::SeqCst), 1);
-        super::super::access::set_active_for_test(false);
-        assert_eq!(CHANGES.load(Ordering::SeqCst), 2);
-        loom_assistive_stop();
-        super::super::access::set_active_for_test(true);
-        assert_eq!(CHANGES.load(Ordering::SeqCst), 2);
-        super::super::access::set_active_for_test(false);
+        set_active_for_test(false);
+        let runs = loom_assistive_observe(hear);
+        for active in [true, true, false, false] {
+            set_active_for_test(active);
+        }
+        assert_eq!(HEARD.take(), if runs { vec![] } else { vec![true, false] });
     }
 }

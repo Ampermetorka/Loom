@@ -91,7 +91,7 @@ mod system {
     #[cfg(test)]
     mod tests {
         use super::*;
-        use crate::desktop::{assistive::{loom_assistive_observe, loom_assistive_screen_reader, loom_assistive_stop}, media::tests::exclusive};
+        use crate::desktop::{assistive::loom_assistive_observe, media::tests::exclusive};
         use std::{env, process::Command, sync::{OnceLock, mpsc}};
         use zbus::{blocking::connection, fdo::Error, zvariant::Value};
 
@@ -112,20 +112,20 @@ mod system {
             }
         }
 
-        extern "C" fn changed() {
-            CHANGES.get().unwrap().send(loom_assistive_screen_reader()).unwrap();
+        extern "C" fn changed(running: bool) {
+            _ = CHANGES.get().unwrap().send(running);
         }
 
         #[test]
         #[ignore = "requires dbus-run-session"]
-        fn the_reader_of_the_bus_is_reported_until_the_watch_stops() {
+        fn the_reader_of_the_bus_is_reported_as_it_comes_and_goes() {
             if env::var_os("LOOM_READER_BUS").is_none() {
                 let (_, module) = module_path!().split_once("::").unwrap();
                 let status = Command::new("dbus-run-session")
                     .arg("--")
                     .arg(env::current_exe().unwrap())
                     .args(["--ignored", "--exact"])
-                    .arg(format!("{module}::the_reader_of_the_bus_is_reported_until_the_watch_stops"))
+                    .arg(format!("{module}::the_reader_of_the_bus_is_reported_as_it_comes_and_goes"))
                     .env("LOOM_READER_BUS", "1")
                     .status()
                     .unwrap();
@@ -141,21 +141,17 @@ mod system {
                 let status = zbus::blocking::fdo::PropertiesProxy::builder(&client).destination(SERVICE).unwrap().path(PATH).unwrap().build().unwrap();
                 status.set(STATUS.try_into().unwrap(), "ScreenReaderEnabled", Value::from(on)).unwrap();
             };
-            assert!(!loom_assistive_screen_reader());
-            assert!(loom_assistive_observe(changed));
+            assert!(!loom_assistive_observe(changed));
             assert_eq!(next(), Ok(true));
             turn(false);
             assert_eq!(next(), Ok(false));
             turn(true);
             assert_eq!(next(), Ok(true));
+            turn(true);
             assert!(service.release_name(SERVICE).unwrap());
             assert_eq!(next(), Ok(false));
             service.request_name(SERVICE).unwrap();
             assert_eq!(next(), Ok(true));
-            loom_assistive_stop();
-            turn(false);
-            assert!(rx.recv_timeout(Duration::from_secs(1)).is_err());
-            assert!(!loom_assistive_screen_reader());
         }
 
         #[test]

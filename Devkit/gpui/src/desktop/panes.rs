@@ -1533,7 +1533,7 @@ mod tests {
         static CHANGES: AtomicUsize = AtomicUsize::new(0);
 
         #[cfg(target_os = "windows")]
-        extern "C" fn on_change() {
+        extern "C" fn on_change(_: bool) {
             CHANGES.fetch_add(1, Ordering::SeqCst);
         }
 
@@ -1542,7 +1542,7 @@ mod tests {
             #[cfg(target_os = "windows")]
             {
                 CHANGES.store(0, Ordering::SeqCst);
-                assert!(super::super::assistive::loom_assistive_observe(on_change));
+                super::super::assistive::loom_assistive_observe(on_change);
             }
             let first_view = VisualTestContext::from_window(first, cx);
             first_view.simulate_accessibility_activation();
@@ -1573,10 +1573,7 @@ mod tests {
             cx.run_until_parked();
             assert!(!access::is_active());
             #[cfg(target_os = "windows")]
-            {
-                assert_eq!(CHANGES.load(Ordering::SeqCst), 2);
-                super::super::assistive::loom_assistive_stop();
-            }
+            assert_eq!(CHANGES.load(Ordering::SeqCst), 2);
         });
         assert!(!access::is_active());
     }
@@ -1590,7 +1587,7 @@ mod tests {
         static CHANGES: AtomicUsize = AtomicUsize::new(0);
 
         #[cfg(target_os = "windows")]
-        extern "C" fn on_change() {
+        extern "C" fn on_change(_: bool) {
             CHANGES.fetch_add(1, Ordering::SeqCst);
         }
 
@@ -1598,7 +1595,7 @@ mod tests {
             #[cfg(target_os = "windows")]
             {
                 CHANGES.store(0, Ordering::SeqCst);
-                assert!(super::super::assistive::loom_assistive_observe(on_change));
+                super::super::assistive::loom_assistive_observe(on_change);
             }
             let first_view = VisualTestContext::from_window(first, cx);
             first_view.simulate_accessibility_activation();
@@ -1618,10 +1615,7 @@ mod tests {
             draw(cx, second);
             assert!(!access::is_active());
             #[cfg(target_os = "windows")]
-            {
-                assert_eq!(CHANGES.load(Ordering::SeqCst), 2);
-                super::super::assistive::loom_assistive_stop();
-            }
+            assert_eq!(CHANGES.load(Ordering::SeqCst), 2);
         });
         assert!(!access::is_active());
     }

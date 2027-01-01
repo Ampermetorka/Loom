@@ -1,4 +1,5 @@
 import Foundation
+import HostInput
 import PlatformServices
 import XCTest
 @testable import LinuxPortal

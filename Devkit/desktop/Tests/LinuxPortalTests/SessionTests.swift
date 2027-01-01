@@ -69,12 +69,10 @@ final class SessionTests: XCTestCase {
 
         observations.forEach { $0.cancel() }
         try check("LockedHint", true)
-        var second: DesktopSessionEvents? = DesktopSessionEvents(bus: HostSessionBus.shared)
-        try waitForDelays(2, "second listener")
-        wait { second?.isSessionAvailable == false }
-        XCTAssertEqual(second?.isSessionAvailable, false)
-        second = nil
-        try waitForDelays(1, "second listener gone")
+        wait { Platform.current.workspace.isScreenLocked == true }
+        XCTAssertEqual(Platform.current.workspace.isScreenLocked, true)
+        try check("PrepareForSleep", true)
+        try waitForDelays(0, "nobody listens")
     }
 
     private func wait(until isDone: () -> Bool) {

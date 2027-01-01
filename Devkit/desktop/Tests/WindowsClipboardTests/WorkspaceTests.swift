@@ -81,8 +81,7 @@ final class WorkspaceTests: XCTestCase {
             events.append("wake")
             woke.fulfill()
         }
-        let bus = HostSessionBus.shared
-        for asleep in [true, false] { bus.receive(0, id: bus.lastID, on: asleep, delay: 0) }
+        for events: UInt32 in [1, 2 | 256] { HostSession.shared.receive(events, lock: -1, delay: 0) }
         wait(for: [woke], timeout: 10)
         XCTAssertEqual(events.filter { $0 != "clock" }, ["sleep", "wake"])
         XCTAssertEqual(events.filter { $0 == "clock" }.count, 1)
@@ -102,35 +101,17 @@ final class WorkspaceTests: XCTestCase {
         return window
     }
 
-    @discardableResult private func change(_ window: HWND, _ codes: [WPARAM]) -> [WindowsSessionSignal] {
-        let lock = NSLock(), end = Date().addingTimeInterval(10)
-        var signals: [WindowsSessionSignal] = []
-        let observation = HostSessionEvents().observe { signal, _ in
-            if signal != .displayPower(on: true) { lock.withLock { signals.append(signal) } }
-        }
-        defer { observation.cancel() }
-        for code in codes { SendMessageW(window, UINT(WM_WTSSESSION_CHANGE), code, 0) }
-        while lock.withLock({ signals.count }) < codes.count, Date() < end { Thread.sleep(forTimeInterval: 0.01) }
-        return lock.withLock { signals }
-    }
-
-    func testTheSignalsOfTheSessionArriveInOrder() throws {
-        let workspace = self.workspace, window = try XCTUnwrap(sessionWindow())
-        XCTAssertEqual(change(window, [7, 7, 4, 3, 8]), [.sessionLocked(true), .sessionLocked(true), .sessionConnected(false), .sessionConnected(true), .sessionLocked(false)])
-        withExtendedLifetime(workspace) {}
-    }
-
     func testALockedScreenAndRemoteDesktopReachTheWorkspaceOnce() throws {
         let workspace = self.workspace, window = try XCTUnwrap(sessionWindow())
         var seen: [String] = []
         let names: [(PlatformWorkspaceEvent, String)] = [
             (.screenDidLock, "lock"), (.screenDidUnlock, "unlock"), (.sessionDidResignActive, "leave"), (.sessionDidBecomeActive, "return"),
         ]
-        func events(after codes: [WPARAM]) -> [String] {
-            change(window, codes)
-            let delivered = expectation(description: "delivered")
-            DispatchQueue.main.async { delivered.fulfill() }
-            wait(for: [delivered], timeout: 10)
+        func events(after codes: [WPARAM], count: Int = 0) -> [String] {
+            let end = Date().addingTimeInterval(10)
+            for code in codes { SendMessageW(window, UINT(WM_WTSSESSION_CHANGE), code, 0) }
+            while seen.count < count, Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
             defer { seen = [] }
             return seen
         }
@@ -142,10 +123,12 @@ final class WorkspaceTests: XCTestCase {
         }
         defer { observations.forEach { $0.cancel() } }
         _ = events(after: [1, 8])
-        XCTAssertEqual(events(after: [7, 7]), ["lock", "leave"])
+        XCTAssertEqual(events(after: [7, 7], count: 2), ["lock", "leave"])
+        XCTAssertEqual(workspace.isScreenLocked, true)
         XCTAssertEqual(events(after: [4, 3]), [])
-        XCTAssertEqual(events(after: [8]), ["unlock", "return"])
-        XCTAssertEqual(events(after: [4, 3]), ["leave", "return"])
+        XCTAssertEqual(events(after: [8], count: 2), ["unlock", "return"])
+        XCTAssertEqual(events(after: [4, 3], count: 2), ["leave", "return"])
+        XCTAssertEqual(workspace.isScreenLocked, false)
     }
 }
 #endif

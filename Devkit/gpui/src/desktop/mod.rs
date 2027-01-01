@@ -15,7 +15,7 @@ mod audio;
 mod camera;
 #[cfg(target_os = "linux")]
 mod capture_devices;
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod appearance;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod assistive;

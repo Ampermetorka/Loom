@@ -34,9 +34,12 @@ public final class HostEventObservers<Event> {
         }
     }
 
-    public func notify(_ event: Event) {
-        for id in lock.withLock({ handlers.keys.sorted() }) { lock.withLock { handlers[id] }?(event) }
+    public func pending(_ event: Event) -> (() -> Void)? {
+        let ids = lock.withLock { handlers.keys.sorted() }
+        return ids.isEmpty ? nil : { [self] in for id in ids { lock.withLock { handlers[id] }?(event) } }
     }
+
+    public func notify(_ event: Event) { pending(event)?() }
 }
 
 extension HostEventObservers where Event == Void {
