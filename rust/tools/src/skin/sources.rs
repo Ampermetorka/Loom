@@ -107,13 +107,21 @@ fn component(name: &str, text: &str, m: &Value, catalog: &Value, user: bool) -> 
     {
         token.kind = TokenKind::Ident(alias.to_owned());
     }
-    if tokens.len() < header.len()
-        || !header[..header.len() - 1]
-            .iter()
-            .zip(&tokens)
-            .all(|(a, b)| a.kind == b.kind)
+    if let Some((i, (_, found))) = header[..header.len() - 1]
+        .iter()
+        .zip(&tokens)
+        .enumerate()
+        .find(|(_, (a, b))| a.kind != b.kind)
     {
-        return Err("1:1: Keep the contract's parameters and defaults exactly".into());
+        let fault = if i == 1 && matches!(found.kind, TokenKind::Ident(_)) {
+            format!("Name this component {name}, like its file")
+        } else {
+            "Keep the contract's parameters and defaults exactly".into()
+        };
+        return Err(format!(
+            "{}:{}: {fault}",
+            found.loc.line, found.loc.column
+        ));
     }
     let uses = tokens
         .windows(3)
@@ -356,6 +364,28 @@ pub(super) fn check(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_changed_component_header_is_located() {
+        let read = |text: &str| crate::json::read(text.as_bytes(), 65536, 24, true).unwrap();
+        let catalog = read(include_str!("../../resources/skin.json"));
+        let manifest = read(r#"{"contracts":{"AudioDurationPill":2}}"#);
+        for (text, error) in [
+            (
+                "component AudioDurationPil(a, v) { Text(a) }",
+                "1:11: Name this component AudioDurationPill, like its file",
+            ),
+            (
+                "component AudioDurationPill(a,\n    w) { Text(a) }",
+                "2:5: Keep the contract's parameters and defaults exactly",
+            ),
+        ] {
+            assert_eq!(
+                component("AudioDurationPill", text, &manifest, &catalog, false),
+                Err(error.into())
+            );
+        }
+    }
 
     #[test]
     fn a_refused_icon_is_named_by_its_first_64_characters() {
