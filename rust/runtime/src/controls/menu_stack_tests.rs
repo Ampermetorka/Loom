@@ -318,6 +318,29 @@ fn a_submenu_row_opens_when_its_time_is_up_and_the_pointer_is_still_there() {
 }
 
 #[test]
+fn a_submenu_opened_by_hover_starts_its_own_search() {
+    let mut stack = parent();
+    press(&mut stack, "", "m", 1.);
+    stack.pointer(0, over(0, 10., 10.), 1.01);
+    assert_eq!(stack.due(1.17, under(Some(0), false)), Due::Open { level: 0, row: 0 });
+    stack.rows(1, vec![row("Home", ENABLED), row("Work", ENABLED)], Some(0), None, false, 1.17);
+    press(&mut stack, "", "w", 1.2);
+    assert_eq!(stack.selected(1), Some(1));
+}
+
+#[test]
+fn a_submenu_closed_by_hover_leaves_its_search_behind() {
+    let mut stack = parent();
+    stack.rows(1, vec![row("Work", ENABLED)], Some(0), None, false, 1.);
+    press(&mut stack, "", "w", 1.1);
+    stack.pointer(0, over(1, 10., 40.), 1.11);
+    assert!(matches!(stack.due(1.22, under(None, false)), Due::Cancel(_)));
+    assert_eq!(stack.count(), 1);
+    press(&mut stack, "", "m", 1.25);
+    assert_eq!(stack.selected(0), Some(0));
+}
+
+#[test]
 fn a_submenu_row_under_the_pointer_is_lit_where_it_is() {
     for (pointed, reveals) in [(Some(0), false), (Some(1), true), (None, true)] {
         let mut stack = two();

@@ -421,6 +421,7 @@ impl MenuStack {
             return;
         };
         self.levels.truncate(from);
+        self.searched_at = f64::NEG_INFINITY;
         change.dismiss = Some(from);
         if clear {
             change.parent_cleared = self.select(from - 1, None, true).selected.is_some();
@@ -440,6 +441,7 @@ impl MenuStack {
         if level >= self.levels.len() {
             if level == self.levels.len() {
                 self.serial = self.serial.wrapping_add(1);
+                self.searched_at = f64::NEG_INFINITY;
                 self.levels.push(Level {
                     serial: self.serial,
                     rows,
