@@ -285,8 +285,7 @@ fn every_layer_keeps_its_place_through_fast_scrolls_in_both_directions() {
         let [page, still] = [0; 2].map(|_| motion_tests::hosted(motion_tests::test_page(&source)));
         let scroll = crate::with_page_snapshot(page, |s| s.session.instances().iter().position(|one| one.kind == Kind::Scroll as u8)).flatten().unwrap() as u32;
         let id = open().id;
-        assert_eq!(super::raise_in_scrolls(id, raised), Some(()));
-        present(id, page, 2., 6, keep_layers).unwrap();
+        super::present_raised(id, page, 2., raised, 6, keep_layers).unwrap();
         let end = offset(page, scroll)[1];
         let (mut at, mut by, mut slid) = (0., 37., 0);
         for turn in 0..200 {
@@ -298,13 +297,12 @@ fn every_layer_keeps_its_place_through_fast_scrolls_in_both_directions() {
                 slid += 1;
             } else {
                 scroll_to(page, scroll, rest);
-                present(id, page, 2., 6, keep_layers).unwrap();
+                super::present_raised(id, page, 2., raised, 6, keep_layers).unwrap();
                 if at != rest && slide::slide(id, page, scroll, at - rest, 2., 6, keep_layers) != Some(true) { at = rest; }
             }
             scroll_to(still, scroll, rest);
             let fresh = open().id;
-            assert_eq!(super::raise_in_scrolls(fresh, raised), Some(()));
-            present(fresh, still, 2., 7, keep_layers).unwrap();
+            super::present_raised(fresh, still, 2., raised, 7, keep_layers).unwrap();
             let (shown, expected) = (layers_on_page(id, 6), layers_on_page(fresh, 7));
             let mut compared = 0;
             for (key, frame) in expected.iter().filter(|(_, frame)| matches!(frame[2], 34. | 40. | 116.)) {
