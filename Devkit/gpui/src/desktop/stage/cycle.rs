@@ -48,6 +48,42 @@ const SMALL_PIECE_WORK: usize = 16;
 const MAX_CUTS: usize = 16;
 const MAX_PIECES: usize = 64;
 
+#[derive(Default)]
+struct StepScratch {
+    moving: Vec<Range<usize>>,
+    places: Vec<Option<Range<usize>>>,
+    groups: GroupScratch,
+}
+
+#[derive(Default)]
+struct GroupScratch {
+    open: Vec<usize>,
+    pairs: Vec<(usize, usize)>,
+    active: Vec<(Range<usize>, usize, usize)>,
+}
+
+thread_local! {
+    static STEP_SCRATCH: Cell<StepScratch> = Cell::default();
+}
+
+impl StepScratch {
+    fn recycle(mut self) {
+        let Self { moving, places, groups: GroupScratch { open, pairs, active } } = &mut self;
+        if [moving.capacity(), places.capacity(), open.capacity(), pairs.capacity(), active.capacity()]
+            .into_iter().any(|capacity| capacity > MAX_PIECES * 4)
+        {
+            return;
+        }
+        moving.clear();
+        places.clear();
+        open.clear();
+        pairs.clear();
+        active.clear();
+        STEP_SCRATCH.set(self);
+    }
+}
+
+
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Cycle {
     start: usize,
@@ -322,9 +358,8 @@ impl Scene {
         start + usize::from(self.rows_cover_background(start, scale))
     }
 
-    fn turning(&self, scale: f32) -> Vec<Range<usize>> {
-        let mut turning: Vec<Range<usize>> = Vec::new();
-        let mut moving: Vec<_> = self.visible_cycles().map(Cycling::items).collect();
+    fn turning(&self, scale: f32, moving: &mut Vec<Range<usize>>) {
+        moving.extend(self.visible_cycles().map(Cycling::items));
         for part in self.visible_parts() {
             if let Some(at) = part.fade_start() { moving.push(at..at + 1); }
             moving.push(part.items.clone());
@@ -351,15 +386,13 @@ impl Scene {
                     .is_none_or(|gap| gap.iter().all(cheap))
         };
         moving.sort_by_key(|items| items.start);
-        for items in moving {
-            match turning.last_mut() {
-                Some(last) if joins(last.end, items.start) => {
-                    last.end = last.end.max(items.end);
-                }
-                _ => turning.push(items),
+        moving.dedup_by(|items, last| {
+            if !joins(last.end, items.start) {
+                return false;
             }
-        }
-        turning
+            last.end = last.end.max(items.end);
+            true
+        });
     }
 }
 
@@ -381,7 +414,13 @@ fn has_groups(items: &[Item]) -> bool {
 }
 
 pub(super) fn group_pairs(items: &[Item]) -> Vec<(usize, usize)> {
-    let (mut open, mut pairs) = (Vec::new(), Vec::new());
+    let mut pairs = Vec::new();
+    append_group_pairs(items, &mut Vec::new(), &mut pairs);
+    pairs
+}
+
+fn append_group_pairs(items: &[Item], open: &mut Vec<usize>, pairs: &mut Vec<(usize, usize)>) {
+    open.clear();
     for (at, item) in items.iter().enumerate() {
         match &item.shape {
             Shape::Group(Group::Keep { .. }, _) => open.push(at),
@@ -392,7 +431,6 @@ pub(super) fn group_pairs(items: &[Item]) -> Vec<(usize, usize)> {
             _ => {}
         }
     }
-    pairs
 }
 
 fn is_outer_shadow(item: &Item) -> bool {
@@ -1263,22 +1301,61 @@ fn prune_torn_groups_pairs(
     prune_torn_groups_active(shown_pairs, pairs, &active, places);
 }
 
-fn prune_torn_groups(shown: &[Item], items: &[Item], kept_pieces: &[Piece], places: &mut [Option<Range<usize>>]) {
+fn prune_torn_groups(
+    shown: &[Item],
+    items: &[Item],
+    kept_pieces: &[Piece],
+    places: &mut [Option<Range<usize>>],
+    scratch: &mut GroupScratch,
+) {
     if !places.iter().any(Option::is_some) {
         return;
     }
-    let pairs = group_pairs(items);
+    let GroupScratch { open, pairs, active } = scratch;
+    append_group_pairs(items, open, pairs);
     if pairs.is_empty() {
         return;
     }
-    let shown_pairs = group_pairs(shown);
-    let active: Vec<(Range<usize>, usize, usize)> = kept_pieces
+    let split = pairs.len();
+    append_group_pairs(shown, open, pairs);
+    let (pairs, shown_pairs) = pairs.split_at(split);
+    active.extend(kept_pieces
         .iter()
         .zip(places.iter())
         .enumerate()
-        .filter_map(|(idx, (piece, place))| Some((place.clone()?, piece.items.start, idx)))
-        .collect();
-    prune_torn_groups_active(&shown_pairs, &pairs, &active, places);
+        .filter_map(|(idx, (piece, place))| Some((place.clone()?, piece.items.start, idx))));
+    prune_torn_groups_active(shown_pairs, pairs, active, places);
+}
+
+#[test]
+fn group_scans_share_space_but_never_an_unclosed_group() {
+    let item = |group| Item { shape: Shape::Group(group, Default::default()), ..Item::blank() };
+    let keep = || item(Group::Keep { clears: false });
+    let mut open = Vec::new();
+    let mut pairs = Vec::new();
+    append_group_pairs(&[keep(), keep(), keep(), item(Group::Mask)], &mut open, &mut pairs);
+    assert_eq!(pairs, [(1, 3), (2, 3)]);
+    append_group_pairs(&[item(Group::Over(1.)), keep(), item(Group::Over(1.))], &mut open, &mut pairs);
+    assert_eq!(pairs, [(1, 3), (2, 3), (1, 2)]);
+}
+
+#[test]
+fn step_scratch_returns_empty_and_does_not_retain_large_frames() {
+    let mut scratch = STEP_SCRATCH.take();
+    scratch.moving.push(2..4);
+    scratch.places.push(Some(2..4));
+    scratch.groups.open.push(1);
+    scratch.groups.pairs.push((1, 3));
+    scratch.groups.active.push((2..4, 0, 1));
+    let buffer = scratch.places.as_ptr();
+    scratch.recycle();
+    let mut next = STEP_SCRATCH.take();
+    assert_eq!(next.places.as_ptr(), buffer);
+    assert!(next.places.is_empty() && next.moving.is_empty());
+    assert!(next.groups.open.is_empty() && next.groups.pairs.is_empty() && next.groups.active.is_empty());
+    next.groups.pairs.reserve(MAX_PIECES * 4 + 1);
+    next.recycle();
+    assert_eq!(STEP_SCRATCH.take().groups.pairs.capacity(), 0);
 }
 
 pub struct Steps {
@@ -1294,10 +1371,13 @@ impl Steps {
     }
 
     pub fn refill(scene: &Scene, previous: Option<&Self>, scale: f32, cx: &mut App) -> Self {
-        let moving = scene.turning(scale);
-        let mut cutter = Cutter::new(scene, &moving, scale);
+        let mut scratch = STEP_SCRATCH.take();
+        let moving = &mut scratch.moving;
+        scene.turning(scale, moving);
+        let mut cutter = Cutter::new(scene, moving, scale);
         cutter.fill(0..scene.items().len(), &[], &[], cx);
         let mut steps = cutter.steps(Vec::new(), Vec::new());
+        scratch.recycle();
         if let Some(scroll) = &scene.scroll
             && let Some(body) = steps.pieces.iter_mut().find(|p| p.view.is_none() && p.items.contains(&scroll.band.items.start))
         {
@@ -1318,21 +1398,24 @@ impl Steps {
         }
         let kept_pieces = kept.map_or(&[][..], |kept| &kept.pieces);
         let runs = Diff::new(shown, scene).runs(kept_pieces);
-        let moving = scene.turning(scale);
-        let mut cutter = Cutter::new(scene, &moving, scale);
-        let mut places: Vec<Option<Range<usize>>> = {
+        let mut scratch = STEP_SCRATCH.take();
+        let moving = &mut scratch.moving;
+        scene.turning(scale, moving);
+        let mut cutter = Cutter::new(scene, moving, scale);
+        let places = &mut scratch.places;
+        {
             let mut runs = runs.iter().peekable();
-            kept_pieces.iter().map(|piece| {
+            places.extend(kept_pieces.iter().map(|piece| {
                 while runs.next_if(|run| run.old.end < piece.items.end).is_some() {}
                 let place = runs.peek().filter(|_| piece.view.is_some())?.place(&piece.items)?;
                 let is_still = moving.iter().all(|moving| moving.end <= place.start || moving.start >= place.end);
                 (is_still && cutter.hidden(&place) == piece.hidden).then_some(place)
-            }).collect()
-        };
-        prune_torn_groups(shown.items(), items, kept_pieces, &mut places);
-        let gone_pictures = kept_pieces.iter().zip(&places).filter(|(_, place)| place.is_none()).map(|(piece, _)| piece.held.clone()).collect();
+            }));
+        }
+        prune_torn_groups(shown.items(), items, kept_pieces, places, &mut scratch.groups);
+        let gone_pictures = kept_pieces.iter().zip(places.iter()).filter(|(_, place)| place.is_none()).map(|(piece, _)| piece.held.clone()).collect();
         let (mut start, mut gone) = (0, 0);
-        for (at, place) in places.into_iter().enumerate() {
+        for (at, place) in places.drain(..).enumerate() {
             let Some(place) = place else { continue };
             let piece = &kept_pieces[at];
             cutter.fill(start..place.start, &runs, &kept_pieces[gone..at], cx);
@@ -1343,7 +1426,9 @@ impl Steps {
         cutter.join(cx);
         let mut left = kept.map(|kept| kept.left.take()).unwrap_or_default();
         left.extend(shown.places_outside(runs.iter().map(|run| run.old.clone())));
-        Some(cutter.steps(gone_pictures, left))
+        let steps = cutter.steps(gone_pictures, left);
+        scratch.recycle();
+        Some(steps)
     }
 
     pub fn whole(scene: &Scene, kept: Option<&Self>, scale: f32, cx: &mut App) -> Option<Self> {
