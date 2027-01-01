@@ -151,6 +151,79 @@ fn a_tooltip_turns_to_the_free_side_on_whole_pixels() {
 }
 
 #[test]
+fn a_chart_edge_keeps_the_nearest_sample_on_the_plot() {
+    for (low, high, pointer, edge, value) in [
+        (0.1, 1., 16., 0., "Joined 30"),
+        (0., 0.9, 216., 200., "Joined 5"),
+    ] {
+        let mut charts = chart("line", "");
+        charts.set(2, Input::List(&[Input::Double(low), Input::Double(high)]));
+        charts.settle();
+        charts.hover(pointer, 90.);
+        let hit = shown(&charts).unwrap();
+        assert_eq!(hit.rows[0], value);
+        assert_eq!(hit.line.unwrap().x, edge);
+        assert_eq!(hit.anchor, 16. + edge);
+        assert_eq!(hit.dots.len(), 2);
+        assert!(hit.dots.iter().all(|(_, dot)| dot.x + 4. == edge));
+    }
+}
+
+#[test]
+fn a_chart_edge_leaves_room_for_the_zoom_button_beside_the_day() {
+    for pane in [240., 320., 520.] {
+        let mut charts = Charts::open(
+            pane,
+            250.,
+            &format!("Chart(type: .percent, x: [0, 10, 20], series: {LINES}, zoomToPie: true)"),
+        );
+        charts.click(at(16., 120.));
+        let words = written(&charts, 0);
+        let button = words.iter().find(|word| word.text == "‹ Zoom Out").unwrap();
+        let day = words.iter().find(|word| word.text.starts_with("Thursday")).unwrap();
+        assert!(day.x >= button.x + width(&button.text) + 10., "{}", day.x);
+        assert!(day.x + width(&day.text) <= pane);
+        if pane == 240. {
+            assert!(day.text.ends_with('…'));
+        } else {
+            assert_eq!(day.text, "Thursday, 1 January 1970");
+        }
+        if pane == 520. {
+            assert_eq!(day.x, 163.5);
+        }
+    }
+}
+
+#[test]
+fn a_chart_edge_keeps_twelve_languages_above_the_picker() {
+    let series = (0..12)
+        .map(|i| format!(r#"["id": "{i}", "name": "Language {i}", "values": [1, 2, 3]]"#))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut charts = Charts::open(
+        360.,
+        292.,
+        &format!(
+            r#"state lines = [{series}]
+VStack(spacing: 0) {{
+    Chart(type: .percent, x: [0, 1, 2], series: lines, zoomToPie: true).frame(height: 250)
+    ChartPreview(type: .percent, x: [0, 1, 2], series: lines).frame(height: 42)
+}}"#
+        ),
+    );
+    charts.hover(30., 100.);
+    assert_eq!(shown(&charts).unwrap().rows.len(), 12);
+    let tip = charts.drawn(0, |list| list.shadows[0].shape.frame);
+    let picker = charts.part(1, |_, _, frame| frame);
+    assert!(tip.y >= 0. && tip.y + tip.height <= picker.y, "{tip:?} {picker:?}");
+    let words = written(&charts, 0);
+    let rows: Vec<_> = words.iter().filter(|w| w.text.starts_with("Language ")).collect();
+    assert_eq!(rows.len(), 12);
+    assert!(rows.windows(2).all(|pair| pair[1].y >= pair[0].y + 14.));
+    assert!(rows[11].y + 14. <= tip.y + tip.height);
+}
+
+#[test]
 fn a_shorter_range_moves_the_line_and_the_scale() {
     let mut charts = chart("line", "");
     let half = [Input::Double(0.), Input::Double(0.5)];

@@ -598,15 +598,7 @@ impl StepFills {
             let x = x - (label.width + 2.).ceil() + 1.5;
             drawing.label(label, x, end + 6.5, secondary);
         }
-        if !chart.title.is_empty() {
-            let label = line(&chart.title, 14., 700.)?;
-            let x = frame.x + ((frame.width - (label.width + 2.).ceil()) * 0.5).floor() + 0.5;
-            let y = frame.y
-                + ((40. - (label.height + (label.height * 0.12).floor() + 2.).ceil()) * 0.5)
-                    .floor()
-                - 0.5;
-            drawing.label(label, x, y, packed(theme.token("text"), 1.));
-        }
+        let mut title_start = 0.;
         if let Some((value, glass)) = chart.zoom {
             let label = line(&value, 12., 600.)?;
             let button = Frame {
@@ -631,6 +623,38 @@ impl StepFills {
             let height = (label.height + (label.height * 0.12).floor() + 2.).ceil();
             let y = button.y + ((button.height - height) * 0.5).floor() + 0.5;
             drawing.label(label, button.x + 10.5, y, tint);
+            title_start = button.x - frame.x + button.width + 8.;
+        }
+        if !chart.title.is_empty() && title_start < frame.width {
+            let mut label = line(&chart.title, 14., 700.)?;
+            let available = frame.width - title_start;
+            if title_start > 0. && (label.width + 2.).ceil() > available {
+                let letters: Vec<_> = loom_runtime::letters::characters(&chart.title).collect();
+                let (mut low, mut high) = (0, letters.len());
+                label = line("…", 14., 700.)?;
+                while low + 1 < high {
+                    let mid = (low + high) / 2;
+                    let text = letters[..mid].concat() + "…";
+                    let shorter = line(&text, 14., 700.)?;
+                    if (shorter.width + 2.).ceil() <= available {
+                        label = shorter;
+                        low = mid;
+                    } else {
+                        high = mid;
+                    }
+                }
+            }
+            let width = (label.width + 2.).ceil();
+            if title_start == 0. || width <= available {
+                let centered = ((frame.width - width) * 0.5).floor();
+                let offset = if title_start > 0. { centered.max(title_start) } else { centered };
+                let x = frame.x + offset + 0.5;
+                let y = frame.y
+                    + ((40. - (label.height + (label.height * 0.12).floor() + 2.).ceil()) * 0.5)
+                        .floor()
+                    - 0.5;
+                drawing.label(label, x, y, packed(theme.token("text"), 1.));
+            }
         }
         if let Some(overlay) = chart.overlay {
             drawing.chart_overlay = drawing.commands.len();
@@ -682,11 +706,13 @@ impl StepFills {
                 if let Some(error) = failed {
                     return Err(error);
                 }
+                let spacing = (frame.height / plan.height).clamp(14. / 18., 1.);
+                let height = plan.height * spacing;
                 let box_frame = Frame {
                     x: frame.x + plan.x,
-                    y: area.y + 5.,
+                    y: (area.y + 5.).min(frame.y + frame.height - height).max(frame.y),
                     width: plan.width,
-                    height: plan.height,
+                    height,
                 };
                 if let Some(motion) = source.motion { let _ = motion.tooltip.set(box_frame); }
                 let radius = plan.corner_radius as f32;
@@ -725,14 +751,14 @@ impl StepFills {
                     match mark {
                         ChartTooltipMark::Text { text, bold, ink, baseline } => {
                             let label = line(&text, 12., if bold { 700. } else { 400. })?;
-                            let y = box_frame.y + baseline[1] - label.ascent;
+                            let y = box_frame.y + baseline[1] * spacing - label.ascent;
                             drawing.label(label, box_frame.x + baseline[0], y, resolve(ink));
                         }
                         ChartTooltipMark::Currency { currency, ink, origin } => {
                             drawing.currency_icon(
                                 &currency,
                                 box_frame.x + origin[0],
-                                box_frame.y + origin[1],
+                                box_frame.y + origin[1] * spacing,
                                 resolve(ink),
                             )?;
                         }

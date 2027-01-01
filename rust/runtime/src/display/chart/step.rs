@@ -683,7 +683,7 @@ impl ChartSource<'_> {
                 }
             }
             if visible_point {
-                let px = (x_value - low) / width * plot.width;
+                let px = ((x_value - low) / width).clamp(0., 1.) * plot.width;
                 let line_x = if self.kind == ChartKind::Step {
                     px.floor().min((plot.width - 1.).max(0.))
                 } else {
