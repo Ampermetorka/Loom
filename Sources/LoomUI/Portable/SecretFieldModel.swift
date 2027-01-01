@@ -52,7 +52,7 @@ public final class LoomSecretField {
     }
 }
 
-final class LoomFieldSecretInput: LoomSecretHolder {
+package final class LoomFieldSecretInput: LoomSecretHolder {
     let field: LoomSecretTextHost?
     private let read: () -> String, write: (String) -> Void, submit: (String) -> Void
 
@@ -64,11 +64,11 @@ final class LoomFieldSecretInput: LoomSecretHolder {
         self.init(field: field, read: { field.stringValue }, write: { field.stringValue = $0 }, submit: submit)
     }
 
-    var secretText: String { read() }
+    package var secretText: String { read() }
 
-    func setSecretText(_ text: String) { write(text) }
+    package func setSecretText(_ text: String) { write(text) }
 
-    func submitSecretText() { submit(secretText) }
+    package func submitSecretText() { submit(secretText) }
 }
 
 enum LoomSecretText {

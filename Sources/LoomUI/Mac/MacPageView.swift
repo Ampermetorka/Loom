@@ -29,7 +29,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     static var readsSensitive: () -> Bool = { NSWorkspace.shared.isVoiceOverEnabled }
     private var guardsTyping = false
     private(set) var holdsSecureEntry = false
-    var secretInputs: [String: (field: LoomSecretField, input: LoomFieldSecretInput)] = [:]
+    package var secretInputs: [String: (field: LoomSecretField, input: LoomFieldSecretInput)] = [:]
     private var base: LoomTheme, tokens: LoomDocumentTokenState
     package var makeRevealIcon: LoomRevealIconFactory?
     package var allowsRevealDirection: ((CGFloat) -> Bool)?
@@ -88,7 +88,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     package var reducedMotion = false { didSet { if reducedMotion != oldValue { needsLayout = true } } }
     private lazy var frameClock = LoomFrameClock(view: self)
     private var stopFrames: (() -> Void)?
-    private var composition: LoomApp.Value?
+    package var composition: LoomApp.Value?
     private var textMenu: LoomTextMenuPresenter?, copyText: LoomTextCopier?, copyAttributedText: LoomAttributedTextCopier?
     private(set) var tooltips: LoomTooltips?
     var hapticState: LoomHapticState?
@@ -738,7 +738,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         landing.reply(landing.goal.map { abs($0 - scroll.scrollOffset.y) < 0.5 } ?? true)
     }
 
-    private var surface: [LoomApp.Value] {
+    package var surface: [LoomApp.Value] {
         var flags = 16 | 16777216 | (1 << 25) | LoomRustPage.hostFlags(session.document, reducedMotion, frozen: renderer.dustFrozen)
         if text.theme.isDark { flags |= 1 }
         if userInterfaceLayoutDirection == .rightToLeft { flags |= 2 }
@@ -1160,6 +1160,8 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         guardTyping()
     }
     package func showCursor(_ name: String) { LoomHostCursor.named(name)?.set() }
+    package func beep() { LoomView.beep() }
+    package func putText(_ text: String) { LoomHostPasteboard.copy(text) }
     package func tickReveal() { LoomSystemHapticPerformer().perform(.alignment, timing: .now) }
 
     package override func mouseDown(with event: NSEvent) {
@@ -1225,7 +1227,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         var actual = NSRange()
         return attributedSubstring(forProposedRange: range, actualRange: &actual).map { (actual.location, $0.string) }
     }
-    private func substitute(after typed: String) {
+    package func substitute(after typed: String) {
         guard let switches = LoomPageChecking.app?.read(), let last = typed.unicodeScalars.last else { return }
         let caret = selectedRange()
         guard caret.length == 0 else { return }
@@ -1500,16 +1502,7 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextInp
         return window.makeFirstResponder(self)
     }
 
-    @discardableResult package func send(_ event: [LoomApp.Value], editor: LoomApp.Value? = nil) -> Bool {
-        guard page?.closed == false, var reply = session.input(event, surface: surface, editor: editor, telling: secretInputs.isEmpty ? nil : tellSecrets),
-              let flags = reply.byte() else { return false }
-        needsLayout = true
-        guardTyping()
-        if flags & 64 != 0 { LoomView.beep() }
-        return flags & 1 != 0
-    }
-
-    private func guardTyping(focused: Bool? = nil) {
+    package func guardTyping(focused: Bool? = nil) {
         guard guardsTyping || holdsSecureEntry else { return }
         var reply = focused ?? (window?.firstResponder === self) ? editing?.body : nil
         let guards = reply?.text() == nil ? 0 : reply?.count() ?? 0
@@ -1523,7 +1516,7 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextInp
         Self.switchSecureEntry(wanted)
     }
 
-    @discardableResult private func traverse(forward: Bool) -> Bool {
+    @discardableResult package func traverse(forward: Bool) -> Bool {
         let moved = send([.int(5), .bool(forward)])
         if makeHostField != nil {
             updateNow()
@@ -1531,12 +1524,6 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextInp
         }
         if moved { announceFocus() }
         return moved
-    }
-
-    var editing: (id: LoomApp.Value, field: UInt64, body: LoomRustReader)? {
-        guard page?.closed == false, let handle = session.handle, var reply = handle.observe([.string("editing")]),
-              let lease = reply.integer(8), let size = reply.count(), size > 48, let field = reply.integer(8) else { return nil }
-        return (.list([handle.id, field, lease].map { .int(Int(truncatingIfNeeded: $0)) }), field, reply)
     }
 
     private func sceneKey(_ event: NSEvent) -> Bool {
@@ -1599,24 +1586,11 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextInp
         return send([.int(11), .int(Int(event.keyCode)), letter, .int(Int(event.eventModifiers.rawValue))], editor: edit.id) || super.performKeyEquivalent(with: event)
     }
 
-    @discardableResult private func command(_ selector: Selector) -> Bool {
-        guard let edit = editing else {
-            guard selector == #selector(copy(_:)), var reply = session.handle?.observe([.string("selectionCopy")]),
-                  let text = reply.text(), let instance = reply.count(), let start = reply.count() else { return false }
-            if let copyAttributedText, let shown = shownText(instance),
-               let part = session.resolvingLinks(shown.attributed(NSRange(location: start, length: text.utf16.count)), spans: shown.key.spans), copyAttributedText(part) { return true }
-            if copyText?(text) != true { LoomHostPasteboard.copy(text) }
-            return true
-        }
-        let name = NSStringFromSelector(selector)
-        switch name {
-        case "insertTab:", "insertBacktab:": return traverse(forward: name == "insertTab:")
-        case "paste:", "pasteAsPlainText:":
-            guard let text = LoomHostPasteboard.text else { return false }
-            return send([.int(13), .string(text)], editor: edit.id)
-        default:
-            return send([.int(11), .string(""), .string(name), .int(0)], editor: edit.id)
-        }
+    @discardableResult private func command(_ selector: Selector) -> Bool { command(NSStringFromSelector(selector)) { LoomHostPasteboard.text } }
+    package func copySelection(_ text: String, of instance: Int, from start: Int) {
+        if let copyAttributedText, let shown = shownText(instance),
+           let part = session.resolvingLinks(shown.attributed(NSRange(location: start, length: text.utf16.count)), spans: shown.key.spans), copyAttributedText(part) { return }
+        if copyText?(text) != true { putText(text) }
     }
 
     package override func doCommand(by selector: Selector) { if !command(selector) { super.doCommand(by: selector) } }
@@ -1637,16 +1611,6 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextInp
     @objc(delete:) func deleteSelection(_ sender: Any?) { command(#selector(deleteSelection(_:))) }
     package override func selectAll(_ sender: Any?) { command(#selector(selectAll(_:))) }
 
-    private func edit(_ raw: Any, _ range: NSRange, marking selected: NSRange? = nil) {
-        defer { if selected == nil { composition = nil } }
-        guard let text = raw as? String ?? (raw as? NSAttributedString)?.string, let id = editing?.id,
-              composition == nil || composition == id else { composition = nil; return }
-        var input: [LoomApp.Value] = [.int(selected == nil ? 12 : 14), .string(text)]
-        if let range = Range(range) { input += [.int(range.lowerBound), .int(range.upperBound)] }
-        if let selected, let span = Range(selected) { input += [.int(span.lowerBound), .int(span.upperBound)] }
-        guard send(input, editor: id) else { return }
-        if selected != nil { composition = id } else if range.location == NSNotFound { substitute(after: text) }
-    }
     package func insertText(_ string: Any, replacementRange: NSRange) { edit(string, replacementRange) }
     package func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) { edit(string, replacementRange, marking: selectedRange) }
     package func unmarkText() {

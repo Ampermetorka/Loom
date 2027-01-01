@@ -213,16 +213,6 @@ private final class PaintedText {
 extension LoomRustSession {
     static var pages: [LoomRustPage] { owners.compactMap { $0 as? LoomRustPage } }
 
-    func input(_ event: [Value], surface: [Value], editor: Value?, documentAsked: Bool = false, telling: ((LoomRustReader) -> Void)? = nil) -> LoomRustReader? {
-        guard let handle else { return nil }
-        let place: [Value] = [.double(0), .double(0), .int(documentAsked ? 1 << 30 : 0), .bool(true)] + (editor.map { [$0] } ?? [])
-        let packet = LoomRustPacket(.list([.list(surface), .list([]), .list(place), .list([.list(event)])])).bytes
-        guard var data = try? handle.use({ loom_page_input($0, packet, packet.count) }).bytes(), data.count > 4 else { return nil }
-        if data[4] & 2 != 0, case var copied = LoomRustReader(data, start: 5), let text = copied.text() { LoomHostPasteboard.copy(text) }
-        telling?(LoomRustReader(data, start: 4))
-        return acceptInput(&data, events: [event]) ? LoomRustReader(data, start: 4) : nil
-    }
-
     private static let nativeRGB = LoomColor(red: 0, green: 0, blue: 0, alpha: 1).colorSpace
     static func colors(_ theme: LoomTheme, layer: Bool = false) -> Value {
         .record(theme.colors.merging(theme.compactSegmentStyle.map { ["segments.track": theme.color($0.track, default: "surface"), "segments.selection": theme.color($0.selection, default: "surface"), "segments.inactiveText": theme.color($0.inactiveText, default: "secondary")] } ?? [:]) { $1 }.compactMapValues { color in
@@ -2297,7 +2287,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
         guard isLive, !isWorking, let page, let session = view.runtime.pageSession, session.handle === page else { return nil }
         if settles { flushPendingSync(); settleSlide() }
         guard session.handle === page else { return nil }
-        return session.input(event, surface: surfaceValues(currentSurface()), editor: editor, documentAsked: documentAsked)
+        return session.input(event, surface: surfaceValues(currentSurface()), editor: editor, copies: LoomHostPasteboard.copy, documentAsked: documentAsked)
     }
     func focusKey(_ name: String, repeats: Bool) {
         flushPendingSync(); settleSlide()

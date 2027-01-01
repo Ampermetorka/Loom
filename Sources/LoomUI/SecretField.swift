@@ -126,16 +126,4 @@ extension LoomMacPageView: LoomSecretFieldHost {
             }
         }
     }
-
-    func tellSecrets(_ reply: LoomRustReader) {
-        var reply = reply
-        guard let flags = reply.byte(), flags & 32 != 0 else { return }
-        if flags & 2 != 0 { _ = reply.text() }
-        if flags & 4 != 0 { _ = (reply.count(), reply.text()) }
-        if flags & 128 != 0 { _ = (reply.text(), reply.text()) }
-        for _ in 0..<(reply.count() ?? 0) {
-            guard reply.count() != nil, let kind = reply.byte(), let value = reply.value() else { return }
-            if kind == 5, case let .record(told) = value, let name = told["name"]?.asString { secretInputs[name]?.field.onSubmit?(told["text"]?.asString ?? "") }
-        }
-    }
 }
