@@ -761,6 +761,7 @@ pub struct Controls {
     finger: FingerDrag,
     pub focus: Option<u32>,
     pub(crate) focus_is_removed: bool,
+    focus_follower: Option<crate::identity::InstanceId>,
     pub(crate) has_marked_text: bool,
     pub(crate) pending_field: Option<usize>,
     pub(crate) tips: Option<TooltipState>,
@@ -2220,7 +2221,7 @@ impl Controls {
                     }
                 }
                 Input::Traverse { forward } => {
-                    let next = FocusOrder::step(scene.focus_order, scene.focus_left_out, self.focus, forward);
+                    let next = self.tab_stop(scene, self.focus, forward);
                     self.set_focus(next);
                     if let Some(target) = next.and_then(|id| scene.targets.get(id as usize))
                         && target.control.kind == Kind::Field
@@ -3701,8 +3702,20 @@ impl Controls {
         });
     }
 
+    pub(crate) fn tab_stop(&self, scene: &Scene<'_>, current: Option<u32>, forward: bool) -> Option<u32> {
+        let follower = self
+            .focus_follower
+            .filter(|_| current.or(self.focus).is_none())
+            .and_then(|id| scene.targets.iter().position(|target| target.identity == id))
+            .map(|at| at as u32);
+        follower.filter(|at| forward && scene.focus_order.contains(at)).or_else(|| {
+            FocusOrder::step(scene.focus_order, scene.focus_left_out, current.or(follower), forward)
+        })
+    }
+
     pub(crate) fn set_focus(&mut self, next: Option<u32>) {
         if self.focus != next {
+            self.focus_follower = None;
             self.pending_field = None;
             self.has_marked_text = false;
             self.focus = next;
@@ -3961,6 +3974,7 @@ impl Controls {
 #[derive(Default)]
 pub struct CapturedInstances {
     ids: [Option<crate::identity::InstanceId>; 18],
+    focus_path: Vec<(u32, crate::identity::InstanceId)>,
     drag_anchor: Option<crate::session::LazyAnchor>,
     press_anchor: Option<crate::session::LazyAnchor>,
 }
@@ -4190,6 +4204,9 @@ impl Controls {
                 id.and_then(|i| instances.get(i as usize))
                     .map(|i| i.identity)
             }),
+            focus_path: std::iter::successors(self.focus, |&at| instances.get(at as usize)?.parent.filter(|&up| up < at))
+                .filter_map(|at| Some((at, instances.get(at as usize)?.identity)))
+                .collect(),
             drag_anchor: None,
             press_anchor: None,
         }
@@ -4268,7 +4285,12 @@ impl Controls {
         self.hover_color = color;
         self.pinches[0].instance = magnify;
         self.pinches[1].instance = rotate;
-        self.focus_is_removed |= self.focus.is_some() && focus.is_none();
+        if self.focus.is_some() && focus.is_none() {
+            self.focus_is_removed = true;
+            let is_gone = |id| instances.iter().all(|instance| instance.identity != id);
+            let gone = captured.focus_path.iter().rev().find(|(_, id)| is_gone(*id));
+            self.focus_follower = gone.and_then(|&(at, _)| instances.get(at as usize)).map(|next| next.identity);
+        }
         self.focus = focus;
         self.hover = hover;
         if let Some((p, id)) = self.press.as_mut().zip(press) {

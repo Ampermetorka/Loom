@@ -4879,9 +4879,7 @@ impl<'doc> Page<'doc> {
         self.sync_controls()?;
         let interaction = self.interaction.as_mut().ok_or(Error::PageFault)?;
         let scene = interaction.view.scene().ok_or(Error::PageFault)?;
-        Ok(crate::controls::keyboard::FocusOrder::step(
-            scene.focus_order, scene.focus_left_out, current, forward,
-        ))
+        Ok(interaction.controls.tab_stop(&scene, current, forward))
     }
 
     pub fn editor_stop(&mut self, current: Option<u32>, forward: bool) -> Result<(Option<u32>, bool)> {
