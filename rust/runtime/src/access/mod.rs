@@ -19,7 +19,7 @@ pub use allowed::{Allowed, allowed};
 pub use code_cells::{CodeCell, CodeCells, code_cells};
 pub(crate) use code_cells::entry as code_entry;
 pub use fields::is_secret;
-pub(crate) use fields::{has_secret_name, is_masked, is_private};
+pub(crate) use fields::{has_secret_name, is_masked, is_private, is_user_name};
 pub use fields::{SpokenField, private_content, spoken_field};
 pub use hosted::{HostedPart, HostedTold, HostedValue};
 pub use links::{TextLink, is_shown_link, shown_rows, text_links};

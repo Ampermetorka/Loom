@@ -121,6 +121,28 @@ final class MacPagePrivateInputTests: XCTestCase, PageEvents {
         }
     }
 
+    func testAFieldOfANameTellsTheSystemSoWhileItHasTheKeys() throws {
+        guard #available(macOS 11.0, *) else { return }
+        let source = """
+            state name = ""
+            state note = ""
+            VStack {
+                TextField("Name", text: $name).contentType("username").id("name")
+                TextField("Note", text: $note).id("note")
+            }
+            """
+        try open(source) { host, window, _ in
+            XCTAssertNil(host.contentType)
+            XCTAssertTrue(host.focusField(id: "name", selectAll: false))
+            XCTAssertEqual(host.contentType, .username)
+            XCTAssertTrue(host.focusField(id: "note", selectAll: false))
+            XCTAssertNil(host.contentType)
+            XCTAssertTrue(host.focusField(id: "name", selectAll: false))
+            window.makeFirstResponder(nil)
+            XCTAssertNil(host.contentType)
+        }
+    }
+
     func testACodeFieldTakesTheDigits() throws {
         try open(#"CodeField(count: 4).secretField("pin").frame(width: 204, height: 40).id("code")"#) { host, _, _ in
             XCTAssertTrue(host.focusField(id: "code", selectAll: false))

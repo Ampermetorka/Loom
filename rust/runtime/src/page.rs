@@ -5132,10 +5132,12 @@ impl<'doc> Page<'doc> {
         const SECRET: u32 = 1;
         const SECURE_ENTRY: u32 = 2;
         const ROMAN_KEYBOARD: u32 = 4;
+        const USER_NAME: u32 = 8;
         let Some(at) = self.focus() else { return SECRET };
         let mut guard = if self.types_secret() { SECRET } else { 0 };
         if access::is_masked(&self.session, at).unwrap_or(true) { guard |= SECURE_ENTRY | ROMAN_KEYBOARD }
         if self.is_code(at) { guard |= ROMAN_KEYBOARD }
+        if access::is_user_name(&self.session, at).unwrap_or(false) { guard |= USER_NAME }
         guard
     }
 

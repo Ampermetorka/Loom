@@ -499,6 +499,7 @@ fn a_direct_page_tells_the_host_how_to_guard_what_is_typed() {
     assert_eq!(field(""), (2, 0));
     assert_eq!(field(".secure()"), (0, 7));
     assert_eq!(field(".secure(false)"), (2, 0));
+    assert_eq!(field(".contentType(\"username\")"), (2, 8));
     assert_eq!(words("TextField(\"Field\").secretField(\"pin\").id(\"field\")", "field"), (0, 1));
     assert_eq!(words("TextField(\"Field\").secure().secretField(\"pin\").id(\"field\")", "field"), (0, 7));
     assert_eq!(words("CodeField(count: 4).id(\"code\")", "code"), (0, 4));

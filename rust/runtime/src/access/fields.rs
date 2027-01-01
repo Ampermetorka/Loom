@@ -4,6 +4,7 @@ use super::{
     key,
 };
 use crate::controls::{
+    batch::TextContentType,
     field::TextEdit,
     field_label::{LINE_LIMIT, field_prefix},
 };
@@ -41,6 +42,12 @@ pub(crate) fn is_private(session: &Session<'_>, instance: u32) -> Result<bool> {
     let content = last(properties(session, instance)?, key::CONTENT_TYPE);
     let content = content.map_or(Ok(String::new()), |p| session.values().text(p.value))?;
     Ok(is_code || private_content(&content) || is_secret(session, instance)?)
+}
+
+pub(crate) fn is_user_name(session: &Session<'_>, instance: u32) -> Result<bool> {
+    let kind = last(properties(session, instance)?, key::CONTENT_TYPE);
+    let kind = kind.map_or(Ok(String::new()), |p| session.values().text(p.value))?;
+    Ok(TextContentType::parse(&kind) == Some(TextContentType::Username))
 }
 
 pub fn spoken_field<'a>(session: &'a Session<'_>, page: &'a PageLayout, node: &AccessNode) -> Result<Option<SpokenField<'a>>> {

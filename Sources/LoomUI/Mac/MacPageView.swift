@@ -1394,7 +1394,7 @@ extension LoomMacPageView: LoomHitRoutingHost, LoomOverlayEffectHost, LoomBusyHo
     }
 }
 
-extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextInputClient, WindowTextEditor, NSUserInterfaceValidations {
+extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextInputClient, NSTextContent, WindowTextEditor, NSUserInterfaceValidations {
     package var selectedPageText: (id: String, range: NSRange, text: String)? {
         guard var reply = session.handle?.observe([.string("selectionCopy"), .bool(true)]),
               let id = reply.text(), let start = reply.count(), let text = reply.text() else { return nil }
@@ -1451,6 +1451,13 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextInp
         return window.makeFirstResponder(self)
     }
 
+    @available(macOS 11.0, *) package var contentType: NSTextContentType? {
+        get {
+            guard window?.firstResponder === self, var reply = editing?.body, reply.text() != nil, let guards = reply.count() else { return nil }
+            return guards & 8 != 0 ? .username : nil
+        }
+        set {}
+    }
     package func guardTyping(focused: Bool? = nil) {
         guard guardsTyping || holdsSecureEntry else { return }
         var reply = focused ?? (window?.firstResponder === self) ? editing?.body : nil
