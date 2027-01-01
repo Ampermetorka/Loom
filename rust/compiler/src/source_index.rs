@@ -55,6 +55,13 @@ pub fn scan_calls(
         while args.first().is_some_and(|t| t.kind == TokenKind::Symbol("(")) {
             opens += 1;
             args = &args[1..];
+            if opens == 1
+                && let [label, colon, rest @ ..] = args
+                && matches!(label.kind, TokenKind::Ident(_))
+                && colon.kind == TokenKind::Symbol(":")
+            {
+                args = rest;
+            }
         }
         let Some((literal, rest)) = args.split_first() else {
             continue;
@@ -121,4 +128,23 @@ Text(host.tr(("Skip")))"#;
     let mut keys = Vec::new();
     scan(source, |key, line| keys.push((key.to_owned(), line)), |_| {}).unwrap();
     assert_eq!(keys, [("Missing".into(), 1), ("Done".into(), 2), ("Files_other".into(), 3)]);
+}
+
+#[test]
+fn labeled_localization_keys_keep_their_call_lines_and_arguments() {
+    let source = r#"state key = "Settings.Title"
+VStack {
+    Text(l10n(key: "Settings.Titel"))
+    Text("📋 \(tr(key: "Menu.Open"))")
+    Text(l10nPlural(
+        key: ("Chat.Members"), count: 2))
+    Text(l10n(key: key))
+    Text(l10n(key: "Prefix." + key))
+}"#;
+    let mut calls = Vec::new();
+    scan_calls(source, |key, count, line| calls.push((key.to_owned(), count, line)), |_| {}).unwrap();
+    assert_eq!(
+        calls,
+        [("Settings.Titel".into(), 0, 3), ("Menu.Open".into(), 0, 4), ("Chat.Members_other".into(), 1, 5)]
+    );
 }
