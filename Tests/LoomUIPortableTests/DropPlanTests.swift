@@ -1,5 +1,4 @@
 import XCTest
-import LoomCompiler
 import LoomCore
 import LoomGeometry
 @testable import LoomUI
@@ -16,17 +15,6 @@ final class DropPlanTests: XCTestCase {
         XCTAssertEqual(plain.files, ["/tmp/legacy.txt"])
         XCTAssertEqual(plain.text, "")
         XCTAssertEqual(plain.kinds, DropKinds.files)
-    }
-
-    private func elements(_ source: String) throws -> [String: Element] {
-        let runtime = LoomTestPage(document: try LoomCompiler.compile(source))
-        var found: [String: Element] = [:]
-        func visit(_ e: Element) {
-            if !e.style.id.isEmpty { found[e.style.id] = e }
-            e.children.forEach(visit)
-        }
-        visit(runtime.root)
-        return found
     }
 
     func testTheShieldCoversEveryDropTargetInsideTheView() {
@@ -52,21 +40,5 @@ final class DropPlanTests: XCTestCase {
         var flat = LoomDropShieldPlan()
         flat.cover(CGRect(x: 10, y: 10, width: 0, height: 20), kinds: DropKinds.files)
         XCTAssertNil(flat.area(in: bounds))
-    }
-
-    func testOnlyVisibleEnabledDropTargetsNeedTheShield() throws {
-        let e = try elements("""
-        state seen = ""
-        VStack {
-            Rect().frame(width: 10, height: 10).id("drop").onDrop { seen = "drop" }
-            Rect().frame(width: 10, height: 10).id("hover").onDropHover { seen = "hover" }
-            Rect().frame(width: 10, height: 10).id("off").onDrop { seen = "off" }.disabled(true)
-            Rect().frame(width: 10, height: 10).id("hidden").onDrop { seen = "hidden" }.hidden(true)
-            Rect().frame(width: 10, height: 10).id("plain")
-        }
-        """)
-        let ids = ["drop", "hover", "off", "hidden", "plain"]
-        XCTAssertEqual(try ids.filter { LoomDropShieldPlan.covers(try XCTUnwrap(e[$0]), isShown: true) }, ["drop", "hover"])
-        XCTAssertFalse(LoomDropShieldPlan.covers(try XCTUnwrap(e["drop"]), isShown: false))
     }
 }

@@ -111,7 +111,7 @@ extension Screen {
         return true
     }
 
-    func landText(_ text: String, on e: Element, at p: CGPoint) -> Bool {
+    func landText(_ text: String, at p: CGPoint) -> Bool {
         guard drawsRustPage, hostedPage != nil else { return false }
         let last = Self.rustTypist
         takeRustKeys(except: self)

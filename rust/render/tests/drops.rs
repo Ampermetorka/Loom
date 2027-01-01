@@ -408,6 +408,32 @@ ZStack(alignment: .topLeading) {
 }
 
 #[test]
+fn the_shield_covers_a_turned_view_where_it_is_drawn() {
+    let source = r#"
+ZStack(alignment: .topLeading) {
+    Rect().frame(width: 40, height: 10).margin(leading: 100, top: 100).rotation(90).aboveNatives().onDrop { }
+}.frame(width: 400, height: 300)
+"#;
+    let mut page = page(source, Trust::App);
+    let area = page.drop_shield(Frame { x: 0., y: 0., width: 400., height: 300. }).unwrap().unwrap().area;
+    let rounded = [area.x, area.y, area.width, area.height].map(f64::round);
+    assert_eq!(rounded, [115., 85., 10., 40.]);
+}
+
+#[test]
+fn a_raised_view_hides_the_field_under_it_from_a_dropped_text() {
+    let source = r#"
+ZStack(alignment: .topLeading) {
+    TextField("a").frame(width: 200, height: 40)
+    Rect().frame(width: 100, height: 40).aboveNatives().dropKinds("files").onDrop { }
+}.frame(width: 400, height: 300)
+"#;
+    let mut page = page(source, Trust::App);
+    assert!(page.text_drop_at(Point { x: 50., y: 20. }).unwrap().is_none());
+    assert!(page.text_drop_at(Point { x: 150., y: 20. }).unwrap().is_some());
+}
+
+#[test]
 fn a_timer_started_by_hover_preserves_the_earlier_drag_effect() {
     use loom_runtime::host::Effect;
 

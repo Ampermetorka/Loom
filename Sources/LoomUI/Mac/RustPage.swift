@@ -1367,7 +1367,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
         return reply.byte().map { $0 != 0 }
     }
     func shield(in bounds: CGRect) -> LoomDropShieldPlan? {
-        guard view.rustDeferredLayout, var reply = answer([.string("dropShield"), .double(bounds.minX), .double(bounds.minY), .double(bounds.width), .double(bounds.height)]) else { return nil }
+        guard view.rustDeferredLayout, var reply = answer([.string("dropShield"), .double(bounds.minX), .double(bounds.minY), .double(bounds.width), .double(bounds.height), .bool(display.raisesInScrolls)]) else { return nil }
         var plan = LoomDropShieldPlan()
         if let kinds = reply.byte(), let x = reply.double(), let y = reply.double(), let w = reply.double(), let h = reply.double() { plan.cover(CGRect(x: x, y: y, width: w, height: h), kinds: kinds) }
         return plan

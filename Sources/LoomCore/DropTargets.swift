@@ -34,11 +34,6 @@ public struct LoomDropShieldPlan {
 
     public init() {}
 
-    public static func covers(_ element: Element, isShown: Bool) -> Bool {
-        let style = element.style
-        return isShown && (style.onDrop != nil || style.onDropHover != nil) && !style.disabled && !style.hidden
-    }
-
     public mutating func cover(_ frame: CGRect, kinds: UInt8) {
         union = union.union(frame)
         self.kinds |= kinds

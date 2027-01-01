@@ -2967,7 +2967,7 @@ impl ControlPage {
     pub fn drop_shield(
         &self,
         bounds: crate::model::Frame,
-        is_raised: impl Fn(u32) -> bool,
+        mut is_raised: impl FnMut(u32) -> bool,
     ) -> Option<super::drops::DropShield> {
         let mut plan = super::drops::DropShieldPlan::default();
         let mut shown = vec![0];
@@ -2978,7 +2978,7 @@ impl ControlPage {
                 continue;
             }
             if node.above_natives && super::drops::is_shielded(node, target, is_raised(index)) {
-                plan.cover(self.absolute_frame(index), target.drop_kinds);
+                plan.cover(self.drawn_frame(index)?, target.drop_kinds);
             }
             for range in [node.pinned_children, node.children] {
                 let edges = range.slice(&self.edges)?;

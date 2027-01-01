@@ -18,6 +18,8 @@ extension LoomView {
 
     private static func scrollsDown(_ e: Element) -> Bool { e.kind == .scroll }
 
+    @_spi(LoomDesktop) public var raiseHost: Int { (raisesInScrolls ? 1 : 0) | (liftsOverMedia ? 2 : 0) }
+
     @_spi(LoomDesktop) public var contentOverMedia: [Element] { overMedia.elements }
 
     @_spi(LoomDesktop) public func raisedSpace(of e: Element) -> LoomRaisedSpace? {
@@ -52,8 +54,7 @@ extension LoomView {
             shaped[Int(truncatingIfNeeded: id)] = (layer, shape)
         }
         func identity(_ e: Element?) -> Value { e.flatMap { raisedIdentities[ObjectIdentifier($0)] } ?? .null }
-        let host = (raisesInScrolls ? 1 : 0) | (liftsOverMedia ? 2 : 0)
-        while var reply = page.observe([.string("foreground"), .double(p.x), .double(p.y), identity(scroll), identity(part), .int(host),
+        while var reply = page.observe([.string("foreground"), .double(p.x), .double(p.y), identity(scroll), identity(part), .int(raiseHost),
                                         .list(markedContent), .list(shaped.keys.sorted().map(Value.int)), .list(missed)]), let answer = reply.byte() {
             guard answer == 2, let id = reply.integer(8), let asked = shaped.removeValue(forKey: Int(truncatingIfNeeded: id)) else { return answer == 1 }
             if !asked.shape.takesPointer(at: asked.layer.view.convert(p, from: self)) { missed.append(.int(Int(truncatingIfNeeded: id))) }

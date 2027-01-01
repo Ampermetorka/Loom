@@ -98,6 +98,12 @@ fn wanted(page: &Snapshot<'_, '_>, values: &Values<'_>, at: u32, host: u64, mark
     }
 }
 
+pub(super) fn drawn(page: &mut Page<'_>, host: u64) -> Option<Set<u32>> {
+    let page = page.snapshot().ok()?;
+    let (values, marked) = (page.session.values(), Set::default());
+    Some((0..page.session.instances().len() as u32).filter(|&at| wanted(&page, &values, at, host, &marked).is_some()).collect())
+}
+
 /// The views a press may belong to: those of the plane of `scroll`, or of the root.
 /// With `part`, only views drawn over it and outside it: a native view inside that part
 /// already lies under everything else of the part.

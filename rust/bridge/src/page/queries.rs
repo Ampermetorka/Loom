@@ -471,7 +471,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         }
         return Some(w.0);
     }
-    if matches!(request.first(), Some(Input::Text("hitIDs" | "hitRows" | "hitTargets" | "hitDrag" | "hitStrip" | "hitPager" | "hitPress" | "hitPressOrTap" | "control" | "takesClick" | "tap" | "menu" | "menuText" | "inlineAction" | "concealed" | "fieldAt" | "fieldTakesPress" | "tokenAt" | "wheelTargets" | "hostTargets" | "horizontalSwipe" | "cursor" | "pointer" | "text"))) {
+    if matches!(request.first(), Some(Input::Text("hitIDs" | "hitRows" | "hitTargets" | "hitDrag" | "hitStrip" | "hitPager" | "hitPress" | "hitPressOrTap" | "control" | "takesClick" | "tap" | "menu" | "menuText" | "inlineAction" | "concealed" | "fieldAt" | "fieldTakesPress" | "textDrop" | "tokenAt" | "wheelTargets" | "hostTargets" | "horizontalSwipe" | "cursor" | "pointer" | "text"))) {
         live.page.follow_session(live.surface, &mut live.metrics).ok()?;
     }
     let page = &mut live.page;
@@ -1414,9 +1414,22 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         [Input::Text("hostsEmitters"), seconds, lifetime, particles] => {
             page.set_hosts_emitters(Some(EmitterBudget { seconds: number(seconds)?, lifetime: number(lifetime)?, particles: number(particles)? }));
         }
-        [Input::Text("dropShield"), x, y, width, height] => {
+        [Input::Text("dropShield"), x, y, width, height, ref window @ ..] => {
             let area = loom_runtime::model::Frame { x: number(x)?, y: number(y)?, width: number(width)?, height: number(height)? };
-            if let Some(shield) = page.drop_shield(area).ok()? {
+            let shield = match *window {
+                [Input::Bool(in_scrolls)] => {
+                    use loom_render::planes::{ABOVE, Planes, Raised};
+                    let raised = if in_scrolls { Raised::InScrolls } else { Raised::OutsideScrolls };
+                    let (mut planes, mut path) = (Planes::new(Vec::new(), raised), Vec::new());
+                    page.drop_shield_where(area, |session, instance| planes.of(session, instance, &mut path) == ABOVE)
+                }
+                [Input::Int(host)] => {
+                    let raised = super::raised::drawn(page, host as u64)?;
+                    page.drop_shield_where(area, |_, instance| raised.contains(&instance))
+                }
+                _ => page.drop_shield(area),
+            }.ok()?;
+            if let Some(shield) = shield {
                 w.byte(shield.kinds.bits())?;
                 w.floats(&[shield.area.x, shield.area.y, shield.area.width, shield.area.height])?;
             }
@@ -2207,6 +2220,14 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         }
         [Input::Text("presentMoves"), Input::Bool(throughout), Input::Bool(offscreen)] => {
             live.moves.present(page, throughout, offscreen, &mut w)?;
+        }
+        [Input::Text("textDrop"), x, y] => {
+            let hit = page.text_drop_at(Point { x: number(x)?, y: number(y)? }).ok()??;
+            let identity = page.snapshot().ok()?.session.instances().get(hit.instance as usize)?.identity;
+            let taken = page.takes_dropped(hit.instance, loom_runtime::controls::drops::DropKinds::TEXT);
+            if !taken && !page.search_clears(identity, hit.point, live.surface.grid.factor).ok()? {
+                w.byte(1)?;
+            }
         }
         [Input::Text("fieldAt"), Input::Int(kind), x, y] => {
             let point = Point { x: number(x)?, y: number(y)? };
@@ -6642,6 +6663,36 @@ fn drop_registration_tracks_mounted_handlers() {
     for show in [false, true, false] {
         assert_eq!(super::step(id, Some(&motion_tests::packet(Some(show), None)), Output::Advance).state, crate::DONE);
         assert_eq!(query(id, &[Input::Text("takesDrops")]).unwrap(), [u8::from(show)]);
+    }
+    assert!(crate::free(id));
+}
+
+#[test]
+fn a_page_tells_which_field_takes_a_dropped_text() {
+    let id = super::motion_tests::test_page(r#"
+        ZStack(alignment: .topLeading) { VStack(spacing: 0) {
+            TextField("a").frame(width: 100, height: 40)
+            TextField("b").frame(width: 100, height: 40).dropKinds("text").onDrop { }
+            TextField("c").secure(true).frame(width: 100, height: 40)
+            TextField("d").disabled(true).frame(width: 100, height: 40)
+            Rect().frame(width: 100, height: 40)
+        } }.fillWidth().fillHeight()
+    "#);
+    for (row, takes) in [(0, true), (1, false), (2, false), (3, false), (4, false)] {
+        let y = Input::Double(f64::from(row) * 40. + 20.);
+        assert_eq!(query(id, &[Input::Text("textDrop"), Input::Double(50.), y]) == Some(vec![1]), takes, "{row}");
+    }
+    assert!(crate::free(id));
+}
+
+#[test]
+fn a_drop_shield_leaves_out_a_target_that_a_window_scrolls_under_hosted_views() {
+    let id = super::motion_tests::test_page(r#"
+        ScrollView { Rect().frame(width: 80, height: 40).aboveNatives().onDropHover { } }
+    "#);
+    for (window, shields) in [(Input::Bool(false), false), (Input::Bool(true), true), (Input::Int(0), false), (Input::Int(1), true), (Input::Null, true)] {
+        let area = [Input::Text("dropShield"), Input::Double(0.), Input::Double(0.), Input::Double(200.), Input::Double(200.), window];
+        assert_eq!(!query(id, &area).unwrap().is_empty(), shields);
     }
     assert!(crate::free(id));
 }

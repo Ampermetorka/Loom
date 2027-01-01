@@ -3320,7 +3320,10 @@ impl<'doc> Page<'doc> {
         let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
         let scene = state.view.scene().ok_or(Error::PageFault)?;
         let mut walk = crate::controls::hit::HitWalk::default();
-        let found = walk.first(&scene.tree, scene.root, point, |hit| scene.targets[hit.instance as usize].takes_press());
+        let mut cover = crate::controls::hit::NativeCover::new(scene.tree.nodes.iter().any(|node| node.above_natives));
+        let found = walk.first(&scene.tree, scene.root, point, |hit| {
+            !cover.hides(scene.tree.nodes, &scene.targets, hit.instance, |_| true) && scene.targets[hit.instance as usize].takes_press()
+        });
         let Some(hit) = found else { return Ok(None) };
         let (node, values) = (self.session.instances()[hit.instance as usize], self.session.values());
         let target = &scene.targets[hit.instance as usize];
@@ -4612,12 +4615,28 @@ impl<'doc> Page<'doc> {
             .is_some_and(|state| state.view.takes_drops()))
     }
 
+    pub fn takes_dropped(&self, instance: u32, kinds: DropKinds) -> bool {
+        self.interaction
+            .as_ref()
+            .and_then(|state| state.view.targets().get(instance as usize))
+            .is_some_and(|target| accepts(target, kinds))
+    }
+
     pub fn drop_shield(&mut self, bounds: crate::model::Frame) -> Result<Option<DropShield>> {
+        self.drop_shield_where(bounds, |_, _| true)
+    }
+
+    pub fn drop_shield_where(
+        &mut self,
+        bounds: crate::model::Frame,
+        mut is_raised: impl FnMut(&Session<'_>, u32) -> bool,
+    ) -> Result<Option<DropShield>> {
         self.sync_controls()?;
+        let session = &self.session;
         Ok(self
             .interaction
             .as_ref()
-            .and_then(|state| state.view.drop_shield(bounds, |_| true)))
+            .and_then(|state| state.view.drop_shield(bounds, |instance| is_raised(session, instance))))
     }
 
     fn refuses_drag(&self, contents: &DropContents) -> bool {
