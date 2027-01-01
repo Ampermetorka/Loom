@@ -868,6 +868,7 @@ const ANIMATED_TEXT: u32 = 1 << 11;
 const FIXED_LETTERS: u32 = 1 << 16;
 const FIXED_DIGITS: u32 = 1 << 17;
 const SLIDING_TEXT: u32 = 1 << 18;
+const SMOOTHED_TEXT: u32 = 1 << 19;
 const TEXT_EDITS: u32 = 12;
 const LIFT_ROOT: u64 = u64::MAX - 130;
 const LOWER_ROOT: u64 = u64::MAX;
@@ -2919,6 +2920,9 @@ impl Presenter {
                             let field_look = field.as_ref().map(|label| (label.align, label.suffix, label.centers_lines));
                             let hint_turns = s.layout.fields.aligns_by_writing_direction && s.layout.layout.tree.n(cmd.element).has(loom_runtime::layout::tree::bit::RTL)
                                 && field.as_ref().is_some_and(|label| label.hint && label.align == loom_runtime::layout::style::Align::Start);
+                            if field.as_ref().is_some_and(|label| !label.hint) {
+                                style.flags |= SMOOTHED_TEXT;
+                            }
                             let field_lines = field.and_then(|label| label.lines);
                             style.args[2] = f64::from(field_lines.map_or(single_line, |lines| lines.single_line()));
                             let name = |v| if let Value::String(i) = v { values.string(i).unwrap_or("") } else { "" };

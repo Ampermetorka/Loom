@@ -729,7 +729,7 @@ fn typed_label(page: &Snapshot<'_, '_>, cmd: &loom_runtime::display::Command, fr
     let mut query = Node { identity: identity | 8 << 40, instance: cmd.instance, resource: page.resources, ..Node::default() };
     let ink = loom_render::runtime::packed(label.color, 1.);
     place_label(&mut query, labels, 0, &label.text, font, None, None, ink, area, scale, scale == 1., false)?;
-    query.style.flags = label.align as u32;
+    query.style.flags = label.align as u32 | super::SMOOTHED_TEXT;
     Some(Some(query))
 }
 

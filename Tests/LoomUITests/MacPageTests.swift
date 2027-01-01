@@ -3617,6 +3617,47 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(host.session.value(of: "query"), .string("language"))
     }
 
+    func testTypedLettersHaveTheWeightOfANativeField() throws {
+        let document = try LoomCompiler.compile("""
+            state query = "language"
+            VStack(spacing: 0) {
+                SearchField("Search", text: $query).frame(width: 230, height: 30)
+                TextField("Name", text: $query).frame(width: 230, height: 30)
+                Text("language")
+            }
+            """)
+        let app = LoomApplicationPage(id: "typed", document: document, context: context(.light, "typed"), initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 230, height: 90), trust: .app)
+        defer { app.page?.close() }
+        app.startSources()
+        app.platformView.updateNow()
+        func letters(_ layer: CALayer) -> [CATextLayer] {
+            ((layer as? CATextLayer).map { $0.string as? String == "language" ? [$0] : [] } ?? []) + (layer.sublayers ?? []).flatMap(letters)
+        }
+        func native(_ text: CATextLayer) throws -> Int {
+            let layer = CATextLayer()
+            (layer.bounds, layer.contentsScale, layer.string, layer.font) = (text.bounds, text.contentsScale, text.string, text.font)
+            (layer.fontSize, layer.foregroundColor, layer.alignmentMode) = (text.fontSize, text.foregroundColor, text.alignmentMode)
+            (layer.truncationMode, layer.allowsFontSubpixelQuantization) = (text.truncationMode, true)
+            return try weight(layer, smooths: true)
+        }
+        func weight(_ layer: CALayer, smooths: Bool = false) throws -> Int {
+            let size = layer.bounds.size
+            let context = try XCTUnwrap(CGContext(data: nil, width: Int(size.width) * 2, height: Int(size.height) * 2, bitsPerComponent: 8, bytesPerRow: 0,
+                                                  space: LoomRasterSpace.sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.scaleBy(x: 2, y: 2)
+            context.setShouldSmoothFonts(smooths)
+            layer.draw(in: context)
+            return try XCTUnwrap(context.makeImage()?.dataProvider?.data as Data?).reduce(0) { $0 + Int($1) }
+        }
+        let typed = try letters(XCTUnwrap(app.platformView.layer)).filter { $0.truncationMode == .end }
+        XCTAssertGreaterThanOrEqual(typed.count, 2)
+        for text in typed.prefix(2) {
+            XCTAssertGreaterThan(try weight(text), 0)
+            XCTAssertEqual(Double(try weight(text)), Double(try native(text)), accuracy: 10)
+        }
+    }
+
     func testTheHostSetsTheInsetOfPlainFields() throws {
         let document = try LoomCompiler.compile("""
             state name = "language"
