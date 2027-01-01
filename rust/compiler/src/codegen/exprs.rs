@@ -813,6 +813,9 @@ impl Codegen<'_> {
             let message = format!("{name} has nothing to compare and is empty; write {name}(a, b) or {name}(list)");
             self.push_input(message, l, scope, false, Some("bad-constant"));
         }
+        if f == Builtin::Range {
+            self.lint_empty_range(args, scope, l);
+        }
         if self.lints
             && matches!(f, Builtin::RegexMatches | Builtin::RegexExtract | Builtin::RegexFindAll)
             && let Some(pattern) = args.get(1)
