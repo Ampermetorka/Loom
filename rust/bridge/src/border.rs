@@ -3561,38 +3561,6 @@ extern "C" fn loom_picture_layer_path(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_picture_layer_ink_state(id: u64, operation: u32, value: f64, color: crate::picture_layer::Pixel) -> bool {
-    guard(false, || crate::picture_layer::context::state(id, operation, value, color))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_picture_layer_ink_transform(id: u64, transform: crate::picture_layer::Transform) -> bool {
-    guard(false, || crate::picture_layer::context::transform(id, transform))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_picture_layer_ink_bounds(id: u64) -> crate::picture_layer::context::Bounds {
-    guard(Default::default(), || crate::picture_layer::context::bounds(id))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_picture_layer_ink_shape(
-    id: u64,
-    operation: u32,
-    kind: u32,
-    frame: crate::picture_layer::Rect,
-    width: f64,
-    numbers: *const f64,
-    count: usize,
-) -> bool {
-    guard(false, || {
-        lend(readable_empty(numbers, count), count, |path| {
-            path.is_some_and(|path| crate::picture_layer::context::shape(id, operation, kind, frame, width, path))
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_picture_layer_pixels(
     id: u64,
     rows: crate::picture::Rows,
@@ -3620,27 +3588,6 @@ extern "C" fn loom_picture_layer_pixels(
     })
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn loom_picture_layer_ink_image(
-    id: u64,
-    rows: crate::picture::Rows,
-    pixels: *const u8,
-    length: usize,
-    operation: u32,
-    frame: crate::picture_layer::Rect,
-) -> bool {
-    guard(false, || {
-        lend(pixels, length, |bytes| {
-            bytes
-                .and_then(|data| {
-                    loom_pixels::Image::new(data, rows.width, rows.height, rows.stride)
-                })
-                .is_some_and(|image| {
-                    crate::picture_layer::context::image(id, image, operation, frame)
-                })
-        })
-    })
-}
 
 #[unsafe(no_mangle)]
 extern "C" fn loom_clock_timeline_step(

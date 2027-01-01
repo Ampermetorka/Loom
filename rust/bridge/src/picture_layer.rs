@@ -108,15 +108,12 @@ pub(crate) fn open(frame: Rect, requested: Option<f64>) -> Option<Canvas> {
     Some(Canvas { answer, frame, scale, width, height })
 }
 
+fn with_layer<T>(id: u64, work: impl FnOnce(&mut Vec<PictureLayer>) -> Option<T>) -> Option<T> {
+    find::<Layers>(id).and_then(|handle| handle.0.lock().ok().and_then(|mut stack| work(&mut stack)))
+}
+
 fn change(id: u64, work: impl FnOnce(&mut Vec<PictureLayer>) -> Option<()>) -> bool {
-    find::<Layers>(id).is_some_and(|handle| {
-        handle
-            .0
-            .lock()
-            .ok()
-            .and_then(|mut stack| work(&mut stack))
-            .is_some()
-    })
+    with_layer(id, work).is_some()
 }
 
 #[repr(C)]

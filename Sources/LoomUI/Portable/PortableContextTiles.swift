@@ -33,7 +33,7 @@ final class LoomContextPaintTiles {
                     paintedPixels += drawn.layout.width * drawn.layout.height
                     let context = LoomContextCanvas(layer: drawn.layer, texts: texts)
                     context.scale(x: scale, y: scale)
-                    plan.replay(on: context, dirtyRect: tile.frame.rect)
+                    plan.replay(on: context, dirtyRect: tile.frame.rect); context.flush()
                     canvas = drawn
                 }
             case LOOM_TILE_RETIRE:

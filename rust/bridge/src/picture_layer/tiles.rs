@@ -79,7 +79,8 @@ pub(crate) fn next(id: u64, did_paint: bool, canvas: u64) -> Tile {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::picture_layer::{Pixel, context::{shape as ink_shape, state as ink_state}, open};
+    use crate::picture_layer::{context::batch, open};
+    use loom_render::context::codec::{Reader, Writer};
 
     #[test]
     fn prepare_opens_lazily_and_next_completes_painted_and_failed_tiles() {
@@ -97,8 +98,16 @@ mod tests {
         let paint = next(id, false, 0);
         assert_eq!(paint.kind, 1);
         let canvas = open(paint.device, None).unwrap();
-        assert!(ink_state(canvas.answer.id, 2, 0., Pixel { blue: 0., green: 0., red: 1., alpha: 1. }));
-        assert!(ink_shape(canvas.answer.id, 1, 0, paint.device, 0., &[]));
+        let mut w = Writer::new();
+        w.u64(canvas.answer.id);
+        w.u32(2);
+        w.u8(3);
+        for v in [0., 0., 1., 1.] { w.f64(v); }
+        w.u8(9);
+        w.u8(1);
+        w.u8(0);
+        w.frame(paint.device.into());
+        assert!(batch(&mut Reader::new(&w.into_bytes())).is_some());
         let update = next(id, true, canvas.answer.id);
         assert_eq!((update.kind, update.width, update.height), (4, 20, 20));
         assert_ne!(update.pixels.id, 0);

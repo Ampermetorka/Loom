@@ -147,11 +147,6 @@
     "loom_picture_host_draw",
     "loom_picture_layer_border",
     "loom_picture_layer_gradient",
-    "loom_picture_layer_ink_bounds",
-    "loom_picture_layer_ink_image",
-    "loom_picture_layer_ink_shape",
-    "loom_picture_layer_ink_state",
-    "loom_picture_layer_ink_transform",
     "loom_picture_layer_open",
     "loom_picture_layer_path",
     "loom_picture_layer_pixels",
@@ -346,11 +341,6 @@
     "loom_picture_host_draw",
     "loom_picture_layer_border",
     "loom_picture_layer_gradient",
-    "loom_picture_layer_ink_bounds",
-    "loom_picture_layer_ink_image",
-    "loom_picture_layer_ink_shape",
-    "loom_picture_layer_ink_state",
-    "loom_picture_layer_ink_transform",
     "loom_picture_layer_open",
     "loom_picture_layer_path",
     "loom_picture_layer_pixels",
@@ -486,9 +476,6 @@
   ],
   "selectors": [
     "loom_color_parse.mode",
-    "loom_picture_layer_ink_image.operation",
-    "loom_picture_layer_ink_shape.operation",
-    "loom_picture_layer_ink_state.operation",
     "loom_screen_inputs.mode"
   ]
 }

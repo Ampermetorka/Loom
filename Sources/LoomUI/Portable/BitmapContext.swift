@@ -27,13 +27,24 @@ final class LoomBitmapContext: LoomDrawingContext {
         let start = ops.count; emit(tag); write(&ops); stateOpCount += 1; stateOps.append(contentsOf: ops[start...])
         if invalidates { cached = nil }
     }
-    private static func int<T: FixedWidthInteger>(_ v: T, into b: inout [UInt8]) { for s in stride(from: 0, to: T.bitWidth, by: 8) { b.append(UInt8(truncatingIfNeeded: v >> s)) } }
-    private static func f64(_ v: CGFloat, into b: inout [UInt8]) { int(Double(v).bitPattern, into: &b) }
-    private static func rect(_ r: CGRect, into b: inout [UInt8]) {
-        if r.isNull { b.append(0) } else if r.isInfinite { b.append(2) }
-        else { b.append(1); [r.origin.x, r.origin.y, r.size.width, r.size.height].forEach { f64($0, into: &b) } }
+    static func int<T: FixedWidthInteger>(_ v: T, into b: inout [UInt8]) { for s in stride(from: 0, to: T.bitWidth, by: 8) { b.append(UInt8(truncatingIfNeeded: v >> s)) } }
+    static func f64(_ v: CGFloat, into b: inout [UInt8]) { int(Double(v).bitPattern, into: &b) }
+    static func frame(_ r: CGRect, into b: inout [UInt8]) { [r.minX, r.minY, r.width, r.height].forEach { f64($0, into: &b) } }
+    private static func rect(_ r: CGRect, into b: inout [UInt8]) { if r.isNull { b.append(0) } else if r.isInfinite { b.append(2) } else { b.append(1); [r.origin.x, r.origin.y, r.size.width, r.size.height].forEach { f64($0, into: &b) } } }
+    static func affine(_ t: CGAffineTransform, into b: inout [UInt8]) { [t.a, t.b, t.c, t.d, t.tx, t.ty].forEach { f64($0, into: &b) } }
+    static func grid(_ g: LoomPixelGrid, into b: inout [UInt8]) { [g.width, g.height, g.bytesPerRow, g.pixels.count].forEach { int(UInt32($0), into: &b) }; b.append(contentsOf: g.pixels) }
+    static func path(_ p: CGPath, into b: inout [UInt8]) {
+        int(UInt32(p.elements.count), into: &b)
+        for e in p.elements {
+            switch e {
+            case let .move(pt): b.append(0); f64(pt.x, into: &b); f64(pt.y, into: &b)
+            case let .line(pt): b.append(1); f64(pt.x, into: &b); f64(pt.y, into: &b)
+            case let .curve(a, c, d): b.append(2); [a.x, a.y, c.x, c.y, d.x, d.y].forEach { f64($0, into: &b) }
+            case .close: b.append(3)
+            }
+        }
     }
-    private static func affine(_ t: CGAffineTransform, into b: inout [UInt8]) { [t.a, t.b, t.c, t.d, t.tx, t.ty].forEach { f64($0, into: &b) } }
+    static func render(_ b: [UInt8]) -> [UInt8]? { try? loom_picture_context_render(b, b.count).bytes() }
 
     private func queryState() -> State {
         if let cached { return cached }
@@ -46,7 +57,7 @@ final class LoomBitmapContext: LoomDrawingContext {
         Self.int(stateHandle, into: &b); Self.int(UInt32(width), into: &b); Self.int(UInt32(height), into: &b)
         Self.int(stateOpCount, into: &b); b.append(contentsOf: stateOps)
         stateOps.removeAll(keepingCapacity: true); stateOpCount = 0
-        guard let bytes = try? loom_picture_context_render(b, b.count).bytes() else { return fallback }
+        guard let bytes = Self.render(b) else { return fallback }
         var r = LoomRustReader(bytes)
         guard let id = r.integer(8), let ctm = readAffine(&r), let device = readAffine(&r),
               let tag = r.byte(), let clip: CGRect = (tag == 0 ? .null : tag == 2 ? .infinite : tag == 1 ? r.rect() : nil),
@@ -83,20 +94,7 @@ final class LoomBitmapContext: LoomDrawingContext {
     func addRect(_ rect: CGRect) { hasPath = true; emitState(10, invalidates: false) { Self.rect(rect, into: &$0) } }
     func addRects(_ rects: [CGRect]) { rects.forEach(addRect) }
 
-    func addPath(_ path: CGPath) {
-        hasPath = true
-        emitState(11, invalidates: false) { b in
-            Self.int(UInt32(path.elements.count), into: &b)
-            for e in path.elements {
-                switch e {
-                case let .move(p): b.append(0); Self.f64(p.x, into: &b); Self.f64(p.y, into: &b)
-                case let .line(p): b.append(1); Self.f64(p.x, into: &b); Self.f64(p.y, into: &b)
-                case let .curve(a, b2, c): b.append(2); [a.x, a.y, b2.x, b2.y, c.x, c.y].forEach { Self.f64($0, into: &b) }
-                case .close: b.append(3)
-                }
-            }
-        }
-    }
+    func addPath(_ path: CGPath) { hasPath = true; emitState(11, invalidates: false) { Self.path(path, into: &$0) } }
 
     func clip(to rect: CGRect) { hasPath = false; emitState(12) { Self.rect(rect, into: &$0) } }
     func clip(to rect: CGRect, cornerRadius: CGFloat) { hasPath = false; emitState(13) { Self.rect(rect, into: &$0); Self.f64(cornerRadius, into: &$0) } }
@@ -131,9 +129,9 @@ final class LoomBitmapContext: LoomDrawingContext {
     func makeImage() -> LoomPixelImage? {
         var b: [UInt8] = [0]; b.reserveCapacity(18 + ops.count + images.reduce(0) { $0 + 16 + $1.pixels.count })
         Self.int(UInt32(width), into: &b); Self.int(UInt32(height), into: &b); b.append(packedRows ? 1 : 0); Self.int(UInt32(images.count), into: &b)
-        for g in images { Self.int(UInt32(g.width), into: &b); Self.int(UInt32(g.height), into: &b); Self.int(UInt32(g.bytesPerRow), into: &b); Self.int(UInt32(g.pixels.count), into: &b); b.append(contentsOf: g.pixels) }
+        for g in images { Self.grid(g, into: &b) }
         Self.int(opCount, into: &b); b.append(contentsOf: ops)
-        guard let bytes = try? loom_picture_context_render(b, b.count).bytes() else { return nil }
+        guard let bytes = Self.render(b) else { return nil }
         var r = LoomRustReader(bytes)
         guard r.flag() == true, let w = r.count(), let h = r.count(), let stride = r.count(), let n = r.count(), let pixels = r.take(n) else { return nil }
         return LoomPixelGrid(width: w, height: h, bytesPerRow: stride, pixels: pixels).image

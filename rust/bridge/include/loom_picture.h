@@ -58,19 +58,7 @@ typedef struct { uint32_t kind; double start_x, start_y, end_x, end_y; } LoomPic
 typedef struct { LoomPicturePixel fill, stroke; double width, miter, start, end; uint32_t cap, join; bool even_odd; } LoomPicturePathStyle;
 bool loom_picture_layer_gradient(uint64_t layer, LoomPictureTransform transform, LoomPictureCorners clip, LoomPictureGradient line, const float *_Nullable bgra, size_t components, const double *_Nullable places, size_t stops);
 bool loom_picture_layer_path(uint64_t layer, LoomPictureTransform transform, LoomPicturePathStyle style, const double *_Nullable elements, size_t count);
-enum { LOOM_INK_SAVE, LOOM_INK_RESTORE, LOOM_INK_FILL_COLOR, LOOM_INK_STROKE_COLOR, LOOM_INK_WIDTH, LOOM_INK_CAP, LOOM_INK_JOIN };
-bool loom_picture_layer_ink_state(uint64_t layer, uint32_t operation, double value, LoomPicturePixel color);
-bool loom_picture_layer_ink_transform(uint64_t layer, LoomPictureTransform transform);
-typedef struct { LoomPictureRect frame; double scale; } LoomInkBounds;
-LoomInkBounds loom_picture_layer_ink_bounds(uint64_t layer);
-enum { LOOM_INK_CLIP, LOOM_INK_FILL, LOOM_INK_STROKE, LOOM_INK_DASH };
-enum { LOOM_INK_RECT, LOOM_INK_ELLIPSE, LOOM_INK_PATH };
-bool loom_picture_layer_ink_shape(uint64_t layer, uint32_t operation, uint32_t kind, LoomPictureRect rect,
-                                  double width, const double *_Nullable elements, size_t count);
-enum { LOOM_INK_MASK, LOOM_INK_TEXT, LOOM_INK_IMAGE };
 bool loom_picture_layer_pixels(uint64_t layer, LoomPictureRows rows, const uint8_t *_Nonnull pixels, size_t length, LoomPictureRect frame,
                                LoomPictureTransform transform, uint32_t flags, LoomPicturePixel tint, LoomPictureCorners clip, float opacity);
-bool loom_picture_layer_ink_image(uint64_t layer, LoomPictureRows rows, const uint8_t *_Nonnull pixels, size_t length,
-                                 uint32_t operation, LoomPictureRect frame);
 LoomBridgeAnswer loom_picture_context_render(const uint8_t *_Nullable packet, size_t length);
 #endif
