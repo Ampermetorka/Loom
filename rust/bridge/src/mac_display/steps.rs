@@ -471,6 +471,7 @@ fn place_label(
         _ => 0.,
     };
     node.style.args = [f64::from(font), weight, 1., 0., 0., scale];
+    if labels.direct && design.is_some() { node.style.flags |= super::SHAPED_TEXT; }
     Some(())
 }
 
@@ -1000,16 +1001,46 @@ mod tests {
         let mut presenter = Presenter::default();
         for direct in [false, true] {
             presenter.direct_controls = direct;
-            let tree = crate::page::with_display(id, |s, labels| presenter.collect_frame(s, 2., &mut None, Some(labels)))
-                .flatten()
-                .unwrap();
+            let tree = crate::page::with_display(id, |s, labels| {
+                labels.direct = direct;
+                presenter.collect_frame(s, 2., &mut None, Some(labels))
+            }).flatten().unwrap();
             let nodes = || tree.nodes.iter().map(|(_, n)| n);
+            for label in nodes().filter(|n| n.style.kind == 9) {
+                assert_eq!(label.style.flags & super::super::SHAPED_TEXT != 0, direct, "{}", label.name);
+            }
             assert!(!nodes().any(|n| n.style.kind == 13));
             assert_eq!(nodes().filter(|n| n.style.kind == 21 && n.style.flags & 4 != 0 && n.path.len() == 3).count(), 2);
             assert_eq!(nodes().filter(|n| n.style.kind == 20 && n.style.flags & 8 != 0).count(), 2);
             for label in ["60%", "40%", "1", "2"] {
                 assert!(nodes().any(|n| n.style.kind == 9 && n.name == label && n.resource_instance != 0), "{label}: {:?}", nodes().filter(|n| n.style.kind == 9).map(|n| &n.name).collect::<Vec<_>>());
             }
+        }
+        crate::free(id);
+    }
+
+    #[test]
+    fn a_direct_page_has_the_host_draw_only_the_labels_a_plain_layer_cannot() {
+        let document = test_document(
+            r##"state code = "12"
+            VStack {
+                CodeField(count: 4, code: $code).frame(width: 240, height: 56)
+                Segments(titles: ["Alpha", "Beta"], selected: 0).frame(width: 240, height: 32)
+            }"##,
+        );
+        let id = hosted_document(&document, 4);
+        for direct in [false, true] {
+            let mut presenter = Presenter::default();
+            presenter.direct_controls = true;
+            let tree = crate::page::with_display(id, |s, labels| {
+                labels.direct = direct;
+                presenter.collect_frame(s, 2., &mut None, Some(labels))
+            }).flatten().unwrap();
+            let shaped = |name| tree.nodes.iter().filter(move |(_, n)| n.style.kind == 9 && n.name == name)
+                .map(|(_, n)| n.style.flags & super::super::SHAPED_TEXT != 0).collect::<Vec<_>>();
+            assert_eq!(shaped("1"), [direct]);
+            assert_eq!(shaped("2"), [direct]);
+            assert_eq!(shaped("Alpha"), [false]);
         }
         crate::free(id);
     }
