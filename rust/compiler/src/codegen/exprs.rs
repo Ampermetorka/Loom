@@ -394,6 +394,16 @@ impl Codegen<'_> {
                 code.push(Instr::Unary(*op));
             }
             Ast::Binary(op, a, b) => {
+                if *op == BinaryOp::Or
+                    && let Ast::Binary(compare @ (BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge), ..) = &**a
+                    && let Ast::Literal(value @ (Value::String(_) | Value::Int(_))) = &**b
+                    && !matches!(value, Value::Int(0))
+                    && !value.text().is_empty()
+                    && let Some(at) = location_of(a)
+                {
+                    let message = format!("\"{}\" after || stands alone: when the comparison is false the result is this value, which counts as true{}", value.text(), if *compare == BinaryOp::Eq { "; write x == a || x == b" } else { "" });
+                    self.push_input(message, at, scope, false, Some("bad-constant"));
+                }
                 if self.unrolling > 0
                     && matches!(op, BinaryOp::Eq | BinaryOp::Ne)
                     && let Some(present) = self.presence(a, b, scope)
