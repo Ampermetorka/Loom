@@ -1,4 +1,4 @@
-use super::{panes, window::settle};
+use super::{door::{Door, Doors}, panes, window::settle};
 use gpui::{PinchEvent, TouchPhase, Window};
 use safer_ffi::prelude::*;
 use std::cell::Cell;
@@ -11,7 +11,7 @@ const ENDED: u32 = 2;
 const CANCELLED: u32 = 3;
 
 thread_local! {
-    static HOOK: Cell<Option<Hook>> = const { Cell::new(None) };
+    static HOOK: Door<Hook> = const { Door::new() };
 }
 
 #[cfg(target_os = "linux")]
@@ -37,9 +37,10 @@ fn magnification(delta: f32) -> f32 {
 
 pub fn listen(window: &mut Window) {
     window.on_mouse_event(|e: &PinchEvent, phase, window, cx| {
-        let Some(hook) = HOOK.get().filter(|_| phase.bubble()) else { return };
-        let turn = turned(e.phase);
+        if !phase.bubble() { return; }
         panes::enter(window);
+        let Some(hook) = HOOK.get() else { return };
+        let turn = turned(e.phase);
         hook(false, code(e.phase), e.position.x.into(), e.position.y.into(), magnification(e.delta));
         if let Some((phase, degrees)) = turn {
             hook(true, code(phase), e.position.x.into(), e.position.y.into(), degrees);
@@ -54,7 +55,7 @@ pub fn loom_host_on_pinch(change: extern "C" fn(bool, u32, f32, f32, f32)) {
 }
 
 pub(super) fn forget() {
-    HOOK.take();
+    HOOK.set(None);
 }
 
 #[cfg(all(test, feature = "capture"))]

@@ -2042,6 +2042,7 @@ mod page_tests {
     mod key_entry;
     mod search_field;
     mod search_focus;
+    mod seated;
     mod time_picker;
 
     #[test]

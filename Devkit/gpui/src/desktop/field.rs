@@ -1,4 +1,4 @@
-use super::{panes, window::settle};
+use super::{door::{Door, Doors}, panes, window::settle};
 use gpui::{
     App, Bounds, Div, FocusHandle, InputHandler, InteractiveElement, Pixels, Point, Stateful, UTF16Selection, Window, bounds,
     point, px, size,
@@ -112,7 +112,7 @@ struct Native {
 }
 
 thread_local! {
-    static HOOKS: Cell<Option<Hooks>> = const { Cell::new(None) };
+    static HOOKS: Door<Hooks> = const { Door::new() };
     static FIELD: RefCell<Field> = RefCell::default();
     static NATIVE: RefCell<Native> = RefCell::default();
 }

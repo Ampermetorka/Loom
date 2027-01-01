@@ -1569,6 +1569,9 @@ pub(super) fn receive(id: u64, asked: Asked<'_>) -> super::LoomBridgeAnswer {
             let shown = events.iter().any(|input| matches!(input.event, Control::Wheel { .. })).then(|| field_room(&live.page)).flatten();
             let turns_field = live.page.offer_field_wheel(shown);
             let held = live.page.holds_live_scroll();
+            if program {
+                live.metrics.pointer_hit = live.hosted_press(&events);
+            }
             if clicked { live.prepare_selection(); }
             let revision = loop {
                 let tap = |_, local: Option<Point>, _| Tap { local: local.unwrap_or_default(), window, modifiers };
@@ -1629,6 +1632,7 @@ pub(super) fn receive(id: u64, asked: Asked<'_>) -> super::LoomBridgeAnswer {
                 }
                 retry = true;
             };
+            live.metrics.pointer_hit = None;
             let revision = if turns_field && live.page.take_field_wheel(shown, surface, &mut live.metrics).ok()? {
                 changed = true;
                 live.page.snapshot().ok()?.revision
@@ -2037,7 +2041,7 @@ pub(super) fn act_on_page(id: u64, revision: u64, row: u32, action: u32, data: O
             })?;
             if live.metrics.missing { return None; }
             track_editor(live);
-            let unanswered = if live.calls.is_none() { live.page.take_unhandled_link() } else { None };
+            let unanswered = if live.is_led_by_host() { live.page.take_unhandled_link() } else { None };
             let snap = live.page.snapshot().ok()?;
             super::selection::check(&mut live.selection, &snap, &live.metrics);
             let mut out = frame::Writer(super::state::outcome(live, before, frame::Writer(Vec::new()))?);

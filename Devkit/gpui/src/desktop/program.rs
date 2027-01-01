@@ -1,5 +1,6 @@
 mod access;
 mod drops;
+mod guest;
 mod input;
 mod menu;
 mod popup;
@@ -157,6 +158,7 @@ struct Running {
     menu: Option<MenuPage>,
     popup: RefCell<Option<popup::Popup>>,
     is_inner: bool,
+    is_guest: bool,
     number: u64,
 }
 
@@ -170,7 +172,12 @@ struct Own {
 
 impl Drop for Running {
     fn drop(&mut self) {
-        loom_bridge::loom_bridge_free(self.id);
+        if self.is_guest {
+            loom_bridge::tell_page_host(self.id);
+            loom_bridge::unseat_page(self.id);
+        } else {
+            loom_bridge::loom_bridge_free(self.id);
+        }
     }
 }
 
@@ -202,6 +209,7 @@ impl Drop for Shown {
 
 #[cfg(feature = "capture")]
 pub use steps::Mouse;
+pub(super) use guest::{enter, invite, leave, swap, uninvite};
 pub use loom_strings::characters;
 
 #[derive(Clone)]
@@ -229,10 +237,18 @@ impl Page {
         Self::begin(Opening { bytes, trust, state, functions, environment, view, sounds, fonts: &fonts }, own)
     }
 
-    fn begin(opening: Opening<'_>, Own { background, panels, menu, program, is_inner }: Own) -> Result<Self, String> {
+    fn begin(opening: Opening<'_>, own: Own) -> Result<Self, String> {
         let view = opening.view;
-        let (id, slots) = loom_bridge::open_page(opening)?;
-        let page = Self(Rc::new(Running {
+        let page = Self::new(loom_bridge::open_page(opening)?, view, own, false);
+        page.with(|page| page.set_keeps_tooltip(true));
+        page.tick();
+        page.command(&[Input::Text("projectChanges"), Input::List(&[])]);
+        page.command(&[Input::Text("resume")]);
+        Ok(page)
+    }
+
+    fn new((id, slots): (u64, Vec<String>), view: View, Own { background, panels, menu, program, is_inner }: Own, is_guest: bool) -> Self {
+        Self(Rc::new(Running {
             id,
             slots,
             background,
@@ -256,13 +272,9 @@ impl Page {
             menu,
             popup: RefCell::default(),
             is_inner,
+            is_guest,
             number: access::number(is_inner),
-        }));
-        page.with(|page| page.set_keeps_tooltip(true));
-        page.tick();
-        page.command(&[Input::Text("projectChanges"), Input::List(&[])]);
-        page.command(&[Input::Text("resume")]);
-        Ok(page)
+        }))
     }
 
     pub fn embed(&self, slot: &str, document: Within<'_>, program: impl Program + 'static) -> Result<Self, String> {
@@ -419,6 +431,9 @@ impl Page {
     fn tell(&self) {
         if self.0.is_told.replace(true) {
             return;
+        }
+        if self.0.is_guest {
+            loom_bridge::tell_page_host(self.0.id);
         }
         for _ in 0..MOST_CALLS {
             let answer = self.0.answers.borrow_mut().pop_front();
@@ -606,6 +621,9 @@ impl Page {
     }
 
     fn frame(&self, size: [f32; 2], scale: f32, time: f64) {
+        if self.0.is_guest {
+            self.look_as_told();
+        }
         let view = self.0.view.get();
         let [is_active, is_key] = if view.is_capturing { [true; 2] } else { [window::loom_host_active(), window::is_key_window()] };
         let [reduces_transparency, blurs] = self.0.panels.drawn(self.0.system.get().reduces_transparency);

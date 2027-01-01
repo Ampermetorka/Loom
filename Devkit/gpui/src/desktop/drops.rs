@@ -1,4 +1,4 @@
-use super::{panes, window::settle};
+use super::{door::{Door, Doors}, panes, window::settle};
 use gpui::{App, ClipboardEntry, ClipboardItem, DragMoveEvent, ExternalContent, ExternalContentKinds, ExternalPaths, FileDropEvent, InteractiveElement, MouseButton, Pixels, Point, Window};
 use safer_ffi::prelude::*;
 use std::{
@@ -51,8 +51,8 @@ const DROPPED: u32 = 1;
 const LEFT: u32 = 2;
 
 thread_local! {
-    static HOOKS: Cell<Option<Hooks>> = const { Cell::new(None) };
-    static CARRY: Cell<Option<Carry>> = const { Cell::new(None) };
+    static HOOKS: Door<Hooks> = const { Door::new() };
+    static CARRY: Door<Carry> = const { Door::new() };
     static PICTURE: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     static INSIDE: Cell<bool> = const { Cell::new(false) };
     static LANDS: Cell<bool> = const { Cell::new(false) };
@@ -187,30 +187,30 @@ pub fn accept<E: InteractiveElement>(element: E) -> E {
     element
         .on_mouse_up_out(MouseButton::Left, |_, window, cx| leave(window, cx))
         .on_drag_move(|event: &DragMoveEvent<ExternalPaths>, window, cx| {
+            panes::enter(window);
             if let Some(hooks) = HOOKS.get() {
-                panes::enter(window);
                 enter(event.drag(cx), hooks);
                 change(MOVED, event.event.position, window, cx);
             }
         })
         .on_drop(|paths: &ExternalPaths, window, cx| {
+            panes::enter(window);
             if let Some(hooks) = HOOKS.get() {
-                panes::enter(window);
                 land(paths, hooks);
                 INSIDE.set(false);
                 change(DROPPED, window.mouse_position(), window, cx);
             }
         })
         .on_drag_move(|event: &DragMoveEvent<ExternalContent>, window, cx| {
+            panes::enter(window);
             if let Some(hook) = CARRY.get() {
-                panes::enter(window);
                 enter_content(event.drag(cx).kinds(), hook);
                 change(MOVED, event.event.position, window, cx);
             }
         })
         .on_drop(|content: &ExternalContent, window, cx| {
-            let Some((hook, item)) = CARRY.get().zip(content.item()) else { return };
             panes::enter(window);
+            let Some((hook, item)) = CARRY.get().zip(content.item()) else { return };
             if let Some((text, picture)) = parts(item) {
                 carry(text, picture, hook);
                 INSIDE.set(false);
@@ -246,8 +246,8 @@ pub(super) fn drop_with(path: fn(&str), change: extern "C" fn(u32, f32, f32), ca
 }
 
 pub(super) fn drop_no_more() {
-    HOOKS.take();
-    CARRY.take();
+    HOOKS.set(None);
+    CARRY.set(None);
     INSIDE.take();
 }
 

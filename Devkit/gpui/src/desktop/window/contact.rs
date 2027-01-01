@@ -1,5 +1,7 @@
 pub(in crate::desktop) mod flight;
 
+#[cfg(all(test, feature = "capture"))]
+use super::Doors;
 use super::{MOMENTUM, SHOWN, STAGING, NEXT, Shown, Why, frame_log, frame_time, input, page_size, stage, step};
 use gpui::{App, MouseMoveEvent, Pixels, Point, Window};
 use loom_render::presentation::Motion;

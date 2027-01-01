@@ -1,4 +1,4 @@
-use super::{panes, pointer, window};
+use super::{door::{Door, Doors}, panes, pointer, window};
 use gpui::{AnyWindowHandle, MouseButton, MouseDownEvent, Pixels, Point, Window};
 use safer_ffi::prelude::*;
 use std::cell::Cell;
@@ -22,7 +22,7 @@ pub(super) struct Press {
 
 thread_local! {
     pub(super) static PRESS: Cell<Option<Press>> = const { Cell::new(None) };
-    static SCROLLS: Cell<Option<extern "C" fn(f32, f32) -> bool>> = const { Cell::new(None) };
+    static SCROLLS: Door<extern "C" fn(f32, f32) -> bool> = const { Door::new() };
 }
 
 fn speed(way: f32) -> f32 {

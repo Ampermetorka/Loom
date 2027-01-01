@@ -1,4 +1,4 @@
-use super::field;
+use super::{door::{Door, Doors}, field};
 use gpui::KeyDownEvent;
 use safer_ffi::prelude::*;
 use std::cell::{Cell, RefCell};
@@ -26,7 +26,7 @@ enum Release {
 }
 
 thread_local! {
-    static RELEASED: Cell<Option<Release>> = const { Cell::new(None) };
+    static RELEASED: Door<Release> = const { Door::new() };
     static HELD: RefCell<Vec<Held>> = const { RefCell::new(Vec::new()) };
     static MODIFIERS: Cell<u32> = const { Cell::new(0) };
 }

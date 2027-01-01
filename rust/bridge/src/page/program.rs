@@ -274,13 +274,83 @@ fn told(answer: LoomBridgeAnswer) -> Option<Vec<u8>> {
     bytes
 }
 
+#[derive(Default)]
+pub(super) struct Seat {
+    is_led: bool,
+    outcomes: Vec<Vec<u8>>,
+}
+
+impl LivePage {
+    pub(super) fn is_led_by_host(&self) -> bool {
+        self.calls.is_none() && self.seat.as_ref().is_none_or(|seat| !seat.is_led)
+    }
+
+    pub(super) fn keep_outcome(&mut self, outcome: &[u8]) {
+        if let Some(seat) = self.seat.as_mut().filter(|seat| seat.is_led) {
+            seat.outcomes.push([outcome, &[0; 4]].concat());
+        }
+    }
+
+    fn outcomes(&mut self) -> Option<Vec<Vec<u8>>> {
+        let mut outcomes = std::mem::take(&mut self.seat.as_mut()?.outcomes);
+        if let Some(link) = self.page.take_unhandled_link() {
+            let session = self.page.session();
+            let mut out = frame::Writer(Vec::new());
+            out.u32(session.animation_ms())?;
+            out.floats(&[session.next_deadline().unwrap_or(f64::INFINITY)])?;
+            out.u32(0)?;
+            out.u32(0)?;
+            out.string(&link)?;
+            outcomes.push(out.0);
+        }
+        Some(outcomes)
+    }
+}
+
+pub fn seat_page(id: u64) -> Option<Vec<String>> {
+    with_live(id, |live| {
+        if live.calls.is_some() || live.seat.is_some() {
+            return None;
+        }
+        live.seat = Some(Seat::default());
+        let document = live.page.session().document();
+        let name = |slot: &StateSlot| document.constants.string(slot.name).unwrap_or_default().to_owned();
+        Some(document.slots.iter().map(name).collect())
+    })
+}
+
+pub fn unseat_page(id: u64) {
+    with_live(id, |live| live.seat.take());
+}
+
+pub fn tell_page_host(id: u64) {
+    let taken = with_live(id, |live| {
+        let asker = live.metrics.hosted.as_ref()?.asker;
+        Some((asker, live.outcomes()?))
+    });
+    let Some((asker, outcomes)) = taken else { return };
+    for mut outcome in outcomes {
+        asker.ask_with(host::OUTCOME, &mut outcome, |_| Some(()));
+    }
+}
+
+fn lead<T>(id: u64, work: impl FnOnce() -> T) -> T {
+    let turn = |is_led| with_live(id, |live| Some(live.seat.as_mut()?.is_led = is_led));
+    let is_seated = turn(true).is_some();
+    let done = work();
+    if is_seated {
+        turn(false);
+    }
+    done
+}
+
 pub fn command_page(id: u64, command: &[Input<'_>]) -> Option<Vec<u8>> {
     let handle = find::<PageHandle>(id)?;
-    told(state::command(id, &handle, Asked::Tree(Input::List(command))))
+    lead(id, || told(state::command(id, &handle, Asked::Tree(Input::List(command)))))
 }
 
 pub fn input_page(id: u64, input: &[Input<'_>]) -> Option<Vec<u8>> {
-    told(interaction::receive(id, Asked::Tree(Input::List(input))))
+    lead(id, || told(interaction::receive(id, Asked::Tree(Input::List(input)))))
 }
 
 pub fn ask_page(id: u64, question: &[Input<'_>]) -> Option<Vec<u8>> {
@@ -330,7 +400,7 @@ pub fn spoken_items(id: u64, reads_sensitive: bool, area: loom_runtime::model::F
 
 pub fn act_on_spoken(id: u64, revision: u64, part: u32, request: &[Input<'_>]) -> bool {
     const TOLD: u32 = 14;
-    told(interaction::act_on_page(id, revision, part, TOLD, Some(Asked::Tree(Input::List(request))))).is_some()
+    lead(id, || told(interaction::act_on_page(id, revision, part, TOLD, Some(Asked::Tree(Input::List(request)))))).is_some()
 }
 
 pub fn selected_text(id: u64) -> Option<String> {

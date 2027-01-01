@@ -162,7 +162,7 @@ fn a_hidden_window_that_is_asked_again_closes() {
 #[test]
 fn another_window_closes_and_the_main_one_stays_hidden() {
     open(|cx, main| {
-        loom_host_open_window(1, c"Other".into(), 200., 100., false, false);
+        loom_host_open_window(1, c"Other".into(), 200., 100., false, false, 0);
         cx.update(window::open_asked);
         cx.run_until_parked();
         let other = panes::handle(1).unwrap();
@@ -178,7 +178,7 @@ fn without_an_icon_the_main_window_hides_while_another_window_is_open_and_the_pr
         open(|cx, main| {
             let id = if floats { 2 } else { 1 };
             icon_shown(false);
-            loom_host_open_window(id, c"Other".into(), 200., 100., floats, false);
+            loom_host_open_window(id, c"Other".into(), 200., 100., floats, false, 0);
             cx.update(window::open_asked);
             cx.run_until_parked();
             let other = panes::handle(id).unwrap();
@@ -211,7 +211,7 @@ fn without_an_icon_the_main_window_hides_while_another_window_is_open_and_the_pr
 fn activating_the_program_brings_the_window_back() {
     for from_other in [false, true] {
         open(|cx, main| {
-            loom_host_open_window(1, c"Other".into(), 200., 100., false, false);
+            loom_host_open_window(1, c"Other".into(), 200., 100., false, false, 0);
             cx.update(window::open_asked);
             cx.run_until_parked();
             let asked = if from_other { panes::handle(1).unwrap() } else { main };
@@ -229,7 +229,7 @@ fn activating_the_program_brings_the_window_back() {
 fn activating_the_program_shows_a_minimized_main_window_unless_another_window_is_activated_after_it() {
     for (minimized, other_after, comes) in [(false, false, false), (true, false, true), (true, true, false)] {
         open(|cx, main| {
-            loom_host_open_window(1, c"Other".into(), 200., 100., false, false);
+            loom_host_open_window(1, c"Other".into(), 200., 100., false, false, 0);
             cx.update(window::open_asked);
             cx.run_until_parked();
             let other = panes::handle(1).unwrap();
@@ -263,7 +263,7 @@ fn a_file_dropped_on_another_window_leaves_the_main_one_minimized() {
     }
     drops::loom_host_on_drop(path, change);
     open(|cx, main| {
-        loom_host_open_window(1, c"Other".into(), 200., 100., false, false);
+        loom_host_open_window(1, c"Other".into(), 200., 100., false, false, 0);
         cx.update(window::open_asked);
         cx.run_until_parked();
         let other = panes::handle(1).unwrap();
@@ -287,7 +287,7 @@ fn a_file_dropped_on_another_window_leaves_the_main_one_minimized() {
 #[test]
 fn activating_a_second_window_leaves_the_main_one_in_the_tray() {
     open(|cx, main| {
-        loom_host_open_window(1, c"Other".into(), 200., 100., false, false);
+        loom_host_open_window(1, c"Other".into(), 200., 100., false, false, 0);
         cx.update(window::open_asked);
         cx.run_until_parked();
         let other = panes::handle(1).unwrap();

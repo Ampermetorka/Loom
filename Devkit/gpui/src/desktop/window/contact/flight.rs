@@ -1,5 +1,5 @@
 use super::{NEXT, SHOWN, follows, stage, step};
-use super::super::{GLIDE_GENERATION, LIFT, STEP, now};
+use super::super::{Doors, GLIDE_GENERATION, LIFT, STEP, now};
 use gpui::{Pixels, Point, TouchEvent, TouchPhase, Window, App};
 use loom_render::{motion::Edges, presentation::{FlingCurve, Motion}};
 use std::{cell::{Cell, RefCell}, time::Instant};

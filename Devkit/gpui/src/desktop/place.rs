@@ -963,7 +963,7 @@ mod tests {
                 let mut asked = point(px(160.), px(120.));
                 for id in 41..44 {
                     loom_host_reframe_window(id, LoomWindowPlace { state: 0, x: asked.x.into(), y: asked.y.into(), width: 400., height: 300. });
-                    crate::desktop::panes::loom_host_open_window(id, c"Call".try_into().unwrap(), 400., 300., false, false);
+                    crate::desktop::panes::loom_host_open_window(id, c"Call".try_into().unwrap(), 400., 300., false, false, 0);
                     cx.update(|cx| crate::desktop::window::open_asked(cx));
                     cx.background_executor().timer(std::time::Duration::from_millis(500)).await;
                     cx.update(|cx| {

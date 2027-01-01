@@ -278,7 +278,7 @@ bool loom_host_run(const char *_Nonnull title, float width, float height,
 void loom_host_keep_shaders(const char *_Nonnull folder);
 void loom_host_title(const char *_Nonnull text);
 void loom_host_on_window(void (*_Nonnull shown)(uint32_t id), void (*_Nonnull closed)(uint32_t id));
-void loom_host_open_window(uint32_t id, const char *_Nonnull title, float width, float height, bool floats, bool borderless);
+void loom_host_open_window(uint32_t id, const char *_Nonnull title, float width, float height, bool floats, bool borderless, uint64_t page);
 void loom_host_close_window(uint32_t id);
 void loom_host_on_close(bool (*_Nonnull ask)(uint32_t id));
 typedef struct { uint32_t state; float x, y, width, height; } LoomWindowPlace;

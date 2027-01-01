@@ -57,7 +57,7 @@ mod tests {
         gpui_platform::application().run(|cx| {
             cx.spawn(async move |cx| {
                 for id in [51, 52] {
-                    panes::loom_host_open_window(id, c"Film".try_into().unwrap(), 400., 300., false, id == 52);
+                    panes::loom_host_open_window(id, c"Film".try_into().unwrap(), 400., 300., false, id == 52, 0);
                     cx.update(window::open_asked);
                     cx.background_executor().timer(Duration::from_millis(500)).await;
                 }

@@ -1,6 +1,6 @@
 pub(super) mod text;
 
-use super::{panes, screen_reader, window::settle};
+use super::{door::{Door, Doors}, panes, screen_reader, window::settle};
 use gpui::{
     A11ySubtreeBuilder, AccessibleAction, App, Bounds, Div, Element, ElementId, GlobalElementId,
     InspectorElementId, LayoutId, Pixels, Role, Stateful, Toggled, Window,
@@ -392,7 +392,7 @@ impl Drop for Tree {
 }
 
 thread_local! {
-    static PERFORM: Cell<Option<Performer>> = const { Cell::new(None) };
+    static PERFORM: Door<Performer> = const { Door::new() };
     static TREE: RefCell<Tree> = RefCell::default();
 }
 
@@ -1525,7 +1525,8 @@ mod tests {
         extern "C" fn capture(id: u64, part: u32, code: u32, _: f64, _: char_p::Raw) {
             CALLS.with_borrow_mut(|calls| calls.push((id, part, code)));
         }
-        let previous = PERFORM.replace(Some(Performer::Host(capture)));
+        let previous = PERFORM.get();
+        PERFORM.set(Some(Performer::Host(capture)));
         CALLS.with_borrow_mut(Vec::clear);
         #[cfg(target_os = "linux")]
         crate::desktop::pasteboard::BEGUN.take();

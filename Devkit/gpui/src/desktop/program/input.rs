@@ -169,6 +169,9 @@ impl Page {
     }
 
     pub(super) fn open_link(&self) {
+        if self.0.is_guest {
+            return;
+        }
         let link = with_page(self.0.id, |page| page.take_unhandled_link()).flatten();
         if !self.0.view.get().is_capturing && let Some(link) = link.as_deref().and_then(field::sanitized_c_box) {
             window::loom_host_open_url(link.as_ref());

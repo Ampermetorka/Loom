@@ -164,6 +164,7 @@ pub(super) fn outcome(live: &mut LivePage, before: u64, mut out: frame::Writer) 
     program::hear(live);
     let answered = code::effects(live)?;
     let session = live.page.session();
+    let (start, is_changed) = (out.0.len(), session.revision() != before);
     out.u32(session.animation_ms())?;
     out.floats(&[session.next_deadline().unwrap_or(f64::INFINITY)])?;
     changed_slots(&mut out, session, before)?;
@@ -182,6 +183,9 @@ pub(super) fn outcome(live: &mut LivePage, before: u64, mut out: frame::Writer) 
             out.u64(number)?;
             out.byte(lands.into())?;
         }
+    }
+    if is_changed || out.0[at..at + 4] != [0; 4] {
+        live.keep_outcome(&out.0[start..]);
     }
     Some(out.0)
 }
@@ -805,7 +809,7 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                         changed = true;
                     }
                     let left = if releases { live.page.take_unhandled_link() } else { None };
-                    let link = left.filter(|_| surface.renders_frames && live.calls.is_none());
+                    let link = left.filter(|_| surface.renders_frames && live.is_led_by_host());
                     live.page.miss_layers(Vec::new());
                     if let Some((window, topmost)) = policy {
                         live.page.check_press_target(window, topmost);
@@ -1041,7 +1045,7 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                         perform(live, surface, &[], &[], Output::Advance)?;
                     }
                     let drawn = live.page.revision().ok()?;
-                    if (live.display_link || live.calls.is_some()) && super::interaction::mark_field(live).is_none()
+                    if (live.display_link || !live.is_led_by_host()) && super::interaction::mark_field(live).is_none()
                         && (live.selection.is_none() || live.mark_selection().is_none()) {
                         live.page.mark_text(None, Vec::new());
                     }

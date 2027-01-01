@@ -1,4 +1,4 @@
-use super::{frame, idle, panes, window};
+use super::{door::{Door, Doors}, frame, idle, panes, window};
 use gpui::{App, DispatchPhase, LongPressEvent, Pixels, Point, TouchDragEvent, TouchPhase, Window};
 use loom_render::runtime::{FingerDrag, FingerEvent, FingerStep, Point as At, Reach};
 use safer_ffi::prelude::*;
@@ -24,7 +24,7 @@ const CANCELLED: u32 = 4;
 
 thread_local! {
     pub(super) static DRAG: Cell<FingerDrag> = Cell::default();
-    static HOOK: Cell<Option<Hook>> = const { Cell::new(None) };
+    static HOOK: Door<Hook> = const { Door::new() };
 }
 
 fn follow(kind: u32, x: f32, y: f32, hit: Hook, mut send: impl FnMut(u32, f32, f32, u32, u32)) -> bool {
@@ -73,8 +73,8 @@ fn follow(kind: u32, x: f32, y: f32, hit: Hook, mut send: impl FnMut(u32, f32, f
 
 fn tell(start: u32, phase: TouchPhase, position: Point<Pixels>, window: &mut Window, cx: &mut App) {
     idle::received();
-    let Some(hook) = HOOK.get() else { return };
     panes::enter(window);
+    let Some(hook) = HOOK.get() else { return };
     if phase == TouchPhase::Started {
         window::contact::finish();
         window::stop_fling(true);

@@ -1,4 +1,4 @@
-use super::{access, carry, drops, field, frame, group, held_keys, media, place, pointer, shader, stage, surface, window, wm};
+use super::{access, carry, drops, field, frame, group, held_keys, media, place, pointer, program, shader, stage, surface, window, wm};
 use gpui::{AnyWindowHandle, App, DisplayId, Window};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use safer_ffi::prelude::*;
@@ -19,6 +19,7 @@ struct Kept {
     place: place::Kept,
     pixels: media::PixelCache,
     pointer: pointer::Pointer,
+    program: Option<program::Page>,
     shader: shader::Store,
     stage: stage::Stage,
     surface: surface::Kept,
@@ -36,6 +37,7 @@ impl Kept {
         place::swap(&mut self.place);
         media::swap(&mut self.pixels);
         pointer::swap(&mut self.pointer);
+        program::swap(&mut self.program);
         shader::swap(&mut self.shader);
         stage::swap(&mut self.stage);
         surface::swap(&mut self.surface);
@@ -180,6 +182,7 @@ pub fn opened(id: u32, window: &Window) {
     } else {
         select(id);
     }
+    program::enter(id);
 }
 
 pub fn closed(id: u32) {
@@ -210,7 +213,7 @@ pub fn closed(id: u32) {
     match next {
         Some(next) if CURRENT.get() == id => select(next),
         Some(_) => {}
-        None if !is_opening() => return,
+        None if !is_opening() => return program::leave(),
         None => Kept::default().swap(),
     }
     drop(KEPT.with_borrow_mut(|kept| kept.remove(&id)));
@@ -233,6 +236,7 @@ pub fn failed(id: u32) {
 }
 
 fn gone(id: u32) {
+    program::uninvite(id);
     place::closed(id);
     if let Some(hooks) = HOOKS.get() {
         (hooks.closed)(id);
@@ -451,7 +455,10 @@ pub fn loom_host_on_close(ask: extern "C" fn(u32) -> bool) {
 }
 
 #[ffi_export]
-pub fn loom_host_open_window(id: u32, title: char_p::Ref<'_>, width: f32, height: f32, floats: bool, borderless: bool) {
+pub fn loom_host_open_window(id: u32, title: char_p::Ref<'_>, width: f32, height: f32, floats: bool, borderless: bool, page: u64) {
+    if page != 0 && !program::invite(id, page, [width, height]) {
+        return failed(id);
+    }
     if floats { place::make_floating(id); }
     if borderless { wm::make_borderless(id); }
     ASKED.with_borrow_mut(|asked| asked.push(Asked { id, title: title.to_str().to_owned(), width, height }));
@@ -502,7 +509,7 @@ pub fn loom_show_damage(on: bool) {
 
 #[cfg(all(test, feature = "capture"))]
 mod tests {
-    use super::{super::text, *};
+    use super::{super::{pinch, text, touch}, *};
     use gpui::{
         AppContext, Bounds, InputHandler, KeyDownEvent, KeyUpEvent, Keystroke, MouseMoveEvent, PlatformInput, RequestFrameOptions, TestAppContext,
         VisualTestContext, point, px, size,
@@ -588,12 +595,16 @@ mod tests {
     }
 
     fn two_panes(second_id: u32, test: impl FnOnce(&mut TestAppContext, AnyWindowHandle, AnyWindowHandle)) {
+        panes_in(|| TestAppContext::builder().with_text_system(gpui_platform::current_text_system()).build(), second_id, test);
+    }
+
+    fn panes_in(context: fn() -> TestAppContext, second_id: u32, test: impl FnOnce(&mut TestAppContext, AnyWindowHandle, AnyWindowHandle)) {
         let _guard = media::tests::exclusive();
         surface::recycle();
         window::install_hooks(frame, mouse, scroll, key);
         field::loom_host_text_input(edited, place, index);
         loom_host_on_window(shown, closed);
-        let mut cx = TestAppContext::builder().with_text_system(gpui_platform::current_text_system()).build();
+        let mut cx = context();
         let first = cx.open_window(size(px(480.), px(320.)), window::screen_view).into();
         let second = cx.open_window(size(px(300.), px(200.)), move |window, cx| window::pane_view(second_id, window, cx)).into();
         draw(&mut cx, first);
@@ -699,7 +710,7 @@ mod tests {
                 screens::loom_host_reframe_window(id, place);
             }
             for id in [7, 8] {
-                loom_host_open_window(id, c"Chat".into(), 400., 900., id == 7, false);
+                loom_host_open_window(id, c"Chat".into(), 400., 900., id == 7, false, 0);
             }
             cx.update(|cx| {
                 screens::move_asked(cx);
@@ -1085,10 +1096,293 @@ mod tests {
         });
     }
 
+    thread_local! { static TOLD: RefCell<Vec<(u64, Vec<u8>)>> = RefCell::default(); }
+
+    extern "C" fn answers(host: u64, kind: u32, request: u64, length: usize) {
+        if kind == 32 {
+            let mut bytes = vec![0; length];
+            assert!(loom_bridge::loom_bridge_read(request, bytes.as_mut_ptr(), length));
+            TOLD.with_borrow_mut(|told| told.push((host, bytes)));
+        } else if kind == 19 {
+            let reply = [b"LPI1\x06\x03\0\0\0\x01\x05".to_vec(), (LINK.len() as u32).to_le_bytes().to_vec(), LINK.into(), vec![0]].concat();
+            loom_bridge::loom_page_answer(request, reply.as_ptr(), reply.len());
+        } else if matches!(kind, 0 | 1 | 6 | 10 | 27) {
+            let reply = [b"LPI1\x06\x02\0\0\0".to_vec(), [40_i64, 16].map(|side| [vec![3], side.to_le_bytes().to_vec()].concat()).concat()].concat();
+            loom_bridge::loom_page_answer(request, reply.as_ptr(), reply.len());
+        }
+    }
+
+    fn page_of(host: u64, document: &str) -> u64 {
+        let int = |value: i64| [vec![3], value.to_le_bytes().to_vec()].concat();
+        let list = |items: &[Vec<u8>]| [vec![6], (items.len() as u32).to_le_bytes().to_vec(), items.concat()].concat();
+        let options = loom_compiler::Options {
+            trust: loom_compiler::Trust::App, prelude: None, libraries: &loom_compiler::libraries::Libraries::standard(),
+            resolver: None, source_id: None, lints: false, pixels: false,
+        };
+        let bytes = loom_compiler::compile(document, &options).unwrap().document.encoded().unwrap();
+        let surface = list(&[int(200), int(100), int(0), int(1), int(1), int(4096 | 512), vec![0], int(1)]);
+        let config = [b"LPI1".to_vec(), list(&[surface, list(&[]), list(&[]), vec![7, 0, 0, 0, 0], vec![0]])].concat();
+        let page = loom_bridge::loom_page_open_hosted(bytes.as_ptr(), bytes.len(), 2, config.as_ptr(), config.len(), host, Some(answers)).answer;
+        assert_eq!((page.state, page.reason), (0, 0));
+        page.id
+    }
+
+    fn open_pages(cx: &mut TestAppContext, pages: &[(u32, u64)]) {
+        for &(id, page) in pages {
+            loom_host_open_window(id, c"Page".into(), 200., 100., false, false, page);
+        }
+        cx.update(window::open_asked);
+        cx.run_until_parked();
+        for &(id, _) in pages {
+            draw(cx, handle(id).unwrap());
+        }
+        TOLD.take();
+        GOT.take();
+    }
+
+    fn click(cx: &mut TestAppContext, window: AnyWindowHandle) {
+        VisualTestContext::from_window(window, cx).simulate_click(point(px(100.), px(50.)), Default::default());
+        cx.run_until_parked();
+        draw(cx, window);
+    }
+
+    fn taps(page: u64) -> Option<String> {
+        loom_bridge::with_page_snapshot(page, |page| format!("{:?}", page.session.state()[0]))
+    }
+
+    const LINK: &str = "https://example.org/a?b=1";
+
+    const SECRET: &str = r#"TextField("Password").secure(true).secretField("password").frame(width: 90, height: 30).fillWidth().fillHeight()"#;
+    const TAPS: &str = "state taps = 0\nRect().fillWidth().fillHeight().onTap { taps = taps + 1; emit(\"tapped\", taps) }";
+
+    #[test]
+    fn a_window_with_a_page_keeps_its_input_and_the_host_keeps_the_rest() {
+        two(|cx, first, _| {
+            let pages = [page_of(7, TAPS), page_of(8, TAPS)];
+            open_pages(cx, &[(7, pages[0]), (8, pages[1])]);
+            let fresh = taps(pages[1]);
+            for (at, other, host) in [(0, 1, 7), (1, 0, 8)] {
+                let before = pages.map(taps);
+                click(cx, handle(host).unwrap());
+                let told = TOLD.take();
+                assert!(told.iter().all(|(to, _)| *to == u64::from(host)), "window {host}");
+                assert_eq!(told.iter().filter(|(_, told)| told.windows(6).any(|part| part == b"tapped")).count(), 1);
+                assert_ne!(taps(pages[at]), before[at]);
+                assert_eq!(taps(pages[other]), before[other]);
+                assert!(GOT.take().iter().all(|got| matches!(got, Got::Shown(_))), "the host is not asked about window {host}");
+            }
+            assert_ne!(taps(pages[1]), fresh);
+            let before = pages.map(taps);
+            moves(cx, first, 7.);
+            types(cx, first);
+            draw(cx, first);
+            let got = GOT.take();
+            assert!(got.contains(&Got::Move(0, 7.)) && got.contains(&Got::Frame(0, 480.)), "{got:?}");
+            assert!(TOLD.take().is_empty());
+            assert_eq!(pages.map(taps), before);
+            assert!(pages.into_iter().all(|page| loom_bridge::loom_bridge_free(page)));
+        });
+    }
+
+    #[test]
+    fn a_page_of_a_window_is_closed_once_and_by_its_host() {
+        two(|cx, first, _| {
+            let [stays, goes] = [page_of(7, TAPS), page_of(8, TAPS)];
+            open_pages(cx, &[(7, stays), (8, goes)]);
+            loom_host_open_window(9, c"Again".into(), 200., 100., false, false, stays);
+            assert_eq!(GOT.take(), [Got::Closed(9)], "a page stands in one window");
+            let window = handle(7).unwrap();
+            close(cx, window);
+            assert!(taps(stays).is_some(), "the window leaves the page to its host");
+            open_pages(cx, &[(9, stays)]);
+            click(cx, handle(9).unwrap());
+            assert!(!TOLD.take().is_empty());
+            assert!(loom_bridge::loom_bridge_free(goes) && taps(goes).is_none());
+            click(cx, handle(8).unwrap());
+            assert!(TOLD.take().is_empty());
+            for id in [8, 9] {
+                let window = handle(id).unwrap();
+                close(cx, window);
+            }
+            assert!(loom_bridge::loom_bridge_free(stays) && !loom_bridge::loom_bridge_free(stays));
+            loom_host_open_window(7, c"Late".into(), 200., 100., false, false, stays);
+            assert!(GOT.take().contains(&Got::Closed(7)), "a closed page opens no window");
+            moves(cx, first, 7.);
+            assert!(GOT.take().contains(&Got::Move(0, 7.)));
+        });
+    }
+
+    #[test]
+    fn a_secret_field_shields_its_window_while_another_one_draws() {
+        two(|cx, first, _| {
+            let pages = [page_of(7, SECRET), page_of(8, TAPS)];
+            open_pages(cx, &[(7, pages[0]), (8, pages[1])]);
+            let window = handle(7).unwrap();
+            click(cx, window);
+            for window in [first, handle(8).unwrap(), handle(7).unwrap(), first] {
+                draw(cx, window);
+                let shown = current();
+                for (id, is_secret) in [(7, true), (8, false), (0, false)] {
+                    loom_host_select_window(id);
+                    assert_eq!(is_shielded(), is_secret, "window {id} after {shown}");
+                }
+                loom_host_select_window(0);
+                assert!(shield(false), "a picture of the app stays covered");
+            }
+            let window = handle(7).unwrap();
+            close(cx, window);
+            loom_host_select_window(0);
+            assert!(!shield(false));
+            assert!(pages.into_iter().all(|page| loom_bridge::loom_bridge_free(page)));
+        });
+    }
+
+    #[test]
+    fn a_drop_a_pinch_and_a_held_finger_reach_the_window_under_them() {
+        use gpui::{ExternalContentKinds, FileDropEvent, LongPressEvent, PinchEvent, TouchPhase};
+        thread_local! { static HEARD: RefCell<Vec<String>> = RefCell::default(); }
+        fn heard(what: &str) {
+            HEARD.with_borrow_mut(|heard| heard.push(what.to_owned()));
+        }
+        extern "C" fn path(_: char_p::Raw) { heard("file") }
+        extern "C" fn change(_: u32, _: f32, _: f32) { heard("drag") }
+        extern "C" fn carry(_: bool, _: char_p::Raw, _: bool, _: char_p::Raw, _: usize) { heard("content") }
+        extern "C" fn pinch(_: bool, _: u32, _: f32, _: f32, _: f32) { heard("pinch") }
+        extern "C" fn finger(_: u32, _: f32, _: f32) -> touch::LoomHostFingerTarget { heard("finger"); Default::default() }
+
+        drops::loom_host_on_drop(path, change);
+        drops::loom_host_on_drop_content(carry);
+        pinch::loom_host_on_pinch(pinch);
+        touch::loom_host_on_finger(finger);
+        two(|cx, first, _| {
+            let page = page_of(7, r#"Rect().fillWidth().fillHeight().onDrop { emit("dropped", files, text) }"#);
+            open_pages(cx, &[(7, page)]);
+            let position = point(px(50.), px(50.));
+            let file = || gpui::ExternalPaths(vec!["/tmp/dropped.png".into()].into());
+            let text = || gpui::ClipboardItem::new_string("a dropped word".to_owned());
+            let drops = [
+                ("file", "dropped.png", [FileDropEvent::Entered { position, paths: file() }, FileDropEvent::Submit { position }]),
+                ("content", "a dropped word", [FileDropEvent::ContentEntered { position, kinds: ExternalContentKinds { text: true, image: false } }, FileDropEvent::ContentSubmit { position, item: text() }]),
+            ];
+            let others = [
+                ("pinch", PlatformInput::Pinch(PinchEvent { position, delta: 0.5, phase: TouchPhase::Started, ..Default::default() })),
+                ("finger", PlatformInput::LongPress(LongPressEvent { position, phase: TouchPhase::Started, ..Default::default() })),
+            ];
+            for (window, other, is_page) in [(handle(7).unwrap(), 0, true), (first, 7, false)] {
+                let send = |cx: &mut TestAppContext, event| {
+                    loom_host_select_window(other);
+                    cx.update_window(window, |_, window, cx| window.dispatch_event(event, cx)).unwrap();
+                };
+                for (kind, name, events) in &drops {
+                    for event in events {
+                        send(cx, PlatformInput::FileDrop(event.clone()));
+                    }
+                    let told = TOLD.take();
+                    let is_told = told.iter().any(|(_, told)| told.windows(name.len()).any(|part| part == name.as_bytes()));
+                    let heard = HEARD.take();
+                    assert_eq!((is_told, heard.iter().any(|heard| heard == kind), heard.is_empty()), (is_page, !is_page, is_page), "{kind}: {heard:?}");
+                }
+                for (kind, event) in &others {
+                    send(cx, event.clone());
+                    assert_eq!(HEARD.take().iter().any(|heard| heard == kind), !is_page, "{kind}");
+                }
+            }
+            assert!(loom_bridge::loom_bridge_free(page));
+        });
+        drops::drop_no_more();
+        pinch::forget();
+    }
+
+    #[test]
+    fn a_link_of_a_page_goes_to_its_host_and_opens_nothing_itself() {
+        two(|cx, _, _| {
+            let page = page_of(7, &format!(r#"VStack {{ Text(spans: [["text": "go there", "link": "{LINK}"]]) }}.fillWidth().fillHeight()"#));
+            open_pages(cx, &[(7, page)]);
+            click(cx, handle(7).unwrap());
+            let told = TOLD.take();
+            let ends: Vec<_> = told.iter().filter(|(_, told)| told.ends_with(LINK.as_bytes())).collect();
+            assert_eq!(ends.len(), 1, "{told:?}");
+            assert_eq!(ends[0].0, 7);
+            assert_eq!(cx.platform().opened_url(), None);
+            assert!(loom_bridge::loom_bridge_free(page));
+        });
+    }
+
+    #[test]
+    fn a_closing_window_leaves_its_page_and_tells_its_host_what_it_did() {
+        use loom_runtime::session::Input;
+        let what = [Input::Int(loom_bridge::commands::HANDLE), Input::Text("leave"), Input::List(&[])];
+        let command = [Input::Text("send"), Input::Double(1.), Input::List(&what), Input::Bool(false)];
+        for is_last in [false, true] {
+            two(|cx, first, second| {
+                let page = page_of(7, r#"state left = 0
+                    on leave { left = left + 1; emit("tapped", left) }
+                    Rect().fillWidth().fillHeight()"#);
+                open_pages(cx, &[(7, page)]);
+                let window = handle(7).unwrap();
+                if is_last {
+                    close(cx, first);
+                    close(cx, second);
+                }
+                TOLD.take();
+                assert!(loom_bridge::command_page(page, &command).is_some());
+                assert!(TOLD.with_borrow(Vec::is_empty));
+                close(cx, window);
+                assert_eq!(windows().is_empty(), is_last);
+                let told = TOLD.take();
+                assert_eq!(told.iter().filter(|(_, told)| told.windows(6).any(|part| part == b"tapped")).count(), 1);
+                assert!(!crate::desktop::door::lead_to_page(false), "the hooks are the host's again");
+                assert!(loom_bridge::seat_page(page).is_some(), "the page is free for another window");
+                assert!(loom_bridge::loom_bridge_free(page));
+            });
+        }
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn no_window_is_pictured_while_one_of_them_holds_a_secret() {
+        thread_local! { static PICTURES: RefCell<Vec<[u32; 3]>> = RefCell::default(); }
+        extern "C" fn pictured(id: u32, width: u32, height: u32, _: *const u8) {
+            PICTURES.with_borrow_mut(|pictures| pictures.push([id, width, height]));
+        }
+        fn picture(cx: &mut TestAppContext, id: u32) -> (bool, Vec<[u32; 3]>) {
+            loom_host_select_window(id);
+            let is_asked = window::loom_host_ask_frame_picture();
+            draw(cx, handle(id).unwrap());
+            (is_asked, PICTURES.take())
+        }
+        for [secret, plain] in [[7, 8], [8, 7]] {
+            panes_in(window::capture_context, 1, |cx, _, _| {
+                window::loom_host_on_frame_picture(pictured);
+                let pages = [page_of(secret.into(), SECRET), page_of(plain.into(), TAPS)];
+                let both = [(secret, pages[0]), (plain, pages[1])];
+                open_pages(cx, &both[1..]);
+                let shown = picture(cx, plain);
+                assert!(shown.0 && matches!(shown.1[..], [[id, width, height]] if id == plain && width > 0 && height > 0), "{shown:?}");
+                open_pages(cx, &both[..1]);
+                let window = handle(secret).unwrap();
+                click(cx, window);
+                let window = handle(plain).unwrap();
+                draw(cx, window);
+                for id in [plain, secret, 0, plain] {
+                    assert_eq!(picture(cx, id), (false, Vec::new()), "window {id}");
+                }
+                let window = handle(secret).unwrap();
+                close(cx, window);
+                let window = handle(plain).unwrap();
+                draw(cx, window);
+                cx.advance_clock(std::time::Duration::from_millis(300));
+                cx.run_until_parked();
+                assert_eq!(picture(cx, plain), shown);
+                assert!(pages.into_iter().all(|page| loom_bridge::loom_bridge_free(page)));
+            });
+        }
+    }
+
     #[test]
     fn a_window_closed_before_it_opens_is_reported_and_stays_closed() {
         two(|cx, _, _| {
-            loom_host_open_window(7, c"Late".into(), 200., 100., false, false);
+            loom_host_open_window(7, c"Late".into(), 200., 100., false, false, 0);
             loom_host_close_window(7);
             cx.update(|cx| {
                 window::change_windows(cx);
@@ -1109,11 +1403,11 @@ mod tests {
                 window::loom_host_title(c"Old".into());
                 GOT.take();
                 if opens_first {
-                    loom_host_open_window(7, c"Next".into(), 200., 100., false, false);
+                    loom_host_open_window(7, c"Next".into(), 200., 100., false, false, 0);
                 }
                 loom_host_close_window(0);
                 if !opens_first {
-                    loom_host_open_window(7, c"Next".into(), 200., 100., false, false);
+                    loom_host_open_window(7, c"Next".into(), 200., 100., false, false, 0);
                 }
                 cx.update(window::change_windows);
                 cx.run_until_parked();
@@ -1127,7 +1421,7 @@ mod tests {
     #[test]
     fn a_window_asked_for_while_the_last_one_closes_is_opened_first() {
         extern "C" fn ask(_: u32) -> bool {
-            loom_host_open_window(7, c"Next".into(), 200., 100., false, false);
+            loom_host_open_window(7, c"Next".into(), 200., 100., false, false, 0);
             true
         }
         two(|cx, first, second| {
@@ -1146,7 +1440,7 @@ mod tests {
     fn between_windows(test: impl FnOnce(&mut TestAppContext, u32)) {
         two(|cx, first, second| {
             let kept = window::retain_probe_text();
-            loom_host_open_window(7, c"Next".into(), 200., 100., false, false);
+            loom_host_open_window(7, c"Next".into(), 200., 100., false, false, 0);
             for window in [first, second] {
                 cx.update_window(window, |_, window, _| window.remove_window()).unwrap();
                 cx.run_until_parked();
@@ -1207,7 +1501,7 @@ mod tests {
     #[test]
     fn a_window_closed_while_it_opens_closes_once_it_is_open() {
         two(|cx, _, _| {
-            loom_host_open_window(7, c"Late".into(), 200., 100., false, false);
+            loom_host_open_window(7, c"Late".into(), 200., 100., false, false, 0);
             asked();
             loom_host_close_window(7);
             cx.update(close_asked);
@@ -1224,7 +1518,7 @@ mod tests {
     #[test]
     fn a_window_closed_right_after_it_was_asked_for_leaves_nothing() {
         two(|cx, _, _| {
-            loom_host_open_window(7, c"Late".into(), 200., 100., false, false);
+            loom_host_open_window(7, c"Late".into(), 200., 100., false, false, 0);
             cx.update(window::open_asked);
             loom_host_close_window(7);
             cx.update(close_asked);
@@ -1321,7 +1615,7 @@ mod tests {
             for (front, screen) in [(second, screens[1]), (first, screens[0])] {
                 cx.update_window(front, |_, window, _| window.activate_window()).unwrap();
                 cx.run_until_parked();
-                loom_host_open_window(7, c"Late".into(), 200., 100., false, false);
+                loom_host_open_window(7, c"Late".into(), 200., 100., false, false, 0);
                 cx.update(window::open_asked);
                 cx.run_until_parked();
                 let late = OPEN.with_borrow(|open| open.iter().find(|pane| pane.id == 7).map(|pane| pane.window)).unwrap();
@@ -1362,7 +1656,7 @@ mod tests {
     #[test]
     fn a_window_that_fails_to_open_is_reported() {
         two(|_, _, _| {
-            loom_host_open_window(7, c"Late".into(), 200., 100., false, false);
+            loom_host_open_window(7, c"Late".into(), 200., 100., false, false, 0);
             asked();
             loom_host_close_window(7);
             failed(7);
@@ -1474,7 +1768,7 @@ mod tests {
         two(|cx, _, _| {
             assert!(!is_raised_again(|| cx.update(window::open_asked)));
             for (id, floats) in [(7, false), (8, true)] {
-                loom_host_open_window(id, c"Late".into(), 200., 100., floats, false);
+                loom_host_open_window(id, c"Late".into(), 200., 100., floats, false, 0);
                 place::loom_host_place_window(id, place::LoomWindowPlace { state: 0, x: 10., y: 10., width: 200., height: 100. });
                 assert!(is_raised_again(|| {
                     cx.update(window::open_asked);

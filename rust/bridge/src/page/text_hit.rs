@@ -1,6 +1,7 @@
 use super::{Measurements, TextPress, TextSpot, host, input::*, interaction::scalar};
 use loom_runtime::{
     controls::{
+        batch::{Input as Control, TimedInput},
         hover,
         text_actions::{TextActionHit, TextActionValue, first_hit},
     },
@@ -185,6 +186,19 @@ impl Measurements {
 }
 
 impl super::LivePage {
+    pub(super) fn hosted_press(&mut self, events: &[TimedInput<'_>]) -> Option<TextHit> {
+        if self.metrics.hosted.as_ref()?.own_spots().is_some() {
+            return None;
+        }
+        let holds_text = self.page.holding_text();
+        let (point, is_press) = events.iter().find_map(|input| match input.event {
+            Control::ClickPress { point, .. } => Some((point, true)),
+            Control::Release { point, cancelled: false, .. } if holds_text => Some((point, false)),
+            _ => None,
+        })?;
+        self.pointer_target(point, is_press, false)?.1
+    }
+
     pub(super) fn pointer_target(
         &mut self,
         point: loom_runtime::controls::Point,

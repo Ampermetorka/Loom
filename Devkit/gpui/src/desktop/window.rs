@@ -1,7 +1,7 @@
 pub(super) mod contact;
 mod wheel;
 
-use super::{access, audio, carry, drag_out, drops, field, frame, frame_log::{self, Why}, glass, glide::{Momentum, TrackpadFling}, held_keys, media, panes, place, shield, stage, stay, surface, text, wheel_press, wm};
+use super::{access, audio, carry, door::{Door, Doors}, drag_out, drops, field, frame, frame_log::{self, Why}, glass, glide::{Momentum, TrackpadFling}, held_keys, media, panes, place, shield, stage, stay, surface, text, wheel_press, wm};
 #[cfg(target_os = "linux")]
 use super::webkit;
 use gpui::{
@@ -94,16 +94,16 @@ thread_local! {
     static SHADERS: RefCell<Option<std::path::PathBuf>> = const { RefCell::new(None) };
     #[cfg(target_os = "windows")]
     static PREPARED: Cell<Option<ManuallyDrop<Rc<dyn Platform>>>> = const { Cell::new(None) };
-    static PASTE: Cell<Option<extern "C" fn(bool)>> = const { Cell::new(None) };
+    static PASTE: Door<extern "C" fn(bool)> = const { Door::new() };
     static PICTURE: Cell<Option<extern "C" fn(u32, u32, u32, *const u8)>> = const { Cell::new(None) };
     static ASKED: RefCell<Asked> = RefCell::default();
     static PRESENCE: RefCell<Vec<extern "C" fn(bool, bool)>> = const { RefCell::new(Vec::new()) };
     static LOW_MEMORY: RefCell<Vec<extern "C" fn()>> = const { RefCell::new(Vec::new()) };
-    static SCROLL_RESET: Cell<Option<extern "C" fn(bool, bool, LoomScrollState)>> = const { Cell::new(None) };
-    static LIFT: Cell<Option<extern "C" fn(f64, f64, LoomScrollState) -> bool>> = const { Cell::new(None) };
-    static STEP: Cell<Option<extern "C" fn(f32, f32, f32, f32) -> bool>> = const { Cell::new(None) };
+    static SCROLL_RESET: Door<extern "C" fn(bool, bool, LoomScrollState)> = const { Door::new() };
+    static LIFT: Door<extern "C" fn(f64, f64, LoomScrollState) -> bool> = const { Door::new() };
+    static STEP: Door<extern "C" fn(f32, f32, f32, f32) -> bool> = const { Door::new() };
     static WINDOW_PRESS: Cell<Option<(u32, Point<Pixels>, bool)>> = const { Cell::new(None) };
-    static HOOKS: Cell<Option<Hooks>> = const { Cell::new(None) };
+    static HOOKS: Door<Hooks> = const { Door::new() };
     static PENDING: RefCell<Pending> = RefCell::default();
     static GLIDE_GENERATION: Cell<u64> = const { Cell::new(0) };
     static MOMENTUM: Cell<Momentum> = const { Cell::new(Momentum::Fingers) };
@@ -2955,7 +2955,7 @@ pub fn loom_host_run(
 }
 
 pub(super) fn run(title: String, [width, height]: [f32; 2], place_file: Option<(std::path::PathBuf, bool)>, hooks: Hooks) -> bool {
-    HOOKS.set(Some(hooks));
+    answer_with(hooks);
     loom_bridge::set_pointer_capture(super::pointer_lock::host_capture());
     #[cfg(target_os = "windows")]
     super::trace::install();
@@ -3577,10 +3577,14 @@ pub fn loom_host_on_scroll_reset(reset: extern "C" fn(bool, bool, LoomScrollStat
     SCROLL_RESET.set(Some(reset));
 }
 
+pub(super) fn answer_with(hooks: Hooks) {
+    HOOKS.set(Some(hooks));
+}
+
 pub(super) fn forget_scrolls() {
-    STEP.take();
-    LIFT.take();
-    SCROLL_RESET.take();
+    STEP.set(None);
+    LIFT.set(None);
+    SCROLL_RESET.set(None);
 }
 
 #[ffi_export]
