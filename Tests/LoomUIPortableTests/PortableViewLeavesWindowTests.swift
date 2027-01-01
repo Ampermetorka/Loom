@@ -9,9 +9,10 @@ import XCTest
 final class PortableViewLeavesWindowTests: XCTestCase {
     private final class Surface: TestSurface, LoomViewSurface {
         var textSelection: LoomSurfaceSelection?
-        var holdsSwipedRow = true
+        var holdsSwipedRow = true, reports = 0
 
         func closeSwipedRow() { holdsSwipedRow = false }
+        func reportSteps() { reports += 1 }
     }
 
     override func tearDown() {
@@ -36,6 +37,7 @@ final class PortableViewLeavesWindowTests: XCTestCase {
         XCTAssertFalse(surface.holdsSwipedRow)
         window.root.addSubview(view)
         XCTAssertNil(surface.textSelection)
+        XCTAssertEqual(surface.reports, 1)
     }
 
     func testAHiddenViewKeepsThem() throws {

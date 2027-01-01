@@ -69,6 +69,7 @@ public protocol LoomViewSurface: AnyObject {
     var allowsSwipe: ((CGFloat) -> Bool)? { get set }
     var swipeRules: LoomSwipeWheelRules { get set }
     func closeSwipedRow()
+    func reportSteps()
     var swipedRow: LoomSurfaceSwipe? { get }
     var onSwipedRowChange: ((String?) -> Void)? { get set }
     var makeSwipeIcon: LoomRevealIconFactory? { get set }
@@ -240,6 +241,7 @@ public extension LoomViewSurface {
     var allowsSwipe: ((CGFloat) -> Bool)? { get { nil } set {} }
     var swipeRules: LoomSwipeWheelRules { get { LoomSwipeWheelRules() } set {} }
     func closeSwipedRow() {}
+    func reportSteps() {}
     var swipedRow: LoomSurfaceSwipe? { nil }
     var onSwipedRowChange: ((String?) -> Void)? { get { nil } set {} }
     var makeSwipeIcon: LoomRevealIconFactory? { get { nil } set {} }
@@ -1510,6 +1512,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
             if explicitLayoutDirection != nil { registerLiveView() }
             updateIfPending()
         } else {
+            surface.reportSteps()
             endActionsOutsideAWindow()
             endPaging()
             closeWindowOverlays()

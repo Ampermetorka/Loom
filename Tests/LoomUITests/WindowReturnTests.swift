@@ -108,8 +108,8 @@ final class WindowReturnTests: XCTestCase {
 
     func testAnUntrustedDocumentCannotKeepTimers() throws {
         let view = try loomView("meta keepsTimers = true\nText(\"x\")", width: 200, height: 100, trust: .untrusted)
-        XCTAssertFalse(view.keepsTimers)
-        XCTAssertTrue(try kept().keepsTimers)
+        XCTAssertFalse(view.runtime.keepsTimers)
+        XCTAssertTrue(try kept().runtime.keepsTimers)
     }
 
     func testAnAnimatedShaderPaintedWithoutAWindowRunsOnceItGetsOne() throws {

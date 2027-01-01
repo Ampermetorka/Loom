@@ -854,7 +854,7 @@ public final class LoomView: LoomTextInputView, LoomRuntimeDelegate, NSTextField
         if !LoomPlugins.factories.isEmpty || runtime.document.hasRowPins || runtime.document.hasScrollPaths { attachPlugins() }
         if native?.usesFrameTimers == true {
             runtime.actionTimerClock = { [weak self] _, interval, fire in
-                if self?.keepsTimers == true { return nil }
+                if self?.runtime.keepsTimers == true { return nil }
                 var elapsed = 0.0
                 return self?.loomFrames(maxFps: min(30, max(1, 1 / interval))) { dt in
                     elapsed += dt
@@ -881,7 +881,7 @@ public final class LoomView: LoomTextInputView, LoomRuntimeDelegate, NSTextField
     deinit {
         if let caretObserver { NotificationCenter.default.removeObserver(caretObserver) }
         if let windowInputMonitor { NSEvent.removeMonitor(windowInputMonitor) }
-        if keepsTimers {
+        if runtime.keepsTimers {
             let kept = runtime
             if Thread.isMainThread { kept.cancelScheduledActions() } else { DispatchQueue.main.async { kept.cancelScheduledActions() } }
         }
