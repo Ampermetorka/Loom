@@ -1040,7 +1040,7 @@ fn pinned_shift_for(nodes: &[HitNode], edges: &[HitEdge], parent: u32, child: u3
         .into_iter()
         .flatten()
         .find(|e| e.child == child)
-        .and_then(|e| e.pinned_shift).map(|s| s.screen(offset))
+        .and_then(|e| e.pinned_shift()).map(|s| s.screen(offset))
         .unwrap_or(0.)
 }
 
@@ -1937,20 +1937,14 @@ impl ControlPage {
                         self.logical.push(id);
                     }
                     if i == choice || pager && page.layout.tree.page_attached(e, child) {
-                        self.edges.push(HitEdge {
-                            child: id,
-                            pinned_shift: None,
-                        });
+                        self.edges.push(HitEdge::new(id));
                     }
                 }
             } else {
                 for &child in page.layout.tree.children(e) {
                     let id = Self::child_instance(page, child, index)?;
                     self.logical.push(id);
-                    self.edges.push(HitEdge {
-                        child: id,
-                        pinned_shift: None,
-                    });
+                    self.edges.push(HitEdge::new(id));
                     let z = depth(id);
                     sorted &= last <= z;
                     last = z;
@@ -1961,7 +1955,7 @@ impl ControlPage {
                     page.stack_children(e, None, &mut painted);
                     self.edges.truncate(first);
                     for child in painted.drain(..) {
-                        self.edges.push(HitEdge { child: Self::child_instance(page, child, index)?, pinned_shift: None });
+                        self.edges.push(HitEdge::new(Self::child_instance(page, child, index)?));
                     }
                 } else if !sorted {
                     self.edges[first..].sort_unstable_by(|a, b| {
@@ -2035,7 +2029,7 @@ impl ControlPage {
                 let start = range.start as usize;
                 let end = start + range.count as usize;
                 if let Some(edge) = self.edges[start..end].iter_mut().find(|e| e.child == child) {
-                    edge.pinned_shift = Some(shift);
+                    edge.set_pin(Some(shift));
                 }
             }
             self.host_pins = pins;
@@ -2116,7 +2110,7 @@ impl ControlPage {
             let start = node.children.start as usize;
             let edges = &mut self.edges[start + index as usize..start + node.children.count as usize];
             let edge = &mut edges[edges.len() - 1];
-            edge.pinned_shift = None;
+            edge.set_pin(None);
             self.nodes[edge.child as usize].is_header = false;
             edges.rotate_right(1);
         }
@@ -2531,7 +2525,7 @@ impl ControlPage {
         let end = start + node.children.count as usize;
         let edges = &mut self.edges[start..end];
         let index = edges.iter().position(|e| e.child == child).ok_or(Error::InvalidReference)?;
-        edges[index].pinned_shift = shift;
+        edges[index].set_pin(shift);
         edges[index..].rotate_left(1);
         node.children.count -= 1;
         node.pinned_children.start = (end - 1) as u32;
@@ -3278,7 +3272,7 @@ impl ControlPage {
                             edge.child,
                             child_origin,
                             child_clip,
-                            edge.pinned_shift.map_or(0., |s| s.screen(self.pin_offset)),
+                            edge.pinned_shift().map_or(0., |s| s.screen(self.pin_offset)),
                             posed,
                         ));
                     }
@@ -4159,6 +4153,27 @@ mod tests {
     }
 
     #[test]
+    fn content_and_viewport_pins_keep_their_space_until_released() {
+        assert!(size_of::<HitEdge>() <= 16);
+        let mut page = ControlPage::default();
+        page.nodes = vec![HitNode::default(); 4];
+        page.nodes[0].children = TableRange { start: 0, count: 3 };
+        page.edges = (1..=3).map(HitEdge::new).collect();
+        page.pin_in(0, 2, Some(PinPosition::Content(7.5))).unwrap();
+        page.pin_in(0, 1, Some(PinPosition::Viewport(-3.25))).unwrap();
+        let shift = |child, offset| pinned_shift_for(&page.nodes, &page.edges, 0, child, offset);
+        assert_eq!(shift(1, 9.), -3.25);
+        assert_eq!(shift(2, 9.), -1.5);
+        assert_eq!(shift(2, -2.), 9.5);
+        assert_eq!(shift(3, 9.), 0.);
+        page.unpin();
+        assert!(page.edges.iter().all(|e| e.pinned_shift().is_none()));
+        assert!(page.edges.iter().map(|e| e.child).eq(1..=3));
+        page.pin_in(0, 2, Some(PinPosition::Viewport(0.))).unwrap();
+        assert_eq!(page.edges[2].pinned_shift(), Some(PinPosition::Viewport(0.)));
+    }
+
+    #[test]
     fn scroll_then_tap_in_one_batch_hits_the_newly_exposed_row() {
         let mut view = ControlPage {
             ready: true,
@@ -4196,10 +4211,7 @@ mod tests {
                 },
                 ..Default::default()
             });
-            view.edges.push(HitEdge {
-                child: i,
-                pinned_shift: None,
-            });
+            view.edges.push(HitEdge::new(i));
             let mut target = Target::default();
             target.control.tap = true;
             view.targets.push(target);
