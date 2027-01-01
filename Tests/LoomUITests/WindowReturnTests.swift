@@ -19,8 +19,8 @@ final class WindowReturnTests: XCTestCase {
         return window
     }
 
-    private func timed() throws -> LoomView {
-        let view = try loomView("""
+    private func timed() throws -> LoomMacPageView {
+        let view = try openPage("""
         state fired = false
         state ticks = 0
         on run { after(0.2) { fired = true } every(0.04) { ticks += 1 } }
@@ -60,10 +60,10 @@ final class WindowReturnTests: XCTestCase {
         XCTAssertEqual(view.runtime.value(of: "fired"), .bool(true), "new timers run after the return")
     }
 
-    private func kept(frameTimers: Bool = false) throws -> LoomView {
+    private func kept(frameTimers: Bool = false) throws -> LoomMacPageView {
         var context = LoomUIContext(theme: .light, localize: { $0 })
         context.usesFrameTimers = frameTimers
-        return LoomView(document: try LoomCompiler.compile("""
+        return openPage(document: try LoomCompiler.compile("""
         meta keepsTimers = true
         state fired = false
         state ticks = 0
@@ -93,7 +93,7 @@ final class WindowReturnTests: XCTestCase {
     }
 
     func testKeptTimersStopWhenTheViewIsReleased() throws {
-        weak var released: LoomView?
+        weak var released: LoomMacPageView?
         var probe: LoomListPublisher?
         try autoreleasepool {
             let view = try kept()
@@ -107,7 +107,7 @@ final class WindowReturnTests: XCTestCase {
     }
 
     func testAnUntrustedDocumentCannotKeepTimers() throws {
-        let view = try loomView("meta keepsTimers = true\nText(\"x\")", width: 200, height: 100, trust: .untrusted)
+        let view = try openPage("meta keepsTimers = true\nText(\"x\")", width: 200, height: 100, trust: .untrusted)
         XCTAssertFalse(view.runtime.keepsTimers)
         XCTAssertTrue(try kept().runtime.keepsTimers)
     }

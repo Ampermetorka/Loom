@@ -446,7 +446,13 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     }
 
     package required init?(coder: NSCoder) { nil }
-    deinit { releaseSlots(); releaseReusableMedia(); releaseShaders(); holdSecureEntry(false) }
+    deinit {
+        releaseSlots()
+        releaseReusableMedia()
+        releaseShaders()
+        holdSecureEntry(false)
+        if session.keepsTimers { session.cancelScheduledActions() }
+    }
 
     package override var isFlipped: Bool { true }
     package override func makeBackingLayer() -> CALayer { session.document.isBlank ? super.makeBackingLayer() : LoomRootLayer() }
@@ -495,7 +501,16 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         needsLayout = true
         if window == nil { DispatchQueue.main.async { [weak self] in self?.updateNow() } }
     }
-    package func loomRuntimeWillScheduleActions(_ runtime: LoomRustSession) {}
+    package func loomRuntimeWillScheduleActions(_ runtime: LoomRustSession) {
+        guard !endsTimersWithWindow else { return }
+        endsTimersWithWindow = true
+        NotificationCenter.default.addObserver(self, selector: #selector(windowWillClose(_:)), name: NSWindow.willCloseNotification, object: nil)
+    }
+    private var endsTimersWithWindow = false
+    @objc private func windowWillClose(_ notification: Notification) {
+        guard let window, notification.object as? NSWindow === window else { return }
+        session.endTimers()
+    }
 
     func apply(_ environment: LoomApp.Environment, context: LoomUIContext?) {
         userInterfaceLayoutDirection = environment.direction == .rightToLeft ? .rightToLeft : .leftToRight
@@ -590,7 +605,10 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         renderer.space = LoomRasterSpace.of(window)
         if let window { LoomWindowScale.shared.attach(self, to: window) }
         setFrames(false)
-        if window != nil { needsLayout = true } else { closeWindowOverlays() }
+        if window != nil { needsLayout = true } else {
+            closeWindowOverlays()
+            endActionsOutsideAWindow()
+        }
         watchFocus()
         windowAttachment &+= 1; onWindowChange?(.attachment(window))
     }

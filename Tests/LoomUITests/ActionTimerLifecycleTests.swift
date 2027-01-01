@@ -26,7 +26,7 @@ final class ActionTimerLifecycleTests: LoomUITestCase {
 
     private func witness() throws -> LoomListPublisher {
         _ = NSApplication.shared
-        let view = LoomView(document: try document("Witness"), frame: NSRect(x: 0, y: 0, width: 240, height: 120), trust: .app)
+        let view = openPage(document: try document("Witness"), frame: NSRect(x: 0, y: 0, width: 240, height: 120), trust: .app)
         keepWindow(view, style: [.titled])
         XCTAssertTrue(view.runtime.handle("start"))
         return view.runtime
@@ -77,10 +77,10 @@ final class ActionTimerLifecycleTests: LoomUITestCase {
 
     func testScheduledActionsReleaseWithTheirView() throws {
         let witness = try witness()
-        weak var releasedView: LoomView?
+        weak var releasedView: LoomMacPageView?
         weak var releasedRuntime: LoomListPublisher?
         try autoreleasepool {
-            let view = LoomView(document: try document("Lifetime"), frame: .zero, trust: .app)
+            let view = openPage(document: try document("Lifetime"), frame: .zero, trust: .app)
             releasedView = view
             releasedRuntime = view.runtime
             XCTAssertTrue(view.runtime.handle("start"))
