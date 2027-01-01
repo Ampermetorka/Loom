@@ -2939,6 +2939,8 @@ impl Presenter {
                                     _ => 0,
                                 };
                             }
+                            shaped |= style.args[2] == 0. && frame.height >= 2. * style.args[0] && (node.name.contains(['\r', '\n'])
+                                || labels.as_deref_mut().and_then(|host| host.measure(&node.name, style.args[0] as f32, None, None)).is_some_and(|line| line.width > frame.width));
                             if hint_turns && let Some(text) = labels.as_deref_mut()?.measure(&node.name, style.args[0] as f32, None, None) {
                                 let shift = (frame.width - 9. - text.width.ceil()).max(0.);
                                 (frame.x, frame.width) = (frame.x + shift, frame.width - shift);
@@ -4266,6 +4268,7 @@ fn direct_labels_request_the_measured_layout_only_for_styled_text() {
         Text("Later").firstLineIndent(20)
         Text("Later").firstLineIndent(30)
         Text("169").fontFeatures(["cv09"])
+        Text("Two\nlines").font(size: 8)
     }"#), 1);
     let tree = crate::page::with_display(page, |s, labels| {
         labels.direct = true;
@@ -4273,7 +4276,7 @@ fn direct_labels_request_the_measured_layout_only_for_styled_text() {
     }).flatten().unwrap();
     let texts: Vec<_> = tree.nodes.iter().map(|(_, n)| n).filter(|n| n.style.kind == 9).collect();
     let flags: Vec<_> = texts.iter().map(|n| n.style.flags & SHAPED_TEXT != 0).collect();
-    assert_eq!(flags, [[false].as_slice(), &[true; 11]].concat());
+    assert_eq!(flags, [[false].as_slice(), &[true; 12]].concat());
     assert_ne!(texts[9].look, texts[10].look);
     assert!(crate::free(page));
 }
