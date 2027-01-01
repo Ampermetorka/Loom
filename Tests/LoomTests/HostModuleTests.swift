@@ -57,7 +57,7 @@ final class HostModuleTests: XCTestCase {
         var profile = LoomHostProfile(name: "host", prelude: { nil }, libraries: { LoomLibraries.standard })
         profile.referencePrelude = { "component Reference() { Text(\"r\") }" }
         profile.previewSkins = ["night": { LoomHostProfile.engine }]
-        let changed = profile.with(tooling: LoomHostTooling(stringsPath: "Strings.plist", hostSourceDirectories: ["App"]))
+        let changed = profile.with(tooling: LoomHostTooling(stringsPath: "Strings.plist"))
         XCTAssertEqual(changed.tooling.stringsPath, "Strings.plist")
         XCTAssertEqual(changed.referencePrelude?(), "component Reference() { Text(\"r\") }")
         XCTAssertEqual(changed.previewSkins.keys.sorted(), ["night"])

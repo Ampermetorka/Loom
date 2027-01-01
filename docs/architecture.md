@@ -89,7 +89,7 @@ Before you write something for one platform, look for it in LoomUI and in the Ma
 
 - `name`, the `prelude` (the host's components, as Loom source), `preludeDocs` and `libraries()` (every library the compiler checks calls against: the engine's and the host's);
 - `docs`: extra documentation topics by name, such as a host's UI guidelines. `loomc docs`, `loom docs` and the `loom_docs` agent tool list them after the engine's topics, serve `<topic> <heading>` sections and include them in `search`; `export-profile` writes them to `docs/<topic>.md`;
-- `tooling` (`LoomHostTooling`): where the developer tools find the host's sources and strings in a checkout (`sourceDirectories`, `localizationDirectory`, `stringsPath`, `themeOverridePath`, `hostSourceDirectories`), the editor's assistant tooltip and the library the Demo gallery's message finder reads.
+- `tooling` (`LoomHostTooling`) tells the developer tools where to find the host's sources and strings in a checkout (`sourceDirectories`, `localizationDirectory`, `stringsPath`, `themeOverridePath`) and supplies the library the Demo gallery's message finder reads.
 
 `LoomHostProfile.engine` is the default: no prelude, only engine libraries, and tooling that names no host. `loomc` runs it unless a host wraps `loomc` with its own profile or passes `--profile <dir>`; `loomc export-profile <dir>` and `LoomHostProfileFile` write and read a profile as data, and `profile.with(tooling:)` keeps a loaded profile's tooling separate from its prelude and libraries.
 

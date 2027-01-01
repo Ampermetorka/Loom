@@ -5,14 +5,6 @@ import LoomCore
 import XCTest
 
 final class ScopedImageCacheModelTests: XCTestCase {
-    func testTheVolatileLimitDefaultsToFourTimesTheByteLimit() {
-        func limit(_ volatileBytes: Int?) -> Int {
-            LoomScopedImageCache(countLimit: 2, byteLimit: 100, volatileByteLimit: volatileBytes, idleTimeout: 60, closedScopeGrace: 15, volatileAfter: 30, sweepInterval: 5).volatileByteLimit
-        }
-        XCTAssertEqual(limit(nil), 400)
-        XCTAssertEqual(limit(7), 7)
-    }
-
     #if LOOM_PORTABLE
     func testScrollingPastFiveHundredPicturesBoundsStorageAndReleasesImages() throws {
         for (count, bytes) in [(5, 64), (4, 80)] {

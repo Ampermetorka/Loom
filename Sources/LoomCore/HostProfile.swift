@@ -33,13 +33,7 @@ public struct LoomCompletionHints: Equatable {
         self.recordShapes = recordShapes
     }
 
-    private init(engineOrder: [String]) {
-        self.libraryOrder = engineOrder
-        self.stringChoices = [:]
-        self.recordShapes = []
-    }
-
-    public static let engine = LoomCompletionHints(engineOrder: ["format", "text", "time", "motion", "p2d", "g3d", "audio"])
+    public static let engine = LoomCompletionHints(libraryOrder: ["format", "text", "time", "motion", "p2d", "g3d", "audio"])
 }
 
 public struct LoomHostTooling {
@@ -47,61 +41,36 @@ public struct LoomHostTooling {
     public var localizationDirectory: String?
     public var stringsPath: String?
     public var themeOverridePath: String?
-    public var hostSourceDirectories: [String]
-    public var assistantTooltip: String
     public var galleryMessages: LoomLibrary
     public var repositoryMarker: String?
     public var themeDirectory: String?
     public var fuzzCorpusDirectory: String?
-    public var cliGuidePaths: [String]
     public var docSearchPaths: [String]
     public var exampleScreenID: String
     public var completion: LoomCompletionHints
 
     public init(sourceDirectories: [String] = ["packages"], localizationDirectory: String? = nil, stringsPath: String? = nil, themeOverridePath: String? = nil,
-                hostSourceDirectories: [String] = [], assistantTooltip: String = LoomHostTooling.engine.assistantTooltip, galleryMessages: LoomLibrary = LoomHostTooling.engine.galleryMessages,
-                repositoryMarker: String? = nil, themeDirectory: String? = nil, fuzzCorpusDirectory: String? = nil, cliGuidePaths: [String] = LoomHostTooling.engine.cliGuidePaths,
+                galleryMessages: LoomLibrary = LoomHostTooling.engine.galleryMessages,
+                repositoryMarker: String? = nil, themeDirectory: String? = nil, fuzzCorpusDirectory: String? = nil,
                 docSearchPaths: [String] = [], exampleScreenID: String = LoomHostTooling.engine.exampleScreenID, completion: LoomCompletionHints = .engine) {
         self.sourceDirectories = sourceDirectories
         self.localizationDirectory = localizationDirectory
         self.stringsPath = stringsPath
         self.themeOverridePath = themeOverridePath
-        self.hostSourceDirectories = hostSourceDirectories
-        self.assistantTooltip = assistantTooltip
         self.galleryMessages = galleryMessages
         self.repositoryMarker = repositoryMarker
         self.themeDirectory = themeDirectory
         self.fuzzCorpusDirectory = fuzzCorpusDirectory
-        self.cliGuidePaths = cliGuidePaths
         self.docSearchPaths = docSearchPaths
         self.exampleScreenID = exampleScreenID
         self.completion = completion
     }
 
-    private init(assistantTooltip: String, galleryMessages: LoomLibrary, cliGuidePaths: [String], exampleScreenID: String) {
-        self.sourceDirectories = ["packages"]
-        self.localizationDirectory = nil
-        self.stringsPath = nil
-        self.themeOverridePath = nil
-        self.hostSourceDirectories = []
-        self.assistantTooltip = assistantTooltip
-        self.galleryMessages = galleryMessages
-        self.repositoryMarker = nil
-        self.themeDirectory = nil
-        self.fuzzCorpusDirectory = nil
-        self.cliGuidePaths = cliGuidePaths
-        self.docSearchPaths = []
-        self.exampleScreenID = exampleScreenID
-        self.completion = .engine
-    }
-
     public static let engine = LoomHostTooling(
-        assistantTooltip: "Ask the AI Assistant with Loom context (⌘K)",
         galleryMessages: LoomLibrary(name: "inbox", summary: "Messages the host supplies to the Message Finder demo.", functions: [
             LoomFunction("messages.recent", ["count"], optional: 1, kind: .source, access: .user, summary: "Recent text messages."),
             LoomFunction("messages.search", ["location", "query", "limit"], optional: 1, kind: .async, access: .user, summary: "Search messages.")
         ]),
-        cliGuidePaths: ["docs/tools/cli.md"],
         exampleScreenID: "app.settings"
     )
 
@@ -124,7 +93,6 @@ public struct LoomHostProfile {
     public var previewContracts: [String: LoomComponentContract] = [:]
     public var previewSkins: [String: () throws -> LoomHostProfile] = [:]
     public var contractNames: Set<String> = []
-    public var skinImplementations: [String: String] = [:]
     public let name: String
     public private(set) var tooling: LoomHostTooling
     public let iconTable: Data?

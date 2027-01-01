@@ -47,12 +47,6 @@ public final class LoomScopedImageCache {
     static let volatileMinimumCost = 8 * 1024
     public static func wallClock() -> TimeInterval { Date().timeIntervalSinceReferenceDate }
 
-    public let countLimit: Int
-    public let byteLimit: Int
-    public let volatileByteLimit: Int
-    public let idleTimeout: TimeInterval
-    public let closedScopeGrace: TimeInterval
-    public let volatileAfter: TimeInterval
     private let clock: () -> TimeInterval
 
     private let lock = NSLock()
@@ -71,12 +65,6 @@ public final class LoomScopedImageCache {
         policy.volatileByteLimit = storage.volatileByteLimit
         self.policy = policy
         index = storage.index.id
-        self.countLimit = countLimit
-        self.byteLimit = byteLimit
-        self.volatileByteLimit = storage.volatileByteLimit
-        self.idleTimeout = idleTimeout
-        self.closedScopeGrace = closedScopeGrace
-        self.volatileAfter = volatileAfter
         self.clock = clock
         LoomScopedImageCache.register(self)
     }
@@ -217,7 +205,7 @@ public final class LoomScopedImageCache {
         var probes = [LoomImageProbe](repeating: LoomImageProbe(), count: pictures.count)
         for slot in pictures.indices where pictures[slot] != nil {
             probes[slot].owners = ownerCount(slot)
-            probes[slot].storable = volatileAfter.isFinite && pictures[slot]?.image.map(LoomPurgeableImages.canStore) == true
+            probes[slot].storable = policy.volatileAfter.isFinite && pictures[slot]?.image.map(LoomPurgeableImages.canStore) == true
             probes[slot].purged = pictures[slot]?.store?.isPurged == true
         }
         return probes
@@ -326,7 +314,7 @@ public final class LoomScopedImageCache {
         if totals.count == 0 { stopSweepTimer() }
         lock.unlock()
         if orphaned {
-            sweepQueue.asyncAfter(deadline: .now() + closedScopeGrace) { [weak self] in
+            sweepQueue.asyncAfter(deadline: .now() + policy.closedScopeGrace) { [weak self] in
                 self?.sweep()
             }
         }
