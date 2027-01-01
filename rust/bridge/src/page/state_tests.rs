@@ -1216,6 +1216,31 @@ fn an_immediate_page_uses_raw_translations_for_the_first_layout() {
 }
 
 #[test]
+fn a_page_asks_for_a_translation_once_until_its_environment_changes() {
+    thread_local! {
+        static WORD: std::cell::Cell<&'static [u8]> = const { std::cell::Cell::new(b"at") };
+        static ASKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+    extern "C" fn locale(_: u64, kind: u32, request: u64, _: usize) {
+        if kind == host::TRANSLATION {
+            ASKED.set(ASKED.get() + 1);
+            host::answer(request, Some(WORD.get()));
+        }
+    }
+    let document = motion_tests::test_document(r#"state n = 0
+VStack { for i in [1, 2, 3] { Rect().width(n).height(l10n("ScheduleController.at") == "at" ? 14 : 21) } }"#);
+    let config = commands(&[list(&[]), vec![7, 0, 0, 0, 0], vec![0], vec![1], text("rawInputs")]);
+    let page = open_hosted(Some(&document), 2, Some(&config), host::Asker::new(0, locale));
+    assert_eq!((page.state, heights(page.id), ASKED.take()), (crate::DONE, vec![14.; 3], 1));
+    ask(page.id, &[text("send"), int(1), list(&[int(0), int(0), int(1)])]).unwrap();
+    assert_eq!(ASKED.take(), 0);
+    WORD.set(b"um");
+    ask(page.id, &[text("send"), vec![0], list(&[int(10)])]).unwrap();
+    assert_eq!((heights(page.id), ASKED.take()), (vec![21.; 3], 1));
+    assert!(crate::free(page.id));
+}
+
+#[test]
 fn raw_inputs_use_locale_fields_for_numbers_dates_and_amounts() {
     extern "C" fn locale(_: u64, kind: u32, request: u64, _: usize) {
         if kind != host::LOCALE_FIELDS { return }

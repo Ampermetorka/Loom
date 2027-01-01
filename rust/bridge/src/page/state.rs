@@ -1225,6 +1225,7 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                             Input::List(&list(input)?[..5])
                         }
                         [Input::Int(10), fonts] => {
+                            live.library.forget_translations();
                             live.library.set_fonts(*fonts)?;
                             has_new_fonts = true;
                             Input::List(&list(input)?[..1])

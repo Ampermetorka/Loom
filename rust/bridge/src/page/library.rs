@@ -425,6 +425,8 @@ struct Pending {
     keys: BTreeSet<Vec<u8>>,
 }
 
+const KEPT_TRANSLATIONS: usize = 1024;
+
 #[derive(Default)]
 pub(super) struct Library {
     leased: Mutex<std::collections::HashSet<u64>>,
@@ -513,17 +515,14 @@ impl Library {
         self: &std::sync::Arc<Self>,
         environment: loom_runtime::environment::Environment<'a>,
     ) -> loom_runtime::environment::Environment<'a> {
+        self.forget_translations();
         let environment = environment.with_library_host(self.clone());
         if let Some(asker) = self.asker {
             let environment = environment.with_owned_fact_host(HOSTED_OPS, self.clone());
             if self.lookup {
-                let (row, formats) = (self.row.clone(), self.row.clone());
+                let (library, formats) = (self.clone(), self.row.clone());
                 environment
-                    .with_translation_lookup(move |key| {
-                        note(&row, asker.ask_with(super::host::TRANSLATION, &mut key.as_bytes().to_vec(), |reply| {
-                            String::from_utf8(reply.to_vec()).ok()
-                        }))
-                    })
+                    .with_translation_lookup(move |key| library.translated(asker, key))
                     .with_translation_formatting(move |values, key, args| {
                         let mut request = Writer(Vec::new());
                         request.string(key)?;
@@ -554,8 +553,25 @@ impl Library {
         }
     }
 
+    fn translated(&self, asker: Asker, key: &str) -> Option<String> {
+        let known = self.answers.read().ok()?.get(key.as_bytes()).cloned();
+        let text = known.or_else(|| {
+            let text = asker.ask_with(super::host::TRANSLATION, &mut key.as_bytes().to_vec(), |reply| Some(reply.to_vec()))?;
+            let mut answers = self.answers.write().ok()?;
+            if answers.len() == KEPT_TRANSLATIONS { answers.clear(); }
+            answers.insert(key.into(), text.clone());
+            Some(text)
+        });
+        note(&self.row, text.and_then(|text| String::from_utf8(text).ok()))
+    }
+
     pub(super) fn forget_system(&self) {
         self.facts.forget();
+        self.forget_translations();
+    }
+
+    pub(super) fn forget_translations(&self) {
+        if self.asker.is_some() && let Ok(mut answers) = self.answers.write() { answers.clear(); }
     }
 
     pub(super) fn new_letters(&self) -> Option<(bool, u64, std::sync::RwLockReadGuard<'static, ArrivedLetters>)> {
