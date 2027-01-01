@@ -120,7 +120,7 @@ fn a_word_keeps_an_emoji_whole_and_ends_with_the_text() {
         assert_eq!(word(text, offset, BYTES), Some(emoji.clone()));
     }
     assert_eq!(word(text, 3, BYTES), Some(3..4));
-    assert_eq!(word(" x🙂y\u{fffd} ", 3, BYTES), Some(1..10));
+    assert_eq!(word(" x🙂y\u{fffd} ", 3, BYTES), Some(2..6));
     assert_eq!(word(text, length(text, UNITS), UNITS), None);
     assert_eq!(word(text, -1, UNITS), None);
     assert_eq!(word("", 0, UNITS), None);
