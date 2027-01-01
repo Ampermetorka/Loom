@@ -343,7 +343,6 @@ impl Page {
             Input::Int(control::WHEEL), x, y, dx, dy, phases[0], phases[1], Input::Bool(is_precise), Input::Int(0), Input::Bool(true),
         ];
         self.0.hands.keyed.set(None);
-        self.0.hands.pointer.set(Some(at));
         let is_consumed = self.turn(at, modifiers, &[Input::List(&rolls), Input::List(&wheel)]);
         self.0.hands.turns.set(true);
         is_consumed
@@ -353,11 +352,12 @@ impl Page {
         if self.has_popup() {
             self.over_popup(at, |page, at| page.scroll(at, by, is_precise, modifiers));
         } else if !self.shows_menu() {
+            self.0.hands.pointer.set(Some(at));
             self.wheel(at, by, is_precise, [PHASE_NONE; 2], modifiers);
         }
     }
 
-    fn glide(&self, at: [f64; 2], by: [f64; 2]) -> bool {
+    pub(super) fn glide(&self, at: [f64; 2], by: [f64; 2]) -> bool {
         if self.has_popup() {
             return self.over_popup(at, |page, at| page.glide(at, by)).unwrap_or(false);
         }

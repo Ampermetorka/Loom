@@ -248,6 +248,30 @@ fn a_pointer_that_leaves_the_picture_clears_its_hover() {
 }
 
 #[test]
+fn a_fling_leaves_the_hover_where_the_pointer_is() {
+    let source = r#"
+        ScrollView {
+            VStack(spacing: 0) {
+                for i in range(20) { Rect().frame(width: 100, height: 40).onHover { emit("row", i, hovering) } }
+            }
+        }.frame(width: 100, height: 120)
+    "#;
+    let hear = |next: &dyn Fn(&Page)| film(source, [100., 120.], |index, page| {
+        match index {
+            0 => mouse_at(page, 50., 20., false),
+            1 => next(page),
+            2 | 3 => _ = page.glide([50., 20.], [0., -40.]),
+            _ => return index < 6,
+        }
+        true
+    }).0;
+    let rows = |rows: &[(i32, bool)]| rows.iter().map(|(row, hovers)| format!("row Int({row}) Bool({hovers})")).collect::<Vec<_>>();
+    assert_eq!(hear(&|_| ()), rows(&[(0, true), (0, false), (1, true), (1, false), (2, true)]));
+    assert_eq!(hear(&|page| mouse_at(page, 50., 100., false)), rows(&[(0, true), (0, false), (2, true), (2, false), (3, true), (3, false), (4, true)]));
+    assert_eq!(hear(&|page| page.pointer(3, [0.; 2], 0, 0, 0)), rows(&[(0, true), (0, false)]));
+}
+
+#[test]
 fn a_picture_has_text_ink_without_a_window() {
     let (_, image) = film(r##"Text("Hello").fontSize(16).foreground("#000000")"##, [80., 30.], |_, _| false);
     assert!(image.pixels().filter(|pixel| pixel.0[0] < 128 && pixel.0[3] > 0).count() > 20);
