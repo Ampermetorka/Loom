@@ -22,8 +22,8 @@ final class GlassLensStackPolicyTests: XCTestCase {
     }
 
     func testOrderedFilterAndFieldUpdates() {
-        let layout = LoomGlassLensLayout(frame: LoomRect(x: 4, y: 6, width: 80, height: 38), progress: 0.25,
-                                         canvasSize: LoomSize(width: 220, height: 170), scale: 2, renderOutset: 17)
+        let layout = LoomGlassLensLayout(frame: CGRect(x: 4, y: 6, width: 80, height: 38), progress: 0.25,
+                                         canvasSize: CGSize(width: 220, height: 170), scale: 2, renderOutset: 17)
         let updates = Stack.apply(layout: layout)
         XCTAssertEqual(updates.map { $0.target }, [.backdrop, .backdropField, .background, .background, .background,
                                                    .content, .contentField, .foreground, .foreground, .foreground])

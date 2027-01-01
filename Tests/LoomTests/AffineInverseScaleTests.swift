@@ -3,12 +3,12 @@ import XCTest
 
 final class AffineInverseScaleTests: XCTestCase {
     func testRoundTripWithLargeAndSmallDeterminants() {
-        let point = LoomPoint(x: 3, y: -4)
+        let place = LoomTransform(translationX: 3, y: -4)
         for scale in [CGFloat.greatestFiniteMagnitude.squareRoot() * 2, CGFloat.leastNormalMagnitude] {
             let transform = LoomTransform(a: scale, b: scale, c: -scale, d: scale, tx: scale, ty: -scale)
-            let result = point.applying(transform).applying(transform.inverted())
-            XCTAssertEqual(result.x, point.x, accuracy: 1e-6)
-            XCTAssertEqual(result.y, point.y, accuracy: 1e-6)
+            let result = place.concatenating(transform).concatenating(transform.inverted())
+            XCTAssertEqual(result.tx, place.tx, accuracy: 1e-6)
+            XCTAssertEqual(result.ty, place.ty, accuracy: 1e-6)
         }
     }
 
@@ -20,7 +20,8 @@ final class AffineInverseScaleTests: XCTestCase {
             let inverse = transform.inverted()
             XCTAssertEqual(inverse.tx, x)
             XCTAssertEqual(inverse.ty, y)
-            XCTAssertEqual(LoomPoint.zero.applying(transform).applying(inverse), .zero)
+            let origin = transform.concatenating(inverse)
+            XCTAssertEqual(CGPoint(x: origin.tx, y: origin.ty), .zero)
         }
     }
 

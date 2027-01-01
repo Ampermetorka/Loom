@@ -26,12 +26,12 @@ final class LoomRippleLayer: CALayer {
     override func action(forKey event: String) -> CAAction? { nil }
 
     static func radius(from point: CGPoint, in bounds: CGRect) -> CGFloat {
-        LoomRippleGeometry.radius(from: LoomPoint(point), in: LoomRect(bounds))
+        LoomRippleGeometry.radius(from: point, in: bounds)
     }
 
     static func grow(in host: CALayer, at point: CGPoint, color: CGColor) -> LoomRippleLayer? {
         let bounds = host.bounds
-        guard let waveRect = LoomRippleGeometry.waveFrame(from: LoomPoint(point), in: LoomRect(bounds)) else { return nil }
+        guard let waveRect = LoomRippleGeometry.waveFrame(from: point, in: bounds) else { return nil }
         let ripple = LoomRippleLayer()
         LoomLayerTransaction.begin(animated: false)
         ripple.frame = bounds
@@ -39,7 +39,7 @@ final class LoomRippleLayer: CALayer {
         ripple.loomCopyCornerCurve(from: host)
         ripple.maskedCorners = host.maskedCorners
         ripple.masksToBounds = true
-        ripple.wave.frame = waveRect.cgRect
+        ripple.wave.frame = waveRect
         ripple.wave.path = CGPath(ellipseIn: ripple.wave.bounds, transform: nil)
         ripple.wave.fillColor = color
         ripple.addSublayer(ripple.wave)

@@ -201,7 +201,7 @@ public extension LoomHostView {
         let followed = (backing as? LoomViewLayer)?.placedSlot
         if followed == nil, clipLag == nil, let slid, let clips = (superview as? LoomView)?.clips(of: self, slid: slid) { return clips }
         guard let followed else { return lagging(viewport, roundedClips) }
-        let place = { LoomRect($0).applying(followed).cgRect }
+        let place = { (rect: CGRect) in rect.applying(followed) }
         return lagging(followed.b == 0 && followed.c == 0 ? viewport.map(place) : viewport, roundedClips.map { $0.moved(to: place($0.rect)) })
     }
 

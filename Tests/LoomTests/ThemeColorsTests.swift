@@ -159,8 +159,8 @@ final class ThemeColorsTests: XCTestCase {
         XCTAssertNil(LoomAccess(named: "root"))
         XCTAssertNil(LoomSensitivity(named: "unknown"))
 
-        XCTAssertEqual(LoomTextMeasure.rectValue(LoomRect(x: 1, y: -2, width: 3, height: 4)), [1.0, -2.0, 3.0, 4.0])
-        for bad in [nil, LoomRect.null, LoomRect(x: 0, y: 0, width: 0, height: 4), LoomRect(x: .nan, y: 0, width: 2, height: 2), LoomRect(x: 0, y: 0, width: .infinity, height: 2)] as [LoomRect?] {
+        XCTAssertEqual(LoomTextMeasure.rectValue(CGRect(x: 1, y: -2, width: 3, height: 4)), [1.0, -2.0, 3.0, 4.0])
+        for bad in [nil, CGRect.null, CGRect(x: 0, y: 0, width: 0, height: 4), CGRect(x: CGFloat.nan, y: 0, width: 2, height: 2), CGRect(x: 0, y: 0, width: CGFloat.infinity, height: 2)] as [CGRect?] {
             XCTAssertEqual(LoomTextMeasure.rectValue(bad), .null)
         }
         XCTAssertEqual(LoomTextMeasure.frameValue(y: 13, width: 10.2, height: 16, line: 0, lineLimit: 1, startsRightToLeft: false, containsRightToLeft: true),

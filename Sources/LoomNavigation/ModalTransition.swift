@@ -342,13 +342,13 @@ public final class LoomGlassLensLayerStack {
     }
 
     public func update(frame: CGRect, progress: CGFloat, canvasSize: CGSize, scale: CGFloat, animation: LoomGlassLensAnimation) {
-        let layout = LoomGlassLensLayout(frame: LoomRect(frame), progress: progress, canvasSize: LoomSize(canvasSize),
+        let layout = LoomGlassLensLayout(frame: frame, progress: progress, canvasSize: canvasSize,
                                          scale: scale, renderOutset: Self.renderOutset)
-        let bounds = layout.contentBounds.cgRect
-        let fieldBounds = layout.fieldBounds.cgRect
-        unlensedContent.frame = layout.unlensedContentFrame.cgRect
-        animation.frame(backdrop, layout.backdropFrame.cgRect, boundsOrigin: fieldBounds.origin)
-        animation.frame(surface, layout.surfaceFrame.cgRect)
+        let bounds = layout.contentBounds
+        let fieldBounds = layout.fieldBounds
+        unlensedContent.frame = layout.unlensedContentFrame
+        animation.frame(backdrop, layout.backdropFrame, boundsOrigin: fieldBounds.origin)
+        animation.frame(surface, layout.surfaceFrame)
         for layer in [backdrop, background, foreground, highlight] {
             animation.update(layer, key: "opacity", value: layout.opacity)
         }

@@ -6,10 +6,6 @@ public extension LoomTransform {
     @inlinable init(_ value: CGAffineTransform) {
         self.init(a: value.a, b: value.b, c: value.c, d: value.d, tx: value.tx, ty: value.ty)
     }
-
-    @inlinable var cgAffineTransform: CGAffineTransform {
-        CGAffineTransform(a: a, b: b, c: c, d: d, tx: tx, ty: ty)
-    }
 }
 
 public extension LoomTransform3D {

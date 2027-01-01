@@ -5,7 +5,7 @@ import LoomGeometry
 enum TextEditorPaint: Equatable {
     case selection(CGRect, focused: Bool)
     case text(CGPoint)
-    case flags(LoomTextCheckingSession.Mark, [LoomRect])
+    case flags(LoomTextCheckingSession.Mark, [CGRect])
     case caret(CGRect)
 }
 
@@ -32,7 +32,7 @@ extension LoomTextEditor {
         guard lines.hasFlags, length > 0, var marks = lines.flagFrames(at: CGPoint(x: textInset.width, y: textOriginY)), let size = marks.double() else { return [] }
         return [LoomTextCheckingSession.Mark.spelling, .grammar].compactMap { mark in
             let dots = marks.items(minimum: 16) { reader in
-                reader.point().map { LoomRect(x: $0.x, y: $0.y, width: size, height: size) }
+                reader.point().map { CGRect(x: $0.x, y: $0.y, width: size, height: size) }
             }
             guard let dots, !dots.isEmpty else { return nil }
             return .flags(mark, dots)

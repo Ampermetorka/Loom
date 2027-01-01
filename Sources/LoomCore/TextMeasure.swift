@@ -102,7 +102,7 @@ public enum LoomTextMeasure {
         )
     }
 
-    public static func lineValue(text: String, index: Int, length: Int, width: Double, baseline: Double, ink: LoomRect?) -> Value {
+    public static func lineValue(text: String, index: Int, length: Int, width: Double, baseline: Double, ink: CGRect?) -> Value {
         lineShape.make(.double(baseline), .int(index), rectValue(ink), .int(length), .string(text), .double(width))
     }
 
@@ -115,7 +115,7 @@ public enum LoomTextMeasure {
         fontShape.make(.double(ascender), .double(capHeight), .double(descender), .double(leading), .double(xHeight))
     }
 
-    public static func rectValue(_ rect: LoomRect?) -> Value {
+    public static func rectValue(_ rect: CGRect?) -> Value {
         guard let rect, !rect.isNull, rect.minX.isFinite, rect.minY.isFinite, rect.width.isFinite, rect.height.isFinite,
               rect.width > 0, rect.height > 0 else { return .null }
         return .list([.double(Double(rect.minX)), .double(Double(rect.minY)), .double(Double(rect.width)), .double(Double(rect.height))])
@@ -182,13 +182,13 @@ public enum LoomTextMeasure {
         return sizeValue(width, height, lines: result.lines)
     }
 
-    static func outlineTransform(at position: LoomPoint, advance: CGFloat) -> LoomTransform {
-        LoomTransform(a: 1, b: 0, c: 0, d: -1, tx: position.x - advance / 2, ty: -position.y)
+    static func outlineTransform(at position: CGPoint, advance: CGFloat) -> CGAffineTransform {
+        CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: position.x - advance / 2, ty: -position.y)
     }
 
-    public static func outlineRect(_ bounds: LoomRect, scale: CGFloat) -> LoomRect {
+    public static func outlineRect(_ bounds: CGRect, scale: CGFloat) -> CGRect {
         let m = 2 / scale
-        return LoomRect(x: ((bounds.minX - m) * scale).rounded(.down) / scale, y: ((bounds.minY - m) * scale).rounded(.down) / scale, width: ((bounds.width + m * 2) * scale + 1).rounded(.up) / scale, height: ((bounds.height + m * 2) * scale + 1).rounded(.up) / scale)
+        return CGRect(x: ((bounds.minX - m) * scale).rounded(.down) / scale, y: ((bounds.minY - m) * scale).rounded(.down) / scale, width: ((bounds.width + m * 2) * scale + 1).rounded(.up) / scale, height: ((bounds.height + m * 2) * scale + 1).rounded(.up) / scale)
     }
 
     struct FontKey: Hashable {
@@ -355,10 +355,10 @@ public enum LoomTextMeasure {
         let line = string.line
         let path = CGMutablePath()
         line.outlines { glyph, position in
-            path.addPath(glyph, transform: outlineTransform(at: LoomPoint(position), advance: advance).cgAffineTransform)
+            path.addPath(glyph, transform: outlineTransform(at: position, advance: advance))
         }
         guard !path.isEmpty else { return nil }
-        return (path, outlineRect(LoomRect(path.boundingBoxOfPath), scale: scale).cgRect)
+        return (path, outlineRect(path.boundingBoxOfPath, scale: scale))
     }
 
     static func containerValue(_ text: String, font: Value, maxWidth: Value?, fonts: LoomTextFontProvider? = nil) -> Value {
@@ -390,7 +390,7 @@ public enum LoomTextMeasure {
             let count = breaker.count(at: start, width: question.width)
             let line = breaker.line(at: start, count: count)
             let ink = line.imageBounds
-            let rect = ink.isNull ? nil : LoomRect(x: ink.minX, y: -ink.maxY, width: ink.width, height: ink.height)
+            let rect = ink.isNull ? nil : CGRect(x: ink.minX, y: -ink.maxY, width: ink.width, height: ink.height)
             lines.append(lineValue(text: characters.substring(with: NSRange(location: start, length: count)), index: start, length: count,
                                    width: Double(LoomTypesetter.lineWidth(line)), baseline: baseline, ink: rect))
             start += count
@@ -400,9 +400,9 @@ public enum LoomTextMeasure {
 
     static func ink(_ text: String, font: Value, scale: Value) -> Value {
         guard let question = Question("text.ink", [.string(text), font, scale]), let run = question.runs.first else { return .null }
-        guard question.scale == 0 else { return outline(text, font: self.font(run.font), scale: question.scale).map { rectValue(LoomRect($0.rect)) } ?? .null }
+        guard question.scale == 0 else { return outline(text, font: self.font(run.font), scale: question.scale).map { rectValue($0.rect) } ?? .null }
         let bounds = question.words(nil).line.glyphPathBounds
-        return bounds.isNull ? .null : rectValue(LoomRect(x: bounds.minX, y: -bounds.maxY, width: bounds.width, height: bounds.height))
+        return bounds.isNull ? .null : rectValue(CGRect(x: bounds.minX, y: -bounds.maxY, width: bounds.width, height: bounds.height))
     }
 
     static func fontMetrics(_ value: Value) -> Value {

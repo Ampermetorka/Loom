@@ -2,11 +2,11 @@ import Foundation
 import LoomGeometry
 
 package struct LoomGlassLensLayout {
-    package let surfaceFrame: LoomRect
-    package let backdropFrame: LoomRect
-    package let unlensedContentFrame: LoomRect
-    package let contentBounds: LoomRect
-    package let fieldBounds: LoomRect
+    package let surfaceFrame: CGRect
+    package let backdropFrame: CGRect
+    package let unlensedContentFrame: CGRect
+    package let contentBounds: CGRect
+    package let fieldBounds: CGRect
     package let scale: CGFloat
     package let opacity: Float
     package let cornerRadius: CGFloat
@@ -21,12 +21,12 @@ package struct LoomGlassLensLayout {
     package let aberrationOffset: CGFloat
     package let edgeStart: CGFloat
 
-    package init(frame: LoomRect, progress: CGFloat, canvasSize: LoomSize, scale: CGFloat, renderOutset: CGFloat) {
+    package init(frame: CGRect, progress: CGFloat, canvasSize: CGSize, scale: CGFloat, renderOutset: CGFloat) {
         let radius = frame.height / 2
-        let bounds = LoomRect(size: frame.size)
+        let bounds = CGRect(origin: .zero, size: frame.size)
         surfaceFrame = frame
         backdropFrame = frame.insetBy(dx: -renderOutset, dy: -renderOutset)
-        unlensedContentFrame = LoomRect(size: canvasSize)
+        unlensedContentFrame = CGRect(origin: .zero, size: canvasSize)
         contentBounds = bounds
         fieldBounds = bounds.insetBy(dx: -renderOutset, dy: -renderOutset)
         self.scale = scale
