@@ -5,6 +5,7 @@ use super::{
 use ffmpeg_sidecar::command::FfmpegCommand;
 use std::{
     io::{BufRead, BufReader, Read, Write},
+    ops::Range,
     process::{ChildStderr, ChildStdout},
     sync::{
         Arc, LazyLock, Mutex, OnceLock, Weak,
@@ -20,6 +21,7 @@ const MAX_TIMELINE: usize = 2 << 20;
 const MAX_SKIP: usize = 60;
 const MIN_SHOWN: usize = 16;
 const MAX_REORDERED: usize = 16;
+const KEY_FRAME: u32 = 1;
 const DISCARDED: u32 = 4;
 const MOST_STREAMS: &str = "32";
 const IDLE: Duration = Duration::from_secs(2);
@@ -205,7 +207,7 @@ impl Input {
         });
         let (frames, info, live) = prefix?;
         let shown = timeline(&info, MIN_SHOWN)?;
-        let full = packet_timeline(&packets?, &shown)?;
+        let full = packet_timeline(packets?, &shown)?;
         if shown.starts.len() != frames.len() || full.duration > MAX_DURATION {
             return None;
         }
@@ -233,7 +235,7 @@ impl Input {
             (listed(command), packets.join().ok().flatten())
         });
         let shown = timeline(&info?, MIN_SHOWN)?;
-        let full = packet_timeline(&packets?, &shown)?;
+        let full = packet_timeline(packets?, &shown)?;
         (shown.starts.len() == full.starts.len().min(MIN_SHOWN)
             && !Frames::new(shown.size).fits(full.starts.len())
             && full.duration <= MAX_DURATION)
@@ -244,9 +246,9 @@ impl Input {
         let count = Arc::new(OnceLock::new());
         let (whole, packets) = thread::scope(|scope| {
             let packets = scope.spawn(|| {
-                let times = packet_times(&self.packets()?)?;
-                let _ = count.set(times.len());
-                Some(times)
+                let packets = packet_times(&self.packets()?)?;
+                let _ = count.set(packets.times.len());
+                Some(packets)
             });
             let whole = self.whole(Arc::clone(&count), MAX_FRAMES + 1);
             (whole, packets.join().ok().flatten())
@@ -260,9 +262,9 @@ impl Input {
         self.streamed(timeline)
     }
 
-    fn timeline(&self, packets: Option<Vec<(i64, u64)>>, shown: &Timeline) -> Option<Timeline> {
+    fn timeline(&self, packets: Option<Packets>, shown: &Timeline) -> Option<Timeline> {
         packets
-            .and_then(|times| packet_timeline(&times, shown))
+            .and_then(|packets| packet_timeline(packets, shown))
             .or_else(|| timeline(&self.decoded()?, MAX_CLIP_FRAMES))
     }
 
@@ -307,6 +309,7 @@ impl Input {
             first,
             starts,
             duration,
+            preroll,
         } = timeline;
         if duration > MAX_DURATION {
             return None;
@@ -324,6 +327,7 @@ impl Input {
             source: Source::Clip(Clip {
                 input: self,
                 first,
+                preroll,
                 player,
                 cache: cache.map(|frames| Mutex::new(Some(frames))),
             }),
@@ -380,6 +384,7 @@ static SEATS: LazyLock<Mutex<Vec<Weak<Seat>>>> = LazyLock::new(Default::default)
 pub(super) struct Clip {
     input: Input,
     first: i64,
+    preroll: Vec<Range<i64>>,
     player: Arc<Seat>,
     cache: Option<Mutex<Option<Frames>>>,
 }
@@ -463,6 +468,20 @@ impl Clip {
         Some(shown)
     }
 
+    fn before_key_frame(&self, index: usize, starts: &[u64]) -> Option<u64> {
+        if self.preroll.is_empty() || self.input.demuxer != "mov" || index == 0 {
+            return None;
+        }
+        let target = self.first + starts[index] as i64;
+        let next = self.preroll.partition_point(|range| range.end <= target);
+        let range = self.preroll.get(next)?;
+        if !range.contains(&target) {
+            return None;
+        }
+        let before = starts.partition_point(|&at| self.first + (at as i64) < range.start);
+        Some(starts[before.saturating_sub(1)])
+    }
+
     fn start(&self, index: usize, starts: &[u64], bytes: usize) -> Option<Player> {
         track_seat(&self.player)?;
         let shown = index
@@ -470,7 +489,8 @@ impl Clip {
             .map(|before| starts[index] - (starts[index] - starts[before]) / 4);
         let earlier = shown
             .filter(|_| self.input.is_fragmented)
-            .map(|_| starts[index.saturating_sub(MAX_REORDERED)]);
+            .map(|_| starts[index.saturating_sub(MAX_REORDERED)])
+            .or_else(|| self.before_key_frame(index, starts));
         let from = earlier.or(shown).map(|from| self.first + from as i64);
         let mut command = self.input.command(from, starts.len() - index);
         if let Some((from, shown)) = earlier.zip(shown) {
@@ -557,6 +577,7 @@ fn read_preview_info(
 }
 
 struct Timeline {
+    preroll: Vec<Range<i64>>,
     size: Size,
     first: i64,
     starts: Vec<u64>,
@@ -587,6 +608,7 @@ impl Timeline {
             first,
             starts,
             duration: last.checked_add(delay)?,
+            preroll: Vec::new(),
         })
     }
 }
@@ -672,7 +694,13 @@ fn timeline(info: &str, limit: usize) -> Option<Timeline> {
     Timeline::new(size, &times)
 }
 
-fn packet_times(info: &str) -> Option<Vec<(i64, u64)>> {
+#[cfg_attr(test, derive(Clone))]
+struct Packets {
+    times: Vec<(i64, u64)>,
+    preroll: Vec<Range<i64>>,
+}
+
+fn packet_times(info: &str) -> Option<Packets> {
     let (seconds, ticks) = info
         .lines()
         .find_map(|line| line.strip_prefix("#tb 0: "))?
@@ -686,37 +714,52 @@ fn packet_times(info: &str) -> Option<Vec<(i64, u64)>> {
         i64::try_from((scaled + half).checked_div(ticks)?).ok()
     };
     let mut times = Vec::new();
+    let mut preroll = Vec::new();
+    let mut has_leading_pictures = false;
     for line in info.lines().filter(|s| !s.starts_with('#')) {
         let mut fields = line.split(',').map(str::trim);
         if fields.next()? != "0" || times.len() >= MAX_CLIP_FRAMES {
             return None;
         }
-        let mut start = None;
-        let mut delay = None;
-        let mut flags = None;
-        for (index, field) in fields.enumerate() {
-            if flags.is_none() {
-                flags = field.strip_prefix("F=0x");
-            }
-            match index {
-                1 => start = Some(field),
-                2 => delay = Some(field),
-                _ => {}
-            }
-        }
-        if u32::from_str_radix(flags.unwrap_or("0"), 16).ok()? & DISCARDED != 0 {
+        let decode = fields.next()?;
+        let start = fields.next()?;
+        let delay = fields.next()?;
+        let flags = match fields.find_map(|field| field.strip_prefix("F=0x")) {
+            Some(flags) => u32::from_str_radix(flags, 16).ok()?,
+            None => KEY_FRAME,
+        };
+        if flags & DISCARDED != 0 {
             continue;
         }
-        let start = micros(start?.parse().ok()?)?;
-        let delay = u64::try_from(micros(delay?.parse().ok()?)?).ok()?;
+        let start = micros(start.parse().ok()?)?;
+        if flags & KEY_FRAME != 0
+            && let Some(decode) = decode.parse().ok().and_then(micros)
+            && decode < start
+        {
+            preroll.push(decode..start);
+        } else if preroll.last().is_some_and(|key| start < key.end) {
+            has_leading_pictures = true;
+        }
+        let delay = u64::try_from(micros(delay.parse().ok()?)?).ok()?;
         times.push((start, delay));
     }
     times.sort_unstable();
-    Some(times)
+    if !has_leading_pictures && !preroll.is_empty() && times.len() >= 2 {
+        let step = times[1].0.abs_diff(times[0].0);
+        if times
+            .windows(2)
+            .all(|pair| pair[1].0.abs_diff(pair[0].0).abs_diff(step) <= 1)
+        {
+            preroll.clear();
+        }
+    }
+    preroll.sort_unstable_by_key(|range| range.end);
+    Some(Packets { times, preroll })
 }
 
-fn packet_timeline(times: &[(i64, u64)], shown: &Timeline) -> Option<Timeline> {
-    let timeline = Timeline::new(shown.size, times)?;
+fn packet_timeline(packets: Packets, shown: &Timeline) -> Option<Timeline> {
+    let mut timeline = Timeline::new(shown.size, &packets.times)?;
+    timeline.preroll = packets.preroll;
     (timeline.first == shown.first && timeline.starts.starts_with(&shown.starts))
         .then_some(timeline)
 }
@@ -822,7 +865,7 @@ mod tests {
             let decoded = decoded_timeline(&input).unwrap();
             let packets = input
                 .packets()
-                .and_then(|info| packet_timeline(&packet_times(&info)?, &decoded))
+                .and_then(|info| packet_timeline(packet_times(&info)?, &decoded))
                 .unwrap();
             assert_eq!(packets.starts.len(), count);
             assert_eq!(packets.starts, decoded.starts);
@@ -834,13 +877,14 @@ mod tests {
     #[test]
     fn packets_are_sorted_rounded_and_checked_against_the_shown_frames() {
         let shown = |first, starts: &[u64]| Timeline {
+            preroll: Vec::new(),
             size: Size::new(1, 1).unwrap(),
             first,
             starts: starts.to_vec(),
             duration: 0,
         };
         let packets = "#tb 0: 1/90000\n#dimensions 0: 9x9\n0,-2,-3,1,70,0,F=0x5\n0,-1,0,1,9,0\n0,0,4,1,9,0,F=0x0\n0,1,1,2,9,0,F=0x0";
-        let read = |shown| packet_timeline(&packet_times(packets)?, &shown);
+        let read = |shown| packet_timeline(packet_times(packets)?, &shown);
         let timeline = read(shown(0, &[0, 11])).unwrap();
         assert_eq!(timeline.starts, [0, 11, 44]);
         assert_eq!((timeline.first, timeline.duration), (0, 55));
@@ -860,10 +904,25 @@ mod tests {
             let times = packet_times(&packets.replacen(from, to, 1));
             assert!(
                 times
-                    .and_then(|times| packet_timeline(&times, &shown(0, &[0])))
+                    .and_then(|times| packet_timeline(times, &shown(0, &[0])))
                     .is_none()
             );
         }
+    }
+
+    #[test]
+    fn a_gap_before_a_key_frame_can_need_preroll_even_in_a_closed_group() {
+        let info = "#tb 0: 1/15360\n\
+            0,45056,46080,512,4694,0x71761d2a,F=0x0\n\
+            0,45568,46592,2048,6493,0x500886cb,F=0x0\n\
+            0,46080,48640,1536,6085,0x657ad5ac,F=0x0\n\
+            0,46592,50176,1024,7371,0x5a3730a3";
+        let packets = packet_times(info).unwrap();
+        assert_eq!(packets.preroll.len(), 1);
+        assert_eq!(packets.preroll[0], 3_033_333..3_266_667);
+        let input = Input::new(include_bytes!("../fixtures/long.mp4"), "mov", "h264").unwrap();
+        let closed = packet_times(&input.packets().unwrap()).unwrap();
+        assert!(closed.preroll.is_empty());
     }
 
     #[test]
@@ -898,12 +957,12 @@ mod tests {
                 .collect();
             Timeline::new(decoded.size, &times).unwrap()
         };
-        let mut times = packet_times(&input.packets().unwrap()).unwrap();
-        times.pop();
-        let trusted = input.timeline(Some(times.clone()), &shown()).unwrap();
+        let mut packets = packet_times(&input.packets().unwrap()).unwrap();
+        packets.times.pop();
+        let trusted = input.timeline(Some(packets.clone()), &shown()).unwrap();
         assert_eq!(trusted.starts, decoded.starts[..659]);
-        times.remove(3);
-        for packets in [Some(times), None] {
+        packets.times.remove(3);
+        for packets in [Some(packets), None] {
             let checked = input.timeline(packets, &shown()).unwrap();
             assert_eq!(checked.starts, decoded.starts);
             assert_eq!(checked.duration, decoded.duration);
@@ -940,6 +999,29 @@ mod tests {
                 out == whole[index * bytes..(index + 1) * bytes],
                 "{name} {index}"
             );
+        }
+    }
+
+    #[test]
+    fn seeking_before_an_open_group_keeps_the_frames_before_the_key_frame() {
+        let data = include_bytes!("../fixtures/open-gop.mp4");
+        let playing = Media::open(data).unwrap();
+        let seeking = Media::open(data).unwrap();
+        let mut pixels = vec![0; playing.size.bytes];
+        let frames: Vec<_> = playing
+            .starts
+            .iter()
+            .map(|&start| {
+                playing
+                    .render(start as f64 / SECOND as f64, &mut pixels)
+                    .unwrap();
+                pixels.clone()
+            })
+            .collect();
+        for index in [249, 250, 499, 498, 497, 500, 629, 0, 247, 248] {
+            let time = seeking.starts[index] as f64 / SECOND as f64;
+            seeking.render(time, &mut pixels).unwrap();
+            assert!(pixels == frames[index], "frame {index}");
         }
     }
 
