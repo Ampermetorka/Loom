@@ -45,7 +45,7 @@ final class HostWindow: LoomRenderWindow {
         if id == 0 { (RenderWindows.all, RenderWindows.current) = ([self], self) }
     }
 
-    var isFullScreen: Bool? { place.map { $0.state == .fullScreen } }
+    var isFullScreen: Bool? { place.map { $0.state == LoomWindowPlace.State.fullScreen.rawValue } }
     var visibleScreenFrame: CGRect? {
         let hidden = (1 - 1 / interfaceScale) / 2
         return workArea.isEmpty ? nil : workArea.insetBy(dx: workArea.width * hidden, dy: workArea.height * hidden)
