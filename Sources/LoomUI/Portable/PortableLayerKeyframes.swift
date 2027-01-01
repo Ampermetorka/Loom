@@ -29,7 +29,7 @@ final class LoomWindowCurves {
     }
 }
 
-final class LoomLayerKeyframes: LoomHostMotionPlayer {
+final class LoomLayerKeyframes: LoomHostMotionPlayer, LoomPlayedLayer {
     struct Pose: Equatable {
         var opacity: Double?, offset = CGPoint.zero
         var scale = CGSize(width: 1, height: 1), cornerRadius: Double?
@@ -40,9 +40,9 @@ final class LoomLayerKeyframes: LoomHostMotionPlayer {
     weak var layer: SimpleLayer?
     var movesIn: LoomHostWindow? { layer?.movesIn }
     private(set) var pose = Pose(), moves: Bool
-    var isOver: Bool { sample == nil }
-    private var sample: ((Double) -> (pose: Pose, ended: Bool))?
-    private let mask: (layer: SimpleLayer, rest: LoomKeyframeMask)?
+    var isOver: Bool { sample == nil && place == nil }
+    private var sample: ((Double) -> (pose: Pose, ended: Bool))?, place: UInt64?
+    private var mask: (layer: SimpleLayer, rest: LoomKeyframeMask)?
     private let holdsLastFrame: Bool, completesWhenCut: Bool
     let transitionEnd: Double?
     private var completion: ((Bool) -> Void)?
@@ -50,36 +50,16 @@ final class LoomLayerKeyframes: LoomHostMotionPlayer {
 
     init(_ frames: LoomKeyframes, _ options: LoomKeyframeMirrorOptions, on layer: SimpleLayer, completion: (() -> Void)?, changed: @escaping () -> Void, ended: @escaping () -> Void) {
         let frames = LoomMotionLimits(duration: options.maximumDuration, repeats: options.maximumRepeats).limited(frames)
-        let start = (frames.since ?? LoomHostMotion.now()) + frames.delay, clock = LoomKeyframeClock(frames, start: start)
-        let now = LoomHostMotion.now(), initial = clock.sample(at: now), end = options.holdsLastFrame && frames.autoreverse ? 0.0 : 1.0
+        let now = LoomHostMotion.now(), start = (frames.since ?? now) + frames.delay, duration = max(0.001, frames.duration)
         let size = layer.bounds.size, hasMask = frames.hasMask, flip = hasMask && layer.hasFlippedSublayers
         let plan = hasMask && layer.mask == nil ? LoomKeyframeMaskPlan(frames, bounds: CGRect(origin: .zero, size: size), ySign: flip ? -1 : 1, limit: LoomKeyframes.farthest) : nil
-        mask = plan.map { plan in
-            let clip = SimpleLayer()
-            clip.name = LoomKeyframeMirrorSampling.maskName
-            clip.cornerCurve = plan.isContinuous(on: layer.cornerCurve == .continuous) ? .continuous : .circular
-            (clip.backgroundColor, clip.borderWidth) = (plan.inverted ? nil : .black, CGFloat(plan.ring))
-            clip.show(plan.shown(at: initial.progress ?? end))
-            layer.mask = clip
-            return (layer: clip, rest: plan.shown())
-        }
         let transform = LoomKeyframeMirrorSampling.transformPlan(for: frames, flippedSuperview: true), opacity = Double(layer.opacity)
-        func track(_ name: String) -> LoomKeyframeTrack? {
-            frames.values[name].map { LoomKeyframeTrack($0.map { $0.isFinite ? LoomKeyframeMirrorSampling.limited(name, $0) : $0 }, in: frames, named: name) }
-        }
+        func track(_ name: String) -> [Double] { frames.values[name].map { $0.map { $0.isFinite ? LoomKeyframeMirrorSampling.limited(name, $0) : $0 } } ?? [] }
         let alpha = track("opacity"), radius = track("cornerRadius")
-        func sampled(_ p: Double) -> Pose {
-            func value(_ track: LoomKeyframeTrack?) -> Double? { track.map { $0.value(at: p) }.flatMap { $0.isFinite ? LoomKeyframes.bounded($0) : nil } }
-            let t = transform?.sample(at: p)
-            let scale = CGSize(width: LoomKeyframes.bounded(t?.scaleX ?? 1, else: 1), height: LoomKeyframes.bounded(t?.scaleY ?? 1, else: 1))
-            let offset = CGPoint(x: LoomKeyframes.bounded(t?.x ?? 0), y: LoomKeyframes.bounded(t?.y ?? 0))
-            return Pose(opacity: value(alpha).map { min(1, max(0, $0)) * opacity }, offset: offset, scale: scale, cornerRadius: value(radius).map { max(0, $0) })
-        }
-        transitionEnd = frames.repeatCount == 0 && !frames.autoreverse ? now + clock.duration - initial.elapsed : nil
+        transitionEnd = frames.repeatCount == 0 && !frames.autoreverse ? start - frames.offset + duration : nil
         moves = frames.values.keys.contains { $0 != "opacity" }
         (holdsLastFrame, completesWhenCut) = (options.holdsLastFrame, options.completesWhenCut)
         (self.completion, self.changed, self.ended) = (completion.map { done in { _ in done() } }, changed, ended)
-        pose = sampled(initial.progress ?? end)
         if transitionEnd != nil, frames.since == nil, start >= LoomHostMotion.latest, frames.delay == 0, frames.offset == 0, !frames.maskInverted,
            frames.timing == .named("linear"), frames.curves == nil, frames.trackCurves.isEmpty, !hasMask || plan != nil,
            let n = frames.values.values.first?.count, (2...LoomKeyframes.maxFrames).contains(n), frames.values.allSatisfy({
@@ -92,39 +72,66 @@ final class LoomLayerKeyframes: LoomHostMotionPlayer {
                     let r = plan.shown(at: $0).rect, bottom = size.height - r.maxY
                     return (r.minX, flip ? bottom : r.minY, size.width - r.maxX, flip ? r.minY : bottom)
                 } }
-                window = LoomWindowCurves(times.map(sampled), times, start, .named("linear", clock.duration), inset: inset ?? [])
-            }
-        }
-        guard let window else {
-            sample = { [clip = mask?.layer] time in
-                let progress = clock.progress(at: time)
-                if let plan { clip?.show(plan.shown(at: progress ?? end)) }
-                return (sampled(progress ?? end), progress == nil)
-            }
-            return
-        }
-        sample = { [pose, clip = mask?.layer, tracks = window.tracks, finish = window.end] time in
-            var shown = pose, left = 0.0, top = 0.0, right = 0.0, bottom = 0.0
-            for (place, kind) in tracks {
-                let value = LoomHostMotion.timeline[place]
-                switch kind {
-                case 0: shown.offset.x = value.positionX
-                case 1: shown.offset.y = value.positionY
-                case 2: shown.opacity = value.opacity
-                case 5: shown.scale = CGSize(width: value.positionX, height: value.positionX)
-                case 6: shown.cornerRadius = value.positionX
-                case 7: shown.scale.width = value.positionX
-                case 8: shown.scale.height = value.positionX
-                case 9: left = value.positionX
-                case 10: top = value.positionX
-                case 11: right = value.positionX
-                case 12: bottom = value.positionX
-                default: break
+                let poses = times.indices.map { i -> Pose in
+                    let t = transform?.samples[i], bounded = { (value: Double?, rest: Double) in LoomKeyframes.bounded(value ?? rest, else: rest) }
+                    return Pose(opacity: alpha.isEmpty ? nil : alpha[i] * opacity, offset: CGPoint(x: bounded(t?.x, 0), y: bounded(t?.y, 0)),
+                                scale: CGSize(width: bounded(t?.scaleX, 1), height: bounded(t?.scaleY, 1)), cornerRadius: radius.isEmpty ? nil : LoomKeyframes.bounded(radius[i]))
                 }
+                window = LoomWindowCurves(poses, times, start, .named("linear", duration), inset: inset ?? [])
+                if window != nil { pose = poses[0] }
             }
-            clip?.frame = CGRect(x: left, y: flip ? bottom : top, width: max(0, size.width - right - left), height: max(0, size.height - bottom - top))
-            return (shown, time >= finish)
         }
+        if let plan {
+            let clip = SimpleLayer()
+            clip.name = LoomKeyframeMirrorSampling.maskName
+            clip.cornerCurve = plan.isContinuous(on: layer.cornerCurve == .continuous) ? .continuous : .circular
+            (clip.backgroundColor, clip.borderWidth) = (plan.inverted ? nil : .black, CGFloat(plan.ring))
+            if window != nil { clip.show(plan.shown(at: 0)) }
+            mask = (clip, plan.shown())
+        }
+        if let window {
+            sample = { [pose, clip = mask?.layer, tracks = window.tracks, finish = window.end] time in
+                var shown = pose, left = 0.0, top = 0.0, right = 0.0, bottom = 0.0
+                for (place, kind) in tracks {
+                    let value = LoomHostMotion.timeline[place]
+                    switch kind {
+                    case 0: shown.offset.x = value.positionX
+                    case 1: shown.offset.y = value.positionY
+                    case 2: shown.opacity = value.opacity
+                    case 5: shown.scale = CGSize(width: value.positionX, height: value.positionX)
+                    case 6: shown.cornerRadius = value.positionX
+                    case 7: shown.scale.width = value.positionX
+                    case 8: shown.scale.height = value.positionX
+                    case 9: left = value.positionX
+                    case 10: top = value.positionX
+                    case 11: right = value.positionX
+                    case 12: bottom = value.positionX
+                    default: break
+                    }
+                }
+                clip?.frame = CGRect(x: left, y: flip ? bottom : top, width: max(0, size.width - right - left), height: max(0, size.height - bottom - top))
+                return (shown, time >= finish)
+            }
+        } else {
+            let id = LoomHostMotion.timeline.run(), end = options.holdsLastFrame && frames.autoreverse ? 0.0 : 1.0
+            let numbers = [now, start, duration, frames.offset, Double(frames.repeatCount), end, opacity, Double(size.width), Double(size.height)].map(\.bitPattern)
+            var words = [6, numbers[0], id] + numbers[1...] + [frames.autoreverse ? 1 : 0]
+            func add(_ values: [Double], _ times: [Double]?, _ name: String?) {
+                words += [UInt64(values.count)] + values.map(\.bitPattern)
+                guard !values.isEmpty else { return }
+                let curves = frames.timings(for: name), times = times ?? []
+                words += [UInt64(times.count)] + times.map(\.bitPattern) + [UInt64(curves.count)]
+                for curve in curves { words.append(curve.points) }
+            }
+            for part in [\.x, \.y, \.scaleX, \.scaleY] as [KeyPath<LoomKeyframeMirrorSampling.TransformSample, Double>] {
+                add(transform?.samples.map { $0[keyPath: part] } ?? [], transform?.times, transform?.track)
+            }
+            for (name, values) in [("opacity", alpha), ("cornerRadius", radius)] + ["maskX", "maskY", "maskWidth", "maskHeight", "maskRadius"].map({ ($0, plan?.samples[$0]?.values ?? []) }) {
+                add(values, frames.times(for: values.count), name)
+            }
+            LoomHostMotion.timeline.play(words, id, on: self) { [weak self] in if $0 { self?.finish() } }
+        }
+        if let mask { layer.mask = mask.layer }
     }
 
     init(for duration: Double, holds: Bool, _ look: @escaping (_ elapsed: Double) -> Pose, completion: ((Bool) -> Void)?, changed: @escaping () -> Void, ended: @escaping () -> Void) {
@@ -133,35 +140,58 @@ final class LoomLayerKeyframes: LoomHostMotionPlayer {
             let elapsed = LoomHostMotion.now() - start
             return (look(min(duration, max(0, elapsed))), elapsed >= duration)
         }
-        (moves, holdsLastFrame, completesWhenCut, mask, transitionEnd) = (true, holds, true, nil, start + duration)
+        (moves, holdsLastFrame, completesWhenCut, transitionEnd) = (true, holds, true, start + duration)
         (self.completion, self.changed, self.ended) = (completion, changed, ended)
         self.sample = sample
         pose = sample(start).0
     }
 
+    package var room: Int { 20 }
+
+    package func show(_ words: ArraySlice<UInt64>) {
+        let n = words.suffix(11).map { Double(bitPattern: $0) }
+        place = words[words.startIndex + 1] & 0xffff == 0 ? nil : words.first
+        mask?.layer.show(LoomKeyframeMask(rect: CGRect(x: n[6], y: n[7], width: n[8], height: n[9]), radius: n[10]))
+        show(Pose(opacity: n[4].isNaN ? nil : n[4], offset: CGPoint(x: n[0], y: n[1]), scale: CGSize(width: n[2], height: n[3]), cornerRadius: n[5].isNaN ? nil : n[5]))
+    }
+
+    private func show(_ next: Pose) {
+        guard next != pose else { return }
+        pose = next
+        if isTracked { layer?.bump() } else { changed() }
+    }
+
+    func leaveIfGone() { if layer == nil, completion == nil { stop() } }
+
     func advance(to time: TimeInterval) -> Bool {
-        guard let sample, layer != nil || completion != nil else { return false }
+        guard let sample, layer != nil || completion != nil else { return place != nil }
         let next = sample(time)
-        if next.pose != pose {
-            pose = next.pose
-            if isTracked { layer?.bump() } else { changed() }
-        }
-        guard next.ended else { return true }
-        (moves, self.sample, window) = (false, nil, nil)
+        show(next.pose)
+        if next.ended { finish() }
+        return !next.ended
+    }
+
+    private func finish() {
+        (moves, sample, window) = (false, nil, nil)
         if !holdsLastFrame { ended() }
         takeCompletion()?(true)
-        return false
     }
+
+    private func stop() { if let place { LoomHostMotion.timeline.change([4, LoomHostMotion.now().bitPattern, place, .max]) } }
 
     var isUnattended: Bool { transitionEnd != nil && !holdsLastFrame && completion == nil }
 
     private func takeCompletion() -> ((Bool) -> Void)? { defer { completion = nil }; return completion }
     func cut() {
         LoomHostMotion.stop(self)
+        stop()
         if let done = takeCompletion(), completesWhenCut { done(false) }
     }
 
-    func restMask() { if let mask { mask.layer.show(mask.rest) } }
+    func restMask() {
+        if let mask { mask.layer.show(mask.rest) }
+        mask = nil
+    }
 }
 
 extension SimpleLayer: LoomKeyframeTarget {

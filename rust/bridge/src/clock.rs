@@ -84,6 +84,7 @@ const COMMIT: u64 = 2;
 const PLAY: u64 = 3;
 const STOP: u64 = 4;
 const TURN: u64 = 5;
+const FRAMES: u64 = 6;
 const HAS_TIMING: u64 = 1;
 const HAS_FRAMES: u64 = 2;
 const PRESETS: [Preset; 5] = [
@@ -362,7 +363,7 @@ fn apply(held: &mut Held, chunks: &[[u8; 8]], output: &mut [u8]) -> bool {
             held.continuing = continuing;
             held.players.advance(time, &mut held.out);
         }
-        PLAY..=TURN => {
+        PLAY..=FRAMES => {
             let Some(order) = layers::Order::read(operation, &mut words) else { return false };
             if output.len() < (words_for(slots, 0, 0) + held.players.room(Some(&order))) * 8 {
                 return false;

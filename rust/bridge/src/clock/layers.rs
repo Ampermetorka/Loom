@@ -1,8 +1,9 @@
 use super::{Kind, LayerId, Output, PRESETS, Property, Words, put};
 use loom_animation_clock::{Completion, FiniteTrack, Timing};
+use loom_motion::layer_motion::mirror::{Channel, Mirror};
 use loom_motion::layer_motion::runs::{Playback, Run, Runs, Value};
 use loom_motion::transforms::{Affine, Matrix};
-use loom_motion::{Curve, CurveKind, KeyframeOptions, Point, Rect, Segments, Size, TimingCurve};
+use loom_motion::{Curve, CurveKind, KeyframeClock, KeyframeOptions, Point, Rect, Segments, Size, TimingCurve};
 
 pub(super) const RUN: u64 = 1 << 63;
 const NEW: u64 = u64::MAX;
@@ -10,6 +11,8 @@ const ALL: u64 = u64::MAX;
 const UNATTENDED: u64 = u64::MAX - 1;
 const COVER: u64 = u64::MAX - 2;
 const WITH_COVERED: u64 = 0x80;
+const POSE: u64 = 0x40;
+const POSE_WIDTH: usize = 11;
 const PROPERTIES: [&str; 22] = [
     "opacity", "cornerRadius", "borderWidth", "position", "bounds", "transform", "backgroundColor", "borderColor",
     "colors", "locations", "startPoint", "endPoint", "path", "fillColor", "strokeColor", "lineWidth", "miterLimit",
@@ -97,6 +100,13 @@ impl Words<'_> {
         })
     }
 
+    fn segments(&mut self, count: usize) -> Option<Segments> {
+        let times = Some(self.list()?);
+        let points = (0..self.count(4)?).map(|_| self.numbers()).collect::<Option<Vec<_>>>()?;
+        let curves = points.into_iter().map(loom_motion::Timing::Bezier).collect();
+        Some(Segments::new(count, &KeyframeOptions { times, curves, ..KeyframeOptions::default() }, None))
+    }
+
     fn curve(&mut self) -> Option<Curve> {
         let (timing, is_finite) = self.timing_parts()?;
         let kind = match timing.kind {
@@ -133,9 +143,17 @@ fn finite(curve: Curve, start: f64, duration: f64, axis: u8, from: f64, to: f64)
     FiniteTrack::between(property, from, to, start, Timing::new(kind, duration, 0.0))
 }
 
+struct Frames {
+    key: u64,
+    mirror: Mirror,
+    pose: [f64; POSE_WIDTH],
+    is_over: bool,
+}
+
 #[derive(Default)]
 struct Player {
     runs: Runs<u64>,
+    frames: Option<Frames>,
     transform: Option<Matrix>,
     moment: f64,
     shown: Vec<u64>,
@@ -144,11 +162,39 @@ struct Player {
 
 impl Player {
     fn room(&self) -> usize {
-        4 + self.runs.entries().map(|(_, run, _)| room(run.values())).sum::<usize>()
+        let frames = if self.frames.is_some() { 5 + POSE_WIDTH } else { 0 };
+        4 + frames + self.runs.entries().map(|(_, run, _)| room(run.values())).sum::<usize>()
+    }
+
+    fn plays_frames(&self) -> bool {
+        self.frames.as_ref().is_some_and(|frames| !frames.is_over)
+    }
+
+    fn is_empty(&self) -> bool {
+        self.runs.is_empty() && !self.plays_frames()
+    }
+
+    fn advance(&mut self, now: f64, ends: &mut Vec<(u64, bool)>) {
+        self.moment = self.moment.max(now);
+        self.runs.advance(self.moment, ends);
+        let Some(frames) = self.frames.as_mut().filter(|frames| !frames.is_over) else { return };
+        (frames.pose, frames.is_over) = frames.mirror.sample(self.moment);
+        if frames.is_over {
+            ends.push((frames.key, true));
+        }
+    }
+
+    fn remove_all(&mut self, ends: &mut Vec<(u64, bool)>) {
+        self.runs.remove_all(ends);
+        if let Some(frames) = self.frames.as_mut().filter(|frames| !frames.is_over) {
+            frames.is_over = true;
+            ends.push((frames.key, false));
+        }
     }
 
     fn moves(&self) -> bool {
-        self.runs.entries().any(|(_, run, _)| run.playback.is_running(self.moment, run.values().len()))
+        self.plays_frames()
+            || self.runs.entries().any(|(_, run, _)| run.playback.is_running(self.moment, run.values().len()))
     }
 
     fn tracks(&self) -> Vec<(u64, u8)> {
@@ -166,6 +212,15 @@ impl Player {
         let mut block = vec![place, 0];
         block.push(self.runs.next_event(now).unwrap_or(f64::NAN).to_bits());
         block.push(self.runs.transition_end().unwrap_or(f64::NAN).to_bits());
+        if let Some(frames) = &self.frames {
+            if !frames.is_over {
+                block.push(frames.key);
+                (flags, ids) = (IS_RUNNING, 1);
+            }
+            parts.extend([POSE | (POSE_WIDTH as u64) << 8, frames.key]);
+            parts.extend(frames.pose.map(f64::to_bits));
+            count = 1;
+        }
         let mut seen: Vec<&str> = Vec::new();
         for (key, run, _) in self.runs.entries() {
             block.push(key);
@@ -223,6 +278,7 @@ pub(super) enum Order {
     Play { now: f64, place: u64, replaced: u64, key: u64, run: Box<Run>, flags: u64, model: Option<Value> },
     Stop { now: f64, place: u64, key: u64 },
     Turn { place: u64, transform: Matrix },
+    Frames { now: f64, key: u64, mirror: Box<Mirror> },
 }
 
 impl Order {
@@ -230,8 +286,26 @@ impl Order {
         match operation {
             super::PLAY => Self::play(words),
             super::STOP => Some(Self::Stop { now: words.number()?, place: words.next()?, key: words.next()? }),
+            super::FRAMES => Self::frames(words),
             _ => Some(Self::Turn { place: words.next()?, transform: Matrix::affine(Affine(words.numbers()?)) }),
         }
+    }
+
+    fn frames(words: &mut Words) -> Option<Self> {
+        let (now, key) = (words.number()?, words.next()?);
+        let [start, duration, offset, repeat_count, end, opacity, width, height] = words.numbers()?;
+        let (repeat_count, autoreverse) = (repeat_count as f32, words.next()? == 1);
+        let options = KeyframeOptions { duration, offset, repeat_count, autoreverse, ..KeyframeOptions::default() };
+        let mut channels = [const { None }; POSE_WIDTH];
+        for channel in &mut channels {
+            let values = words.list()?;
+            if !values.is_empty() {
+                *channel = Some(Channel { segments: words.segments(values.len())?, values });
+            }
+        }
+        let clock = KeyframeClock::starting(&options, start);
+        let mirror = Box::new(Mirror { clock, end, opacity, size: Size { width, height }, channels });
+        Some(Self::Frames { now, key, mirror })
     }
 
     fn play(words: &mut Words) -> Option<Self> {
@@ -249,16 +323,9 @@ impl Order {
             run
         } else {
             let [begin, duration, offset] = words.numbers()?;
-            let times = words.list()?;
-            let points = (0..words.count(4)?).map(|_| words.numbers()).collect::<Option<Vec<_>>>()?;
+            let segments = words.segments(values.len())?;
             let whole = if words.next()? == 1 { Some(TimingCurve::new(words.numbers()?)) } else { None };
-            let options = KeyframeOptions {
-                times: Some(times),
-                curves: points.into_iter().map(loom_motion::Timing::Bezier).collect(),
-                ..KeyframeOptions::default()
-            };
             let playback = Playback { offset, fills_before: has(FILLS_BEFORE), ..Playback::new(begin, duration) };
-            let segments = Segments::new(values.len(), &options, None);
             Run::keyframes(&path, values, playback, segments, whole)
         };
         (run.playback.repeats, run.playback.discrete) = (has(REPEATS), has(DISCRETE));
@@ -268,7 +335,11 @@ impl Order {
     }
 
     fn room(&self) -> usize {
-        if let Self::Play { run, .. } = self { 4 + room(run.values()) } else { 0 }
+        match self {
+            Self::Play { run, .. } => 4 + room(run.values()),
+            Self::Frames { .. } => 9 + POSE_WIDTH,
+            _ => 0,
+        }
     }
 }
 
@@ -333,7 +404,7 @@ impl Players {
             Order::Stop { now, place, key } => {
                 let (index, player) = self.find(place)?;
                 match key {
-                    ALL => player.runs.remove_all(&mut ends),
+                    ALL => player.remove_all(&mut ends),
                     UNATTENDED => {
                         for key in player.runs.unattended_keys().collect::<Vec<_>>() {
                             player.runs.remove(key, &mut ends);
@@ -342,13 +413,20 @@ impl Players {
                     COVER => player.runs.cover(),
                     _ => player.runs.remove(key, &mut ends),
                 }
-                player.moment = player.moment.max(now);
-                player.runs.advance(player.moment, &mut ends);
+                player.advance(now, &mut ends);
                 index
             }
             Order::Turn { place, transform } => {
                 let (index, player) = self.find(place)?;
                 player.transform = Some(transform);
+                index
+            }
+            Order::Frames { now, key, mirror } => {
+                let index = self.open();
+                let player = self.slots[index].player.as_mut()?;
+                player.moment = player.moment.max(now);
+                let (pose, _) = mirror.sample(player.moment);
+                player.frames = Some(Frames { key, mirror: *mirror, pose, is_over: false });
                 index
             }
         };
@@ -362,8 +440,7 @@ impl Players {
         let mut ends = std::mem::take(&mut self.ends);
         for index in 0..self.slots.len() {
             let Some(player) = self.slots[index].player.as_mut().filter(|player| !player.rests) else { continue };
-            player.moment = player.moment.max(now);
-            player.runs.advance(player.moment, &mut ends);
+            player.advance(now, &mut ends);
             self.report(index, false);
         }
         self.finish(ends, out);
@@ -404,7 +481,7 @@ impl Players {
                 put(output, at, *word);
                 at += 1;
             }
-            if player.runs.is_empty() {
+            if player.is_empty() {
                 slot.player = None;
                 slot.generation = slot.generation.wrapping_add(1);
             }
@@ -641,6 +718,51 @@ mod tests {
         assert_eq!(half.blocks[0].parts[0].3, [20.0, motion.sample(11.5).position]);
         let fade = clock.ask(&fade(1.5, started.place, 0, 2, 0, 0.0, 1.0));
         assert!(fade.blocks[0].tracks.is_empty(), "one motion the window can't draw keeps the page drawing");
+    }
+
+    #[test]
+    fn keyframes_answer_their_whole_pose_until_they_end_or_are_cut() {
+        let mut clock = Clock(0);
+        let frames = |key: u64, repeats: f64| {
+            let mut words = vec![super::super::FRAMES, 0, RUN | key];
+            words.extend(bits(&[0.5, 2.0, 0.0, repeats, 1.0, 0.5, 100.0, 80.0]));
+            words.push(0);
+            for index in 0..POSE_WIDTH {
+                let values: &[f64] = match index {
+                    0 => &[0.0, 8.0, 0.0],
+                    4 => &[0.0, 1.0],
+                    8 => &[40.0, 20.0],
+                    _ => &[],
+                };
+                words.push(values.len() as u64);
+                words.extend(bits(values));
+                if !values.is_empty() {
+                    words.extend([0, 1]);
+                    words.extend(bits(&[0.0, 0.0, 1.0, 1.0]));
+                }
+            }
+            words
+        };
+        let pose = |reply: &Reply| reply.blocks[0].parts[0].3.clone();
+        let first = clock.ask(&frames(1, 0.0));
+        assert_eq!((first.next, first.blocks[0].flags), (f64::NEG_INFINITY, IS_RUNNING));
+        assert_eq!(pose(&first)[..5], [0.0, 0.0, 1.0, 1.0, 0.0]);
+        assert!(pose(&first)[5].is_nan());
+        let half = clock.tick(1.5);
+        assert_eq!((pose(&half)[0], pose(&half)[4]), (8.0, 0.25));
+        assert_eq!(pose(&half)[6..], [35.0, 0.0, 30.0, 80.0, 0.0]);
+        let last = clock.tick(2.5);
+        assert_eq!((last.ends.as_slice(), last.blocks[0].ids.len()), ([(RUN | 1, 1)].as_slice(), 0));
+        assert_eq!((pose(&last)[0], pose(&last)[4]), (0.0, 0.5));
+        let endless = clock.ask(&frames(2, f64::INFINITY));
+        let place = endless.place;
+        assert_eq!(pose(&clock.tick(1001.5))[0], 8.0);
+        let cut = clock.ask(&[super::super::STOP, 1001.5f64.to_bits(), place, ALL]);
+        assert_eq!((cut.ends.as_slice(), cut.blocks[0].ids.len()), ([(RUN | 2, 0)].as_slice(), 0));
+        let room = 3 + 2 + 9 + POSE_WIDTH;
+        assert!(clock.send(&frames(3, 0.0), room - 1).is_none());
+        assert!(clock.send(&frames(3, 0.0), room).is_some());
+        assert!(clock.send(&[super::super::COMMIT, 2000f64.to_bits(), 0], room).is_some());
     }
 
     #[test]
