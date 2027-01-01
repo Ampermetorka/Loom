@@ -547,9 +547,14 @@ impl Arena {
         let start = self.items.len() as u32;
         room(&mut self.items, values.len());
         self.items.extend_from_slice(values);
+        self.finish_record(shape, start)
+    }
+
+    #[inline]
+    fn finish_record(&mut self, shape: TableRange, start: u32) -> Value {
+        debug_assert_eq!(shape.count as usize, self.items.len() - start as usize);
         let id = DYNAMIC | self.records.len() as u32;
         room(&mut self.records, 1);
-        debug_assert_eq!(shape.count as usize, values.len());
         self.records.push(RecordRange { shape, first_value: start });
         Value::Record(id)
     }
@@ -1015,86 +1020,76 @@ impl Arena {
     }
 
     pub(crate) fn with_fields(&mut self, id: u32, changed: &[(usize, Value)]) -> Result<Value> {
-        if is_lazy(id) {
-            return self.with_lazy_fields(id, changed);
-        }
-        let known = id.checked_sub(DYNAMIC).and_then(|id| self.records.get(id as usize));
-        let (shape, fields) = known.ok_or(Error::InvalidReference)?.parts();
-        let mut fields = fields.slice(&self.items).ok_or(Error::InvalidReference)?.to_vec();
-        for &(at, value) in changed {
-            *fields.get_mut(at).ok_or(Error::InvalidReference)? = value;
-        }
-        self.shaped(shape, &fields)
-    }
-
-    fn with_lazy_fields(&mut self, id: u32, changed: &[(usize, Value)]) -> Result<Value> {
-        let (chunk_idx, local) = lazy_parts(id);
-        let (keys_range, mut fields, copied_keys) = {
-            let chunk = self.chunks.get(chunk_idx).ok_or(Error::InvalidReference)?;
-            let data = chunk.data(chunk_idx);
-            let &(keys_range, vals_range) = data.records.get(local).ok_or(Error::InvalidReference)?;
-            let fields = vals_range
-                .slice(&data.items)
-                .ok_or(Error::InvalidReference)?
-                .to_vec();
-            let copied_keys = if keys_range.start >= CHUNKED {
-                let raw = TableRange {
-                    start: keys_range.start - CHUNKED,
-                    ..keys_range
-                }
-                .slice(&data.keys)
-                .ok_or(Error::InvalidReference)?;
-                let mut owned = Vec::with_capacity(raw.len());
-                for &k in raw {
-                    if is_lazy(k.0) {
-                        let (kc, kl) = lazy_parts(k.0);
-                        let s = self
-                            .chunks
-                            .get(kc)
-                            .ok_or(Error::InvalidReference)?
-                            .string(kc, kl)?;
-                        owned.push(s.to_owned());
-                    } else {
-                        owned.push(String::new());
-                    }
-                }
-                Some((raw.to_vec(), owned))
-            } else {
-                None
-            };
-            (keys_range, fields, copied_keys)
+        let (mut shape, fields, chunk) = if is_lazy(id) {
+            let (idx, local) = lazy_parts(id);
+            let data = self.chunks.get(idx).ok_or(Error::InvalidReference)?.data(idx);
+            let &(shape, fields) = data.records.get(local).ok_or(Error::InvalidReference)?;
+            fields.slice(&data.items).ok_or(Error::InvalidReference)?;
+            (shape, fields, Some(idx))
+        } else {
+            let (shape, fields) = self.dynamic_record_parts(id).ok_or(Error::InvalidReference)?;
+            fields.slice(&self.items).ok_or(Error::InvalidReference)?;
+            (shape, fields, None)
         };
+        let count = fields.count as usize;
+        if changed.iter().any(|&(at, _)| at >= count) {
+            return Err(Error::InvalidReference);
+        }
+        if let Some(idx) = chunk && shape.start >= CHUNKED {
+            shape = self.copy_chunk_shape(idx, shape)?;
+        }
+        self.charge_record(shape, count)?;
+        let start = self.items.len();
+        room(&mut self.items, count);
+        let from = fields.start as usize;
+        let source = from..from + count;
+        if let Some(idx) = chunk {
+            self.items.extend_from_slice(&self.chunks[idx].data(idx).items[source]);
+        } else {
+            self.items.extend_from_within(source);
+        }
         for &(at, value) in changed {
-            *fields.get_mut(at).ok_or(Error::InvalidReference)? = value;
+            self.items[start + at] = value;
         }
-        if let Some((raw, owned)) = copied_keys {
-            let mut keys = Vec::with_capacity(raw.len());
-            for (k, s) in raw.into_iter().zip(owned) {
-                if is_lazy(k.0) {
-                    let Value::String(sid) = self.push_text(&s)? else {
-                        return Err(Error::InvalidReference);
-                    };
-                    keys.push(sid);
-                } else {
-                    keys.push(k);
-                }
-            }
-            if let Some(shape) = self.recent_shape(&keys) {
-                return self.shaped(shape, &fields);
-            }
-            self.charge(size_of_val(keys.as_slice()))?;
-            let shape = TableRange {
-                start: self.keys.len() as u32,
-                count: keys.len() as u32,
-            };
-            self.keys.extend_from_slice(&keys);
-            self.shapes.learn(shape);
-            return self.shaped(shape, &fields);
-        }
-        self.shaped(keys_range, &fields)
+        Ok(self.finish_record(shape, start as u32))
     }
 
-    #[allow(clippy::too_many_arguments)]
+    fn copy_chunk_shape(&mut self, idx: usize, shape: TableRange) -> Result<TableRange> {
+        let raw = TableRange { start: shape.start - CHUNKED, ..shape }
+            .slice(&self.chunks[idx].data(idx).keys)
+            .ok_or(Error::InvalidReference)?;
+        let mut owned = Vec::with_capacity(raw.len());
+        for &key in raw {
+            if is_lazy(key.0) {
+                let (kc, kl) = lazy_parts(key.0);
+                let name = self.chunks.get(kc).ok_or(Error::InvalidReference)?.string(kc, kl)?;
+                owned.push(name.to_owned());
+            } else {
+                owned.push(String::new());
+            }
+        }
+        let mut keys = raw.to_vec();
+        for (key, name) in keys.iter_mut().zip(owned) {
+            if is_lazy(key.0) {
+                let Value::String(id) = self.push_text(&name)? else {
+                    return Err(Error::InvalidReference);
+                };
+                *key = id;
+            }
+        }
+        if let Some(shape) = self.recent_shape(&keys) {
+            return Ok(shape);
+        }
+        self.charge(size_of_val(keys.as_slice()))?;
+        let shape = TableRange {
+            start: self.keys.len() as u32,
+            count: keys.len() as u32,
+        };
+        self.keys.extend_from_slice(&keys);
+        self.shapes.learn(shape);
+        Ok(shape)
+    }
+
     pub(crate) fn import_lazy_rows(
         &mut self,
         constants: &Constants<'_>,
@@ -1176,21 +1171,16 @@ impl Arena {
         }
     }
 
-    pub(crate) fn shaped(&mut self, shape: TableRange, items: &[Value]) -> Result<Value> {
-        if shape.count as usize != items.len() || shape.slice(&self.keys).is_none() {
+    fn charge_record(&mut self, shape: TableRange, count: usize) -> Result<()> {
+        if shape.count as usize != count || shape.slice(&self.keys).is_none() {
             return Err(Error::InvalidReference);
         }
-        self.charge(size_of::<(TableRange, TableRange)>() + size_of_val(items))?;
-        let values = TableRange {
-            start: self.items.len() as u32,
-            count: shape.count,
-        };
-        room(&mut self.items, items.len());
-        self.items.extend_from_slice(items);
-        let id = DYNAMIC | self.records.len() as u32;
-        room(&mut self.records, 1);
-        self.records.push(RecordRange::new(shape, values));
-        Ok(Value::Record(id))
+        self.charge(size_of::<(TableRange, TableRange)>() + count * size_of::<Value>())
+    }
+
+    pub(crate) fn shaped(&mut self, shape: TableRange, items: &[Value]) -> Result<Value> {
+        self.charge_record(shape, items.len())?;
+        Ok(self.push_record_slice(shape, items))
     }
 }
 
@@ -2320,6 +2310,35 @@ mod tests {
         *seed ^= *seed >> 7;
         *seed ^= *seed << 17;
         (*seed % below as u64) as usize
+    }
+
+    #[test]
+    fn field_edits_validate_before_appending_and_keep_the_original() {
+        let mut arena = Arena::default();
+        let Value::Record(row) = import(&mut arena, false, &["a", "b", "c"], 1).unwrap() else {
+            panic!()
+        };
+        let edit = [(2, Value::Int(14)), (0, Value::Null), (2, Value::Int(17))];
+        let before = arena.mark();
+        assert!(matches!(
+            arena.with_fields(row, &[(0, Value::Null), (3, Value::Null)]),
+            Err(Error::InvalidReference)
+        ));
+        assert_eq!(arena.bytes, before.bytes);
+        let cost = size_of::<(TableRange, TableRange)>() + 3 * size_of::<Value>();
+        arena.bytes = arena.limit() - cost + 1;
+        assert!(matches!(arena.with_fields(row, &edit), Err(Error::Limit("value arena"))));
+        assert_eq!(arena.bytes, arena.limit() - cost + 1);
+        assert_eq!((arena.items.len(), arena.records.len()), (before.items, before.records));
+        arena.bytes -= 1;
+        let Value::Record(edited) = arena.with_fields(row, &edit).unwrap() else { panic!() };
+        assert_eq!(arena.bytes, arena.limit());
+        let view = Values { constants: &Constants::default(), arena: &arena };
+        assert_eq!(view.record(row).unwrap().1, [Value::Int(10), Value::Int(11), Value::Int(12)]);
+        assert_eq!(view.record(edited).unwrap().1, [Value::Null, Value::Int(11), Value::Int(17)]);
+        arena.rewind(before);
+        assert!(arena.dynamic_record_parts(edited).is_none());
+        assert!(arena.dynamic_record_parts(row).is_some());
     }
 
     #[test]
