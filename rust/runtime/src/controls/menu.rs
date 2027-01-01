@@ -322,9 +322,9 @@ impl MenuKeyboard {
             return Ok(MenuAction::Shortcut(shortcut));
         }
         if key.flags & COMMAND == 0 {
-            let hyphen = key.characters == "-" && !self.query.is_empty();
-            let typed = if hyphen {
-                "-"
+            let punctuation = matches!(key.characters, "-" | ".") && !self.query.is_empty();
+            let typed = if punctuation {
+                key.characters
             } else if key.name == "space" && !self.query.is_empty() {
                 " "
             } else {
@@ -349,7 +349,7 @@ impl MenuKeyboard {
                     }
                 }
                 match found {
-                    Ok(None) if hyphen => {
+                    Ok(None) if punctuation => {
                         self.query.truncate(old_len);
                         return Ok(MenuAction::Pass);
                     }
@@ -744,6 +744,26 @@ mod visibility_tests {
         assert_eq!(kb.type_text(&UnicodeMenuText, "G", 1., &rows, None), Ok(MenuAction::Search(Some(0))));
         assert_eq!(kb.type_text(&UnicodeMenuText, "-", 1., &rows, Some(0)), Ok(MenuAction::Pass));
         assert_eq!(kb.type_text(&UnicodeMenuText, "u", 1., &rows, Some(0)), Ok(MenuAction::Search(Some(0))));
+    }
+
+    #[test]
+    fn a_period_in_a_country_abbreviation_extends_a_matching_menu_search() {
+        let rows = [item("🇸🇭 St. Helena +290", false), item("🇱🇨 St. Lucia +1", false)];
+        for parts in [&["St. L"][..], &["S", "t", ".", " ", "L"]] {
+            let mut kb = MenuKeyboard::new(true);
+            let mut selected = None;
+            for part in parts {
+                if let MenuAction::Search(Some(row)) = kb.type_text(&UnicodeMenuText, part, 1., &rows, selected).unwrap() {
+                    selected = Some(row);
+                }
+            }
+            assert_eq!(selected, Some(1), "{parts:?}");
+        }
+        let mut kb = MenuKeyboard::new(true);
+        assert_eq!(kb.type_text(&UnicodeMenuText, ".", 1., &rows, None), Ok(MenuAction::Pass));
+        assert_eq!(kb.type_text(&UnicodeMenuText, "S", 1., &rows, None), Ok(MenuAction::Search(Some(0))));
+        assert_eq!(kb.type_text(&UnicodeMenuText, ".", 1., &rows, Some(0)), Ok(MenuAction::Pass));
+        assert_eq!(kb.type_text(&UnicodeMenuText, "t", 1., &rows, Some(0)), Ok(MenuAction::Search(Some(0))));
     }
 
     #[test]
