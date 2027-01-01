@@ -8,18 +8,12 @@ private extension LoomWallpaperRGB {
 }
 
 public enum LoomWallpaperGradient {
-    public static func positions(_ phase: Int) -> [CGPoint] {
-        var points = [LoomVectorPoint](repeating: .init(), count: 4)
-        loom_wallpaper_phase(Int64(phase), &points, points.count)
-        return points.map { CGPoint(x: $0.x, y: $0.y) }
-    }
-
-    public static func pixels(width: Int, height: Int, rowBytes: Int, colors: [[Float]], positions: [CGPoint], flipVertical: Bool = false) -> [UInt8] {
+    public static func pixels(width: Int, height: Int, rowBytes: Int, colors: [[Float]], flipVertical: Bool = false) -> [UInt8] {
         let (count, tooLarge) = rowBytes.multipliedReportingOverflow(by: height)
         guard width > 0, height > 0, rowBytes > 0, !tooLarge else { return [] }
         var bytes = [UInt8](repeating: 0, count: count)
-        let stops = colors.map(LoomWallpaperRGB.init), points = positions.map { LoomVectorPoint(x: $0.x, y: $0.y) }
-        loom_wallpaper_pixels(width, height, rowBytes, false, flipVertical, stops, points, min(stops.count, points.count), &bytes, count)
+        let stops = colors.map(LoomWallpaperRGB.init)
+        loom_wallpaper_pixels(width, height, rowBytes, flipVertical, stops, stops.count, &bytes, count)
         return bytes
     }
 }
