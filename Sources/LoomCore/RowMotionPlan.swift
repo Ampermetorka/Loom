@@ -61,8 +61,10 @@ public struct LoomRowMotionPolicy {
         guard delta != 0, case var .record(plan) = motion, let name = plan["curve"]?.asString else { return motion }
         last = loom_curve_continue(last, travel, remaining, delta + remaining)
         travel = delta + remaining
-        if last.kind == 0 { last = loom_curve_name(name, name.utf8.count, true) }
-        else { plan["curve"] = .string("cubic-bezier(\(last.a),\(last.b),\(last.c),\(last.d))") }
+        if last.kind == 0 {
+            let parsed = LoomParsedCurve.parse(.string(name))
+            if parsed.timing != nil { last = parsed }
+        } else { plan["curve"] = .string("cubic-bezier(\(last.a),\(last.b),\(last.c),\(last.d))") }
         slideCurve = plan["curve"]?.asString
         return .record(plan)
     }

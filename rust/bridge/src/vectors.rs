@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use crate::{DONE, FAILED, LoomBridgeAnswer, REFUSED_ANSWER, bytes, keep, with};
+use crate::{DONE, FAILED, LoomBridgeAnswer, REFUSED_ANSWER, bytes};
 use loom_vectors::{
     table::{self, Entry, MAX_ENTRIES, Scaling, TableIndex, scaling_of_svg},
     text_path::{Cluster, TextPath},
@@ -74,16 +74,6 @@ pub(crate) struct LoomVectorPoint {
     pub(crate) y: f64,
 }
 
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct LoomVectorTableEntry {
-    pub(crate) index: u32,
-    pub(crate) start: u32,
-    pub(crate) length: u32,
-    pub(crate) scaling: u8,
-    pub(crate) found: bool,
-}
-
 fn error(message: String) -> LoomBridgeAnswer {
     let mut answer = bytes(|| Some(message.into_bytes()));
     if answer.state == DONE {
@@ -97,32 +87,9 @@ pub(crate) fn table_open(input: Option<&[u8]>) -> LoomBridgeAnswer {
         return REFUSED_ANSWER;
     };
     match TableIndex::open(input) {
-        Ok(index) => keep(TableIndex::len, || Some(index)),
+        Ok(index) => LoomBridgeAnswer { length: index.len(), ..LoomBridgeAnswer::empty(DONE) },
         Err(message) => error(message),
     }
-}
-
-pub(crate) fn table_lookup(
-    id: u64,
-    input: Option<&[u8]>,
-    name: Option<&[u8]>,
-) -> LoomVectorTableEntry {
-    let Some((input, name)) = input.zip(name) else {
-        return LoomVectorTableEntry::default();
-    };
-    with::<TableIndex, _>(id, |table| {
-        let place = table.find_bytes(input, name)?;
-        let (scaling, start, length) = table.entry_span(input, place)?;
-        Some(LoomVectorTableEntry {
-            index: place as u32,
-            start,
-            length,
-            scaling,
-            found: true,
-        })
-    })
-    .flatten()
-    .unwrap_or_default()
 }
 
 pub(crate) fn table_encode(input: Option<&[u8]>) -> LoomBridgeAnswer {
@@ -902,54 +869,14 @@ mod tests {
         let encoded = take_answer(encoded_answer);
 
         let opened = table_open(Some(&encoded));
-        assert_eq!((opened.state, opened.reason, opened.length), (DONE, 0, 2));
-
-        let hit_k = table_lookup(opened.id, Some(&encoded), Some(b"K"));
-        assert!(hit_k.found);
-        assert_eq!(hit_k.scaling, 0);
-        assert_eq!(
-            &encoded[hit_k.start as usize..hit_k.start as usize + hit_k.length as usize],
-            &body_a
-        );
-        let hit_kelvin = table_lookup(opened.id, Some(&encoded), Some("\u{212a}".as_bytes()));
-        assert_eq!(hit_kelvin, hit_k);
-
-        let hit_z = table_lookup(opened.id, Some(&encoded), Some(b"z.icon"));
-        assert!(hit_z.found);
-        assert_eq!(hit_z.scaling, 1);
-        assert_eq!(
-            &encoded[hit_z.start as usize..hit_z.start as usize + hit_z.length as usize],
-            &body_b
-        );
-        assert!(!table_lookup(opened.id, Some(&encoded), Some(b"missing")).found);
-        assert!(!table_lookup(opened.id, Some(&encoded), Some(b"")).found);
-        assert!(!table_lookup(opened.id, None, Some(b"K")).found);
-        assert!(!table_lookup(opened.id, Some(&[]), Some(b"K")).found);
-        assert!(!table_lookup(opened.id, Some(&encoded), Some(&[0xff])).found);
-
-        std::thread::scope(|scope| {
-            for _ in 0..4 {
-                let id = opened.id;
-                let data = &encoded;
-                scope.spawn(move || {
-                    for _ in 0..50 {
-                        assert_eq!(table_lookup(id, Some(data), Some(b"K")), hit_k);
-                        assert_eq!(table_lookup(id, Some(data), Some(b"z.icon")), hit_z);
-                    }
-                });
-            }
-        });
-
-        assert!(crate::free(opened.id));
-        assert!(!table_lookup(opened.id, Some(&encoded), Some(b"K")).found);
+        assert_eq!((opened.state, opened.reason, opened.id, opened.length), (DONE, 0, 0, 2));
 
         let empty_encoded = take_answer(table_encode(Some(&pack_encode_input(&[]))));
         let empty_open = table_open(Some(&empty_encoded));
         assert_eq!(
-            (empty_open.state, empty_open.reason, empty_open.length),
-            (DONE, 0, 0)
+            (empty_open.state, empty_open.reason, empty_open.id, empty_open.length),
+            (DONE, 0, 0, 0)
         );
-        assert!(crate::free(empty_open.id));
 
         let dup = table_encode(Some(&pack_encode_input(&[
             ("a", 0, &body_a),

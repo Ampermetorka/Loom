@@ -31,29 +31,13 @@ public final class LoomVectorTable {
     private static let empty: [UInt8] = [0]
 
     private let bytes: [UInt8]
-    private let rust: LoomBridgeObject
+    private let entries: [String: (index: Int, start: Int, length: Int, scaling: Scaling)]
     private let limits: VectorLimits
     private let lock = NSLock()
     private var decoded: [Int: LoomVector] = [:]
     private var rejected: Set<Int> = []
     public let count: Int
-
-    public var names: [String] {
-        guard count > 0, bytes.count >= 8 else { return [] }
-        var out: [String] = [], at = 8
-        out.reserveCapacity(count)
-        while at < bytes.count {
-            let n = Int(bytes[at]); at += 1
-            guard n + 5 <= bytes.count - at else { break }
-            let start = n >= 3 && bytes[at] == 0xef && bytes[at + 1] == 0xbb && bytes[at + 2] == 0xbf ? at + 3 : at
-            out.append(String(decoding: bytes[start ..< at + n], as: UTF8.self))
-            at += n + 1
-            let body = UInt32(bytes[at]) | UInt32(bytes[at + 1]) << 8 | UInt32(bytes[at + 2]) << 16 | UInt32(bytes[at + 3]) << 24
-            guard let step = Int(exactly: body), step <= bytes.count - at - 4 else { break }
-            at += 4 + step
-        }
-        return out.sorted()
-    }
+    public let names: [String]
 
     public static let scalingAttribute = "data-loom-scaling"
 
@@ -93,34 +77,44 @@ public final class LoomVectorTable {
         let answer = loom_vector_table_open(bytes.isEmpty ? Self.empty : bytes, bytes.count)
         guard answer.state == LOOM_BRIDGE_DONE else { throw FormatError(description: "not a vector table") }
         guard answer.reason == 0 else { throw FormatError(description: String(decoding: (try? LoomBridgeAnswer(id: answer.id, length: answer.length, state: answer.state).bytes()) ?? [], as: UTF8.self)) }
-        (self.bytes, self.rust, self.count, self.limits) = (bytes, try LoomBridgeObject(answer), answer.length, limits)
+        var entries: [String: (index: Int, start: Int, length: Int, scaling: Scaling)] = [:]
+        var names: [String] = [], at = 8
+        entries.reserveCapacity(answer.length)
+        names.reserveCapacity(answer.length)
+        while at < bytes.count {
+            let n = Int(bytes[at]); at += 1
+            guard n + 5 <= bytes.count - at else { break }
+            let start = n >= 3 && bytes[at] == 0xef && bytes[at + 1] == 0xbb && bytes[at + 2] == 0xbf ? at + 3 : at
+            let name = String(decoding: bytes[start ..< at + n], as: UTF8.self)
+            at += n
+            let scaling = Scaling(rawValue: bytes[at]) ?? .vector
+            at += 1
+            let body = UInt32(bytes[at]) | UInt32(bytes[at + 1]) << 8 | UInt32(bytes[at + 2]) << 16 | UInt32(bytes[at + 3]) << 24
+            guard let step = Int(exactly: body), step <= bytes.count - at - 4 else { break }
+            at += 4
+            entries[name] = (names.count, at, step, scaling)
+            names.append(name)
+            at += step
+        }
+        (self.bytes, self.entries, self.count, self.names, self.limits) = (bytes, entries, answer.length, names.sorted(), limits)
     }
 
-    private func lookup(_ name: String) -> LoomVectorTableEntry {
-        rust.use { loom_vector_table_lookup($0, bytes, bytes.count, name, name.utf8.count) }
-    }
+    public func contains(_ name: String) -> Bool { entries[name] != nil }
 
-    public func contains(_ name: String) -> Bool { lookup(name).found }
-
-    public func scaling(named name: String) -> Scaling? {
-        let entry = lookup(name)
-        return entry.found ? Scaling(rawValue: entry.scaling) : nil
-    }
+    public func scaling(named name: String) -> Scaling? { entries[name]?.scaling }
 
     public func vector(named name: String) -> LoomVector? {
-        let entry = lookup(name)
-        guard entry.found else { return nil }
-        let index = Int(entry.index)
+        guard let entry = entries[name] else { return nil }
         lock.lock()
         defer { lock.unlock() }
-        if let hit = decoded[index] { return hit }
-        if rejected.contains(index) { return nil }
-        let start = Int(entry.start), end = start + Int(entry.length)
-        guard end <= bytes.count, let vector = try? LoomVector.decode(Array(bytes[start ..< end]), limits: limits) else {
-            rejected.insert(index)
+        if let hit = decoded[entry.index] { return hit }
+        if rejected.contains(entry.index) { return nil }
+        let end = entry.start + entry.length
+        guard end <= bytes.count, let vector = try? LoomVector.decode(Array(bytes[entry.start ..< end]), limits: limits) else {
+            rejected.insert(entry.index)
             return nil
         }
-        decoded[index] = vector
+        decoded[entry.index] = vector
         return vector
     }
 

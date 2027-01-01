@@ -4,7 +4,6 @@
 #include "loom_bridge.h"
 
 uint32_t loom_wire_sha256_digest(const uint8_t *_Nonnull bytes, size_t count, uint8_t *_Nonnull output, size_t length);
-uint32_t loom_wire_sha256_hmac(const uint8_t *_Nonnull key, size_t key_length, const uint8_t *_Nonnull bytes, size_t count, uint8_t *_Nonnull output, size_t length);
 
 #define LOOM_WIRE_BYTES_ROOM 312
 

@@ -380,23 +380,6 @@ extern "C" fn loom_wire_sha256_digest(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_wire_sha256_hmac(
-    key: *const u8,
-    key_length: usize,
-    bytes: *const u8,
-    count: usize,
-    output: *mut u8,
-    length: usize,
-) -> u32 {
-    fill_from_two(
-        (key, key_length),
-        (bytes, count),
-        (output, length),
-        |key, bytes, output| wire_bytes::write_digest(output, || sha256::hmac(key, bytes)),
-    )
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_wire_bytes_unpack_into(
     kind: u32,
     input: *const u8,
@@ -495,7 +478,7 @@ extern "C" fn loom_vector_scaling(text: *const u8, length: usize, scaling: *mut 
     fill(text, length, scaling, 1, crate::vectors::scaling)
 }
 
-use crate::vectors::{LoomVectorPlan, LoomVectorTableEntry};
+use crate::vectors::LoomVectorPlan;
 use loom_vectors::text_path::{self, Cluster, Glyph, Layout, Pen, TextBox, TextPath};
 
 numbers!(Cluster Glyph Layout Pen);
@@ -504,23 +487,6 @@ numbers!(Cluster Glyph Layout Pen);
 extern "C" fn loom_vector_table_open(bytes: *const u8, length: usize) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || {
         lend(bytes, length, crate::vectors::table_open)
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_vector_table_lookup(
-    table: u64,
-    bytes: *const u8,
-    length: usize,
-    name: *const u8,
-    name_length: usize,
-) -> LoomVectorTableEntry {
-    guard(LoomVectorTableEntry::default(), || {
-        lend(bytes, length, |bytes| {
-            lend(name, name_length, |name| {
-                crate::vectors::table_lookup(table, bytes, name)
-            })
-        })
     })
 }
 
@@ -4146,8 +4112,6 @@ control_calls! {
         short_answer(lend(input, count, |input| crate::page::keyframes::frames(input?)), out, capacity)
     };
     fn loom_clock_timeline_new() -> LoomBridgeAnswer = FAILED_ANSWER, clock::create();
-    fn loom_curve_name(text:*const u8,count:usize,timing:bool) -> ParsedCurve = ParsedCurve::default(),
-        lend_optional(text, count, |bytes| ParsedCurve::name(bytes, timing));
     fn loom_curve_value(data:*const u8,count:usize) -> ParsedCurve = ParsedCurve::default(),
         lend_optional(data, count, ParsedCurve::value);
     fn loom_curve_continue(curve:ParsedCurve,distance:f64,remaining:f64,next:f64) -> ParsedCurve = ParsedCurve::default(),
@@ -4727,8 +4691,6 @@ control_calls! {
             }))
         })).unwrap_or_default()
     };
-    fn loom_text_measurement(key:*const u8,length:usize) -> loom_runtime::environment::TextMeasurement = Default::default(),
-        code_text(key, length, Default::default(), |name| loom_runtime::environment::TextMeasurement::new(name).unwrap_or_default());
 }
 
 use crate::find_text;

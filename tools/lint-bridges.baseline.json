@@ -45,7 +45,6 @@
     "loom_completion_index",
     "loom_course_time",
     "loom_curve_continue",
-    "loom_curve_name",
     "loom_curve_value",
     "loom_doc_index",
     "loom_doc_query",
@@ -249,7 +248,6 @@
     "loom_text_image_place",
     "loom_text_lay",
     "loom_text_link_batch",
-    "loom_text_measurement",
     "loom_text_morph_edit",
     "loom_text_morph_tracks",
     "loom_text_piece_clip",
@@ -265,12 +263,10 @@
     "loom_vector_plan",
     "loom_vector_scaling",
     "loom_vector_table_encode",
-    "loom_vector_table_lookup",
     "loom_vector_table_open",
     "loom_wire_bytes_json",
     "loom_wire_bytes_unpack_into",
-    "loom_wire_sha256_digest",
-    "loom_wire_sha256_hmac"
+    "loom_wire_sha256_digest"
   ],
   "test_exports": [
     "app_add",
@@ -311,7 +307,6 @@
     "loom_completion_index",
     "loom_course_time",
     "loom_curve_continue",
-    "loom_curve_name",
     "loom_curve_value",
     "loom_doc_index",
     "loom_doc_query",
@@ -488,7 +483,6 @@
     "loom_swipe_target",
     "loom_text_image_place",
     "loom_text_link_batch",
-    "loom_text_measurement",
     "loom_text_morph_edit",
     "loom_text_morph_tracks",
     "loom_text_piece_clip",
@@ -504,12 +498,10 @@
     "loom_vector_plan",
     "loom_vector_scaling",
     "loom_vector_table_encode",
-    "loom_vector_table_lookup",
     "loom_vector_table_open",
     "loom_wire_bytes_json",
     "loom_wire_bytes_unpack_into",
-    "loom_wire_sha256_digest",
-    "loom_wire_sha256_hmac"
+    "loom_wire_sha256_digest"
   ],
   "callbacks": [
     "loom_ca_inside.sink",

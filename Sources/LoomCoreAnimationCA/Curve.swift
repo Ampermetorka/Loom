@@ -1,4 +1,3 @@
-import CLoomBridge
 import LoomCore
 import LoomCoreAnimation
 import LoomGeometry
@@ -44,18 +43,14 @@ public extension CAKeyframeAnimation {
 }
 
 public extension LoomTiming {
-    private static func built(_ name: String) -> CAMediaTimingFunction {
-        let curve = loom_curve_name(name, name.utf8.count, true)
-        return CAMediaTimingFunction(controlPoints: Float(curve.a), Float(curve.b), Float(curve.c), Float(curve.d))
+    private static let functions = LoomAnimationTiming.presetPoints.map {
+        CAMediaTimingFunction(controlPoints: Float($0.0), Float($0.1), Float($0.2), Float($0.3))
     }
-
-    private static let standard = built("default")
-    private static let functions = Dictionary(uniqueKeysWithValues: ["linear", "easeIn", "easeOut", "easeInOut"].map { ($0, built($0)) })
 
     var function: CAMediaTimingFunction {
         switch self {
         case let .named(name):
-            return Self.functions[name] ?? Self.standard
+            return Self.functions[Int(LoomAnimationTiming.presetIndex(name))]
         case let .bezier(a, b, c, d):
             return CAMediaTimingFunction(controlPoints: Float(a), Float(b), Float(c), Float(d))
         }

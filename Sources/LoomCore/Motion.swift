@@ -10,18 +10,19 @@ public enum LoomTiming: Hashable, Sendable {
 
     public static func parse(_ v: Value?) -> LoomTiming? {
         switch v {
-        case let .string(name)?:
-            return loom_curve_name(name, name.utf8.count, true).timing
-        case let .list(values)?:
-            guard values.count == 4 else { return nil }
-            let input = LoomRustPacket(.list(values)).bytes
-            return loom_curve_value(input, input.count).timing
+        case let .string(name)?: return LoomParsedCurve.parse(.string(name)).timing
+        case let .list(values)? where values.count == 4: return LoomParsedCurve.parse(.list(values)).timing
         default: return nil
         }
     }
 }
 
-private extension LoomParsedCurve {
+extension LoomParsedCurve {
+    static func parse(_ v: Value) -> LoomParsedCurve {
+        let input = LoomRustPacket(v).bytes
+        return loom_curve_value(input, input.count)
+    }
+
     var timing: LoomTiming? {
         switch kind {
         case 1...5: return .named(LoomTiming.names[Int(kind)])
@@ -49,13 +50,7 @@ extension LoomCurve {
     }
 
     public static func parse(_ v: Value) -> (Double, LoomCurve?) {
-        let parsed: LoomParsedCurve
-        if case let .string(name) = v {
-            parsed = loom_curve_name(name, name.utf8.count, false)
-        } else {
-            let input = LoomRustPacket(v).bytes
-            parsed = loom_curve_value(input, input.count)
-        }
+        let parsed = LoomParsedCurve.parse(v)
         return (parsed.duration, parsed.curve)
     }
 }
@@ -227,15 +222,13 @@ public struct LoomKeyframes: Hashable {
 }
 
 public struct LoomTimingCurve: Equatable {
-    private static let points = (["linear"] + LoomTiming.names.dropFirst()).map { loom_curve_name($0, $0.utf8.count, true) }
     @usableFromInline let x1: Double, y1: Double, x2: Double, y2: Double
 
     public init(_ timing: LoomTiming) {
         switch timing {
         case let .bezier(a, b, c, d): (x1, y1, x2, y2) = (a, b, c, d)
         case let .named(name):
-            let curve = Self.points[LoomTiming.names.firstIndex(of: name) ?? 0]
-            (x1, y1, x2, y2) = (curve.a, curve.b, curve.c, curve.d)
+            (x1, y1, x2, y2) = LoomAnimationTiming.presetPoints[max(0, (LoomTiming.names.firstIndex(of: name) ?? 1) - 1)]
         }
     }
 

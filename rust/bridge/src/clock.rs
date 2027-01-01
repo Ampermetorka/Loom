@@ -42,15 +42,6 @@ impl ParsedCurve {
         Self { duration, delay: curve.delay, ..value }
     }
 
-    pub(crate) fn name(bytes: Option<&[u8]>, timing: bool) -> Self {
-        let Some(name) = bytes.and_then(|s| str::from_utf8(s).ok()) else { return Self::default() };
-        if timing {
-            loom_runtime::display::named_timing(name).map(Self::timing).unwrap_or_default()
-        } else {
-            Self::curve(loom_runtime::display::named_curve(name))
-        }
-    }
-
     pub(crate) fn value(bytes: Option<&[u8]>) -> Self {
         let Some(data) = bytes else { return Self::default() };
         loom_runtime::session::packet::page(data, |input| {

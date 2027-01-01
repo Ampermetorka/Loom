@@ -54,7 +54,7 @@ public struct LoomAnimationTiming: Hashable {
         }
     }
 
-    private static let presetPoints: [(Double, Double, Double, Double)] = [(0, 0, 1, 1), (0.42, 0, 1, 1), (0, 0, 0.58, 1), (0.42, 0, 0.58, 1), (0.25, 0.1, 0.25, 1)]
+    package static let presetPoints: [(Double, Double, Double, Double)] = [(0, 0, 1, 1), (0.42, 0, 1, 1), (0, 0, 0.58, 1), (0.42, 0, 0.58, 1), (0.25, 0.1, 0.25, 1)]
 
     package static func springRemaining(omega: Double, damping: Double, velocity: Double = 0, at time: Double) -> Double {
         if !(damping < 1) { return exp(-omega * time) * (1 + (omega - velocity) * time) }
@@ -79,7 +79,7 @@ public struct LoomAnimationTiming: Hashable {
         }
     }
 
-    static func presetIndex(_ name: String) -> UInt8 {
+    package static func presetIndex(_ name: String) -> UInt8 {
         ["linear", "easeIn", "easeOut", "easeInOut"].firstIndex(of: name).map(UInt8.init) ?? 4
     }
 
