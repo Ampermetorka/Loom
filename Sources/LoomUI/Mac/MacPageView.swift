@@ -30,6 +30,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     package var onHostHide: (() -> Void)?, onHostUnhide: (() -> Void)?
     package var shouldScroll: ((LoomPlatformEvent) -> Bool)?
     package var acceptsFocus: Bool, usesAppKitAccessibility = false
+    package var hostAccessibilityChildren: ((() -> [Any]?) -> [Any]?)?
     package var textFieldInset: CGFloat = 8 { didSet { if textFieldInset != oldValue { needsLayout = true } } }
     package var structuralAnimation = 0.0 { didSet { if opened { session.setStructuralAnimation(structuralAnimation) } } }
     package var rigidListRows = false { didSet { if rigidListRows != oldValue { configureRowMoves() } } }
