@@ -619,24 +619,28 @@ mod tests {
         let mut sources = Sources::default();
         let mut drawn = |sources: &mut Sources, size: [f32; 2], sigma: f32| {
             let mut place = 0;
-            assert!(sources.shadow(size, [4.; 4], sigma, Hsla::from(rgba(0x00000060)), 1., |map| place = map.data().as_ptr() as usize));
-            place
+            let mut pixels = 0;
+            assert!(sources.shadow(size, [4.; 4], sigma, Hsla::from(rgba(0x00000060)), 1., |map| {
+                place = map.data().as_ptr() as usize;
+                pixels = map.pixels().len();
+            }));
+            (place, pixels)
         };
-        let first = drawn(&mut sources, [80., 40.], 3.);
-        assert_eq!(drawn(&mut sources, [80., 40.], 3.), first);
+        let (first, first_pixels) = drawn(&mut sources, [80., 40.], 3.);
+        assert_eq!(drawn(&mut sources, [80., 40.], 3.).0, first);
         drawn(&mut sources, [80., 40.], 4.);
-        assert_eq!(sources.shadows.len(), 2);
+        assert_eq!(sources.shadow_cache.shadow_count(), 2);
         sources.sweep();
-        assert_eq!(drawn(&mut sources, [80., 40.], 3.), first);
+        assert_eq!(drawn(&mut sources, [80., 40.], 3.).0, first);
         sources.sweep();
-        assert_eq!((sources.shadows.len(), sources.shadow_pixels), (1, sources.shadows.values().map(|haze| haze.map.pixels().len()).sum()));
+        assert_eq!((sources.shadow_cache.shadow_count(), sources.shadow_cache.shadow_pixels()), (1, first_pixels));
         for step in 0..40 {
             drawn(&mut sources, [900., 300. + step as f32], 2.);
         }
-        assert!(sources.shadow_pixels <= SHADOW_AREA && sources.shadows.len() < 40);
+        assert!(sources.shadow_cache.shadow_pixels() <= SHADOW_AREA && sources.shadow_cache.shadow_count() < 40);
         sources.sweep();
         sources.sweep();
-        assert_eq!((sources.shadows.len(), sources.shadow_pixels), (0, 0));
+        assert_eq!((sources.shadow_cache.shadow_count(), sources.shadow_cache.shadow_pixels()), (0, 0));
     }
 
     #[test]

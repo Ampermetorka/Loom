@@ -1,8 +1,7 @@
 use super::{Fill, Item, Shape};
 use crate::desktop::{blur::REACH, media};
 use gpui::{Bounds, CornerCurve, Corners, Edges, Pixels, point, px};
-
-const ARC_INSET: f32 = 0.3;
+use loom_render::software::hidden as rect_hidden;
 
 impl Item {
     pub(super) fn hidden_by(&self, next: &Item, scale: f32) -> Option<Bounds<Pixels>> {
@@ -31,27 +30,14 @@ pub(super) fn inside(bounds: &Bounds<Pixels>, radii: &Corners<Pixels>, curve: Co
     inside_exact(bounds, radii, curve, clip, scale, false)
 }
 
+fn corners(bounds: &Bounds<Pixels>) -> [f32; 4] {
+    [f32::from(bounds.left()), f32::from(bounds.top()), f32::from(bounds.right()), f32::from(bounds.bottom())]
+}
+
 pub(super) fn inside_exact(bounds: &Bounds<Pixels>, radii: &Corners<Pixels>, curve: CornerCurve, clip: &Bounds<Pixels>, scale: f32, exact_edges: bool) -> Option<Bounds<Pixels>> {
-    let radius = radii.top_left.max(radii.top_right).max(radii.bottom_right).max(radii.bottom_left);
-    let corner = if curve == CornerCurve::Circular { radius * ARC_INSET } else { radius };
-    let pad = px(1. / scale);
-    let near = |at: Pixels| px((f32::from(at) * scale).ceil() / scale);
-    let far = |at: Pixels| px((f32::from(at) * scale).floor() / scale);
-    let (left, top, right, bottom) = if exact_edges && radius <= Pixels::ZERO {
-        let whole = |at: Pixels| {
-            let p = f32::from(at) * scale;
-            (p - p.round()).abs() < 1e-4
-        };
-        let l = if bounds.left() <= clip.left() && (bounds.left() <= clip.left() - pad || whole(bounds.left())) { clip.left() } else { (bounds.left() + pad).max(clip.left()) };
-        let t = if bounds.top() <= clip.top() && (bounds.top() <= clip.top() - pad || whole(bounds.top())) { clip.top() } else { (bounds.top() + pad).max(clip.top()) };
-        let r = if bounds.right() >= clip.right() && (bounds.right() >= clip.right() + pad || whole(bounds.right())) { clip.right() } else { (bounds.right() - pad).min(clip.right()) };
-        let b = if bounds.bottom() >= clip.bottom() && (bounds.bottom() >= clip.bottom() + pad || whole(bounds.bottom())) { clip.bottom() } else { (bounds.bottom() - pad).min(clip.bottom()) };
-        (near(l), near(t), far(r), far(b))
-    } else {
-        let inner = bounds.dilate(-(corner + pad)).intersect(clip);
-        (near(inner.left()), near(inner.top()), far(inner.right()), far(inner.bottom()))
-    };
-    (right > left && bottom > top).then(|| Bounds::from_corners(point(left, top), point(right, bottom)))
+    let r = [f32::from(radii.top_left), f32::from(radii.top_right), f32::from(radii.bottom_right), f32::from(radii.bottom_left)];
+    let [l, t, ri, b] = rect_hidden::inside_exact(corners(bounds), r, curve == CornerCurve::Circular, corners(clip), scale, exact_edges)?;
+    Some(Bounds::from_corners(point(px(l), px(t)), point(px(ri), px(b))))
 }
 
 fn area(bounds: Bounds<Pixels>) -> f32 {
@@ -59,14 +45,7 @@ fn area(bounds: Bounds<Pixels>) -> f32 {
 }
 
 pub(super) fn around(whole: Bounds<Pixels>, hidden: Bounds<Pixels>) -> impl Iterator<Item = Bounds<Pixels>> {
-    let (left, top, right, bottom) = (whole.left(), whole.top(), whole.right(), whole.bottom());
-    let strips = [
-        (left, top, right, hidden.top()),
-        (left, hidden.top(), hidden.left(), hidden.bottom()),
-        (hidden.right(), hidden.top(), right, hidden.bottom()),
-        (left, hidden.bottom(), right, bottom),
-    ];
-    strips.into_iter().filter(|(left, top, right, bottom)| right > left && bottom > top).map(|(a, b, c, d)| Bounds::from_corners(point(a, b), point(c, d)))
+    rect_hidden::around(corners(&whole), corners(&hidden)).map(|[l, t, r, b]| Bounds::from_corners(point(px(l), px(t)), point(px(r), px(b))))
 }
 
 #[cfg(all(test, feature = "capture"))]

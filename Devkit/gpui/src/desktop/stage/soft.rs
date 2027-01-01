@@ -29,6 +29,7 @@ use crate::desktop::{
     window::redraw_for,
 };
 use gpui::{BgraImage, Bounds, CornerCurve, Corners, DevicePixels, Edges, EffectContents, EffectFormat, EffectImage, EffectTexture, GlyphCorrection, Hsla, ImageFrame, ImageId, Pixels, RenderGlyphParams, RenderImage, Rgba, point, px, rgba};
+use loom_render::software::shadow_cache::{self, AlphaShadow, SHADOW_AREA, ShadowCache};
 use safer_ffi::prelude::*;
 use std::{
     array::from_fn,
@@ -124,9 +125,7 @@ const BLURRED: usize = 2;
 const MAX_SIDE: f32 = 1024.;
 const MIN_SIGMA: f32 = 0.25;
 const MAX_PARTS: usize = 4096;
-const SHADOW_AREA: usize = 1 << 20;
 const TAPS: [[f32; 2]; 4] = [[0.125, 0.375], [-0.125, -0.375], [0.375, -0.125], [-0.375, 0.125]];
-const ALPHA_SHADOW_BYTES: usize = 4 << 20;
 const STRETCHED_AREA: usize = 1 << 20;
 const WHOLE_FLOATS: f32 = 12_582_912.;
 const LEVEL: f32 = 1. / 255.;
@@ -186,31 +185,12 @@ struct Source {
     used: bool,
 }
 
-struct Haze {
-    map: Pixmap,
-    used: bool,
-}
-
-struct AlphaShadow {
-    width: u32,
-    height: u32,
-    pixels: Vec<u8>,
-}
-
-struct AlphaHaze {
-    shadow: AlphaShadow,
-    used: bool,
-}
-
 #[derive(Default)]
 struct Sources {
     pictures: HashMap<(usize, u32), Source>,
     stretched: HashMap<[u64; 5], Source>,
     stretched_pixels: usize,
-    shadows: HashMap<[u32; 9], Haze>,
-    shadow_pixels: usize,
-    alpha_shadows: HashMap<[u32; 9], AlphaHaze>,
-    alpha_shadow_bytes: usize,
+    shadow_cache: ShadowCache<Pixmap>,
 }
 
 struct Glyph {
@@ -275,7 +255,7 @@ impl Layers {
         let sources = &self.sources;
         [
             self.held.len(), self.turned.len(), self.stencils.len(), self.canvases.len(), self.flats.len(), sources.pictures.len(),
-            sources.stretched.len(), sources.shadows.len(), sources.alpha_shadows.len(), self.glyphs.len(), self.sprites.len(), self.slid.len(),
+            sources.stretched.len(), sources.shadow_cache.shadow_count(), sources.shadow_cache.alpha_shadow_count(), self.glyphs.len(), self.sprites.len(), self.slid.len(),
         ]
     }
 
@@ -1493,49 +1473,18 @@ impl Sources {
         self.pictures.retain(|_, source| std::mem::take(&mut source.used));
         self.stretched.retain(|_, source| std::mem::take(&mut source.used));
         self.stretched_pixels = self.stretched.values().map(|source| source.map.pixels().len()).sum();
-        self.shadows.retain(|_, haze| std::mem::take(&mut haze.used));
-        self.shadow_pixels = self.shadows.values().map(|haze| haze.map.pixels().len()).sum();
-        self.alpha_shadows.retain(|_, haze| std::mem::take(&mut haze.used));
-        self.alpha_shadow_bytes = self.alpha_shadows.values().map(|haze| haze.shadow.pixels.len()).sum();
+        self.shadow_cache.sweep();
     }
 
     fn alpha_shadow(&mut self, size: [f32; 2], radii: [f32; 4], sigma: f32, color: Hsla, resolution: f32, draw: impl FnOnce(&AlphaShadow)) -> bool {
         let size = size.map(|v| (v * 1024.).round() / 1024.);
-        let [w, h] = size.map(f32::to_bits);
-        let [tl, tr, br, bl] = radii.map(f32::to_bits);
-        let key = [w, h, tl, tr, br, bl, sigma.to_bits(), u32::from(Rgba::from(color)), resolution.to_bits()];
-        if let Some(haze) = self.alpha_shadows.get_mut(&key) {
-            haze.used = true;
-            draw(&haze.shadow);
-            return true;
-        }
-        let Some(built) = build_alpha_shadow(size, radii, sigma, color, resolution) else { return false };
-        draw(&built);
-        let bytes = self.alpha_shadow_bytes + built.pixels.len();
-        if bytes <= ALPHA_SHADOW_BYTES {
-            self.alpha_shadow_bytes = bytes;
-            self.alpha_shadows.insert(key, AlphaHaze { shadow: built, used: true });
-        }
-        true
+        let key = shadow_cache::key(size, radii, sigma, u32::from(Rgba::from(color)), resolution);
+        self.shadow_cache.alpha_shadow(key, || build_alpha_shadow(size, radii, sigma, color, resolution), draw)
     }
 
     fn shadow(&mut self, size: [f32; 2], radii: [f32; 4], sigma: f32, color: Hsla, resolution: f32, stamp: impl FnOnce(&Pixmap)) -> bool {
-        let [w, h] = size.map(f32::to_bits);
-        let [tl, tr, br, bl] = radii.map(f32::to_bits);
-        let key = [w, h, tl, tr, br, bl, sigma.to_bits(), u32::from(Rgba::from(color)), resolution.to_bits()];
-        if let Some(haze) = self.shadows.get_mut(&key) {
-            haze.used = true;
-            stamp(&haze.map);
-            return true;
-        }
-        let Some(map) = shadow(size, radii, sigma, color, resolution) else { return false };
-        stamp(&map);
-        let pixels = self.shadow_pixels + map.pixels().len();
-        if pixels <= SHADOW_AREA {
-            self.shadow_pixels = pixels;
-            self.shadows.insert(key, Haze { map, used: true });
-        }
-        true
+        let key = shadow_cache::key(size, radii, sigma, u32::from(Rgba::from(color)), resolution);
+        self.shadow_cache.shadow(key, || shadow(size, radii, sigma, color, resolution), |map| map.pixels().len(), stamp)
     }
 }
 
@@ -5202,14 +5151,14 @@ mod mixing {
         assert!(sources.alpha_shadow([120., 80.0000], [12., 12., 12., 4.], 3., color, 1., |sh| {
             stamp_alpha(&mut a, sh, place, place, Transform::identity(), None, &[]);
         }));
-        assert_eq!(sources.alpha_shadows.len(), 1);
+        assert_eq!(sources.shadow_cache.alpha_shadow_count(), 1);
         let mut c = Pixmap::new(160, 120).unwrap();
         c.fill(tiny_skia::Color::WHITE);
         let cells = [[10, 10, 45, 50], [110, 60, 155, 115]];
         assert!(sources.alpha_shadow([120., 80.0001], [12., 12., 12., 4.], 3., color, 1., |sh| {
             stamp_alpha(&mut c, sh, place, place, Transform::identity(), None, &cells);
         }));
-        assert_eq!(sources.alpha_shadows.len(), 1);
+        assert_eq!(sources.shadow_cache.alpha_shadow_count(), 1);
         for [l, t, r, bot] in cells {
             for y in t..bot {
                 for x in l..r {
