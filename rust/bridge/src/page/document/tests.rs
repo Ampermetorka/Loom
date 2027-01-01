@@ -173,6 +173,30 @@ fn tooltip_answers_match_a_walk() {
 }
 
 #[test]
+fn nodes_tell_which_fields_can_hide_their_text() {
+    use super::node_facts::{HIDES_LOOSE_TEXT, HIDES_TEXT};
+    let facts = |field: &str| {
+        let bytes = compiled(&format!("state pin = \"\"\nstate shown = false\nVStack {{ if shown {{ {field} }} }}")).encoded().unwrap();
+        let decoded = decode(&bytes, DecodeProfile::Bundled).unwrap();
+        let facts = super::node_facts::nodes(&decoded).iter().fold(0, |all, facts| all | facts);
+        (facts & HIDES_TEXT != 0, facts & HIDES_LOOSE_TEXT != 0, super::node_facts::secrets(&decoded)[0])
+    };
+    for (field, expected) in [
+        (r#"TextField("Pass", text: $pin)"#, (false, false, false)),
+        (r#"TextField("Pass", text: $pin).secure(false)"#, (false, false, false)),
+        (r#"TextField("Pass", text: $pin).secure()"#, (true, false, true)),
+        (r#"TextField("Pass", text: $pin).secure(!shown)"#, (true, false, true)),
+        (r#"TextField("Pass").secure(!shown)"#, (true, true, false)),
+        (r#"TextField("Pass").secure().secretField("pin")"#, (true, false, false)),
+        (r#"TextField("Pass").secure().secretField("")"#, (true, true, false)),
+        (r#"TextField("Pass").secretField("pin")"#, (true, false, false)),
+        (r#"CodeField(count: 4).secretField("pin")"#, (true, false, false)),
+    ] {
+        assert_eq!(facts(field), expected, "{field}");
+    }
+}
+
+#[test]
 fn nodes_tell_what_lists_and_scroll_areas_need_from_a_host() {
     use super::node_facts::{HOLDS_SCROLLS, LIVE_SCROLL_STYLE, ROW_KEY_IS_LOCAL, ROWS_SIZED};
     let flags = |source: &str| {

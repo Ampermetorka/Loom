@@ -87,10 +87,8 @@ extension LoomView {
 
 extension LoomMacPageView: LoomSecretFieldHost {
     package func secretField(_ name: String) -> LoomSecretField {
-        if let bound = secretInputs[name] { return bound.field }
-        let field = LoomSecretField()
-        bindSecretField(name, field)
-        return field
+        if secretInputs[name] != nil { followSecretField(name) } else { bindSecretField(name, LoomSecretField()) }
+        return secretInputs[name]?.field ?? LoomSecretField()
     }
 
     package func bindSecretField(_ name: String, _ field: LoomSecretField) {
@@ -103,7 +101,7 @@ extension LoomMacPageView: LoomSecretFieldHost {
             guard let self, focusSecret(name) else { return }
             send([.int(11), .int(36), .null, .int(0)], editor: editing?.id)
         }))
-        followSecretFields()
+        followSecretField(name)
     }
 
     private func focusSecret(_ name: String) -> Bool {
@@ -117,13 +115,14 @@ extension LoomMacPageView: LoomSecretFieldHost {
         return reply?.text()
     }
 
-    func followSecretFields() {
-        for (name, bound) in secretInputs {
-            let hosted = slots.mounts.values.lazy.filter { $0.element.style.secretField == name }.compactMap { $0.element.renderObject as? LoomSecretInput }.first
-            bound.field.follow(hosted ?? (typedSecret(name) == nil ? nil : bound.input)) { [weak self, weak hosted] in
-                guard let self, let window else { return false }
-                return hosted.map { window.makeFirstResponder($0.responder) } ?? focusSecret(name)
-            }
+    func followSecretFields() { secretInputs.keys.forEach(followSecretField) }
+
+    private func followSecretField(_ name: String) {
+        guard let bound = secretInputs[name] else { return }
+        let hosted = slots.mounts.values.lazy.filter { $0.element.style.secretField == name }.compactMap { $0.element.renderObject as? LoomSecretInput }.first
+        bound.field.follow(hosted ?? (typedSecret(name) == nil ? nil : bound.input)) { [weak self, weak hosted] in
+            guard let self, let window else { return false }
+            return hosted.map { window.makeFirstResponder($0.responder) } ?? focusSecret(name)
         }
     }
 }

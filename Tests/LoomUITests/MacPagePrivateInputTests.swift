@@ -5,7 +5,7 @@ import LoomCompiler
 import LoomCore
 import LoomNavigation
 import LoomCoreAnimationCA
-@testable import LoomUI
+@_spi(LoomTools) @testable import LoomUI
 
 final class MacPagePrivateInputTests: XCTestCase, PageEvents {
     func ready(_ page: Page) {}
@@ -33,7 +33,7 @@ final class MacPagePrivateInputTests: XCTestCase, PageEvents {
     }
 
     private func open(_ source: String, context: LoomUIContext = LoomUIContext(theme: .light, localize: { $0 }), _ body: (LoomMacPageView, Window, Page) throws -> Void) throws {
-        let document = try LoomCompiler.compile(source), frame = CGRect(x: 0, y: 0, width: 260, height: 160)
+        let document = try LoomCompiler.compile(source, libraries: context.libraries), frame = CGRect(x: 0, y: 0, width: 260, height: 160)
         var mounted: LoomMacPageView?
         let destination = Destination { page, _, values, _ in
             let host = LoomMacPageView(page: page, document: document, context: context, values: values, frame: frame, images: nil)
@@ -151,6 +151,9 @@ final class MacPagePrivateInputTests: XCTestCase, PageEvents {
             var typed = host.session.handle?.observe([.string("secretField"), .string("pin")])
             XCTAssertEqual(typed?.text(), "12")
             XCTAssertEqual(turns, [])
+            host.keyDown(with: try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: host.window?.windowNumber ?? 0, context: nil, characters: "3", charactersIgnoringModifiers: "3", isARepeat: false, keyCode: 20)))
+            typed = host.session.handle?.observe([.string("secretField"), .string("pin")])
+            XCTAssertEqual(typed?.text(), "123")
         }
     }
 
@@ -270,6 +273,11 @@ final class MacPagePrivateInputTests: XCTestCase, PageEvents {
                 type("123", host)
                 host.selectAll(nil)
                 if field.hasPrefix("Text") { XCTAssertEqual(host.selectedRange(), NSRange(location: 0, length: 3), field) }
+                let press = try XCTUnwrap(NSEvent.mouseEvent(with: .rightMouseDown, location: host.convert(CGPoint(x: host.bounds.midX - 60, y: host.bounds.midY), to: nil), modifierFlags: [], timestamp: 1,
+                                                             windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+                let offered = Set((host.menu(for: press)?.items ?? []).compactMap { $0.action.map(NSStringFromSelector) })
+                XCTAssertEqual(offered.isDisjoint(with: ["copy:", "cut:"]), !isOpen, "\(field) \(offered)")
+                if !isOpen { XCTAssertTrue(offered.isSubset(of: ["paste:", "selectAll:", "delete:", "undo:", "redo:"]), "\(field) \(offered)") }
                 if isOpen {
                     XCTAssertTrue(host.validateUserInterfaceItem(NSMenuItem(title: "", action: Selector("copy:"), keyEquivalent: "")))
                     XCTAssertTrue(host.validateUserInterfaceItem(NSMenuItem(title: "", action: Selector("cut:"), keyEquivalent: "")))
@@ -437,6 +445,128 @@ final class MacPagePrivateInputTests: XCTestCase, PageEvents {
             }
             XCTAssertEqual(entries.isEmpty, field.hasPrefix("Code"), field)
             XCTAssertEqual(entries.contains { $0.contains("8675309") }, isOpen, field)
+        }
+    }
+
+    private func press(_ name: String, _ host: LoomMacPageView, pasting text: String) {
+        let board = LoomHostPasteboard.board
+        LoomHostPasteboard.board = NSPasteboard(name: NSPasteboard.Name("loom.test.private.\(UUID().uuidString)"))
+        defer { LoomHostPasteboard.board.releaseGlobally(); LoomHostPasteboard.board = board }
+        LoomHostPasteboard.copy(text)
+        XCTAssertEqual(LoomHostPasteboard.text, text, "the test's own pasteboard works")
+        _ = host.tryToPerform(Selector(name), with: nil)
+        host.layoutSubtreeIfNeeded()
+    }
+
+    func testACodeIsPastedWholeAndOnlyAWrongKeyBeeps() throws {
+        let beep = LoomModalMorph.beep
+        var beeps = 0
+        LoomModalMorph.beep = { beeps += 1 }
+        defer { LoomModalMorph.beep = beep }
+        try open("""
+            state changes = []
+            CodeField(count: 5).secretField("code").frame(width: 204, height: 40).id("code").onChange { changes = changes + [newValue.kind] }.onTap { emit("sent") }
+            """) { host, _, _ in
+            let secret = host.secretField("code")
+            secret.onSubmit = { [unowned self] in told.append($0) }
+            XCTAssertTrue(secret.focus())
+            for refused in ["123", "1234567", "letters"] {
+                press("paste:", host, pasting: refused)
+                XCTAssertEqual(secret.text, "", refused)
+            }
+            XCTAssertEqual(beeps, 0)
+            type("7", host)
+            XCTAssertEqual(beeps, 0)
+            type("x", host)
+            XCTAssertEqual(beeps, 1)
+            XCTAssertEqual(secret.text, "7")
+            told = []
+            press("paste:", host, pasting: " 12-345 ")
+            XCTAssertEqual(secret.text, "12345")
+            XCTAssertEqual(told, ["12345", "sent"])
+            XCTAssertEqual(host.session.value(of: "changes"), .list([.string("type"), .string("paste")]))
+            XCTAssertFalse(everything(host).contains("12345"))
+        }
+    }
+
+    func testSecureEntryFollowsTheAppAsAppKitSwitchesIt() throws {
+        func switchApp(on: Bool, _ window: NSWindow) throws {
+            let kind: NSEvent.EventSubtype = on ? .applicationActivated : .applicationDeactivated
+            NSApp.sendEvent(try XCTUnwrap(NSEvent.otherEvent(with: .appKitDefined, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                             windowNumber: window.windowNumber, context: nil, subtype: kind.rawValue, data1: 0, data2: 0)))
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        }
+        try open(masked) { host, window, _ in
+            XCTAssertTrue(host.focusField(id: "pin", selectAll: false))
+            XCTAssertEqual(turns, [true])
+            var heard: [Notification.Name] = []
+            let tokens = [NSApplication.didResignActiveNotification, NSApplication.didBecomeActiveNotification].map { name in
+                NotificationCenter.default.addObserver(forName: name, object: NSApp, queue: nil) { _ in heard.append(name) }
+            }
+            defer { tokens.forEach(NotificationCenter.default.removeObserver) }
+            try switchApp(on: true, window)
+            window.hasKeys = false
+            try switchApp(on: false, window)
+            XCTAssertEqual(heard, [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification])
+            XCTAssertEqual(turns, [true, false])
+            window.hasKeys = true
+            try switchApp(on: true, window)
+            XCTAssertEqual(turns, [true, false, true])
+        }
+    }
+
+    func testAnActionReadsTheTextAndNeverTakesAMissingFieldForAnEmptyOne() throws {
+        var context = LoomUIContext(theme: .light, localize: { $0 }), heard: [String?] = []
+        let library = LoomLibrary(name: "host", summary: "", functions: [LoomFunction("read", ["name"], kind: .action, summary: "")])
+        let libraries = LoomLibraries.standard.merged(with: LoomLibraries([library]))
+        libraries.implementAction("host.read") { arguments, call in
+            guard let field = (call.origin as? any LoomSecretFieldHost)?.secretField(arguments[0].text) else { return XCTFail("the page is a host of private fields") }
+            heard.append(field.isAttached ? field.text : nil)
+        }
+        context.libraries = libraries
+        try open("""
+            import host
+            state shown = true
+            VStack {
+                if shown { TextField("Pass").secure().secretField("pin").id("pin").frame(width: 200, height: 30).onTap { host.read("pin") } } else { Text("Gone").onAppear { host.read("pin") } }
+                TextField("Name").id("name").frame(width: 200, height: 30)
+            }
+            on leave() { shown = false; host.read("pin") }
+            on again() { host.read("pin") }
+            """, context: context) { host, _, _ in
+            XCTAssertTrue(host.focusField(id: "pin", selectAll: false))
+            type("hunter2", host)
+            host.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+            XCTAssertEqual(heard, ["hunter2"])
+            host.session.handle("leave", [])
+            host.layoutSubtreeIfNeeded()
+            host.session.handle("again", [])
+            XCTAssertEqual(heard.count, 4)
+            XCTAssertFalse(heard.contains(""), "\(heard)")
+            XCTAssertEqual(heard.suffix(2), [nil, nil])
+        }
+    }
+
+    func testToolsHideACopyOfThePrivateText() throws {
+        let journal = LoomDiagnostics()
+        var entries: [String] = []
+        journal.onEntry = { entries.append("\($0.arguments) \(String(describing: $0.value)) \(String(describing: $0.previous))") }
+        for field in [#"TextField("Pass").secure()"#, #"TextField("Pass", text: $pin).secure()"#] {
+            entries = []
+            try journal.withRecording {
+                try open("state pin = \"\"\nstate copy = \"\"\nVStack { \(field).id(\"field\").frame(width: 200, height: 30).onChange { copy = newValue; emit(\"changed\", newValue) }; Text(copy).id(\"copy\") }") { host, _, _ in
+                    XCTAssertTrue(host.focusField(id: "field", selectAll: false))
+                    type("hunter2", host)
+                    host.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
+                    host.layoutSubtreeIfNeeded()
+                    XCTAssertEqual(host.session.value(of: "copy"), .string("hunter"))
+                    XCTAssertTrue(host.session.hiddenFields.any)
+                    XCTAssertEqual(host.session.redactor().value(.string("hunter")), .string(LoomRustSession.redacted), field)
+                    if field.contains("$pin") { XCTAssertFalse("\(host.agentTree(limit: 100, details: true))".contains("hunter"), field) }
+                }
+            }
+            XCTAssertFalse(entries.isEmpty)
+            XCTAssertFalse(entries.contains { $0.contains("hunt") }, field)
         }
     }
 

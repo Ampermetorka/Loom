@@ -217,6 +217,7 @@ impl Page<'_> {
                         }
                     }
                     CodeKey::Submit => self.submit_code(instance, entry, surface, host, &mut outcome)?,
+                    CodeKey::Refuse if !digits(letter.unwrap_or_default())?.is_empty() => outcome.handled = false,
                     CodeKey::Refuse => self.refuse_code(instance, &entry, surface, host, &mut outcome)?,
                     CodeKey::Close => {
                         self.move_focus(None, surface, host)?;

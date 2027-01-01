@@ -10625,6 +10625,8 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         assert_eq!(shaken(), 0);
         assert!(asked(id, &[Input::Int(11), Input::Int(126), Input::Null, Input::Int(0)])[4] & 64 != 0);
         assert_eq!(shaken(), 1);
+        assert_eq!(asked(id, &[Input::Int(11), Input::Int(20), Input::Text("3"), Input::Int(0)])[4] & 65, 0, "a digit comes as text");
+        assert!(asked(id, &[Input::Int(11), Input::Int(7), Input::Text("x"), Input::Int(0)])[4] & 64 != 0);
         assert!(crate::free(id));
     }
 

@@ -815,7 +815,8 @@ public struct Document: Hashable {
         return keys.contains { Int($0.rawValue / 32) < set.count && set[Int($0.rawValue / 32)] & 1 << ($0.rawValue % 32) != 0 }
     }
 
-    package var hasStyledText: Bool { nodeFacts.flags.contains { $0 & UInt32(LOOM_NODE_STYLED_TEXT) != 0 } }
+    func hasNode(_ fact: Int) -> Bool { nodeFacts.flags.contains { $0 & UInt32(fact) != 0 } }
+    package var hasStyledText: Bool { hasNode(LOOM_NODE_STYLED_TEXT) }
 
     /// From the decoder when the document was read from bytes, one word for each node.
     public var nodeCount: Int { decoded.facts?.flags.count ?? nodes.count }

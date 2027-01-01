@@ -21,7 +21,9 @@ pub(crate) const ROWS_SIZED: u32 = 1 << 10;
 pub(crate) const ROW_KEY_IS_LOCAL: u32 = 1 << 11;
 pub(crate) const LIVE_SCROLL_STYLE: u32 = 1 << 12;
 pub(crate) const STYLED_TEXT: u32 = 1 << 13;
+pub(crate) const HIDES_TEXT: u32 = 1 << 14;
 pub(crate) const HOLDS_MODEL: u32 = 1 << 15;
+pub(crate) const HIDES_LOOSE_TEXT: u32 = 1 << 16;
 
 /// What the properties of one node say, before the kind of the node is looked at.
 const TIP: u32 = 1 << 17;
@@ -29,6 +31,7 @@ const CONTENT: u32 = 1 << 18;
 const CHANGING: u32 = 1 << 19;
 const SCROLLS: u32 = 1 << 20;
 const FONT: u32 = 1 << 21;
+const PRIVATE: u32 = 1 << 22;
 const NODE3D: u32 = 1 << 23;
 
 /// Looked up by the property key: a document is decoded on every first use, so each node is read once.
@@ -50,6 +53,8 @@ static BY_KEY: [u32; 512] = {
     facts[PropKey::Font as usize] = FONT;
     facts[PropKey::FontWeight as usize] = FONT;
     facts[PropKey::Node3d as usize] = NODE3D;
+    facts[PropKey::Secure as usize] = PRIVATE;
+    facts[PropKey::SecretField as usize] = PRIVATE;
     facts
 };
 
@@ -167,6 +172,11 @@ pub(crate) fn nodes(document: &Document<'_>) -> Vec<u32> {
             if found & NODE3D != 0 && holds_model(document, node) {
                 facts |= HOLDS_MODEL;
             }
+            if found & PRIVATE != 0 {
+                let (is_masked, is_named) = (is_masked(document, node), is_named(document, node));
+                if is_masked || is_named { facts |= HIDES_TEXT }
+                if is_masked && !is_named && bound_slot(document, node).is_none() { facts |= HIDES_LOOSE_TEXT }
+            }
             if found & (CONTENT | CHANGING) != 0 {
                 facts |= match Kind::from_code(node.kind) {
                     Some(Kind::Text | Kind::Image) if found & CHANGING != 0 => CHANGES_CONTENT,
@@ -237,29 +247,31 @@ fn mark_above(document: &Document<'_>, facts: &mut [u32]) {
     }
 }
 
+fn is_masked(document: &Document<'_>, node: &Node) -> bool {
+    properties(document, node).iter().any(|property| {
+        property.key == PropKey::Secure as u16 && !matches!(property.value, PropertyValue::Constant(value) if !document.truth(value))
+    })
+}
+
+fn bound_slot(document: &Document<'_>, node: &Node) -> Option<usize> {
+    properties(document, node).iter().rev().find_map(|property| match property.value {
+        PropertyValue::Binding(id) if [PropKey::Binding as u16, PropKey::Text as u16].contains(&property.key) => Some(id.0 as usize),
+        _ => None,
+    })
+}
+
+fn is_named(document: &Document<'_>, node: &Node) -> bool {
+    properties(document, node).iter().any(|property| {
+        property.key == PropKey::SecretField as u16
+            && !matches!(property.value, PropertyValue::Constant(Value::String(id)) if document.constants.string(id) == Some(""))
+    })
+}
+
 /// Which state slots a secure field writes: their values are not shown to tools.
 pub(crate) fn secrets(document: &Document<'_>) -> Vec<bool> {
     let mut secret = vec![false; document.slots.len()];
-    for node in &document.tree.nodes {
-        if !matches!(
-            Kind::from_code(node.kind),
-            Some(Kind::TextField | Kind::CodeField | Kind::TokenField | Kind::KeyEntry)
-        ) {
-            continue;
-        }
-        let mut slot = None;
-        let mut secure = false;
-        for property in properties(document, node) {
-            if [PropKey::Binding as u16, PropKey::Text as u16].contains(&property.key)
-                && let PropertyValue::Binding(id) = property.value
-            {
-                slot = Some(id.0 as usize);
-            }
-            if property.key == PropKey::Secure as u16 {
-                secure |= !matches!(property.value, PropertyValue::Constant(value) if !document.truth(value));
-            }
-        }
-        if secure && let Some(flag) = slot.and_then(|i| secret.get_mut(i)) {
+    for node in document.tree.nodes.iter().filter(|node| is_masked(document, node)) {
+        if let Some(flag) = bound_slot(document, node).and_then(|slot| secret.get_mut(slot)) {
             *flag = true;
         }
     }

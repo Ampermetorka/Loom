@@ -1,34 +1,17 @@
 import Foundation
+import CLoomBridge
 
 extension LoomRustSession {
     public static let redacted = "<redacted>"
 
-    public var secretSlots: Set<Int> {
-        var out = document.secretSlots
-        func visit(_ e: Element) {
-            if e.storedStyle.secure, let b = e.storedStyle.binding, b >= 0, Int(b) < document.state.count { out.insert(Int(b)) }
-            for c in e.children { visit(c) }
-        }
-        if let root = root { visit(root) }
-        return out
-    }
+    public var secretSlots: Set<Int> { document.secretSlots }
 
     public var secretSlotNames: Set<String> {
         Set(secretSlots.map { document.state[$0].name })
     }
 
-    /// Fields that hide their text now: any, and one whose text no slot holds, so nobody can tell where it went.
-    public var hiddenFields: (any: Bool, unbound: Bool) {
-        var out = (any: false, unbound: false)
-        func visit(_ e: Element) {
-            let s = e.storedStyle, named = !s.secretField.isEmpty
-            if s.secure || named { out.any = true }
-            if s.secure, !named, (s.binding ?? -1) < 0 { out.unbound = true }
-            for c in e.children where !out.unbound { visit(c) }
-        }
-        if let root = root { visit(root) }
-        return out
-    }
+    /// Fields that can hide their text: any, and one whose text no slot holds, so nobody can tell where it went.
+    public var hiddenFields: (any: Bool, unbound: Bool) { (document.hasNode(LOOM_NODE_HIDES_TEXT), document.hasNode(LOOM_NODE_HIDES_LOOSE_TEXT)) }
 
     public func redactor() -> LoomRedactor { redactor(hidesTexts: hiddenFields.unbound) }
 
