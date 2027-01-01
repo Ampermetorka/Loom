@@ -3,6 +3,14 @@ use crate::{CompileError, Lexer, TokenKind};
 pub fn scan(
     source: &str,
     mut found: impl FnMut(&str, u32),
+    imported: impl FnMut(&str),
+) -> Result<(), CompileError> {
+    scan_calls(source, |key, _, line| found(key, line), imported)
+}
+
+pub fn scan_calls(
+    source: &str,
+    mut found: impl FnMut(&str, usize, u32),
     mut imported: impl FnMut(&str),
 ) -> Result<(), CompileError> {
     let tokens = Lexer::new(source, 0, 1).tokens()?;
@@ -69,9 +77,37 @@ pub fn scan(
         } else {
             key
         };
-        found(key, token.loc.line);
+        found(key, argument_count(rest, opens), token.loc.line);
     }
     Ok(())
+}
+
+fn argument_count(rest: &[crate::Token], opens: usize) -> usize {
+    if rest[opens - 1].kind != TokenKind::Symbol(",") {
+        return 0;
+    }
+    let mut depth = 0usize;
+    let mut count = 1usize;
+    let mut filled = false;
+    for token in &rest[opens..] {
+        if depth == 0 {
+            if token.kind == TokenKind::Symbol(")") {
+                break;
+            }
+            if token.kind == TokenKind::Symbol(",") {
+                count += 1;
+                filled = false;
+                continue;
+            }
+        }
+        match token.kind {
+            TokenKind::Symbol("(" | "[" | "{") => depth += 1,
+            TokenKind::Symbol(")" | "]" | "}") => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        filled = true;
+    }
+    if filled { count } else { count - 1 }
 }
 
 #[test]
