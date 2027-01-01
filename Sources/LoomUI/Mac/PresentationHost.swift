@@ -8,6 +8,7 @@ public final class LoomPresentationHost: NSView {
     var blocksMisses = false
     public var followsElementFrame = false
     weak var owner: LoomView?
+    weak var page: LoomMacPageView?
     weak var element: Element?
 
     public override init(frame: NSRect) {
@@ -21,7 +22,11 @@ public final class LoomPresentationHost: NSView {
     public override var wantsUpdateLayer: Bool { true }
     public override func updateLayer() {}
     public override func hitTest(_ point: NSPoint) -> NSView? {
-        presentedHit(at: convert(point, from: superview)) { $0.resolveNativeHit(super.hitTest(point), point: point, root: self, rootHit: nil)?.appKitView }
+        if page != nil {
+            guard let hit = super.hitTest(point) else { return nil }
+            return hit === self && !blocksMisses ? nil : hit
+        }
+        return presentedHit(at: convert(point, from: superview)) { $0.resolveNativeHit(super.hitTest(point), point: point, root: self, rootHit: nil)?.appKitView }
     }
     public override func isAccessibilityElement() -> Bool { false }
 

@@ -57,7 +57,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     package let text: TextSystem
     private let content = CALayer()
     let display: LoomMacDisplay
-    private var landed: [LoomPresentationHost] = [], routesFlights = false
+    private var landed: [LoomPresentationHost] = [], routesFlights = false, presented: (id: String, host: LoomPresentationHost)?
     private(set) var pins: LoomRowPins?
     var rowPinFollowers: [LoomRowPinFollower] = []
     let renderer: LoomPageLayers
@@ -953,17 +953,38 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     var flightImages: LoomImageSource? { deliveredImages ?? imageSource }
     func showRoutesAgain() { if routesFlights || window == nil { needsLayout = true } else { present() } }
 
+    package func present(_ id: String, in host: LoomPresentationHost?) {
+        guard presented?.host !== host || presented?.id != id else { return }
+        presented?.host.page = nil
+        presented = host.map { (id, $0) }
+        host?.page = self
+        slots.invalidate()
+        resourcesChanged()
+    }
+
+    private func routePresented(on page: UInt64, _ curve: LoomCurve?) -> [(LoomPresentationHost, CGPoint)] {
+        guard let (id, host) = presented, let handle = session.handle, let frame = handle.pageRect(id, false, false),
+              var reply = handle.observe([.string("namedLayer"), .string(id)]), reply.integer(8) != nil, let node = reply.integer(4), let ordinal = reply.integer(4) else { return [] }
+        display.route(page: page, index: 0, node: UInt32(node), ordinal: UInt32(ordinal))
+        if host.followsElementFrame, host.superview === self, host.frame != frame {
+            if let curve { host.follow(to: frame, curve) } else { host.frame = frame }
+        }
+        return [(host, frame.origin)]
+    }
+
     private func routeFlights(on page: UInt64) -> [LoomFlightRoute] {
-        guard !landed.isEmpty || !LoomFlights.landings.isEmpty else { return [] }
+        let curve = session.takeRustCurve()
+        guard presented != nil || !landed.isEmpty || !LoomFlights.landings.isEmpty else { return [] }
         routesFlights = true
         defer { routesFlights = false }
-        let (hosts, lifted) = routeLandings(on: page, after: 0)
+        let shown = routePresented(on: page, curve)
+        let (landings, lifted) = routeLandings(on: page, after: shown.count), hosts = shown + landings
         LoomLayerTransaction.still {
             for index in 0 ..< max(hosts.count, landed.count) {
                 for isForeground in [false, true] {
                     let root = display.root(route: UInt(index), isForeground: isForeground)
                     guard hosts.indices.contains(index), let layer = hosts[index].0.layer else { root.removeFromSuperlayer(); continue }
-                    if root.superlayer !== layer { layer.addSublayer(root) }
+                    if root.superlayer !== layer { layer.insertSublayer(root, at: 0) }
                     root.position = CGPoint(x: -hosts[index].1.x, y: -hosts[index].1.y)
                     root.zPosition = isForeground ? 1 : 0
                 }
@@ -1174,16 +1195,22 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     private func playPictures() { if session.document.has(.media) || renderer.hasPlayableMedia { refreshInlinePlayback() } }
 
     private func mountSlots(again: Bool = false) -> Bool {
-        var playing: [ObjectIdentifier: LoomSlotPlay] = [:]
+        var playing: [ObjectIdentifier: LoomSlotPlay] = [:], inside = Set<ObjectIdentifier>()
+        if let presented, landed.contains(presented.host), var reply = session.handle?.observe([.string("mediaInside"), .string(presented.id)]) {
+            while let key = reply.integer(8) { if let element = slots.mounts[key]?.element { inside.insert(ObjectIdentifier(element)) } }
+        }
         guard let hosted = hostSlots(factory: { $0.kind == .textField ? makeHostField : media }, child: { makeChildDocumentControl($0) }, isReleased: releasedNatives.contains, { control, mount, frame, last in
             let child = control.view, element = mount.element, isField = element.kind == .textField
             if child.layer == nil { child.wantsLayer = true }
+            let home = inside.contains(ObjectIdentifier(element)) ? presented?.host ?? self : self, moves = child.superview !== home
+            let place = home === self ? frame : frame.offsetBy(dx: -home.frame.minX, dy: -home.frame.minY)
+            if moves { home.addSubview(child) }
             guard let layer = child.layer else { return nil }
             var clips: [ObjectIdentifier] = []
             if let framed = control as? LoomHostFramedControl {
-                if last != frame { framed.slotChanged(frame) }
+                if last != frame || moves { framed.slotChanged(place) }
             } else {
-                if child.frame != frame { child.frame = frame }
+                if child.frame != place { child.frame = place }
                 clips = HostedClipPlan.clip(control, at: frame, ancestors: element.parent, isFlipped: isFlipped) { $0.frame }
             }
             let level = mount.flags & 8 != 0 ? 2 : mount.isRaised && (display.raisesInScrolls || mount.scrolls.last?.1.isEmpty == true) ? 1 : 0
@@ -1209,7 +1236,9 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         }) else { return false }
         let now = Date().timeIntervalSince1970
         playTracks(playing, in: &slotTracks, frameTime: now, stepped: now)
-        if let ordered = HostedPaintOrder.restacked(subviews, hosted: hosted) { subviews = ordered }
+        for home in inside.isEmpty ? [self] : [self, presented?.host ?? self] {
+            if let ordered = HostedPaintOrder.restacked(home.subviews, hosted: inside.isEmpty ? hosted : hosted.filter { $0.view.superview === home }) { home.subviews = ordered }
+        }
         if !reusableMedia.isEmpty { releaseReusableMedia() }
         refreshInlinePlayback()
         if !again, slots.mounts.contains(where: { isStill($1) && !$1.isAtRest && !stillSlots.contains($0) }) { return updateSlots() != nil && mountSlots(again: true) }

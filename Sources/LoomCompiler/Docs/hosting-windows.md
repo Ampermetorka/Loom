@@ -23,7 +23,7 @@ Loom strips what it put on the view (followed animations, its clip mask, followe
 
 ### Presentation hosts
 
-A host can render one subtree in a view of its own, to move, morph or fade it as a unit (a modal's container over its dim, a row flying to its destination): `LoomView.setPresentationHosts([(element, host)])` with a `LoomPresentationHost` the host creates and places (an empty list ends it).
+A host can render one subtree in a view of its own, to move, morph or fade it as a unit (a modal's container over its dim, a row flying to its destination): `LoomView.setPresentationHosts([(element, host)])` with a `LoomPresentationHost` the host creates and places (an empty list ends it). A direct page of the Mac takes the element by its id, `present(_ id:, in: host)` with the host as its subview, and `nil` ends it; drawing and clicks are the same.
 - **Drawing.** The subtree draws in the host's layer with the element at its origin; the host gives the view its frame, usually `layoutFrame(of: element)` (the element's laid-out frame in the `LoomView`, before any projection) read after each update.
   With `host.followsElementFrame = true` the `LoomView` does it itself after every update while the host is its subview, sliding position and bounds with the update's curve when the update was explicitly animated (`animateNextFlush`) and setting them otherwise; a host lent elsewhere (a morph) is left alone.
   Hosted views of the subtree (`Media`, fields, glass) become subviews of the host in paint order, and its `aboveNatives()` views draw in the host's foreground plane above them, so a page `Media` can sit between a container's background and its header.

@@ -245,7 +245,7 @@ func hoverPointer(_ view: LoomView, _ p: CGPoint) {
     view.mouseMoved(with: event(view, .mouseMoved, p, clicks: 0, pressure: 0))
 }
 
-func send(_ type: NSEvent.EventType, to view: LoomView, _ p: CGPoint, clicks: Int = 1, at time: Double) {
+func send(_ type: NSEvent.EventType, to view: LoomPlatformView, _ p: CGPoint, clicks: Int = 1, at time: Double) {
     let mouse = event(view, type, p, clicks: type == .mouseMoved ? 0 : clicks, pressure: type == .leftMouseDown || type == .leftMouseDragged ? 1 : 0, at: time)
     switch type {
     case .leftMouseDown: view.mouseDown(with: mouse)

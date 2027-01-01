@@ -145,4 +145,114 @@ final class PresentationHostTests: LoomUITestCase {
         host.isHidden = true
         XCTAssertNil(host.hitTest(NSPoint(x: 150, y: 100)))
     }
+
+    private func directPage(_ source: String, width: CGFloat = 300, media: LoomNativeControlFactory? = nil) throws -> (page: LoomMacPageView, app: LoomApplicationPage, window: NSWindow) {
+        let app = LoomApplicationPage(id: "sheet", document: try LoomCompiler.compile(source), context: LoomUIContext(theme: .light, localize: { $0 }), initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: width, height: 200), media: media, trust: .app)
+        addTeardownBlock { app.page?.close() }
+        let page = try XCTUnwrap(app.platformView as? LoomMacPageView), window = keepWindow(page)
+        page.updateNow()
+        return (page, app, window)
+    }
+
+    private func present(on page: LoomMacPageView) -> LoomPresentationHost {
+        let host = LoomPresentationHost(frame: .zero)
+        host.followsElementFrame = true
+        page.addSubview(host)
+        page.present("container", in: host)
+        page.updateNow()
+        return host
+    }
+
+    func testTheDirectPageDrawsANamedElementInItsHostWithItsNativesAndTakesItBack() throws {
+        let box = EmptyControl(layerBacked: true)
+        let (page, _, _) = try directPage(scene, media: { _, _ in box })
+        XCTAssertTrue(box.view.superview === page)
+        XCTAssertEqual(box.view.frame, CGRect(x: 50, y: 40, width: 200, height: 120))
+        let host = present(on: page), layer = try XCTUnwrap(host.layer)
+        CATransaction.flush()
+        XCTAssertEqual(host.frame, CGRect(x: 50, y: 40, width: 200, height: 120))
+        XCTAssertTrue(box.view.superview === host)
+        XCTAssertEqual(box.view.frame, CGRect(x: 0, y: 0, width: 200, height: 120))
+        let button = try XCTUnwrap(page.attachmentLayers(id: "button").first), dim = try XCTUnwrap(page.attachmentLayers(id: "dim").first)
+        XCTAssertTrue(LoomLayerOrder.reaches(button, layer))
+        XCTAssertEqual(button.convert(button.bounds, to: layer), CGRect(x: 10, y: 10, width: 40, height: 30))
+        XCTAssertFalse(LoomLayerOrder.reaches(dim, layer))
+        XCTAssertLessThan(try XCTUnwrap(layer.sublayers?.firstIndex { $0 === page.display.root(route: 0, isForeground: false) }), try XCTUnwrap(layer.sublayers?.firstIndex { $0 === box.view.layer }))
+        page.present("container", in: nil)
+        page.updateNow()
+        XCTAssertTrue(box.view.superview === page)
+        XCTAssertEqual(box.view.frame, CGRect(x: 50, y: 40, width: 200, height: 120))
+        XCTAssertTrue(try XCTUnwrap(page.attachmentLayers(id: "button").first).isDescendant(of: try XCTUnwrap(page.layer)))
+        XCTAssertFalse(LoomLayerOrder.reaches(try XCTUnwrap(page.attachmentLayers(id: "button").first), layer))
+    }
+
+    func testClicksOnTheDirectPageReachThePresentedForegroundAndTheHostedNative() throws {
+        let box = EmptyControl(layerBacked: true)
+        let (page, _, _) = try directPage(scene, media: { _, _ in box })
+        let host = present(on: page)
+        XCTAssertTrue(page.hitTest(NSPoint(x: 70, y: 145)) === page)
+        XCTAssertTrue(page.hitTest(NSPoint(x: 70, y: 75)) === box.view)
+        XCTAssertTrue(page.hitTest(NSPoint(x: 150, y: 100)) === box.view)
+        XCTAssertTrue(page.hitTest(NSPoint(x: 20, y: 20)) === page)
+        XCTAssertNil(host.hitTest(NSPoint(x: 20, y: 20)))
+        send(.leftMouseDown, to: page, CGPoint(x: 70, y: 60), at: 1)
+        send(.leftMouseUp, to: page, CGPoint(x: 70, y: 60), at: 1.05)
+        XCTAssertEqual(page.value(of: "taps"), .int(1))
+        XCTAssertEqual(page.value(of: "backgroundTaps"), .int(0))
+        host.isHidden = true
+        XCTAssertFalse(page.hitTest(NSPoint(x: 150, y: 100)) === box.view)
+    }
+
+    func testAHostOnTheDirectPageMovesWithItsElementAndGoesWithIt() throws {
+        let box = EmptyControl(layerBacked: true)
+        let (page, _, _) = try directPage("""
+        state left = 50
+        state wide = 200
+        state shown = true
+        ZStack(alignment: .topLeading) {
+            if shown {
+                ZStack { Media("content").frame(width: wide, height: 120) }.frame(width: wide, height: 120).background("#ffffff").margin(leading: left, top: 40).id("container")
+            }
+        }
+        """, width: 400, media: { _, _ in box })
+        let host = present(on: page)
+        XCTAssertEqual(host.frame, CGRect(x: 50, y: 40, width: 200, height: 120))
+        page.set("left", .int(60))
+        page.updateNow()
+        XCTAssertEqual(host.frame.minX, 60)
+        XCTAssertNil(host.layer?.animation(forKey: "position"))
+        page.set("left", .int(80))
+        page.set("wide", .int(150))
+        page.runtime.animateNextFlush(0.2, curve: LoomCurve(kind: .timing("easeOut"), duration: 0.2, delay: 0))
+        page.updateNow()
+        XCTAssertEqual(host.frame, CGRect(x: 80, y: 40, width: 150, height: 120))
+        let position = try XCTUnwrap(host.layer?.animation(forKey: "position") as? CABasicAnimation)
+        XCTAssertEqual((position.fromValue as? NSValue)?.pointValue, CGPoint(x: 60, y: 40))
+        XCTAssertEqual(position.duration, 0.2)
+        XCTAssertEqual(box.view.frame, CGRect(x: 0, y: 0, width: 150, height: 120))
+        page.set("shown", .bool(false))
+        page.updateNow()
+        XCTAssertNil(page.display.root(route: 0, isForeground: false).superlayer)
+        XCTAssertNil(box.view.superview)
+    }
+
+    func testAFieldOfAPresentedElementKeepsItsTextAndItsFocus() throws {
+        let (page, _, window) = try directPage("""
+        state name = "Ada"
+        ZStack(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) {
+                TextField("Name", text: $name).frame(width: 160, height: 20).id("name")
+            }.frame(width: 200, height: 120).background("#ffffff").margin(leading: 50, top: 40).id("container")
+        }
+        """)
+        XCTAssertTrue(page.focusField(id: "name", selectAll: false))
+        let host = present(on: page)
+        XCTAssertEqual(page.focusedFieldId, "name")
+        XCTAssertTrue(window.firstResponder === page)
+        page.insertText("!", replacementRange: NSRange(location: NSNotFound, length: 0))
+        page.updateNow()
+        XCTAssertEqual(page.value(of: "name"), .string("Ada!"))
+        XCTAssertTrue(LoomLayerOrder.reaches(try XCTUnwrap(page.attachmentLayers(id: "name").first), try XCTUnwrap(host.layer)))
+    }
 }
