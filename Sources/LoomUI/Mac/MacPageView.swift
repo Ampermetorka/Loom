@@ -987,6 +987,12 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         needsLayout = true
     }
 
+    package func setSecretText(_ text: String?, for name: String) {
+        guard !name.isEmpty, self.text.setSecretText(text, for: name) else { return }
+        shaderGeneration &+= 1
+        resourcesChanged()
+    }
+
     package func invalidateMedia(_ matching: (String) -> Bool) {
         let names = slots.mounts.values.compactMap { matching($0.element.style.image) ? LoomApp.Value.string($0.element.style.image) : nil }
         guard !names.isEmpty, session.request([.string("mediaChanged"), .list(names)]) != nil else { return }

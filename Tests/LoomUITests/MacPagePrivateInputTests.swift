@@ -318,4 +318,27 @@ final class MacPagePrivateInputTests: XCTestCase, PageEvents {
             }
         }
     }
+
+    func testAHostTextIsShownWithoutEnteringTheDocument() throws {
+        try open(#"HStack { Text("").secretText("word", format: "1. %@").id("word"); Spacer() }"#) { host, _, _ in
+            func width() -> CGFloat { host.layoutSubtreeIfNeeded(); return host.pageRect(id: "word", skipHidden: true)?.width ?? 0 }
+            func drawn(_ layer: CALayer) -> Bool { layer.contents != nil || (layer.sublayers ?? []).contains(where: drawn) }
+            let before = LoomSharedTextBoxes.shared.count
+            XCTAssertEqual(width(), 0)
+            host.setSecretText("abandon", for: "word")
+            let short = width()
+            XCTAssertGreaterThan(short, 0)
+            XCTAssertTrue(drawn(try XCTUnwrap(host.layer)))
+            host.setSecretText("abandonment", for: "word")
+            XCTAssertGreaterThan(width(), short)
+            XCTAssertEqual(LoomSharedTextBoxes.shared.count, before)
+            XCTAssertNil(host.snapshot(id: "word", scale: 1))
+            XCTAssertFalse((host.accessibilityChildren() ?? []).contains { ($0 as? LoomAccessibilityElement)?.accessibilityLabel()?.contains("abandon") == true })
+            let told = String(decoding: try XCTUnwrap(host.session.handle).observation([.string("inspect"), .int(0), .int(128), .bool(true)]), as: UTF8.self)
+            XCTAssertTrue(told.contains("word"))
+            XCTAssertFalse(told.contains("abandon"))
+            host.setSecretText(nil, for: "word")
+            XCTAssertEqual(width(), 0)
+        }
+    }
 }

@@ -2896,7 +2896,7 @@ impl Presenter {
                             let (mut shaped, mut simple) = (false, true);
                             for p in props.iter().filter(|p| p.action.is_none()) {
                                 if (24..=27).contains(&p.key) { font[usize::from(p.key - 24)] = p.value; }
-                                shaped |= matches!(p.key, 11 | 14 | 15 | 26..=28 | 53..=56 | 107 | 108 | 139 | 172 | 216 | 256 | 271 | 272)
+                                shaped |= matches!(p.key, 11 | 14 | 15 | 26..=28 | 53..=56 | 107 | 108 | 139 | 172 | 216 | 244 | 256 | 271 | 272)
                                     || p.key == 145 && p.value == Value::Bool(true);
                                 simple &= matches!(p.key, 0..=28 | 38..=48 | 57 | 111)
                                     || p.key == 145 && matches!(p.value, Value::Null | Value::Bool(false));
