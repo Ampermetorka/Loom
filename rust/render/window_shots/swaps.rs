@@ -512,3 +512,22 @@ fn a_counter_draws_outside_its_frame() {
     assert_ne!(drawn("Text(\"128\").counter().frame(width: 0)"), empty);
     assert_eq!(drawn("Text(\"1234567\").counter().frame(width: 20)"), drawn("Text(\"1234567\").counter()"));
 }
+
+#[test]
+fn a_change_moves_in_a_parent_that_is_faded_scaled_or_blurred() {
+    for name in ["push", "opacity"] {
+        for own in [".clip()", ".scale(0.8)", ".opacity(0.5)"] {
+            let child = format!("Text(on ? \"World\" : \"Hello\").color(\"#000000\").fontSize(17).frame(width: 60, height: 24){own}.contentTransition(\"{name}\")");
+            for look in ["", ".opacity(0.5)", ".scale(0.8)", ".blur(2)", ".opacity(0.5).scale(0.8)"] {
+                let [alone, second] = ["", "Rect().fill(\"#ffffff\").frame(width: 100, height: 60) "].map(|before| {
+                    let view = format!("ZStack {{ {before}{child} }}.frame(width: 100, height: 60){look}");
+                    [0.05, 0.1, 2.].map(|after| turned(&view, after))
+                });
+                assert_eq!(distinct(&second), 3, "{name} {own} {look}");
+                for (alone, second) in alone.iter().zip(&second) {
+                    assert!(alone.differs(second) <= 2, "{name} {own} {look}: {}", alone.differs(second));
+                }
+            }
+        }
+    }
+}

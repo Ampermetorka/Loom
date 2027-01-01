@@ -1670,6 +1670,15 @@ impl Painter<'_> {
         result.map(|()| Some(end))
     }
 
+    fn swap_at(&self, at: usize) -> Option<usize> {
+        let swaps = self.scene.swaps();
+        if swaps.is_empty() {
+            return None;
+        }
+        let index = swaps.partition_point(|swap| (swap.range.start as usize) < at).max(self.swap);
+        swaps.get(index).is_some_and(|swap| swap.range.start as usize == at && swap.range.count > 0).then_some(index)
+    }
+
     fn swapped(
         &mut self,
         batch: &mut Batch<'_>,
@@ -1677,18 +1686,10 @@ impl Painter<'_> {
         at: usize,
         limit: usize,
     ) -> Result<Option<usize>, Error> {
-        let swaps = self.scene.swaps();
-        if swaps.is_empty() {
-            return Ok(None);
-        }
-        let first = swaps.partition_point(|swap| (swap.range.start as usize) < at);
-        let index = first.max(self.swap);
-        let Some(swap) = swaps
-            .get(index)
-            .filter(|swap| swap.range.start as usize == at && swap.range.count > 0)
-        else {
+        let Some(index) = self.swap_at(at) else {
             return Ok(None);
         };
+        let swap = &self.scene.swaps()[index];
         let end = at + swap.range.count as usize;
         if end > limit {
             return Ok(None);
@@ -2427,6 +2428,9 @@ impl Painter<'_> {
     fn held(&mut self, batch: &mut Batch<'_>, own: u32, range: std::ops::Range<usize>, canvas: Canvas) -> Result<(), Error> {
         let exits = &self.scene.exits;
         if !exits.is_open(own) || !exits.opens(range.start) {
+            if self.swap_at(range.start).is_some() {
+                return self.walk(batch, range, canvas);
+            }
             return self.inner(batch, range.start, range.end, canvas);
         }
         let before = batch.sources.len();
