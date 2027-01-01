@@ -104,7 +104,7 @@ fn a_text_and_a_comment_without_an_end_are_named_where_they_begin() {
     checked("Text(\"one\ntwo\")\nText(\"three\")").unwrap();
     let open = "Text(\"first line\nsecond line, it goes on\nand ends\")\nVStack {\n    Text(\"Hello)\n    Text(\"World\")\n    Text(\"again\").id(\"again\")\n}";
     assert_eq!(checked(open).unwrap_err(), "5:10: unterminated string");
-    assert_eq!(checked("Text(\"one\ntwo\")\nText('three')").unwrap_err(), "3:6: unexpected character '''");
+    assert_eq!(checked("Text(\"one\ntwo\")\nText('three')").unwrap_err(), "3:6: unexpected character ''': write text in double quotes, as \"text\"");
     let warnings = checked("Text(\"One\")\n/* later\nText(\"Two\")").unwrap();
     assert_eq!(warnings.len(), 1);
     assert_eq!(warnings[0].to_string(), "2:1: this /* has no */, so the rest of the document is a comment");
