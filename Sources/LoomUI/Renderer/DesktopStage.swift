@@ -124,7 +124,7 @@ extension Screen: LoomWordSurface {
         if drawsRustPage { return hostedPage?.handles([element]).first.map { findRustField(.int($0.id), selectAll ? 1 : 0) } == true }
         return focus(element, selectAll: selectAll)
     }
-    public func leaveInput(_ element: Element) { if rustFieldElement === element || painter.field?.element === element { unfocus() } }
+    public func leaveInput(_ element: Element) { if rustFieldElement === element { unfocus() } }
 
     public func releasePointerLock() { PointerLock.end(on: self) }
     public var holdsPointer: Bool { PointerLock.holds(self) }
@@ -378,13 +378,10 @@ extension Screen: LoomWordSurface {
     }
 
     public var fieldSelection: Range<Int>? {
-        get { activeEditor.map { Int(min($0.anchor, $0.caret))..<Int(max($0.anchor, $0.caret)) } ?? painter.field?.edit.selection }
+        get { activeEditor.map { Int(min($0.anchor, $0.caret))..<Int(max($0.anchor, $0.caret)) } }
         set {
             guard let newValue, newValue.lowerBound >= 0 else { return }
-            if let field = activeEditor, newValue.upperBound <= field.text.utf16.count { return edit(3, session: field.session, range: newValue, text: "", selected: nil) }
-            guard let field = painter.field, newValue.upperBound <= field.edit.length else { return }
-            field.edit.select(newValue)
-            requestHostFrame(157)
+            if let field = activeEditor, newValue.upperBound <= field.text.utf16.count { edit(3, session: field.session, range: newValue, text: "", selected: nil) }
         }
     }
 
@@ -1550,7 +1547,7 @@ public final class DesktopStage: LoomWindowSystem {
         guard !screen.top.showsMenu, !order.contains(where: { ($0.surface as? Screen)?.showsMenu == true }) else { return false }
         let own = sequence(first: screen, next: \.parent).first { holder in order.contains { $0.surface === holder } } ?? screen
         guard walkOrder(keeping: own).count > 1 else { return false }
-        guard screen.painter.field?.element != nil || screen.isRustTyping else { return moveFocus(from: own, back: back) }
+        guard screen.isRustTyping else { return moveFocus(from: own, back: back) }
         own.releaseKeyboard()
         pendingHandOver = (own, back, 0)
         RenderWindows.current.redraw(62)
@@ -2531,7 +2528,7 @@ extension Screen {
     }
 
     var keyboardChild: Screen? {
-        guard painter.field == nil, focused == nil else { return nil }
+        guard focused == nil else { return nil }
         return keyScreen?() ?? nested.values.first(where: \.holdsKeyboard) ?? hoveredChild
     }
 

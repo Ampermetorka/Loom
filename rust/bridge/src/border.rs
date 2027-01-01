@@ -4294,113 +4294,19 @@ control_calls! {
 
 mod field_edit {
     mod geometry { include!("field_probe.rs"); }
-    use super::{code_text, find, guard, lend, LoomBridgeAnswer, FAILED_ANSWER};
+    use super::{code_text, guard, lend, LoomBridgeAnswer, FAILED_ANSWER};
     use crate::page::interaction::field_rules;
     use loom_runtime::controls::field::{EditKind, TextEdit};
-    use std::sync::{Arc, Mutex};
 
-    type Editor = Mutex<Arc<TextEdit>>;
-
-    fn saved(id: u64) -> Option<Arc<TextEdit>> {
-        Some(find::<Editor>(id)?.lock().ok()?.clone())
+    fn typed(text: &str, allow: &str) -> Option<Vec<u8>> {
+        let mut edit = TextEdit::new("", 0, true);
+        allow.clone_into(&mut edit.allow);
+        edit.replace_range(&field_rules(None), None, text, EditKind::Other).ok()?.then(|| edit.text().as_bytes().to_vec())
     }
-
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    struct Input {
-        action: u32,
-        multiline: bool,
-        limit: usize,
-        start: i64,
-        end: i64,
-        position: i64,
-        count: i64,
-    }
-
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    struct Output {
-        text: LoomBridgeAnswer,
-        anchor: usize,
-        caret: usize,
-        start: usize,
-        end: usize,
-        undo: usize,
-        typing: bool,
-        deleting: bool,
-        redo: bool,
-        revertible: bool,
-        accepted: bool,
-    }
-
-    const FAILED: Output = Output {
-        text: FAILED_ANSWER, anchor: 0, caret: 0, start: 0, end: 0, undo: 0,
-        typing: false, deleting: false, redo: false, revertible: false, accepted: false,
-    };
-
-    fn open(id: u64, text: &str) -> LoomBridgeAnswer {
-        crate::keep(|_| 0, || {
-            Some(Mutex::new(if id == 0 { Arc::new(TextEdit::new(text, 0, false)) } else { saved(id)? }))
-        })
-    }
-
-    fn command(id: u64, input: Input, text: &str, allowed: &str, pairs: &[usize]) -> Option<Output> {
-        let object = find::<Editor>(id)?;
-        let mut state = object.lock().ok()?;
-        let edit = Arc::make_mut(&mut state);
-        let rules = field_rules(None);
-        edit.limit = input.limit;
-        edit.multiline = input.multiline;
-        if edit.allow != allowed {
-            allowed.clone_into(&mut edit.allow);
-        }
-        let previous = edit.shared_text();
-        let Input { start, end, position, count, action, .. } = input;
-        let index = |x: i64| x.max(0) as usize;
-        let range = || index(start)..index(end);
-        let target = || (end >= 0).then(range);
-        let mut accepted = true;
-        match action {
-            1 => edit.select(index(start), index(end)),
-            2 => edit.reset(text),
-            3..=5 => {
-                let kind = [EditKind::Typing, EditKind::Deleting, EditKind::Other][(action - 3) as usize];
-                accepted = edit.replace_range(&rules, target(), text, kind).ok()?;
-            }
-            6 => accepted = edit.drop_text(&rules, text, index(position), target()).ok()?,
-            7 => edit.mark_range(target(), text, (count >= 0).then(|| index(position)..index(count))),
-            8 => edit.compose(&rules, range()).ok()?,
-            9 => edit.unmark(&rules).ok()?,
-            10 => edit.cancel(),
-            11 => edit.delete(&pairs.chunks_exact(2).map(|p| p[0]..p[1]).collect::<Vec<_>>()),
-            12 => edit.undo(),
-            13 => edit.redo(),
-            _ => return None,
-        }
-        let text = if previous.as_ref() == edit.text() {
-            LoomBridgeAnswer::empty(crate::DONE)
-        } else {
-            crate::bytes(|| Some(edit.text().as_bytes().to_vec()))
-        };
-        let mark = edit.marked().unwrap_or(usize::MAX..usize::MAX);
-        Some(Output {
-            text, anchor: edit.anchor(), caret: edit.caret(), start: mark.start, end: mark.end,
-            undo: edit.undo_depth(), typing: edit.is_typing(), deleting: edit.is_deleting(), redo: edit.can_redo(), revertible: edit.revertible(),
-            accepted,
-        })
-    }
-
-    fn equal(a: u64, b: u64) -> Option<bool> { Some(saved(a)? == saved(b)?) }
 
     control_calls! {
-        fn loom_field_edit_open(id: u64, text: *const u8, len: usize) -> LoomBridgeAnswer = FAILED_ANSWER,
-            code_text(text, len, FAILED_ANSWER, |s| open(id, s));
-        fn loom_field_edit_equal(a: u64, b: u64) -> bool = false, a == b || equal(a, b).unwrap_or(false);
-        fn loom_field_edit_committed(id: u64) -> LoomBridgeAnswer = FAILED_ANSWER,
-            crate::bytes(|| Some(saved(id)?.committed_text().as_bytes().to_vec()));
-        fn loom_field_edit(id: u64, request: Input, text: *const u8, len: usize, allow: *const u8, size: usize, pairs: *const usize, count: usize) -> Output = FAILED,
-            code_text(text, len, FAILED, |s| code_text(allow, size, FAILED, |a| lend(pairs, count, |p|
-                p.and_then(|p| command(id, request, s, a, p)).unwrap_or(FAILED))));
+        fn loom_field_edit(text: *const u8, len: usize, allow: *const u8, size: usize) -> LoomBridgeAnswer = FAILED_ANSWER,
+            code_text(text, len, FAILED_ANSWER, |s| code_text(allow, size, FAILED_ANSWER, |a| crate::bytes(|| typed(s, a))));
     }
 }
 

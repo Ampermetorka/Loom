@@ -620,6 +620,18 @@ fn cancel_restores_text_without_undo() {
 }
 
 #[test]
+fn a_copy_keeps_its_own_undo() {
+    let mut field = text("A");
+    assert!(replace(&mut field, None, "B"));
+    let mut copy = field.clone();
+    field.reset("C");
+    copy.undo();
+    assert_eq!(copy.text(), "A");
+    assert!(replace(&mut field, None, "D"));
+    assert_eq!(field.text(), "CD");
+}
+
+#[test]
 fn field_editor_shares_undo_and_keeps_combining_marks_apart() {
     let mut f = FieldEditor::new("xb", false, 0, 1);
     apply(&mut f, Some(1), Select { start: 1, end: 1 });

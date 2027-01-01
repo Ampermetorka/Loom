@@ -1,51 +1,13 @@
 import CLoomBridge
 import LoomBridge
-public struct LoomTextEdit: Equatable, Sendable {
-    public enum EditKind: Sendable { case typing, deleting, other }
+public struct LoomTextEdit: Sendable {
+    public let text: String
 
-    enum Action: UInt32 {
-        case select = 1, reset, type, erase, replace, drop, mark, compose, unmark, cancel, delete, undo, redo
-    }
-
-    public private(set) var text: String
-    public private(set) var anchor: Int
-    public private(set) var caret: Int
-    public private(set) var marked: Range<Int>?
-    public var limit: Int
-    public var multiline: Bool
-    public var allow = ""
-    private var editor: LoomBridgeObject?
-    private(set) var state = LoomFieldOutput()
-
-    public static func == (lhs: Self, rhs: Self) -> Bool {
-        guard lhs.limit == rhs.limit, lhs.allow == rhs.allow, lhs.multiline == rhs.multiline,
-              lhs.anchor == rhs.anchor, lhs.caret == rhs.caret, lhs.text.utf8.elementsEqual(rhs.text.utf8) else { return false }
-        guard let a = lhs.editor, let b = rhs.editor else {
-            let held = lhs.editor == nil ? rhs : lhs
-            return !held.revertible && !held.canRedo && !held.isTyping && !held.isDeleting
-        }
-        return a === b || a.use { first in b.use { loom_field_edit_equal(first, $0) } }
-    }
-
-    package func withEditor<T>(_ run: (UInt64, [UInt8]) -> T) -> T {
-        guard let editor else { return run(0, Array(text.utf8)) }
-        return editor.use { run($0, []) }
-    }
-
-    public init(_ text: String = "", limit: Int = 0, multiline: Bool = false) {
+    public init(_ text: String = "", multiline: Bool = false) {
         self.text = text
-        self.limit = limit
-        self.multiline = multiline
-        caret = text.utf16.count
-        anchor = caret
     }
 
     public var length: Int { text.utf16.count }
-    public var selection: Range<Int> { min(anchor, caret)..<max(anchor, caret) }
-    public var selected: String { self[selection] }
-    public var isTyping: Bool { state.typing }
-    public var isDeleting: Bool { state.deleting }
-    public var undoDepth: Int { state.undo }
 
     public subscript(range: Range<Int>) -> String {
         let range = snapped(range)
@@ -63,86 +25,6 @@ public struct LoomTextEdit: Equatable, Sendable {
         let start = snapped(range.lowerBound)
         return start..<max(start, snapped(range.upperBound))
     }
-
-    public func bytes(before offset: Int) -> Int { text[..<index(offset)].utf8.count }
-
-    public func offset(byte: Int) -> Int {
-        let at = text.utf8.index(text.startIndex, offsetBy: max(0, min(text.utf8.count, byte)))
-        return (at.samePosition(in: text.unicodeScalars) ?? text.unicodeScalars.index(before: text.unicodeScalars.index(after: at))).utf16Offset(in: text)
-    }
-
-    public func character(at offset: Int) -> Int { boundary(.character, offset)?.lowerBound ?? 0 }
-    public func before(_ offset: Int) -> Int { boundary(.before, offset)?.lowerBound ?? 0 }
-
-    public func erased(before offset: Int) -> Int { boundary(.erase, offset)?.lowerBound ?? 0 }
-    public func after(_ offset: Int) -> Int { boundary(.after, offset)?.lowerBound ?? length }
-
-    public func pasted(_ text: String) -> String {
-        guard !multiline, let line = LoomSingleLine.joined(text), !line.isEmpty else { return text }
-        return line
-    }
-
-    public func word(from offset: Int, forward: Bool) -> Int {
-        boundary(.step, offset, forward: forward)?.lowerBound ?? offset
-    }
-
-    public func word(at offset: Int) -> Range<Int> { boundary(.word, offset) ?? 0..<0 }
-
-    @discardableResult
-    mutating func send(_ action: Action, _ raw: String = "", start: Int = 0, end: Int = -1, position: Int = 0, count: Int = -1, pairs: [Int] = []) -> LoomFieldOutput {
-        if editor == nil || !isKnownUniquelyReferenced(&editor) {
-            let initial = editor == nil ? Array(text.utf8) : []
-            let opened = loom_field_edit_open(editor?.id ?? 0, initial, initial.count)
-            guard let copy = try? LoomBridgeObject(opened) else { return LoomFieldOutput() }
-            editor = copy
-        }
-        guard let editor else { return LoomFieldOutput() }
-        let input = LoomFieldInput(action: action.rawValue, multiline: multiline, limit: max(0, limit),
-                                   start: Int64(start), end: Int64(end), position: Int64(position), count: Int64(count))
-        let bytes = Array(raw.utf8), rules = Array(allow.utf8)
-        var next = editor.use { loom_field_edit($0, input, bytes, bytes.count, rules, rules.count, pairs, pairs.count) }
-        guard next.text.state == LOOM_BRIDGE_DONE else { return LoomFieldOutput() }
-        if next.text.id != 0 {
-            guard let bytes = try? next.text.bytes() else { return LoomFieldOutput() }
-            text = String(decoding: bytes, as: UTF8.self)
-            next.text = LoomBridgeAnswer()
-        }
-        (state, anchor, caret, marked) = (next, next.anchor, next.caret, next.start < 0 ? nil : next.start..<next.end)
-        return next
-    }
-
-    public mutating func place(_ offset: Int, extending: Bool = false) {
-        send(.select, start: extending ? anchor : offset, end: offset)
-    }
-
-    public mutating func select(_ range: Range<Int>, reversed: Bool = false) {
-        send(.select, start: reversed ? range.upperBound : range.lowerBound, end: reversed ? range.lowerBound : range.upperBound)
-    }
-
-    public mutating func reset(_ value: String) { send(.reset, value) }
-
-    @discardableResult
-    public mutating func replace(_ range: Range<Int>? = nil, with raw: String, as kind: EditKind = .other) -> Bool {
-        send(kind == .typing ? .type : kind == .deleting ? .erase : .replace, raw, start: range?.lowerBound ?? 0, end: range.map { max(0, $0.upperBound) } ?? -1).accepted
-    }
-
-    @discardableResult
-    public mutating func drop(_ text: String, at offset: Int, moving source: Range<Int>? = nil) -> Bool {
-        send(.drop, text, start: source?.lowerBound ?? 0, end: source.map { max(0, $0.upperBound) } ?? -1, position: offset).accepted
-    }
-
-    public mutating func mark(_ range: Range<Int>? = nil, with raw: String, selected: Range<Int>? = nil) {
-        send(.mark, raw, start: range?.lowerBound ?? 0, end: range.map { max(0, $0.upperBound) } ?? -1, position: selected?.lowerBound ?? 0, count: selected.map { max(0, $0.upperBound) } ?? -1)
-    }
-
-    public mutating func compose(_ range: Range<Int>) { send(.compose, start: range.lowerBound, end: range.upperBound) }
-    public mutating func unmark() { send(.unmark) }
-    public mutating func cancel() { send(.cancel) }
-    public mutating func delete(_ ranges: [Range<Int>]) { send(.delete, pairs: ranges.flatMap { [max(0, $0.lowerBound), max(0, $0.upperBound)] }) }
-    public var revertible: Bool { state.revertible }
-    public var canRedo: Bool { state.redo }
-    public mutating func revert() { send(.undo) }
-    public mutating func redo() { send(.redo) }
 }
 
 public struct LoomFieldTextRuns: Equatable, Sendable {

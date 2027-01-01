@@ -51,7 +51,6 @@ public final class Painter {
     public var presses = PressScales()
     let rowMoves = RowMoves()
     private weak var followed: LoomLayoutSession?
-    public var field: Field?
     var selection: TextSelection?
     var selectionInk: ((Element) -> Ink?)?
     var mountEmoji: (([InlineEmoji.Item], Element, CGPoint, Ink?) -> [InlineEmoji.Picture?])?

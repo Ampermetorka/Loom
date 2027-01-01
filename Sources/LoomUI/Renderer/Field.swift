@@ -49,10 +49,7 @@ final class FieldTexts {
 
 }
 
-public final class Field {
-    public weak var element: Element?
-    public var edit = LoomTextEdit()
-
+enum Field {
     static let kinds: Set<NodeKind> = [.textField, .searchField, .tokenField, .codeField, .keyEntry]
     static func takes(_ e: Element) -> Bool { kinds.contains(e.kind) }
     static func takesKeys(_ e: Element) -> Bool { e.kind == .keyEntry || e.kind == .codeField }
