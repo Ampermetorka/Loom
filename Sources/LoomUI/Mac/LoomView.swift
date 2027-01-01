@@ -21,7 +21,7 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
             heldRows.lists.removeAll()
             loadMore = LoomLoadMoreTracker()
             accessibilityGroupContext = nil
-            refreshTooltipDocument()
+            tooltips.show([])
             updateWindowInputMonitor()
             LoomView.runtimeLock.lock()
             publishedRuntime = runtime
@@ -165,8 +165,7 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
     var stopStripFrames: (() -> Void)?
     private(set) var bufferedStripEvents: [NSEvent] = []
     var releasedStripEvents: [NSEvent] = []
-    var tooltipNodes: Set<Int32>?
-    var hasTooltips: Bool { tooltipNodes != nil }
+    var hasTooltips: Bool { runtime.document.uses(.tooltip) }
     private(set) lazy var tooltips = LoomTooltips(self) { [weak self] in if let self, hasTooltips { syncTooltips() } }
     var scrollMotionStep = false { didSet { if scrollMotionStep { Self.scrolledAt = CACurrentMediaTime() } } }
     private static let scrollRest = 0.25
@@ -792,7 +791,6 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
         LoomAccessibilityDisplay.adopt(initialRuntime)
         adoptHostOptions(document.meta)
         registerLiveView()
-        refreshTooltipDocument()
         renderer.hostView = self
         renderer.onMediaPlaybackEvent = { [weak self] element, event in self?.mediaPlaybackEvent(element, event) }
         renderer.onInlineMedia = { [weak self] in self?.scheduleInlinePlayback() }

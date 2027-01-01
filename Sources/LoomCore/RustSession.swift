@@ -248,7 +248,7 @@ public final class LoomRustSession {
     public private(set) var changeCount = 0
     public private(set) var hasBeenBusy = false
     package private(set) var hierarchyGeneration = 0
-    package private(set) var scrollTargetGeneration = 0, realizedTooltipCount = 0
+    package private(set) var scrollTargetGeneration = 0
     package private(set) var pointerCensus: PointerCensus = []
     package var traceInput: ((String, String, [Value]) -> Void)?
     private var openingSlots: [Value]
@@ -977,7 +977,6 @@ public final class LoomRustSession {
               }) else { return false }
         guard let pointers = hosting ? reader.byte() : 0, pointers <= 31 else { return false }
         let structural = update == 1, layout = update != 2
-        var tooltips = 0
         var changed: [Element] = []
         let old = instances
         let prior = ids.map { old[previous[$0.0] ?? $0.0] }
@@ -1025,7 +1024,6 @@ public final class LoomRustSession {
             }
             if structural && element.kind == .media { media.append(element) }
             if hosting {
-                if !element.storedStyle.tooltip.isEmpty { tooltips += 1 }
                 if element.storedStyle.busy { self.hasBeenBusy = true }
                 if flags & 2 != 0 {
                     if !projectingRows, prior[index] != nil, self.pending.changed.isEmpty { element.dirty.subtract([.created, .inserted]) }
@@ -1069,7 +1067,6 @@ public final class LoomRustSession {
         }
         if hosting {
             pointerCensus = PointerCensus(rawValue: pointers)
-            realizedTooltipCount = tooltips
             if hasBusy { busyGeneration &+= 1 }
             if structural {
                 hierarchyGeneration &+= 1

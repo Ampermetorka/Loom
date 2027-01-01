@@ -97,7 +97,6 @@ public struct ElementStyle {
     public var hoverImage: String { element.storedStyle.hoverImage }
     package var hasStateLook: Bool { element.storedStyle.hasStateLook }
     public var cursor: String { element.storedStyle.cursor }
-    public var tooltip: String { element.storedStyle.tooltip }
     public var onDrop: Int32? { element.storedStyle.onDrop }
     public var onDropHover: Int32? { element.storedStyle.onDropHover }
     public var onDoubleTap: Int32? { element.storedStyle.onDoubleTap }

@@ -841,11 +841,6 @@ public struct Document: Hashable {
         Set(nodeFacts.flags.enumerated().lazy.filter { $0.element & UInt32(fact) != 0 }.map { Int32($0.offset) })
     }
 
-    package var tooltipNodes: Set<Int32>? {
-        let found = uses(.tooltip) ? memoized("tooltipNodes") { nodes(flagged: LOOM_NODE_HOLDS_TOOLTIP) } : []
-        return found.isEmpty ? nil : found
-    }
-
     package var hasAppearanceHandlers: Bool { uses(.onAppear, .onDisappear) }
 
     package var hasRowPins: Bool { uses(.rowPin) }
