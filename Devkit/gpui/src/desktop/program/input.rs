@@ -124,8 +124,8 @@ pub(super) fn flags(modifiers: u32) -> i64 {
 }
 
 fn is_shortcut(name: &str, modifiers: u32) -> bool {
-    let is_held = modifiers & (CONTROL | OPTION | PLATFORM | COMMAND) == CONTROL | COMMAND;
-    is_held && matches!(name.as_bytes(), [letter] if letter.is_ascii_alphanumeric())
+    let held = modifiers & (CONTROL | OPTION | PLATFORM | COMMAND);
+    (held == CONTROL | COMMAND || held == PLATFORM | COMMAND) && matches!(name.as_bytes(), [letter] if letter.is_ascii_alphanumeric())
 }
 
 pub(super) fn documented(name: &str) -> &str {

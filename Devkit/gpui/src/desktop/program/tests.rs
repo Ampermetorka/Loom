@@ -465,13 +465,15 @@ fn letters_without_a_field_are_not_keys_of_the_page_and_held_keys_are_named_as_d
         on key(name, modifiers) { emit("key", name, modifiers) }
         Rect().fill(.blue).frame(width: 40, height: 40)
     "#;
+    let (held, [letter, shifted, refused]) = if cfg!(target_os = "macos") { ("cmd", ["cmd-k", "cmd-shift-k", "cmd-alt-1"]) } else { ("ctrl", ["ctrl-k", "ctrl-shift-k", "ctrl-alt-1"]) };
     let (heard, _) = film(source, [40., 40.], |index, page| {
         if index == 0 {
-            ["a", "7", "enter", "ctrl-k", "ctrl-shift-left", "alt-down"].into_iter().for_each(|key| press(page, key));
+            ["a", "7", "enter", letter, shifted, refused, "ctrl-shift-left", "alt-down"].into_iter().for_each(|key| press(page, key));
         }
         index == 0
     });
-    let known = [r#"key Text("return") List([])"#, r#"key Text("k") List([Text("ctrl")])"#, r#"key Text("left") List([Text("shift"), Text("ctrl")])"#, r#"key Text("down") List([Text("option")])"#];
+    let letters = [format!(r#"key Text("k") List([Text("{held}")])"#), format!(r#"key Text("k") List([Text("shift"), Text("{held}")])"#)];
+    let known = [r#"key Text("return") List([])"#, &letters[0], &letters[1], r#"key Text("left") List([Text("shift"), Text("ctrl")])"#, r#"key Text("down") List([Text("option")])"#];
     assert_eq!(heard, known);
 }
 
@@ -779,10 +781,11 @@ fn a_command_of_the_edit_menu_runs_once_and_the_menu_keeps_no_input_after_it() {
         }
     "#;
     let right = |page: &Page| page.click([150., 130.], true);
+    let [all, copy] = if cfg!(target_os = "macos") { ["cmd-a", "cmd-c"] } else { ["ctrl-a", "ctrl-c"] };
     let (heard, _) = film(source, [300., 300.], |index, page| {
         match index {
             0 => click(page, 150., 130.),
-            1 => ["h", "i", "ctrl-a", "ctrl-c", "right"].into_iter().for_each(|key| press(page, key)),
+            1 => ["h", "i", all, copy, "right"].into_iter().for_each(|key| press(page, key)),
             2 => right(page),
             3 => pick(page, "Paste"),
             4 => assert_eq!(menu_left(page), (false, false)),
