@@ -215,8 +215,9 @@ impl<P> FrameStore<P> {
             reel.tintable = info.tintable;
             pictures.loops |= source.repeats();
             let requested_step = info.rate.div_ceil(source.rate().map_or(SHOWN_RATE, |rate| rate.clamp(1, SHOWN_RATE))).max(1) as usize;
-            let holds = self.is_reduced && source.repeats();
-            let plays = !holds && source.resting(range).is_none() && !source.has("paused") && last > first;
+            let resting = source.resting(range);
+            let holds = self.is_reduced && source.repeats() && resting.is_none();
+            let plays = !holds && resting.is_none() && !source.has("paused") && last > first;
             let bytes = width as usize * 4 * height as usize;
             let short_loop = plays && source.repeats() && info.frames <= super::CLIP_FRAMES && source.rate().is_none()
                 && requested_step == 1 && first == 0 && last + 1 == info.frames;
@@ -238,7 +239,7 @@ impl<P> FrameStore<P> {
                 let media = clock.clock.show(&source, timeline, now, self.is_active && !holds);
                 clock.at = now;
                 events = media.events;
-                let is_exact = source.resting(range).is_some() || is_over(&source, range, info.rate, clock.clock.elapsed(now));
+                let is_exact = resting.is_some() || is_over(&source, range, info.rate, clock.clock.elapsed(now));
                 let stands = match () {
                     _ if holds => first,
                     _ if is_exact => media.frame,
@@ -251,7 +252,7 @@ impl<P> FrameStore<P> {
                 }
                 let position = if clock.shown.is_some() { at_position(clock.clock.elapsed(now)) % length } else { 0 };
                 let is_done = clock.shown.is_some() && is_over(&source, range, info.rate, clock.clock.elapsed(now));
-                let stands = source.resting(range).unwrap_or(if is_done { end_frame(&source, range) } else { first + position * every });
+                let stands = resting.unwrap_or(if is_done { end_frame(&source, range) } else { first + position * every });
                 (false, stands)
             };
             let whole = || settled == Some(0) || pictures.players.iter().any(|one| one.whole() && one.held == mine);
@@ -307,7 +308,7 @@ impl<P> FrameStore<P> {
                 pictures.players.push(Playing { at, held: mine, clock: id.clone(), piece, requested_step, window, is_settled });
                 self.budget.count(&pictures.players, true);
             }
-            if is_complete && is_shown && (source.resting(range).is_none() || pictures.frames.contains_key(&first)) {
+            if is_complete && is_shown && (resting.is_none() || pictures.frames.contains_key(&first)) {
                 clock.shown.get_or_insert_with(|| MediaShown { frame: first, moves: true, events: Vec::new() });
             } else if is_shown && (clock.shown.is_none() || moves && !source.repeats() && clock.clock.elapsed(now) == 0.) {
                 clock.shown = None;
@@ -666,6 +667,18 @@ mod tests {
             let (done, _) = run(&mut store, 1. + f64::from(passes) * 10. / 30. + 0.01, name, 8, 10);
             assert_eq!((done.frames, done.events), (vec![end], vec![MediaEvent::Ended { frame: 9 }]), "{name}");
         }
+    }
+
+    #[test]
+    fn reduced_motion_keeps_the_requested_still_in_a_reel() {
+        let mut store: FrameStore = FrameStore::default();
+        run(&mut store, 1., "frames:a:loop", 8, 10);
+        store.clock_at(2., true, true);
+        for (name, frame) in [("frames:a:still:end=last:tint", 9), ("frames:a:still", 0), ("frames:a:loop", 0)] {
+            let reel = store.reel(0, 1, name, 8, 8, true, 1024);
+            assert_eq!((reel.frames, reel.seconds), (vec![frame], 0.), "{name}");
+        }
+        assert!(store.take_ask().is_none());
     }
 
     #[test]

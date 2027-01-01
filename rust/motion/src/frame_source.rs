@@ -317,19 +317,19 @@ impl<P> FrameStore<P> {
             (pictures.tintable, shown.tintable) = (info.tintable, info.tintable);
             pictures.identical_frames &= pictures.total == info.frames;
             (pictures.loops, pictures.total) = (pictures.loops || source.repeats(), info.frames);
-            let holds = self.is_reduced && source.repeats();
+            let resting = source.resting(range);
+            let holds = self.is_reduced && source.repeats() && resting.is_none();
             let every = stride(info.rate, &source);
             let clip = Clip { first, last: range.1, end: end_frame(&source, range), step: every, passes: source.passes(), retained: false };
             let waits = !self.clocks.contains_key(&id) && !pictures.frames.contains_key(&first);
             let mut kept = None;
             let (wanted, plays) = if waits {
-                let resting = source.resting(range);
                 let stands = resting.is_some() || ["paused", "manual"].iter().any(|flag| source.has(flag));
                 (resting.unwrap_or(first), is_shown && self.is_active && !holds && !stands && info.frames > 1)
             } else if !is_shown {
                 let elapsed = self.clocks.get(&id).map_or(0., |clock| clock.clock.elapsed(now));
                 let passed = (elapsed * f64::from(info.rate) + 1e-9) as usize;
-                let stands = source.resting(range).unwrap_or(match () {
+                let stands = resting.unwrap_or(match () {
                     _ if is_over(&source, range, info.rate, elapsed) => end_frame(&source, range),
                     _ => first + passed % (range.1 - first + 1) / every * every,
                 });
@@ -354,7 +354,7 @@ impl<P> FrameStore<P> {
                 });
                 shown.events = media.events;
                 shown.events.retain(|event| !matches!(event, MediaEvent::Loaded { .. }));
-                let is_done = is_over(&source, range, info.rate, clock.clock.elapsed(now)) || source.resting(range).is_some();
+                let is_done = is_over(&source, range, info.rate, clock.clock.elapsed(now)) || resting.is_some();
                 let wanted = match () {
                     _ if holds => first,
                     _ if is_done => media.frame,
@@ -1391,6 +1391,21 @@ mod tests {
         host.see(5., &[]);
         assert_eq!(host.log(), ["close a"]);
         assert_eq!(host.store.bytes(), 1024);
+    }
+
+    #[test]
+    fn reduced_motion_keeps_the_requested_still_after_delivery() {
+        let name = "frames:a:still:end=last:tint";
+        let mut host = Host::started(10, 30, LOOP);
+        host.see(0.01, &[(1, LOOP)]);
+        assert!(host.answer());
+        host.log();
+        assert_eq!(host.draw(0.1, true, true, &[(1, name)]), [None]);
+        assert_eq!(host.log(), ["9+1/1"]);
+        assert!(host.answer());
+        assert_eq!(host.draw(0.2, true, true, &[(1, name)]), [Some(9)]);
+        assert_eq!(host.draw(2., true, true, &[(1, name)]), [Some(9)]);
+        assert!(host.log().is_empty());
     }
 
     #[test]
