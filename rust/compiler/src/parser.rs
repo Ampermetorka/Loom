@@ -70,7 +70,7 @@ pub(crate) fn document(source: &str, lints: bool, record_spans: bool) -> Result<
         }
     }
     warnings.append(&mut parser.warnings);
-    Ok((result?, warnings, parser.tokens.len(), parser.completing))
+    Ok((result.map_err(|e| parser.explained(e))?, warnings, parser.tokens.len(), parser.completing))
 }
 
 pub fn syntax_errors(source: &str, in_prelude: bool) -> Vec<CompileError> {
@@ -359,6 +359,23 @@ impl Parser {
             end += 1;
         }
         self.tokens[end].loc
+    }
+
+    fn explained(&self, mut error: CompileError) -> CompileError {
+        let place = (error.line, error.column);
+        let equals = self.tokens.iter().position(|t| (t.loc.line, t.loc.column) == place);
+        if error.message == "expected '{'"
+            && let Some(at) = equals
+            && self.tokens[at].kind == TokenKind::Symbol("=")
+            && self.tokens[..at]
+                .iter()
+                .rev()
+                .take_while(|t| t.loc.line == error.line)
+                .any(|t| matches!(&t.kind, TokenKind::Ident(word) if word == "if"))
+        {
+            error.message = "write == to compare; = assigns a value".into();
+        }
+        error
     }
 
     fn hinted(&self, error: CompileError) -> CompileError {

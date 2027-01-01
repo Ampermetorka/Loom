@@ -1156,3 +1156,16 @@ fn a_string_that_swallows_the_next_one_is_reported_where_it_opens() {
         assert_eq!(compiled(source).err().expect(source).message, "unexpected character '#'", "{source}");
     }
 }
+
+#[test]
+fn a_condition_with_one_equals_sign_says_to_write_two() {
+    for (source, at) in [
+        ("state n = 0\nif n = 1 {\n    Text(\"a\")\n}", (2, 6)),
+        ("state n = 0\nText(\"a\").onTap {\n    if n = 1 { n = 2 }\n}", (3, 10)),
+        ("state n = 0\nif n == 0 {\n} else if n = 1 {\n}", (3, 13)),
+    ] {
+        let error = compiled(source).err().expect(source);
+        assert_eq!(error.message, "write == to compare; = assigns a value", "{source}");
+        assert_eq!((error.line, error.column), at, "{source}");
+    }
+}
