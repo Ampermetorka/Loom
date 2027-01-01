@@ -198,6 +198,22 @@ fn one_button_drags_at_a_time() {
 }
 
 #[test]
+fn a_left_click_does_not_end_a_right_drag_of_the_model() {
+    let stage = open(r#"Rect().frame(width: 200, height: 200)
+        .onDoubleTap { emit("reset") }
+        .onDrag { emit("dragged", dx, dy, began, ended, button) }"#);
+    stage.page(|live| live.surface.renders_frames = true);
+    assert!(stage.told_by(17, MIDDLE, &[Bool(true)]).0);
+    let drag = |kind, x| stage.told_by(kind, [x, 100.], &[Double(3.), Int(0)]).1;
+    assert_eq!(drag(18, 120.), ["dragged 20 0 true false right"]);
+    assert_eq!(stage.told_by(0, [120., 100.], &[Int(1)]).1, [""; 0]);
+    assert_eq!(stage.told_by(6, [125., 100.], &[Double(3.)]).1, [""; 0]);
+    assert_eq!(stage.told_by(1, [125., 100.], &[Null, Bool(false), Int(1)]).1, [""; 0]);
+    assert_eq!(drag(18, 130.), ["dragged 30 0 false false right"]);
+    assert_eq!(drag(19, 130.), ["dragged 30 0 false true right"]);
+}
+
+#[test]
 fn a_host_that_keeps_its_own_menus_begins_a_right_drag_by_itself() {
     let stage = direct(&format!(r#"Rect().frame(width: 100, height: 100){TELLS}"#));
     assert_eq!(stage.told_by(17, MIDDLE, &[Bool(true)]), (true, vec![]));

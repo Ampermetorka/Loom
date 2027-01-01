@@ -696,6 +696,7 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                         .collect();
                     let drag = match event {
                         Control::ClickPress { point, .. } if route == PointerRoute::Drag => Some(Control::DragBegin { point }),
+                        Control::MovePress { .. } | Control::Release { .. } if live.page.is_right_dragged() => None,
                         Control::MovePress { point, .. } => Some(Control::DragMove { point, threshold: number(threshold)?, modifiers }),
                         Control::Release { .. } if matches!(parts, [Input::Int(1), _, _, _, _, Input::Bool(true)]) => {
                             live.page.forget_drag();
