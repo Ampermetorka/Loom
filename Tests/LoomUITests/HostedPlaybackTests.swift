@@ -706,6 +706,51 @@ final class MovingPicturePageTests: LoomUITestCase, LoomFrameSource {
         }
     }
 
+    func testAMovingPictureKeepsItsCutOnEitherPageView() throws {
+        let source = """
+        state rows = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        state chosen = 0
+        ScrollView { LazyVStack(spacing: 0) {
+            for row in rows key row {
+                HStack {
+                    if row == 2 { Media("layer:art").frame(width: 50, height: 50).LOOK }
+                    Text("row \\(row)")
+                }.frame(height: 60).fillWidth().background(row == chosen ? color(.accent) : color(.accent, 0)).id("row\\(row)")
+            }
+        }.fillWidth() }.frame(width: 200, height: 200)
+        """
+        for look in ["cornerRadius(25).clip()", "cornerRadius(80)", "cornerRadius(12, curve: \"continuous\").clip()", "cornerRadius(topLeading: 9, topTrailing: 9).clip()", "clip()", "opacity(1)"] {
+            var cuts: [[String]] = []
+            for direct in [false, true] {
+                var player: Player?
+                let app = try open(source.replacingOccurrences(of: "LOOK", with: look), direct: direct) { player = $0 }
+                keepWindow(app.platformView)
+                func cut(_ step: String) throws -> String {
+                    settle(app)
+                    let art = try XCTUnwrap(player?.layer, step)
+                    var holder = art.superlayer
+                    while let layer = holder, !layer.masksToBounds, layer.superlayer != nil { holder = layer.superlayer }
+                    guard let layer = holder, layer.bounds.size == CGSize(width: 50, height: 50) else { return step + " uncut" }
+                    var curve = ""
+                    if #available(macOS 10.15, *), layer.cornerRadius > 0 { curve = layer.cornerCurve.rawValue }
+                    return "\(step) \(layer.cornerRadius) \(layer.cornerRadius > 0 ? layer.maskedCorners.rawValue : 0) \(curve) \(art.convert(art.bounds, to: layer))"
+                }
+                var steps = [try cut("rest")]
+                app.set(["chosen": .int(2)])
+                steps.append(try cut("selected"))
+                XCTAssertTrue(app.platformView.reveal(id: "row4", animated: false, flash: false))
+                steps.append(try cut("scrolled"))
+                app.set(["rows": .list([1, 3, 4, 2, 5, 6, 7, 8, 9, 10, 11, 12].map { .int($0) })])
+                steps.append(try cut("moved"))
+                app.set(["chosen": .int(0)])
+                steps.append(try cut("left"))
+                cuts.append(steps)
+            }
+            XCTAssertEqual(cuts[1], cuts[0], look)
+            XCTAssertEqual(cuts[0].contains { $0.hasSuffix("uncut") }, look == "opacity(1)", look)
+        }
+    }
+
     func testAMovingPictureStopsWhenItIsScrolledAway() throws {
         let source = """
         ScrollView { VStack(spacing: 0) {

@@ -3599,13 +3599,18 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 if (!display.resourceContent && layer.sublayers.count) retireObject(layer.sublayers.firstObject);
                 layer.sublayers = @[content];
             }
+            BOOL media = s->kind == LoomMacResourceMedia;
+            double radius = s->radii[0];
+            CACornerMask corners = kAllCorners;
+            if (media) uniformCorners(s->radii, &radius, &corners);
+            BOOL smooth = media && (s->flags & 256), clips = radius > 0 || (media && (s->flags & 512));
             if (dl) {
                 dl->_dirty |= LoomDirtySublayers;
-                dlSetCorners(dl, s->radii[0], kAllCorners, NO);
-                dlSetClips(dl, s->radii[0] > 0);
+                dlSetCorners(dl, radius, corners, smooth);
+                dlSetClips(dl, clips);
             } else {
-                layer.cornerRadius = s->radii[0];
-                layer.masksToBounds = s->radii[0] > 0;
+                applyCorners(layer, radius, corners, smooth);
+                layer.masksToBounds = clips;
             }
             break;
         }

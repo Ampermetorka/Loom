@@ -3325,7 +3325,9 @@ impl Presenter {
                             node.name = page.media_slot(&layer).ok()??.source.into_owned();
                             style.kind = 11;
                             style.rect(frame);
-                            style.flags = kind as u32;
+                            let shape = page.corners(s.layout, &layer).ok()?;
+                            style.radii = shape.radii.map(f64::from);
+                            style.flags = kind as u32 | u32::from(shape.smooth) << 8 | u32::from(s.layout.paint(cmd.element).clips) << 9;
                         } else if kind != Kind::KeyEntry || !labels.as_ref().is_some_and(|host| host.direct) {
                             style.control(frame, kind as u8);
                         }
@@ -4723,6 +4725,25 @@ fn the_media_view_knows_its_own_opacity_and_what_the_display_shows() {
         for style in media {
             assert_eq!(style.args[..2], [0.5, 0.125], "{clip}");
         }
+        assert!(crate::free(page));
+    }
+}
+
+#[test]
+fn hosted_media_is_cut_to_its_own_corners() {
+    use crate::page::motion_tests::test_page;
+    for (looks, radii, flags) in [
+        (".cornerRadius(25).clip()", [25.; 4], 512),
+        (".cornerRadius(80)", [25.; 4], 0),
+        (".cornerRadius(12, curve: \"continuous\").clip()", [12.; 4], 768),
+        (".clip()", [0.; 4], 512),
+        ("", [0.; 4], 0),
+    ] {
+        let page = test_page(&format!(r#"ZStack {{ Media("avatar").frame(width: 50, height: 50){looks} }}"#));
+        let mut presenter = Presenter::default();
+        let tree = with_page_snapshot(page, |s| presenter.collect(s, 2., &mut None)).flatten().unwrap();
+        let media = tree.nodes.iter().map(|(_, node)| &node.style).find(|style| style.kind == 11).unwrap();
+        assert_eq!((media.radii, media.flags & 768), (radii, flags), "{looks}");
         assert!(crate::free(page));
     }
 }
