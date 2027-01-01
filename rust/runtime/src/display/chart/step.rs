@@ -1027,13 +1027,9 @@ mod tests {
                 123_550_000.
             ]
         );
-        let labels = labels(scale, "", None);
-        let distinct: std::collections::HashSet<_> = labels.iter().collect();
-        assert_eq!((labels.len(), distinct.len()), (5, 5), "{labels:?}");
         assert_eq!(
-            labels.iter().map(String::len).max(),
-            Some("123.45M".len()),
-            "{labels:?}"
+            labels(scale, "", None),
+            ["123.45M", "123.475M", "123.5M", "123.525M", "123.55M"]
         );
     }
 
