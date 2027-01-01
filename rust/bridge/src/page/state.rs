@@ -719,7 +719,8 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                             || live.display_link && matches!(change, Change::Scroll { .. } | Change::RowSwipe(_) | Change::SwipeDrag { .. } | Change::Wheel { .. })),
                         Control::Pinch { .. } => changes.iter().any(|change| matches!(change, Change::Pinch { .. } | Change::LeavePinch { .. })),
                         Control::DragMove { .. } | Control::DragEnd { .. } => changes.iter().any(|change| matches!(change, Change::Drag { .. } | Change::LeaveDragged(_))),
-                        Control::BarPress { .. } | Control::PagerWheel { .. } | Control::ContextMenu { .. } | Control::RightDragBegin { .. } => changes.iter().any(|change| matches!(change, Change::Consumed)),
+                        Control::ContextMenu { .. } => changes.iter().any(|change| matches!(change, Change::Consumed | Change::ContextMenu { .. })),
+                        Control::BarPress { .. } | Control::PagerWheel { .. } | Control::RightDragBegin { .. } => changes.iter().any(|change| matches!(change, Change::Consumed)),
                         _ => false,
                     };
                     changed |= super::interaction::follow_search(live, &event, surface)?;

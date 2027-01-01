@@ -116,16 +116,29 @@ fn the_nearest_of_a_menu_and_a_right_drag_takes_the_press() {
     let menu = r#".onMenu { emit("menu") }"#;
     for (inner, outer, taken, events) in [
         (TELLS, menu, true, ["drag right 20 false shift", "drag right 20 true "].as_slice()),
-        (menu, TELLS, false, &["menu"]),
-        ("", &format!("{TELLS}{menu}"), false, &["menu"]),
-        (r#".onDrag { emit("left") }"#, menu, false, &["menu"]),
+        (menu, TELLS, true, &["menu"]),
+        ("", &format!("{TELLS}{menu}"), true, &["menu"]),
+        (r#".onDrag { emit("left") }"#, menu, true, &["menu"]),
         (r#".onDrag { emit("left") }"#, TELLS, true, &["drag right 20 false shift", "drag right 20 true "]),
     ] {
         let stage = on_top(inner, outer);
         assert_eq!(stage.right(&[MIDDLE, away]), (taken, events.iter().map(|event| (*event).to_owned()).collect()), "{inner} {outer}");
     }
     let stage = on_top(TELLS, menu);
-    assert_eq!(stage.right(&[[40., 40.]]), (false, vec!["menu".into()]));
+    assert_eq!(stage.right(&[[40., 40.]]), (true, vec!["menu".into()]));
+}
+
+#[test]
+fn a_press_that_a_menu_takes_is_not_left_to_the_view_around() {
+    for (source, events) in [
+        (r#"ZStack { Rect().frame(width: 100, height: 100).onMenu { emit("menu") } }.frame(width: 200, height: 200)"#, vec!["menu".to_owned()]),
+        (r#"ZStack { Rect().frame(width: 100, height: 100).onTap { }.onMenu { } }.frame(width: 200, height: 200)"#, vec![]),
+    ] {
+        let stage = direct(source);
+        assert_eq!(stage.told_by(15, MIDDLE, &[]), (true, events), "{source}");
+        assert!(!stage.told_by(15, [10., 10.], &[]).0, "{source}");
+    }
+    assert!(!direct(r#"Rect().frame(width: 100, height: 100).onTap { }"#).told_by(15, MIDDLE, &[]).0);
 }
 
 #[test]
