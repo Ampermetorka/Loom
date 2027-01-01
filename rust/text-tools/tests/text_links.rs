@@ -111,6 +111,16 @@ fn commands_start_after_unicode_spaces_in_a_bot_description() {
 }
 
 #[test]
+fn a_path_is_not_a_command() {
+    let commands = LinkKinds { commands: true, ..NONE };
+    for text in ["/usr/bin", "see /etc/hosts now", "/usr/", "/start@my_bot/a", "//start"] {
+        check(commands, text, &[]);
+    }
+    check(commands, "/usr/bin /start", &["/start"]);
+    check(TAGS, "/etc/hosts @kate #tag", &["@kate", "#tag"]);
+}
+
+#[test]
 fn a_tag_takes_the_letters_and_numbers_of_every_script() {
     for letter in "ªµ²¼Ⅳ①٣नქ中한ﾝ𝒳𠮷".chars() {
         check(TAGS, &format!("#a{letter}b"), &[&format!("#a{letter}b")]);

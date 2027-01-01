@@ -212,10 +212,10 @@ fn each_tag(text: &str, kinds: LinkKinds, mut found: impl FnMut(Range<usize>)) {
         };
         let (start, count) = (at, end.unwrap_or(name.len()));
         at += 1 + count;
-        if count > 0 && !(letter == '@' && name.starts_with(|c: char| c.is_ascii_digit())) {
+        let closing = text[at..].chars().next().filter(|_| letter == '/');
+        if count > 0 && closing != Some('/') && !(letter == '@' && name.starts_with(|c: char| c.is_ascii_digit())) {
             found(start..at);
         }
-        let closing = text[at..].chars().next().filter(|_| letter == '/');
         at += closing.map_or(0, char::len_utf8);
         last = closing.unwrap_or(letter);
     }
