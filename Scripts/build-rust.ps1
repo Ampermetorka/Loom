@@ -2,14 +2,14 @@ param([switch]$Check, [string]$Stamp, [Parameter(ValueFromRemainingArguments = $
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 if ($Check) {
-    if ($Stamp) { Remove-Item $Stamp -ErrorAction SilentlyContinue }
+    if ($Stamp) { Remove-Item -LiteralPath $Stamp -ErrorAction SilentlyContinue }
     $folder = if ($env:LOOM_RUST_LIBRARY) { $env:LOOM_RUST_LIBRARY } else { Join-Path $root "rust\target\release" }
     $library = Join-Path $folder "loom_bridge.lib"
-    if (-not (Test-Path $library)) { [Console]::Error.WriteLine("The Rust library $library is missing: run ``powershell -ExecutionPolicy Bypass -File Scripts\build-rust.ps1`` once, then build again."); exit 1 }
-    $built = (Get-Item $library).LastWriteTime
+    if (-not (Test-Path -LiteralPath $library)) { [Console]::Error.WriteLine("The Rust library $library is missing: run ``powershell -ExecutionPolicy Bypass -File Scripts\build-rust.ps1`` once, then build again."); exit 1 }
+    $built = (Get-Item -LiteralPath $library).LastWriteTime
     $list = Join-Path $folder "loom_bridge.d"
-    $files = if (Test-Path $list) { (Get-Content $list -Encoding UTF8 -TotalCount 1) -replace '^.*?\.[a-z]+: ', '' -split '(?<!\\) ' -replace '\\ ', ' ' } else { @() }
-    $changed = $files | Where-Object { (Test-Path $_) -and (Get-Item $_).LastWriteTime -gt $built } | Select-Object -First 1
+    $files = if (Test-Path -LiteralPath $list) { (Get-Content -LiteralPath $list -Encoding UTF8 -TotalCount 1) -replace '^.*?\.[a-z]+: ', '' -split '(?<!\\) ' -replace '\\ ', ' ' } else { @() }
+    $changed = $files | Where-Object { (Test-Path -LiteralPath $_) -and (Get-Item -LiteralPath $_).LastWriteTime -gt $built } | Select-Object -First 1
     if ($changed) { [Console]::Error.WriteLine("The Rust library is older than ${changed}: run ``powershell -ExecutionPolicy Bypass -File Scripts\build-rust.ps1``, then build again."); exit 1 }
     if ($Stamp) { New-Item $Stamp -ItemType File | Out-Null }
     exit 0
