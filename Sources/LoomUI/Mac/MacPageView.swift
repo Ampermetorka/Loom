@@ -557,10 +557,11 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
             stopFrames = frameClock.add(maxFps: 0) { [weak self] _ in
                 guard let self else { return }
                 if display.advance(to: Date().timeIntervalSince1970 + frameClock.frameTarget - CACurrentMediaTime()) { needsLayout = true }
-                if landing != nil { reportScroll() }
+                if landing != nil || !scrollFollowers.isEmpty { reportScroll() }
             }
         }
     }
+    package func loomFrames(maxFps: Double, _ tick: @escaping (Double) -> Void) -> () -> Void { frameClock.add(maxFps: maxFps, untrusted: trust == .untrusted, tick) }
     package var hasPendingUpdate: Bool { needsLayout || session.hasPendingChanges }
     package func updateNow() {
         if session.hasPendingChanges { needsLayout = true }
@@ -720,7 +721,9 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         landing = reply.map { (nil, $0) }
         replaced?.reply(false)
     }
+    private(set) var scrollFollowers = LoomThemeListeners()
     private func reportScroll() {
+        scrollFollowers.notify()
         guard onPageScroll != nil || landing != nil, page?.closed == false, let scroll = LoomPageScroll(session.handle) else { return }
         defer { land(scroll) }
         guard let onPageScroll, scroll.scrollOffset != shownScroll else { return }
@@ -1385,7 +1388,9 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         guard page?.closed == false else { return }
         for left: [LoomApp.Value] in [[.int(2)], [.int(2), .null]] where session.pointer(left, window: event.locationInWindow, flags: event.modifierFlags.rawValue, time: Date().timeIntervalSince1970)?.changed == true { needsLayout = true }
     }
+    private(set) var fingersRest = false
     package override func scrollWheel(with event: NSEvent) {
+        if !event.phase.isEmpty { fingersRest = event.phase.isDisjoint(with: [.ended, .cancelled]) }
         if shouldScroll?(event) == false || onHostScrollWheel?(event) == true { return }
         if !isTrackingReveal, let allowsRevealDirection, abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY),
            !allowsRevealDirection(event.isDirectionInvertedFromDevice ? event.scrollingDeltaX : -event.scrollingDeltaX) {

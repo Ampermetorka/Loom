@@ -1995,6 +1995,41 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
+    func testBothPagesTellEveryScrollThatMovesByItsName() throws {
+        runFrames()
+        try onBothPages("""
+            ZStack {
+                ScrollView { VStack(spacing: 0) {
+                    ScrollView(.horizontal) { HStack(spacing: 0) { for i in range(6) key i { Rect().frame(width: 90, height: 40) } } }.frame(height: 40).fillWidth().id("strip")
+                    for r in range(40) key r { Rect().frame(height: 40).fillWidth() }
+                } }.fillWidth().fillHeight().id("feed")
+            }.fillWidth().fillHeight()
+            """) { _, host, choice in
+            var seen: [CGFloat] = []
+            let stop = host.followScrolls { [weak host] in
+                if let y = host?.scrollView("feed")?.scrollOffset.y, y != seen.last { seen.append(y) }
+            }
+            XCTAssertEqual(host.scrollView("strip")?.contentSize.width, 540, choice)
+            XCTAssertEqual(host.scrollView("strip")?.scrollOffset.x, 0, choice)
+            XCTAssertNil(host.scrollView("missing"), choice)
+            host.scrollRows(in: "feed", to: 120, animated: false)
+            XCTAssertEqual(seen.last, 120, choice)
+            XCTAssertEqual(host.shownScroll(in: "feed")?.offset, 120, choice)
+            XCTAssertEqual(host.shownScroll(in: "feed")?.glides, false, choice)
+            host.scrollRows(in: "feed", to: 900, animated: true)
+            let limit = Date(timeIntervalSinceNow: 5)
+            while host.shownScroll(in: "feed")?.offset != 900, Date() < limit { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02)) }
+            XCTAssertEqual(host.shownScroll(in: "feed")?.offset, 900, choice)
+            XCTAssertEqual(seen.last, 900, choice)
+            stop()
+            host.scrollRows(in: "feed", to: 300, animated: false)
+            XCTAssertEqual(seen.last, 900, choice)
+        }
+    }
+
+
+
+
     func testADirectPageTellsThePhasesOfALiveScroll() throws {
         runFrames()
         let document = try LoomCompiler.compile("on liveScroll(phase, y, id, t) { emit(\"live\", phase, y, id) }\n" + Self.longList)
@@ -2014,6 +2049,7 @@ final class MacPageTests: XCTestCase, PageEvents {
             wheel.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(step.rawValue))
             host.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: wheel)))
             host.updateNow()
+            XCTAssertEqual(host.shownScroll(in: "list")?.touched, step != .ended)
         }
         let limit = Date(timeIntervalSinceNow: 5)
         while phases.last != "ended", Date() < limit { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02)) }

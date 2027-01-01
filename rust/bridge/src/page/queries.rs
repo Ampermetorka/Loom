@@ -2853,14 +2853,15 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.floats(&[f.x, f.y, f.width, f.height])?;
         }
         [Input::Text("scrollView"), name] => {
-            let at = page.scroll_instance(match name {
-                Input::Null => None,
-                Input::Text(name) => Some(name),
+            let at = match name {
+                Input::Null => page.scroll_instance(None)?,
+                Input::Text(name) => page.named_instance(name)?,
                 _ => return None,
-            })?;
+            };
             let snapshot = page.snapshot().ok()?;
             let e = snapshot.layout.element(at as usize)?;
             let tree = &snapshot.layout.layout.tree;
+            if !matches!(tree.n(e).kind, loom_runtime::layout::tree::Kind::Scroll | loom_runtime::layout::tree::Kind::HScroll) { return None }
             let (offset, content, size) = (tree.offset(e), tree.content(e), tree.n(e).frame);
             let [top, bottom] = tree.scroll(e).map_or([0.; 2], |s| [s.inset_top, s.inset_bottom]);
             w.u64(snapshot.session.instances().get(at as usize)?.identity.0)?;

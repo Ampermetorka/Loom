@@ -69,6 +69,32 @@ public extension LoomPageView {
         updateNow()
     }
 
+    func scrollView(_ name: String) -> (any LoomScrollMetrics)? {
+        guard let view = self as? LoomView else { return LoomPageScroll(rowSession?.handle, named: name) }
+        return view.scrollElement(id: name) ?? view.pageElement(id: name).flatMap { $0.kind == .hscroll ? $0 : nil }
+    }
+
+    func shownScroll(in scope: String) -> (offset: CGFloat, glides: Bool, touched: Bool)? {
+        if let view = self as? LoomView {
+            return view.scrollElement(id: scope).map { (view.animatedScrollOffset(of: $0) ?? $0.scrollOffset.y, view.isGliding($0), view.isScrollTouched($0)) }
+        }
+        guard let page = rowSession?.handle, let scroll = LoomPageScroll(page, named: scope) else { return nil }
+        var glide = page.observe([.string("glideOwner")]), touched = false
+        #if os(macOS) && !LOOM_PORTABLE
+        touched = (self as? LoomMacPageView)?.fingersRest == true
+        #endif
+        return (scroll.scrollOffset.y, scroll.goal != nil || glide?.integer(8) == scroll.identity, touched)
+    }
+
+    @discardableResult func followScrolls(_ report: @escaping () -> Void) -> () -> Void {
+        #if os(macOS) && !LOOM_PORTABLE
+        if let page = self as? LoomMacPageView { return page.scrollFollowers.add(report) }
+        #endif
+        guard let view = self as? LoomView else { return {} }
+        let id = view.addScrollObserver(strips: true) { _ in report() }
+        return { [weak view] in view?.removeScrollObserver(id) }
+    }
+
     func updateRows(in scope: String, holding position: LoomView.LoomScrollPosition?, keepingOffset: Bool, animated: Bool) {
         if let view = self as? LoomView {
             let duration = view.structuralAnimation
