@@ -4879,6 +4879,14 @@ final class DesktopStageTests: LayerWindowTestCase {
         return (view, try XCTUnwrap(view.element(id: "hosted")), try XCTUnwrap(view.surface as? Screen))
     }
 
+    func testADisabledTextGivesNoLink() throws {
+        for (off, target) in [("", "loom:open"), (".disabled()", nil as String?)] {
+            let (view, hosted, screen) = try showText("open", links: [(NSRange(location: 0, length: 4), "loom:open")], in: #"VStack { Text(spans: text).id("hosted")\#(off) }"#)
+            let place = view.rect(of: hosted), link = try XCTUnwrap(screen.type.links(hosted).first).frame
+            XCTAssertEqual(view.link(at: CGPoint(x: place.minX + link.midX, y: place.minY + link.midY))?.target, target)
+        }
+    }
+
     func testAHostSelectsTextAndDecidesWhatIsCopied() throws {
         let source = #"VStack(spacing: 0) { Text(spans: text).id("hosted").selectable() Text("plain words").id("plain").selectable() Text("fixed").id("fixed") }"#
         let (view, hosted, screen) = try showText("caf\u{e9} \u{1F600} open it", links: [(NSRange(location: 8, length: 4), "loom:open")], in: source)

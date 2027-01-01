@@ -528,7 +528,7 @@ package final class LoomMacPageView: LoomTextInputView, LoomRuntimeDelegate, Loo
         needsLayout = true
         if let window { onWindowChange?(.backingProperties(window)) }
     }
-    package var onHostLayout: (() -> Void)?, onWindowWillChange: ((NSWindow?) -> Void)?, onHostScrollWheel: ((LoomPlatformEvent) -> Bool)?, onUnconsumedScrollWheel: ((LoomPlatformEvent) -> Bool)?
+    package var onHostLayout: (() -> Void)?, onWindowWillChange: ((NSWindow?) -> Void)?, onHostScrollWheel: ((LoomPlatformEvent) -> Bool)?, onUnconsumedScrollWheel: ((LoomPlatformEvent) -> Bool)?, onHostMagnify: ((LoomPlatformEvent) -> Bool)?
     package override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         if content.bounds.size != newSize { needsLayout = true }
@@ -1317,9 +1317,9 @@ package final class LoomMacPageView: LoomTextInputView, LoomRuntimeDelegate, Loo
         spellingRevision += 1
         checkSpelling(clearing: true)
     }
-    func linkTarget(at point: CGPoint) -> String? {
-        guard var menu = session.handle?.observe([.string("textMenuAt"), .double(point.x), .double(point.y)]), menu.count() != nil, menu.byte() == 1 else { return nil }
-        return menu.text()
+    func link(at point: CGPoint) -> (target: String, frame: CGRect)? {
+        guard var reply = session.handle?.observe([.string("textMenuAt"), .double(point.x), .double(point.y), .bool(true)]), let target = reply.text() else { return nil }
+        return (target, CGRect(x: reply.double() ?? 0, y: reply.double() ?? 0, width: reply.double() ?? 0, height: reply.double() ?? 0))
     }
     package override func menu(for event: NSEvent) -> NSMenu? {
         guard documentTextInput == nil else { return super.menu(for: event) }
@@ -1423,7 +1423,10 @@ package final class LoomMacPageView: LoomTextInputView, LoomRuntimeDelegate, Loo
         return answer.map { $0.flags & 4 != 0 } == true
     }
     package override func magnify(with event: NSEvent) {
-        if !pointer(16, event, [.bool(false), .int(Int(event.eventPhase.rawValue)), .double(event.magnification)]) { super.magnify(with: event) }
+        if !pointer(16, event, [.bool(false), .int(Int(event.eventPhase.rawValue)), .double(event.magnification)]), onHostMagnify?(event) != true { super.magnify(with: event) }
+    }
+    package override func smartMagnify(with event: NSEvent) {
+        if onHostMagnify?(event) != true { super.smartMagnify(with: event) }
     }
     package override func rotate(with event: NSEvent) {
         if !pointer(16, event, [.bool(true), .int(Int(event.eventPhase.rawValue)), .double(Double(event.rotation))]) { super.rotate(with: event) }

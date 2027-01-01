@@ -81,6 +81,21 @@ impl Line {
             g.bytes.end
         }
     }
+
+    /// The part of `link` that stands on this line, the one nearest to `x`: x, y, width, height.
+    fn part(&self, glyphs: &[Glyph], link: &Range<usize>, x: f64) -> Option<[f64; 4]> {
+        let row = glyphs[self.glyphs.clone()].iter().filter(|g| link.contains(&g.bytes.start));
+        let mut spans: Vec<[f64; 2]> = row.map(|g| [g.left, g.right]).collect();
+        spans.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        spans.dedup_by(|next, held| {
+            let touches = next[0] <= held[1] + 0.5;
+            if touches { held[1] = held[1].max(next[1]) }
+            touches
+        });
+        let away = |span: &[f64; 2]| (span[0] - (x - self.left)).max(x - self.left - span[1]);
+        let [left, right] = spans.into_iter().min_by(|a, b| away(a).total_cmp(&away(b)))?;
+        Some([self.left + left, self.y, right - left, self.height])
+    }
 }
 
 struct HostLetters {
@@ -433,7 +448,8 @@ impl LivePage {
         Some(w.0)
     }
 
-    pub(super) fn text_menu(&mut self, point: Point) -> Option<Vec<u8>> {
+    /// `look` asks only for the link under `point` and its frame on that line, and selects nothing.
+    pub(super) fn text_menu(&mut self, point: Point, look: bool) -> Option<Vec<u8>> {
         use loom_compiler::PropKey::{OnLink, OnMenu};
         let (Some(hit), _) = self.page.menu_hits(point, None).ok()? else { return None };
         let snap = self.page.snapshot().ok()?;
@@ -461,6 +477,14 @@ impl LivePage {
         let is_inside = hit_line(line, p, top, height);
         let at = place.offset(line, p.x, true);
         let link = target.as_ref().and_then(|_| place.link_range(&snap, at));
+        if look {
+            let mut w = Writer(Vec::new());
+            w.string(target.as_deref()?)?;
+            if let Some([x, y, width, height]) = link.as_ref().and_then(|link| line.part(&place.glyphs, link, p.x)) {
+                w.floats(&[x + point.x - p.x, y + point.y - p.y, width, height])?;
+            }
+            return Some(w.0);
+        }
         let word = if is_inside { shown_word(&place.spot.text, at, false) } else { None };
         let text = place.spot.text.clone();
         let units = |range: &Range<usize>| -> Option<[Input<'static>; 2]> {

@@ -204,6 +204,7 @@ public protocol LoomPageView: LoomDocumentHost, LoomSplitPane, LoomHostFramedCon
     var onHostLayout: (() -> Void)? { get set }
     var onHostScrollWheel: ((LoomPlatformEvent) -> Bool)? { get set }
     var onUnconsumedScrollWheel: ((LoomPlatformEvent) -> Bool)? { get set }
+    var onHostMagnify: ((LoomPlatformEvent) -> Bool)? { get set }
     var onWindowWillChange: ((LoomPlatformWindow?) -> Void)? { get set }
     var documentTextInput: LoomDocumentTextInput? { get set }
     var onKeyboardFocus: ((Bool) -> Void)? { get set }

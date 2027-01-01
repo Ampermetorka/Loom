@@ -7,6 +7,8 @@ const TEXTS: [u32; 6] = [0, 8, 10, 14, 22, 23];
 
 static ASKED: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 static LETTERS: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+/// The rows and the shown words with its link, as an app that draws its text answers them.
+static LINKED: Mutex<Option<[Vec<u8>; 2]>> = Mutex::new(None);
 
 extern "C" fn changed() {}
 
@@ -26,6 +28,14 @@ extern "C" fn app(page: u64, kind: u32, request: u64, length: usize) {
         let packet = [&b"LPI1"[..], &letters].concat();
         assert!(loom_bridge::loom_page_answer(request, packet.as_ptr(), packet.len()));
         return;
+    }
+    if let Some([rows, shown]) = LINKED.lock().unwrap().as_ref() {
+        let link = list(&[flag(false), text("https://example.com"), vec![0]]);
+        if let Some(value) = [(19, &link), (28, rows), (30, shown)].into_iter().find_map(|(asked, value)| (asked == kind).then_some(value)) {
+            let packet = [&b"LPI1"[..], value].concat();
+            assert!(loom_bridge::loom_page_answer(request, packet.as_ptr(), packet.len()));
+            return;
+        }
     }
     answer(page, kind, request, length);
 }
@@ -715,4 +725,46 @@ fn a_streamed_text_of_many_scripts_and_styles_is_placed_like_a_new_one() {
         }.frame(width: room)"#,
         &steps.collect::<Vec<_>>(),
     );
+}
+
+#[test]
+fn a_look_at_a_link_gives_its_frame_on_the_line_and_selects_nothing() {
+    let _guard = exclusive();
+    let source = r#"Text("see [one two three four five](https://example.com)").markdown().selectable().onLink { }"#;
+    for lines in [1., 2.] {
+        let (mut page, [x, y, width, height]) = words_page(&if lines == 1. { source.to_owned() } else { format!("{source}.frame(width: 120)") });
+        page.flags |= 1 << 25;
+        page.request(&[text("render"), page.surface(), list(&[])]);
+        let row = height / lines;
+        // "see one two three four five": the link is every letter from the fifth on.
+        let breaks: &[usize] = if lines == 1. { &[0, 27] } else { &[0, 12, 27] };
+        assert_eq!(breaks.len() - 1, lines as usize);
+        let rows: Vec<_> = breaks.windows(2).enumerate().map(|(index, ends)| {
+            let places: Vec<_> = (0..=ends[1] - ends[0]).map(|letter| num(letter as f64 * 5.)).collect();
+            list(&[int(ends[0] as i64), num(index as f64 * row), num(row), list(&places)])
+        }).collect();
+        let link = list(&[int(4), int(23), text("https://example.com")]);
+        *LINKED.lock().unwrap() = Some([list(&rows), list(&[flag(false), text("see one two three four five"), list(&[link])])]);
+        let mut look = |at: [f64; 2]| {
+            let ask = list(&[text("textMenuAt"), num(at[0]), num(at[1]), flag(true)]);
+            let answer = loom_bridge::loom_page_observe(page.id, [&b"LPI1"[..], &ask].concat().as_ptr(), 4 + ask.len());
+            (answer.state == 0).then(|| {
+                let reply = read(answer);
+                let mut reader = Reader(&reply);
+                let target = reader.text();
+                let frame: Vec<f64> = reader.0.chunks(8).map(|part| f64::from_le_bytes(part.try_into().unwrap())).collect();
+                (target, <[f64; 4]>::try_from(frame).unwrap())
+            })
+        };
+        let (target, [left, top, wide, high]) = look([x + 40., y + row / 2.]).unwrap();
+        assert_eq!(target, "https://example.com");
+        assert!(left > x && left < x + 40. && left + wide <= x + width + 0.5, "{left} {wide}");
+        assert!(top < y + row / 2. && top + high > y + row / 2. && high < row * 1.5, "{top} {high}");
+        if lines == 2. {
+            let (_, [next, below, ..]) = look([x + 10., y + row * 1.5]).unwrap();
+            assert!(next < left && below > top, "{next} {below}");
+        }
+        let copy = list(&[text("selectionCopy")]);
+        assert_ne!(loom_bridge::loom_page_observe(page.id, [&b"LPI1"[..], &copy].concat().as_ptr(), 4 + copy.len()).state, 0);
+    }
 }
