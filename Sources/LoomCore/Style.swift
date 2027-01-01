@@ -313,14 +313,10 @@ struct Rare: StylePart {
     var scaleY: CGFloat = 1
     var rotation: CGFloat = 0
     var id: String = ""
-    var fractionalFrame: Bool = false
     var layoutDirection: UInt8 = 0
     var flipsForRightToLeft: Bool = false
     var aboveNatives: Bool = false
-    var aboveNativesInScroll: Bool = false
-    var belowNatives: Bool = false
     var scrollIndicators: Bool = true
-    var bendsBottom: Bool = false
     var yieldsToControls: Bool = false
     var declinesFocus: Bool = false
     var dragThreshold: CGFloat? = nil
@@ -935,7 +931,6 @@ struct RareLayout: StylePart {
         case .anchor: self.anchor = v
         case .blend: self.blend = v.text
         case .sampling: self.sampling = v.text
-        case .pixelSnap: self.fractionalFrame = v == .bool(false)
         case .layoutDirection:
             let d = v.text; self.layoutDirection = d == "leftToRight" || d == "ltr" ? 1 : d == "rightToLeft" || d == "rtl" ? 2 : 0
         case .flipsForRightToLeft: self.flipsForRightToLeft = v.isTruthy
@@ -972,17 +967,10 @@ struct RareLayout: StylePart {
         case .vertical: self.vertical = v.isTruthy
         case .loading: self.loading = v.isTruthy
         case .aboveNatives:
-            let enabled: Bool, inScroll: Bool
-            if case let .record(r) = v { (enabled, inScroll) = (r["value"]?.isTruthy ?? true, r["inScroll"]?.isTruthy ?? false) }
-            else { (enabled, inScroll) = (v.isTruthy, false) }
-            if enabled || rare != nil {
-                let storage = ownRare()
-                storage.v.aboveNatives = enabled
-                storage.v.aboveNativesInScroll = enabled && inScroll
-            }
-        case .belowNatives: self.belowNatives = v.isTruthy
+            if case let .record(r) = v { self.aboveNatives = r["value"]?.isTruthy ?? true }
+            else { self.aboveNatives = v.isTruthy }
+        case .pixelSnap, .belowNatives, .bendsBottom: break
         case .scrollIndicators: self.scrollIndicators = v.isNull || v.isTruthy
-        case .bendsBottom: self.bendsBottom = v.isTruthy
         case .yieldsToControls: self.yieldsToControls = v.isTruthy
         case .takesFocus: self.declinesFocus = !v.isNull && !v.isTruthy
         case .dragThreshold: self.dragThreshold = Style.finite(v).map { max($0, 0) }

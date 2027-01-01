@@ -168,12 +168,8 @@ public struct ElementStyle {
     public var scrub: CGFloat? { element.storedStyle.scrub }
     public var vector: LoomVector? { element.storedStyle.vector }
     public var rasterize: Value { element.storedStyle.rasterize }
-    public var fractionalFrame: Bool { element.storedStyle.fractionalFrame }
     public var aboveNatives: Bool { element.storedStyle.aboveNatives }
-    public var aboveNativesInScroll: Bool { element.storedStyle.aboveNativesInScroll }
-    public var belowNatives: Bool { element.storedStyle.belowNatives }
     public var scrollIndicators: Bool { element.storedStyle.scrollIndicators }
-    public var bendsBottom: Bool { element.storedStyle.bendsBottom }
     public var rowPin: Value { element.storedStyle.rowPin }
     public var scrollPath: Value { element.storedStyle.scrollPath }
     public var yieldsToControls: Bool { element.storedStyle.yieldsToControls }
