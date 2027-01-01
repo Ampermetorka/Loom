@@ -4392,6 +4392,26 @@ mod tests {
     }
 
     #[test]
+    fn every_control_that_slides_takes_a_finger_at_once_and_the_rest_leave_it_to_the_list() {
+        use loom_runtime::controls::{Point, gesture::Reach};
+        let chart = r##"ChartPreview(type: .line, series: [["id": "a", "name": "A", "color": "#ff0000", "values": [1, 2, 3, 4]]], x: [1, 2, 3, 4], range: $v)"##;
+        for (state, view, expected) in [
+            ("0", r#"StepSlider(value: v, steps: ["S", "M", "L"]).onChange { v = newValue }"#, Reach::Immediate),
+            (r##""#2481cc""##, "ColorPicker(color: v).onChange { v = newValue }", Reach::Immediate),
+            ("[0, 1]", chart, Reach::Immediate),
+            ("0.5", "Slider(value: $v).disabled()", Reach::Scroll),
+            ("0", "Toggle(true).onChange { }", Reach::Scroll),
+            ("0", "Rect().onTap { }", Reach::Scroll),
+            ("0", "Rect().onDrag { }.disabled()", Reach::Scroll),
+            ("0", "Rect().onDrag { }.onMenu { }", Reach::AfterHold),
+        ] {
+            let id = test_page(&format!("state v = {state}\nVStack(spacing: 0) {{\n{view}.frame(width: 80, height: 40)\n}}"));
+            assert_eq!(crate::window_finger(id, Point { x: 202., y: 670. }, true), Some(expected), "{view}");
+            assert!(crate::free(id));
+        }
+    }
+
+    #[test]
     fn a_finger_drags_a_slider_at_once_but_waits_on_a_row_inside_a_list() {
         let id = test_page(r#"state v = 0.0
 VStack(spacing: 0) {
