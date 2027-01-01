@@ -351,6 +351,7 @@ pub struct Page<'doc> {
     document_events: document_events::DocumentEvents,
     routes_keys: bool,
     routes_shortcut_keys: bool,
+    heeds_focus_calls: bool,
     scenes: scene_input::ScenePointer,
     native: Option<Box<NativeScroll>>,
 }
@@ -786,6 +787,7 @@ impl<'doc> Page<'doc> {
             document_events: Default::default(),
             routes_keys: true,
             routes_shortcut_keys: true,
+            heeds_focus_calls: false,
             scenes: Default::default(),
             effects: Default::default(),
             native: None,
