@@ -198,6 +198,10 @@ component Badge(label = "(new)", total = 3) { Text(label) }"#;
         );
         assert!(docs(&["prelude", "--profile", p]).contains("PriceBadge"));
         assert!(docs(&["library/shop.price", "--profile", p]).contains("shop.price(item)"));
+        assert!(
+            docs(&["shop.price", "--profile", p])
+                .starts_with("`shop.price(item)`\n\nFormats an item.")
+        );
         assert!(docs(&["--repo", p, "--json"]).contains("\"cli\""));
         assert_eq!(docs(&["cli", "--repo", p]), "# Shared CLI Guide");
         assert!((1..=8).any(|i| {

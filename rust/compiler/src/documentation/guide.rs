@@ -140,7 +140,10 @@ impl Guide {
                 return section_with_limit(text, &rest, size).map(Cow::Owned);
             }
         }
-        limited_symbol(&query, size).map(Cow::Owned)
+        let function = called(&query).and_then(|name| self.libraries.1.iter().find(|entry| entry.title == name));
+        let texts: Vec<_> =
+            function.map(|entry| entry.text.clone()).into_iter().chain(limited_symbol(&query, size)).collect();
+        (!texts.is_empty()).then(|| clip(&texts.join("\n\n"), size).into())
     }
 
     fn texts(&self) -> Vec<(&str, &str)> {
@@ -179,10 +182,14 @@ pub fn symbol(raw: &str) -> Option<String> {
     limited_symbol(raw, 4000)
 }
 
-fn limited_symbol(raw: &str, limit: usize) -> Option<String> {
+fn called(raw: &str) -> Option<&str> {
     let name = raw.trim();
     let name = name.strip_prefix('.').unwrap_or(name);
-    let name = name.split('(').next().filter(|name| !name.is_empty())?;
+    name.split('(').next().filter(|name| !name.is_empty())
+}
+
+fn limited_symbol(raw: &str, limit: usize) -> Option<String> {
+    let name = called(raw)?;
     let all: Vec<_> = written()
         .filter(|(topic, _)| SYMBOL_PAGES.contains(topic))
         .flat_map(|(topic, text)| sections(text).into_iter().map(move |section| (topic, section)))

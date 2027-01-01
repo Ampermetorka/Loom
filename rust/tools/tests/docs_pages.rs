@@ -340,6 +340,35 @@ fn a_lookup_finds_entries_sections_and_search_results() {
 }
 
 #[test]
+fn a_library_function_is_found_by_its_name_and_starts_with_its_signature() {
+    let functions: Vec<Value> = catalog::with(|catalog| {
+        let libraries = catalog.libraries.iter();
+        libraries
+            .flat_map(|library| library.field("functions").as_list().unwrap().to_vec())
+            .collect()
+    });
+    assert!(functions.len() > 100, "{}", functions.len());
+    let unanswered: Vec<_> = functions
+        .iter()
+        .filter(|function| {
+            let signature = format!("`{}`\n\n", function.string("signature").unwrap());
+            lookup(function.string("name").unwrap(), false)
+                .is_none_or(|text| !text.starts_with(&signature))
+        })
+        .map(|function| function.string("name").unwrap())
+        .collect();
+    assert_eq!(unanswered, [""; 0]);
+    let bytes = found("format.bytes");
+    assert!(
+        bytes.contains("format.bytes(1536) is \"1.5 KB\""),
+        "{bytes}"
+    );
+    assert_eq!(found("format.bytes(1536)"), bytes);
+    let tap = found("haptic.tap");
+    assert!(tap.contains("stdlib topic, haptic"), "{tap}");
+}
+
+#[test]
 fn definitions_keep_inflections_and_the_heads_of_tables() {
     let definitions = |term: &str, limit| {
         let pages = topics()
