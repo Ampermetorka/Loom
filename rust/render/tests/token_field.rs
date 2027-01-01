@@ -338,9 +338,18 @@ TokenField("To", text: $text, tokens: people).id("people").frame(width: 200, hei
 }
 
 #[test]
-fn a_held_token_clear_is_cancelled_only_if_its_field_is_hidden() {
+fn a_held_token_clear_is_cancelled_when_its_field_becomes_unavailable() {
     use loom_runtime::{controls::{Point, batch::Input as Touch}, layout::box_model::Size, page::Surface, session::Input};
-    for (field, parent, sibling, cancels) in [(".hidden(off)", "", "", true), ("", ".hidden(off)", "", true), ("", "", "Rect().frame(width: 1, height: 1).hidden(off)", false)] {
+    for (field, parent, sibling, cancels) in [
+        (".hidden(off)", "", "", true),
+        ("", ".hidden(off)", "", true),
+        (".disabled(off)", "", "", true),
+        (".busy(off)", "", "", true),
+        ("", ".busy(off)", "", true),
+        ("", ".disabled(off)", "", false),
+        ("", "", "Rect().frame(width: 1, height: 1).hidden(off)", false),
+        ("", "", "Rect().frame(width: 1, height: 1).busy(off)", false),
+    ] {
         let source = format!(r#"state text = ""
 state off = false
 ZStack {{ {sibling}

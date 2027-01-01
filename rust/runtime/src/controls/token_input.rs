@@ -472,11 +472,14 @@ impl PageLayout {
     pub(crate) fn follow_held_token(&mut self, session: &Session<'_>) -> Result<()> {
         let Some(held) = &self.tokens.held else { return Ok(()) };
         let field = session.instances().iter().position(|node| node.identity == held.field);
-        let is_there = match field {
-            Some(at) if self.element(at).is_some_and(|e| !self.is_hidden(e)) => token_keys(session, at as u32)?.contains(&held.token),
+        let still_available = match field {
+            Some(at) if self.element(at).is_some_and(|e| !self.is_hidden(e)) => {
+                let instance = at as u32;
+                crate::access::can_adjust(session, instance)? && token_keys(session, instance)?.contains(&held.token)
+            }
             _ => false,
         };
-        if !is_there {
+        if !still_available {
             self.tokens.held = None;
         }
         Ok(())
