@@ -319,6 +319,24 @@ final class MacPagePrivateInputTests: XCTestCase, PageEvents {
         }
     }
 
+    func testALimitTellsNothingOfTheText() throws {
+        for field in [#"TextField("Pass", text: $pin).secure()"#, #"TextField("Pass").secure().secretField("pin")"#, #"TextField("Pass").secretField("pin")"#] {
+            told = []
+            try open("state pin = \"\"\nstate cuts = 0\nVStack { \(field).limit(4).submitKey(\"command\").onLimit { cuts = cuts + 1; emit(\"cut\") }.onTap { emit(\"sent\") }.frame(width: 204, height: 40).id(\"field\") }") { host, _, _ in
+                let isNamed = field.contains("secretField")
+                XCTAssertTrue(host.focusField(id: "field", selectAll: false))
+                type("a👍🏽", host)
+                XCTAssertEqual(isNamed ? typed(host, "pin") : host.session.value(of: "pin")?.text, "a", field)
+                type("bcde", host)
+                XCTAssertEqual(isNamed ? typed(host, "pin") : host.session.value(of: "pin")?.text, "abcd", field)
+                XCTAssertEqual(host.session.value(of: "cuts"), .int(2), field)
+                host.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+                XCTAssertEqual(told, ["cut", "cut", "sent"], field)
+                if isNamed { XCTAssertFalse(everything(host).contains("abc"), field) }
+            }
+        }
+    }
+
     func testAHostTextIsShownWithoutEnteringTheDocument() throws {
         try open(#"HStack { Text("").secretText("word", format: "1. %@").id("word"); Spacer() }"#) { host, _, _ in
             func width() -> CGFloat { host.layoutSubtreeIfNeeded(); return host.pageRect(id: "word", skipHidden: true)?.width ?? 0 }

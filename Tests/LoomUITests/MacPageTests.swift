@@ -2947,6 +2947,7 @@ final class MacPageTests: XCTestCase, PageEvents {
             ("lines", "one two\nthree", ".lineLimit(4)", false), ("mirrored lines", "one two\nthree", ".lineLimit(4)", true),
             ("centered lines", "one two\nthree", #".lineLimit(4).textAlign("center")"#, false),
             ("open line", "one\n", ".lineLimit(4)", false),
+            ("masked", "pass", ".secure()", false), ("mirrored masked", "\u{5E9}\u{5DC}ab", ".secure()", true), ("centered masked", "pass", #".secure().textAlign("center")"#, false),
         ]
         for item in cases {
             let document = try LoomCompiler.compile("""
