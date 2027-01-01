@@ -3345,6 +3345,23 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(try left(), usual - 8)
     }
 
+    func testTheHostTurnsTheGlassOfAWaveOff() throws {
+        let document = try LoomCompiler.compile("GlassWave(level: 1, rest: 32, seed: 5).frame(width: 200, height: 80)")
+        func layers(_ layer: CALayer) -> [CALayer] { [layer] + (layer.sublayers ?? []).flatMap(layers) }
+        for isOn in [true, false] {
+            hold(LoomGlassWaves.enabled, { isOn }) { LoomGlassWaves.enabled = $0 }
+            let app = LoomApplicationPage(id: "wave", document: document, context: context(.light, "wave"), initialState: [:],
+                                          frame: CGRect(x: 0, y: 0, width: 200, height: 80), trust: .app)
+            let page = try XCTUnwrap(app.platformView as? LoomMacPageView), window = self.window(page.frame, page)
+            defer { app.page?.close(); window.close() }
+            app.startSources()
+            page.updateNow()
+            let shown = layers(try XCTUnwrap(page.layer))
+            XCTAssertGreaterThan(shown.count, 1)
+            XCTAssertEqual(shown.contains { $0.compositingFilter as? String == "multiplyBlendMode" }, isOn && LoomGlassWaves.available, "\(isOn)")
+        }
+    }
+
     func testTheCaretOfAPlainFieldStandsWhereItsTextIsDrawn() throws {
         let cases: [(name: String, text: String, look: String, isMirrored: Bool)] = [
             ("left", "language", "", false), ("mirrored", "language", "", true), ("number", "1.23", "", true),

@@ -33,6 +33,7 @@ extension TextSystem: LoomRustMeasurer {
             guard let height = request.double(), let leaf = request.hostedLeaf() else { return nil }
             if leaf.kind != .textField { _ = measureText(leaf, maxWidth: .greatestFiniteMagnitude) }
             return (leaf.kind == .textField ? fieldBaseline(leaf, height: height) : firstBaseline(leaf)).map { LoomRustPacket.size(CGSize(width: 0, height: $0)) }
+        case 18: return [LoomGlassWaves.available && LoomGlassWaves.enabled() ? 1 : 0]
         case 14, 17, 19, 28:
             var style = Style()
             let hit = kind == 17 || kind == 19 ? request.rect() : nil

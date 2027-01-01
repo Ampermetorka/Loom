@@ -690,8 +690,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
         var request = request
         switch kind {
         case 0, 1, 10, 25, 31: return textSystem.measurement(kind, request, keeping: keptSpans)
-        case 18: return [LoomGlassWaves.available && LoomGlassWaves.enabled() ? 1 : 0]
-        case 14, 17, 19: return textSystem.measurement(kind, request)
+        case 14, 17, 18, 19: return textSystem.measurement(kind, request)
         case 5:
             guard let width = request.double(), let height = request.double(), let id = request.integer(8), let leaf = request.hostedLeaf() else { return nil }
             let offered = CGSize(width: width.isFinite ? CGFloat(width) : .infinity, height: height.isFinite ? CGFloat(height) : .infinity)
