@@ -853,14 +853,14 @@ pub(super) fn text_rows(page: &Snapshot<'_, '_>, instance: u32, text: &str, area
     if page.session.instances().get(instance as usize)?.kind == Kind::Text as u8 {
         append_text_measure(page.session, instance, &mut bytes)?;
     } else {
-        append_rows(page.session, instance, Some((text, None)), None, false, label.map_or(Rows::Element, |(align, wraps)| Rows::Label { align, wraps, suffix: None }), &mut bytes)?;
+        append_rows(page.session, instance, Some((text, None)), None, false, label.map_or(Rows::Element, |(align, wraps)| Rows::Label { align, wraps, every_line: wraps, suffix: None }), &mut bytes)?;
     }
     Some(bytes)
 }
 
 pub(crate) fn field_text(page: &Snapshot<'_, '_>, instance: u32, text: &str, (align, wraps): (Align, bool), suffix: Option<(usize, [f64; 4])>) -> Option<Vec<u8>> {
     let mut bytes = Vec::new();
-    append_rows(page.session, instance, Some((text, None)), None, false, Rows::Label { align, wraps, suffix }, &mut bytes)?;
+    append_rows(page.session, instance, Some((text, None)), None, false, Rows::Label { align, wraps, every_line: false, suffix }, &mut bytes)?;
     Some(bytes)
 }
 
@@ -926,7 +926,7 @@ impl HandedMotion {
 }
 
 /// `Target` is an element with the actions and slots that a host connects to it.
-enum Rows { Element, Label { align: Align, wraps: bool, suffix: Option<(usize, [f64; 4])> }, Target(Option<(f64, HandedMotion)>), Press, Counter, Inspection { alone: bool } }
+enum Rows { Element, Label { align: Align, wraps: bool, every_line: bool, suffix: Option<(usize, [f64; 4])> }, Target(Option<(f64, HandedMotion)>), Press, Counter, Inspection { alone: bool } }
 
 const LEVELS: u32 = 512;
 
@@ -1044,7 +1044,7 @@ fn append_rows(
                 }
                 for p in slice {
                     if counter && (matches!(p.key, 27 | 131..=134 | 145 | 216 | 271) || p.key == 28 && moved.is_some() || p.key == 53 && p.value != Value::Bool(true)) { continue; }
-                    if let Rows::Label { wraps, .. } = rows && (matches!(p.key, ALIGN_KEY | DIRECTION_KEY) || wraps && p.key == LINE_LIMIT_KEY && p.value == Value::Int(1)) { continue; }
+                    if let Rows::Label { wraps, every_line, .. } = rows && (matches!(p.key, ALIGN_KEY | DIRECTION_KEY) || wraps && p.key == LINE_LIMIT_KEY && (every_line || p.value == Value::Int(1))) { continue; }
                     if p.key == ITEMS_KEY && matches!(rows, Rows::Inspection { .. }) { continue; }
                     if p.action.is_none() && !replaced(p.key) && (matches!(rows, Rows::Inspection { .. })
                         || !(is_text && p.key == DIRECTION_KEY || is_drawn_still && drawn_on_parent(p.key)))

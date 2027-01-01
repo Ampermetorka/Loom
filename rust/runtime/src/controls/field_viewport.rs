@@ -41,6 +41,10 @@ pub struct FieldViewport {
 }
 
 impl FieldViewport {
+    pub fn follow(kept: f64, above: f64, below: f64, overflow: f64) -> f64 {
+        (kept + if above < 0.0 { above } else { below.max(0.0) }).min(overflow).max(0.0)
+    }
+
     pub fn pull(&mut self, placement: &mut Placement, multiline: bool, by: Point) -> bool {
         let moved = |offset: f64, by: f64, limit: f64| (offset + by.clamp(-LONGEST_SCROLL, LONGEST_SCROLL)).min(limit).max(0.0);
         let before = (self.scroll, self.shift);
@@ -81,9 +85,7 @@ impl FieldViewport {
             let kept = self.scroll.min(p.overflow);
             let above = caret.y - 5.0;
             let below = (caret.y + caret.height - p.area.height) + 5.0;
-            let scroll = (kept + if above < 0.0 { above } else { below.max(0.0) })
-                .min(p.overflow)
-                .max(0.0);
+            let scroll = Self::follow(kept, above, below, p.overflow);
             let changed = scroll != self.scroll;
             self.scroll = scroll;
             return changed;

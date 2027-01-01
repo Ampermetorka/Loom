@@ -6,6 +6,7 @@ use loom_runtime::{
         input_keys::{System, code},
         native_scroll::{self, Clock, Wheel},
         field_drag::FieldRoom,
+        field_window::FieldWindow,
         key_entry::Action,
         typing::{Caret, Found, Keeper, Press, Report, Rows, Segmented, Typed},
         Point,
@@ -93,7 +94,11 @@ pub(crate) fn shown_word(text: &str, at: usize, utf16: bool) -> Option<std::ops:
 }
 
 pub(super) fn field_room(page: &loom_runtime::page::Page<'_>) -> Option<FieldRoom> {
-    TYPING.get().and_then(|host| (host.room)(page.snapshot().ok()?.layout))
+    page.field_window().map(FieldWindow::room).or_else(|| TYPING.get().and_then(|host| (host.room)(page.snapshot().ok()?.layout)))
+}
+
+fn own_host(page: &loom_runtime::page::Page<'_>) -> Option<&'static TypingHost> {
+    TYPING.get().filter(|_| page.field_window().is_none())
 }
 
 /// Set by a host that asks the document's `fieldKey` and `paste` handlers itself, as the desktop host does.
@@ -415,7 +420,9 @@ fn field(live: &mut super::LivePage, question: &[Input<'_>]) -> Option<Vec<u8>> 
 
 pub(super) fn mark_field(live: &mut super::LivePage) -> Option<()> {
     use loom_runtime::layout::page::MarkedText;
-    let rows = mac_rows(live)?;
+    let shown = mac_field(live);
+    live.page.show_field_window(shown.as_ref().and_then(|(_, window)| window.clone()));
+    let rows = shown?.0;
     let identity = live.page.focused_identity()?;
     let instance = live.page.snapshot().ok()?.layout.mounted_instance(identity)?;
     let origin = live.page.visible_frame(instance, None, Some(0.)).ok()??;
@@ -423,6 +430,7 @@ pub(super) fn mark_field(live: &mut super::LivePage) -> Option<()> {
     let selection = edit.selection();
     let mut rects = Vec::new();
     let mut put = |mut frame: Frame, underline: bool| {
+        if frame.height <= 0. { return }
         frame.x -= origin.x;
         frame.y -= origin.y;
         if underline {
@@ -447,6 +455,10 @@ pub(super) fn mark_field(live: &mut super::LivePage) -> Option<()> {
 }
 
 pub(super) fn mac_rows(live: &mut super::LivePage) -> Option<Rows> {
+    mac_field(live).map(|(rows, _)| rows)
+}
+
+fn mac_field(live: &mut super::LivePage) -> Option<(Rows, Option<FieldWindow>)> {
     use loom_runtime::controls::field_label::FieldLabel;
     use loom_runtime::display::DisplayLayer;
     if !live.display_link || live.page.code_caret(None).is_some() { return None }
@@ -463,11 +475,37 @@ pub(super) fn mac_rows(live: &mut super::LivePage) -> Option<Rows> {
     let start = end.checked_sub(typed.len())?;
     let units = shown.get(..start)?.encode_utf16().count();
     let wraps = label.lines.is_some_and(|lines| lines.multiline());
+    let is_in_label = shown.get(start..end) == Some(typed);
     let typed = TypedPart { units: units..units + typed.encode_utf16().count(), align: label.align, wraps, opens_line: label.lines.is_some_and(|lines| lines.opens_line(shown)) };
     let area = label.clip();
     let line = if wraps && !label.centers_lines { Frame { height: 0., ..area } } else { area };
-    let rows = measured_rows(&snap, &live.metrics, instance, line, shown, Some(typed))?;
-    Some(Rows { area: Frame { width: area.width + 1., ..area }, ..rows })
+    let mut rows = measured_rows(&snap, &live.metrics, instance, line, shown, Some(typed))?;
+    rows.area = Frame { width: area.width + 1., ..area };
+    let window = if wraps && is_in_label && !label.hint {
+        shown_window(live, focused, &mut rows, area, label.centers_lines, &label.text, start..end)
+    } else { None };
+    Some((rows, window))
+}
+
+fn shown_window(live: &mut super::LivePage, identity: loom_runtime::identity::InstanceId, rows: &mut Rows, band: Frame, centered: bool, label: &str, typed: std::ops::Range<usize>) -> Option<FieldWindow> {
+    use loom_runtime::controls::{field_label::FieldLines, field_window::show_rows};
+    let typing = live.page.typing().filter(|typing| typing.identity == identity)?;
+    let (asked, caret) = (typing.drag.hold().view, Caret { index: typing.editor.edit.caret(), upstream: typing.editor.edit.upstream });
+    let kept = live.page.field_window().filter(|window| window.identity == identity).map_or(0., |window| window.scroll);
+    let count = rows.rows.len();
+    let shown = show_rows(rows, band, centered, caret, asked, kept)?;
+    let text = label.get(typed.clone())?;
+    let byte = |unit: usize| typed.start + text.char_indices().scan(0, |before, (at, letter)| {
+        let found = (*before, at);
+        *before += letter.len_utf16();
+        Some(found)
+    }).find(|&(before, _)| before >= unit).map_or(text.len(), |(_, at)| at);
+    let first = &rows.rows[shown.rows.start];
+    let from = if shown.rows.start == 0 { 0 } else { byte(first.units.start) };
+    let to = if shown.rows.end == count { label.len() } else { byte(rows.rows[shown.rows.end - 1].units.end) };
+    let reads = FieldLines::paragraph_directions(label.get(from..to)?, std::iter::once(0)).next()?;
+    let mark = (reads != first.right_to_left).then_some(if first.right_to_left { '\u{200f}' } else { '\u{200e}' });
+    Some(FieldWindow { identity, scroll: shown.scroll, overflow: shown.overflow, area: rows.area, asked, text: from..to, mark })
 }
 
 pub(super) struct TypedPart {
@@ -617,7 +655,7 @@ fn field_reply(live: &mut super::LivePage, question: &[Input<'_>], header: Vec<u
     if question.is_empty() {
         live.page.follow_field_text(&field_rules(TYPING.get())).ok()?;
     }
-    let rows = match TYPING.get() {
+    let rows = match own_host(&live.page) {
         Some(host) => (host.rows)(FieldRows { layout: live.page.snapshot().ok()?.layout, other: None }),
         None if question.is_empty() => Default::default(),
         None => mac_rows(live)?,
@@ -657,7 +695,7 @@ fn field_reply(live: &mut super::LivePage, question: &[Input<'_>], header: Vec<u
         }
         &[x, y, Input::Null] => {
             let p = point(x, y)?;
-            let index = match TYPING.get() {
+            let index = match own_host(&live.page) {
                 Some(host) => (host.spot)(live.page.snapshot().ok()?.layout, p, false)?.index,
                 None => rows.caret_at(p)?,
             };
@@ -735,8 +773,8 @@ fn typed_reply(live: &mut super::LivePage, input: Typed<'_>, surface: Surface, r
         Typed::Focus(_, press) => press,
         _ => None,
     };
-    let host = TYPING.get();
-    let rules = field_rules(host);
+    let rules = field_rules(TYPING.get());
+    let host = own_host(&live.page);
     let selected = press.is_some_and(|p| p.clicks == 1 && !p.extends) && live.page.field_edit().is_some_and(|edit| !edit.selection().is_empty() && edit.marked().is_none());
     let rows = if selected || matches!(input, Typed::Key { .. }) {
         match host {
@@ -745,9 +783,10 @@ fn typed_reply(live: &mut super::LivePage, input: Typed<'_>, surface: Surface, r
         }
     } else { Rows::default() };
     let focused = live.page.focused_identity();
+    let room = press.and_then(|_| field_room(&live.page));
     let snap = live.page.snapshot().ok()?;
     let held_token = press.is_some() && snap.layout.holds_token();
-    let (prior, room) = (snap.revision, press.and(host).and_then(|host| (host.room)(snap.layout)));
+    let prior = snap.revision;
     let input = if let Typed::Drop { point, flags, .. } = input {
         let shown = if host.is_none() { mac_rows(live) } else { None };
         let offset = live.page.drop_field(point, flags, &rules, system, surface, &mut live.metrics, |layout, other| {
@@ -772,9 +811,12 @@ fn typed_reply(live: &mut super::LivePage, input: Typed<'_>, surface: Surface, r
     if let Some(press @ Press { point, clicks, extends }) = press.filter(|_| outcome.handled && !held_token && live.page.entry_frame().is_none() && live.page.code_caret(None).is_none()) {
         let single = clicks <= 1;
         live.page.press_field(room, focused, true, surface.now);
+        if host.is_none() && focused != live.page.focused_identity() && let Some(typing) = live.page.typing() {
+            typing.drag.press(Some([0., 0.]), true, surface.now);
+        }
         let hit = match host {
             Some(host) => (host.spot)(live.page.snapshot().ok()?.layout, point, !single),
-            None => mac_rows(live).and_then(|rows| rows.caret_at(point)).map(|index| Caret { index, upstream: false }),
+            None => mac_rows(live).and_then(|rows| rows.caret_at(Point { y: point.y.max(rows.area.y + 1.).min(rows.area.y + rows.area.height), ..point })).map(|index| Caret { index, upstream: false }),
         };
         if let Some(hit) = hit {
             let moving = selected && focused == live.page.focused_identity()
@@ -916,15 +958,17 @@ fn takes_typing(page: &mut loom_runtime::page::Page<'_>, input: &Typed<'_>, now:
 }
 
 pub(super) fn select_to(live: &mut super::LivePage, point: Point, surface: Surface) -> Option<()> {
-    if live.display_link && TYPING.get().is_none() {
+    if live.display_link && own_host(&live.page).is_none() {
         if !live.page.typing()?.drag.is_held() { return None }
-        let index = mac_rows(live)?.caret_at(point)?;
+        let rows = mac_rows(live)?;
+        let point = live.page.pull_field(point, surface.now).unwrap_or(point);
+        let index = rows.caret_at(point)?;
         let rules = field_rules(None);
         let hit = Typed::hit(Caret { index, upstream: false }, 1, true);
         live.page.edit_input(hit, &rules, &Rows::default(), SYSTEM, surface, &mut live.metrics, true).ok()?;
         return Some(());
     }
-    let host = TYPING.get()?;
+    let host = own_host(&live.page)?;
     let hit = live
         .page
         .drag_field(point, surface.now, host.room, host.spot)?;
@@ -1519,8 +1563,7 @@ pub(super) fn receive(id: u64, asked: Asked<'_>) -> super::LoomBridgeAnswer {
             live.page.set_looks_again(true);
             live.page.keep_measured_changes(!report);
             let mut retry = false;
-            let room = |live: &super::LivePage| TYPING.get().and_then(|host| (host.room)(live.page.snapshot().ok()?.layout));
-            let shown = events.iter().any(|input| matches!(input.event, Control::Wheel { .. })).then(|| room(live)).flatten();
+            let shown = events.iter().any(|input| matches!(input.event, Control::Wheel { .. })).then(|| field_room(&live.page)).flatten();
             let turns_field = live.page.offer_field_wheel(shown);
             if clicked { live.prepare_selection(); }
             let revision = loop {

@@ -5068,6 +5068,8 @@ mod pager_tests;
 #[cfg(test)]
 mod gesture_tests;
 #[cfg(test)]
+mod field_window_tests;
+#[cfg(test)]
 mod slanted_views;
 #[cfg(test)]
 mod drawn_press_tests;

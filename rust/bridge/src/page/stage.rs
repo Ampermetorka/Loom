@@ -145,49 +145,56 @@ impl Drop for Stage {
     }
 }
 
+    extern "C" fn fixed_sizes(linked: u64, kind: u32, request: u64, _: usize) {
+        if kind == host::TEXT_HIT && linked != 0 {
+            let hit = packet(b"LPI1", &[Input::Bool(linked == 2), Input::Text("https://example.org/a?b=1"), Input::Null]);
+            assert!(host::answer(request, Some(&hit)));
+        }
+        if matches!(kind, host::TEXT | host::PICTURE) {
+            let size = packet(b"LPI1", &[Input::Double(40.), Input::Double(16.)]);
+            assert!(host::answer(request, Some(&size)));
+        }
+        if kind == host::TEXT_ROWS {
+            let row = [Input::Int(0), Input::Int(0), Input::Int(16), Input::List(&numbers([0, 9, 18, 27, 36]))];
+            assert!(host::answer(request, Some(&packet(b"LPI1", &[Input::List(&row)]))));
+        }
+        if kind == host::LETTER_FRAMES {
+            let question = find::<Vec<u8>>(request).unwrap();
+            let count = u32::from_le_bytes(question[32..36].try_into().unwrap()) / 2;
+            let frames: Vec<_> = (0..count).map(|at| [Input::Int(0), Input::Double(f64::from(at) * 10.), Input::Double(0.), Input::Double(9.), Input::Double(16.)]).collect();
+            let frames: Vec<_> = frames.iter().map(|frame| Input::List(frame)).collect();
+            assert!(host::answer(request, Some(&packet(b"LPI1", &frames))));
+        }
+    }
+
 impl Stage {
     pub(super) fn open(source: &str) -> Self {
         Self::open_document(source, compiled(source), 2)
     }
 
     pub(super) fn ready_raw(source: &str) -> Self {
-        let mut stage = Self::open_taking(source, compiled(source), 2, "rawInputs", 0);
+        let mut stage = Self::open_taking(source, compiled(source), 2, "rawInputs", 0, fixed_sizes);
+        assert_eq!(stage.draw(0., &[]), None, "{source}");
+        stage
+    }
+
+    pub(super) fn ready_measured_by(source: &str, measure: host::Call) -> Self {
+        let mut stage = Self::open_taking(source, compiled(source), 2, "drawsPins", 0, measure);
         assert_eq!(stage.draw(0., &[]), None, "{source}");
         stage
     }
 
     pub(super) fn open_document(source: &str, document: loom_compiler::Document, access: u32) -> Self {
-        Self::open_taking(source, document, access, "drawsPins", 0)
+        Self::open_taking(source, document, access, "drawsPins", 0, fixed_sizes)
     }
 
     pub(super) fn ready_linked(source: &str, hidden: bool) -> Self {
-        let mut stage = Self::open_taking(source, compiled(source), 2, "rawInputs", if hidden { 2 } else { 1 });
+        let mut stage = Self::open_taking(source, compiled(source), 2, "rawInputs", if hidden { 2 } else { 1 }, fixed_sizes);
         assert_eq!(stage.draw(0., &[]), None, "{source}");
         stage
     }
 
-    fn open_taking(source: &str, document: loom_compiler::Document, access: u32, inputs: &str, linked: u64) -> Self {
-        extern "C" fn measure(linked: u64, kind: u32, request: u64, _: usize) {
-            if kind == host::TEXT_HIT && linked != 0 {
-                let hit = packet(b"LPI1", &[Input::Bool(linked == 2), Input::Text("https://example.org/a?b=1"), Input::Null]);
-                assert!(host::answer(request, Some(&hit)));
-            }
-            if matches!(kind, host::TEXT | host::PICTURE) {
-                let size = packet(b"LPI1", &[Input::Double(40.), Input::Double(16.)]);
-                assert!(host::answer(request, Some(&size)));
-            }
-            if kind == host::TEXT_ROWS {
-                let row = [Input::Int(0), Input::Int(0), Input::Int(16), Input::List(&numbers([0, 9, 18, 27, 36]))];
-                assert!(host::answer(request, Some(&packet(b"LPI1", &[Input::List(&row)]))));
-            }
-            if kind == host::LETTER_FRAMES {
-                let question = find::<Vec<u8>>(request).unwrap();
-                let count = u32::from_le_bytes(question[32..36].try_into().unwrap()) / 2;
-                let frames: Vec<_> = (0..count).map(|at| [Input::Int(0), Input::Double(f64::from(at) * 10.), Input::Double(0.), Input::Double(9.), Input::Double(16.)]).collect();
-                let frames: Vec<_> = frames.iter().map(|frame| Input::List(frame)).collect();
-                assert!(host::answer(request, Some(&packet(b"LPI1", &frames))));
-            }
-        }
+    fn open_taking(source: &str, document: loom_compiler::Document, access: u32, inputs: &str, linked: u64, measure: host::Call) -> Self {
         let slots = document.state.iter().map(|slot| slot.name.to_string()).collect();
         let bytes = document.encoded().unwrap();
         let settings = numbers([0, 0, 0, 1, 1, 0, 0, 0]);

@@ -2883,6 +2883,29 @@ impl<'doc> Page<'doc> {
         view.position_pins(&self.session, &self.layout, pins.into_iter().map(|(id, y)| (id, crate::display::PinPosition::Viewport(y))).collect())
     }
 
+    pub fn field_window(&self) -> Option<&crate::controls::field_window::FieldWindow> {
+        self.layout.field_window.as_ref()
+    }
+
+    pub fn show_field_window(&mut self, window: Option<crate::controls::field_window::FieldWindow>) {
+        if self.layout.field_window == window {
+            return;
+        }
+        let shown = [&self.layout.field_window, &window].map(|window| window.as_ref().map(|window| window.identity));
+        self.layout.field_window = window;
+        for element in shown.into_iter().flatten().filter_map(|identity| self.layout.live(identity)).collect::<Vec<_>>() {
+            self.layout.repaint(element);
+        }
+        self.layout.redraw();
+        self.host_changed = true;
+    }
+
+    pub fn pull_field(&mut self, point: Point, now: f64) -> Option<Point> {
+        let room = self.field_window()?.room();
+        let typing = self.typing()?;
+        Some(typing.drag.pull(Some(room), typing.editor.edit.multiline, point, now))
+    }
+
     pub fn mark_text(&mut self, marked: Option<(crate::identity::InstanceId, crate::layout::page::MarkedText)>, rects: Vec<crate::model::Frame>) {
         self.mark_texts(marked.map(|(id, text)| (id, text, rects)).into_iter().collect());
     }

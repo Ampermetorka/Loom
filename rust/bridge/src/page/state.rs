@@ -731,6 +731,8 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                     let shape = hit.as_ref().and_then(text_hit::TextHit::cursor).map(str::to_owned);
                     let menu = if matches!(event, Control::ContextMenu { .. }) { hit.as_ref().and_then(text_hit::TextHit::action) } else { None };
                     let mut has_menu = false;
+                    let shown = matches!(event, Control::Wheel { .. }).then(|| super::interaction::field_room(&live.page)).flatten();
+                    let turns_field = live.page.offer_field_wheel(shown);
                     let (snapshot, changes) = if let Some(action) = menu {
                         has_menu = live.page.perform_text_action(action, "menu", &mut live.metrics).ok()?;
                         (live.page.snapshot().ok()?, &[][..])
@@ -767,6 +769,9 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                         Control::BarPress { .. } | Control::PagerWheel { .. } | Control::RightDragBegin { .. } => changes.iter().any(|change| matches!(change, Change::Consumed)),
                         _ => row_took_press,
                     };
+                    let turned = turns_field && live.page.take_field_wheel(shown, surface, &mut live.metrics).ok()?;
+                    changed |= turned;
+                    let handled = handled || turned;
                     changed |= super::interaction::follow_search(live, &event, surface)?;
                     if row_took_press { live.pressed_search = None; }
                     if live.display_link {

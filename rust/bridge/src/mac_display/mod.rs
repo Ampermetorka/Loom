@@ -595,10 +595,29 @@ pub(crate) fn painted_shifts(page: u64) -> Vec<f64> {
 }
 
 #[cfg(test)]
+pub(crate) fn painted_field_names(page: u64) -> Vec<String> {
+    let mut presenter = Presenter::default();
+    presenter.direct_controls = true;
+    let tree = crate::page::with_display(page, |s, labels| {
+        labels.direct = true;
+        presenter.collect_frame(s, 2., &mut None, Some(labels))
+    }).flatten().expect("a painted page");
+    tree.nodes.iter().filter(|(_, node)| !node.name.is_empty()).map(|(_, node)| node.name.clone()).collect()
+}
+
+#[cfg(test)]
 pub(crate) fn painted_names(page: u64) -> Vec<(u32, String)> {
     let mut presenter = Presenter::default();
     let tree = with_page_snapshot(page, |s| presenter.collect(s, 2., &mut None)).flatten().expect("a painted page");
     tree.nodes.iter().filter(|(_, node)| !node.name.is_empty()).map(|(_, node)| (node.style.kind, node.name.clone())).collect()
+}
+
+fn show_window(label: &mut loom_runtime::controls::field_label::FieldLabel, window: &loom_runtime::controls::field_window::FieldWindow) {
+    let Some(shown) = label.text.get(window.text.clone()) else { return };
+    let added = window.mark.map_or(0, char::len_utf8);
+    let text: String = window.mark.into_iter().chain(shown.chars()).collect();
+    label.suffix = label.suffix.filter(|(at, _)| *at < window.text.end).map(|(at, ink)| (at.saturating_sub(window.text.start) + added, ink));
+    label.text = text.into();
 }
 
 fn font_weight(name: &str, fallback: f64) -> f64 {
@@ -1416,6 +1435,8 @@ impl Presenter {
                 let layer = DisplayLayer { instance: cmd.instance, element: cmd.element, frame, clip: canvas, opacity: 1., ops: 0 };
                 let label = if s.layout.hosted_fields.contains(&cmd.element) { None } else { FieldLabel::read(s.layout, s.session, &layer).ok()? };
                 if let Some(mut label) = label {
+                    let identity = s.session.instances().get(cmd.instance as usize).map(|node| node.identity);
+                    if let Some(window) = s.layout.field_window.as_ref().filter(|window| Some(window.identity) == identity) { show_window(&mut label, window); }
                     if s.layout.fields.aligns_by_writing_direction { set_hint_beside_caret(&mut label); }
                     letters = loom_runtime::display::Command { step: Step::Content(label.text_op()), ..*cmd };
                     field = Some(label);

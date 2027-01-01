@@ -88,7 +88,7 @@ impl Rows {
         Frame { x: across[0], y: down[0], width: across[1] - across[0], height: down[1] - down[0] }
     }
 
-    fn row(&self, at: Caret) -> Option<(usize, &Row)> {
+    pub(crate) fn row(&self, at: Caret) -> Option<(usize, &Row)> {
         let found = if at.upstream {
             self.rows.iter().position(|r| r.units.end >= at.index)
         } else {
