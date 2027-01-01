@@ -1129,6 +1129,7 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                     return deadline(live);
                 }
                 [Input::Text("navigation"), ref args @ ..] => return screen_stack::request(live, args),
+                [Input::Text("modal"), ref args @ ..] => return modal::request(live, args),
                 [Input::Text("flight"), ref args @ ..] => flights::deliver(live, args, &mut flights)?,
                 [Input::Text("catch"), ref args @ ..] => flight_deck::catch(live, args, &mut flights)?,
                 [Input::Text("rule"), time, name, args, slot] => {

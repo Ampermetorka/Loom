@@ -64,6 +64,7 @@ mod pointer;
 pub(crate) mod pointer_lock;
 mod row_ways;
 pub(crate) mod navigation;
+mod modal;
 mod screen_stack;
 mod offscreen;
 pub(crate) mod program;
@@ -152,6 +153,7 @@ struct LivePage {
     page: Page<'static>,
     split: u64,
     screen_stack: Option<Box<screen_stack::Navigation>>,
+    modal_stack: Option<Box<loom_motion::modal::stack::Stack>>,
     surface: Surface,
     shown: (f64, f64),
     carried: Option<carried::Carried>,
@@ -289,6 +291,7 @@ impl LivePage {
             surface,
             split: 0,
             screen_stack: None,
+            modal_stack: None,
             shown: (f64::NAN, 0.),
             carried: None,
         })
