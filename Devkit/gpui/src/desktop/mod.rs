@@ -54,7 +54,7 @@ mod frame;
 mod frame_log;
 #[cfg(any(target_os = "windows", test))]
 mod file_name;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod device_model;
 #[cfg(target_os = "linux")]
 mod file_types;
@@ -156,6 +156,8 @@ mod resources;
 mod screen_reader;
 #[cfg(target_os = "windows")]
 mod screen_sources;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod screens;
 mod scroll;
 #[cfg(target_os = "linux")]
 mod search;

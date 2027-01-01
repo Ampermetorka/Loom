@@ -23,7 +23,7 @@ struct HostWindowControl {
 final class HostApplication: LinuxWindowWatchHost {
     fileprivate static var presence: ((Bool, Bool) -> Void)?
 
-    private static let deviceModel = HostFiles.text(loom_device_model())
+    private static let deviceModel = HostText.read(loom_device_model)
 
     private final class Window {}
 
@@ -120,7 +120,7 @@ final class HostApplication: LinuxWindowWatchHost {
         }
     }
     var isRightToLeft: Bool { base.isRightToLeft }
-    var deviceModelName: String { base.deviceModelName.isEmpty ? Self.deviceModel : base.deviceModelName }
+    var deviceModelName: String { Self.deviceModel ?? base.deviceModelName }
     func dispatchModalEvent(for window: AnyObject) -> Bool { false }
     func sendAction(named name: String, from sender: AnyObject?) -> Bool { base.sendAction(named: name, from: sender) }
     func setActivationPolicy(_ policy: PlatformActivationPolicy) { base.setActivationPolicy(policy) }

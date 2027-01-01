@@ -1001,9 +1001,7 @@ python3 -B Tests/files/check.py swift test --filter FilesTests
 
 ## Linux programs
 
-`Platform.current.workspace.runningApplication` reads the name, the desktop file and the state of a program from `/proc`. In an X11 session `frontmostApplication` is the program that owns the active window, and `activate()` asks the window manager to bring its topmost window forward. A Wayland session does not tell a program about the others, so there `frontmostApplication` is nil and nothing can be activated. The same goes for the Flatpak, which has its own process numbers. The lookup needs the connection of the file panels.
-
-For the native test, set `LOOM_PROGRAMS_SMOKE` to the process number of a program with a window behind the active one.
+In an X11 session `Platform.current.workspace.frontmostApplication` is the program that owns the active window, and `activate()` asks the window manager to bring its topmost window forward. Its state comes from `/proc`, its name isn't read. A Wayland session does not tell a program about the others, so there `frontmostApplication` is nil and nothing can be activated. The same goes for the Flatpak, which has its own process numbers. The lookup needs the connection of the file panels.
 
 ## Linux clipboard
 
@@ -1023,6 +1021,6 @@ For the native test, set `LOOM_FPRINT_SMOKE` to a program that operates a reader
 
 ## Linux displays
 
-LoomDesktop also installs the monitors of the session as `Platform.current.screens`. The Rust host reads them from `wl_output` and `xdg_output` on Wayland and from RandR 1.5 on X11, and `LinuxDisplayLayout` maps them to screens. A fractional Wayland scale comes from the logical size. X11 has one scale for all monitors, chosen the way GPUI chooses it. Its work areas come from `_GTK_WORKAREAS_D<n>`, or from `_NET_WORKAREA` with a single monitor. Wayland reports no work area and no primary monitor. `main` is the screen that shows the front window of the program, as on [Windows](#windows-displays), where the foreground window of any program counts. Until a window is active it is the first screen. A new window opens on the monitor of the front window in an X11 session too. On Wayland the compositor decides where.
+LoomDesktop also installs the monitors of the session as `Platform.current.screens`. The Rust host reads them from `wl_output` and `xdg_output` on Wayland and from RandR 1.5 on X11, and maps them to screens. A fractional Wayland scale comes from the logical size. X11 has one scale for all monitors, chosen the way GPUI chooses it. Its work areas come from `_GTK_WORKAREAS_D<n>`, or from `_NET_WORKAREA` with a single monitor. Wayland reports no work area and no primary monitor. `main` is the screen that shows the front window of the program, as on [Windows](#windows-displays), where the foreground window of any program counts. Until a window is active it is the first screen. A new window opens on the monitor of the front window in an X11 session too. On Wayland the compositor decides where.
 
-`observeParameters` reports a burst of changes once, after 100 ms, and only if the screens differ. For the native test, set `LOOM_MONITORS_SMOKE` to the expected monitors, such as `DP-1 0,0 2560x1440 @1.5 60`.
+`observeParameters` reports a burst of changes once, after 100 ms, and only if the screens differ. For the native test, set `LOOM_MONITORS_SMOKE` to the expected screens, such as `0,0 2560x1440 @1.5 60`.

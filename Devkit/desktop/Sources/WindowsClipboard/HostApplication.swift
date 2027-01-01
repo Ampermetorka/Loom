@@ -155,7 +155,12 @@ final class WindowsHostApplication: WindowsApplicationHost, DesktopWindowWatchHo
         }
     }
     var isRightToLeft: Bool { base.isRightToLeft }
+    #if os(Windows)
+    private static let deviceModel = HostText.read(loom_device_model)
+    var deviceModelName: String { Self.deviceModel ?? base.deviceModelName }
+    #else
     var deviceModelName: String { base.deviceModelName }
+    #endif
     func sendAction(named name: String, from sender: AnyObject?) -> Bool { base.sendAction(named: name, from: sender) }
     func setActivationPolicy(_ policy: PlatformActivationPolicy) { base.setActivationPolicy(policy) }
     func windowHit(at point: CGPoint) -> PlatformWindowHit? { base.windowHit(at: point) }

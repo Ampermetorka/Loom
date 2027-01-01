@@ -1,5 +1,7 @@
 #if os(Windows) && LOOM_PLATFORM_SERVICES
+import CLoomHost
 import Foundation
+import HostInput
 import PlatformServices
 import PlatformWindows
 import WinSDK
@@ -28,7 +30,12 @@ final class ProcessTests: XCTestCase {
 
     func testAWindowOutsideEveryScreenHasNoInfo() throws {
         let window = try open(style: Int32(bitPattern: UInt32(WS_POPUP)) | WS_VISIBLE)
-        for number in [Int(bitPattern: window), 0, -1, .max] { XCTAssertNil(HostDisplays().windowInfo(number: number)) }
+        let screens = try XCTUnwrap(HostDisplays.connect())
+        for number in [Int(bitPattern: window), 0, -1, .max] { XCTAssertNil(screens.windowInfo(number: number)) }
+    }
+
+    func testTheApplicationNamesTheComputer() {
+        XCTAssertEqual(WindowsPlatform(FakeOwner(), tray: { nil }).application.deviceModelName, HostText.read(loom_device_model))
     }
 
     func testAProtectedWindowIsLeftOutOfCaptures() throws {

@@ -16,7 +16,7 @@ final class TrayTests: XCTestCase {
         XCTAssertTrue(platform.application.makeStatusItem() === tray)
         XCTAssertNil(WindowsPlatform(FakeOwner(), tray: { nil }).application.makeStatusItem())
         XCTAssertEqual(platform.application.isRunning, saved.application.isRunning)
-        XCTAssertEqual(platform.application.deviceModelName, saved.application.deviceModelName)
+        XCTAssertFalse(platform.application.deviceModelName.isEmpty)
         XCTAssertEqual(platform.application.isRightToLeft, saved.application.isRightToLeft)
     }
 

@@ -1,5 +1,6 @@
+use super::process_usage::read;
 use safer_ffi::prelude::*;
-use std::{env, path::Path, sync::OnceLock};
+use std::{env, path::Path, sync::LazyLock};
 use x11rb::{
     connection::Connection,
     errors::ReplyError,
@@ -10,6 +11,16 @@ use x11rb::{
 const FROM_THE_APP: u32 = 1;
 const FROM_THE_USER: u32 = 2;
 const LIST_LIMIT: u32 = 4096;
+const RUNNING: &str = "RSDTtWPI";
+
+#[derive_ReprC]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LoomProcess {
+    started: i64,
+    window: u64,
+    process: u32,
+}
 
 struct Programs {
     connection: RustConnection,
@@ -19,7 +30,10 @@ struct Programs {
     process: Atom,
 }
 
-static PROGRAMS: OnceLock<Option<Programs>> = OnceLock::new();
+static PROGRAMS: LazyLock<Option<Programs>> = LazyLock::new(|| {
+    let elsewhere = env::var_os("WAYLAND_DISPLAY").is_some_and(|display| !display.is_empty()) || Path::new("/.flatpak-info").exists();
+    if elsewhere { None } else { Programs::connect() }
+});
 
 impl Programs {
     fn connect() -> Option<Self> {
@@ -63,37 +77,52 @@ pub fn raise(window: Window, time: u32) {
     }
 }
 
-fn programs() -> Option<&'static Programs> {
-    PROGRAMS.get()?.as_ref()
+fn started(stat: &str) -> Option<i64> {
+    let mut fields = stat.rsplit_once(')')?.1.split_whitespace();
+    let state = fields.next().filter(|state| state.len() == 1)?;
+    fields.nth(18)?.parse().ok().filter(|_| RUNNING.contains(state))
+}
+
+fn program(process: i32) -> Option<LoomProcess> {
+    let started = started(&read(&format!("/proc/{process}/stat")))?;
+    Some(LoomProcess { started, window: 0, process: process.try_into().ok()? })
+}
+
+fn is_running(program: LoomProcess) -> bool {
+    program.process.try_into().ok().and_then(self::program) == Some(program)
+}
+
+fn activation(program: LoomProcess) -> Option<(&'static Programs, Window)> {
+    let programs = PROGRAMS.as_ref().filter(|_| is_running(program))?;
+    Some((programs, programs.window(program.process.try_into().ok()?)?))
 }
 
 #[ffi_export]
-pub fn loom_programs_connect() -> bool {
-    let elsewhere = env::var_os("WAYLAND_DISPLAY").is_some_and(|display| !display.is_empty()) || Path::new("/.flatpak-info").exists();
-    PROGRAMS.get_or_init(|| if elsewhere { None } else { Programs::connect() }).is_some()
+pub fn loom_process_foreground() -> LoomProcess {
+    PROGRAMS.as_ref().and_then(Programs::frontmost).and_then(program).unwrap_or_default()
 }
 
 #[ffi_export]
-pub fn loom_programs_frontmost() -> i32 {
-    programs().and_then(Programs::frontmost).unwrap_or_default()
+pub fn loom_process_running(program: LoomProcess) -> bool {
+    is_running(program)
 }
 
 #[ffi_export]
-pub fn loom_programs_window(process: i32) -> u32 {
-    programs().and_then(|programs| programs.window(process)).unwrap_or_default()
+pub fn loom_process_can_activate(program: LoomProcess) -> bool {
+    activation(program).is_some()
 }
 
 #[ffi_export]
-pub fn loom_programs_activate(window: u32) {
-    if let Some(programs) = programs() {
+pub fn loom_process_activate(program: LoomProcess) {
+    if let Some((programs, window)) = activation(program) {
         _ = programs.activate(window, FROM_THE_USER, x11rb::CURRENT_TIME);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{FROM_THE_APP, FROM_THE_USER, Programs, raise};
-    use std::env;
+    use super::{FROM_THE_APP, FROM_THE_USER, LoomProcess, Programs, is_running, program, raise, started};
+    use std::{env, process};
     use x11rb::{
         connection::Connection,
         protocol::{
@@ -102,6 +131,32 @@ mod tests {
         },
         wrapper::ConnectionExt as _,
     };
+
+    fn stat(state: &str, start: &str) -> String {
+        format!("42 (a ) (test) b) {state} 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 {start} 20\n")
+    }
+
+    #[test]
+    fn a_program_runs_from_its_start_until_it_is_dead() {
+        for state in ["R", "S", "D", "T", "t"] {
+            assert_eq!(started(&stat(state, "500")), Some(500), "{state}");
+        }
+        for ended in [&stat("Z", "500"), &stat("X", "500"), &stat("SD", "500"), &stat("S", "soon"), "42 (incomplete) S 1", ""] {
+            assert_eq!(started(ended), None, "{ended}");
+        }
+    }
+
+    #[test]
+    fn a_number_used_again_is_another_program() {
+        let own = program(process::id().cast_signed()).unwrap();
+        assert_eq!(own.process, process::id());
+        assert!(is_running(own));
+        assert!(!is_running(LoomProcess { started: own.started - 1, ..own }));
+        assert!(!is_running(LoomProcess::default()));
+        for missing in [-1, 0, i32::MAX] {
+            assert_eq!(program(missing), None);
+        }
+    }
 
     #[test]
     #[ignore = "requires a private X11 server and GPUI_TEST_ISOLATED_DISPLAY=$DISPLAY"]

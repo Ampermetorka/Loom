@@ -1,4 +1,4 @@
-use super::{Changes, LoomArea, LoomMonitor, Named};
+use super::{Area, Changes, Monitor, Named};
 use std::{
     sync::{Arc, Mutex, PoisonError},
     thread,
@@ -51,8 +51,8 @@ impl Description {
             _ => ((f64::from(width) / whole, f64::from(height) / whole), whole),
         };
         let (x, y) = self.logical_position.unwrap_or(self.position);
-        let bounds = LoomArea { x: x.into(), y: y.into(), width: size.0, height: size.1 };
-        let monitor = LoomMonitor {
+        let bounds = Area { x: x.into(), y: y.into(), width: size.0, height: size.1 };
+        let monitor = Monitor {
             bounds,
             work: bounds,
             scale,

@@ -7,9 +7,6 @@ import PlatformServices
 import PlatformWindows
 
 final class HostShell: WindowsBrowserShell {
-    private static let lock = NSLock()
-    private static var program: String?
-
     func openURI(_ uri: String) -> Bool { loom_workspace_visit(uri, "") }
 
     func openFile(_ path: String) -> Bool { loom_workspace_open(path, false) }
@@ -18,13 +15,7 @@ final class HostShell: WindowsBrowserShell {
 
     func openFolder(_ folder: String) { _ = openFile(folder) }
 
-    func defaultProgID(forURLScheme scheme: String) -> String? {
-        Self.lock.withLock {
-            Self.program = nil
-            loom_workspace_program(scheme) { HostShell.program = String(cString: $0) }
-            return Self.program
-        }
-    }
+    func defaultProgID(forURLScheme scheme: String) -> String? { HostText.read { loom_workspace_program(scheme, $0) } }
 
     func recycle(_ paths: [String], completion: @escaping (Result<[String: String], Error>) -> Void) {
         HostWorkspace.move(paths.map { URL(fileURLWithPath: $0, isDirectory: false) }) { result in

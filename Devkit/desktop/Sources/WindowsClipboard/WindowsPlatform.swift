@@ -108,7 +108,7 @@ public final class WindowsPlatform: HostServices {
         let shell = WindowsWorkspace(shell: HostShell(), events: WindowsSessionEvents(bus: HostSessionEvents(), deliver: Self.onMain),
                                      base: HostFileThumbnails(base: base.workspace, deliver: Self.onMain), deliver: Self.onMain)
         workspace = HostWorkspace(shell, program: program)
-        screens = HostDisplays()
+        screens = HostDisplays.connect() ?? base.screens
         screenSharing = HostScreenShare()
         captureProtection = WindowsCaptureProtection(build: ProcessInfo.processInfo.operatingSystemVersion.patchVersion) { loom_shield_window(UInt64($0), $1) }
         filePanels = HostFileDialogs(window: { [weak appHost] in appHost?.activeWindowHandle ?? 0 }, deliver: Self.onMain)

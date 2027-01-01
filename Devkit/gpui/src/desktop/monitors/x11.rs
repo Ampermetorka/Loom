@@ -1,4 +1,4 @@
-use super::{Changes, LoomArea, LoomMonitor, Named};
+use super::{Area, Changes, Monitor, Named, largest};
 use std::{env, sync::Arc, thread};
 use x11rb::{
     connection::Connection,
@@ -39,8 +39,8 @@ impl From<f64> for Desktop {
     }
 }
 
-fn area(x: i16, y: i16, width: u16, height: u16) -> LoomArea {
-    LoomArea { x: x.into(), y: y.into(), width: width.into(), height: height.into() }
+fn area(x: i16, y: i16, width: u16, height: u16) -> Area {
+    Area { x: x.into(), y: y.into(), width: width.into(), height: height.into() }
 }
 
 fn desktop_scale(scale: f32, content: f32) -> Option<f64> {
@@ -52,23 +52,8 @@ fn desktop_scale(scale: f32, content: f32) -> Option<f64> {
     Some(if dpi as f32 * content == scale { dpi } else { desktop })
 }
 
-fn logical(area: LoomArea, scale: f64) -> LoomArea {
-    LoomArea { x: area.x / scale, y: area.y / scale, width: area.width / scale, height: area.height / scale }
-}
-
-fn overlap(a: LoomArea, b: LoomArea) -> f64 {
-    let width = (a.x + a.width).min(b.x + b.width) - a.x.max(b.x);
-    let height = (a.y + a.height).min(b.y + b.height) - a.y.max(b.y);
-    width.max(0.) * height.max(0.)
-}
-
-fn largest(areas: impl Iterator<Item = LoomArea>, target: LoomArea) -> Option<usize> {
-    areas
-        .map(|a| overlap(a, target))
-        .enumerate()
-        .filter(|(_, shared)| *shared > 0.)
-        .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
-        .map(|(index, _)| index)
+fn logical(area: Area, scale: f64) -> Area {
+    Area { x: area.x / scale, y: area.y / scale, width: area.width / scale, height: area.height / scale }
 }
 
 fn rate(mode: &ModeInfo) -> f64 {
@@ -93,12 +78,12 @@ fn density(monitor: &MonitorInfo) -> Option<f64> {
     Some(if (1. ..=20.).contains(&scale) { scale } else { 1. })
 }
 
-fn areas(cardinals: &[u32]) -> Vec<LoomArea> {
+fn areas(cardinals: &[u32]) -> Vec<Area> {
     let rects = cardinals.as_chunks::<4>().0;
-    rects.iter().map(|[x, y, w, h]| LoomArea { x: (*x as i32).into(), y: (*y as i32).into(), width: (*w).into(), height: (*h).into() }).collect()
+    rects.iter().map(|[x, y, w, h]| Area { x: (*x as i32).into(), y: (*y as i32).into(), width: (*w).into(), height: (*h).into() }).collect()
 }
 
-fn work(monitor: LoomArea, alone: bool, own: &[LoomArea], shared: Option<LoomArea>) -> LoomArea {
+fn work(monitor: Area, alone: bool, own: &[Area], shared: Option<Area>) -> Area {
     largest(own.iter().copied(), monitor).map(|index| own[index]).or(shared.filter(|_| alone)).unwrap_or(monitor)
 }
 
@@ -210,7 +195,7 @@ impl Screen {
         let mut monitors = Vec::new();
         for (index, info) in found.iter().enumerate() {
             let name = resolve_monitor_name(info.name, |atom| Ok::<_, ReplyError>(self.connection.get_atom_name(atom)?.reply()?.name))?;
-            let monitor = LoomMonitor {
+            let monitor = Monitor {
                 bounds: logical(bounds[index], scale),
                 work: logical(work(bounds[index], found.len() == 1, &own, shared), scale),
                 scale,
@@ -271,7 +256,7 @@ pub fn connect(changes: Changes) -> Option<Screen> {
 #[cfg(test)]
 mod tests {
     use super::{
-        LoomArea, ModeInfo, MonitorInfo, area, areas, connect, density, desktop_scale, largest, logical, rate,
+        Area, ModeInfo, MonitorInfo, area, areas, connect, density, desktop_scale, largest, logical, rate,
         resolve_monitor_name, resolve_scale, work,
     };
     use futures::channel::mpsc::{self, TryRecvError};
@@ -289,12 +274,12 @@ mod tests {
         wrapper::ConnectionExt as _,
     };
 
-    const LEFT: LoomArea = LoomArea { x: 0., y: 0., width: 1920., height: 1080. };
-    const RIGHT: LoomArea = LoomArea { x: 1920., y: 0., width: 2560., height: 1440. };
+    const LEFT: Area = Area { x: 0., y: 0., width: 1920., height: 1080. };
+    const RIGHT: Area = Area { x: 1920., y: 0., width: 2560., height: 1440. };
 
     #[test]
     fn an_area_belongs_to_the_monitor_with_most_of_it() {
-        let window = |x| LoomArea { x, y: 100., width: 1000., height: 600. };
+        let window = |x| Area { x, y: 100., width: 1000., height: 600. };
         assert_eq!(largest([LEFT, RIGHT].into_iter(), window(1320.)), Some(0));
         assert_eq!(largest([LEFT, RIGHT].into_iter(), window(1520.)), Some(1));
         assert_eq!(largest([LEFT, RIGHT].into_iter(), window(1420.)), Some(0));
@@ -307,14 +292,14 @@ mod tests {
         assert_eq!(own.len(), 2);
         assert_eq!(work(LEFT, false, &own, None), own[0]);
         assert_eq!(work(RIGHT, false, &own, None), RIGHT);
-        let shared = LoomArea { y: 32., height: 1048., ..LEFT };
+        let shared = Area { y: 32., height: 1048., ..LEFT };
         assert_eq!(work(LEFT, true, &[], Some(shared)), shared);
         assert_eq!(work(LEFT, false, &[], Some(shared)), LEFT);
     }
 
     #[test]
     fn the_front_display_stays_on_the_right_when_the_interface_is_enlarged() {
-        let right = LoomArea { x: 1920., ..LEFT };
+        let right = Area { x: 1920., ..LEFT };
         let front = area(960, 0, 960, 540);
         assert_eq!(largest([LEFT, right].into_iter(), front), Some(0));
         for zoom in [1., 1.25, 1.5] {
@@ -523,7 +508,7 @@ mod tests {
             assert_eq!(monitors.len(), initial.len());
             for ((name, before), (current, monitor)) in initial.iter().zip(&monitors) {
                 let scaled = |value: f64| (value * before.scale).round() / f64::from(scale);
-                let expected = |rect: LoomArea| LoomArea {
+                let expected = |rect: Area| Area {
                     x: scaled(rect.x), y: scaled(rect.y), width: scaled(rect.width), height: scaled(rect.height),
                 };
                 assert_eq!(current, name);

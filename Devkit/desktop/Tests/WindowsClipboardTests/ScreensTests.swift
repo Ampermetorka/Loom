@@ -1,5 +1,6 @@
 #if os(Windows) && LOOM_PLATFORM_SERVICES
 import Foundation
+import HostInput
 import PlatformServices
 import WinSDK
 import XCTest
@@ -7,7 +8,7 @@ import XCTest
 
 final class ScreensTests: XCTestCase {
     func testScreensMatchTheSession() throws {
-        let screens = HostDisplays()
+        let screens = try XCTUnwrap(HostDisplays.connect())
         for screen in screens.all { print("display smoke: \(screen.displayID ?? 0) \(screen.frame) \(screen.visibleFrame) \(screen.backingScaleFactor) \(screen.maximumFramesPerSecond) Hz") }
         let primary = try XCTUnwrap(screens.primary)
         XCTAssertEqual(screens.all.count, Int(GetSystemMetrics(SM_CMONITORS)))

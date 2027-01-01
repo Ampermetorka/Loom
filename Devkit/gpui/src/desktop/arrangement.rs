@@ -1,10 +1,8 @@
-use safer_ffi::prelude::*;
+use super::screens::{Connected, LoomScreen, numbers, ordered, rate};
 use std::array::from_fn;
 
 const DPI: f64 = 96.;
 const OVERLAP: f64 = 0.01;
-const RATE: u32 = 60;
-const MOST_RATE: u32 = 1000;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rect {
@@ -22,24 +20,6 @@ pub struct Monitor {
     pub dpi: u32,
     pub refresh: u32,
     pub primary: bool,
-}
-
-#[derive_ReprC]
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct LoomScreen {
-    pub x: f64,
-    pub y: f64,
-    pub width: f64,
-    pub height: f64,
-    pub work_x: f64,
-    pub work_y: f64,
-    pub work_width: f64,
-    pub work_height: f64,
-    pub scale: f64,
-    pub id: u32,
-    pub rate: u32,
-    pub active: bool,
 }
 
 pub struct Arrangement {
@@ -63,10 +43,6 @@ impl Rect {
 
     pub fn area(self) -> f64 {
         self.sides().into_iter().product()
-    }
-
-    fn has_origin(self) -> bool {
-        (0..2).all(|axis| (self.start[axis]..self.end[axis]).contains(&0))
     }
 }
 
@@ -113,14 +89,22 @@ impl Monitor {
     }
 }
 
-fn ordered(mut monitors: Vec<Monitor>) -> Vec<Monitor> {
-    monitors.retain(|monitor| monitor.bounds.area() > 0.);
-    monitors.sort_by(|a, b| (a.bounds.start, &a.path).cmp(&(b.bounds.start, &b.path)));
-    let primary = monitors.iter().position(|monitor| monitor.primary).or_else(|| monitors.iter().position(|monitor| monitor.bounds.has_origin()));
-    if let Some(primary) = primary {
-        monitors[..=primary].rotate_right(1);
+impl Connected for Monitor {
+    fn name(&self) -> &str {
+        &self.path
     }
-    monitors
+
+    fn start(&self) -> [f64; 2] {
+        self.bounds.start.map(f64::from)
+    }
+
+    fn is_primary(&self) -> bool {
+        self.primary
+    }
+
+    fn has_origin(&self) -> bool {
+        (0..2).all(|axis| (self.bounds.start[axis]..self.bounds.end[axis]).contains(&0))
+    }
 }
 
 fn placed(monitors: &[Monitor]) -> Vec<[f64; 2]> {
@@ -173,23 +157,9 @@ fn separated(monitors: &[Monitor], mut corners: Vec<[f64; 2]>) -> Vec<[f64; 2]> 
     corners.into_iter().map(|corner| from_fn(|axis| corner[axis] - main[axis])).collect()
 }
 
-fn numbers(monitors: &[Monitor]) -> Vec<u32> {
-    let mut order: Vec<_> = (0..monitors.len()).collect();
-    order.sort_by_key(|index| &monitors[*index].path);
-    let mut numbers = vec![None; monitors.len()];
-    for index in order {
-        let path = monitors[index].path.to_lowercase();
-        let mut number = path.bytes().fold(2_166_136_261, |number: u32, byte| (number ^ u32::from(byte)).wrapping_mul(16_777_619));
-        while numbers.contains(&Some(number)) {
-            number = number.wrapping_add(1);
-        }
-        numbers[index] = Some(number);
-    }
-    numbers.into_iter().flatten().collect()
-}
-
 impl Arrangement {
-    pub fn new(monitors: Vec<Monitor>) -> Self {
+    pub fn new(mut monitors: Vec<Monitor>) -> Self {
+        monitors.retain(|monitor| monitor.bounds.area() > 0.);
         let monitors = ordered(monitors);
         let corners = separated(&monitors, placed(&monitors));
         let mut arrangement = Self { monitors, corners, screens: Vec::new() };
@@ -202,7 +172,7 @@ impl Arrangement {
         let work = Some(monitor.work.shared(monitor.bounds)).filter(|work| work.area() > 0.).unwrap_or(monitor.bounds);
         let [x, y, width, height] = self.frame(index, monitor.bounds);
         let [work_x, work_y, work_width, work_height] = self.frame(index, work);
-        let rate = if monitor.refresh > 1 { monitor.refresh.min(MOST_RATE) } else { RATE };
+        let rate = rate(monitor.refresh.into());
         LoomScreen { x, y, width, height, work_x, work_y, work_width, work_height, scale: monitor.scale(), id, rate, active: false }
     }
 

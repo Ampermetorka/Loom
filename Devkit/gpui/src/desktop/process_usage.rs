@@ -32,7 +32,7 @@ fn bytes(status: &str) -> Option<i64> {
     resident.checked_add(kilobytes.get("VmSwap:").copied().unwrap_or(0))?.checked_mul(1024)
 }
 
-fn read(file: &str) -> String {
+pub(super) fn read(file: &str) -> String {
     fs::read(file).map_or_else(|_| String::new(), |bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 

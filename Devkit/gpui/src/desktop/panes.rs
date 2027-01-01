@@ -1337,19 +1337,19 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn only_the_front_window_names_the_main_screen() {
-        use super::super::monitors::{self, LoomArea};
+        use super::super::monitors::{self, Area};
         two(|cx, first, second| {
             let screens = [DisplayId::new(1), DisplayId::new(2)];
             cx.platform().simulate_display_added(screens[1], None);
-            let screen = LoomArea::from(cx.update_window(first, |_, window, cx| window.display(cx).unwrap().bounds()).unwrap());
+            let screen = Area::from(cx.update_window(first, |_, window, cx| window.display(cx).unwrap().bounds()).unwrap());
             let named = || std::mem::take(&mut *monitors::FRONT.lock().unwrap());
             for (front, other) in [(first, second), (second, first)] {
                 cx.update_window(front, |_, window, _| window.activate_window()).unwrap();
                 cx.run_until_parked();
-                assert_eq!(monitors::loom_monitors_front(), screen);
+                assert_eq!(*monitors::FRONT.lock().unwrap(), screen);
                 named();
                 for to in [screens[1], screens[0]] {
-                    for (moved, expected) in [(other, LoomArea::default()), (front, screen)] {
+                    for (moved, expected) in [(other, Area::default()), (front, screen)] {
                         cx.platform().window(moved).unwrap().simulate_move_to_display(to);
                         cx.run_until_parked();
                         assert_eq!(named(), expected);

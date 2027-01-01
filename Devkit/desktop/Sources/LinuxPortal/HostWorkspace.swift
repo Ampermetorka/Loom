@@ -1,5 +1,6 @@
 import CLoomHost
 import Foundation
+import HostInput
 import PlatformLinux
 import PlatformServices
 
@@ -29,6 +30,8 @@ final class HostWorkspace: DesktopWorkspace {
         #endif
         super.init(base: base, sessionEvents: sessionEvents, deliver: deliver)
     }
+
+    override var frontmostApplication: PlatformRunningApplication? { HostRunningApplication(loom_process_foreground()) }
 
     override func openLocalFile(_ url: URL) -> Bool {
         Self.localFilePath(url).map(openTarget) ?? false

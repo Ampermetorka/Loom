@@ -1,7 +1,8 @@
 use super::{
-    arrangement::{Arrangement, LoomScreen, Monitor, Rect},
+    arrangement::{Arrangement, Monitor, Rect},
     panes,
     place::{self, SCREENS, Screen},
+    screens::LoomScreen,
 };
 use display_info::DisplayInfo;
 use gpui::{App, Bounds, DisplayId, point, px, size};
@@ -156,8 +157,9 @@ fn follow(read: fn() -> Vec<Monitor>, cx: &mut App) {
 }
 
 #[ffi_export]
-pub fn loom_displays_observe(changed: extern "C" fn()) {
+pub fn loom_displays_observe(changed: extern "C" fn()) -> bool {
     *CHANGED.lock().unwrap_or_else(PoisonError::into_inner) = Some(changed);
+    true
 }
 
 #[ffi_export]
