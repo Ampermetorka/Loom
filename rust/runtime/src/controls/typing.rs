@@ -657,7 +657,7 @@ impl Typing {
                     out.handled = false;
                     return Ok(out);
                 };
-                let single = !edit.multiline;
+                let single = !edit.multiline && (secure || rows.rows.len() <= 1);
                 if command == "insertTab:" {
                     out.handled = false;
                     return Ok(out);
@@ -742,6 +742,28 @@ mod tests {
                 let copy = Typed::Key { code: 8, letter: Some("c"), flags: COMMAND };
                 assert_eq!(apply(copy).copied.as_deref(), Some(selected));
             }
+        }
+    }
+
+    #[test]
+    fn up_and_down_go_by_line_in_a_field_that_wraps_without_taking_line_breaks() {
+        let row = |units: Range<usize>, y| {
+            let letters: Vec<_> = units.clone().enumerate()
+                .map(|(i, start)| Letter { start, end: start + 1, leading: i as f64 * 10., trailing: (i + 1) as f64 * 10., rtl: false }).collect();
+            Row { units, y, height: 16., places: CaretPlaces::new(&letters, false, false), ..Row::default() }
+        };
+        let wrapped = Rows { rows: vec![row(0..4, 0.), row(4..8, 16.)], area: Frame { x: 0., y: 0., width: 40., height: 32. } };
+        for (rows, down, up) in [(&wrapped, 6, 2), (&Rows::default(), 8, 0)] {
+            let mut field = Typing::new(InstanceId(1), "one two ", false, 0, System::Linux);
+            let mut press = |name| {
+                field.apply(&AsciiCharacters, rows, System::Linux, Typed::Key { code: u16::MAX, letter: Some(name), flags: 0 }).unwrap();
+                field.editor.edit.caret()
+            };
+            press("moveToBeginningOfDocument:");
+            press("moveRight:");
+            press("moveRight:");
+            assert_eq!(press("moveDown:"), down);
+            assert_eq!(press("moveUp:"), up);
         }
     }
 

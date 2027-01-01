@@ -2905,8 +2905,7 @@ impl Presenter {
                             }
                             let [role, size, weight_name, limit] = font;
                             let single_line = simple && values.integer(limit) == Some(1) && !node.name.contains(['\r', '\n']);
-                            let suffix = field.as_ref().and_then(|label| Some((label.align, label.suffix?)));
-                            let is_field = field.is_some();
+                            let field_look = field.as_ref().map(|label| (label.align, label.suffix, label.centers_lines));
                             let hint_turns = s.layout.fields.aligns_by_writing_direction && s.layout.layout.tree.n(cmd.element).has(loom_runtime::layout::tree::bit::RTL)
                                 && field.as_ref().is_some_and(|label| label.hint && label.align == loom_runtime::layout::style::Align::Start);
                             let field_lines = field.and_then(|label| label.lines);
@@ -2932,7 +2931,7 @@ impl Presenter {
                                 .unwrap_or(base)
                                 .clamp(1., 200.);
                             style.args[1] = font_weight(name(weight_name), weight);
-                            if is_field {
+                            if field_look.is_some() {
                                 style.flags |= match last(53) {
                                     Value::Bool(true) => FIXED_LETTERS,
                                     digits if name(digits) == "digits" => FIXED_DIGITS,
@@ -2981,10 +2980,12 @@ impl Presenter {
                                 };
                                 style.radii[3] = duration;
                             }
-                            if let (Some((align, suffix)), Some(resources)) = (suffix, labels.as_deref_mut()) {
+                            if let (Some((align, suffix, centers_lines)), Some(resources)) = (field_look, labels.as_deref_mut())
+                                && (suffix.is_some() || centers_lines && resources.measure("A", style.args[0] as f32, None, None).is_some_and(|line| line.height < frame.height))
+                            {
                                 style.flags |= SHAPED_TEXT;
                                 node.resource = s.layout.theme.generation();
-                                node.resource_instance = resources.keep(crate::page::host::suffixed_text(&s, cmd.instance, &node.name, align, suffix)?)?;
+                                node.resource_instance = resources.keep(crate::page::host::field_text(&s, cmd.instance, &node.name, (align, style.args[2] == 0.), suffix)?)?;
                             }
                             let rolls = last(173) != Value::Null;
                             let roll = if rolls { s.layout.text_roll(cmd.element) } else { None };
@@ -5155,4 +5156,41 @@ fn a_filled_element_holds_the_blur_inside_it_and_the_blur_keeps_its_opacity() {
     assert_eq!(blur[0].1.operands, [0.5, 1., 0., 0., 1., 0., 0.]);
     drop(state);
     assert!(crate::free(id.id) && crate::free(page));
+}
+
+#[test]
+fn a_field_that_stands_for_one_of_the_app_wraps_its_text_and_centers_it_in_a_low_frame() {
+    use crate::page::{Output, element_into, host::tests::hosted_document, motion_tests, step};
+
+    let page = motion_tests::hosted(hosted_document(&motion_tests::test_document(r#"
+        state name = "A name that is longer than its field"
+        state none = ""
+        VStack(spacing: 0) { TextField("Auto", text: $name).frame(width: 100, height: 64)
+            TextField("Limited", text: $name).lineLimit(1).frame(width: 100, height: 33)
+            TextField("Empty", text: $none).lineLimit(3).frame(width: 100, height: 33)
+            TextField("Secret", text: $name).secure().frame(width: 100, height: 33) }
+    "#), 1));
+    assert_eq!(step(page, Some(&motion_tests::packet(None, None)), Output::Advance).state, crate::DONE);
+    let shown = || {
+        let mut presenter = Presenter::default();
+        presenter.direct_controls = true;
+        let tree = crate::page::with_display(page, |s, labels| {
+            labels.direct = true;
+            presenter.collect_frame(s, 2., &mut None, Some(labels))
+        }).flatten().unwrap();
+        tree.nodes.iter().filter(|(_, n)| n.style.kind == 9)
+            .map(|(_, n)| (n.style.args[2] == 0., n.style.flags & SHAPED_TEXT != 0, n.style.frame[2], n.resource_instance)).collect::<Vec<_>>()
+    };
+    let wraps: Vec<_> = shown().iter().map(|text| text.0).collect();
+    assert_eq!(wraps, [false, false, true, false]);
+    motion_tests::use_app_fields(page, true, false);
+    let texts = shown();
+    assert_eq!(texts.iter().map(|text| (text.0, text.1)).collect::<Vec<_>>(), [(true, false), (true, true), (false, false), (false, false)]);
+    assert_eq!((texts[0].2, texts[1].2), (92., 92.));
+    let mut bytes = [0; 512];
+    let answer = element_into(page, texts[1].3, &mut bytes);
+    assert_eq!(answer.state, crate::DONE);
+    let limit = [27, 0, 3, 1, 0, 0, 0, 0, 0, 0, 0];
+    assert!(!bytes[..answer.length].windows(limit.len()).any(|part| part == limit));
+    assert!(crate::free(page));
 }

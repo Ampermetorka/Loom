@@ -462,9 +462,10 @@ pub(super) fn mac_rows(live: &mut super::LivePage) -> Option<Rows> {
     let (shown, end) = if label.hint { ("", 0) } else { (&*label.text, label.suffix.map_or(label.text.len(), |(at, _)| at)) };
     let start = end.checked_sub(typed.len())?;
     let units = shown.get(..start)?.encode_utf16().count();
-    let typed = TypedPart { units: units..units + typed.encode_utf16().count(), align: label.align, opens_line: label.lines.is_some_and(|lines| lines.opens_line(shown)) };
+    let wraps = label.lines.is_some_and(|lines| lines.multiline());
+    let typed = TypedPart { units: units..units + typed.encode_utf16().count(), align: label.align, wraps, opens_line: label.lines.is_some_and(|lines| lines.opens_line(shown)) };
     let area = label.clip();
-    let line = if label.lines.is_some_and(|lines| lines.multiline()) { Frame { height: 0., ..area } } else { area };
+    let line = if wraps && !label.centers_lines { Frame { height: 0., ..area } } else { area };
     let rows = measured_rows(&snap, &live.metrics, instance, line, shown, Some(typed))?;
     Some(Rows { area: Frame { width: area.width + 1., ..area }, ..rows })
 }
@@ -472,6 +473,7 @@ pub(super) fn mac_rows(live: &mut super::LivePage) -> Option<Rows> {
 pub(super) struct TypedPart {
     units: std::ops::Range<usize>,
     align: loom_runtime::layout::style::Align,
+    wraps: bool,
     opens_line: bool,
 }
 
@@ -492,13 +494,13 @@ pub(super) fn measured_rows(snap: &loom_runtime::page::Snapshot<'_, '_>, metrics
     use loom_runtime::controls::{caret_places::{CaretPlaces, Letter}, field_label::{FieldLines, LINE_BREAKS}, typing::Row};
     if typed.is_none() && loom_runtime::controls::field_capture::protected_ancestor(snap.session, instance as usize) { return None }
     if text.is_empty() {
-        let typed = typed.unwrap_or(TypedPart { units: 0..0, align: loom_runtime::layout::style::Align::Start, opens_line: false });
+        let typed = typed.unwrap_or(TypedPart { units: 0..0, align: loom_runtime::layout::style::Align::Start, wraps: false, opens_line: false });
         let empty = |y, height| typed.empty_row(0, area, y, height);
         let line = measured_rows(snap, metrics, instance, area, " ", Some(TypedPart { units: 0..0, ..typed }));
         let row = line.as_ref().and_then(|line| line.rows.first()).map_or_else(|| empty(area.y, area.height), |row| empty(row.y, row.height));
         return Some(Rows { rows: vec![row], area });
     }
-    let mut bytes = super::host::text_rows(snap, instance, text, area, typed.as_ref().map(|typed| typed.align))?;
+    let mut bytes = super::host::text_rows(snap, instance, text, area, typed.as_ref().map(|typed| (typed.align, typed.wraps)))?;
     metrics.hosted.as_ref()?.asker.ask_with(super::host::TEXT_ROWS, &mut bytes, |reply| packet(reply, |value| {
         let (mut rows, mut advance) = (Vec::new(), 0.);
         let mut characters = loom_strings::characters(text);

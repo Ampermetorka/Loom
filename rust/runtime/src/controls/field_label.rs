@@ -276,6 +276,7 @@ pub struct FieldLabel {
     pub suffix: Option<(usize, Rgba)>,
     pub align: Align,
     pub hint: bool,
+    pub centers_lines: bool,
 }
 
 impl FieldLabel {
@@ -389,6 +390,7 @@ impl FieldLabel {
             }
             label.push('\u{200b}');
         }
+        let limit = if plain { layout.fields.shown_lines(limit, hint, secure) } else { limit };
         let paint = layout.paint(layer.element);
         let rtl = layout.layout.tree.n(layer.element).has(bit::RTL);
         let padding = layout.layout.tree.style(layer.element).padding;
@@ -397,7 +399,7 @@ impl FieldLabel {
             rtl,
             align: paint.align,
             line_limit: limit,
-            placeholder_lines: values.integer(get(PLACEHOLDER_LINES)).unwrap_or(1),
+            placeholder_lines: if layout.fields.stands_for_app_fields() { 1 } else { values.integer(get(PLACEHOLDER_LINES)).unwrap_or(1) },
             has_placeholder: hint,
             leading_padding: padding.leading,
         };
@@ -503,6 +505,7 @@ impl FieldLabel {
             },
             align,
             hint,
+            centers_lines: plain && limit > 1 && layout.fields.centers_lines(layer.frame.height),
         }))
     }
 }

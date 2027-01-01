@@ -33,9 +33,24 @@ impl FieldHost {
         empty_secret_host: false,
         aligns_by_writing_direction: false,
     };
+    const CENTERED_HEIGHT: f64 = 34.0;
 
     pub(super) fn stands_for_app_fields(self) -> bool {
         self.text_field_inset <= -2.0
+    }
+
+    pub(super) fn shown_lines(self, limit: i64, is_hint: bool, is_secure: bool) -> i64 {
+        if !self.stands_for_app_fields() {
+            limit
+        } else if is_hint || is_secure {
+            1
+        } else {
+            limit.max(2)
+        }
+    }
+
+    pub(super) fn centers_lines(self, height: f64) -> bool {
+        self.stands_for_app_fields() && height <= Self::CENTERED_HEIGHT
     }
 }
 

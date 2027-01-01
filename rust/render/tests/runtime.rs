@@ -15352,11 +15352,14 @@ fn a_field_takes_its_inset_and_its_side_from_the_app() {
             let field = view.session.instances().iter().position(|i| Kind::from_code(i.kind) == Some(Kind::TextField)).unwrap() as u32;
             let layer = view.display.layers.iter().find(|layer| layer.instance == field).unwrap();
             let label = FieldLabel::read(view.layout, view.session, layer).unwrap().unwrap();
-            let (start, end, margin) = match (limit > 1, inset == -2.) {
-                (true, true) => (0., 8., 0.),
-                (true, false) => (10., 10., 5.),
-                _ => (inset + 2., inset + 2., 0.),
+            let (start, end, margin) = if inset == -2. {
+                (0., if text.is_empty() { 0. } else { 8. }, 0.)
+            } else if limit > 1 {
+                (10., 10., 5.)
+            } else {
+                (inset + 2., inset + 2., 0.)
             };
+            assert_eq!(label.lines.unwrap().wraps(), inset == -2. && !text.is_empty() || inset != -2. && limit > 1, "{text} {limit} {inset}");
             assert_eq!((label.frame.x, label.frame.width), (start, 200. - start - end), "{text} {limit} {inset}");
             assert!(matches!(label.text_op(), Op::Text { frame, .. } if (frame.y, frame.height) == (margin, 60. - 2. * margin)), "{text} {limit} {inset}");
             if follows || turn.is_empty() {
