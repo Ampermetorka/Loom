@@ -675,6 +675,31 @@ fn idle_roll_passes_only_the_static_ink_to_the_native_label() {
 }
 
 #[test]
+fn a_resting_roll_is_the_same_label_as_the_text_beside_it() {
+    use crate::page::{host::tests::hosted_document, motion_tests::test_document};
+    for smooth in [false, true] {
+        let page = hosted_document(
+            &test_document(&format!(r#"HStack(alignment: .top) {{
+                Text("$3.00").font(size: 15).lineLimit(1).smoothFonts({smooth}).roll(pending: false, at: 0, turns: 2)
+                Text("$3.00").font(size: 15).lineLimit(1).smoothFonts({smooth})
+            }}"#)),
+            14,
+        );
+        let tree = crate::page::with_display(page, |s, labels| {
+            labels.direct = true;
+            super::Presenter::default().collect_frame(s, 2., &mut None, Some(labels))
+        })
+        .flatten()
+        .unwrap();
+        let looks: Vec<_> = tree.nodes.iter().map(|(_, n)| &n.style).filter(|s| s.kind == 9)
+            .map(|s| (s.flags, s.args, s.frame[1], s.frame[3])).collect();
+        assert_eq!(looks.len(), 2);
+        assert_eq!(looks[0], looks[1], "smooth {smooth}");
+        assert!(crate::free(page));
+    }
+}
+
+#[test]
 fn pending_roll_keeps_the_currency_and_running_digits_settle_to_one_label() {
     use crate::page::{
         Output, element_into, host::tests::hosted_document, motion_tests::test_document, step,

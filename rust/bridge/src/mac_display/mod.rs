@@ -2963,7 +2963,7 @@ impl Presenter {
                                 if (24..=27).contains(&p.key) { font[usize::from(p.key - 24)] = p.value; }
                                 shaped |= matches!(p.key, 11 | 14 | 15 | 26..=28 | 53..=56 | 107 | 108 | 139 | 172 | 216 | 244 | 256 | 271 | 272)
                                     || p.key == 145 && p.value == Value::Bool(true);
-                                simple &= matches!(p.key, 0..=28 | 38..=48 | 57 | 111)
+                                simple &= matches!(p.key, 0..=28 | 38..=48 | 57 | 111 | 173)
                                     || p.key == 145 && matches!(p.value, Value::Null | Value::Bool(false));
                             }
                             let [role, size, weight_name, limit] = font;
@@ -3065,7 +3065,7 @@ impl Presenter {
                                 if labels.as_ref().is_some_and(|host| host.reduces_motion) {
                                     node.look ^= 1;
                                 }
-                            } else if counter || rolls || shown_letters.is_some() {
+                            } else if counter || roll.is_some() || shown_letters.is_some() {
                                 style.flags |= ANIMATED_TEXT;
                             }
                             if s.layout.slides(cmd.element) {
