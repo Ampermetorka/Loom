@@ -27,11 +27,11 @@ final class ImageSizeTests: XCTestCase {
     }
     """
 
-    private func text(_ view: LoomView) -> String? { view.element(id: "size")?.style.text }
+    private func text(_ view: LoomMacPageView) -> String? { view.element(id: "size")?.style.text }
 
     func testEqualsTheFrameOfTheUnframedImageAtEveryImageScale() throws {
         for scale in [nil, 1, 2, 3] as [CGFloat?] {
-            let view = LoomView(document: try LoomCompiler.compile(source), theme: theme(image(30, 42), imageScale: scale), frame: NSRect(x: 0, y: 0, width: 200, height: 200))
+            let view = openPage(document: try LoomCompiler.compile(source), theme: theme(image(30, 42), imageScale: scale), frame: NSRect(x: 0, y: 0, width: 200, height: 200))
             view.updateNow()
             let frame = try XCTUnwrap(view.element(id: "image")).frame
             XCTAssertEqual(text(view), "\(Int(frame.width))x\(Int(frame.height))", "\(String(describing: scale))")
@@ -42,10 +42,10 @@ final class ImageSizeTests: XCTestCase {
     }
 
     func testFollowsTheThemeAndTheHostImageSource() throws {
-        let view = LoomView(document: try LoomCompiler.compile(source), theme: theme(image(30, 42), imageScale: 2), frame: NSRect(x: 0, y: 0, width: 200, height: 200))
+        let view = openPage(document: try LoomCompiler.compile(source), theme: theme(image(30, 42), imageScale: 2), frame: NSRect(x: 0, y: 0, width: 200, height: 200))
         view.updateNow()
         XCTAssertEqual(text(view), "15x21")
-        view.theme = theme(image(20, 10), imageScale: 2)
+        view.replaceTheme(theme(image(20, 10), imageScale: 2))
         view.updateNow()
         XCTAssertEqual(text(view), "10x5")
         let images = SizedImages()
@@ -81,7 +81,7 @@ final class ImageSizeTests: XCTestCase {
 
     func testAPhotoThatFillsItsBoxIsLoadedOnlyAtTheSizeItIsShown() throws {
         let images = LoadingImages()
-        let view = try rendered("""
+        let view = try openPage("""
         VStack { ZStack { Image("photo:1").contentMode("fill").fillWidth().fillHeight() }.frame(width: 120, height: 80).clip() }
         """, width: 200, height: 200, images: images)
         XCTAssertEqual(images.loads, [CGSize(width: 120, height: 80)])
@@ -110,7 +110,7 @@ final class ImageSizeTests: XCTestCase {
 
     func testAMediaTileLoadsItsPhotoOnlyAtTheSizeItIsShown() throws {
         let images = LoadingImages()
-        let view = try rendered("""
+        let view = try openPage("""
         state name = "photo:1"
         VStack(spacing: 0, alignment: .leading) {
             ZStack {
@@ -126,7 +126,7 @@ final class ImageSizeTests: XCTestCase {
     }
 
     func testAThemePictureThatFillsItsBoxStillBringsTheNewTheme() throws {
-        let view = LoomView(document: try LoomCompiler.compile("""
+        let view = openPage(document: try LoomCompiler.compile("""
         state more = false
         VStack {
             ZStack { Image("icon.probe").fillWidth().fillHeight() }.frame(width: 60, height: 60)
@@ -134,7 +134,7 @@ final class ImageSizeTests: XCTestCase {
         }
         """), theme: theme(image(30, 42), imageScale: 2), frame: NSRect(x: 0, y: 0, width: 200, height: 200))
         view.updateNow()
-        view.theme = theme(image(20, 10), imageScale: 2)
+        view.replaceTheme(theme(image(20, 10), imageScale: 2))
         view.updateNow()
         view.runtime.set("more", .bool(true))
         view.updateNow()

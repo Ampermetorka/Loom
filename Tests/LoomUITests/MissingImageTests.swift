@@ -69,7 +69,7 @@ final class MissingImageTests: XCTestCase {
 
     private func pixels(size: Int = 24) throws -> [UInt8] {
         let document = try LoomCompiler.compile("Image(\"\(imageName)\").frame(width: \(size), height: \(size))")
-        let view = LoomView(document: document, theme: .light, frame: CGRect(x: 0, y: 0, width: size, height: size), trust: .app, rendersInitially: false)
+        let view = openPage(document: document, theme: .light, frame: CGRect(x: 0, y: 0, width: size, height: size), trust: .app, rendersInitially: false)
         view.updateNow()
         var stack = [try XCTUnwrap(view.layer)]
         while let layer = stack.popLast() {

@@ -81,9 +81,9 @@ final class TextGlyphPieceTests: XCTestCase {
     }
 
     func testAPieceKeepsTheWholeTextFrame() throws {
-        let view = try rendered("VStack(alignment: .leading) { Text(\"Kowalski\").id(\"a\"); Text(\"Kowalski\").glyphRange(2, 3).id(\"b\") }", width: 300, height: 100, encoded: true)
+        let view = try openPage("VStack(alignment: .leading) { Text(\"Kowalski\").id(\"a\"); Text(\"Kowalski\").glyphRange(2, 3).id(\"b\") }", width: 300, height: 100, encoded: true)
         var frames: [String: CGRect] = [:]
-        view.runtime.root.forEachDescendant { if !$0.style.id.isEmpty { frames[$0.style.id] = $0.frame } }
+        view.tree.forEachDescendant { if !$0.style.id.isEmpty { frames[$0.style.id] = $0.frame } }
         XCTAssertEqual(frames["a"]?.size, frames["b"]?.size)
         XCTAssertThrowsError(try LoomCompiler.compile("Text(\"a\").glyphRange(1)"))
     }

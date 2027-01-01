@@ -44,7 +44,7 @@ final class HostedArtworkTests: XCTestCase {
     func testArtworkFollowsItsElementHostAndPlayback() throws {
         let artwork = RecordingArtwork()
         let doc = try Document(data: LoomCompiler.compile("state shown = true\nVStack(spacing: 0) { if shown { Media(\"art\").frame(width: 24, height: 16) } }").encoded())
-        let view = LoomView(document: doc, frame: CGRect(x: 0, y: 0, width: 100, height: 60), layers: { _ in artwork })
+        let view = openPage(document: doc, frame: CGRect(x: 0, y: 0, width: 100, height: 60), layers: { _ in artwork })
         let window = makeWindow(view)
         view.updateNow()
         XCTAssertEqual(artwork.sizes.last, CGSize(width: 24, height: 16))
@@ -65,7 +65,7 @@ final class HostedArtworkTests: XCTestCase {
     func testArtworkKnowsWhetherThePointerIsOverIt() throws {
         let artwork = RecordingArtwork()
         let doc = try Document(data: LoomCompiler.compile("VStack(spacing: 0) { Media(\"art\").frame(width: 24, height: 16) }").encoded())
-        let view = LoomView(document: doc, frame: CGRect(x: 0, y: 0, width: 100, height: 60), layers: { _ in artwork })
+        let view = openPage(document: doc, frame: CGRect(x: 0, y: 0, width: 100, height: 60), layers: { _ in artwork })
         let window = PointerWindow(view)
         view.updateNow()
         let frame = artwork.layer.convert(artwork.layer.bounds, to: view.layer)

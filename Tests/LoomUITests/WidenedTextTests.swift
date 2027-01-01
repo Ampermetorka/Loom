@@ -7,19 +7,19 @@ import XCTest
 final class WidenedTextTests: XCTestCase {
     private let bounds = NSRect(x: 0, y: 0, width: 300, height: 200)
 
-    private func screen(_ text: String, size: Int, modifier: String, width: Double) throws -> LoomView {
+    private func screen(_ text: String, size: Int, modifier: String, width: Double) throws -> LoomMacPageView {
         let document = try LoomCompiler.compile("""
         state panel = 200
         VStack { VStack { Text("\(text)").font(size: \(size))\(modifier) }.frame(width: panel) }
         """)
-        let view = LoomView(document: document, initialState: ["panel": .double(width)], frame: bounds)
+        let view = openPage(document: document, initialState: ["panel": .double(width)], frame: bounds)
         view.updateNow()
         return view
     }
 
-    private func textFrame(_ view: LoomView) -> CGRect {
+    private func textFrame(_ view: LoomMacPageView) -> CGRect {
         var frame = CGRect.null
-        view.runtime.root.forEachDescendant { if $0.kind == .text { frame = $0.frame } }
+        view.tree.forEachDescendant { if $0.kind == .text { frame = $0.frame } }
         return frame
     }
 

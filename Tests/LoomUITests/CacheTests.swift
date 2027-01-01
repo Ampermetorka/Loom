@@ -28,7 +28,7 @@ final class CacheTests: XCTestCase {
         func contents(_ images: ((String) -> CGImage?)?) throws -> CGImage? {
             var theme = LoomTheme.light
             theme.images = images
-            let view = LoomView(document: document, theme: theme, frame: CGRect(x: 0, y: 0, width: 24, height: 24), trust: .app, rendersInitially: false)
+            let view = openPage(document: document, theme: theme, frame: CGRect(x: 0, y: 0, width: 24, height: 24), trust: .app, rendersInitially: false)
             view.updateNow()
             let layer = try XCTUnwrap(view.layer)
             var images: [CGImage] = []

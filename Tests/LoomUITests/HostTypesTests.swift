@@ -70,7 +70,7 @@ final class HostTypesTests: XCTestCase {
 
     func testAnEditableDocumentEditorCountsAsATextResponder() {
         let window = makeWindow(frame: NSRect(x: 0, y: 0, width: 100, height: 40), deferred: true)
-        let view = LoomView(document: Document(nodes: [Node(kind: .spacer)]), trust: .app)
+        let view = openPage(document: Document(nodes: [Node(kind: .spacer)]), trust: .app)
         let editor = LoomTextKitEditor()
         window.contentView?.addSubview(view)
         window.makeFirstResponder(view)

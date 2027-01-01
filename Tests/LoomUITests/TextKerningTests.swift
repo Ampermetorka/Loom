@@ -5,10 +5,10 @@ import XCTest
 @testable import LoomUI
 
 final class TextKerningTests: XCTestCase {
-    private func box(_ source: String, width: CGFloat = 600, theme: LoomTheme = .light, state: String = "") throws -> (TextBox, LoomView) {
-        let view = try rendered("\(state)\nZStack(alignment: .topLeading) { \(source) }", width: width, height: 200, theme: theme, encoded: true)
+    private func box(_ source: String, width: CGFloat = 600, theme: LoomTheme = .light, state: String = "") throws -> (TextBox, LoomMacPageView) {
+        let view = try openPage("\(state)\nZStack(alignment: .topLeading) { \(source) }", width: width, height: 200, theme: theme, encoded: true)
         var found: TextBox?
-        view.runtime.root.forEachDescendant { if $0.style.id == "t" { found = $0.textLayout as? TextBox } }
+        view.tree.forEachDescendant { if $0.style.id == "t" { found = $0.textLayout as? TextBox } }
         return (try XCTUnwrap(found), view)
     }
 

@@ -29,16 +29,16 @@ final class TallLetterRasterTests: XCTestCase {
         super.tearDown()
     }
 
-    private func render(_ source: String) throws -> (view: LoomView, window: NSWindow) {
-        let view = try loomView(source, width: 500, height: 900, encoded: true)
+    private func render(_ source: String) throws -> (view: LoomMacPageView, window: NSWindow) {
+        let view = try openPage(source, width: 500, height: 900, encoded: true)
         let window = RetinaTestWindow(view, style: .titled)
         view.updateNow()
         return (view, window)
     }
 
-    private func texts(_ view: LoomView) -> [(id: String, layer: TextLayer, box: TextBox)] {
+    private func texts(_ view: LoomMacPageView) -> [(id: String, layer: TextLayer, box: TextBox)] {
         var found: [(id: String, layer: TextLayer, box: TextBox)] = []
-        view.runtime.root.forEachDescendant { element in
+        view.tree.forEachDescendant { element in
             guard let layer = element.renderObject as? TextLayer, let box = element.textLayout as? TextBox else { return }
             found.append((element.style.id, layer, box))
         }

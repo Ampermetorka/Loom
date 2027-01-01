@@ -17,7 +17,7 @@ final class ViewportImageTests: XCTestCase {
         return try XCTUnwrap(context.makeImage())
     }
 
-    private func view(mode: String, attached: Bool = true) throws -> (LoomView, CGImage) {
+    private func view(mode: String, attached: Bool = true) throws -> (LoomMacPageView, CGImage) {
         let image = try gradient()
         var theme = LoomTheme.light
         theme.images = { name in name == "grad" ? image : nil }
@@ -33,7 +33,7 @@ final class ViewportImageTests: XCTestCase {
             }
         }.frame(width: 200, height: 400)
         """
-        let view = LoomView(document: try LoomCompiler.compile(source), theme: theme, initialState: ["attached": .bool(attached)],
+        let view = openPage(document: try LoomCompiler.compile(source), theme: theme, initialState: ["attached": .bool(attached)],
                             frame: NSRect(x: 0, y: 0, width: 200, height: 400), trust: .app, rendersInitially: false)
         view.updateNow()
         return (view, image)

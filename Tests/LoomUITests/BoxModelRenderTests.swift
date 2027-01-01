@@ -6,8 +6,8 @@ import XCTest
 @testable import LoomUI
 
 final class BoxModelRenderTests: XCTestCase {
-    func render(_ source: String, trust: LoomTrust = .untrusted) throws -> (LoomView, NSWindow) {
-        let view = try loomView(source, width: 300, height: 400, trust: trust, encoded: true)
+    func render(_ source: String, trust: LoomTrust = .untrusted) throws -> (LoomMacPageView, NSWindow) {
+        let view = try openPage(source, width: 300, height: 400, trust: trust, encoded: true)
         let window = makeWindow(view, style: [.titled])
         view.updateNow()
         return (view, window)
