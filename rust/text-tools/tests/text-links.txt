@@ -80,7 +80,7 @@ kinds|links|text
 6|11-19 20-30|@kate#.ton»a@b.comя<tonxt.me/x
 6|9-23 0-2|#a.deक्षिhttps://a.com_"TG://?
 6|1-9 10-18 19-23|.ton@t.me/xa@b.com»a.de)[
-6|41-51 0-8|/starttc://?/start+7 900 123-45-67http://tc://?яwww.
+6|41-51 0-8 12-18|/starttc://?/start+7 900 123-45-67http://tc://?яwww.
 6|0-4 7-20|a.de𠮷<100200a@b.com日'
 6|1-8 9-13 25-29|=a@b.comﾞa.de&/starttonx日#tag
 6|13-35 0-4 4-11|#tag#mailto:&TG://?://a@b.com/start
@@ -185,7 +185,7 @@ kinds|links|text
 14|13-24|.ToN@kate👍🏽क्षिa@b.com ?@katemailto:
 14|0-7|t.me/xa
 14|0-7 9-17|a@b.com(=#b1https://a.comé
-14|24-30 16-23|TG://?[&/start».ToN.ton(t.me/x
+14|24-30 16-23 8-14|TG://?[&/start».ToN.ton(t.me/x
 14|17-21 8-12|a.detonx#tag👍🏽-a.de
 14|0-14 15-27|яt.me/xhttp:// tc://?#TG://?,
 14|4-8 28-35 36-40|क्षि#tag://+7 900 123-45-67́#mailto:#tag

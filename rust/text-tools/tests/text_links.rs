@@ -121,6 +121,44 @@ fn a_path_is_not_a_command() {
 }
 
 #[test]
+fn commands_start_after_punctuation_and_emoji() {
+    let commands = LinkKinds { commands: true, ..NONE };
+    check(commands, "Help (/start)", &["/start"]);
+    check(commands, "/start,/help", &["/start", "/help"]);
+    check(commands, "/start@name)", &["/start@name"]);
+    check(commands, "(/start@name)", &["/start@name"]);
+    for before in ["(", "[", "«", "\"", "'", ",", ":", "Menu:", "Done.", "Wait...", "（", "👉", "👍🏽", "❤\u{fe0f}", "1\u{fe0f}\u{20e3}", "👨\u{200d}👩"] {
+        check(commands, &format!("Help {before}/start@my_bot, /next"), &["/start@my_bot", "/next"]);
+    }
+    check(TAGS, "(/start#tag) (/go@1k, (/a@bob)", &["/start", "#tag", "/a@bob"]);
+}
+
+#[test]
+fn commands_after_punctuation_follow_the_rules_of_the_server() {
+    let commands = LinkKinds { commands: true, ..NONE };
+    for before in ["a", "é", "e\u{301}", "中", "7", "½", "_", "<", ">", "/", "a\u{200b}"] {
+        check(commands, &format!("{before}/start"), &[]);
+    }
+    for after in ["日", "é", "\u{301}", "/", "<", ">", "@me", "@my_bot日"] {
+        check(commands, &format!("(/start{after}"), &[]);
+    }
+    let name = "a".repeat(64);
+    check(commands, &format!("(/{name})"), &[&format!("/{name}")]);
+    check(commands, &format!("(/{name}a) (/a@{name})"), &[]);
+    check(TAGS, "@kate/start #tag/start", &["@kate", "#tag"]);
+}
+
+#[test]
+fn addresses_and_paths_hold_no_commands() {
+    for text in ["https://t.me/start", "https://t.me/?/start", "t.me/(/start)"] {
+        check(TAGS, text, &[text]);
+    }
+    for text in ["a/b", "./run", "../run", "(./run)", "~/bin", "C:/Users", "src/(auth)/login", "/usr/(a)/bin", "file:///etc"] {
+        check(LinkKinds { commands: true, ..NONE }, text, &[]);
+    }
+}
+
+#[test]
 fn a_tag_takes_the_letters_and_numbers_of_every_script() {
     for letter in "ªµ²¼Ⅳ①٣नქ中한ﾝ𝒳𠮷".chars() {
         check(TAGS, &format!("#a{letter}b"), &[&format!("#a{letter}b")]);

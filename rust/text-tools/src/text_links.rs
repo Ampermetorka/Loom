@@ -191,32 +191,62 @@ fn ton_domains(text: &str) -> impl Iterator<Item = Range<usize>> {
     })
 }
 
+fn is_word_part(letter: char) -> bool {
+    letter != '\u{20e3}' && (is_word(letter) || is_word_scalar(letter))
+}
+
+fn command_length(name: &str) -> Option<usize> {
+    let ascii = |text: &str| text.find(|c: char| !c.is_ascii_alphanumeric() && c != '_').unwrap_or(text.len());
+    let command = ascii(name);
+    let bot = name[command..].strip_prefix('@').map(ascii);
+    let end = command + bot.map_or(0, |bot| bot + 1);
+    let is_whole = !name[end..].starts_with(|c| matches!(c, '/' | '<' | '>') || is_word_part(c));
+    (is_whole && (1..=64).contains(&command) && bot.is_none_or(|bot| (3..=32).contains(&bot))).then_some(end)
+}
+
+fn ends_with_drive(text: &str) -> bool {
+    let mut letters = text.chars().rev();
+    letters.next() == Some(':')
+        && letters.next().is_some_and(|c| c.is_ascii_alphabetic())
+        && !letters.next().is_some_and(is_word_part)
+}
+
 fn each_tag(text: &str, kinds: LinkKinds, mut found: impl FnMut(Range<usize>)) {
-    let (mut at, mut last) = (0, ' ');
+    let (mut at, mut last, mut is_path) = (0, ' ', false);
     while let Some(letter) = text[at..].chars().next() {
         let name = &text[at + letter.len_utf8()..];
+        let is_apart = last == '\0' || last.is_whitespace();
+        is_path = !is_apart && is_path
+            || letter == '/' && is_word_part(last)
+            || matches!(letter, '.' | '~') && last != '.' && !is_word_part(last);
+        let may_start = letter == '/' && kinds.commands && !is_apart && !is_path;
+        let command = (may_start && !matches!(last, '/' | '<' | '>') && !ends_with_drive(&text[..at]))
+            .then(|| command_length(name))
+            .flatten();
         let end = match letter {
             '@' if kinds.mentions => {
                 name.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || kinds.has_dots_in_mentions && c == '.'))
             }
             '#' if kinds.hashtags && name.starts_with(is_general_mark) => Some(0),
             '#' if kinds.hashtags => name.find(|c| c != '_' && !is_word(c)),
-            '/' if kinds.commands && (last == '\0' || last.is_whitespace()) => {
-                name.find(|c| !matches!(c, '@' | '_') && !is_word(c))
-            }
+            '/' if kinds.commands && is_apart => name.find(|c| !matches!(c, '@' | '_') && !is_word(c)),
+            '/' if command.is_some() => command,
             _ => {
-                last = letter;
+                if is_apart || letter == '\u{20e3}' || !is_combining(letter) {
+                    last = letter;
+                }
                 at += letter.len_utf8();
                 continue;
             }
         };
         let (start, count) = (at, end.unwrap_or(name.len()));
         at += 1 + count;
-        let closing = text[at..].chars().next().filter(|_| letter == '/');
+        let closing = text[at..].chars().next().filter(|_| letter == '/' && command.is_none());
         if count > 0 && closing != Some('/') && !(letter == '@' && name.starts_with(|c: char| c.is_ascii_digit())) {
             found(start..at);
         }
         at += closing.map_or(0, char::len_utf8);
-        last = closing.unwrap_or(letter);
+        last = closing.or(text[..at].chars().next_back()).unwrap_or(letter);
+        is_path |= closing == Some('/');
     }
 }
