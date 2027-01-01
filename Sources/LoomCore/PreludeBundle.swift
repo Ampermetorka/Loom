@@ -1,6 +1,4 @@
-import CLoomBridge
 import Foundation
-import LoomBridge
 
 public struct LoomPreludeBundle: Equatable {
     public struct Family: Equatable {
@@ -24,7 +22,7 @@ public struct LoomPreludeBundle: Equatable {
     }
 
     public init?(_ text: String) {
-        var reply = LoomRustReader((try? loom_screen_inputs(2, text, text.utf8.count).bytes()) ?? [])
+        var reply = LoomRustReader(LoomCompilerCall.answer(#"{"operation":"preludeSections"}"#, Array(text.utf8)))
         guard let core = reply.text(), let families = reply.items(minimum: 8, { r -> Family? in
             guard let name = r.text(), let text = r.text() else { return nil }
             return Family(name: name, text: text)
@@ -42,12 +40,12 @@ public struct LoomPreludeBundle: Equatable {
 }
 
 public enum LoomPreludeNames {
-    public static func declared(in text: String) -> [String] { names(3, text) }
+    public static func declared(in text: String) -> [String] { names(#"{"operation":"preludeNames"}"#, text) }
 
-    package static func words(in text: String) -> [String] { names(4, text) }
+    package static func words(in text: String) -> [String] { names(#"{"operation":"preludeWords"}"#, text) }
 
-    private static func names(_ mode: UInt64, _ text: String) -> [String] {
-        var reply = LoomRustReader((try? loom_screen_inputs(mode, text, text.utf8.count).bytes()) ?? [])
+    private static func names(_ request: String, _ text: String) -> [String] {
+        var reply = LoomRustReader(LoomCompilerCall.answer(request, Array(text.utf8)))
         return reply.items(minimum: 4) { $0.text() } ?? []
     }
 }
@@ -57,8 +55,7 @@ public struct LoomPreludeChanges {
     private let reaching: Set<String>?
 
     public init(base: String, prelude: String) {
-        let input = "\(base.utf8.count)\n" + base + prelude
-        var reply = LoomRustReader((try? loom_screen_inputs(5, input, input.utf8.count).bytes()) ?? [])
+        var reply = LoomRustReader(LoomCompilerCall.answer(#"{"operation":"preludeChanges"}"#, Array("\(base.utf8.count)\n\(base)\(prelude)".utf8)))
         changed = Set(reply.items(minimum: 4) { $0.text() } ?? [])
         reaching = reply.items(minimum: 4) { $0.text() }.map(Set.init)
     }

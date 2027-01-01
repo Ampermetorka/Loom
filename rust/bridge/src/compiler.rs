@@ -75,6 +75,15 @@ pub(crate) fn request(input: &[u8], ask: Ask<'_>) -> LoomBridgeAnswer {
             Some("valueText") => {
                 return ask(3, Vec::new()).map_or(crate::REFUSED_ANSWER, |value| crate::code_editor::literal(&value));
             }
+            Some("drawing") => return crate::svg::compile(config.get("limits"), ask(3, Vec::new())),
+            Some(
+                name @ ("digest" | "preludeSections" | "preludeNames" | "preludeWords"
+                | "preludeChanges"),
+            ) => {
+                return bytes(|| {
+                    screens::source(name, str::from_utf8(&ask(3, Vec::new())?).ok()?)
+                });
+            }
             Some("documentIndex") => return documentation::index(config, ask),
             Some("documentQuery") => return documentation::query(config, ask),
             _ => {}
@@ -307,5 +316,38 @@ mod tests {
         assert_eq!(result(answer(list)), br#"["alpha", 2]"#);
         assert_ne!(answer(b"broken").state, crate::DONE);
         assert_eq!(request(text, &|_, _| None), crate::REFUSED_ANSWER);
+    }
+
+    #[test]
+    fn a_drawing_and_the_parts_of_a_prelude_are_asked_for_by_name() {
+        let run = |input: &str, source: &[u8]| {
+            request(input.as_bytes(), &|kind, _| (kind == 3).then(|| source.to_vec()))
+        };
+        let limits = |numbers: &str| format!(r#"{{"operation":"drawing","limits":[{numbers}]}}"#);
+        let drawn = result(run(&limits("9, 9, 9, 9, 9, 9, 9, 99, 9"), b"<svg viewBox='0 0 9 9'/>"));
+        assert_eq!(drawn[0], 0);
+        assert_eq!(result(run(&limits("9, 9, 9, 9, 9, 9, 9, 9, 9"), b"<svg viewBox='0 0 9 9'/>"))[0], 1);
+        for numbers in ["9, 9, 9, 9, 9, 9, 9, 99", "-1, 9, 9, 9, 9, 9, 9, 99, 9"] {
+            assert_ne!(run(&limits(numbers), b"<svg/>").state, crate::DONE);
+        }
+
+        let ask = |name: &str, text: &str| {
+            let reply = result(run(&format!(r#"{{"operation":"{name}"}}"#), text.as_bytes()));
+            String::from_utf8_lossy(&reply).replace(|c: char| c.is_control(), " ")
+        };
+        let base = "let inset = 8\ncomponent Card() { Text(inset) }";
+        assert_eq!(ask("digest", "abc"), "e71fa2190541574b");
+        assert_eq!(ask("preludeSections", base), "");
+        assert!(ask("preludeSections", &format!("{base}\n//@family chat\nlet a = 1")).contains("chat"));
+        assert!(ask("preludeNames", base).contains("Card"));
+        assert!(ask("preludeWords", "Card(inset)").contains("inset"));
+        let pair = format!("{}\n{base}{}", base.len(), base.replace('8', "9"));
+        let changes = ask("preludeChanges", &pair);
+        assert!(changes.contains("inset") && changes.contains("Card"), "{changes}");
+        for name in ["digest", "preludeSections", "preludeNames", "preludeWords", "preludeChanges"] {
+            let named = format!(r#"{{"operation":"{name}"}}"#);
+            assert_ne!(run(&named, b"\xff").state, crate::DONE, "{name}");
+        }
+        assert_ne!(run(r#"{"operation":"preludeChanges"}"#, b"9\nabc").state, crate::DONE);
     }
 }

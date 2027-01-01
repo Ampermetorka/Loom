@@ -4,7 +4,7 @@ import LoomCore
 
 extension Value {
     var literal: String {
-        String(decoding: LoomCompiler.editorAnswer(#"{"operation":"valueText"}"#, LoomRustPacket(self).bytes), as: UTF8.self)
+        String(decoding: LoomCompilerCall.answer(#"{"operation":"valueText"}"#, LoomRustPacket(self).bytes), as: UTF8.self)
     }
 }
 
@@ -23,7 +23,7 @@ public enum EditorDesignPalette {
     private static let nightChrome = chrome(true)
 
     private static func chrome(_ dark: Bool) -> [String: ColorValue] {
-        (try? JSONDecoder().decode([String: ColorValue].self, from: Data(LoomCompiler.editorAnswer(#"{"operation":"editorColors","dark":\#(dark)}"#)))) ?? [:]
+        (try? JSONDecoder().decode([String: ColorValue].self, from: Data(LoomCompilerCall.answer(#"{"operation":"editorColors","dark":\#(dark)}"#)))) ?? [:]
     }
 
     private static func color(_ name: String, _ dark: Bool) -> ColorValue { chromeColors(dark: dark)[name] ?? ColorValue(0) }

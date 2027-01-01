@@ -8,7 +8,7 @@ use crate::{
     DONE, FAILED, FAILED_ANSWER, LoomBridgeAnswer, REFUSED, REFUSED_ANSWER,
     asset_values::{self, LoomAssetLimits},
     bytes, clock, find, free, gltf,
-    pixels, read, shader, signatures, spelling, split, svg, text_tools,
+    pixels, read, shader, signatures, spelling, split, text_tools,
     wire_bytes,
 };
 use loom_asset_values::document::{Limits, read as read_document};
@@ -270,10 +270,6 @@ extern "C" fn loom_compiler_run(call: Option<crate::page::host::Call>) -> LoomBr
         };
         ask(0, Vec::new()).map_or(REFUSED_ANSWER, |input| crate::compiler::request(&input, &ask))
     })
-}
-
-crate::border! {
-    answer loom_screen_inputs = crate::compiler::screens::inputs;
 }
 
 crate::border! {
@@ -734,20 +730,6 @@ extern "C" fn loom_text_link_batch(
                     })
                 })
             })
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_svg_compile(
-    source: *const u8,
-    length: usize,
-    limits: *const u64,
-    count: usize,
-) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        lend(source, length, |source| {
-            lend(limits, count, |limits| svg::compile(source, limits))
         })
     })
 }

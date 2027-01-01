@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 use crate::{LoomBridgeAnswer, bytes};
+use loom_compiler::Value;
 use loom_svg::{Limits, compile_counting};
 
 const DRAWN: u8 = 0;
@@ -64,8 +65,15 @@ fn encode(source: &[u8], limits: &[u64]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-pub(crate) fn compile(source: Option<&[u8]>, limits: Option<&[u64]>) -> LoomBridgeAnswer {
-    bytes(|| encode(source?, limits?))
+pub(crate) fn compile(limits: Option<&Value>, source: Option<Vec<u8>>) -> LoomBridgeAnswer {
+    let number = |value: &Value| match value {
+        Value::Int(number) => u64::try_from(*number).ok(),
+        _ => None,
+    };
+    bytes(|| {
+        let limits = limits?.as_list()?.iter().map(number).collect::<Option<Vec<_>>>()?;
+        encode(&source?, &limits)
+    })
 }
 
 #[cfg(test)]

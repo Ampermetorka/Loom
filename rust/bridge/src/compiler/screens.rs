@@ -1,4 +1,4 @@
-use super::Ask;
+use super::{Ask, documentation::Output};
 use loom_compiler::{
     ModuleSource, Prelude, Record, Value,
     command::driver::Profile,
@@ -123,50 +123,30 @@ pub(crate) fn build(config: &Record, ask: Ask<'_>) -> Option<Vec<u8>> {
     run(config, ask).unwrap_or_else(|error| encode([("error", error.as_str().into())]))
 }
 
-pub(crate) fn inputs(mode: u64, data: &[u8]) -> crate::LoomBridgeAnswer {
-    crate::bytes(|| {
-        if mode == 0 {
-            return Some(screen_build::digest(str::from_utf8(data).ok()?).into_bytes());
-        }
-        if mode >= 2 {
-            use super::documentation::Output;
-            let mut out = Output::default();
-            let text = str::from_utf8(data).ok()?;
-            match mode {
-                2 => {
-                    let sections: Vec<_> = Prelude::sources(text).collect();
-                    if sections.len() > 1 {
-                        out.text(sections[0].1);
-                        out.list(&sections[1..], |out, (name, body)| {
-                            out.text(name);
-                            out.text(body);
-                        });
-                    }
-                }
-                3 => out.list(Prelude::declared(text), Output::text),
-                4 => out.list(Prelude::identifiers(text), Output::text),
-                5 => {
-                    let (length, bodies) = text.split_once('\n')?;
-                    let (base, source) = bodies.split_at_checked(length.parse().ok()?)?;
-                    let (changed, reaching) = Prelude::changes(base, source);
-                    out.list(changed, Output::text);
-                    out.list(reaching, Output::text);
-                }
-                _ => return None,
+pub(crate) fn source(operation: &str, text: &str) -> Option<Vec<u8>> {
+    let mut out = Output::default();
+    match operation {
+        "digest" => return Some(screen_build::digest(text).into_bytes()),
+        "preludeSections" => {
+            let sections: Vec<_> = Prelude::sources(text).collect();
+            if sections.len() > 1 {
+                out.text(sections[0].1);
+                out.list(&sections[1..], |out, (name, body)| {
+                    out.text(name);
+                    out.text(body);
+                });
             }
-            return Some(out.0);
         }
-        let inputs = read(data)?
-            .as_list()?
-            .iter()
-            .map(Input::decode)
-            .collect::<Option<_>>()?;
-        let value = Value::list(
-            screen_build::cache_inputs(inputs)
-                .iter()
-                .map(Input::value)
-                .collect(),
-        );
-        Some(json::encode(&value)?.into_bytes())
-    })
+        "preludeNames" => out.list(Prelude::declared(text), Output::text),
+        "preludeWords" => out.list(Prelude::identifiers(text), Output::text),
+        "preludeChanges" => {
+            let (length, bodies) = text.split_once('\n')?;
+            let (base, source) = bodies.split_at_checked(length.parse().ok()?)?;
+            let (changed, reaching) = Prelude::changes(base, source);
+            out.list(changed, Output::text);
+            out.list(reaching, Output::text);
+        }
+        _ => return None,
+    }
+    Some(out.0)
 }

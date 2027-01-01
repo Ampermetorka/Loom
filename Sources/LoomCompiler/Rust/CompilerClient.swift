@@ -84,23 +84,11 @@ struct CompilerReply: Decodable {
                 return header
             } catch { return try? Array(JSONEncoder().encode(["error": String(describing: error)])) }
         }
-        let thread = Thread.current.threadDictionary, key = "LoomCompiler.resolve", previous = thread[key]
-        thread[key] = resolve
-        defer { thread[key] = previous }
-        return loom_compiler_run { _, kind, request, length in
-            var question = [UInt8](repeating: 0, count: length)
-            guard let resolve = Thread.current.threadDictionary["LoomCompiler.resolve"] as? (UInt32, [UInt8]) -> [UInt8]?,
-                  loom_bridge_read(request, &question, length), let bytes = resolve(kind, question) else { return }
-            _ = loom_page_answer(request, bytes, bytes.count)
-        }
+        return LoomCompilerCall.run(resolve)
     }
 }
 
 extension LoomCompiler {
-    package static func editorAnswer(_ request: String, _ value: [UInt8] = []) -> [UInt8] {
-        (try? CompilerReply.run(Array(request.utf8), fixture: { _ in value }).bytes()) ?? []
-    }
-
     public static func isModuleSource(_ source: String) -> Bool {
         (try? CompilerReply.request(["operation": "isModule", "source": source]).result) == true
     }

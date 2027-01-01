@@ -57,7 +57,7 @@ public enum LoomScreenBuild {
     }
 
     public static func digest(_ text: String) -> String {
-        String(decoding: (try? loom_screen_inputs(0, text, text.utf8.count).bytes()) ?? [], as: UTF8.self)
+        String(decoding: LoomCompilerCall.answer(#"{"operation":"digest"}"#, Array(text.utf8)), as: UTF8.self)
     }
 
     public static func identity(tool: URL, prelude: String?) -> String {

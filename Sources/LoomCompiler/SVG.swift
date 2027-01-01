@@ -1,6 +1,4 @@
-import CLoomBridge
 import Foundation
-import LoomBridge
 import LoomCore
 
 public struct SVGError: Error, CustomStringConvertible {
@@ -15,10 +13,9 @@ public enum LoomSVG {
     }
 
     static func compile(_ source: String, limits: VectorLimits, steps: inout Int) throws -> (vector: LoomVector, warnings: [String]) {
-        let input = Array(source.utf8)
-        let numbers = [limits.maxNodes, limits.maxPoints, limits.maxStops, limits.maxDepth, limits.maxGradients, limits.maxClips, limits.maxDash, limits.maxSourceBytes, limits.maxUseDepth].map { UInt64(clamping: $0) }
+        let numbers = [limits.maxNodes, limits.maxPoints, limits.maxStops, limits.maxDepth, limits.maxGradients, limits.maxClips, limits.maxDash, limits.maxSourceBytes, limits.maxUseDepth].map { String(max(0, $0)) }.joined(separator: ",")
         let unreadable = SVGError(message: "the picture could not be read")
-        guard let bytes = try? loom_svg_compile(input, input.count, numbers, numbers.count).bytes() else { throw unreadable }
+        let bytes = LoomCompilerCall.answer(#"{"operation":"drawing","limits":[\#(numbers)]}"#, Array(source.utf8))
         var reply = LoomRustReader(bytes)
         guard let status = reply.byte(), let measured = reply.integer(8) else { throw unreadable }
         steps += Int(clamping: measured)
@@ -30,14 +27,9 @@ public enum LoomSVG {
         }
 
         guard status == 0 else { throw SVGError(message: try text()) }
-        var at = 1 + 8 + 8
-        func decode(_ limits: VectorLimits) throws -> (LoomVector, Int) {
-            guard let length = reply.integer(8), let count = Int(exactly: length),
-                  reply.slice(count) != nil else { throw unreadable }
-            defer { at += count }
-            return try LoomVector.decode(bytes, from: at, limits: limits, checked: false)
-        }
-        guard let (vector, end) = try? decode(limits), end == at,
+        let start = 1 + 8 + 8
+        guard let length = reply.integer(8).flatMap(Int.init(exactly:)), reply.slice(length) != nil,
+              let (vector, end) = try? LoomVector.decode(bytes, from: start, limits: limits, checked: false), end == start + length,
               let warnings = reply.integer(8) else { throw unreadable }
         return (vector, try (0 ..< warnings).map { _ in try text() })
     }

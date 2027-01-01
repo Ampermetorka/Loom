@@ -141,7 +141,6 @@
     "loom_reel_take_ask",
     "loom_residual_motion",
     "loom_route_wheel",
-    "loom_screen_inputs",
     "loom_selection_lines",
     "loom_shader_glyph_plan",
     "loom_shader_source",
@@ -163,7 +162,6 @@
     "loom_stack_swipe",
     "loom_stack_unlock",
     "loom_style_kind_flags",
-    "loom_svg_compile",
     "loom_swipe_target",
     "loom_text_image_place",
     "loom_text_lay",
@@ -300,7 +298,6 @@
     "loom_reel_take_ask",
     "loom_residual_motion",
     "loom_route_wheel",
-    "loom_screen_inputs",
     "loom_selection_lines",
     "loom_shader_glyph_plan",
     "loom_shader_source",
@@ -322,7 +319,6 @@
     "loom_stack_swipe",
     "loom_stack_unlock",
     "loom_style_kind_flags",
-    "loom_svg_compile",
     "loom_swipe_target",
     "loom_text_image_place",
     "loom_text_link_batch",
@@ -394,7 +390,5 @@
     "clock_gettime",
     "proc_pid_rusage"
   ],
-  "selectors": [
-    "loom_screen_inputs.mode"
-  ]
+  "selectors": []
 }
