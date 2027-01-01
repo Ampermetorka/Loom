@@ -40,7 +40,7 @@ pub(crate) struct Spec {
     pub shape: ShapeDef,
     pub form: Form,
     pub explicit_form: Option<Form>,
-    pub pose: Pose,
+    pub scale: V,
     pub size: V,
 }
 
@@ -60,6 +60,13 @@ struct Live {
 impl Live {
     fn follows(&self) -> bool {
         self.spec.body.body_type == BodyType::Kinematic && !self.driven
+    }
+
+    fn way_to(&self, world: &World, place: Matrix) -> (V3, V3) {
+        let now = world.transform(self.handle);
+        let turn = quat_axis_angle(rotation(place) * now.q.conjugate());
+        let turn = if turn.len() > 1e-6 { turn } else { V3::ZERO };
+        (V3::from_array(xyz(place[3])) - now.p, turn)
     }
 }
 
@@ -989,17 +996,13 @@ impl Bodies {
         for item in live.iter().filter(|item| item.follows()) {
             let Some(i) = t.resolve(item.id) else { continue };
             let place = t.travelled(i, time);
-            let now = world.transform(item.handle);
-            let to = V3::from_array(xyz(place[3]));
-            let way = to - now.p;
+            let (way, turn) = item.way_to(world, place);
             if t.crossed_wrap(i, way) {
-                world.set_transform(item.handle, to, rotation(place));
+                world.set_transform(item.handle, V3::from_array(xyz(place[3])), rotation(place));
                 world.set_linear_velocity(item.handle, V3::ZERO);
                 world.set_angular_velocity(item.handle, V3::ZERO);
                 continue;
             }
-            let turn = quat_axis_angle(rotation(place) * now.q.conjugate());
-            let turn = if turn.len() > 1e-6 { turn } else { V3::ZERO };
             world.set_linear_velocity(item.handle, way * (1. / dt));
             world.set_angular_velocity(item.handle, turn * (1. / dt));
         }
@@ -1205,6 +1208,12 @@ impl Bodies {
         t.physics_awake = self.grab.is_some();
         for item in &mut self.live {
             if !item.driven {
+                if item.follows()
+                    && let Some(i) = t.resolve(item.id)
+                {
+                    let (way, turn) = item.way_to(world, t.travelled(i, time));
+                    t.physics_awake |= way.len().max(turn.len()) > 1e-3;
+                }
                 continue;
             }
             let moving = world.is_awake(item.handle);
@@ -1221,7 +1230,7 @@ impl Bodies {
             {
                 v.draw(t, xf);
             }
-            let transform = matrix(xf, item.spec.pose.scale);
+            let transform = matrix(xf, item.spec.scale);
             t.physics_awake |= awake;
             if t.driven.insert(item.id, transform) != Some(transform) {
                 t.queue(item.id.index as usize);

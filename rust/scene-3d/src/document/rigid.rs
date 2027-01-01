@@ -218,7 +218,7 @@ impl Record<'_> {
             shape,
             form,
             explicit_form,
-            pose: node.pose,
+            scale: node.pose.scale,
             size: node.size,
         })
     }

@@ -104,7 +104,7 @@ fn cross_attachment_and_broken_physics_match_a_fresh_rest_pose() {
             shape: ShapeDef::default(),
             form: rigid::Form::Box,
             explicit_form: None,
-            pose,
+            scale: pose.scale,
             size: d.nodes[1].size,
         };
         d.bodies.specs.insert(1, spec);

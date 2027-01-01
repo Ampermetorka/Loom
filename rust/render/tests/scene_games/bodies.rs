@@ -430,6 +430,55 @@ Scene3D(camera: .ortho(size: 10), gravity: [0, 0, 0]) {
 }
 
 #[test]
+fn fallen_crates_stay_where_they_are_when_the_list_before_them_gets_shorter() {
+    let bytes = compile(
+        r#"
+state crates = ["a", "b", "c"]
+on take() { crates = ["b", "c"] }
+Scene3D(camera: .ortho(size: 10), gravity: [0, -10, 0]) {
+    Mesh(.box).size([20, 1, 4]).position([0, -0.5, 0]).body3d(.static).id("floor")
+    for crate, i in crates key crate {
+        Mesh(.box).position([i * 2, 4, 0]).rotation([0, i * 10, 0]).body3d(.dynamic).id(crate)
+    }
+}.frame(height: 300)
+"#,
+    );
+    for frames in [30, 240] {
+        let mut game = Game::open(&bytes, Trust::App);
+        game.run(frames);
+        let before = ["b", "c"].map(|id| game.body(id));
+        game.send("take", &[]);
+        assert_eq!(["b", "c"].map(|id| game.body(id)), before);
+        game.run(240);
+        near(game.at("b")[0], 2., 0.01);
+        near(game.at("c")[1], 0.5, 0.01);
+    }
+}
+
+#[test]
+fn a_kinematic_body_reaches_its_new_place_in_a_scene_at_rest() {
+    let bytes = compile(
+        r#"
+state open = false
+Scene3D(camera: .ortho(size: 10), gravity: [0, 0, 0]) {
+    Mesh(.box).position([open ? 30 : 0, 1, 0]).rotation([0, open ? 90 : 0, 0]).body3d(.kinematic).id("door")
+    Group { Mesh(.box).body3d(.kinematic).id("handle") }.position([open ? 4 : 0, 3, 0])
+    Mesh(.box).position([open ? 3 : 0, 5, 0]).body3d(.kinematic, velocity: [0, 1, 0]).id("bird")
+}.frame(height: 300)
+"#,
+    );
+    let mut game = Game::open(&bytes, Trust::App);
+    game.run(60);
+    game.set("open", Input::Bool(true));
+    for _ in 0..60 {
+        game.tick(1. / 120.);
+    }
+    near(game.at("door")[0], 30., 1e-3);
+    near(game.at("handle")[0], 4., 1e-3);
+    near(game.at("bird")[0], 0., 1e-3);
+}
+
+#[test]
 fn a_static_body_moves_with_the_animation_of_its_node() {
     for depth in ["4", "open ? 6 : 4"] {
         let bytes = compile(&format!(
