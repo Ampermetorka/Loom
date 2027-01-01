@@ -869,8 +869,8 @@ impl Page<'_> {
             return Ok(());
         }
         self.safely(|page| {
-            page.follow_row(surface, host)?;
-            page.check_row(surface, host)
+            page.check_row(surface, host)?;
+            page.follow_row(surface, host)
         })
     }
 
@@ -898,11 +898,15 @@ impl Page<'_> {
 
     fn check_row(&mut self, surface: Surface, host: &mut (impl TextHost + AccessHost)) -> Result<()> {
         let Some(drag) = self.layout.row_drag.as_deref() else { return Ok(()) };
-        let row = self.layout.live(drag.id).map(|row| self.layout.instance_of(row));
-        let is_busy = row.map_or(Ok(false), |row| access::waits(&self.session, row))?;
         let is_landing = drag.row.drag.phase() == Phase::Landing;
+        let blocked = if !is_landing && let Some(row) = self.layout.live(drag.id) {
+            access::waits(&self.session, self.layout.instance_of(row))?
+                || !access::is_movable(&self.session, &self.layout, row)?
+        } else {
+            false
+        };
         let is_current = if is_landing { self.place(drag).is_some() } else { self.is_current(drag) };
-        match drag.row.drag.fate(is_busy, is_current) {
+        match drag.row.drag.fate(blocked, is_current) {
             Fate::Continue => Ok(()),
             Fate::Revert => self.cancel_row(surface, host).map(|_| ()),
             Fate::End => {

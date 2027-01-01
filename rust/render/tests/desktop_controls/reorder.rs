@@ -344,6 +344,33 @@ fn a_list_scrolls_while_the_pointer_is_past_its_edge() {
 }
 
 #[test]
+fn a_strip_stops_scrolling_when_the_dragged_chip_becomes_fixed() {
+    let mut screen = open(r#"
+        state pending = false
+        VStack(spacing: 0) {
+            ScrollView(.horizontal) { HStack(spacing: 0) {
+                for chip in range(12) key chip {
+                    Rect().frame(width: 50, height: 40).moveDisabled(pending).id("chip.\(chip)")
+                }.onMove { emit("move", from, to) }
+            } }.frame(width: 200, height: 40).id("strip")
+            Spacer()
+        }"#);
+    screen.down(25., 20.);
+    screen.pull(220., 20.);
+    assert_eq!(screen.offset("strip").x, 20.);
+    screen.now += 0.06;
+    screen.surface.now = screen.now;
+    screen.set("pending", Input::Bool(true));
+    screen.frame_at(screen.now + 0.06);
+    assert_eq!(screen.offset("strip").x, 20.);
+    assert!(!screen.page.is_reordering());
+    screen.drop_at(220., 20.);
+    assert!(screen.events.is_empty());
+    screen.set("pending", Input::Bool(false));
+    assert_eq!(screen.id_at(5., 20.), "chip.0");
+}
+
+#[test]
 fn a_strip_scrolls_while_the_pointer_is_past_its_edge() {
     let mut screen = open(r#"
         VStack(alignment: .leading, spacing: 0) {
