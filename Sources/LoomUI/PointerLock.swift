@@ -92,6 +92,7 @@ extension LoomPointerLockHost {
     }
 
     func pointerLockMouseDown(_ event: LoomInputEvent, at p: CGPoint) {
+        guard runtime.trust == .app || !LoomDeveloperInput.matches(event) else { return }
         guard let window,
               LoomPointerLockBridge.canBegin(
                 lookHandlers: runtime.lookHandlers,

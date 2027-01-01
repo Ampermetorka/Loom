@@ -3,7 +3,7 @@ import LoomCore
 
 extension LoomView {
     @_spi(LoomTools) public func tap(_ element: Element, at local: CGPoint? = nil) {
-        activate(element, at: local)
+        runtime.withoutDirectInput { activate(element, at: local) }
     }
 
     @_spi(LoomTools) public func findTappable(_ query: String) -> Element? {
@@ -54,11 +54,13 @@ extension LoomView {
     }
 
     @_spi(LoomTools) public func automationType(_ input: String, into element: Element) -> Bool {
-        if !element.style.secretField.isEmpty { return automationTypeSecret(input, into: element) }
-        guard AutomationActionPolicy.canType(visible: automationVisible(element), disabled: element.style.disabled,
-                                             isTextField: element.kind == .textField || element.kind == .searchField,
-                                             hasBindingOrChange: element.style.binding != nil || element.style.onChange != nil) else { return false }
-        return runtime.write(.string(element.style.text + input), to: element)
+        runtime.withoutDirectInput {
+            if !element.style.secretField.isEmpty { return automationTypeSecret(input, into: element) }
+            guard AutomationActionPolicy.canType(visible: automationVisible(element), disabled: element.style.disabled,
+                                                 isTextField: element.kind == .textField || element.kind == .searchField,
+                                                 hasBindingOrChange: element.style.binding != nil || element.style.onChange != nil) else { return false }
+            return runtime.write(.string(element.style.text + input), to: element)
+        }
     }
 
     func activate(_ e: Element, directInput: Bool = false, action: Int32? = nil, at local: CGPoint? = nil) {

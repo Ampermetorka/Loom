@@ -2260,6 +2260,8 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
     }
 
     public override func rightMouseDown(with event: NSEvent) {
+        let suppressed = suppressDirectInputIfNeeded(event)
+        defer { if suppressed { runtime.endSuppressingDirectInput() } }
         releasePointerLock()
         let point = convert(event.locationInWindow, from: nil)
         if onHostSecondaryPointer?(event, point) == true { return }
@@ -2382,6 +2384,8 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
     }
 
     public override func mouseDown(with event: NSEvent) {
+        let suppressed = suppressDirectInputIfNeeded(event)
+        defer { if suppressed { runtime.endSuppressingDirectInput() } }
         if scenePress {
             scenePress = false
             _ = rustPage?.scenePointer(8, .zero)
@@ -2612,6 +2616,8 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
     }
 
     public override func mouseUp(with event: NSEvent) {
+        let suppressed = suppressDirectInputIfNeeded(event)
+        defer { if suppressed { runtime.endSuppressingDirectInput() } }
         if let pluginPress { self.pluginPress = nil; _ = pluginPress.mouseUp(self, at: convert(event.locationInWindow, from: nil)); return }
         let pageInput = rustDeferredLayout || rustPress
         if pageInput, hostTakesPagePointer(event) { return }
@@ -2733,6 +2739,8 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
 
     public func routeGameKey(_ event: LoomInputEvent, down: Bool) {
         guard let event = event as? NSEvent else { return }
+        let suppressed = suppressDirectInputIfNeeded(event)
+        defer { if suppressed { runtime.endSuppressingDirectInput() } }
         guard !down || allowsKeys else { return }
         if down, event.keyCode == 53 { releasePointerLock() }
         if pluginOrSceneKey(event, down: down) { return }
@@ -2745,6 +2753,8 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
     public override func keyUp(with event: NSEvent) { if !pluginOrSceneKey(event, down: false) { super.keyUp(with: event) } }
 
     public override func keyDown(with event: NSEvent) {
+        let suppressed = suppressDirectInputIfNeeded(event)
+        defer { if suppressed { runtime.endSuppressingDirectInput() } }
         guard allowsKeys else { return }
         if event.keyCode == 53, rustPress { return cancelPressForReorder() }
         if documentTextInput != nil { return super.keyDown(with: event) }

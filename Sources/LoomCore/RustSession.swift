@@ -719,9 +719,27 @@ public final class LoomRustSession {
     public var isHandlingDirectInput: Bool { pageSession?.directInput == true }
     public private(set) var userActions: UInt64 = 0
     public private(set) var userActionUptime: Double = 0
+    private var directInputSuppressed = 0
+    package var isDirectInputSuppressed: Bool { directInputSuppressed > 0 }
+
+    package func beginSuppressingDirectInput() { directInputSuppressed += 1 }
+    package func endSuppressingDirectInput() { directInputSuppressed -= 1 }
+
+    package func withoutDirectInput<T>(_ body: () throws -> T) rethrows -> T {
+        guard trust != .app else { return try body() }
+        beginSuppressingDirectInput()
+        defer { endSuppressingDirectInput() }
+        return try body()
+    }
 
     func countUserAction() {
+        guard directInputSuppressed == 0 else { return }
         userActions &+= 1
+        userActionUptime = ProcessInfo.processInfo.systemUptime
+    }
+
+    func refreshUserActionUptime() {
+        guard directInputSuppressed == 0 else { return }
         userActionUptime = ProcessInfo.processInfo.systemUptime
     }
 
@@ -737,9 +755,10 @@ public final class LoomRustSession {
             }) { return }
         }
         #endif
+        let direct = directInput && directInputSuppressed == 0
         traceInput?("input", String(action), [.string(element?.style.id ?? "")] + arguments)
-        if directInput { countUserAction() }
-        dispatchAction(action, on: element, locals: element?.actionLocals(action, arguments) ?? arguments, directInput: directInput)
+        if direct { countUserAction() }
+        dispatchAction(action, on: element, locals: element?.actionLocals(action, arguments) ?? arguments, directInput: direct)
     }
 
     private func dispatchAction(_ action: Int32, on element: Element?, locals: [Value], directInput: Bool = false) {
@@ -1149,6 +1168,7 @@ public final class LoomRustSession {
     private let id: UInt64
     private var runtime: LoomRustSession? { opening == .borrowed ? nil : self }
     private(set) var directInput = false
+    private var countedPress = false
     private struct PageCallKey: Hashable { let request: UInt64, branch: Int }
     private var pageCalls: [PageCallKey: LoomCallToken] = [:]
     private typealias Subscription = (id: UInt64, args: [Value], cancel: (() -> Void)?)
@@ -1815,7 +1835,7 @@ public final class LoomRustSession {
             actions.append { [request, branch, slot] in
                 if kind == 0, self.request([.string("awaiting"), .int(Int(request)), .int(branch)]) == nil { return }
                 let outer = self.directInput
-                self.directInput = tag >= 128
+                self.directInput = tag >= 128 && self.runtime?.isDirectInputSuppressed != true
                 defer { self.directInput = outer }
                 if kind == 2, name.hasPrefix("scroll.") {
                     self.pendingScroll = true
@@ -1831,7 +1851,28 @@ public final class LoomRustSession {
         }
         guard reply != nil || reader.isAtEnd else { return nil }
         failure = nil
-        if command.first != .string("send"), activated || !changed.isEmpty && command.dropFirst().first?.asList?.first?.asInt.map({ $0 == 0 || $0 == 1 }) == true { runtime?.countUserAction() }
+        let isPointer = command.first == .string("pointer") || command.first == .string("pointerWithRipples") || command.first == .string("pointerDown")
+        let pointerKind = isPointer ? command.dropFirst().first?.asList?.first?.asInt : nil
+        if pointerKind == 0 || pointerKind == 7 { countedPress = false }
+        if command.first != .string("send"), runtime?.isDirectInputSuppressed != true {
+            if pointerKind == 0 {
+                if activated || !changed.isEmpty {
+                    countedPress = true
+                    runtime?.countUserAction()
+                }
+            } else if pointerKind == 1 {
+                let already = countedPress
+                countedPress = false
+                if activated || !changed.isEmpty {
+                    if !already { runtime?.countUserAction() }
+                    else if activated { runtime?.refreshUserActionUptime() }
+                }
+            } else if activated {
+                runtime?.countUserAction()
+            }
+        } else if pointerKind == 1 {
+            countedPress = false
+        }
         if !changed.isEmpty { dirty = true; changesFromRender = command.first == .string("render") }
         let pageID = actions.isEmpty ? nil : handle?.id
         schedule(deadline)

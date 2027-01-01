@@ -165,7 +165,7 @@ impl<'doc> Page<'doc> {
                 });
             }
         } else if has_change {
-            events.push(Event::UserActivation {
+            events.push(Event::ActivateWith {
                 instance,
                 property: ON_CHANGE,
                 arguments: &args,

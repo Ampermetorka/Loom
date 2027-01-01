@@ -88,15 +88,18 @@ extension Document {
 
     public func automationTap(_ element: Element, at local: CGPoint? = nil) -> Bool {
         if let view = self as? LoomView { return view.automationTap(element, at: local) }
-        guard let session = rowSession, automationReach(element).isVisible else { return false }
-        if element.style.disabled && element.kind == .button { return true }
-        guard takesTap(element) else { return element.style.disabled }
-        guard LoomPointerPress.canActivate(element, isBusy: session.hasBusy && element.isInBusySubtree) else { return false }
-        guard session.writeToggle(element, to: element.style.value == 0), let action = element.style.onTap else { return true }
-        let frame = element.frame, point = local ?? CGPoint(x: frame.width / 2, y: frame.height / 2)
-        let place = [point.x, point.y, frame.minX + point.x, frame.minY + point.y].map { Value.double(Double($0)) }
-        session.perform(action: action, on: element, arguments: element.style.tapPoint ? place + [LoomPlatformView.keyModifiers([])] : [])
-        return true
+        guard let session = rowSession else { return false }
+        return session.withoutDirectInput {
+            guard automationReach(element).isVisible else { return false }
+            if element.style.disabled && element.kind == .button { return true }
+            guard takesTap(element) else { return element.style.disabled }
+            guard LoomPointerPress.canActivate(element, isBusy: session.hasBusy && element.isInBusySubtree) else { return false }
+            guard session.writeToggle(element, to: element.style.value == 0), let action = element.style.onTap else { return true }
+            let frame = element.frame, point = local ?? CGPoint(x: frame.width / 2, y: frame.height / 2)
+            let place = [point.x, point.y, frame.minX + point.x, frame.minY + point.y].map { Value.double(Double($0)) }
+            session.perform(action: action, on: element, arguments: element.style.tapPoint ? place + [LoomPlatformView.keyModifiers([])] : [])
+            return true
+        }
     }
 
     public func automationType(_ text: String, into element: Element) -> Bool {
@@ -105,7 +108,8 @@ extension Document {
               AutomationActionPolicy.canType(visible: automationReach(element).isVisible, disabled: element.style.disabled,
                                              isTextField: element.kind == .textField || element.kind == .searchField,
                                              hasBindingOrChange: element.style.binding != nil || element.style.onChange != nil) else { return false }
-        return rowSession?.write(.string(element.style.text + text), to: element) == true
+        guard let session = rowSession else { return false }
+        return session.withoutDirectInput { session.write(.string(element.style.text + text), to: element) }
     }
 }
 
