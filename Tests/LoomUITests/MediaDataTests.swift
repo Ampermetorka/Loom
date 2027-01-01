@@ -48,8 +48,8 @@ final class MediaDataTests: XCTestCase {
         Data("{\"v\":\"5.7.4\",\"fr\":60,\"ip\":0,\"op\":\(frames),\"w\":64,\"h\":64,\"layers\":[]}".utf8)
     }
 
-    private func view(_ source: String) throws -> LoomView {
-        let view = try loomView(source, width: 200, height: 100)
+    private func view(_ source: String) throws -> LoomMacPageView {
+        let view = try openPage(source, width: 200, height: 100)
         view.media = { [unowned self] e, _ in
             guard LoomMediaSource(e.style.image)?.kind == "lottie" else { return nil }
             let m = MockLottieMedia()
@@ -154,7 +154,7 @@ final class MediaDataTests: XCTestCase {
     func testHostedLayersReloadRegisteredBytesAndSendPlaybackEventsInAView() throws {
         let source = LoomMediaData.register(mockJSON(60), id: id)
         var layers: [MockLottieLayer] = []
-        let view = LoomView(document: try LoomCompiler.compile("""
+        let view = openPage(document: try LoomCompiler.compile("""
         state frames = 0
         state hits = []
         state taps = 0

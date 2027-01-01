@@ -378,6 +378,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     }
 
     private func show(_ document: Document, on page: Page, _ context: LoomUIContext) {
+        watchMediaData()
         renderer.glassFactory = context.makeGlass
         renderer.glassGroupFactory = context.makeGlassGroup
         display.providesTextFields = context.makeNativeControl != nil && context.nativeControls.contains(.textField)
@@ -1181,6 +1182,21 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         undress(control.view)
         releasedNatives.add(element)
         return control.view
+    }
+
+    private func watchMediaData() {
+        NotificationCenter.default.removeObserver(self, name: LoomMediaData.didChange, object: nil)
+        guard session.document.has(.media) else { return }
+        NotificationCenter.default.addObserver(self, selector: #selector(mediaDataChanged(_:)), name: LoomMediaData.didChange, object: nil)
+    }
+    @objc private func mediaDataChanged(_ notification: Notification) {
+        guard let id = notification.userInfo?[LoomMediaData.changedIDKey] as? String else { return }
+        for element in slots.elements where LoomMediaSource(element.style.image)?.dataID == id {
+            (element.renderObject as? LoomNativeControl)?.update(element, theme: text.theme, animated: true)
+            if let hosted = element.renderObject as? LoomHostedLayer {
+                LoomLayerTransaction.still { hosted.update(element, size: hosted.layer.bounds.size, scale: text.scale, space: LoomRasterSpace.of(window), theme: text.theme) }
+            }
+        }
     }
 
     private func releaseSlots() {
