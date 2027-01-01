@@ -479,13 +479,16 @@ impl Parts {
 }
 
 impl Stage {
-    fn step_items(&mut self, previous: usize) -> Vec<Item> {
-        if previous <= 1 { return Vec::new(); }
+    fn step_items(&mut self, previous: usize) -> (Vec<Item>, Option<Rc<Frame>>) {
+        if previous <= 1 { return (Vec::new(), None); }
         let capacity = previous.min(super::MIN_SHRUNK_ITEMS).next_power_of_two();
         if let Some(index) = self.spares.iter().position(|f| f.items.capacity() == capacity && f.stops.capacity() == 0) {
-            return self.spares.swap_remove(index).items;
+            let mut spare = self.spares.swap_remove(index);
+            if let Some(frame) = Rc::get_mut(&mut spare) {
+                return (take(&mut frame.items), Some(spare));
+            }
         }
-        Vec::with_capacity(capacity)
+        (Vec::with_capacity(capacity), None)
     }
 
     pub(super) fn can_play(&self) -> bool {
@@ -878,15 +881,16 @@ impl Part {
             (self.due, self.follows) = due(time, self.wait);
             return true;
         }
-        let kept = stage(|s| {
+        let (kept, spare) = stage(|s| {
             s.start(self.clip);
             s.preparing = source.scroll.as_ref().filter(|scroll| scroll.band.items.contains(&self.items.start))
                 .and_then(|_| source.frame.as_ref()?.strip.as_ref()).map(super::scroll::Strip::coverage);
             s.parts.open = Some(0);
             let previous = self.shown.as_ref().map_or_else(|| self.items.len(), |last| last.items().len());
             let kept = take(&mut s.frame);
-            s.frame.items = s.step_items(previous);
-            kept
+            let (items, spare) = s.step_items(previous);
+            s.frame.items = items;
+            (kept, spare)
         });
         self.wait = match &mut self.draw {
             Draw::Replacement | Draw::Arrival(..) => f64::INFINITY,
@@ -972,7 +976,7 @@ impl Part {
             self.due = f64::INFINITY;
             return true;
         }
-        self.shown = Some(Scene::of(frame));
+        self.shown = Some(Scene::of_step(frame, spare));
         (self.due, self.follows) = due(time, self.wait);
         holds
     }
@@ -1145,6 +1149,16 @@ impl Scene {
             });
         }
         Some((moving.is_some(), visible))
+    }
+
+    fn of_step(frame: Frame, spare: Option<Rc<Frame>>) -> Self {
+        if let Some(mut storage) = spare && let Some(slot) = Rc::get_mut(&mut storage) {
+            *slot = frame;
+            let mut scene = Self::default();
+            scene.frame = Some(storage);
+            return scene;
+        }
+        Self::of(frame)
     }
 
     pub(super) fn of(frame: Frame) -> Self {
@@ -1463,15 +1477,42 @@ fn a_step_reuses_a_small_matching_spare_and_leaves_the_page_buffer_alone() {
     let mut stage = Stage::default();
     let items = Vec::with_capacity(32);
     let buffer = items.as_ptr();
-    stage.spares.push(Frame { items, ..Default::default() });
-    stage.spares.push(Frame { items: Vec::with_capacity(1024), ..Default::default() });
-    let next = stage.step_items(30);
+    let small = Rc::new(Frame { items, snapshot: 42, ..Default::default() });
+    let address = Rc::as_ptr(&small);
+    stage.spares.push(small);
+    stage.spares.push(Rc::new(Frame { items: Vec::with_capacity(1024), ..Default::default() }));
+    let (next, spare) = stage.step_items(30);
     assert_eq!(next.as_ptr(), buffer);
     assert!(next.is_empty());
+    let shown = Scene::of_step(Frame { items: next, ..Default::default() }, spare);
+    let frame = shown.frame.as_ref().unwrap();
+    assert_eq!(Rc::as_ptr(frame), address);
+    assert_eq!(frame.snapshot, 0);
     assert_eq!(stage.spares.len(), 1);
     assert_eq!(stage.spares[0].items.capacity(), 1024);
-    assert_eq!(stage.step_items(usize::MAX).capacity(), super::MIN_SHRUNK_ITEMS);
-    assert_eq!(stage.step_items(0).capacity(), 0);
+    assert_eq!(stage.step_items(usize::MAX).0.capacity(), super::MIN_SHRUNK_ITEMS);
+    assert_eq!(stage.step_items(0).0.capacity(), 0);
+}
+
+#[test]
+fn a_shared_or_observed_frame_cannot_become_step_storage() {
+    let mut stage = Stage::default();
+    stage.frame.items = Vec::with_capacity(64);
+    let shared = Rc::new(Frame { items: Vec::with_capacity(32), snapshot: 42, ..Default::default() });
+    stage.recycle(shared.clone());
+    assert!(stage.spares.is_empty());
+    assert_eq!(shared.snapshot, 42);
+    let observer = Rc::downgrade(&shared);
+    stage.recycle(shared);
+    assert!(observer.upgrade().is_none());
+    assert!(stage.spares.is_empty());
+    let unique = Rc::new(Frame { items: Vec::with_capacity(32), snapshot: 7, ..Default::default() });
+    let address = Rc::as_ptr(&unique);
+    stage.recycle(unique);
+    let (items, spare) = stage.step_items(30);
+    assert_eq!(items.capacity(), 32);
+    assert_eq!(Rc::as_ptr(spare.as_ref().unwrap()), address);
+    assert_eq!(stage.frame.items.capacity(), 64);
 }
 
 #[test]
