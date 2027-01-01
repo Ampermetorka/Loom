@@ -88,7 +88,16 @@ impl Codegen<'_> {
     pub(super) fn similar_view(&self, name: &str, scope: &Scope) -> String {
         let own = self.file.components.keys().filter(|_| scope.module() == 0);
         let own = own.filter(|other| other.chars().all(|c| c.is_alphanumeric() || c == '_'));
-        nearest_name(name, own.map(String::as_str).chain(super::views::VIEWS))
+        let near = nearest_name(name, own.map(String::as_str).chain(super::views::VIEWS));
+        if !near.is_empty() {
+            return near;
+        }
+        match name {
+            "Column" => "; write VStack for a column".into(),
+            "Row" => "; write HStack for a row".into(),
+            "Box" => "; write ZStack to layer views".into(),
+            _ => String::new(),
+        }
     }
 
     pub(super) fn similar_function(&self, name: &str, module: i32) -> String {

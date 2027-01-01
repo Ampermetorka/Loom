@@ -1286,6 +1286,7 @@ impl Codegen<'_> {
                 let known = PropKey::named(&m.name).is_some() || features::find(Kind::Modifier, &m.name).is_some();
                 if !known {
                     let hint = match m.name.as_str() {
+                        "alpha" => ": write .opacity(0.5) for half opacity".into(),
                         "lineSpacing" => ": write .lineHeight(1.4) as a multiple or .lineHeight(points: 20)".into(),
                         _ => similar_modifiers(&m.name),
                     };

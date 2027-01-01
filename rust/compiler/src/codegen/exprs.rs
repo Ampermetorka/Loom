@@ -777,7 +777,13 @@ impl Codegen<'_> {
                 let suggestion = if self.user_functions.contains_key(&self.symbol(function, scope.module())) {
                     format!("; write {function}({owner})")
                 } else {
-                    format!(": a value takes only functions of the standard library, as in {owner}.upper()")
+                    match (function, args.len()) {
+                        ("includes", 1) => format!("; write {owner}.contains(…)"),
+                        ("toUpperCase", 0) => format!("; write {owner}.upper()"),
+                        ("toLowerCase", 0) => format!("; write {owner}.lower()"),
+                        ("toString", 0) => format!("; write {owner}.str()"),
+                        _ => format!(": a value takes only functions of the standard library, as in {owner}.upper()"),
+                    }
                 };
                 return Err(error(format!("unknown function {function} on {owner}{suggestion}"), Some(l)));
             }

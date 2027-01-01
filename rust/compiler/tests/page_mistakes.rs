@@ -319,3 +319,87 @@ fn a_first_value_after_a_colon_names_the_equals_sign() {
     }
     accept(&["state n = 1\nText(\"a\")", "state n: int = 1\nText(\"a\")"]);
 }
+
+#[test]
+fn includes_names_contains() {
+    expect(&[("state xs = [1]\nText(xs.includes(1))", "2:6: unknown function includes on xs; write xs.contains(…)")]);
+    accept(&["state xs = [1]\nText(xs.contains(1))"]);
+}
+
+#[test]
+fn upper_case_names_upper() {
+    expect(&[("state s = \"a\"\nText(s.toUpperCase())", "2:6: unknown function toUpperCase on s; write s.upper()")]);
+    accept(&["state s = \"a\"\nText(s.upper())"]);
+}
+
+#[test]
+fn lower_case_names_lower() {
+    expect(&[("state s = \"A\"\nText(s.toLowerCase())", "2:6: unknown function toLowerCase on s; write s.lower()")]);
+    accept(&["state s = \"A\"\nText(s.lower())"]);
+}
+
+#[test]
+fn to_string_names_str() {
+    expect(&[("state n = 1\nText(n.toString())", "2:6: unknown function toString on n; write n.str()")]);
+    accept(&["state n = 1\nText(n.str())"]);
+}
+
+#[test]
+fn column_names_the_vertical_stack() {
+    expect(&[("Column { Text(\"a\") }", "1:1: unknown view Column; write VStack for a column")]);
+    accept(&["VStack { Text(\"a\") }", "component Column() { Text(\"a\") }\nColumn()"]);
+}
+
+#[test]
+fn row_names_the_horizontal_stack() {
+    expect(&[("Row { Text(\"a\") }", "1:1: unknown view Row; write HStack for a row")]);
+    accept(&["HStack { Text(\"a\") }", "component Row() { Text(\"a\") }\nRow()"]);
+}
+
+#[test]
+fn row_suggests_the_pages_rows_component_before_hstack() {
+    expect(&[("component Rows() { Text(\"a\") }\nRow()", "2:1: unknown view Row (did you mean Rows?)")]);
+}
+
+#[test]
+fn column_suggests_the_pages_columns_component_before_vstack() {
+    expect(&[(
+        "component Columns() { Text(\"a\") }\nColumn()",
+        "2:1: unknown view Column (did you mean Columns?)",
+    )]);
+}
+
+#[test]
+fn box_names_the_layered_stack() {
+    expect(&[("Box { Text(\"a\") }", "1:1: unknown view Box; write ZStack to layer views")]);
+    accept(&["ZStack { Text(\"a\") }", "component Box() { Text(\"a\") }\nBox()"]);
+}
+
+#[test]
+fn alpha_names_opacity() {
+    expect(&[("Text(\"a\").alpha(0.5)", "1:11: unknown modifier .alpha: write .opacity(0.5) for half opacity")]);
+    accept(&["Text(\"a\").opacity(0.5)"]);
+}
+
+#[test]
+fn a_comment_after_a_view_is_not_a_decrement() {
+    expect(&[("Text(\"a\") -- title", "1:11: a comment starts with //, not --")]);
+    accept(&["Text(\"a\") // title"]);
+}
+
+#[test]
+fn a_built_in_view_one_letter_away_wins_over_a_component_two_letters_away() {
+    expect(&[
+        ("component Buttons() { Text(\"a\") }\nButon(\"b\") { }", "2:1: unknown view Buton (did you mean Button?)"),
+        ("component Sliders() { Text(\"a\") }\nSlder(\"b\")", "2:1: unknown view Slder (did you mean Slider?)"),
+        ("component Toggles() { Text(\"a\") }\nTogle()", "2:1: unknown view Togle (did you mean Toggle?)"),
+        ("component Spacers() { Text(\"a\") }\nSpacr()", "2:1: unknown view Spacr (did you mean Spacer?)"),
+        ("component TextFields() { Text(\"a\") }\nTextFild()", "2:1: unknown view TextFild (did you mean TextField?)"),
+        ("component VStacks() { Text(\"a\") }\nVStak()", "2:1: unknown view VStak (did you mean VStack?)"),
+    ]);
+}
+
+#[test]
+fn equally_close_view_names_keep_the_alphabetical_tiebreaker() {
+    expect(&[("component Buxton() { Text(\"a\") }\nButon()", "2:1: unknown view Buton (did you mean Button?)")]);
+}

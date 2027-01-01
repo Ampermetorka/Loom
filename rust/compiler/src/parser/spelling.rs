@@ -197,7 +197,8 @@ impl Page<'_> {
         let at = self.at;
         let starts = at.checked_sub(1).is_none_or(|before| !self.on_line(before));
         let dashes = self.sign(at) == Some("-") && self.sign(at + 1) == Some("-") && self.touches(at);
-        (starts && dashes && !self.touches(at + 1)).then(|| "a comment starts with //, not --".into())
+        let trailing = at.checked_sub(1).is_some_and(|i| matches!(self.sign(i), Some(")" | "}")) && !self.touches(i));
+        ((starts || trailing) && dashes && !self.touches(at + 1)).then(|| "a comment starts with //, not --".into())
     }
 
     fn looped(&self, message: &str) -> Option<String> {
