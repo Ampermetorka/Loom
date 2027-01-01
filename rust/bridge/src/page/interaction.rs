@@ -1390,6 +1390,10 @@ pub(super) fn receive(id: u64, asked: Asked<'_>) -> super::LoomBridgeAnswer {
                 live.metrics.install(updates, reset, total);
                 let asked = modifiers & DOCUMENT_ASKED != 0 || super::code::leaves_key(live, &input);
                 live.page.set_host_asked_document(asked);
+                if let Some([Input::Int(typing::FOCUS), Input::Null]) = list(rows[0]) {
+                    live.selection = None;
+                    live.page.mark_text(None, Vec::new());
+                }
                 let answer = typed_reply(live, input, surface, report);
                 live.page.set_host_asked_document(false);
                 live.drag_revision = None;

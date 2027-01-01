@@ -552,6 +552,26 @@ fn a_drag_selects_over_the_texts_that_join_the_page() {
 }
 
 #[test]
+fn a_page_drops_its_selection_when_another_part_of_the_window_takes_the_keys() {
+    let page = Direct::open(TWO, &WORDS);
+    let leaves = |place: Vec<u8>| {
+        let context = list(&[int(0), int(0), int(0), vec![2]]);
+        let input = packed(&[page.surface.clone(), list(&[]), context, list(&[list(&[int(16), place])])]);
+        assert_eq!(loom_page_input(page.page, input.as_ptr(), input.len()).state, DONE);
+        page.render();
+    };
+    for _ in 0..2 {
+        page.drag([33, 10], [41, 50]);
+        leaves(int(-1));
+        assert_eq!((page.copy().as_deref(), page.marks().len()), (Some("two\nthree"), 2), "Escape keeps it");
+        leaves(vec![0]);
+        assert_eq!((page.copy(), page.marks()), (None, vec![]));
+        assert!(page.query(&[Value::String("selectionMenu")]).is_none());
+        assert_eq!(page.keys("<>"), [false; 2]);
+    }
+}
+
+#[test]
 fn shift_and_an_arrow_take_one_letter_across_the_texts() {
     let page = Direct::open(TWO, &WORDS);
     page.press([41, 10], 2, 0);
