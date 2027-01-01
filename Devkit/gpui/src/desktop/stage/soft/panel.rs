@@ -854,7 +854,7 @@ mod tests {
             }
             loom_host_page_begin();
             if child != 0 { assert!(loom_host_page_child(c"page".into(), child, 0, false)); }
-            assert!(loom_host_page_place(page, width, height, scale, 0., 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0, None).success);
+            assert!(loom_host_page_place(page, width, height, scale, 0., 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0).success);
             let card = loom_bridge::with_page_snapshot(page, |s| s.layout.identity(s.layout.texture_source(u32::MAX, "card").unwrap()).0).unwrap();
             for (element, isolated) in [(0, false), (card, true)] {
                 loom_panel_begin(width, height);
