@@ -75,6 +75,87 @@ impl Edit {
     }
 }
 
+
+#[derive(Default)]
+struct Apart {
+    tables: Tables,
+    above: Vec<u32>,
+    locals: usize,
+}
+
+impl Apart {
+    fn open(tables: Tables, frame: &FrameState, edits: &[Edit]) -> (Self, Vec<u32>) {
+        let mut apart = Self { tables, ..Self::default() };
+        let lists = edits.iter().map(|edit| if edit.added.is_empty() { 0 } else { apart.place(frame, edit.list) }).collect();
+        apart.locals = apart.tables.locals.len();
+        (apart, lists)
+    }
+
+    fn place(&mut self, frame: &FrameState, at: u32) -> u32 {
+        let mut item = frame.instances[at as usize];
+        item.parent = item.parent.map(|parent| self.place(frame, parent));
+        item.properties = TableRange::default();
+        let locals = item.locals.slice(&frame.locals).unwrap_or_default();
+        item.locals.start = self.tables.locals.len() as u32;
+        self.tables.locals.extend_from_slice(locals);
+        self.tables.instances.push(item);
+        self.above.push(at);
+        self.above.len() as u32 - 1
+    }
+
+    fn swap(&mut self, frame: &mut FrameState) {
+        std::mem::swap(&mut self.tables.instances, &mut frame.instances);
+        std::mem::swap(&mut self.tables.properties, &mut frame.properties);
+        std::mem::swap(&mut self.tables.locals, &mut frame.locals);
+        std::mem::swap(&mut self.tables.watches, &mut frame.watches);
+        std::mem::swap(&mut self.tables.dependencies, &mut frame.dependencies);
+    }
+
+    fn splice(mut self, frame: &mut FrameState, rows: &mut [Placed], first: InstanceId) -> Tables {
+        let (above, old) = (self.above.len(), frame.instances.len());
+        let shift = old as i64 - above as i64;
+        let moved = |at: u32| (i64::from(at) + shift) as u32;
+        let properties = frame.properties.len() as u32;
+        let locals = frame.locals.len() as i64 - self.locals as i64;
+        frame.instances.extend_from_slice(&self.tables.instances[above..]);
+        for item in &mut frame.instances[old..] {
+            item.parent = item.parent.map(|at| self.above.get(at as usize).copied().unwrap_or_else(|| moved(at)));
+            if item.properties.count > 0 {
+                item.properties.start += properties;
+            }
+            if item.locals.count > 0 {
+                item.locals.start = (i64::from(item.locals.start) + locals) as u32;
+            }
+        }
+        frame.properties.extend_from_slice(&self.tables.properties);
+        frame.locals.extend_from_slice(&self.tables.locals[self.locals..]);
+        frame.watches.extend(self.tables.watches.drain(..).map(|watch| changes::Watch {
+            instance: moved(watch.instance),
+            property: watch.property + properties as usize,
+            ..watch
+        }));
+        frame.dependencies.append(&mut self.tables.dependencies, shift, properties as usize);
+        for (id, list) in &mut frame.lists {
+            if id.0 >= first.0 {
+                list.instance = moved(list.instance);
+            }
+        }
+        for block in rows {
+            block.rows = moved(block.rows.start)..moved(block.rows.end);
+        }
+        self.close()
+    }
+
+    fn close(mut self) -> Tables {
+        self.tables.instances.clear();
+        self.tables.properties.clear();
+        self.tables.locals.clear();
+        self.tables.watches.clear();
+        self.tables.dependencies.clear();
+        self.tables
+    }
+}
+
 pub(super) struct Marks {
     pub(super) arena: crate::values::ArenaMark,
     pub(super) instances: usize,
@@ -618,10 +699,10 @@ impl FrameState {
 }
 
 impl Turn<'_, '_> {
-    fn add_window(&mut self, edit: usize, plan: &Edit, placed: &mut Vec<Placed>) -> Result<()> {
+    fn add_window(&mut self, edit: usize, plan: &Edit, at: u32, placed: &mut Vec<Placed>) -> Result<()> {
         let list = self.state.lists.get(&plan.id).ok_or(Error::InvalidReference)?;
         let items = list.items;
-        let owner = self.state.instances[plan.list as usize];
+        let owner = self.state.instances[at as usize];
         let node = *self
             .doc
             .tree
@@ -642,7 +723,7 @@ impl Turn<'_, '_> {
         for run in plan.added.chunk_by(|a, b| a.0 == b.0) {
             let start = self.state.instances.len() as u32;
             let rows = run.iter().map(|&(_, row)| row);
-            self.add_rows(plan.list, node, items, &mut scope, depth, rows)?;
+            self.add_rows(at, node, items, &mut scope, depth, rows)?;
             placed.push(Placed {
                 at: run[0].0,
                 edit,
@@ -730,6 +811,10 @@ impl Session<'_> {
         let leaving = edits.iter().flat_map(|e| &e.dropped).map(|r| r.len()).sum();
         let marks = self.frame.marks();
         self.frame.leaving = leaving;
+        let first = InstanceId(self.next_identity);
+        let (mut apart, lists) = Apart::open(std::mem::take(&mut self.spare), &self.frame, &edits);
+        self.frame.elsewhere = count - apart.above.len().min(count);
+        apart.swap(&mut self.frame);
         budget.swap_calls_with(&mut self.calls);
         let mut turn = Turn {
             ids: Identities::new(self.next_identity),
@@ -752,7 +837,9 @@ impl Session<'_> {
         let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let mut placed = Vec::new();
             for (at, edit) in edits.iter().enumerate() {
-                turn.add_window(at, edit, &mut placed)?;
+                if !edit.added.is_empty() {
+                    turn.add_window(at, edit, lists[at], &mut placed)?;
+                }
             }
             turn.budget.check_time()?;
             Ok((placed, turn.ids.next()))
@@ -760,15 +847,20 @@ impl Session<'_> {
         .unwrap_or(Err(Error::PageFault));
         turn.budget.swap_calls_with(&mut self.calls);
         self.frame.leaving = 0;
-        let (placed, next_identity) = match built {
+        self.frame.elsewhere = 0;
+        apart.swap(&mut self.frame);
+        let (mut placed, next_identity) = match built {
             Ok(built) => built,
             Err(error) => {
                 self.calls.clear();
+                self.spare = apart.close();
+                self.frame.lists.retain(|id, _| id.0 < first.0);
                 self.frame.return_to(marks);
                 return Err(error);
             }
         };
         self.next_identity = next_identity;
+        self.spare = apart.splice(&mut self.frame, &mut placed, first);
         self.frame.reused.clear();
         let mut news = Rearranged {
             before: count as u32,

@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 use loom_runtime::binary::DecodeProfile;
 use loom_runtime::document::decode;
+use loom_runtime::environment::Environment;
 use loom_runtime::identity::InstanceId;
 use loom_runtime::model::{SlotId, Trust, Value};
 use loom_runtime::session::{Event, Input, Session};
@@ -34,14 +35,16 @@ fn picture(session: &Session<'_>) -> Vec<String> {
     let text = |value: Value| session.values().text(value).unwrap();
     let instances = session.instances().iter();
     let mut lines: Vec<_> = instances
-        .map(|i| {
+        .enumerate()
+        .map(|(at, i)| {
+            let locals: Vec<_> = session.instance_locals(at as u32).unwrap().iter().map(|&value| text(value)).collect();
             let properties = i.properties.slice(session.properties()).unwrap().iter();
             let properties: Vec<_> = properties
                 .map(|p| (p.key, text(p.value), p.action, p.binding))
                 .collect();
             let (id, row, key) = (i.identity, i.row_index, i.row_key.map(text));
             let rows = session.lazy_rows(id).map(|(count, _)| count);
-            format!("{id:?} {:?} {row:?} {key:?} {:?} {} {properties:?} {rows:?}", i.node, i.parent, i.locals.count)
+            format!("{id:?} {:?} {row:?} {key:?} {:?} {locals:?} {properties:?} {rows:?}", i.node, i.parent)
         })
         .collect();
     lines.push(session.properties().len().to_string());
@@ -141,6 +144,27 @@ fn a_window_that_fails_leaves_the_page_as_it_was() {
     assert_eq!(picture(&session), before);
     session.step(&[Event::Rows(id, 4..12)]).unwrap();
     assert_eq!(session.lazy_rows(id), Some((count, 4..12)));
+}
+
+#[test]
+fn rows_that_exceed_the_page_leave_it_as_it_was() {
+    let bytes = bytes(NESTED.trim());
+    let document = || decode(&bytes, DecodeProfile::Bundled).unwrap();
+    let mut full = Session::open(document(), Trust::App).unwrap();
+    let outer = lists(&full)[0].0;
+    full.step(&[Event::Rows(outer, 0..2)]).unwrap();
+    for room in 0..3 {
+        let limit = full.instances().len() + room;
+        let environment = Environment::default().with_element_limit(limit).unwrap();
+        let mut page = Session::open_with_environment(document(), Trust::App, &[], &[], environment).unwrap();
+        page.step(&[Event::Rows(outer, 0..2)]).unwrap();
+        let before = picture(&page);
+        assert!(page.step(&[Event::Rows(outer, 0..4)]).is_err(), "{room}");
+        assert_eq!(picture(&page), before);
+        page.step(&[Event::Rows(outer, 1..3)]).unwrap();
+        page.step(&[Event::Rows(outer, 0..2)]).unwrap();
+        assert_eq!(lists(&page).len(), lists(&full).len());
+    }
 }
 
 #[test]

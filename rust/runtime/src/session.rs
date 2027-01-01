@@ -380,6 +380,7 @@ struct FrameState {
     altered: Option<Vec<u32>>,
     rearranged: Option<Rearranged>,
     leaving: usize,
+    elsewhere: usize,
     reused: Vec<Range<u32>>,
     kept: Vec<kept_rows::Kept>,
     lists: HashMap<InstanceId, rows::List>,
@@ -998,7 +999,7 @@ impl<'a> Turn<'a, '_> {
         row: Option<(u32, Value)>,
     ) -> Result<u32> {
         self.budget.charge(1 + locals.len())?;
-        if self.state.instances.len() >= self.hosts.element_limit + self.state.leaving {
+        if self.state.instances.len() + self.state.elsewhere >= self.hosts.element_limit + self.state.leaving {
             return Err(Error::Limit("element count"));
         }
         let id = self.state.instances.len() as u32;

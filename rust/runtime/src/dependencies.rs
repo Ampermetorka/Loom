@@ -243,6 +243,20 @@ impl Dependencies {
         }
     }
 
+    pub(crate) fn append(&mut self, other: &mut Self, instance_shift: i64, property_shift: usize) {
+        for consumer in other.consumers.drain(..) {
+            let instance = (i64::from(consumer.instance) + instance_shift) as u32;
+            self.insert(instance, consumer.property + property_shift, consumer.source, consumer.reads);
+        }
+        if self.rebuild.len() < other.rebuild.len() {
+            self.rebuild.resize(other.rebuild.len(), false);
+        }
+        for (known, &new) in self.rebuild.iter_mut().zip(&other.rebuild) {
+            *known |= new;
+        }
+        other.clear();
+    }
+
     pub(crate) fn require_rebuild(&mut self, reads: &[SlotId]) {
         for &slot in reads {
             let index = slot.0 as usize;
