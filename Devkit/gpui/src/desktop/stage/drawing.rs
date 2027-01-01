@@ -1,11 +1,12 @@
-use super::{KeyHasher, Shape, Stop, corners, media, rect, replay::Pictures, soft, stage};
-use crate::desktop::image_cache;
-use gpui::RenderImage;
+use super::{KeyHasher, Shape, Step, Stop, corners, media, rect, replay::Pictures, soft, stage};
+use crate::desktop::{image_cache, turn::Flat};
+use gpui::{Hsla, RenderImage, Rgba};
+use loom_render::{
+    pixels::{AlphaMask, Cap, Canvas, Element, Gradient, Join, Pen, Place, Runs, Spread, path_coverage, stroke_coverage},
+    software::{radial_parameter, spread},
+};
 use safer_ffi::prelude::*;
 use std::{collections::HashMap, hash::BuildHasherDefault, sync::Arc};
-use tiny_skia::{
-    Color, FillRule, LinearGradient, Mask, Paint, Pixmap, PixmapPaint, Point, RadialGradient, Shader, SpreadMode, Transform,
-};
 
 const MAX_SIDE: u32 = 4096;
 const MAX_PIXELS: usize = 1 << 23;
@@ -59,40 +60,160 @@ pub struct LoomDrawingArea {
     pub(crate) height: u32,
 }
 
-impl From<LoomMatrix> for Transform {
+impl From<LoomMatrix> for Flat {
     fn from(m: LoomMatrix) -> Self {
-        Transform::from_row(m.a, m.b, m.c, m.d, m.tx, m.ty)
+        Flat::from_row(m.a, m.b, m.c, m.d, m.tx, m.ty)
     }
 }
 
-impl LoomShade {
-    fn shader(self, stops: &[Stop]) -> Option<Shader<'static>> {
-        let last = Shader::SolidColor(soft::skia(stops.last()?.1));
-        let from = Point::from_xy(self.from_x, self.from_y);
-        let to = Point::from_xy(self.to_x, self.to_y);
-        let stops = stops.iter().map(|&(at, color)| tiny_skia::GradientStop::new(at, soft::skia(color))).collect();
-        let mode = [SpreadMode::Pad, SpreadMode::Reflect, SpreadMode::Repeat][self.spread.min(2) as usize];
-        if self.radial {
-            if self.to_radius <= 0. {
-                return Some(last);
-            }
-            return RadialGradient::new(from, self.from_radius.max(0.), to, self.to_radius, stops, mode, self.matrix.into());
-        }
-        if from == to { Some(last) } else { LinearGradient::new(from, to, stops, mode, self.matrix.into()) }
+fn place_of(t: Flat) -> Place {
+    Place {
+        a: f64::from(t.sx),
+        b: f64::from(t.ky),
+        c: f64::from(t.kx),
+        d: f64::from(t.sy),
+        tx: f64::from(t.tx),
+        ty: f64::from(t.ty),
     }
+}
+
+fn unit_of(t: Flat) -> f64 {
+    let scale = f64::from(t.sx.hypot(t.ky).max(t.kx.hypot(t.sy)));
+    if scale > 0. && scale.is_finite() { scale } else { 1. }
+}
+
+fn rgba_premultiplied(color: u32) -> [f32; 4] {
+    let [r, g, b, a] = color.to_be_bytes().map(|v| f32::from(v) / 255.);
+    [r * a, g * a, b * a, a]
+}
+
+fn hsla_rgba(color: Hsla) -> [f32; 4] {
+    let color = Rgba::from(color);
+    [color.r, color.g, color.b, color.a].map(|v| v.clamp(0., 1.))
+}
+
+fn scaled_premultiplied([r, g, b, a]: [f32; 4], opacity: f32) -> [f32; 4] {
+    let a = (a * opacity).clamp(0., 1.);
+    [r * a, g * a, b * a, a]
+}
+
+fn elements(steps: &[Step]) -> Vec<Element> {
+    let mut out = Vec::with_capacity(steps.len());
+    for &step in steps {
+        match step {
+            Step::Move(x, y) => out.push(Element::Move([f64::from(x), f64::from(y)])),
+            Step::Line(x, y) => out.push(Element::Line([f64::from(x), f64::from(y)])),
+            Step::Cubic([ax, ay, bx, by, x, y]) => out.push(Element::Curve(
+                [f64::from(ax), f64::from(ay)],
+                [f64::from(bx), f64::from(by)],
+                [f64::from(x), f64::from(y)],
+            )),
+            Step::Close => out.push(Element::Close),
+        }
+    }
+    out
+}
+
+enum Brush {
+    Solid([f32; 4]),
+    Shade {
+        shade: LoomShade,
+        inverse: Flat,
+        colors: Vec<[f32; 4]>,
+        places: Vec<f64>,
+    },
+}
+
+fn paint_shade(
+    target: &mut Canvas,
+    runs: Runs,
+    shade: LoomShade,
+    inverse: Flat,
+    colors: &[[f32; 4]],
+    places: &[f64],
+) {
+    if runs.is_empty() {
+        return;
+    }
+    let mode = shade.spread.min(2);
+    let inv = place_of(inverse);
+    if mode == 0 && !shade.radial {
+        let gradient = Gradient {
+            spread: Spread::Axial,
+            size: [1., 1.],
+            start: [f64::from(shade.from_x), f64::from(shade.from_y)],
+            end: [f64::from(shade.to_x), f64::from(shade.to_y)],
+            colors,
+            places: Some(places),
+        };
+        target.fill_gradient(&gradient, &inv, runs);
+        return;
+    }
+    let from_radius = f64::from(shade.from_radius.max(0.));
+    let to_radius = f64::from(shade.to_radius);
+    if mode == 0
+        && shade.radial
+        && from_radius == 0.
+        && shade.from_x == shade.to_x
+        && shade.from_y == shade.to_y
+    {
+        let (cx, cy) = (f64::from(shade.from_x), f64::from(shade.from_y));
+        let gradient = Gradient {
+            spread: Spread::Radial,
+            size: [1., 1.],
+            start: [cx, cy],
+            end: [cx + to_radius, cy + to_radius],
+            colors,
+            places: Some(places),
+        };
+        target.fill_gradient(&gradient, &inv, runs);
+        return;
+    }
+    let area = runs.area();
+    let whole = target.whole();
+    let left = area.columns.start.max(whole.columns.start);
+    let right = area.columns.end.min(whole.columns.end);
+    let top = area.rows.start.max(whole.rows.start);
+    let bottom = area.rows.end.min(whole.rows.end);
+    if left >= right || top >= bottom {
+        return;
+    }
+    let Some(mut temp) = Canvas::new(left, top, (right - left) as usize, (bottom - top) as usize) else {
+        return;
+    };
+    temp.fill([1., 1., 1., 1.], &runs);
+    let (fx, fy) = (f64::from(shade.from_x), f64::from(shade.from_y));
+    let (dx, dy) = (f64::from(shade.to_x) - fx, f64::from(shade.to_y) - fy);
+    let dr = to_radius - from_radius;
+    let length = dx * dx + dy * dy;
+    temp.shade_alpha(colors, places, |px, py| {
+        let gx = inv.a * px + inv.c * py + inv.tx;
+        let gy = inv.b * px + inv.d * py + inv.ty;
+        let (x, y) = (gx - fx, gy - fy);
+        let dot = x * dx + y * dy;
+        let t = if shade.radial {
+            radial_parameter(length - dr * dr, dot + from_radius * dr, x * x + y * y - from_radius * from_radius, from_radius, dr)?
+        } else if length > 0. {
+            dot / length
+        } else {
+            return Some(1.);
+        };
+        Some(spread(t, mode))
+    });
+    target.composite(&temp, 1.);
 }
 
 struct Group {
-    map: Pixmap,
-    mask: Option<Mask>,
+    map: Canvas,
+    mask: Option<AlphaMask>,
     opacity: f32,
 }
 
 pub(super) struct Drawing {
-    map: Pixmap,
+    map: Canvas,
     groups: Vec<Option<Group>>,
-    matrix: Transform,
-    clip: Option<Mask>,
+    matrix: Flat,
+    clip: Option<AlphaMask>,
     shade: Option<LoomShade>,
 }
 
@@ -101,14 +222,20 @@ impl Drawing {
         if width.max(height) > MAX_SIDE || width as usize * height as usize > MAX_PIXELS {
             return None;
         }
-        Some(Self { map: Pixmap::new(width, height)?, groups: Vec::new(), matrix: Transform::identity(), clip: None, shade: None })
+        Some(Self {
+            map: Canvas::new(0, 0, width as usize, height as usize)?,
+            groups: Vec::new(),
+            matrix: Flat::identity(),
+            clip: None,
+            shade: None,
+        })
     }
 
     fn skipped(&self) -> bool {
         matches!(self.groups.last(), Some(None))
     }
 
-    fn map(&mut self) -> Option<&mut Pixmap> {
+    fn map(&mut self) -> Option<&mut Canvas> {
         match self.groups.last_mut() {
             None => Some(&mut self.map),
             Some(Some(group)) => Some(&mut group.map),
@@ -116,15 +243,16 @@ impl Drawing {
         }
     }
 
-    fn clip(&mut self, path: &tiny_skia::Path, rule: FillRule) {
-        if self.skipped() {
+    fn clip(&mut self, elements: &[Element], even_odd: bool) {
+        if self.skipped() || !self.matrix.is_finite() {
             return;
         }
         if self.clip.is_none() {
-            self.clip = Mask::new(self.map.width(), self.map.height());
+            self.clip = AlphaMask::new(self.map.width(), self.map.height());
         }
         if let Some(clip) = &mut self.clip {
-            clip.fill_path(path, rule, true, self.matrix);
+            let runs = path_coverage(elements, even_odd, &place_of(self.matrix), unit_of(self.matrix), self.map.whole());
+            clip.fill_runs(&runs);
         }
     }
 
@@ -140,15 +268,15 @@ impl Drawing {
         }
         let (width, height) = (self.map.width(), self.map.height());
         let held = self.groups.iter().flatten().count() + 1;
-        let pixels = (width as usize).saturating_mul(height as usize);
+        let pixels = width.saturating_mul(height);
         let fits = held.saturating_mul(pixels) <= limit;
-        let map = if fits { Pixmap::new(width, height) } else { None };
+        let map = if fits { Canvas::new(0, 0, width, height) } else { None };
         let Some(map) = map else {
             self.clip = None;
             self.groups.push(None);
             return;
         };
-        let mask = self.clip.take().or_else(|| if clipped { Mask::new(width, height) } else { None });
+        let mask = self.clip.take().or_else(|| if clipped { AlphaMask::new(width, height) } else { None });
         if clipped && mask.is_none() {
             self.groups.push(None);
             return;
@@ -157,26 +285,36 @@ impl Drawing {
     }
 
     fn close(&mut self) {
-        let Some(Some(group)) = self.groups.pop() else { return };
+        let Some(Some(mut group)) = self.groups.pop() else { return };
         let Some(target) = self.map() else { return };
-        let paint = PixmapPaint { opacity: group.opacity, ..PixmapPaint::default() };
-        target.draw_pixmap(0, 0, group.map.as_ref(), &paint, Transform::identity(), group.mask.as_ref());
+        if group.opacity == 0. {
+            return;
+        }
+        if let Some(mask) = &group.mask {
+            group.map.apply_mask(mask.data());
+        }
+        target.composite(&group.map, group.opacity);
     }
 
     fn move_group(&mut self, area: LoomDrawingArea, bgra: &mut [u8], writes: bool) -> bool {
         let Some(Some(group)) = self.groups.last_mut() else { return false };
-        let (width, height) = (group.map.width() as usize, group.map.height() as usize);
+        let (width, height) = (group.map.width(), group.map.height());
         let [x, y, w, h] = [area.x, area.y, area.width, area.height].map(|v| v as usize);
         if w == 0 || h == 0 || x + w > width || y + h > height || bgra.len() != w * h * 4 {
             return false;
         }
-        let lines = group.map.data_mut().chunks_exact_mut(width * 4).skip(y).map(|line| &mut line[x * 4..(x + w) * 4]);
-        for (line, other) in lines.zip(bgra.chunks_exact_mut(w * 4)) {
-            for (pixel, stored) in line.as_chunks_mut::<4>().0.iter_mut().zip(other.as_chunks_mut::<4>().0) {
-                if writes {
+        if writes {
+            let lines = group.map.bytes_mut().chunks_exact_mut(width * 4).skip(y).map(|line| &mut line[x * 4..(x + w) * 4]);
+            for (line, other) in lines.zip(bgra.chunks_exact(w * 4)) {
+                for (pixel, stored) in line.as_chunks_mut::<4>().0.iter_mut().zip(other.as_chunks::<4>().0) {
                     let a = stored[3];
                     *pixel = [stored[2].min(a), stored[1].min(a), stored[0].min(a), a];
-                } else {
+                }
+            }
+        } else {
+            let lines = group.map.bytes().chunks_exact(width * 4).skip(y).map(|line| &line[x * 4..(x + w) * 4]);
+            for (line, other) in lines.zip(bgra.chunks_exact_mut(w * 4)) {
+                for (pixel, stored) in line.as_chunks::<4>().0.iter().zip(other.as_chunks_mut::<4>().0) {
                     *stored = [pixel[2], pixel[1], pixel[0], pixel[3]];
                 }
             }
@@ -184,28 +322,41 @@ impl Drawing {
         true
     }
 
-    fn paint(&mut self, color: u32, stops: &[Stop]) -> Option<Paint<'static>> {
-        let [r, g, b, a] = color.to_be_bytes();
-        let shader = match self.shade.take() {
-            Some(shade) => {
-                let mut shader = shade.shader(stops)?;
-                shader.apply_opacity(f32::from(a) / 255.);
-                shader
-            }
-            None => Shader::SolidColor(Color::from_rgba8(r, g, b, a)),
+    fn brush(&mut self, color: u32, stops: &[Stop]) -> Option<Brush> {
+        let shade = self.shade.take();
+        if color & 0xff == 0 {
+            return None;
+        }
+        let Some(shade) = shade else {
+            return Some(Brush::Solid(rgba_premultiplied(color)));
         };
-        Some(Paint { shader, anti_alias: true, ..Paint::default() })
+        let opacity = f32::from(color.to_be_bytes()[3]) / 255.;
+        let last = hsla_rgba(stops.last()?.1);
+        let degenerate = stops.len() == 1
+            || (shade.radial && shade.to_radius <= 0.)
+            || (!shade.radial && shade.from_x == shade.to_x && shade.from_y == shade.to_y);
+        if degenerate {
+            return Some(Brush::Solid(scaled_premultiplied(last, opacity)));
+        }
+        let inverse = self.matrix.pre_concat(Flat::from(shade.matrix)).invert()?;
+        let (mut places, mut colors) = (Vec::with_capacity(stops.len()), Vec::with_capacity(stops.len()));
+        for &(at, stop_color) in stops {
+            let [r, g, b, a] = hsla_rgba(stop_color);
+            places.push(f64::from(at.clamp(0., 1.)));
+            colors.push([r, g, b, (a * opacity).clamp(0., 1.)]);
+        }
+        Some(Brush::Shade { shade, inverse, colors, places })
     }
 
     fn finish(mut self, tint: u32) -> Option<Arc<RenderImage>> {
         while !self.groups.is_empty() {
             self.close();
         }
+        let (width, height) = (self.map.width() as u32, self.map.height() as u32);
         if tint & 0xff > 0 {
-            return tinted_bitmap(self.map.width(), self.map.height(), self.map.take(), tint);
+            return tinted_bitmap(width, height, self.map.into_bytes(), tint);
         }
-        let (width, height) = (self.map.width(), self.map.height());
-        soft::bitmap(width, height, self.map.take())
+        soft::bitmap(width, height, self.map.into_bytes())
     }
 }
 
@@ -320,9 +471,10 @@ pub fn loom_drawing_shade(shade: LoomShade) {
 pub fn loom_drawing_clip(even_odd: bool) {
     stage(|s| {
         if let Some(open) = &mut s.drawings.open
-            && let Some(path) = soft::outline(&s.steps)
+            && !s.steps.is_empty()
         {
-            open.clip(&path, soft::rule(even_odd));
+            let elems = elements(&s.steps);
+            open.clip(&elems, even_odd);
         }
     });
 }
@@ -346,12 +498,23 @@ pub fn loom_drawing_group_write(area: LoomDrawingArea, mut bgra: c_slice::Mut<'_
 pub fn loom_drawing_fill(color: u32, even_odd: bool) {
     stage(|s| {
         if let Some(open) = &mut s.drawings.open
-            && let Some(paint) = open.paint(color, &s.stops)
-            && let Some(path) = soft::outline(&s.steps)
+            && let Some(brush) = open.brush(color, &s.stops)
+            && !s.steps.is_empty()
+            && open.matrix.is_finite()
         {
             let matrix = open.matrix;
+            let place = place_of(matrix);
+            let unit = unit_of(matrix);
+            let elems = elements(&s.steps);
             if let Some(map) = open.map() {
-                map.fill_path(&path, &paint, soft::rule(even_odd), matrix, None);
+                match brush {
+                    Brush::Solid(rgba) => map.fill_path(&elems, rgba, even_odd, &place, unit),
+                    Brush::Shade { shade, inverse, colors, places } => {
+                        let area = map.whole().clone();
+                        let runs = path_coverage(&elems, even_odd, &place, unit, &area);
+                        paint_shade(map, runs, shade, inverse, &colors, &places);
+                    }
+                }
             }
         }
         s.clear_stops(s.stops.len());
@@ -361,14 +524,33 @@ pub fn loom_drawing_fill(color: u32, even_odd: bool) {
 pub fn loom_drawing_stroke(color: u32, stroke: LoomStroke) {
     stage(|s| {
         if let Some(open) = &mut s.drawings.open
-            && let Some(paint) = open.paint(color, &s.stops)
-            && let Some(path) = soft::outline(&s.steps)
+            && let Some(brush) = open.brush(color, &s.stops)
+            && !s.steps.is_empty()
+            && open.matrix.is_finite()
+            && stroke.width > 0.
+            && stroke.width.is_finite()
         {
-            let dash: Vec<f32> = s.dash.iter().map(|length| f32::from(*length)).collect();
-            let style = soft::stroke(stroke.width, stroke.miter, stroke.cap, stroke.join, &dash, stroke.offset);
+            let dash: Vec<f64> = s.dash.iter().map(|length| f64::from(f32::from(*length))).collect();
+            let pen = Pen {
+                width: f64::from(stroke.width),
+                miter_limit: f64::from(stroke.miter),
+                cap: [Cap::Butt, Cap::Round, Cap::Square][stroke.cap.min(2) as usize],
+                join: [Join::Miter, Join::Round, Join::Bevel][stroke.join.min(2) as usize],
+            };
             let matrix = open.matrix;
+            let place = place_of(matrix);
+            let unit = unit_of(matrix);
+            let elems = elements(&s.steps);
+            let offset = f64::from(stroke.offset);
             if let Some(map) = open.map() {
-                map.stroke_path(&path, &paint, &style, matrix, None);
+                match brush {
+                    Brush::Solid(rgba) => map.stroke_path_offset(&elems, rgba, &pen, 0.0..1.0, &dash, offset, &place, unit),
+                    Brush::Shade { shade, inverse, colors, places } => {
+                        let area = map.whole().clone();
+                        let runs = stroke_coverage(&elems, &pen, &dash, offset, &place, unit, &area);
+                        paint_shade(map, runs, shade, inverse, &colors, &places);
+                    }
+                }
             }
         }
         s.clear_stops(s.stops.len());
@@ -617,7 +799,7 @@ mod tests {
                         *pixel = [b, g, r, 255].map(|channel| ((channel * alpha + 32512) / 65025) as u8);
                     }
                     let mut drawing = Drawing::new(width, height).unwrap();
-                    drawing.map.data_mut().copy_from_slice(&pixels);
+                    drawing.map.bytes_mut().copy_from_slice(&pixels);
                     let actual = drawing.finish(tint).unwrap();
                     assert!(actual.is_premultiplied(0) && actual.as_bytes(0).unwrap() == expected);
                 }
@@ -781,5 +963,82 @@ mod tests {
             let expected: Vec<u8> = levels.iter().map(|level| ((u16::from(*level) * u16::from(opacity) + 127) / 255) as u8).collect();
             assert_eq!(super::fade(&levels, opacity), expected, "opacity {opacity}");
         }
+    }
+
+    #[test]
+    fn a_gradient_combines_the_drawing_and_shade_transforms() {
+        let at = picture(40, 10, 0, || {
+            stops();
+            loom_drawing_place(LoomMatrix { a: 2., d: 1., tx: 10., ty: 0., ..Default::default() });
+            loom_drawing_shade(LoomShade {
+                matrix: LoomMatrix { a: 10., d: 1., tx: 5., ty: 0., ..Default::default() },
+                to_x: 1.,
+                ..Default::default()
+            });
+            area(0., 0., 15., 10.);
+            loom_drawing_fill(0x80, false);
+        });
+        near(at(15, 5), [128, 0, 0, 128], 1);
+        near(at(30, 5), [64, 0, 64, 128], 3);
+        near(at(39, 5), [0, 0, 128, 128], 3);
+        assert_eq!(at(5, 5), [0; 4]);
+    }
+
+    #[test]
+    fn a_two_circle_radial_gradient_applies_inner_radius_and_spread() {
+        let at = picture(64, 64, 0, || {
+            stops();
+            loom_drawing_shade(LoomShade {
+                matrix: place(64., 64.),
+                from_x: 0.35,
+                from_y: 0.5,
+                from_radius: 0.08,
+                to_x: 0.5,
+                to_y: 0.5,
+                to_radius: 0.3,
+                spread: 1,
+                radial: true,
+            });
+            area(0., 0., 64., 64.);
+            loom_drawing_fill(0xff, false);
+        });
+        near(at(22, 32), [202, 0, 53, 255], 4);
+        near(at(27, 32), [255, 0, 0, 255], 4);
+        near(at(51, 32), [0, 0, 255, 255], 8);
+        assert!(at(60, 32)[0] > 40);
+    }
+
+    #[test]
+    fn a_dashed_stroke_shifts_by_its_offset() {
+        use crate::desktop::stage::loom_path_dash;
+
+        let stroke_line = |offset: f32| {
+            picture(40, 10, 0, move || {
+                path(&[(0., 5.), (40., 5.)]);
+                loom_path_dash(10.);
+                loom_path_dash(10.);
+                loom_drawing_stroke(RED, LoomStroke { width: 4., miter: 4., offset, cap: 0, join: 0 });
+            })
+        };
+        let unshifted = stroke_line(0.);
+        assert_eq!(unshifted(5, 5), [255, 0, 0, 255]);
+        assert_eq!(unshifted(15, 5), [0; 4]);
+        let shifted = stroke_line(10.);
+        assert_eq!(shifted(5, 5), [0; 4]);
+        assert_eq!(shifted(15, 5), [255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn a_gradient_strokes_a_path() {
+        let at = picture(40, 20, 0, || {
+            stops();
+            loom_drawing_shade(LoomShade { matrix: place(40., 20.), to_x: 1., ..Default::default() });
+            path(&[(4., 10.), (36., 10.)]);
+            loom_drawing_stroke(0xff, LoomStroke { width: 6., miter: 4., offset: 0., cap: 0, join: 0 });
+        });
+        near(at(6, 10), [217, 0, 38, 255], 8);
+        near(at(20, 10), [128, 0, 128, 255], 8);
+        near(at(34, 10), [38, 0, 217, 255], 8);
+        assert_eq!(at(20, 2), [0; 4]);
     }
 }
