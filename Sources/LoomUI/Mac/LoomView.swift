@@ -587,13 +587,6 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
         if scheduled { update(force: false) }
     }
 
-    @discardableResult
-    func stepSlider(_ e: Element, by delta: Int) -> Bool {
-        guard e.kind == .stepSlider, isInteractive(e), let index = rustPage?.stepIndex(e, by: delta) else { return false }
-        nativeChanged(e, .int(index))
-        return true
-    }
-
     func flushingNativeChange(_ body: () -> Void) { flushingNow(body) }
     var focusedInputElement: Element? { FocusPlan.input(isInWindow: isInWindow, responding: respondingInputElement, focused: focused) }
     var nativeKinds: Set<NodeKind> { renderer.nativeKinds }

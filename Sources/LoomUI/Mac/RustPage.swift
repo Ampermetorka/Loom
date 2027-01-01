@@ -2263,10 +2263,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
         if name == "escape" { view.focus(nil) }
         view.updateNow()
     }
-    func stepIndex(_ e: Element, by delta: Int) -> Int? {
-        guard let target = keyIdentity(e) ?? address(e).map(Value.list), var reply = answer([.string("stepIndex"), target, .int(delta)], allowsPending: true) else { return nil }
-        return reply.count()
-    }
     func fieldOwner(_ identity: UInt64) -> Element? {
         (drawn[identity << 8 | UInt64(LoomMacResource.control.rawValue)]?.layer as? FieldLayer)?.owner
     }

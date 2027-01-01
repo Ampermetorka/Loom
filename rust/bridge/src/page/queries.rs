@@ -1134,15 +1134,6 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 }
             }
         }
-        [Input::Text("stepIndex"), target, Input::Int(direction @ (-1 | 1))] => {
-            use loom_runtime::controls::{actions::Actions, widgets};
-            let at = focus_target(page, target)??;
-            let session = page.snapshot().ok()?.session;
-            if session.instances().get(at as usize)?.kind != Kind::StepSlider as u8 { return None }
-            if let Some(Input::Int(next)) = Actions::default().adjustment(session, at, widgets::Kind::StepSlider, direction as i32).ok()? {
-                w.u32(next.try_into().ok()?)?;
-            }
-        }
         [Input::Text("tabBoundary"), Input::Bool(back)] => {
             let current = page.focused_identity();
             let edge = page.tab_stop(None, back).ok()?;
@@ -4172,28 +4163,6 @@ fn only_the_cross_of_a_filled_search_is_under_the_pointer() {
         assert_eq!((at(frame.width - 18.), at(frame.width / 2.)), (vec![crosses.into()], vec![0]), "{field} {frame:?}");
         assert!(crate::free(id));
     }
-}
-
-#[test]
-fn keyboard_steps_resolve_the_focused_instance_and_stop_at_the_ends() {
-    let id = super::motion_tests::test_page(r#"state v = 0
-VStack {
-    StepSlider(value: $v, steps: ["One", "Two"]).id("first")
-    StepSlider(value: 1, steps: ["One", "Two"]).onChange { v = newValue }.id("second")
-}"#);
-    let named = |key| query(id, &[Input::Text("namedLayer"), Input::Text(key)]).unwrap();
-    let first = named("first");
-    let identity = Input::Int(i64::from_le_bytes(first[..8].try_into().unwrap()));
-    let second = named("second");
-    let number = |bytes: &[u8]| Input::Int(u32::from_le_bytes(bytes.try_into().unwrap()).into());
-    let address = [number(&second[8..12]), number(&second[12..])];
-    let step = |target, d| query(id, &[Input::Text("stepIndex"), target, Input::Int(d)]);
-    assert_eq!(step(identity, 1).unwrap(), 1u32.to_le_bytes());
-    assert!(step(identity, -1).unwrap().is_empty());
-    assert_eq!(step(Input::List(&address), -1).unwrap(), 0u32.to_le_bytes());
-    assert!(step(Input::List(&address), 1).unwrap().is_empty());
-    assert!(step(identity, 2).is_none());
-    assert!(crate::free(id));
 }
 
 #[test]
