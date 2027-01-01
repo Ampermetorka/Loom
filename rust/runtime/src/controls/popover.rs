@@ -118,6 +118,7 @@ impl Popover {
             Some(height) => swift_min(full, height),
             None => size.height,
         };
+        let height = swift_min(height, swift_max(0., page.height - SIDES));
         let width = swift_min(size.width, swift_max(0., page.width - SIDES));
         let start = anchor.x - if asked.ends_at_anchor { width } else { 0. };
         let edge = if asked.from_top == asked.grows_up { anchor.y + anchor.height } else { anchor.y };
@@ -280,6 +281,24 @@ mod tests {
         assert_eq!((frame.x, frame.y), (270., 10.));
         let narrow = placed(PopoverRequest { page: Size { width: 100., height: 300. }, ..request() }).unwrap();
         assert_eq!((narrow.x, narrow.width), (12., 78.));
+    }
+
+    #[test]
+    fn a_tall_popover_fits_between_the_window_edges_in_both_directions() {
+        for grows_up in [false, true] {
+            for height in [None, Some(600.)] {
+                let frame = placed(PopoverRequest {
+                    size: Size { width: 350., height: 640. },
+                    page: Size { width: 380., height: 550. },
+                    anchor: rect(320., 490., 40., 40.),
+                    ends_at_anchor: true,
+                    grows_up,
+                    height,
+                    ..request()
+                }).unwrap();
+                assert_eq!((frame.y, frame.height), (if grows_up { 12. } else { 10. }, 528.));
+            }
+        }
     }
 
     #[test]
