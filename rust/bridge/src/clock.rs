@@ -6,6 +6,8 @@ use loom_animation_clock::{
 };
 use std::sync::{Arc, Mutex, PoisonError};
 
+mod layers;
+
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct ParsedCurve {
@@ -79,6 +81,9 @@ const HEADER: usize = 3;
 const LAYER: u64 = 0;
 const REMOVE: u64 = 1;
 const COMMIT: u64 = 2;
+const PLAY: u64 = 3;
+const STOP: u64 = 4;
+const TURN: u64 = 5;
 const HAS_TIMING: u64 = 1;
 const HAS_FRAMES: u64 = 2;
 const PRESETS: [Preset; 5] = [
@@ -104,6 +109,7 @@ struct Held {
     timeline: Timeline,
     out: Output,
     changes: Vec<Change>,
+    players: layers::Players,
 }
 
 impl Held {
@@ -113,6 +119,16 @@ impl Held {
             timeline: Timeline::new(),
             out: Output::default(),
             changes: Vec::new(),
+            players: layers::Players::default(),
+        }
+    }
+
+    fn track(&self, layer: LayerId, property: Property) -> Option<FiniteTrack> {
+        let word = layer_word(layer);
+        if word & layers::RUN == 0 {
+            self.timeline.finite_track(layer, property)
+        } else {
+            self.players.track(word, property as u8)
         }
     }
 }
@@ -145,6 +161,11 @@ impl Words<'_> {
     }
 
     fn timing(&mut self) -> Option<Timing> {
+        let (timing, is_finite) = self.timing_parts()?;
+        Some(Timing::from_parts(timing.kind, timing.duration, timing.delay, is_finite))
+    }
+
+    fn timing_parts(&mut self) -> Option<(Timing, bool)> {
         let head = self.next()?;
         let [a, b, c, d] = [
             self.number()?,
@@ -163,12 +184,7 @@ impl Words<'_> {
             2 => Kind::Bezier(a, b, c, d),
             _ => return None,
         };
-        Some(Timing::from_parts(
-            kind,
-            self.number()?,
-            self.number()?,
-            head >> 8 & 1 == 1,
-        ))
+        Some((Timing::new(kind, self.number()?, self.number()?), head >> 8 & 1 == 1))
     }
 
     fn frames(&mut self) -> Option<Arc<Frames>> {
@@ -220,10 +236,9 @@ pub use loom_animation_clock::FiniteTrack;
 
 pub fn window_track(clock: u64, place: u64, axis: u8, count: usize) -> Option<FiniteTrack> {
     held(clock, |clock| {
-        let timeline = &clock.timeline;
-        if timeline.running() != count { return None; }
+        if clock.timeline.running() + clock.players.running() != count { return None; }
         let layer = LayerId::new(place as u32, (place >> 32) as u32);
-        timeline.finite_track(layer, *PROPERTIES.get(axis as usize)?)
+        clock.track(layer, *PROPERTIES.get(axis as usize)?)
     })?
 }
 
@@ -244,8 +259,8 @@ fn put(output: &mut [u8], at: usize, word: u64) {
     output[at * 8..at * 8 + 8].copy_from_slice(&word.to_le_bytes());
 }
 
-fn write(held: &Held, output: &mut [u8]) {
-    let Held { timeline, out, .. } = held;
+fn write(held: &mut Held, output: &mut [u8]) {
+    let Held { timeline, out, players, .. } = held;
     put(output, 0, timeline.running() as u64);
     put(output, 2, out.completions.len() as u64);
     for update in &out.updates {
@@ -258,6 +273,7 @@ fn write(held: &Held, output: &mut [u8]) {
         put(output, at + 1, u64::from(completion.finished));
         at += 2;
     }
+    players.write(at, output);
 }
 
 fn apply(held: &mut Held, chunks: &[[u8; 8]], output: &mut [u8]) -> bool {
@@ -266,7 +282,7 @@ fn apply(held: &mut Held, chunks: &[[u8; 8]], output: &mut [u8]) -> bool {
         return false;
     };
     held.out.clear();
-    let slots = held.timeline.slots();
+    let (slots, room) = (held.timeline.slots(), held.players.room(None));
     match operation {
         LAYER => {
             let (Some(x), Some(y), Some(opacity)) =
@@ -274,7 +290,7 @@ fn apply(held: &mut Held, chunks: &[[u8; 8]], output: &mut [u8]) -> bool {
             else {
                 return false;
             };
-            if output.len() < words_for(slots + 1, 0, 0) * 8 {
+            if output.len() < (words_for(slots + 1, 0, 0) + room) * 8 {
                 return false;
             }
             let layer = held.timeline.make_layer(LayerState {
@@ -293,7 +309,7 @@ fn apply(held: &mut Held, chunks: &[[u8; 8]], output: &mut [u8]) -> bool {
             let Some(layer) = words.layer() else {
                 return false;
             };
-            if output.len() < words_for(slots, held.timeline.running(), 0) * 8 {
+            if output.len() < (words_for(slots, held.timeline.running(), 0) + room) * 8 {
                 return false;
             }
             held.timeline.remove(layer, &mut held.out);
@@ -303,7 +319,7 @@ fn apply(held: &mut Held, chunks: &[[u8; 8]], output: &mut [u8]) -> bool {
             let (Some(time), Some(count)) = (words.number(), words.count(5)) else {
                 return false;
             };
-            if output.len() < words_for(slots, held.timeline.running(), count) * 8 {
+            if output.len() < (words_for(slots, held.timeline.running(), count) + room) * 8 {
                 return false;
             }
             match count {
@@ -328,18 +344,31 @@ fn apply(held: &mut Held, chunks: &[[u8; 8]], output: &mut [u8]) -> bool {
                     held.changes.clear();
                 }
             }
-            held.continuing.retain(|c| {
-                let Some(track) = held.timeline.finite_track(c.layer, c.property) else { return false };
+            let mut continuing = std::mem::take(&mut held.continuing);
+            continuing.retain(|c| {
+                let Some(track) = held.track(c.layer, c.property) else { return false };
                 if track.start != c.start { return false; }
                 let shown = c.motion.sample(time + c.shift).position - c.target;
                 let value = if c.property == Property::Opacity { shown.clamp(0., 1.) } else { shown };
-                if let Some(update) = held.out.updates.iter_mut().find(|u| u.layer == c.layer && u.property == c.property) {
+                if layer_word(c.layer) & layers::RUN != 0 {
+                    held.players.hold(c.layer, c.property, value);
+                } else if let Some(update) = held.out.updates.iter_mut().find(|u| u.layer == c.layer && u.property == c.property) {
                     update.value = value;
                 } else {
                     held.out.updates.push(loom_animation_clock::Update { layer: c.layer, property: c.property, value });
                 }
                 true
             });
+            held.continuing = continuing;
+            held.players.advance(time, &mut held.out);
+        }
+        PLAY..=TURN => {
+            let Some(order) = layers::Order::read(operation, &mut words) else { return false };
+            if output.len() < (words_for(slots, 0, 0) + held.players.room(Some(&order))) * 8 {
+                return false;
+            }
+            let Some(place) = held.players.take(order, &mut held.out) else { return false };
+            put(output, 1, place);
         }
         _ => return false,
     }
