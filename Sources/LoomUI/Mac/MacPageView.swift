@@ -1519,7 +1519,8 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextInp
     }
     package func paste(_ text: String) -> Bool {
         guard session.hasHandler("paste"), let id = focusedFieldId else { return false }
-        return handleTaking("paste", [.string(id), .string(focusedField == nil && typedField?.isSecret == true ? "" : text)])
+        let isSecret = focusedField.map { $0.style.secure || !$0.style.secretField.isEmpty } ?? (typedField?.isSecret == true)
+        return handleTaking("paste", [.string(id), .string(isSecret ? "" : text)])
     }
     package func textInputResponder(id: String) -> LoomPlatformResponder? {
         if let field = hostField(id: id) { return field.element.style.disabled ? nil : field.input.responder }

@@ -9,4 +9,6 @@ public protocol LoomDocumentHost: AnyObject {
 
 public protocol LoomSecretFieldHost: LoomDocumentHost {
     func secretField(_ name: String) -> LoomSecretField
+    func bindSecretField(_ name: String, _ field: LoomSecretField)
+    func setSecretText(_ text: String?, for name: String)
 }

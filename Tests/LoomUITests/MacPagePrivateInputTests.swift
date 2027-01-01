@@ -181,7 +181,7 @@ final class MacPagePrivateInputTests: XCTestCase, PageEvents {
                 told = []
                 secret.onAttach = { attached += 1 }
                 secret.onSubmit = { [unowned self] in told.append($0) }
-                host.bindSecretField("pin", secret)
+                (host as any LoomSecretFieldHost).bindSecretField("pin", secret)
                 XCTAssertTrue(host.secretField("pin") === secret)
                 XCTAssertEqual(attached, 1)
                 XCTAssertTrue(secret.focus())
@@ -366,6 +366,8 @@ final class MacPagePrivateInputTests: XCTestCase, PageEvents {
         try open("""
             state changes = []
             state sent = 0
+            state pasted = []
+            on paste(id, text) { pasted = pasted + [text] }
             TextField("Word").rich(["plainGrowing": true]).secretField("auth.word").id("word").frame(width: 200, height: 40).onChange { changes = changes + [newValue] }.onTap { sent = sent + 1 }
             """, context: context) { host, window, _ in
             let secret = host.secretField("auth.word"), input = try XCTUnwrap(made.first)
@@ -374,6 +376,8 @@ final class MacPagePrivateInputTests: XCTestCase, PageEvents {
             XCTAssertTrue(secret.isAttached)
             XCTAssertTrue(secret.focus())
             XCTAssertTrue(window.firstResponder === input.field)
+            XCTAssertTrue(host.paste("ability"))
+            XCTAssertEqual(host.session.value(of: "pasted"), .list([.string("")]))
             secret.set("abandon")
             XCTAssertEqual(secret.text, "abandon")
             host.layoutSubtreeIfNeeded()
@@ -387,13 +391,60 @@ final class MacPagePrivateInputTests: XCTestCase, PageEvents {
         }
     }
 
+    func testNeitherAPasteNorTheJournalNorAFlightTellsTheText() throws {
+        for (field, isOpen) in [(#"TextField("Pass", text: $pin)"#, true), (#"TextField("Pass", text: $pin).secure()"#, false), (#"TextField("Pass").secretField("pin")"#, false), (#"CodeField(count: 7).secretField("pin")"#, false)] {
+            let journal = LoomDiagnostics()
+            var entries: [String] = []
+            journal.onEntry = { entries.append("\($0.kind) \($0.name) \($0.arguments) \(String(describing: $0.value)) \(String(describing: $0.previous))") }
+            try journal.withRecording {
+                try open("""
+                    state pin = ""
+                    state pasted = []
+                    state turns = 0
+                    on paste(id, text) { pasted = pasted + [text] }
+                    VStack { \(field).frame(width: 204, height: 40).id("field").onChange { turns = turns + 1 } }
+                    """) { host, _, _ in
+                    XCTAssertTrue(host.focusField(id: "field", selectAll: false))
+                    type("8675309", host)
+                    let isCode = field.hasPrefix("Code"), isNamed = field.contains("secretField")
+                    XCTAssertEqual(host.paste("4815162342"), !isCode)
+                    XCTAssertEqual(host.session.value(of: "pasted"), .list(isCode ? [] : [.string(isOpen ? "4815162342" : "")]), field)
+                    XCTAssertEqual(host.attachmentLayers(id: "field").isEmpty, isNamed, field)
+                    if !isNamed { host.session.set("pin", .string("8675309!")) }
+                }
+            }
+            XCTAssertEqual(entries.isEmpty, field.hasPrefix("Code"), field)
+            XCTAssertEqual(entries.contains { $0.contains("8675309") }, isOpen, field)
+        }
+    }
+
+    func testAFreedViewGivesTheKeyboardBack() throws {
+        weak var gone: LoomMacPageView?
+        try autoreleasepool {
+            let page = try LoomApp.open(document: "private", in: Destination { page, _, values, _ in
+                let host = LoomMacPageView(page: page, document: try LoomCompiler.compile(self.masked), context: LoomUIContext(theme: .light, localize: { $0 }), values: values, frame: CGRect(x: 0, y: 0, width: 260, height: 160), images: nil)
+                try page.attach(host.session)
+                let window = Window(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
+                window.isReleasedWhenClosed = false
+                window.contentView = host
+                host.apply(.init(), context: nil)
+                host.layoutSubtreeIfNeeded()
+                XCTAssertTrue(host.focusField(id: "pin", selectAll: false))
+                gone = host
+            }, values: [:], environment: .init(), events: self)
+            page.close()
+        }
+        XCTAssertNil(gone)
+        XCTAssertEqual(turns, [true, false])
+    }
+
     func testAHostTextIsShownWithoutEnteringTheDocument() throws {
         try open(#"HStack { Text("").secretText("word", format: "1. %@").id("word"); Spacer() }"#) { host, _, _ in
             func width() -> CGFloat { host.layoutSubtreeIfNeeded(); return host.pageRect(id: "word", skipHidden: true)?.width ?? 0 }
             func drawn(_ layer: CALayer) -> Bool { layer.contents != nil || (layer.sublayers ?? []).contains(where: drawn) }
             let before = LoomSharedTextBoxes.shared.count
             XCTAssertEqual(width(), 0)
-            host.setSecretText("abandon", for: "word")
+            (host as any LoomSecretFieldHost).setSecretText("abandon", for: "word")
             let short = width()
             XCTAssertGreaterThan(short, 0)
             XCTAssertTrue(drawn(try XCTUnwrap(host.layer)))
