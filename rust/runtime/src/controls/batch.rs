@@ -115,6 +115,7 @@ pub struct Target {
     pub has_reveal_drags: bool,
     pub has_swipe_handlers: Option<bool>,
     pub has_scroll_handlers: Option<bool>,
+    pub has_token_fields: Option<bool>,
     pub on_drag: Option<ActionId>,
     pub reads_drag_button: bool,
     pub on_press: Option<ActionId>,
@@ -3320,7 +3321,10 @@ impl Controls {
 
     fn tokens_under(&mut self, scene: &Scene<'_>, point: Point, dx: f64, dy: f64) -> Option<u32> {
         let turns = dy != 0. && dy.abs() >= dx.abs();
-        if !turns || scene.targets.iter().all(|t| t.tokens.is_none()) {
+        if !turns
+            || scene.targets.get(scene.root as usize).is_some_and(|t| t.has_token_fields == Some(false))
+            || scene.targets.iter().all(|t| t.tokens.is_none())
+        {
             return None;
         }
         let (mut is_covered, mut has_handler) = (false, false);
