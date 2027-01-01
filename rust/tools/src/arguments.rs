@@ -277,7 +277,7 @@ impl<'a> Arguments<'a> {
         self.named_repository()?;
         self.environment_with(|_, _| {})
     }
-    fn named_repository(&self) -> Result<(), String> {
+    pub(crate) fn named_repository(&self) -> Result<(), String> {
         match self.values.get("--repo").map(Path::new) {
             Some(dir) if !dir.is_dir() => {
                 Err(format!("{}: --repo is not a directory", dir.display()))

@@ -1,7 +1,8 @@
 
-use super::{Target, driver};
+use super::{HostCorpus, Target, driver};
+use crate::{arguments::Arguments, profile::Profile};
 use std::env;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -29,16 +30,42 @@ pub fn run(args: &[String]) -> ExitCode {
 }
 
 pub fn run_host(args: &[String], directory: Option<&str>, prelude: Option<&str>) -> u8 {
-    let targets = if args.first().is_some_and(|arg| arg == "fuzz") {
-        option("--targets", args).and_then(Target::list).unwrap_or_else(|| Target::ALL.to_vec())
-    } else {
-        args.get(1).and_then(|name| Target::named(name)).into_iter().collect()
+    let corpus = match host(args, directory, prelude) {
+        Ok(corpus) => corpus,
+        Err(error) => {
+            eprintln!("{error}");
+            return 2;
+        }
     };
-    let corpus = super::HostCorpus::load(&targets, option("--repo", args), directory, prelude);
     let previous = super::HOST.replace(corpus);
     let result = run_code(args);
     super::HOST.set(previous);
     result
+}
+
+pub(super) fn host(args: &[String], directory: Option<&str>, prelude: Option<&str>) -> Result<HostCorpus, String> {
+    let Some((command, rest)) = args.split_first() else { return Ok(HostCorpus::default()) };
+    let options = ["--targets", "--seconds", "--seed", "--out", "--repo", "--profile"];
+    let parsed = Arguments::parse(command, rest, &options, &["--describe"])?;
+    parsed.named_repository()?;
+    let targets = if command == "fuzz" {
+        parsed.values.get("--targets").and_then(|names| Target::list(names)).unwrap_or_else(|| Target::ALL.to_vec())
+    } else {
+        parsed.words.first().and_then(|name| Target::named(name)).into_iter().collect()
+    };
+    if !targets.iter().any(|target| matches!(target, Target::Decoder | Target::Compiler | Target::Runtime)) {
+        return Ok(HostCorpus::default());
+    }
+    let root = parsed.values.get("--repo").map(Path::new);
+    let Some(&folder) = parsed.values.get("--profile") else {
+        return HostCorpus::load(&targets, root, directory, prelude);
+    };
+    let profile = Profile::load(Path::new(folder)).map_err(|error| format!("{folder}: {error}"))?;
+    let own = profile.fuzz_corpus_directory.as_deref();
+    if own.is_some() && root.is_none() {
+        return Err(format!("{folder}: fuzzCorpusDirectory needs --repo"));
+    }
+    HostCorpus::load(&targets, root, own.or(directory), profile.prelude.as_deref())
 }
 
 fn run_code(args: &[String]) -> u8 {
@@ -54,7 +81,7 @@ fn run_code(args: &[String]) -> u8 {
     }
 }
 
-pub fn run_fuzz(args: &[String], executable: &std::path::Path, log: &mut dyn FnMut(&str)) -> RunResult {
+pub fn run_fuzz(args: &[String], executable: &Path, log: &mut dyn FnMut(&str)) -> RunResult {
     let targets = match option("--targets", args) {
         Some(names) => Target::list(names),
         None => Some(Target::ALL.to_vec()),
@@ -80,7 +107,8 @@ pub fn run_fuzz(args: &[String], executable: &std::path::Path, log: &mut dyn FnM
     let out = option("--out", args).map(PathBuf::from).unwrap_or_else(|| env::temp_dir().join("loom-fuzz"));
     let names = targets.iter().map(|target| target.name()).collect::<Vec<_>>().join(", ");
     log(&format!("fuzzing {names} with seed {seed}; failures go to {}", out.display()));
-    let extra = option("--repo", args).map(|root| vec!["--repo".into(), root.to_owned()]).unwrap_or_default();
+    let host = ["--repo", "--profile"].into_iter().filter_map(|name| Some([name, option(name, args)?]));
+    let extra: Vec<_> = host.flatten().map(String::from).collect();
     let failures = driver::run(executable, &extra, &targets, seconds, seed, &out, 10.0, 400, log);
     RunResult { exit_code: u8::from(!failures.is_empty()), stderr: String::new() }
 }

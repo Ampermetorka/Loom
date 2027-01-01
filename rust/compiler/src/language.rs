@@ -143,7 +143,10 @@ impl From<&Value> for Hints {
                 .collect()
         });
         Self {
-            libraries: words(value.field("libraryOrder")),
+            libraries: match value.field("libraryOrder") {
+                order @ Value::List(_) => words(order),
+                _ => Self::default().libraries,
+            },
             choices: choices.unwrap_or_default(),
             colors: words(value.field("colors")),
             fonts: words(value.field("fonts")),

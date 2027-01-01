@@ -603,6 +603,35 @@ fn a_colour_or_a_font_that_the_theme_of_the_engine_lacks_is_an_error_without_a_h
 }
 
 #[test]
+fn a_profile_orders_the_libraries_and_names_the_strings_of_a_call() {
+    let folder = Folder::new(&[(
+        "host/shop.json",
+        r#"{"name":"shop","summary":"","functions":[{"name":"shop.list","parameters":["filter"],"optional":0,"kind":"source","access":"app","summary":""}]}"#,
+    )]);
+    let choices = r#""stringChoices":{"shop.list":{"values":["open","sold"],"detail":"filter"}}"#;
+    for (completion, first, strings) in [
+        (format!(r#"{{"libraryOrder":["shop","text"],{choices}}}"#), ["shop", "text", "audio"], &["open", "sold"][..]),
+        (format!("{{{choices}}}"), ["format", "text", "time"], &["open", "sold"]),
+        (r#"{"libraryOrder":"shop"}"#.into(), ["format", "text", "time"], &[]),
+        ("null".into(), ["format", "text", "time"], &[]),
+    ] {
+        let profile = format!(r#"{{"name":"Shop","libraries":["shop.json"],"tooling":{{"completion":{completion}}}}}"#);
+        fs::write(folder.0.join("host/profile.json"), profile).unwrap();
+        let mut server = Program::launch(&["--profile", "host"], &folder.0);
+        server.start();
+        let mut labels = |name: &str, text: &str, line: usize, character: usize| {
+            let uri = folder.uri(name);
+            server.open(&uri, text);
+            let list = server.result("textDocument/completion", at(&uri, line, character));
+            let label = |item: &Value| item.string("label").unwrap().to_owned();
+            records(list.field("items")).iter().map(label).collect::<Vec<_>>()
+        };
+        assert_eq!(labels("import.loom", "import ", 0, 7)[..3], first, "{completion}");
+        assert_eq!(labels("call.loom", "import shop\nlet rows = shop.list(\"", 1, 22), strings, "{completion}");
+    }
+}
+
+#[test]
 fn only_the_programs_link_the_server() {
     let manifest = fs::read_to_string(repository().join("Package.swift")).unwrap();
     let name = "\"LoomLanguageServer\"";

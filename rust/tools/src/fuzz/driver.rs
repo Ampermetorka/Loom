@@ -67,9 +67,13 @@ pub fn run(
                 vec!["fuzz-run".to_string(), target.name().to_string(), seed.to_string(), next.to_string(), effective.to_string()];
             arguments.extend(extra_arguments.iter().cloned());
             let outcome = spawn(executable, &arguments, case_timeout, end);
-            if outcome.failure.as_deref() == Some("spawn") {
-                failures.push(Failure { target, seed, iteration: next, kind: "spawn".into(), input: None });
-                log(&format!("SPAWN {}: could not start {}", target.name(), executable.display()));
+            if let Some(kind @ ("spawn" | "refused")) = outcome.failure.as_deref() {
+                failures.push(Failure { target, seed, iteration: next, kind: kind.into(), input: None });
+                let reason = match kind {
+                    "spawn" => format!("could not start {}", executable.display()),
+                    _ => format!("exit code 2 from {} {}", executable.display(), arguments.join(" ")),
+                };
+                log(&format!("{} {}: {reason}", kind.to_uppercase(), target.name()));
                 return failures;
             }
             cases += (outcome.last - next + 1).max(0);
@@ -170,8 +174,11 @@ pub fn spawn(executable: &Path, arguments: &[String], case_timeout: f64, until: 
     let _ = reader.join();
     let progress = state.lock().expect("the progress lock");
     let clean = status.is_some_and(|status| status.success());
+    let refused = status.is_some_and(|status| status.code() == Some(2));
     let failure = if hung {
         Some("hang".to_string())
+    } else if refused {
+        Some("refused".to_string())
     } else if stopped || (progress.finished && clean) {
         None
     } else {

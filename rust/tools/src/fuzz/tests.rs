@@ -1,5 +1,5 @@
 
-use super::command::{run_child, run_fuzz};
+use super::command::{host, run_child, run_fuzz};
 use super::driver::{self, Failure};
 use super::{Target, input, run_case};
 use std::fs;
@@ -136,6 +136,66 @@ fn driver_detects_child_crash_and_saves_reproducer() {
     let saved = failures.first().and_then(|failure| failure.input.clone()).expect("a saved input");
     assert_eq!(fs::read(&saved).unwrap(), input(Target::Json, 7, 0).unwrap());
     assert_eq!(saved.file_name().unwrap(), "crash-json-7-0.txt");
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_child_gets_the_profile_and_the_saved_input_comes_from_its_corpus() {
+    let folder = directory("loom-fuzz-profile");
+    let at = |name: &str| folder.join(name).to_string_lossy().into_owned();
+    let saved = || {
+        let mut inputs: Vec<_> = fs::read_dir(folder.join("out"))
+            .unwrap()
+            .map(|file| fs::read_to_string(file.unwrap().path()).unwrap_or_default())
+            .filter(|text| text.contains("From the"))
+            .collect();
+        inputs.sort();
+        inputs.dedup();
+        fs::remove_dir_all(folder.join("out")).unwrap();
+        inputs
+    };
+    for (name, text) in [("profile", "From the profile"), ("host", "From the host")] {
+        fs::create_dir_all(folder.join("repo").join(name)).unwrap();
+        fs::write(folder.join("repo").join(name).join("page.loom"), format!("Text(\"{text}\")")).unwrap();
+    }
+    fs::create_dir(folder.join("shop")).unwrap();
+    let child = script(&folder, "child", "#!/bin/sh\nshift 5\necho \"$@\" > \"$0.arguments\"\nexit 3\n");
+    let args = [words("fuzz --targets runtime --seed 7 --seconds 1 --out"), vec![at("out"), "--repo".into(), at("repo"), "--profile".into(), at("shop")]].concat();
+    let corpus = |args: &[String], prelude| host(args, Some("host"), Some(prelude));
+    for (tooling, expected) in [
+        (r#","tooling":{"fuzzCorpusDirectory":"profile"}"#, "Text(\"From the profile\")"),
+        ("", "Text(\"From the host\")"),
+    ] {
+        fs::write(folder.join("shop/profile.json"), format!(r#"{{"name":"Shop","libraries":[]{tooling}}}"#)).unwrap();
+        super::HOST.set(corpus(&args, "component {").unwrap());
+        assert_eq!(run_fuzz(&args, &child, &mut |_| {}).exit_code, 1);
+        assert_eq!(saved(), [expected]);
+        assert_eq!(
+            fs::read_to_string(at("child.arguments")).unwrap(),
+            format!("--repo {} --profile {}\n", at("repo"), at("shop"))
+        );
+    }
+    let bare = &args[..args.len() - 2];
+    assert!(corpus(bare, "component {").is_err());
+    let own = corpus(bare, "component Badge() { Text(\"Host\") }").unwrap();
+    assert!(own.prelude.is_some());
+    assert_eq!(own.regressions, ["Text(\"From the host\")"]);
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn driver_stops_when_a_child_refuses_its_arguments() {
+    let folder = directory("loom-fuzz-refused");
+    let executable = script(&folder, "child", "#!/bin/sh\nexit 2\n");
+    let mut lines = Vec::new();
+    let failures =
+        driver::run(&executable, &["--repo".into(), "app".into()], &[Target::Json], 5.0, 7, &folder, 10.0, 400, &mut |line| {
+            lines.push(line.to_string())
+        });
+    assert_eq!(failures.iter().map(|failure| failure.kind.as_str()).collect::<Vec<_>>(), ["refused"]);
+    assert_eq!(lines, [format!("REFUSED json: exit code 2 from {} fuzz-run json 7 0 400 --repo app", executable.display())]);
     fs::remove_dir_all(&folder).unwrap();
 }
 

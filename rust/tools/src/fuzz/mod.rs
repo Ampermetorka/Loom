@@ -228,30 +228,42 @@ thread_local! {
 }
 
 impl HostCorpus {
-    fn load(targets: &[Target], root: Option<&str>, directory: Option<&str>, prelude: Option<&str>) -> Self {
-        let mut host = Self::default();
+    fn load(
+        targets: &[Target],
+        root: Option<&std::path::Path>,
+        directory: Option<&str>,
+        prelude: Option<&str>,
+    ) -> Result<Self, String> {
+        let prelude = prelude.map(loom_compiler::Prelude::parse).transpose();
+        let mut host = Self {
+            prelude: prelude.map_err(|error| format!("the prelude of the host: {error}"))?,
+            ..Self::default()
+        };
+        let Some(root) = root else { return Ok(host) };
         let sources = targets.contains(&Target::Compiler) || targets.contains(&Target::Runtime);
-        if !sources && !targets.contains(&Target::Decoder) {
-            return host;
-        }
-        host.prelude = prelude.and_then(|text| loom_compiler::Prelude::parse(text).ok());
-        let Some(root) = root.map(std::path::Path::new) else { return host };
-        let read = |path: std::path::PathBuf| String::from_utf8(crate::files::bytes(&path, 1 << 20, true).ok()?).ok();
-        if sources && let Some(directory) = directory && let Ok(entries) = std::fs::read_dir(root.join(directory)) {
+        let read = |path: std::path::PathBuf| {
+            let bytes = crate::files::bytes(&path, 1 << 20, true);
+            bytes
+                .and_then(|bytes| String::from_utf8(bytes).map_err(|error| error.to_string()))
+                .map_err(|error| format!("{}: {error}", path.display()))
+        };
+        if sources && let Some(directory) = directory {
+            let folder = root.join(directory);
+            let entries = std::fs::read_dir(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
             let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|s| s == "loom")).collect();
             paths.sort();
-            host.regressions = paths.into_iter().filter_map(read).collect();
+            host.regressions = paths.into_iter().map(read).collect::<Result<_, _>>()?;
         }
         if targets.contains(&Target::Decoder) {
             let mut paths: Vec<_> = crate::files::screens(root, true).into_values().collect();
             paths.sort();
             let config = Options { prelude: host.prelude.as_ref(), ..options(Trust::App) };
-            host.documents = paths.into_iter().filter_map(read)
+            host.documents = paths.into_iter().filter_map(|path| read(path).ok())
                 .filter_map(|source| loom_compiler::compile(&source, &config).ok())
                 .filter_map(|compiled| compiled.document.encoded().ok())
                 .collect();
         }
-        host
+        Ok(host)
     }
 }
 

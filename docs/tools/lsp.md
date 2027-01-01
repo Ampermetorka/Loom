@@ -15,7 +15,7 @@ export PATH="$PWD/rust/target/release:$PATH"
 loomc lsp [--repo <dir>] [--profile <dir>] [--prelude <file.loom>] [--library <manifest.json>]... [--trust untrusted|user|app]
 ```
 
-The macOS SwiftPM build of `loomc` also supports `lsp`. The options mean the same as in [`loomc check`](cli.md). Without them the server knows only the engine's own views and libraries. For the screens of an app, write its profile once with that app's `loomc export-profile <dir>` and pass `--profile <dir>`, or pass its prelude and library manifests. With `--repo` and a host profile that names a strings file, unknown localization keys are reported, too.
+The macOS SwiftPM build of `loomc` also supports `lsp`. The options mean the same as in [`loomc check`](cli.md). Without them the server knows only the engine's own views and libraries. For the screens of an app, write its profile once with that app's `loomc export-profile <dir>` and pass `--profile <dir>`, or pass its prelude and library manifests. The `tooling.completion` of a profile holds what completion can't read from a manifest, as in `{"libraryOrder": ["shop", "text"], "stringChoices": {"shop.list": {"values": ["open", "sold"], "detail": "filter"}}}`: the order of libraries after `import`, and the strings that a function takes. `export-profile` doesn't write it. With `--repo` and a host profile that names a strings file, unknown localization keys are reported, too.
 
 ## Neovim
 

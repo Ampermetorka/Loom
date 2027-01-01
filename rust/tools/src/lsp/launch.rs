@@ -92,6 +92,7 @@ impl Launch {
         if let Some(profile) = config.profile {
             host.name = profile.name;
             host.module_paths = profile.module_paths;
+            host.hints = profile.completion.unwrap_or(host.hints);
             host.prelude_docs = profile.prelude_docs.unwrap_or_default();
         }
         if let Some((path, source)) = config.prelude {
