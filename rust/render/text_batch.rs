@@ -21,19 +21,16 @@ fn raw_text_key(source: &str, spans: &[Span<'_>], base: Face<'_>) -> u64 {
         let end = (span.bytes.start + span.bytes.count) as usize;
         if span.attachment.is_some() {
             let size = super::finite(span.face.size).clamp(1., 400.);
-            let gpui::Hsla { h, s, l, a } = gpui::Hsla::from(gpui::rgba(0));
-            (end, [size, 400., h, s, l, a].map(super::f32_key)).hash(&mut hasher);
+            (end, [size, 400.].map(super::f32_key)).hash(&mut hasher);
         } else {
             let size = super::finite(span.face.size).clamp(1., 400.);
             let weight = super::finite(span.face.weight).clamp(100., 900.);
-            let gpui::Hsla { h, s, l, a } = gpui::Hsla::from(gpui::rgba(span.face.color));
-            (end, [size, weight, h, s, l, a].map(super::f32_key)).hash(&mut hasher);
+            (end, [size, weight].map(super::f32_key)).hash(&mut hasher);
         }
     }
     let size = super::finite(base.size).clamp(1., 400.);
     let weight = super::finite(base.weight).clamp(100., 900.);
-    let gpui::Hsla { h, s, l, a } = gpui::Hsla::from(gpui::rgba(base.color));
-    (source.len(), [size, weight, h, s, l, a].map(super::f32_key)).hash(&mut hasher);
+    (source.len(), [size, weight].map(super::f32_key)).hash(&mut hasher);
     hasher.finish()
 }
 

@@ -127,6 +127,7 @@ struct Row {
     cut: Option<Range<usize>>,
 }
 
+#[derive(Clone)]
 struct Line {
     row: Row,
     width: f32,
@@ -315,6 +316,33 @@ pub struct Block {
     source: Storage,
     ascent: f32,
     descent: f32,
+}
+
+impl Block {
+    fn recolored(&self, source: &Source, spans: &[Span], base: &Style) -> Option<Self> {
+        if source.spans.len() != spans.len() || source.spans.iter().zip(spans).any(|(a, b)| a.range != b.range) {
+            return None;
+        }
+        let mut colors: Vec<(Hsla, Hsla)> = Vec::new();
+        for (old, new) in source.spans.iter().zip(spans).map(|(a, b)| (&a.style, &b.style)).chain([(&source.base, base)]) {
+            if (Style { color: new.color, ..old.clone() }) != *new {
+                return None;
+            }
+            match colors.iter().find(|(color, _)| *color == old.color) {
+                Some((_, color)) if *color != new.color => return None,
+                Some(_) => {}
+                None => colors.push((old.color, new.color)),
+            }
+        }
+        let lines = self.lines.iter().map(|line| {
+            let mut line = Line::clone(line);
+            for (_, style) in line.segments.iter_mut().flat_map(|segment| &mut segment.styles) {
+                style.color = colors.iter().find(|(color, _)| *color == style.color)?.1;
+            }
+            Some(Arc::new(line))
+        });
+        Some(Self { lines: lines.collect::<Option<_>>()?, source: Storage::Plain, ..*self })
+    }
 }
 
 #[derive(Clone)]
@@ -718,8 +746,7 @@ fn text_key(text: &str, spans: &[Span], base: &Style) -> u64 {
     let mut hasher = FastHash::default();
     text.hash(&mut hasher);
     for (end, style) in spans.iter().map(|span| (span.range.end, &span.style)).chain([(text.len(), base)]) {
-        let Hsla { h, s, l, a } = style.color;
-        (end, [style.size, style.font.weight.0, h, s, l, a].map(f32_key)).hash(&mut hasher);
+        (end, [style.size, style.font.weight.0].map(f32_key)).hash(&mut hasher);
     }
     hasher.finish()
 }
@@ -2741,8 +2768,8 @@ fn push_attachment(text: &str, size: f32, width: f32, gap: f32) {
 fn finish_block(s: &mut State, system: Rc<WindowTextSystem>, base: Style, known_miss: Option<u64>) -> u32 {
     let key = known_miss.unwrap_or_else(|| text_key(&s.text, &s.spans, &base));
     if known_miss.is_none() {
-        let newest = s.texts.get(&key).and_then(|id| s.blocks.get(id)).or_else(|| s.recent.get(&key));
-        let same = newest.and_then(|block| match &block.source {
+        let newest = s.texts.get(&key).and_then(|id| s.blocks.get(id)).or_else(|| s.recent.get(&key)).cloned();
+        let same = newest.as_ref().and_then(|block| match &block.source {
             Storage::Saved(source) if source.text == s.text && source.spans == s.spans && source.base == base => Some((block.clone(), source.clone())),
             _ => None,
         });
@@ -2753,6 +2780,24 @@ fn finish_block(s: &mut State, system: Rc<WindowTextSystem>, base: Style, known_
             let shaper = Shaper { system: &system, text: &source.text, spans: &source.spans, order: source.order.clone(), has_tabs: source.text.contains('\t') };
             let mut block = shaper.block_with_kept(&s.rows, &base, Some(&known), usize::MAX);
             block.source = Storage::Saved(source);
+            return store(s, Arc::new(block));
+        }
+        let alike = newest.and_then(|block| {
+            let source = block.source.as_ref().filter(|source| source.text == s.text && !source.is_outdated.load(Ordering::Relaxed))?;
+            if !block.lines.iter().map(|line| &line.row).eq(&s.rows) {
+                return None;
+            }
+            Some((block.recolored(source, &s.spans, &base)?, source.order.clone()))
+        });
+        if let Some((mut block, order)) = alike {
+            block.source = Storage::Saved(Arc::new(Source {
+                key,
+                order,
+                text: std::mem::take(&mut s.text),
+                spans: std::mem::take(&mut s.spans),
+                base,
+                is_outdated: AtomicBool::default(),
+            }));
             return store(s, Arc::new(block));
         }
     }
@@ -5067,9 +5112,10 @@ pub mod tests {
             (seed >> 33) as usize % below
         };
         let (mut text, mut look) = (vec!["one "], 0);
-        let (mut ids, mut again) = (vec![], 0);
+        let (mut ids, mut again, mut painted) = (vec![], 0, 0);
+        let mut colors = [styles[0].color; 2];
         for _ in 0..1200 {
-            match next(8) {
+            match next(9) {
                 0 => text.truncate(1 + next(text.len())),
                 1 => {
                     let at = next(text.len());
@@ -5077,11 +5123,13 @@ pub mod tests {
                 }
                 2 => text.extend((0..next(12)).map(|_| words[next(words.len())])),
                 3 => look = next(styles.len() * styles.len()),
+                4 => colors = [(); 2].map(|()| rgba([0x000000ff, 0xff0000ff, 0x0000ff80][next(3)]).into()),
                 _ => {}
             }
             let (head, tail) = text.split_at(text.len() / 2);
             let (head, tail) = (head.concat(), tail.concat());
-            let (base, other) = (&styles[look % styles.len()], &styles[look / styles.len()]);
+            let [base, other] = [(look % styles.len(), colors[0]), (look / styles.len(), colors[1])].map(|(look, color)| Style { color, ..styles[look].clone() });
+            let (base, other) = (&base, &other);
             let whole = format!("{head}{tail}");
             let mut rows = rows(&whole, 24 + 8 * next(2));
             if next(4) == 0 {
@@ -5097,11 +5145,14 @@ pub mod tests {
             assert_eq!(looks(&made).len(), rows.len());
             assert!(looks(&made) == looks(&fresh), "{whole:?} {rows:?}");
             again += usize::from(ids[..known].iter().any(|id| Arc::ptr_eq(&block(*id).unwrap(), &made)));
+            let layout = |block: &Block| block.lines[0].segments[0].layout.as_ref().map(Arc::as_ptr);
+            let color = |block: &Block| block.source.as_ref().unwrap().base.color;
+            painted += usize::from(ids[..known].iter().map(|id| block(*id).unwrap()).any(|old| layout(&old) == layout(&made) && color(&old) != color(&made)));
             if ids.len() > 12 {
                 loom_text_free(ids.swap_remove(next(ids.len())));
             }
         }
-        assert!(again > 200, "{again}");
+        assert!(again > 200 && painted > 40, "{again} {painted}");
         for id in ids {
             loom_text_free(id);
         }
