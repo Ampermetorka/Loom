@@ -99,6 +99,34 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertThrowsError(try body(), line: line) { XCTAssertEqual(($0 as? PageFailure)?.reason, reason, line: line) }
     }
 
+    func testAHostReadsTheStyleOfANamedElementOnADirectPage() throws {
+        let document = try LoomCompiler.compile("""
+            state size = 15
+            VStack {
+                Text(spans: [["text": "Slide to confirm"]]).font(size: size, weight: .bold).foreground(.red).id("label")
+            }
+            """)
+        var inks: [String] = []
+        for original in [true, false] {
+            let app = LoomApplicationPage(id: "style", document: document, context: context(.light, original ? "off" : nil), initialState: [:],
+                                          frame: CGRect(x: 0, y: 0, width: 220, height: 60), trust: .app)
+            let host = try XCTUnwrap(app.platformView), window = self.window(host.frame, host)
+            defer { app.page?.close(); window.close() }
+            XCTAssertEqual(app.view != nil, original)
+            app.startSources()
+            host.updateNow()
+            for size in [15, 18] as [CGFloat] {
+                app.set(["size": .double(Double(size))])
+                host.updateNow()
+                let style = try XCTUnwrap(host.visualStyle(ofElement: "label"))
+                XCTAssertEqual(style.font.size, size)
+                inks.append("\(style.spans) \(style.font) \(String(describing: style.foreground))")
+            }
+            XCTAssertNil(host.visualStyle(ofElement: "absent"))
+        }
+        XCTAssertEqual(Array(inks.prefix(2)), Array(inks.suffix(2)))
+    }
+
     func testARowThatMovesOnADirectPageStartsItsMoveNow() throws {
         let document = try LoomCompiler.compile("""
             state loading = true

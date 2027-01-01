@@ -1,6 +1,14 @@
 import Foundation
 import LoomCore
 
+public extension LoomPageView {
+    func visualStyle(ofElement id: String) -> ElementStyle? {
+        if let view = self as? LoomView { return view.visualStyle(ofElement: id) }
+        guard !id.isEmpty, let session = rowSession, var reply = session.handle?.observe([.string("style"), .string(id)]), let rows = reply.rows() else { return nil }
+        return Element.detached(rows, vectors: session.document.vectors, contentOnly: false)?.element.style
+    }
+}
+
 public extension LoomView {
     func visualStyle(ofElement id: String) -> ElementStyle? {
         #if os(macOS) && !LOOM_PORTABLE
