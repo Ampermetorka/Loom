@@ -5,25 +5,31 @@ import sys
 import tempfile
 from pathlib import Path
 
-PROGRAM = "LoomDesktop"
+WINDOWS = sys.platform == "win32"
+PROGRAM = "LoomDesktop.exe" if WINDOWS else "LoomDesktop"
 WEBKIT = sys.platform == "linux" and shutil.which("pkg-config") is not None and subprocess.run(["pkg-config", "--atleast-version=2.40", "webkit2gtk-4.1"]).returncode == 0
 
 
 def check(root: Path, env: dict[str, str], release: Path) -> None:
     desktop = root / "desktop"
-    subprocess.run(["bash", desktop / "package.sh"], env=env, check=True)
-    packaged = desktop / "dist" / PROGRAM / PROGRAM
+    bash = shutil.which("bash", path=env["PATH"])
+    subprocess.run([bash, desktop / "package.sh"], env=env, check=True)
+    packaged = desktop / "dist" / "LoomDesktop" / PROGRAM
     if packaged.read_bytes() != (release / PROGRAM).read_bytes():
         raise AssertionError(packaged)
     if packaged.with_name("loom-webkit").exists() != WEBKIT:
         raise AssertionError("loom-webkit")
     if packaged.with_name("Phosphor-license.txt").exists() == (sys.platform == "darwin"):
         raise AssertionError("Phosphor-license.txt")
+    if WINDOWS:
+        for name in ("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "Flags-license.txt"):
+            if not packaged.with_name(name).is_file():
+                raise AssertionError(name)
 
 
 def main() -> None:
-    if sys.platform not in ("darwin", "linux"):
-        sys.exit("This check supports macOS and Linux.")
+    if sys.platform not in ("darwin", "linux", "win32"):
+        sys.exit("This check supports macOS, Linux and Windows.")
 
     with tempfile.TemporaryDirectory() as work:
         root = Path(work).resolve()
@@ -64,6 +70,10 @@ def main() -> None:
                 check=True,
             )
         gpui = root / "gpui"
+        if WINDOWS:
+            target = Path(os.environ.get("CARGO_TARGET_DIR", root / "target with spaces")).resolve()
+            check(root, env | {"CARGO_TARGET_DIR": str(target)}, target / "release")
+            return
         default = gpui / "target/release"
         check(root, env, default)
         (default / PROGRAM).write_bytes(b"stale")

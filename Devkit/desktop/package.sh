@@ -7,17 +7,21 @@ export CARGO_PROFILE_RELEASE_LTO="${CARGO_PROFILE_RELEASE_LTO:-thin}"
 destination=dist/LoomDesktop
 
 features=capture,desktop-tools
+python=python3
 case "$(uname -s)" in
     Darwin) system=mac; name=LoomDesktop ;;
     Linux) system=linux; name=LoomDesktop ;;
     *) system=windows; name=LoomDesktop.exe ;;
 esac
+if [[ "$system" == windows ]] && command -v python >/dev/null; then
+    python=python
+fi
 if [[ "$system" == linux ]] && pkg-config --atleast-version=1.0 libpipewire-0.3; then
     features+=,pipewire-camera
 fi
 
 program=$(cd ../gpui && cargo build --release --locked --bin LoomDesktop --features "$features" \
-    --message-format=json-render-diagnostics | python3 ../desktop/built-program.py)
+    --message-format=json-render-diagnostics | "$python" ../desktop/built-program.py)
 [[ "$system" == windows ]] && program=$(cygpath -u "$program")
 
 # Build the complete replacement on the same filesystem before touching dist.
