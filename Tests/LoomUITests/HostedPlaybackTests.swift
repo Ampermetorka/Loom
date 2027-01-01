@@ -580,11 +580,14 @@ final class MovingPicturePageTests: LoomUITestCase, LoomFrameSource {
     }
 
     private var rate = 30
+    private let lock = NSLock()
+    private var asked: Set<String> = []
 
     func open(_ key: String, reply: @escaping @Sendable (LoomFrameInfo?) -> Void) {
         reply(key.hasPrefix("gone") ? nil : .init(width: 8, height: 8, frames: 4, rate: rate))
     }
     func frames(_ key: String, first: Int, count: Int, step: Int, width: Int, height: Int, reply: @escaping @Sendable (LoomFrameBytes?) -> Void) {
+        lock.withLock { for frame in 0..<count { _ = asked.insert("\(key) \(first + frame * step)") } }
         reply(.init(rowBytes: width * 4, data: Array(repeating: 255, count: width * height * count * 4)))
     }
     func close(_ key: String) {}
@@ -635,8 +638,9 @@ final class MovingPicturePageTests: LoomUITestCase, LoomFrameSource {
         for direct in [false, true] {
             let app = try open(source.replacingOccurrences(of: "NAME", with: direct ? "direct" : "old"), direct: direct)
             keepWindow(app.platformView)
-            settle(app, 3) { told(app, "once").count == 2 && !told(app, "loops").isEmpty && !told(app, "gone").isEmpty && told(app, "drawn").count == 5 }
+            settle(app, 3) { told(app, "once").count == 2 && !told(app, "loops").isEmpty && !told(app, "gone").isEmpty && told(app, "drawn").count == 5 && lock.withLock { asked.filter { $0.contains("ink ") }.count == (direct ? 8 : 4) } }
             XCTAssertEqual(pictures(in: app.platformView.layer).count, 3, "two pictures and the one in the text, direct: \(direct)")
+            XCTAssertEqual(lock.withLock { asked.filter { $0.contains("ink ") }.count }, direct ? 8 : 4, "the picture in the text plays all its frames, direct: \(direct)")
             logs.append(["once", "loops", "gone", "drawn"].map { told(app, $0) })
         }
         XCTAssertEqual(logs[0], [["load 4", "end 3"], ["load 4"], ["failed "], ["load 4", "frame 2", "loop 3", "end 3", "failed "]])
