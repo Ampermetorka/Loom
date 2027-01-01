@@ -377,6 +377,39 @@ fn a_cancelled_wheel_forgets_the_titles_and_lets_a_pulled_list_go() {
 }
 
 #[test]
+fn a_wheel_whose_title_travel_cancels_does_not_glide() {
+    let text = include_str!("../../tests/fixtures/title-wheel.txt").trim();
+    for right_to_left in [false, true] {
+        let mut test = Test::open(text, right_to_left);
+        assert_eq!(test.titles_offset(), 0.);
+        assert_eq!(test.turn(-2., 0., true, 0), 0.);
+        assert_eq!(test.turn(2., 0., true, 0), 0.);
+        assert_eq!(test.titles_offset(), 0.);
+        assert_eq!(test.lift(), 0.);
+        test.wheel_with(15., -10., 0., Phase::None, Phase::Changed, true);
+        test.wheel_with(15., -10., 0., Phase::None, Phase::Changed, true);
+        let offset = test.titles_offset();
+        test.click(115., 15.);
+        assert_eq!((offset, test.state()[0].as_str()), (0., "0"), "rtl {right_to_left}");
+    }
+}
+
+#[test]
+fn a_wheel_that_moves_titles_after_cancelling_still_glides() {
+    let text = include_str!("../../tests/fixtures/title-wheel.txt").trim();
+    for right_to_left in [false, true] {
+        let mut test = Test::open(text, right_to_left);
+        test.turn(-2., 0., true, 0);
+        test.turn(2., 0., true, 0);
+        test.turn(-20., 0., true, 0);
+        assert_eq!(test.titles_offset(), 20.);
+        test.lift();
+        assert!(test.wheel_with(15., -10., 0., Phase::None, Phase::Changed, true));
+        assert_eq!(test.titles_offset(), 30.);
+    }
+}
+
+#[test]
 fn a_lifted_wheel_over_titles_moves_as_in_swift() {
     let text = include_str!("../../tests/fixtures/title-wheel.txt").trim();
     for line in include_str!("../../tests/fixtures/title-lift.txt").lines() {

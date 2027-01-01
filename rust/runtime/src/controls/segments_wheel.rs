@@ -138,7 +138,9 @@ impl TitleWheel {
         if movement.axis == Axis::Vertical {
             return Some(Point { x: 0., y: movement.distance });
         }
-        scroll(id, movement.distance);
+        if movement.distance != 0. {
+            scroll(id, movement.distance);
+        }
         None
     }
 
