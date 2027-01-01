@@ -285,24 +285,22 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
                                 layer.contents = nil
                                 return nil
                             }
-                            var current = kept as? TextPathLetters
-                            var carried: CGFloat = 0
-                            if let old = current, !old.matches(box, color, frame.size, scale) || !old.builtFor(spec) || old.moves != animate {
-                                carried = old.travelled(spec, on: layer) ?? 0
-                                old.remove()
-                                current = nil
+                            let current = kept as? TextPathLetters
+                            if let current, current.matches(box, color, frame.size, scale), current.builtFor(spec), current.moves == animate {
+                                layer.contents = nil
+                                if current.container.superlayer !== layer { layer.addSublayer(current.container) }
+                                current.place(spec, bounds: bounds)
+                                return current
                             }
-                            if current == nil {
-                                guard let made = TextPathLetters(box: box, spec: spec, color: color, bounds: bounds, scale: scale, inset: Insets(), align: align, space: space) else {
-                                    layer.contents = TextRasterizer.raster(box, color: color, size: frame.size, scale: scale, inset: Insets(), align: fallbackAlign, space: space, direct: true)
-                                    return box
-                                }
-                                current = made
+                            let carried = current?.travelled(spec, on: layer) ?? 0
+                            current?.remove()
+                            guard let letters = TextPathLetters(box: box, spec: spec, color: color, bounds: bounds, scale: scale, inset: Insets(), align: align,
+                                                               space: space, host: layer, animate: animate, carried: carried) else {
+                                layer.contents = TextRasterizer.raster(box, color: color, size: frame.size, scale: scale, inset: Insets(), align: fallbackAlign, space: space, direct: true)
+                                return box
                             }
-                            guard let letters = current else { return nil }
                             layer.contents = nil
-                            if letters.container.superlayer !== layer { layer.addSublayer(letters.container) }
-                            letters.place(spec, bounds: bounds, animate: animate, carried: carried)
+                            layer.addSublayer(letters.container)
                             return letters
                         }
                     }

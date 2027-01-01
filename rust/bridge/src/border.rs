@@ -399,61 +399,51 @@ extern "C" fn loom_vector_table_open(bytes: *const u8, length: usize) -> LoomBri
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_vector_layouts(
+extern "C" fn loom_vector_plan(
+    path: TextPath,
+    animate: bool,
+    carried: f64,
     text: TextBox,
     pens: *const Pen,
     pen_count: usize,
     glyphs: *const Glyph,
     count: usize,
     tracking: f64,
+    retained: *const Cluster,
+    retained_count: usize,
     output: *mut Layout,
     length: usize,
-) -> usize {
-    guard(0, || {
-        let mut written = 0;
-        fill_from_two(
-            (pens, pen_count),
-            (glyphs, count),
-            (output, length),
-            |pens, glyphs, out| {
-                if out.len() != glyphs.len() {
-                    return false;
-                }
-                let layouts = text_path::layouts(&text, pens, glyphs, 1, tracking);
-                out[..layouts.len()].copy_from_slice(&layouts);
-                written = layouts.len();
-                true
-            },
-        );
-        written
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_vector_plan(
-    path: TextPath,
-    clusters: *const Cluster,
-    count: usize,
-    animate: bool,
-    carried: f64,
 ) -> LoomVectorPlan {
-    guard(
-        LoomVectorPlan {
-            state: FAILED,
-            ..Default::default()
+    let mut result = LoomVectorPlan::default();
+    let state = pass(
+        (pens, pen_count),
+        (glyphs, count),
+        (retained, retained_count),
+        (output, length),
+        true,
+        |pens, glyphs, retained, out| {
+            if out.len() != glyphs.len() || !(1..=8).contains(&path.copies) || !glyphs.is_empty() && !retained.is_empty() {
+                return false;
+            }
+            let layouts = text_path::layouts(&text, pens, glyphs, 1, tracking);
+            let mut measured = Vec::new();
+            let clusters = if layouts.is_empty() {
+                retained
+            } else {
+                measured.reserve_exact(layouts.len() * path.copies as usize);
+                for copy in 0..path.copies {
+                    measured.extend(layouts.iter().map(|item| Cluster { distance: item.distance, copy }));
+                }
+                out[..layouts.len()].copy_from_slice(&layouts);
+                &measured
+            };
+            result = crate::vectors::plan(path, clusters, animate, carried);
+            result.layouts = layouts.len();
+            true
         },
-        || {
-            lend(clusters, count, |clusters| {
-                let Some(clusters) = clusters else {
-                    return LoomVectorPlan {
-                        state: REFUSED,
-                        ..Default::default()
-                    };
-                };
-                crate::vectors::plan(path, clusters, animate, carried)
-            })
-        },
-    )
+    );
+    if state != DONE { result.state = state }
+    result
 }
 
 numbers!(LoomVectorPoint LoomVectorRect);
@@ -1533,6 +1523,31 @@ mod tests {
         assert_eq!(edit(src.as_ptr(), 1, at, 2, |_, _| panic!("test")), FAILED);
         assert_eq!(edit(src.as_ptr(), 1, at, 2, blend), DONE);
         assert_eq!(out, [6, 9]);
+    }
+
+    #[test]
+    fn measured_and_retained_letters_follow_the_same_path() {
+        let rect = LoomVectorRect { x: 0., y: 0., width: 100., height: 100. };
+        let path = TextPath { rect, radius: 12., offset: -8., speed: 16., inset: 1., copies: 2 };
+        let text = TextBox { lines: 1, height: 10., origin: [0.; 2], is_centered: true };
+        let pens = [Pen { line: 0, location: 1, x: 12., advance: 8., line_start: 0. }];
+        let glyph = Glyph { line: 0, location: 1, frame: rect, origin: [0.; 2] };
+        let glyphs = [Glyph { location: 0, ..glyph }, glyph];
+        let mut out = [Layout { glyph: 0, copy: 0, center: [0.; 2], anchor: [0.; 2], distance: 0. }; 2];
+        let plan = |glyphs: &[Glyph], kept: &[Cluster], out: &mut [Layout]| {
+            loom_vector_plan(path, true, 30., text, pens.as_ptr(), pens.len(), glyphs.as_ptr(), glyphs.len(), 4.,
+                             kept.as_ptr(), kept.len(), out.as_mut_ptr(), out.len())
+        };
+        let first = plan(&glyphs, &[], &mut out);
+        assert_eq!((first.state, first.layouts, out[0].glyph, out[0].distance), (DONE, 1, 1, 18.));
+        let kept = [0, 1].map(|copy| Cluster { distance: 18., copy });
+        let next = plan(&[], &kept, &mut []);
+        assert_eq!((next.state, next.layouts, next.frames), (DONE, 0, first.frames));
+        assert_eq!((first.duration, first.carried), (next.duration, next.carried));
+        assert_eq!(find::<Vec<u8>>(first.samples.id).unwrap(), find::<Vec<u8>>(next.samples.id).unwrap());
+        assert!(free(first.samples.id) && free(next.samples.id));
+        assert_eq!(plan(&glyphs, &[], &mut out[..1]).state, REFUSED);
+        assert_eq!(plan(&glyphs, &kept, &mut out).state, REFUSED);
     }
 
     #[test]
