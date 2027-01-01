@@ -1,4 +1,4 @@
-use crate::{Action, ActionOp, Overlap, TimerKind, TimerTarget, UnaryOp, Value};
+use crate::{Action, ActionOp, Overlap, TimerKind, TimerTarget, BinaryOp, UnaryOp, Value};
 
 use super::{Codegen, MAX_LOCALS, Result, Scope, error};
 use crate::libraries::FunctionKind;
@@ -315,6 +315,18 @@ impl Codegen<'_> {
                         && matches!(e, Ast::Literal(Value::Int(_) | Value::Double(_)))
                     {
                         let message = format!("{name} is true or false and this makes it a number; write {name}.toggle() or {name} = true");
+                        self.push_input(message, *l, &scope, false, Some("bad-constant"));
+                    }
+                    if self.state_start(name, &scope).is_some()
+                        && matches!(self.state_type(name).map(LoomType::unwrapped), Some(LoomType::List(_)))
+                        && (*op != BinaryOp::Add || matches!(e, Ast::Literal(_)))
+                    {
+                        let advice = match op {
+                            BinaryOp::Add => format!("; write {name}.append(value)"),
+                            BinaryOp::Sub => format!("; write {name}.remove(at: index)"),
+                            _ => String::new(),
+                        };
+                        let message = format!("{name} is a list and this loses it{advice}");
                         self.push_input(message, *l, &scope, false, Some("bad-constant"));
                     }
                     let combined = Ast::Binary(*op, Box::new(Ast::Ident(name.clone(), *l)), Box::new(e.clone()));
