@@ -122,6 +122,9 @@ impl Client for Bridge {
 
     fn receive(&self, event: Event) {
         let id = self.0;
+        if matches!(event, Event::Committed(_) | Event::Focused(_)) {
+            self.keys(PageKeys::clear);
+        }
         match event {
             Event::Committed(navigation) => web_visits::commit(id, navigation),
             Event::Completed(navigation, status) => web_visits::complete(id, navigation, status),
@@ -450,6 +453,16 @@ mod tests {
                 (is_shown, TITLES.take().contains(&PAGE))
             });
             assert_eq!(known, Some((true, true)));
+        }
+    }
+
+    #[test]
+    fn a_new_page_or_focus_forgets_the_presses_before_it() {
+        let page = Bridge(PAGE);
+        for event in [Event::Committed(1), Event::Focused(false)] {
+            KEYS.with_borrow_mut(|keys| keys.entry(PAGE).or_default().asks_first("g", 2));
+            page.receive(event);
+            assert_eq!(page.keys(|keys| keys.left("key left by the page 71")), Some(Some(None)));
         }
     }
 

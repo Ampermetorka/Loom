@@ -317,6 +317,7 @@ impl Page {
                 self.fills_screen = event.flag;
                 return None;
             }
+            Kind::Committed => self.keys.clear(),
             _ => {
                 if let Some(question) = question {
                     event.ticket = ticket();
@@ -667,6 +668,7 @@ pub fn loom_webkit_focus(page: u32, focused: bool, step: i32) {
     with(page, |state| {
         if !focused {
             state.held = None;
+            state.keys.clear();
         }
         state.push(page, "focus", &format!("\"value\":{focused}"));
         if step != 0 {
@@ -1313,12 +1315,25 @@ pub mod tests {
         let page = helper.open();
         assert!(strike(page, "g", "", 16 | 2 | 1 | 32));
         assert_eq!(helper.command(), typed_key(page, "g", "", 3, true));
-        let left = ",\"body\":\"key left by the page 71\"";
+        let left = ",\"body\":\"key left by the page 71 shift\"";
         let heard = helper.hear(page, "message", left);
         assert_eq!(heard.iter().map(|event| (event.kind, event.detail.as_deref(), event.code)).collect::<Vec<_>>(), [(Kind::Key, Some("g"), 51)]);
         assert_eq!(kinds(&helper.hear(page, "message", left)), []);
         assert_eq!(kinds(&helper.hear(page, "message", ",\"body\":\"71\"")), [Kind::Message]);
         assert_eq!(kinds(&helper.hear(page, "message", ",\"body\":{\"a\":\"key left by the page 71\"}")), [Kind::Message]);
+    }
+
+    #[test]
+    fn two_presses_are_answered_in_order_and_forgotten_with_their_page_or_focus() {
+        let mut helper = Helper::new();
+        let page = helper.open();
+        let changes: [&dyn Fn(&mut Helper); 3] = [&|_| {}, &|helper| drop(helper.hear(page, "committed", "")), &|_| loom_webkit_focus(page, false, 0)];
+        for (change, answered) in changes.into_iter().zip([vec![19, 18], vec![], vec![]]) {
+            assert!(strike(page, "g", "", 16 | 2 | 1) && strike(page, "g", "", 16 | 2));
+            change(&mut helper);
+            let heard = ["71 shift", "71"].map(|key| helper.hear(page, "message", &format!(",\"body\":\"key left by the page {key}\"")));
+            assert_eq!(heard.iter().flatten().map(|event| event.code).collect::<Vec<_>>(), answered);
+        }
     }
 
     #[test]
