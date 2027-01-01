@@ -3776,6 +3776,29 @@ fn pie_hovered(page: &PointerPage) -> Option<String> {
 }
 
 #[test]
+fn a_chart_forgets_the_pointer_when_it_leaves_a_mac_page() {
+    use loom_runtime::model::Frame;
+    let page = PointerPage::at_size(
+        r##"
+        Chart(type: .line, series: [["id": "a", "name": "Joined", "color": "#2ea6ff", "values": [10, 40, 20]]],
+              x: [1704067200, 1704153600, 1704240000]).frame(width: 240, height: 180).id("target")
+    "##,
+        0, [240, 180], 1., 0,
+    );
+    let points = || super::with_page_snapshot(page.0, |s| {
+        let chart = s.display.drawing().unwrap().commands.iter().find_map(|c| c.chart(s.session, s.layout).unwrap()).unwrap();
+        chart.stroke_chart(Frame { width: 240., height: 180., ..Default::default() }, 2., false).unwrap().unwrap().overlay.is_some()
+    }).unwrap();
+    assert!(!points());
+    page.send(2, [120., 90.], &[vec![0], vec![1]]);
+    assert!(points());
+    let leave = |input: &[Vec<u8>]| ask(page.0, &[text("pointer"), list(input), num(260.), num(90.), int(0), num(2.), vec![2], int(3), int(0)]).unwrap();
+    let replies = [leave(&[int(2)]), leave(&[int(2), vec![0]])];
+    assert!(!points(), "{replies:?}");
+    assert_eq!(replies[0][20], 1, "the page draws again");
+}
+
+#[test]
 fn pie_hover_follows_a_scaled_chart_scrolling_under_a_stationary_pointer() {
     let page = PointerPage::open(
         r##"

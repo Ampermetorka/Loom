@@ -899,7 +899,7 @@ pub(super) fn route(
         }
         return Ok(false);
     }
-    if matches!(input.event, Input::Leave) {
+    if matches!(input.event, Input::Leave | Input::LeaveLook) {
         if page.charts.hovered.take().is_some() {
             page.redraw();
             return Ok(true);
