@@ -4,8 +4,8 @@ use crate::desktop::{
     turn::{self, Placement},
 };
 use gpui::{EffectContents, EffectFormat, EffectImage, EffectTexture, RenderGlyphParams, px};
+use loom_render::pixels::Canvas as PixelCanvas;
 use std::{collections::HashMap, rc::Rc};
-use tiny_skia::Pixmap;
 
 const SIZES_PER_DOUBLING: f32 = 8.;
 const MAX_FONT_SIDE: f32 = 160.;
@@ -55,16 +55,16 @@ impl Sprites {
             if width <= 0 || height <= 0 {
                 return None;
             }
-            let mut map = Pixmap::new(width as u32 + 2, height as u32 + 2)?;
+            let mut map = PixelCanvas::new(0, 0, width as usize + 2, height as usize + 2)?;
             overlay(&mut map, [1, 1], width, &pixels, 1., None, None);
-            if self.bytes() + map.data().len() > MAX_BYTES {
+            if self.bytes() + map.bytes().len() > MAX_BYTES {
                 self.kept.retain(|_, sprite| sprite.idle == 0);
-                if self.bytes() + map.data().len() > MAX_BYTES {
+                if self.bytes() + map.bytes().len() > MAX_BYTES {
                     return None;
                 }
             }
-            let texture = EffectTexture { size: [map.width(), map.height()], format: EffectFormat::Rgba8Unorm, mip_levels: 1 };
-            let picture = Rc::new(EffectImage { texture, contents: EffectContents::Pixels(map.take()) });
+            let texture = EffectTexture { size: [map.width() as u32, map.height() as u32], format: EffectFormat::Rgba8Unorm, mip_levels: 1 };
+            let picture = Rc::new(EffectImage { texture, contents: EffectContents::Pixels(map.into_bytes()) });
             self.kept.insert(params.clone(), Sprite { id: turn::next_id(), picture, origin: [place.origin.x.0, place.origin.y.0], idle: 0 });
         }
         let sprite = self.kept.get_mut(params)?;

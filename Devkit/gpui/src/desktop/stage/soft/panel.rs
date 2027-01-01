@@ -1,6 +1,7 @@
 use super::super::{Stage, rect, stage};
-use super::{Capture, Group, Layers, boundless, clone_crop, finite};
+use super::{Capture, Group, Layers, boundless, finite};
 use gpui::{Bounds, Pixels};
+use loom_render::pixels::Area;
 use safer_ffi::prelude::*;
 use std::collections::HashMap;
 
@@ -27,6 +28,13 @@ impl Crop {
         x.checked_add(i32::try_from(width).ok()?)?;
         y.checked_add(i32::try_from(height).ok()?)?;
         Some(Self { x, y, width, height })
+    }
+
+    fn area(self) -> Area {
+        Area {
+            columns: i64::from(self.x)..i64::from(self.x) + i64::from(self.width),
+            rows: i64::from(self.y)..i64::from(self.y) + i64::from(self.height),
+        }
     }
 }
 
@@ -99,13 +107,13 @@ fn draw(
         });
     }
     let map = if let Some(rect) = crop && let Some((_, page)) = s.layers.region_page.as_ref().filter(|(drawing, _)| *drawing == key) {
-        clone_crop(page, rect)?
+        page.clone_rect(&rect.area())?
     } else {
         s.layers.region_page = None;
         let page = group.draw(resolution, &s.layers.drawn, &mut s.layers.sources, &mut s.layers.glyphs, true)?;
         if let Some(rect) = crop {
-            let part = clone_crop(&page, rect)?;
-            if page.data().len() <= MAX_PAGE_BYTES {
+            let part = page.clone_rect(&rect.area())?;
+            if page.bytes().len() <= MAX_PAGE_BYTES {
                 s.layers.region_page = Some((key.clone(), page));
             }
             part
@@ -113,8 +121,8 @@ fn draw(
             page
         }
     };
-    let size = [map.width(), map.height()];
-    s.layers.panels.0.insert(id, Panel { crop, key, size, pixels: map.take() });
+    let size = [map.width() as u32, map.height() as u32];
+    s.layers.panels.0.insert(id, Panel { crop, key, size, pixels: map.into_bytes() });
     Some(LoomPanel { state: DRAWN, width: size[0], height: size[1] })
 }
 

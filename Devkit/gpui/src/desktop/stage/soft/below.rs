@@ -150,7 +150,7 @@ fn read(s: &mut Stage, area: Bounds<Pixels>, step: f32, look: &impl Look) -> Opt
             let (cells, pad) = (size.map(|side| side as usize), usize::from(step > 1.));
             let [width, height] = size.map(|side| side + 2 * pad as u32);
             let texel = [f32::from(area.size.width) / size[0] as f32, f32::from(area.size.height) / size[1] as f32];
-            let (below, place) = (map.data().as_chunks::<4>().0, Place { size: cells, start, texel });
+            let (below, place) = (map.pixels(), Place { size: cells, start, texel });
             let stamped = look.stamp(below, &place, &mut s.layers.stencils);
             waits = ground.is_some() && stamped.is_some();
             bitmap(width, height, stamped.unwrap_or_else(|| padded(&look.change(texels(below), &place), cells, pad)))
@@ -638,7 +638,7 @@ mod tests {
                     left_out += count - group.parts.len();
                     group.draw_sized(size, scale / step, &s.layers.drawn, &mut s.layers.sources, &mut s.layers.glyphs, step == 1.).unwrap()
                 });
-                let apart = whole.data().chunks(4).zip(less.data().chunks(4)).filter(|(a, b)| a != b).count();
+                let apart = whole.pixels().iter().zip(less.pixels()).filter(|(a, b)| a != b).count();
                 assert_eq!(apart, 0, "round {round}");
             });
         }

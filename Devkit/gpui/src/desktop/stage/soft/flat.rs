@@ -5,9 +5,8 @@ use crate::desktop::{
     turn::{Flat, Placement},
 };
 use gpui::{Bounds, CornerCurve, Corners, Edges, Hsla, Pixels, RenderImage, px};
-use loom_render::pixels::AlphaMask;
+use loom_render::pixels::{AlphaMask, Canvas as PixelCanvas};
 use std::{mem::replace, ops::Range, sync::Arc};
-use tiny_skia::Pixmap;
 
 const MAX_PIECES: usize = 64;
 
@@ -94,24 +93,24 @@ pub(super) fn picture(s: &mut Stage, group: &mut Group, place: Bounds<Pixels>, t
             if let Some(mask) = &mask {
                 apply_alpha_mask(&mut map, mask.data());
             }
-            return bitmap(map.width(), map.height(), map.take());
+            return bitmap(map.width() as u32, map.height() as u32, map.into_bytes());
         };
         let [x, y, ..] = edges(&group.bounds);
         let t = t.on_grid(x, y, scale);
         let turned = if t.is_flat() {
-            let mut turned = Pixmap::new(width, height)?;
+            let mut turned = PixelCanvas::new(0, 0, width as usize, height as usize)?;
             stretch::stamp_transformed(
-                turned.data_mut().as_chunks_mut::<4>().0,
+                turned.pixels_mut(),
                 [width as usize, height as usize],
-                map.data().as_chunks::<4>().0,
-                [map.width() as usize, map.height() as usize],
+                map.pixels(),
+                [map.width(), map.height()],
                 t.flat.post_concat(view),
                 1.,
                 mask.as_ref().map(AlphaMask::data),
             );
             turned
         } else {
-            let (mut turned, _) = projected(&t, map.as_ref(), &place, [left, top], [resolution; 2], [width, height])?;
+            let (mut turned, _) = projected(&t, map.pixels(), [map.width(), map.height()], &place, [left, top], [resolution; 2], [width, height])?;
             if let Some(mask) = &mask {
                 apply_alpha_mask(&mut turned, mask.data());
             }
@@ -119,7 +118,7 @@ pub(super) fn picture(s: &mut Stage, group: &mut Group, place: Bounds<Pixels>, t
         };
         let canvas = Canvas { map, resolution: scale, sigma: 0., used: true, marks: Vec::new(), is_patched: false };
         s.layers.canvases.insert(key[..content].to_vec(), canvas);
-        bitmap(width, height, turned.take())
+        bitmap(width, height, turned.into_bytes())
     });
     if let Some(image) = &image {
         s.layers.held.insert(key.clone(), Held { image: Arc::clone(image), painted: true });

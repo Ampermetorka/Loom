@@ -654,9 +654,8 @@ pub(super) fn stamp_transformed(
 mod tests {
     use super::*;
     use super::super::stamp;
-    use loom_render::pixels::{AlphaMask, bilinear::{Colors, LANES, LEVEL as BILINEAR_LEVEL, blend_opaque}};
+    use loom_render::pixels::{AlphaMask, Canvas as PixelCanvas, bilinear::{Colors, LANES, LEVEL as BILINEAR_LEVEL, blend_opaque}};
     use std::array;
-    use tiny_skia::{IntSize, Pixmap, Transform};
 
     struct Random(u32);
 
@@ -674,28 +673,28 @@ mod tests {
             values[self.below(values.len() as u32) as usize]
         }
 
-        fn picture(&mut self, width: u32, height: u32) -> Pixmap {
+        fn picture(&mut self, width: u32, height: u32) -> PixelCanvas {
             let opaque = self.below(2) == 0;
             let gray = self.below(4) == 0;
-            let pixels = (0..width * height).flat_map(|_| {
+            let pixels = (0..width * height).map(|_| {
                 let alpha = if opaque { 255 } else { self.below(256) };
                 let color = [(); 3].map(|()| if gray { 0 } else { self.below(alpha + 1) as u8 });
                 [color[0], color[1], color[2], alpha as u8]
             }).collect();
-            Pixmap::from_vec(pixels, IntSize::from_wh(width, height).unwrap()).unwrap()
+            PixelCanvas::from_pixels(0, 0, width as usize, height as usize, pixels).unwrap()
         }
     }
 
-    fn reference(map: &mut Pixmap, picture: &Pixmap, [l, t, r, b]: [f32; 4], area: [f32; 4], radii: [f32; 4], opacity: f32, view: Flat, mask: Option<&[u8]>) {
-        let [dw, dh] = [map.width() as usize, map.height() as usize];
-        let [sw, sh] = [picture.width() as usize, picture.height() as usize];
+    fn reference(map: &mut PixelCanvas, picture: &PixelCanvas, [l, t, r, b]: [f32; 4], area: [f32; 4], radii: [f32; 4], opacity: f32, view: Flat, mask: Option<&[u8]>) {
+        let [dw, dh] = [map.width(), map.height()];
+        let [sw, sh] = [picture.width(), picture.height()];
         if !(opacity > 0.) || sw == 0 || sh == 0 || r == l || b == t || area[2] == area[0] || area[3] == area[1] {
             return;
         }
         let place = Flat::from_row((r - l) / sw as f32, 0., 0., (b - t) / sh as f32, l, t).post_concat(view);
         let Some(from) = place.invert() else { return };
-        let dst = map.data_mut().as_chunks_mut::<4>().0;
-        let src = picture.data().as_chunks::<4>().0;
+        let dst = map.pixels_mut();
+        let src = picture.pixels();
         if place.kx == 0. && place.ky == 0. && view.kx == 0. && view.ky == 0. {
             let reversed = area[2] < area[0] || area[3] < area[1];
             let [al, at, ar, ab] = [area[0].min(area[2]), area[1].min(area[3]), area[0].max(area[2]), area[1].max(area[3])];
@@ -751,13 +750,12 @@ mod tests {
             let scale = random.pick(&[1., 0.755, 2., 0.3, 1.25]);
             let (dx, dy) = (random.pick(&[3., -7.3, 0.25]), random.pick(&[-20., 1.7]));
             let view = random.pick(&[
-                Transform::from_scale(scale, scale),
-                Transform::from_row(scale, 0., 0., scale, dx, dy),
-                Transform::from_row(scale, 0.2, -0.3, scale, 4., 5.),
-                Transform::from_row(-scale, 0., 0., scale, 60., 0.),
-                Transform::identity(),
+                Flat::from_scale(scale, scale),
+                Flat::from_row(scale, 0., 0., scale, dx, dy),
+                Flat::from_row(scale, 0.2, -0.3, scale, 4., 5.),
+                Flat::from_row(-scale, 0., 0., scale, 60., 0.),
+                Flat::identity(),
             ]);
-            let view_flat = Flat::from_row(view.sx, view.ky, view.kx, view.sy, view.tx, view.ty);
             let (x, y) = (random.between(-60., 60.), random.between(-60., 60.));
             let stretched = random.pick(&[4., 90., 300., 6000.]);
             let place = match random.below(6) {
@@ -779,9 +777,9 @@ mod tests {
             });
             let mut expected = random.picture(size[0], size[1]);
             let mut made = expected.clone();
-            reference(&mut expected, &picture, place, area, radii, opacity, view_flat, mask.as_ref().map(AlphaMask::data));
+            reference(&mut expected, &picture, place, area, radii, opacity, view, mask.as_ref().map(AlphaMask::data));
             stamp(&mut made, &picture, place, area, radii, opacity, view, mask.as_ref().map(AlphaMask::data), &[]);
-            assert!(made == expected, "{round} {size:?} {sides:?} {place:?} {area:?} {radii:?} {opacity} {view:?} {}", mask.is_some());
+            assert!(made.bytes() == expected.bytes(), "{round} {size:?} {sides:?} {place:?} {area:?} {radii:?} {opacity} {view:?} {}", mask.is_some());
         }
     }
 
@@ -801,14 +799,14 @@ mod tests {
             let under = random.picture(90, 70);
             let draw = |cells: &[[i32; 4]]| {
                 let mut map = under.clone();
-                stamp(&mut map, &picture, place, place, radii, opacity, Transform::identity(), mask.as_ref().map(AlphaMask::data), cells);
+                stamp(&mut map, &picture, place, place, radii, opacity, Flat::identity(), mask.as_ref().map(AlphaMask::data), cells);
                 map
             };
             let [left, top] = [random.below(40) as i32, random.below(30) as i32];
             let cells = [[left, top, left + 1 + random.below(20) as i32, top + 1 + random.below(15) as i32], [70, 50, 95, 80]];
             let (whole, made) = (draw(&[]), draw(&cells));
             let holds = |x: i32, y: i32| cells.iter().any(|[l, t, r, b]| (*l..*r).contains(&x) && (*t..*b).contains(&y));
-            let pixels = |map: &Pixmap, x: i32, y: i32| map.pixels()[(y * 90 + x) as usize];
+            let pixels = |map: &PixelCanvas, x: i32, y: i32| map.pixels()[(y * 90 + x) as usize];
             for (x, y) in (0..70).flat_map(|y| (0..90).map(move |x| (x, y))) {
                 assert!(!holds(x, y) || pixels(&whole, x, y) == pixels(&made, x, y), "{round} {x} {y}");
             }
@@ -836,16 +834,16 @@ mod tests {
     fn upright_and_rotated_stamps_handle_edge_sizes() {
         let picture = Random(3).picture(14, 18);
         for (size, view, place, radii) in [
-            ([200u32, 100], Flat::identity(), [-10.5f32, 20.5, 139.5, 80.5], [0.; 4]),
+            ([200usize, 100], Flat::identity(), [-10.5f32, 20.5, 139.5, 80.5], [0.; 4]),
             ([200, 100], Flat::identity(), [5., 5., 19., 23.], [4.; 4]),
             ([200, 100], Flat::from_row(1., 0.1, -0.1, 1., 10., 10.), [0., 0., 40., 30.], [6.; 4]),
             ([9000, 2], Flat::identity(), [0., 0., 9000., 2.], [0.; 4]),
         ] {
-            let mut expected = Pixmap::new(size[0], size[1]).unwrap();
-            let mut made = Pixmap::new(size[0], size[1]).unwrap();
+            let mut expected = PixelCanvas::new(0, 0, size[0], size[1]).unwrap();
+            let mut made = PixelCanvas::new(0, 0, size[0], size[1]).unwrap();
             reference(&mut expected, &picture, place, place, radii, 1., view, None);
-            stamp(&mut made, &picture, place, place, radii, 1., Transform::from_row(view.sx, view.ky, view.kx, view.sy, view.tx, view.ty), None, &[]);
-            assert_eq!(made.data(), expected.data(), "{size:?} {view:?}");
+            stamp(&mut made, &picture, place, place, radii, 1., view, None, &[]);
+            assert_eq!(made.bytes(), expected.bytes(), "{size:?} {view:?}");
         }
     }
 }

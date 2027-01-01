@@ -1,8 +1,8 @@
 use super::{BLURRED, CELLS_PER_SIGMA, Canvas, Drawn, Glyphs, Group, Ink, Layers, MOVING_CELLS_PER_SIGMA, Part, Sources, edges, stepped};
 use crate::desktop::stage::rect;
 use gpui::{Bounds, Hsla, Pixels};
+use loom_render::pixels::Canvas as PixelCanvas;
 use std::{array::from_fn, f32::consts::SQRT_2, ops::Range};
-use tiny_skia::Pixmap;
 
 pub(super) const EDGE_CELLS: i32 = 2;
 const LEAST_KEPT: i64 = 2;
@@ -135,10 +135,10 @@ impl Layers {
 impl Canvas {
     pub(super) fn shrunk(mut self, resolution: f32) -> Option<Self> {
         while self.resolution > resolution {
-            let row = self.map.width() as usize * 4;
-            let mut half = Pixmap::new(self.map.width().div_ceil(2), self.map.height().div_ceil(2))?;
-            let lines = half.data_mut().chunks_exact_mut(row.div_ceil(8) * 4);
-            for (line, rows) in lines.zip(self.map.data().chunks(2 * row)) {
+            let row = self.map.width() * 4;
+            let mut half = PixelCanvas::new(0, 0, self.map.width().div_ceil(2), self.map.height().div_ceil(2))?;
+            let lines = half.bytes_mut().chunks_exact_mut(row.div_ceil(8) * 4);
+            for (line, rows) in lines.zip(self.map.bytes().chunks(2 * row)) {
                 let (above, below) = rows.split_at(row);
                 let below = if below.is_empty() { above } else { below };
                 for ((pixel, above), below) in line.as_chunks_mut::<4>().0.iter_mut().zip(above.chunks(8)).zip(below.chunks(8)) {
@@ -167,15 +167,15 @@ impl Group {
     }
 
     pub(super) fn patch(&mut self, canvas: &mut Canvas, cells: &[[i32; 4]], drawn: &[Drawn], sources: &mut Sources, glyphs: &mut Glyphs) -> Option<()> {
-        let row = canvas.map.width() as usize * 4;
+        let row = canvas.map.width() * 4;
         for [left, top, right, bottom] in cells.iter().copied() {
             let size = [right - left, bottom - top].map(|side| side as u32);
             self.start = Some([left, top]);
             let part = self.draw_sized(size, canvas.resolution, drawn, sources, glyphs, false);
             self.start = None;
             let part = part?;
-            let lines = canvas.map.data_mut().chunks_exact_mut(row).skip(top as usize);
-            for (line, fresh) in lines.zip(part.data().chunks_exact(size[0] as usize * 4)) {
+            let lines = canvas.map.bytes_mut().chunks_exact_mut(row).skip(top as usize);
+            for (line, fresh) in lines.zip(part.bytes().chunks_exact(size[0] as usize * 4)) {
                 line[left as usize * 4..right as usize * 4].copy_from_slice(fresh);
             }
         }
@@ -201,7 +201,7 @@ fn shades(part: &Part) -> Vec<Hsla> {
 }
 
 pub(super) struct Flat {
-    map: Option<Pixmap>,
+    map: Option<PixelCanvas>,
     place: [f32; 3],
     content: Vec<u32>,
     marks: Vec<Mark>,
@@ -215,7 +215,7 @@ impl Layers {
         }
     }
 
-    pub(super) fn draw_kept(&mut self, group: &Group, key: &[u32], resolution: f32, [width, height]: [u32; 2]) -> Option<Pixmap> {
+    pub(super) fn draw_kept(&mut self, group: &Group, key: &[u32], resolution: f32, [width, height]: [u32; 2]) -> Option<PixelCanvas> {
         let mut draw = |layers: &mut Self, cells: &[[i32; 4]]| group.draw_within(cells, [width, height], resolution, &layers.drawn, &mut layers.sources, &mut layers.glyphs, true);
         if !group.is_sharp || LEAST_FLAT > width as usize * height as usize {
             return draw(self, &[]);
@@ -251,10 +251,10 @@ impl Layers {
     }
 }
 
-fn copy(map: &mut Pixmap, fresh: &Pixmap, cells: &[[i32; 4]]) {
-    let row = map.width() as usize * 4;
+fn copy(map: &mut PixelCanvas, fresh: &PixelCanvas, cells: &[[i32; 4]]) {
+    let row = map.width() * 4;
     for [left, top, right, bottom] in cells.iter().map(|cell| cell.map(|side| side as usize)) {
-        let lines = map.data_mut().chunks_exact_mut(row).zip(fresh.data().chunks_exact(row));
+        let lines = map.bytes_mut().chunks_exact_mut(row).zip(fresh.bytes().chunks_exact(row));
         for (line, fresh) in lines.take(bottom).skip(top) {
             line[left * 4..right * 4].copy_from_slice(&fresh[left * 4..right * 4]);
         }
@@ -327,7 +327,7 @@ mod tests {
     fn canvas() -> (Vec<u8>, usize, bool) {
         STAGE.with_borrow(|s| {
             let [canvas] = s.layers.canvases.values().collect::<Vec<_>>()[..] else { panic!() };
-            (canvas.map.data().to_vec(), canvas.map.data().as_ptr() as usize, canvas.is_patched)
+            (canvas.map.bytes().to_vec(), canvas.map.bytes().as_ptr() as usize, canvas.is_patched)
         })
     }
 
@@ -610,7 +610,7 @@ mod tests {
         for (size, sigma, resolution) in [([120., 40.], 3., 1.), ([33.3, 71.9], 7.5, 2.), ([300., 12.], 0.8, 0.5)] {
             let [black, red] = [0x00000060, 0xff000060].map(|color| shadow(size, [12., 6., 6., 4.], sigma, rgba(color).into(), resolution).unwrap());
             assert_eq!((black.width(), black.height()), (red.width(), red.height()));
-            assert!(black.data().as_chunks::<4>().0.iter().zip(red.data().as_chunks::<4>().0).all(|(a, b)| a[..3] == [0; 3] && a[3] == b[3]));
+            assert!(black.pixels().iter().zip(red.pixels()).all(|(a, b)| a[..3] == [0; 3] && a[3] == b[3]));
         }
     }
 
@@ -621,7 +621,7 @@ mod tests {
             let mut place = 0;
             let mut pixels = 0;
             assert!(sources.shadow(size, [4.; 4], sigma, Hsla::from(rgba(0x00000060)), 1., |map| {
-                place = map.data().as_ptr() as usize;
+                place = map.bytes().as_ptr() as usize;
                 pixels = map.pixels().len();
             }));
             (place, pixels)
@@ -645,14 +645,14 @@ mod tests {
 
     #[test]
     fn a_finer_canvas_is_halved_cell_by_cell() {
-        let mut map = Pixmap::new(5, 3).unwrap();
-        for (index, pixel) in map.data_mut().as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let mut map = PixelCanvas::new(0, 0, 5, 3).unwrap();
+        for (index, pixel) in map.pixels_mut().iter_mut().enumerate() {
             *pixel = [index as u8 * 4; 4];
         }
         let canvas = Canvas { map, resolution: 1., sigma: 4., used: true, marks: Vec::new(), is_patched: false };
         let half = canvas.shrunk(0.5).unwrap();
         assert_eq!((half.map.width(), half.map.height(), half.resolution, half.is_patched), (3, 2, 0.5, true));
-        assert_eq!(half.map.data().as_chunks::<4>().0.iter().map(|pixel| pixel[0]).collect::<Vec<_>>(), [12, 20, 26, 42, 50, 56]);
+        assert_eq!(half.map.pixels().iter().map(|pixel| pixel[0]).collect::<Vec<_>>(), [12, 20, 26, 42, 50, 56]);
         let same = half.shrunk(0.5).unwrap();
         assert_eq!((same.map.width(), same.resolution), (3, 0.5));
     }
@@ -821,7 +821,7 @@ mod tests {
         stage(|s| {
             let map = s.layers.flats.values_mut().next().unwrap().map.as_mut().unwrap();
             for at in [marked(280, 280), marked(44, 134)] {
-                map.data_mut()[at..at + 4].copy_from_slice(&[9, 9, 9, 255]);
+                map.bytes_mut()[at..at + 4].copy_from_slice(&[9, 9, 9, 255]);
             }
         });
         let next = faded(1., &Fade { dot: [42., 132.], ..FADE });
