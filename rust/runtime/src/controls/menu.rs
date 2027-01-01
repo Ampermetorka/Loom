@@ -322,7 +322,10 @@ impl MenuKeyboard {
             return Ok(MenuAction::Shortcut(shortcut));
         }
         if key.flags & COMMAND == 0 {
-            let typed = if key.name == "space" && !self.query.is_empty() {
+            let hyphen = key.characters == "-" && !self.query.is_empty();
+            let typed = if hyphen {
+                "-"
+            } else if key.name == "space" && !self.query.is_empty() {
                 " "
             } else {
                 rules.typed(key.characters)?
@@ -346,6 +349,10 @@ impl MenuKeyboard {
                     }
                 }
                 match found {
+                    Ok(None) if hyphen => {
+                        self.query.truncate(old_len);
+                        return Ok(MenuAction::Pass);
+                    }
                     Ok(i) => return Ok(MenuAction::Search(i)),
                     Err(error) => {
                         self.query.truncate(old_len);
@@ -354,7 +361,7 @@ impl MenuKeyboard {
                 }
             }
         }
-        Ok(match key.name {
+        let action = match key.name {
             "space" if key.flags & COMMAND == 0 => MenuAction::Consume,
             "up" | "down" => MenuAction::Select(step(
                 entries,
@@ -364,7 +371,11 @@ impl MenuKeyboard {
             )),
             "home" | "end" if self.submenus => MenuAction::Select(step(entries, None, key.name == "home", true)),
             _ => MenuAction::Pass,
-        })
+        };
+        if matches!(action, MenuAction::Select(_)) {
+            self.query.clear();
+        }
+        Ok(action)
     }
 }
 
@@ -526,6 +537,18 @@ mod visibility_tests {
                     assert_eq!(pressed.unwrap(), action, "{name} from {selected:?}, submenus={submenus}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn navigating_rows_ends_the_previous_menu_search() {
+        let rows = [item("Afghanistan", false), item("Albania", false), item("Azerbaijan", false), item("Zambia", false), item("Zimbabwe", false)];
+        for (name, row) in [("down", 1), ("up", 4), ("home", 0), ("end", 4)] {
+            let mut kb = MenuKeyboard::new(true);
+            assert_eq!(kb.type_text(&UnicodeMenuText, "a", 1., &rows, None), Ok(MenuAction::Search(Some(0))));
+            let key = MenuKey { name, ..Default::default() };
+            assert_eq!(kb.press(&UnicodeMenuText, key, &rows, Some(0), None, None, false), Ok(MenuAction::Select(Some(row))));
+            assert_eq!(kb.type_text(&UnicodeMenuText, "z", 1.1, &rows, Some(row)), Ok(MenuAction::Search(Some(3))), "{name}");
         }
     }
 
@@ -701,6 +724,26 @@ mod visibility_tests {
         let greek = [item("Αποδοχή", false), item("Αποστολή", false)];
         assert_eq!(UnicodeMenuText.find(&greek, "ΑΠΟΣ", true), Ok(Some(1)));
         assert_eq!(UnicodeMenuText.find(&greek, "αποδ", true), Ok(Some(0)));
+    }
+
+    #[test]
+    fn a_hyphen_inside_a_country_name_matches_as_it_does_in_one_text_event() {
+        let rows = [item("🇬🇳 Guinea +224", false), item("🇬🇼 Guinea-Bissau +245", false)];
+        for parts in [&["Guinea-B"][..], &["G", "u", "i", "n", "e", "a", "-", "B"]] {
+            let mut kb = MenuKeyboard::new(true);
+            let mut selected = None;
+            for part in parts {
+                if let MenuAction::Search(Some(row)) = kb.type_text(&UnicodeMenuText, part, 1., &rows, selected).unwrap() {
+                    selected = Some(row);
+                }
+            }
+            assert_eq!(selected, Some(1), "{parts:?}");
+        }
+        let mut kb = MenuKeyboard::new(true);
+        assert_eq!(kb.type_text(&UnicodeMenuText, "-", 1., &rows, None), Ok(MenuAction::Pass));
+        assert_eq!(kb.type_text(&UnicodeMenuText, "G", 1., &rows, None), Ok(MenuAction::Search(Some(0))));
+        assert_eq!(kb.type_text(&UnicodeMenuText, "-", 1., &rows, Some(0)), Ok(MenuAction::Pass));
+        assert_eq!(kb.type_text(&UnicodeMenuText, "u", 1., &rows, Some(0)), Ok(MenuAction::Search(Some(0))));
     }
 
     #[test]
