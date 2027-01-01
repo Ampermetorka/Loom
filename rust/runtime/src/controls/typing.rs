@@ -1,11 +1,11 @@
 use super::{
     Point,
     caret::SyncedText,
-    caret_places::CaretPlaces,
-    characters::Characters,
+    caret_places::{CaretPlaces, Letter},
+    characters::{Characters, Clusters},
     clipboard::Permissions,
-    editing::{Answer, Context, Editing, PageMetrics, TextGeometry},
-    field::{EditKind, FieldEditor, FieldError, Grapheme},
+    editing::{Answer, Context, Editing, Motion, PageMetrics, TextGeometry},
+    field::{EditKind, FieldEditor, FieldError, Grapheme, TextEdit},
     field_display::FieldSpot,
     field_spot::contains,
     text_drag::{Landing, TextDrag, dropped, flattened},
@@ -96,6 +96,42 @@ impl Rows {
         };
         let i = found.unwrap_or_else(|| self.rows.len().saturating_sub(1));
         self.rows.get(i).map(|r| (i, r))
+    }
+
+    fn is_laid_for(&self, edit: &TextEdit) -> bool {
+        self.rows.last().is_some_and(|row| row.units.end == edit.length())
+    }
+
+    fn rebroken(&self, rules: &impl Characters, edit: &TextEdit) -> Result<Self, FieldError> {
+        let (tail, laid) = (edit.length() - edit.caret(), self.rows.last().map_or(0, |row| row.units.end));
+        let wraps = self.rows.windows(2).filter(|pair| pair[0].units.end == pair[1].units.start).map(|pair| {
+            let (start, after) = (pair[1].units.start, laid - pair[1].units.start);
+            if after <= tail { edit.length() - after } else { start.min(edit.caret()) }
+        });
+        let (mut wraps, height) = (wraps.peekable(), self.rows.first().map_or(1., |row| row.height));
+        let (mut rows, mut letters, mut start, mut at) = (Vec::new(), Vec::<Letter>::new(), 0, 0);
+        let mut close = |units, letters: &mut Vec<Letter>, continued| {
+            let (y, places) = (rows.len() as f64 * height, CaretPlaces::new(letters, false, continued));
+            rows.push(Row { units, y, height, places, ..Row::default() });
+            letters.clear();
+        };
+        for (text, cluster) in Clusters::new(rules, edit.text())? {
+            let next = at + text.encode_utf16().count();
+            if wraps.next_if(|&wrap| wrap <= at).is_some() && start < at {
+                close(start..at, &mut letters, true);
+                start = at;
+            }
+            if cluster.newline {
+                close(start..at, &mut letters, false);
+                start = next;
+            } else {
+                let leading = letters.len() as f64;
+                letters.push(Letter { start: at, end: next, leading, trailing: leading + 1., rtl: false });
+            }
+            at = next;
+        }
+        close(start..at, &mut letters, false);
+        Ok(Self { rows, area: self.area })
     }
 
     fn top(&self) -> f64 {
@@ -685,6 +721,7 @@ impl Typing {
                     return Ok(out);
                 }
                 let hidden;
+                let mut is_rebroken = false;
                 let geometry = if secure {
                     let whole = std::iter::once(Ok(0..edit.length()));
                     let line = |row: &Row| Ok(edit.utf16_for_character(rules, row.units.start)?..edit.utf16_for_character(rules, row.units.end)?);
@@ -694,8 +731,12 @@ impl Typing {
                         ..Default::default()
                     };
                     &hidden
-                } else {
+                } else if rows.is_laid_for(edit) || Motion::selector(command).is_some_and(|motion| motion.visual) {
                     rows
+                } else {
+                    is_rebroken = true;
+                    hidden = rows.rebroken(rules, edit)?;
+                    &hidden
                 };
                 let context = Context {
                     rules,
@@ -709,6 +750,9 @@ impl Typing {
                     revision: 0,
                 };
                 out.handled = self.editing.perform(edit, &context, command)? != Answer::Pass;
+                if is_rebroken {
+                    self.editing.goal = None;
+                }
             }
         }
         Ok(out)
@@ -721,7 +765,8 @@ pub(crate) fn submits_with(command: bool, flags: u32) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{InstanceId, Point, Row, Rows, System, Typed, Typing, COMMAND};
+    use super::{InstanceId, Point, Row, Rows, System, Typed, Typing, COMMAND, SHIFT};
+    use crate::controls::input_keys::code;
     use crate::controls::characters::AsciiCharacters;
     use crate::controls::caret_places::{CaretPlaces, Letter};
     use crate::model::Frame;
@@ -765,6 +810,33 @@ mod tests {
             assert_eq!(press("moveDown:"), down);
             assert_eq!(press("moveUp:"), up);
         }
+    }
+
+    #[test]
+    fn keys_before_the_next_frame_go_by_the_lines_of_the_typed_text() {
+        let line = |units: Range<usize>, y| Row { units, y, height: 16., ..Row::default() };
+        let area = Frame { x: 0., y: 0., width: 40., height: 32. };
+        let one = Rows { rows: vec![line(0..3, 0.)], area };
+        let wrapped = Rows { rows: vec![line(0..4, 0.), line(4..8, 16.)], area };
+        let run = |rows: &Rows, text: &str, caret, inputs: &[Typed<'static>]| {
+            let mut field = Typing::new(InstanceId(1), text, true, 0, System::Windows);
+            field.editor.edit.select(caret, caret);
+            let mut carets = Vec::new();
+            for &input in inputs {
+                field.apply(&AsciiCharacters, rows, System::Windows, input).unwrap();
+                carets.push(field.editor.edit.caret());
+            }
+            (field.editor.edit.text().to_owned(), carets)
+        };
+        let key = |name| Typed::Key { code: code(name).unwrap(), letter: Some(name), flags: 0 };
+        let line_break = Typed::Key { code: code("enter").unwrap(), letter: None, flags: SHIFT };
+        let (home, end, up, down) = (key("home"), key("end"), key("up"), key("down"));
+        let typed = [Typed::Text("abc"), home, key("right"), key("delete"), end, line_break, Typed::Text("d"), up, down, end];
+        assert_eq!(run(&Rows::default(), "", 0, &typed), ("ac\nd".to_owned(), vec![3, 0, 1, 1, 2, 3, 4, 1, 4, 4]));
+        assert_eq!(run(&one, "one", 1, &[Typed::Text("XY"), end, home]), ("oXYne".to_owned(), vec![3, 5, 0]));
+        assert_eq!(run(&one, "one", 3, &[key("backspace"), home, end]), ("on".to_owned(), vec![2, 0, 2]));
+        assert_eq!(run(&wrapped, "one two ", 1, &[Typed::Text("X"), end, home]), ("oXne two ".to_owned(), vec![2, 5, 0]));
+        assert_eq!(run(&wrapped, "one two ", 6, &[Typed::Text("X"), end, home]), ("one twXo ".to_owned(), vec![7, 9, 4]));
     }
 
     #[test]
