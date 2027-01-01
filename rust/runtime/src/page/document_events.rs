@@ -101,7 +101,7 @@ impl Page<'_> {
         }
     }
 
-    fn holds_live_scroll(&self) -> bool {
+    pub fn holds_live_scroll(&self) -> bool {
         self.document_events.live_scroll.as_ref().is_some_and(|live| live.precise)
             && self.interaction.as_ref().is_some_and(|state| state.controls.has_fingers_on_trackpad())
     }
