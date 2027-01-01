@@ -151,10 +151,10 @@ fn play(name: &str, known: &str, system: System) {
         "{name}, {system:?}: {} sequences, {} states",
         result.sequences, result.states
     );
-    let known = if name == "typing-words" && system == System::Windows {
-        include_str!("words-windows.txt")
-    } else {
-        known
+    let known = match (name, system) {
+        ("typing-words", System::Windows) => include_str!("words-windows.txt"),
+        ("typing-lines", System::Windows) => include_str!("lines-windows.txt"),
+        _ => known,
     };
     let unexpected = unexpected(name, &result.differences, known);
     assert!(

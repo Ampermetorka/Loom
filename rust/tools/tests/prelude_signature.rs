@@ -58,7 +58,7 @@ fn prelude_option_takes_one_signature() {
     )
     .unwrap();
     let (ok, text) = run(&root, &args);
-    assert!(!ok && text.contains(SIGNATURE), "{text}");
+    assert!(!ok && text.contains("1:1: an invisible character (U+FEFF) is here"), "{text}");
     fs::remove_dir_all(root).unwrap();
 }
 

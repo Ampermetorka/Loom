@@ -285,20 +285,20 @@
 > {"at": 7.0, "kind": "key", "key": "z", "modifiers": ["ctrl", "shift"]}
   ! change "name" "1 1 2 three"
   text "1 1 2 three"
+  selection 3 3
   undo 2
   reads.name "1 1 2 three"
   reads.last "Last: 1 1 2 three"
 > {"at": 7.1, "kind": "key", "key": "z", "modifiers": ["ctrl", "shift"]}
   ! change "name" " 2 three"
   text " 2 three"
-  selection 0 2
+  selection 0 0
   undo 3
   reads.name " 2 three"
   reads.last "Last:  2 three"
 > {"at": 7.2, "kind": "key", "key": "z", "modifiers": ["ctrl", "shift"]}
   ! change "name" " three"
   text " three"
-  selection 0 0
   undo 4
   redo false
   reads.name " three"
@@ -351,3 +351,11 @@
   redo true
   reads.name "x"
   reads.last "Last: x"
+> {"at": 8.5, "kind": "type", "text": "y"}
+  ! change "name" "y"
+  text "y"
+  selection 1 1
+  undo 2
+  redo false
+  reads.name "y"
+  reads.last "Last: y"

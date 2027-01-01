@@ -14,7 +14,7 @@
     ],
     "width": 300, "height": 480
   },
-  "frames": 510,
+  "frames": 516,
   "events": [
     {"at": 0.0, "kind": "open", "about": "letters and the marks of a sentence"},
     {"at": 0.1, "kind": "focus", "id": "name"},
@@ -100,6 +100,7 @@
     {"at": 8.1, "kind": "key", "key": "a", "modifiers": ["ctrl"]},
     {"at": 8.2, "kind": "key", "key": "backspace"},
     {"at": 8.3, "kind": "key", "key": "a", "modifiers": ["ctrl"]},
-    {"at": 8.4, "kind": "key", "key": "z", "modifiers": ["ctrl"]}
+    {"at": 8.4, "kind": "key", "key": "z", "modifiers": ["ctrl"]},
+    {"at": 8.5, "kind": "type", "text": "y"}
   ]
 }

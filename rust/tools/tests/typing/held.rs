@@ -188,10 +188,10 @@ fn play(name: &str, system: System) {
         }
     });
     println!("{name}, {system:?}: {} sequences, {} states", result.sequences, result.states);
-    let known = if name == "typing-words" && system == System::Windows {
-        include_str!("words-windows.txt")
-    } else {
-        include_str!("known-held.txt")
+    let known = match (name, system) {
+        ("typing-words", System::Windows) => include_str!("words-windows.txt"),
+        ("typing-lines", System::Windows) => include_str!("lines-windows-held.txt"),
+        _ => include_str!("known-held.txt"),
     };
     let unexpected = recording::unexpected(name, &result.differences, known);
     assert!(unexpected.is_empty(), "{system:?}\n{}", unexpected.join("\n\n"));
