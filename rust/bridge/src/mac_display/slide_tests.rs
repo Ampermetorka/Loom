@@ -153,8 +153,7 @@ fn a_grid_and_its_raised_heading_slide_without_repainting() {
     scroll_on(page, scroll, true);
     for (raised, planes) in [(false, 1), (true, 2)] {
         let id = open().id;
-        assert_eq!(super::raise_in_scrolls(id, raised), Some(()));
-        assert_eq!(present(id, page, 2., 0, accept), Some(1));
+        assert_eq!(super::present_raised(id, page, 2., raised, 0, accept), Some(1));
         let mut clips = slide::inside_layers(id, page, u32::MAX - 1, 0).unwrap();
         assert_eq!(clips.len(), planes);
         clips.sort_unstable();
@@ -188,8 +187,7 @@ fn a_list_with_something_raised_in_a_row_follows_a_pull_past_either_end() {
     let scroll = crate::with_page_snapshot(page, |s| s.session.instances().iter().position(|one| one.kind == Kind::Scroll as u8)).flatten().unwrap() as u32;
     for (raised, groups) in [(false, 1), (true, 2)] {
         let id = open().id;
-        assert_eq!(super::raise_in_scrolls(id, raised), Some(()));
-        assert_eq!(present(id, page, 2., 1, keep_layers), Some(1));
+        assert_eq!(super::present_raised(id, page, 2., raised, 1, keep_layers), Some(1));
         let state = crate::find::<Mutex<Presenter>>(id).unwrap();
         assert_eq!(state.lock().unwrap().previous.nodes.iter().filter(|(_, node)| node.style.flags == super::LIST_CONTENT).count(), groups);
         let before = layers_on_page(id, 1);
@@ -220,9 +218,8 @@ fn a_slide_goes_on_from_where_a_scrolled_frame_left_the_rows() {
     let scroll = crate::with_page_snapshot(page, |s| s.session.instances().iter().position(|one| one.kind == Kind::Scroll as u8)).flatten().unwrap() as u32;
     for raised in [false, true] {
         let id = open().id;
-        assert_eq!(super::raise_in_scrolls(id, raised), Some(()));
         scroll_on(page, scroll, true);
-        assert!(present(id, page, 2., 1, keep_layers).is_some());
+        assert!(super::present_raised(id, page, 2., raised, 1, keep_layers).is_some());
         let mut kept = 0;
         for by in [7_i64, 9, -12, 15, -4, -10, 6] {
             let mut packet = motion_tests::packet(None, Some(scroll));
@@ -230,12 +227,11 @@ fn a_slide_goes_on_from_where_a_scrolled_frame_left_the_rows() {
             packet[end..].copy_from_slice(&by.to_le_bytes());
             packet[60] = 16;
             assert_eq!(step(page, Some(&packet), Output::Host).state, crate::DONE);
-            assert!(present(id, page, 2., 1, keep_layers).is_some());
+            assert!(super::present_raised(id, page, 2., raised, 1, keep_layers).is_some());
             let state = crate::find::<Mutex<Presenter>>(id).unwrap();
             kept += usize::from(state.lock().unwrap().slide.as_ref().is_some_and(|plan| plan.slid.is_some()));
             let other = open().id;
-            assert_eq!(super::raise_in_scrolls(other, raised), Some(()));
-            assert!(present(other, page, 2., 2, keep_layers).is_some());
+            assert!(super::present_raised(other, page, 2., raised, 2, keep_layers).is_some());
             let drawn = layers_on_page(other, 2);
             for distance in [3., -2., 0.] {
                 if slide::slide(id, page, scroll, distance, 2., 1, keep_layers) != Some(true) { continue }
@@ -769,8 +765,7 @@ fn hosted_views_keep_the_order_of_the_document_between_the_planes() {
     };
     assert_eq!(present(display, page, 2., 0, accept), Some(1));
     assert_eq!(raised(display), (1, 2));
-    assert_eq!(super::raise_in_scrolls(display, true), Some(()));
-    assert_eq!(present(display, page, 2., 0, accept), Some(1));
+    assert_eq!(super::present_raised(display, page, 2., true, 0, accept), Some(1));
     assert_eq!(raised(display), (1, 3));
     assert!(crate::free(display) && crate::free(page));
 }

@@ -3866,16 +3866,6 @@ pub(crate) fn last_layer(handle: u64, page: u64, scroll: u32) -> Option<u64> {
     })?
 }
 
-pub(crate) fn raise_in_scrolls(handle: u64, enabled: bool) -> Option<()> {
-    let state = find::<Mutex<Presenter>>(handle)?;
-    let mut state = state.try_lock().ok()?;
-    if state.raises_in_scrolls != enabled {
-        state.raises_in_scrolls = enabled;
-        state.stamp = None;
-    }
-    Some(())
-}
-
 pub(crate) fn route(handle: u64, page: u64, index: usize, element: Option<(u32, u32)>) -> Option<()> {
     let state = find::<Mutex<Presenter>>(handle)?;
     let mut state = state.try_lock().ok()?;
@@ -3916,12 +3906,21 @@ fn hold(handle: u64, identity: u64, holds: bool) -> Option<u64> {
     nodes.find(|(_, node)| node.style.kind == HELD && node.identity == identity).map(|(id, _)| *id)
 }
 
+#[cfg(test)]
 pub(crate) fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink) -> Option<u32> {
+    present_raised(handle, page, scale, false, ctx, sink)
+}
+
+pub(crate) fn present_raised(handle: u64, page: u64, scale: f64, raises: bool, ctx: usize, sink: Sink) -> Option<u32> {
     if !scale.is_finite() || scale <= 0. {
         return None;
     }
     let state = find::<Mutex<Presenter>>(handle)?;
     let mut state = state.try_lock().ok()?;
+    if state.raises_in_scrolls != raises {
+        state.raises_in_scrolls = raises;
+        state.stamp = None;
+    }
     state.reason.clear();
     let mut command = None;
     let mut next_frame = 0;
@@ -4399,8 +4398,8 @@ fn direct_path_text_uses_measured_paint_tracks_motion_and_asks_for_no_frames() {
         if answer.id != 0 { assert!(crate::free(answer.id)); }
     };
     render(1 << 25);
-    assert_eq!(crate::border::loom_ca_present(display, page, 2., 0, Some(slide_tests::accept), 0.), 1);
-    assert_eq!(crate::border::loom_ca_present(display, page, 2., 0, Some(slide_tests::accept), 0.), 0);
+    assert_eq!(crate::border::loom_ca_present(display, page, 2., false, 0, Some(slide_tests::accept), 0.), 1);
+    assert_eq!(crate::border::loom_ca_present(display, page, 2., false, 0, Some(slide_tests::accept), 0.), 0);
     let look = {
         let state = find::<Mutex<Presenter>>(display).unwrap();
         let state = state.lock().unwrap();
@@ -4410,7 +4409,7 @@ fn direct_path_text_uses_measured_paint_tracks_motion_and_asks_for_no_frames() {
     };
     assert_eq!(crate::page::motion_tests::schedule(page), (false, f64::INFINITY));
     render((1 << 25) | 4);
-    assert_eq!(crate::border::loom_ca_present(display, page, 2., 0, Some(slide_tests::accept), 0.), 1);
+    assert_eq!(crate::border::loom_ca_present(display, page, 2., false, 0, Some(slide_tests::accept), 0.), 1);
     let calm_look = {
         let state = find::<Mutex<Presenter>>(display).unwrap();
         let state = state.lock().unwrap();
@@ -4528,8 +4527,7 @@ fn scroll_overlays_follow_the_display_policy_without_moving_outer_overlays() {
     }"##);
     let handle = open();
     for (enabled, count) in [(false, 1), (true, 2), (false, 1)] {
-        assert_eq!(raise_in_scrolls(handle.id, enabled), Some(()));
-        assert_eq!(present(handle.id, page, 2., 0, accept), Some(1));
+        assert_eq!(present_raised(handle.id, page, 2., enabled, 0, accept), Some(1));
         let state = find::<Mutex<Presenter>>(handle.id).unwrap();
         let shown = state.lock().unwrap();
         let upper = shown.previous.nodes.iter().find(|(id, _)| *id == UPPER_ROOT).unwrap();

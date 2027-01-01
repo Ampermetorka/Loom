@@ -9,10 +9,9 @@ typedef bool (*Sink)(uintptr_t,uint32_t,uint64_t,uint64_t,uint32_t,const LayerSt
 extern bool loom_ca_scene_asset(uint64_t,size_t,size_t,const uint8_t *,size_t) __attribute__((weak_import));
 extern Answer loom_ca_open_direct(void) __attribute__((weak_import));
 
-extern uint32_t loom_ca_present(uint64_t,uint64_t,double,uintptr_t,Sink,double) __attribute__((weak_import));
+extern uint32_t loom_ca_present(uint64_t,uint64_t,double,bool,uintptr_t,Sink,double) __attribute__((weak_import));
 extern LoomMacSlideTurn loom_ca_slide(uint64_t,uint64_t,const LoomMacSlideMove *,size_t,uint32_t,double,double,double,uintptr_t,Sink) __attribute__((weak_import));
 extern bool loom_ca_inside(uint64_t,uint64_t,uint32_t,uint32_t,uintptr_t,Sink) __attribute__((weak_import));
-extern bool loom_ca_raise_in_scrolls(uint64_t,bool) __attribute__((weak_import));
 extern bool loom_ca_route(uint64_t,uint64_t,uint32_t,uint32_t,uint32_t) __attribute__((weak_import));
 extern uint64_t loom_ca_last(uint64_t,uint64_t,uint32_t) __attribute__((weak_import));
 extern uint64_t loom_ca_letters(uint64_t,uint64_t,uint32_t,uint32_t) __attribute__((weak_import));
@@ -1992,11 +1991,6 @@ static void finishPooledLayers(LoomMacDisplay *display) {
 - (CALayer *)lowerRoot { return _lowerRoot; }
 - (CALayer *)upperRoot { return _upperRoot; }
 - (CALayer *)liftRoot { return _liftRoot; }
-- (void)setRaisesInScrolls:(BOOL)enabled {
-    if (_raisesInScrolls == enabled || !loom_ca_open_direct || !loom_ca_raise_in_scrolls) return;
-    if (!_handle) _handle = loom_ca_open_direct().id;
-    if (loom_ca_raise_in_scrolls(_handle,enabled)) _raisesInScrolls = enabled;
-}
 
 - (BOOL)hasUpperContent { return [[[_upperRoot valueForKey:@"loomContent"] sublayers] count] != 0; }
 
@@ -3593,7 +3587,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
 }
 
 - (BOOL)advanceTo:(CFTimeInterval)time {
-    uint32_t result = loom_ca_present(_handle,_presentingPage,_backing,(uintptr_t)(__bridge void *)self,apply,time);
+    uint32_t result = loom_ca_present(_handle,_presentingPage,_backing,_raisesInScrolls,(uintptr_t)(__bridge void *)self,apply,time);
     if ((result & 3) == 1 && _afterPresent) _afterPresent();
     if (result & 4) return (result & 8) != 0;
     if (result == 2) _fallbackReason = @"Cannot advance the Mac page";
@@ -3611,7 +3605,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
         _presentingPage = page;
         CALayer *content = contentLayer(_root);
         content.bounds = (CGRect){content.bounds.origin,_root.bounds.size};
-        uint32_t result = loom_ca_present(_handle,page,scale,(uintptr_t)(__bridge void *)self,apply,0);
+        uint32_t result = loom_ca_present(_handle,page,scale,_raisesInScrolls,(uintptr_t)(__bridge void *)self,apply,0);
         _backing = scale;
         if (_wantsFrames) _wantsFrames((result & 4) != 0);
         result &= ~4u;

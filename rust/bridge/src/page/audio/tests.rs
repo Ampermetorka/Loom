@@ -2283,7 +2283,7 @@ ScrollView(.horizontal) {
     let screen = Screen::open_with(source, APP, 16 | (1 << 25));
     screen.work(|live| live.display_link = true);
     let display = open_with_controls(true).id;
-    let show = |now| crate::border::loom_ca_present(display, screen.page, 2., 0, Some(accept), now);
+    let show = |now| crate::border::loom_ca_present(display, screen.page, 2., false, 0, Some(accept), now);
     assert_eq!(show(0.), 1);
     assert_eq!(show(0.), 0);
     assert_eq!(screen.work(|live| live.page.host_motion_schedule()), (false, f64::INFINITY));

@@ -992,11 +992,11 @@ extern "C" fn loom_ca_open_direct() -> LoomBridgeAnswer {
 }
 
 #[unsafe(no_mangle)]
-pub(crate) extern "C" fn loom_ca_present(handle: u64, page: u64, scale: f64, context: usize, sink: Option<crate::mac_display::Sink>, now: f64) -> u32 {
+pub(crate) extern "C" fn loom_ca_present(handle: u64, page: u64, scale: f64, raises: bool, context: usize, sink: Option<crate::mac_display::Sink>, now: f64) -> u32 {
     guard(FAILED, || {
         use crate::page::host::DISPLAY_TICK;
         let Some(sink) = sink else { return FAILED };
-        let present = || crate::mac_display::present(handle, page, scale, context, sink).unwrap_or(FAILED);
+        let present = || crate::mac_display::present_raised(handle, page, scale, raises, context, sink).unwrap_or(FAILED);
         if now == 0. { return present() }
         if !now.is_finite() || now < 0. || !scale.is_finite() || scale <= 0. || DISPLAY_TICK.replace(true) { return FAILED }
         let result = guard(FAILED, || {
@@ -1014,11 +1014,6 @@ pub(crate) extern "C" fn loom_ca_present(handle: u64, page: u64, scale: f64, con
 #[unsafe(no_mangle)]
 extern "C" fn loom_ca_picture_fit(page: u64, style: Option<&crate::mac_display::Style>, width: usize, height: usize) -> PictureFit {
     guard(PictureFit::default(), || style.and_then(|style| fits::picture_fit(page, style, [width, height])).unwrap_or_default())
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_ca_raise_in_scrolls(handle: u64, enabled: bool) -> bool {
-    guard(false, || crate::mac_display::raise_in_scrolls(handle, enabled).is_some())
 }
 
 #[unsafe(no_mangle)]
