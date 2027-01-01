@@ -1,4 +1,5 @@
 use super::*;
+use crate::builtins::color::Color;
 use crate::page::effects::{Call, Options, Place, Sides, draws};
 
 const LONGEST_NUMBER: usize = 64;
@@ -69,6 +70,7 @@ fn options(values: Values<'_>, value: Option<Value>) -> Options {
         let field = Some(field);
         match values.string(key).unwrap_or_default() {
             "then" => options.then = text(values, field).filter(|name| !name.is_empty()).map(str::to_owned),
+            "tint" => options.tint = text(values, field).filter(|name| Color::parse(name).is_some()).map(str::to_owned),
             "elevation" => options.elevation = number(values, field).unwrap_or(50.),
             "scale" => options.scale = number(values, field).unwrap_or(2.),
             "anchor" => options.anchor = text(values, field).unwrap_or("center").to_owned(),

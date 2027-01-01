@@ -1,3 +1,4 @@
+use crate::display::{Rgba, Theme};
 use crate::model::{Frame, Trust};
 
 pub fn draws(name: &str) -> bool {
@@ -32,6 +33,7 @@ pub enum Place {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Options {
     pub then: Option<String>,
+    pub tint: Option<String>,
     pub elevation: f64,
     pub scale: f64,
     pub size: Option<Sides>,
@@ -42,7 +44,7 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Self { then: None, elevation: 50., scale: 2., size: None, anchor: "center".into(), inset: 0., duration: None }
+        Self { then: None, tint: None, elevation: 50., scale: 2., size: None, anchor: "center".into(), inset: 0., duration: None }
     }
 }
 
@@ -193,11 +195,17 @@ pub struct Running {
     awaiting_picture: bool,
     animated: bool,
     then: Option<String>,
+    tint: Option<String>,
 }
 
 impl Running {
     pub fn new(number: u64, name: &str, plan: Plan, started: f64) -> Self {
-        Self { number, name: name.to_owned(), plan, started, awaiting_picture: false, animated: false, then: None }
+        Self { number, name: name.to_owned(), plan, started, awaiting_picture: false, animated: false, then: None, tint: None }
+    }
+
+    pub fn tint(&self, theme: &Theme) -> Option<(&str, Rgba)> {
+        let name = self.tint.as_deref()?;
+        Some((name, theme.resolve_color(name)?))
     }
 
     pub fn frame_at(&self, now: f64) -> Frame {
@@ -235,8 +243,9 @@ impl Effects {
         match plan.filter(|_| self.running.len() < limit) {
             Some(plan) => {
                 let awaiting_picture = !draws(&call.name);
+                let tint = call.options.tint.filter(|_| !awaiting_picture);
                 self.running.push(Running {
-                    number: 0, name: call.name, plan, started: now, awaiting_picture, animated: false, then: call.options.then,
+                    number: 0, name: call.name, plan, started: now, awaiting_picture, animated: false, then: call.options.then, tint,
                 });
                 self.changed = true;
             }
@@ -330,6 +339,30 @@ mod tests {
         let options = host(&[("then", Text("land")), ("elevation", Int(20)), ("scale", Double(1.5)), ("duration", Int(-1))]);
         assert_eq!(options.then.as_deref(), Some("land"));
         assert_eq!([options.elevation, options.scale, options.duration(3.)], [20., 1.5, 0.]);
+    }
+
+    #[test]
+    fn a_tint_is_a_colour_of_the_theme_for_drawn_frames_only() {
+        let tint = |value| host(&[("tint", value)]).tint;
+        for name in ["text", "#ff0000", "#000000|#ffffff", "nowhere"] {
+            assert_eq!(tint(Text(name)).as_deref(), Some(name));
+        }
+        for value in [Null, Int(3), Text(""), Text("clear"), Text("none"), Text("#12"), List(&[Text("text")])] {
+            assert_eq!(tint(value), None);
+        }
+        let themes = [false, true].map(Theme::standard);
+        let inks = |name: &str, tint: &str| {
+            let mut effects = Effects::default();
+            let options = Options { tint: Some(tint.into()), ..Options::default() };
+            let plan = Plan::play(TARGET, &options, false);
+            effects.begin(Call { name: name.into(), options, ..call("then") }, plan, 8, 0.);
+            themes.each_ref().map(|theme| effects.running()[0].tint(theme).map(|(_, ink)| ink))
+        };
+        assert_eq!(inks("frames:a:once", "text"), themes.each_ref().map(|theme| Some(theme.token("text"))));
+        assert_ne!(themes[0].token("text"), themes[1].token("text"));
+        assert_eq!(inks("frames:a:once", "#000000|#ffffff"), [Some([0., 0., 0., 1.]), Some([1.; 4])]);
+        assert_eq!(inks("frames:a:once", "nowhere"), [None; 2]);
+        assert_eq!(inks("sticker:1", "text"), [None; 2]);
     }
 
     #[test]

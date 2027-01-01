@@ -433,7 +433,8 @@ impl NativePage {
                 if !redacting && (has_ended || has_failed) {
                     loom_bridge::effect_seen(effect.number, has_ended, has_failed);
                 }
-                let picture = super::Picture { handle: image.id, time: 0., shape: super::BoxShape { frame, radii: [0.; 4], smooth: false }, image: frame, tint: None, opacity: 1., grows: 0. };
+                let tint = effect.tint(&snapshot.layout.theme).filter(|_| !image.is_inked()).map(|(_, ink)| packed(ink, 1.));
+                let picture = super::Picture { handle: image.id, time: 0., shape: super::BoxShape { frame, radii: [0.; 4], smooth: false }, image: frame, tint, opacity: 1., grows: 0. };
                 if image.id != 0 && picture.valid() {
                     drawn.push(picture);
                 }
@@ -3635,6 +3636,98 @@ mod tests {
         loom_host_page_image_source(None);
         READY.take();
         assert!(loom_bridge::loom_bridge_free(handle));
+    }
+
+    #[cfg(feature = "capture")]
+    fn flight(name: &str, tint: &str, is_tintable: bool) -> Vec<[[u8; 4]; 2]> {
+        use super::super::{Capture, Display, DisplayLayer, Op, RuntimeFrame};
+        use crate::desktop::{media::frame_pictures::{loom_frames_deliver, loom_frames_opened, loom_frames_take_ask}, window::tests::text_page_config};
+        use loom_compiler::{Options, Trust, libraries::Libraries};
+        let source = format!(r##"import effects
+            on fly() {{ effects.fly("{name}", [10, 30, 40, 40], "target", ["duration": 1, "elevation": 0, "scale": 1{tint}]) }}
+            ZStack(alignment: .topLeading) {{
+                VStack(spacing: 0) {{ Spacer().frame(width: 40, height: 40).id("target") }}.padding(top: 30, leading: 150)
+            }}.fillWidth().fillHeight()"##);
+        let options = Options { trust: Trust::App, prelude: None, libraries: &Libraries::standard(), resolver: None, source_id: None, lints: false, pixels: false };
+        let document = loom_compiler::compile(&source, &options).unwrap().document.encoded().unwrap();
+        let config = text_page_config(1., 4096 | 4194304, "", &[]);
+        let page = loom_bridge::loom_page_open(document.as_ptr(), document.len(), 2, config.as_ptr(), config.len());
+        assert_eq!(page.state, 0);
+        let int = |n: i64| [vec![3], n.to_le_bytes().to_vec()].concat();
+        let text = |s: &str| [vec![5], (s.len() as u32).to_le_bytes().to_vec(), s.as_bytes().to_vec()].concat();
+        let list = |items: &[Vec<u8>]| [vec![6], (items.len() as u32).to_le_bytes().to_vec(), items.concat()].concat();
+        let advance = |packet: &[u8]| {
+            let reply = loom_bridge::loom_page_advance(page.id, packet.as_ptr(), packet.len());
+            assert_eq!(reply.state, 0);
+            if reply.id != 0 { assert!(loom_bridge::loom_bridge_free(reply.id)); }
+        };
+        let tick = |time: f64| advance(&[b"LPI0".as_slice(), &time.to_le_bytes()].concat());
+        let answer = || loop {
+            let mut key = [0u8; 16];
+            let ask = loom_frames_take_ask(key.as_mut_slice().into());
+            match ask.kind {
+                0 => return,
+                1 => loom_frames_opened(key[..ask.key_length as usize].into(), 40, 40, 60, 10, is_tintable),
+                2 => {
+                    let half = ask.width as usize / 2;
+                    let row = [[0, 255, 0, 255].repeat(half), [0, 128, 0, 128].repeat(ask.width as usize - half)].concat();
+                    let pixels = row.repeat(ask.height as usize * ask.count as usize);
+                    assert!(loom_frames_deliver(ask, ask.width * 4, pixels.as_slice().into()));
+                }
+                _ => {}
+            }
+        };
+        let binding = list(&[text("effects.fly"), int(1), int(0), int(3), int(4)]);
+        advance(&[b"LPS1LPI1".to_vec(), list(&[text("bindings"), list(&[binding])])].concat());
+        tick(10.);
+        let event = list(&[int(1), text("fly"), list(&[])]);
+        advance(&[b"LPS1LPI1".to_vec(), list(&[text("send"), [vec![4], 10f64.to_le_bytes().to_vec()].concat(), event])].concat());
+        let viewport = loom_render::Frame { x: 0., y: 0., width: 200., height: 100. };
+        let mut display = Display::default();
+        display.layers.push(DisplayLayer { element: 0, instance: 0, frame: viewport, clip: viewport, opacity: 1., ops: 0 });
+        display.ops.push(Op::Fill { frame: viewport, color: [0., 0., 0., 1.], radius: 0., ellipse: false });
+        let mut native = NativePage::default();
+        let mut capture = Capture::open(200., 100., 1.).unwrap();
+        let mut play = || {
+            let mut shown = Vec::new();
+            loom_bridge::with_page_snapshot(page.id, |page| NativePage::play_effects(&mut native.players, &mut native.pictures, &mut shown, &page, false)).unwrap();
+            shown
+        };
+        play();
+        let mut seen = Vec::new();
+        for (index, time) in [10.05, 10.5, 10.95].into_iter().enumerate() {
+            tick(time);
+            for _ in 0..3 {
+                answer();
+                play();
+            }
+            let shown = play();
+            assert_eq!(shown.len(), 1, "{name} at {time}");
+            let resources = Prepared { departing_pictures: &shown, ..Default::default() };
+            let revision = Revision { session: 1, display: 1, resources: index as u64 + 1 };
+            let frame = capture.render(revision, RuntimeFrame { display: &display, resources: &resources }).unwrap().unwrap();
+            let left = shown[0].image.x as u32;
+            seen.push([left + 10, left + 30].map(|x| frame.get_pixel(x, 50).0));
+        }
+        tick(11.1);
+        assert!(play().is_empty());
+        assert!(loom_bridge::loom_bridge_free(page.id));
+        seen
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn a_flight_keeps_its_tint_and_the_alpha_of_its_frames_from_start_to_end() {
+        let _guard = exclusive();
+        let (green, red) = ([[0, 255, 0, 255], [0, 128, 0, 255]], [[255, 0, 0, 255], [128, 0, 0, 255]]);
+        for mode in ["still", "loop", "once"] {
+            let name = format!("frames:{mode}:{mode}");
+            assert_eq!(flight(&name, "", true), [green; 3], "{mode}");
+            assert_eq!(flight(&name, r##", "tint": "#ff0000""##, true), [red; 3], "{mode}");
+            assert_eq!(flight(&name, r#", "tint": "nowhere""#, true), [green; 3], "{mode}");
+            assert_eq!(flight(&name, r#", "tint": "clear""#, true), [green; 3], "{mode}");
+        }
+        assert_eq!(flight("frames:photo:loop", r##", "tint": "#ff0000""##, false), [green; 3]);
     }
 
     #[test]

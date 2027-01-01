@@ -96,6 +96,9 @@ mod tests {
                 effects.fly("frames:a:once", sides, "seat", ["then": "finished"])
                 effects.play("frames:a:once", "seat", ["then": "finished", "size": digits, "duration": digits])
             }}
+            on tinted() {{ effects.fly("frames:a:once", "start", "seat", ["tint": "text", "duration": 1]) }}
+            on marked() {{ effects.play("frames:a:once:tint", "seat", ["tint": "#ff0000", "duration": 1]) }}
+            on mistinted() {{ effects.fly("frames:a:once", "start", "seat", ["tint": "nowhere", "duration": 1]) }}
             on bare() {{ effects.play("frames:a", "seat", ["then": "finished"]) }}
             on many() {{
                 {many}
@@ -246,6 +249,27 @@ mod tests {
         assert_eq!(mounted(id, handle).len(), 1);
         assert_eq!((at(id, 9., None, false).running.len(), mounted(id, handle).len()), (0, 0));
         assert!(crate::free(handle) && crate::free(id));
+    }
+
+    #[test]
+    fn the_mac_layer_of_a_tinted_effect_gets_its_colour_and_a_wrong_colour_changes_nothing() {
+        let id = page();
+        at(id, 1., None, false);
+        let field = |key: u16, text: &str| [&key.to_le_bytes()[..], &[5], &(text.len() as u32).to_le_bytes(), text.as_bytes()].concat();
+        let cases = [
+            ("tinted", vec![field(18, "text"), field(29, "frames:a:once:tint")]),
+            ("marked", vec![field(18, "#ff0000"), field(29, "frames:a:once:tint")]),
+            ("mistinted", vec![field(29, "frames:a:once")]),
+        ];
+        for (index, (handler, fields)) in cases.into_iter().enumerate() {
+            let number = at(id, 1., Some(handler), false).running[index].0;
+            let mut bytes = [0u8; 128];
+            let answer = super::super::element_into(id, super::super::host::effect_instance(number), &mut bytes);
+            let leaf = [&[loom_runtime::layout::tree::Kind::Media as u8][..], &(fields.len() as u32).to_le_bytes(), &fields.concat()].concat();
+            assert_eq!((answer.state, &bytes[..answer.length]), (crate::DONE, &leaf[..]), "{handler}");
+        }
+        assert!(crate::free(id));
+        assert_eq!(effect_count(), 0);
     }
 
     #[test]

@@ -1,5 +1,5 @@
 use super::{frame::Writer, media_slots::Handed};
-use loom_motion::{Curve, element_transition::{HostedSide, Side, hosted, sides}};
+use loom_motion::{Curve, MediaSource, element_transition::{HostedSide, Side, hosted, sides}};
 use loom_runtime::{
     controls::step_slider::StepSlider,
     display::{SceneShader, curve},
@@ -711,10 +711,20 @@ fn effect_into(page: &Snapshot<'_, '_>, instance: u32, bytes: &mut Vec<u8>) -> O
     let mut w = Writer(std::mem::take(bytes));
     let written = (|| {
         w.byte(Kind::Media as u8)?;
-        w.count(1)?;
+        let Some((ink, _)) = effect.tint(&page.layout.theme) else {
+            w.count(1)?;
+            w.put(&29u16.to_le_bytes())?;
+            w.byte(5)?;
+            return w.string(&effect.name);
+        };
+        w.count(2)?;
+        w.put(&INK_KEY.to_le_bytes())?;
+        w.byte(5)?;
+        w.string(ink)?;
         w.put(&29u16.to_le_bytes())?;
         w.byte(5)?;
-        w.string(&effect.name)
+        let is_marked = MediaSource::read(&effect.name).is_some_and(|source| source.has("tint"));
+        w.string(&if is_marked { effect.name.clone() } else { format!("{}:tint", effect.name) })
     })();
     *bytes = w.0;
     written
