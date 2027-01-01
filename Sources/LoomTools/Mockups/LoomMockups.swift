@@ -71,10 +71,6 @@ public final class LoomMockupFolder {
         self.init(directory: root.appendingPathComponent("mockups", isDirectory: true))
     }
 
-    public static func isValidName(_ name: String) -> Bool {
-        mockupQuery(Bool.self, "valid", ["name": name]) ?? false
-    }
-
     private struct Entry: Decodable {
         let name: String
         let source: String
