@@ -87,6 +87,7 @@ fn scene(kind: Kind, test: impl FnOnce(&mut Controls, &mut Scene<'_>)) {
         scale: 1.,
         focus_order: &[],
         focus_left_out: &[],
+        token_scrolls: &mut [],
         root: 0,
     };
     test(&mut Controls::default(), &mut s);

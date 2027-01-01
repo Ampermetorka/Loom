@@ -1,6 +1,6 @@
 use super::{
     Point,
-    batch::{Scene, Target},
+    batch::Scene,
     hit::{Hit, HitWalk},
     scroll::{ScrollPosition, Scroller},
 };
@@ -28,11 +28,12 @@ pub(super) struct BarHits {
 }
 
 impl BarHits {
-    pub(super) fn take(&mut self, targets: &[Target], hit: Hit) -> bool {
+    pub(super) fn take(&mut self, scene: &Scene<'_>, hit: Hit) -> bool {
         if self.scroller.is_none()
-            && let Some(t) = targets.get(hit.instance as usize)
+            && let Some(t) = scene.targets.get(hit.instance as usize)
         {
-            let scrolls = t.tokens.or(t.scroll).is_some_and(|s| !s.horizontal && s.furthest > 0.);
+            let scrolls = scene.token_position(t).or(t.scroll)
+                .is_some_and(|s| !s.horizontal && s.furthest > 0.);
             if scrolls || t.covers || t.swallows_scroll || t.on_drag.is_some() || t.takes_press() {
                 self.front.get_or_insert(hit.instance);
             }
@@ -49,8 +50,8 @@ impl Scene<'_> {
 
     pub(super) fn scroller(&self, instance: u32) -> Option<(ScrollPosition, Scroller)> {
         let t = self.targets.get(instance as usize)?;
-        let s = t.tokens.or(t.scroll)?;
-        let margin = if t.tokens.is_some() { Scroller::TOKENS_MARGIN } else { 0. };
+        let s = self.token_position(t).or(t.scroll)?;
+        let margin = if t.token_scroll.is_some() { Scroller::TOKENS_MARGIN } else { 0. };
         let bar = Scroller::over(&s, t.scroller_insets, margin)?;
         (!t.hides_indicators && !t.control.busy && !super::batch::is_hidden(self.tree.nodes, instance)).then_some((s, bar))
     }
@@ -61,7 +62,7 @@ impl Scene<'_> {
         point: Point,
     ) -> Option<(u32, f64, ScrollPosition, Scroller)> {
         let mut hits = BarHits::default();
-        walk.first(&self.tree, self.root, point, |hit| hits.take(self.targets, hit));
+        walk.first(&self.tree, self.root, point, |hit| hits.take(self, hit));
         self.bar(&hits)
     }
 

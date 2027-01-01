@@ -151,7 +151,7 @@ pub struct Target {
     pub row_descends: bool,
     pub is_scroll_control: bool,
     pub scroll: Option<ScrollPosition>,
-    pub tokens: Option<ScrollPosition>,
+    pub token_scroll: Option<u32>,
     pub insets: [f64; 2],
     pub scroller_insets: [f64; 2],
     pub scroller_reach: f64,
@@ -310,6 +310,7 @@ pub struct Scene<'a> {
     pub scale: f64,
     pub tree: HitTree<'a>,
     pub targets: &'a mut [Target],
+    pub token_scrolls: &'a mut [ScrollPosition],
     pub focus_order: &'a [u32],
     pub focus_left_out: &'a [(u32, u32)],
     pub root: u32,
@@ -933,12 +934,16 @@ impl Scene<'_> {
         }
     }
 
+    pub(super) fn token_position(&self, target: &Target) -> Option<ScrollPosition> {
+        self.token_scrolls.get(target.token_scroll? as usize).copied()
+    }
+
     pub(super) fn set_scroll_offset(
         &mut self,
         instance: u32,
         position: ScrollPosition,
     ) -> Option<(u32, Option<Point>)> {
-        if self.targets[instance as usize].tokens.is_some() {
+        if self.targets[instance as usize].token_scroll.is_some() {
             return None;
         }
         let node = self.tree.nodes.get_mut(instance as usize)?;
@@ -2959,7 +2964,12 @@ impl Controls {
     pub(super) fn move_scroll(&mut self, scene: &mut Scene<'_>, instance: u32, s: ScrollPosition) {
         self.dynamics.forget(instance);
         let target = &mut scene.targets[instance as usize];
-        *(if target.tokens.is_some() { &mut target.tokens } else { &mut target.scroll }) = Some(s);
+        if let Some(index) = target.token_scroll {
+            let Some(position) = scene.token_scrolls.get_mut(index as usize) else { return };
+            *position = s;
+        } else {
+            target.scroll = Some(s);
+        }
         self.publish_scroll(scene, instance, s);
     }
 
@@ -3337,7 +3347,7 @@ impl Controls {
         let turns = dy != 0. && dy.abs() >= dx.abs();
         if !turns
             || scene.targets.get(scene.root as usize).is_some_and(|t| t.has_token_fields == Some(false))
-            || scene.targets.iter().all(|t| t.tokens.is_none())
+            || scene.targets.iter().all(|t| t.token_scroll.is_none())
         {
             return None;
         }
@@ -3355,7 +3365,7 @@ impl Controls {
         })?;
         let field = found.instance;
         let target = &scene.targets[field as usize];
-        if is_covered || target.tokens.is_none() || target.control.busy {
+        if is_covered || target.token_scroll.is_none() || target.control.busy {
             return None;
         }
         self.swallower(scene, point).is_none_or(|swallower| scene.above(field).any(|at| at == swallower)).then_some(field)
@@ -3363,7 +3373,7 @@ impl Controls {
 
     fn turned_field(&mut self, scene: &Scene<'_>) -> Option<u32> {
         let id = self.wheel_field?;
-        let at = scene.targets.iter().position(|t| t.identity == id && t.tokens.is_some() && !t.control.busy);
+        let at = scene.targets.iter().position(|t| t.identity == id && t.token_scroll.is_some() && !t.control.busy);
         if at.is_none() {
             self.wheel_field = None;
         }
@@ -3371,7 +3381,7 @@ impl Controls {
     }
 
     fn turn_tokens(&mut self, scene: &mut Scene<'_>, field: u32, distance: f64, momentum: Phase) {
-        let Some(mut s) = scene.targets[field as usize].tokens else { return };
+        let Some(mut s) = scene.token_position(&scene.targets[field as usize]) else { return };
         if momentum == Phase::None {
             self.wheel_router.reset();
             self.wheel_owner = None;
@@ -3776,7 +3786,7 @@ impl Controls {
             return;
         }
         if let Some(target) = scene.targets.get(instance as usize)
-            && target.tokens.is_none()
+            && target.token_scroll.is_none()
             && !target.scroll_policy.pager
         {
             self.live_scrolls.push(LiveScrollStep {
@@ -3949,7 +3959,7 @@ impl Controls {
         let mut bar = BarHits::default();
         if !targets.complete() && !self.holds_bar() {
             self.walk.first(&scene.tree, scene.root, p, |hit| {
-                let bar_checked = self.bars_are_frozen || bar.take(scene.targets, hit);
+                let bar_checked = self.bars_are_frozen || bar.take(scene, hit);
                 if let Some(t) = scene.targets.get(hit.instance as usize) {
                     targets.take(HoverCandidate {
                         instance: hit.instance,
