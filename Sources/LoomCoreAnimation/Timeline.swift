@@ -39,7 +39,8 @@ package final class Clock {
     private var tick: [UInt64] = [2, 0, 0]
     private var delivering = false
     private var pending: [() -> Void] = []
-    private var layers: [UInt64: LoomPlayedLayer] = [:]
+    private struct Held { weak var layer: LoomPlayedLayer?; let room: Int }
+    private var layers: [UInt64: Held] = [:]
     private var next = Double.infinity
     private var newest: UInt64 = 1 << 63
 
@@ -103,10 +104,10 @@ package final class Clock {
         return newest
     }
 
-    package func play(_ words: [UInt64], _ id: UInt64, on layer: LoomPlayedLayer, isNew: Bool, done: ((Bool) -> Void)?) {
+    package func play(_ words: [UInt64], _ id: UInt64, on layer: LoomPlayedLayer, done: ((Bool) -> Void)?) {
         if let done { completions[id] = done }
-        step(words, room: isNew ? 2 + layer.room : 0)
-        layers[reply[1]] = layer
+        step(words, room: layer.room)
+        layers[reply[1]] = Held(layer: layer, room: layer.room)
         report()
     }
 
@@ -132,12 +133,12 @@ package final class Clock {
             let place = reply[at], sizes = reply[at + 1], runs = Int(sizes & 0xffff)
             var end = at + 4 + runs + 2 * Int(sizes >> 32 & 0xffff)
             for _ in 0 ..< Int(sizes >> 16 & 0xffff) { end += 2 + Int(reply[end] >> 8 & 0xff_ffff) }
-            if let layer = layers[place] { shown.append((layer, reply[at ..< end])) }
+            if let layer = layers[place]?.layer { shown.append((layer, reply[at ..< end])) }
             if runs == 0 { layers[place] = nil }
             at = end
         }
         if layers.isEmpty { next = .infinity }
-        for (layer, words) in shown { layer.show(words) }
+        for (layer, words) in shown where words[words.startIndex + 1] & 0xffff == 0 || layers[words[words.startIndex]]?.layer === layer { layer.show(words) }
     }
 
     package func advance(to time: Double) {
@@ -147,7 +148,7 @@ package final class Clock {
     }
 
     private func step(_ input: [UInt64], room: Int = 0) {
-        let room = layers.values.reduce(room) { $0 + $1.room }
+        let room = layers.values.reduce(2 + room) { $0 + $1.room }
         let needed = 3 + 3 * slots + (input[0] == 0 ? 3 : 2 * (Int(reply[0]) + (input[0] == 2 ? Int(input[2]) : 0))) + room
         if reply.count < needed { reply.append(contentsOf: repeatElement(0, count: max(reply.count, needed - reply.count))) }
         let bytes = reply.count * 8

@@ -189,6 +189,23 @@ final class PortableLayerAnimationsTests: XCTestCase {
         XCTAssertFalse(LoomHostMotion.isRunning)
     }
 
+    func testAReleasedLayerTakesTheMotionItHoldsOutOfTheClock() {
+        weak var held: LoomLayerRuns?
+        do {
+            let passing = SimpleLayer(frame: layer.frame)
+            host.hosted.addSublayer(passing)
+            passing.apply(.named("linear", 1), keyPath: "opacity", from: 0, to: 0.5, removeOnCompletion: false)
+            held = passing.runs
+            wait(2)
+            XCTAssertEqual(passing.shownOpacity, 0.5)
+            passing.removeFromSuperlayer()
+        }
+        XCTAssertNil(held)
+        layer.apply(.named("linear", 1), keyPath: "opacity", from: 0, to: 1)
+        wait(0.5)
+        XCTAssertEqual(layer.shownOpacity, 0.5)
+    }
+
     func testAStillLayerAsksForNoFrames() {
         layer.apply(.named("linear", 0.1), keyPath: "opacity", from: 0, to: 0.5, removeOnCompletion: false)
         wait(0.2)

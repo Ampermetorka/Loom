@@ -143,7 +143,7 @@ struct LoomLayerRun {
     }
 }
 
-private extension LoomTiming {
+extension LoomTiming {
     var points: (Double, Double, Double, Double) {
         switch self {
         case let .bezier(a, b, c, d): return (a, b, c, d)
@@ -163,6 +163,7 @@ final class LoomLayerRuns: LoomHostMotionPlayer, LoomPlayedLayer {
     private var attached = false, alarm: Double?, nextEvent: Double?, flags: UInt64 = 0
 
     init(_ layer: SimpleLayer) { self.layer = layer }
+    deinit { removeAll() }
 
     static func of(_ layer: SimpleLayer) -> LoomLayerRuns {
         if let runs = layer.runs { return runs }
@@ -187,7 +188,7 @@ final class LoomLayerRuns: LoomHostMotionPlayer, LoomPlayedLayer {
         entries.append(Entry(id: id, key: key, width: run.width, content: run.content))
         attached = attached || layer?.isAttached == true
         let words = run.words(id, replacing: old, at: place, LoomHostMotion.now())
-        timeline.play(words, id, on: self, isNew: place == nil, done: completion)
+        timeline.play(words, id, on: self, done: completion)
         if !entries.isEmpty { LoomHostMotion.play(self) }
     }
 
