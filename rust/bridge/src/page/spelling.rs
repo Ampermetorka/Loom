@@ -1,6 +1,6 @@
 use super::{LivePage, PageHandle, find, frame::Writer, interaction};
 use loom_runtime::{controls::field::TextEdit, identity::InstanceId};
-use loom_spelling::{Edited, FieldSpelling, Speller};
+use loom_spelling::{Edited, FieldSpelling, Speller, Turn, widened};
 use std::{ops::Range, sync::Arc};
 
 #[derive(Default)]
@@ -11,6 +11,18 @@ pub(super) struct Field {
     seen: Range<usize>,
     left: bool,
     queries: usize,
+    asked: Option<u64>,
+}
+
+pub(super) enum Checker<'a> {
+    Own { speller: &'a Arc<Speller>, waits: bool, lookup: Option<usize> },
+    Host { answer: Option<(u64, &'a [Range<usize>])>, asked: Option<Asked> },
+}
+
+pub(super) struct Asked {
+    pub stamp: u64,
+    pub start: usize,
+    pub text: String,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -18,7 +30,7 @@ pub(crate) struct Progress {
     revision: usize,
     start: usize,
     end: usize,
-    changed: bool,
+    pub(super) changed: bool,
     pending: bool,
     tracked: bool,
     settled: bool,
@@ -41,7 +53,8 @@ impl Progress {
 }
 
 impl Field {
-    fn update(&mut self, edit: Option<&TextEdit>, speller: &Arc<Speller>, waits: bool, lookup: Option<usize>, result: &mut Progress) -> bool {
+    fn update(&mut self, edit: Option<&TextEdit>, checker: &mut Checker, stamps: &mut u64, result: &mut Progress) -> bool {
+        let moved = self.left != edit.is_none();
         self.left = edit.is_none();
         let letters = edit.and_then(|edit| {
             let text = edit.shared_text();
@@ -59,14 +72,23 @@ impl Field {
             is_composing: edit.map_or_else(|| self.spelling.composing(), |edit| edit.marked().is_some()),
             is_left: self.left,
         };
+        if moved || edit.letters.is_some() || edit.is_composing {
+            self.asked = None;
+        }
+        let lookup = match checker { Checker::Own { lookup, .. } => *lookup, Checker::Host { .. } => None };
         let seen = if lookup.is_some() { 0..usize::MAX } else { self.seen.clone() };
         if let Some(turn) = self.spelling.prepare(edit, result.revision, seen) {
-            let letters = self.spelling.letters();
-            let found = if waits { crate::spelling::inspect(speller, letters, &turn, true) } else { crate::spelling::checked(speller, letters, &turn) };
-            if waits { result.revision = found.revision }
-            changed |= self.spelling.finish(found.checked, found.typed, found.misspellings);
+            match checker {
+                Checker::Own { speller, waits, .. } => {
+                    let letters = self.spelling.letters();
+                    let found = if *waits { crate::spelling::inspect(speller, letters, &turn, true) } else { crate::spelling::checked(speller, letters, &turn) };
+                    if *waits { result.revision = found.revision }
+                    changed |= self.spelling.finish(found.checked, found.typed, found.misspellings);
+                }
+                Checker::Host { answer, asked } => changed |= self.hear(turn, answer, asked, stamps),
+            }
         }
-        if !self.spelling.composing() {
+        if let Checker::Own { speller, .. } = checker && !self.spelling.composing() {
             result.pending |= self.spelling.waits_in(self.seen.clone());
             if let Some(word) = lookup.and_then(|offset| self.spelling.mark_at(offset)) {
                 (result.start, result.end) = (word.start, word.end);
@@ -74,6 +96,29 @@ impl Field {
             }
         }
         changed
+    }
+
+    fn hear(&mut self, turn: Turn, answer: &mut Option<(u64, &[Range<usize>])>, asked: &mut Option<Asked>, stamps: &mut u64) -> bool {
+        let letters = self.spelling.letters();
+        let range = widened(letters, turn.range, turn.most);
+        if let Some((_, found)) = answer.take_if(|(stamp, _)| self.asked == Some(*stamp)) {
+            let mut typed = None;
+            let found = found.iter().map(|word| range.start + word.start..range.end.min(range.start + word.end))
+                .filter(|word| {
+                    let is_typed = word.start <= turn.caret && turn.caret <= word.end;
+                    if is_typed { typed = Some(word.clone()) }
+                    !is_typed && word.start < word.end
+                })
+                .collect();
+            self.asked = None;
+            return self.spelling.finish(range, typed, found);
+        }
+        if answer.is_none() && asked.is_none() {
+            *stamps += 1;
+            self.asked = Some(*stamps);
+            *asked = Some(Asked { stamp: *stamps, start: range.start, text: String::from_utf16_lossy(&letters[range]) });
+        }
+        false
     }
 
     pub(super) fn describe(&self, out: &mut Writer) -> Option<()> {
@@ -94,8 +139,18 @@ impl Field {
 impl LivePage {
     pub(super) fn spell(&mut self, speller: &Arc<Speller>, revision: usize, waits: bool, focused: bool, lookup: Option<usize>) -> Option<Progress> {
         let revision = if waits { revision } else { speller.news().0 };
+        let mut result = self.turn_spelling(revision, focused, &mut Checker::Own { speller, waits, lookup })?;
+        if !waits {
+            let (latest, is_busy) = speller.news();
+            result.pending |= is_busy || latest != revision;
+            result.revision = latest;
+        }
+        Some(result)
+    }
+
+    pub(super) fn turn_spelling(&mut self, revision: usize, focused: bool, checker: &mut Checker) -> Option<Progress> {
         let mut result = Progress { revision, settled: true, ..Progress::default() };
-        let active = if focused && !self.page.types_secret() { self.page.focused_identity() } else { None };
+        let active = if focused && !self.page.types_private() { self.page.focused_identity() } else { None };
         if let Some(identity) = active
             && !self.spelling.iter().any(|field| field.identity == identity)
         {
@@ -114,28 +169,23 @@ impl LivePage {
             let focused = active == Some(identity);
             let seen = if focused { Some(interaction::seen_units(self)?) } else { None };
             let field = &mut self.spelling[at - 1];
-            let (edit, lookup) = if let Some(seen) = seen {
+            let edit = if let Some(seen) = seen {
                 result.settled = !field.left && field.queries != 0 && field.seen == seen;
                 field.queries += 1;
                 field.seen = seen;
-                (Some(self.page.field_edit()?), lookup)
+                Some(self.page.field_edit()?)
             } else {
                 if field.left && !field.spelling.needs_update(revision, field.seen.clone()) {
                     continue;
                 }
-                (None, None)
+                None
             };
-            if field.update(edit, speller, waits, lookup, &mut result) {
+            if field.update(edit, checker, &mut self.spelling_stamps, &mut result) {
                 self.page.mark_misspelled(field.identity, &field.text, field.spelling.marks()).ok()?;
                 result.changed = true;
             }
         }
         result.tracked = !self.spelling.is_empty();
-        if !waits {
-            let (latest, is_busy) = speller.news();
-            result.pending |= is_busy || latest != revision;
-            result.revision = latest;
-        }
         Some(result)
     }
 }
@@ -172,6 +222,10 @@ mod tests {
         Arc::new(Speller::of(Script::Latin, words))
     }
 
+    fn own(speller: &Arc<Speller>) -> Checker<'_> {
+        Checker::Own { speller, waits: true, lookup: None }
+    }
+
     #[test]
     fn marks_match_the_whole_text_after_edits_undo_and_redo() {
         let checker = checker();
@@ -206,16 +260,16 @@ mod tests {
                 if random(3) > 0 {
                     let from = random(edit.length() + 1);
                     field.seen = if random(2) == 0 { 0..usize::MAX } else { from..from + random(400) };
-                    field.update(Some(&edit), &checker, true, None, &mut result);
+                    field.update(Some(&edit), &mut own(&checker), &mut 0, &mut result);
                 }
                 if edit.length() > 6000 {
                     edit.replace_range(&rules, Some(0..random(edit.length())), "", EditKind::Other).unwrap();
                 }
             }
             field.seen = 0..usize::MAX;
-            field.update(Some(&edit), &checker, true, None, &mut result);
+            field.update(Some(&edit), &mut own(&checker), &mut 0, &mut result);
             loop {
-                field.update(None, &checker, true, None, &mut result);
+                field.update(None, &mut own(&checker), &mut 0, &mut result);
                 if !field.spelling.is_pending() { break }
             }
             let text = edit.text().encode_utf16().collect::<Vec<_>>();
@@ -231,17 +285,17 @@ mod tests {
         let edit = TextEdit::new(&text, 0, true);
         let mut field = Field { seen: 0..usize::MAX, ..Field::default() };
         let mut result = Progress::default();
-        field.update(Some(&edit), &checker, true, None, &mut result);
+        field.update(Some(&edit), &mut own(&checker), &mut 0, &mut result);
         while field.spelling.is_pending() {
-            field.update(None, &checker, true, None, &mut result);
+            field.update(None, &mut own(&checker), &mut 0, &mut result);
         }
         assert_eq!(field.spelling.marks().len(), 1600);
         result.revision = checker.ignore(&"teh".encode_utf16().collect::<Vec<_>>()).revision;
-        field.update(None, &checker, true, None, &mut result);
+        field.update(None, &mut own(&checker), &mut 0, &mut result);
         assert!(field.spelling.is_pending());
         assert!(field.spelling.marks().len() > 1200);
         while field.spelling.is_pending() {
-            field.update(None, &checker, true, None, &mut result);
+            field.update(None, &mut own(&checker), &mut 0, &mut result);
         }
         let letters = field.spelling.letters();
         assert_eq!(field.spelling.marks(), checker.settled(letters, &Turn::whole(letters)).0.misspellings);

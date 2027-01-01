@@ -85,7 +85,9 @@ impl PageLayout {
         let values = session.values();
         let has = |key, holds: &dyn Fn(Value) -> bool| props.iter().rev().find(|p| p.key == key && p.action.is_none()).is_some_and(|p| holds(p.value));
         let truth = |value| values.truth(value).unwrap_or(true);
-        if has(SECURE, &truth) || has(SECRET_FIELD, &truth) || has(SECRET_TEXT, &truth) || !has(LINE_LIMIT, &|value| values.integer(value).unwrap_or(1) > 1) {
+        if has(SECURE, &truth) || has(SECRET_FIELD, &truth) || has(SECRET_TEXT, &truth) || !has(LINE_LIMIT, &|value| values.integer(value).unwrap_or(1) > 1)
+            || crate::access::is_private(session, self.instance_of(element))?
+        {
             return Ok(None);
         }
         Ok(Some(element))

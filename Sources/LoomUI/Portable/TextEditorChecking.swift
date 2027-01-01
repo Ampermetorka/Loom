@@ -64,6 +64,12 @@ extension LoomTextEditor {
         }.sorted { $0.range.location > $1.range.location }
     }
 
+    static func typingRequest(_ session: UInt64, _ caret: Int, _ typed: String, _ last: Unicode.Scalar,
+                              _ quotes: Bool, _ dashes: Bool, _ corrections: Bool, _ replacements: Bool) -> LoomTypingRequest {
+        loom_typing_kinds(session, caret, typed == "\"" || typed == "'", CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters).contains(last),
+                          quotes, dashes, corrections, replacements)
+    }
+
     func substituteAfterTyping(_ typed: String) {
         guard composition == nil, selection.length == 0 else { return }
         defer { correctTypedWord(after: typed) }
@@ -71,8 +77,7 @@ extension LoomTextEditor {
               isAutomaticQuoteSubstitutionEnabled || isAutomaticDashSubstitutionEnabled || isAutomaticSpellingCorrectionEnabled || isAutomaticTextReplacementEnabled else { return }
         lines.settle()
         let caret = selection.location
-        let request = loom_typing_kinds(lines.session, caret, typed == "\"" || typed == "'",
-            CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters).contains(last),
+        let request = Self.typingRequest(lines.session, caret, typed, last,
             isAutomaticQuoteSubstitutionEnabled, isAutomaticDashSubstitutionEnabled, isAutomaticSpellingCorrectionEnabled, isAutomaticTextReplacementEnabled)
         let kinds = LoomTextCheckingSession.SubstitutionKinds(rawValue: Int(request.kinds))
         guard !kinds.isEmpty, request.range.length > 0 else { return }

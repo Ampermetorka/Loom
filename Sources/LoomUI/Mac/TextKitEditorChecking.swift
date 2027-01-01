@@ -116,27 +116,33 @@ extension LoomTextKitEditor {
 
     private func nativeItem(_ item: TextEditorMenuItem) -> NSMenuItem {
         switch item {
-        case .separator:
-            return .separator()
+        case .separator, .note, .choice:
+            return Self.menuItem(item, target: self)
         case .share:
             guard #available(macOS 13.0, *) else { return .separator() }
             return NSSharingServicePicker(items: [plainString(in: selection)]).standardShareMenuItem
-        case let .note(title):
-            let note = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-            note.isEnabled = false
-            return note
         case let .command(fallback, action):
             return commandItem(Self.stockTitle(action, fallback), action)
-        case let .choice(title, action, choice):
-            let command = commandItem(title, action)
-            command.target = self
-            command.representedObject = choice
-            return command
         case let .submenu(fallback, action, items):
             let title = Self.stockTitle("menu:" + action, fallback)
             let submenu = NSMenuItem(title: title, action: nil, keyEquivalent: "")
             submenu.submenu = nativeMenu(items, title: title)
             return submenu
+        }
+    }
+
+    static func menuItem(_ item: TextEditorMenuItem, target: AnyObject) -> NSMenuItem {
+        switch item {
+        case let .note(title):
+            let note = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            note.isEnabled = false
+            return note
+        case let .choice(title, action, choice):
+            let command = NSMenuItem(title: title, action: NSSelectorFromString(action), keyEquivalent: "")
+            (command.target, command.representedObject) = (target, choice)
+            return command
+        default:
+            return .separator()
         }
     }
 

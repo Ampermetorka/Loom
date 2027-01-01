@@ -501,7 +501,7 @@ pub(super) fn mac_page_exception(doc: &Document<'_>, usage: &[u32; 2 + PROPERTY_
             !matches!(p.value, PropertyValue::Constant(v) if !doc.truth(v))
         } else if p.key == ContentType as u16 {
             match p.value {
-                PropertyValue::Constant(Value::String(id)) => matches!(doc.constants.string(id), Some("password" | "newPassword" | "oneTimeCode" | "passcode")),
+                PropertyValue::Constant(Value::String(id)) => doc.constants.string(id).is_some_and(loom_runtime::access::private_content),
                 _ => true,
             }
         } else {

@@ -23,10 +23,12 @@ public final class LoomTextKitEditor: LoomTextEditor, LoomDocumentTextInput {
     public var acceptsTextServices = true
     public var spellingMarkColor = NSColor.systemRed { didSet { refresh() } }
     public var grammarMarkColor = NSColor.systemGreen { didSet { refresh() } }
-    public var textChecker: (String, NSRange, NSTextCheckingTypes, Int) -> [NSTextCheckingResult] = { text, range, types, tag in
+    public var textChecker: (String, NSRange, NSTextCheckingTypes, Int) -> [NSTextCheckingResult] = LoomTextKitEditor.systemCheck
+    public var spellingGuesses: (String, NSRange, Int) -> [String] = LoomTextKitEditor.systemGuesses
+    static func systemCheck(_ text: String, _ range: NSRange, _ types: NSTextCheckingTypes, _ tag: Int) -> [NSTextCheckingResult] {
         NSSpellChecker.shared.check(text, range: range, types: types, options: nil, inSpellDocumentWithTag: tag, orthography: nil, wordCount: nil)
     }
-    public var spellingGuesses: (String, NSRange, Int) -> [String] = { text, range, tag in
+    static func systemGuesses(_ text: String, _ range: NSRange, _ tag: Int) -> [String] {
         NSSpellChecker.shared.guesses(forWordRange: range, in: text, language: nil, inSpellDocumentWithTag: tag) ?? []
     }
     public var onProcessEditing: ((NSTextStorageEditActions, NSRange, Int) -> Void)?
@@ -237,11 +239,16 @@ public final class LoomTextKitEditor: LoomTextEditor, LoomDocumentTextInput {
     ]
 
     override func substitutions(_ kinds: LoomTextCheckingSession.SubstitutionKinds, in range: NSRange) -> [LoomTextCheckingSession.SubstitutionCandidate] {
-        let types = Self.substitutionTypes.filter { kinds.contains($0.0) }.reduce(NSTextCheckingTypes(0)) { $0 | $1.2.rawValue }
-        return textChecker(textStorage.string, range, types, documentTag).compactMap { result in
-            guard let replacement = result.replacementString, let type = Self.substitutionTypes.first(where: { $0.2 == result.resultType }) else { return nil }
-            return LoomTextCheckingSession.SubstitutionCandidate(kind: type.1, range: result.range, replacement: replacement)
-        }
+        return textChecker(textStorage.string, range, Self.checkingTypes(kinds), documentTag).compactMap(Self.candidate)
+    }
+
+    static func checkingTypes(_ kinds: LoomTextCheckingSession.SubstitutionKinds) -> NSTextCheckingTypes {
+        substitutionTypes.filter { kinds.contains($0.0) }.reduce(0) { $0 | $1.2.rawValue }
+    }
+
+    static func candidate(_ result: NSTextCheckingResult) -> LoomTextCheckingSession.SubstitutionCandidate? {
+        guard let replacement = result.replacementString, let type = substitutionTypes.first(where: { $0.2 == result.resultType }) else { return nil }
+        return LoomTextCheckingSession.SubstitutionCandidate(kind: type.1, range: result.range, replacement: replacement)
     }
 
     override func showMisspelling(_ word: String) { NSSpellChecker.shared.updateSpellingPanel(withMisspelledWord: word) }

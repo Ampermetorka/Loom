@@ -47,7 +47,7 @@ struct TextEditorMenu {
         spelling + definition + Self.editing + (sharesSelection ? [.share, .separator] : []) + Self.writing
     }
 
-    private var spelling: [TextEditorMenuItem] {
+    var spelling: [TextEditorMenuItem] {
         guard let misspelling else { return [] }
         func choice(_ title: String, _ action: String, replacement: String? = nil) -> TextEditorMenuItem {
             .choice(title, action: action, TextEditorSpellingChoice(range: misspelling.range, word: misspelling.word, replacement: replacement))

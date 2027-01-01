@@ -333,7 +333,7 @@ pub(super) fn editing(id: u64, live: &mut super::LivePage, args: &[Input<'_>], r
             *reason = super::Reason::Stale;
             None
         }
-        [Input::List(_), Input::Text("substring"), start, end] if !live.page.types_secret() => {
+        [Input::List(_), Input::Text("substring"), start, end] if !live.page.types_private() => {
             let edit = live.page.field_edit()?;
             let (start, end): (usize, usize) = (integer(start)?, integer(end)?);
             if end < start || start > edit.length() { return None }
@@ -396,7 +396,7 @@ pub(super) fn editing(id: u64, live: &mut super::LivePage, args: &[Input<'_>], r
 
 pub(super) fn seen_units(live: &super::LivePage) -> Option<std::ops::Range<usize>> {
     const MARGIN: usize = 2;
-    if live.page.types_secret() { return None }
+    if live.page.types_private() { return None }
     let length = live.page.field_edit()?.length();
     if length == 0 { return Some(0..0) }
     let Some(host) = TYPING.get() else { return Some(0..length) };
@@ -8478,6 +8478,111 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         assert_eq!(marks(), None);
         assert!(handle.lock().unwrap().as_ref().unwrap().spelling.is_empty());
         assert!(crate::free(checker.id));
+        assert!(crate::free(id));
+    }
+
+    fn hear(id: u64, revision: i64, focused: bool, answer: Option<(u64, &[i64])>) -> (bool, Option<(u64, usize, String)>) {
+        let ends: Vec<_> = answer.map_or_else(Vec::new, |(_, ends)| ends.iter().map(|&end| Input::Int(end)).collect());
+        let mut request = vec![Input::Text("pageSpell"), Input::Null, Input::Int(revision), Input::Bool(focused)];
+        if let Some((stamp, _)) = answer {
+            request.extend([Input::Int(stamp as i64), Input::List(&ends)]);
+        }
+        let handle = find::<PageHandle>(id).unwrap();
+        let mut guard = handle.lock().unwrap();
+        let live = guard.as_mut().unwrap();
+        let reply = crate::page::queries::answer(id, live, &request, &mut crate::page::Reason::Unavailable).unwrap();
+        let asks = reply.len() > 1;
+        (reply[0] == 1, asks.then(|| {
+            let number = |at: usize| u64::from_le_bytes(reply[at..at + 8].try_into().unwrap());
+            (number(1), number(9) as usize, String::from_utf8(reply[21..].to_vec()).unwrap())
+        }))
+    }
+
+    fn marked(id: u64) -> Vec<std::ops::Range<usize>> {
+        let identity = find::<PageHandle>(id).unwrap().lock().unwrap().as_mut().unwrap().page.focused_identity();
+        let Some(identity) = identity else { return Vec::new() };
+        crate::with_page_snapshot(id, |s| {
+            let at = s.layout.mounted_instance(identity)?;
+            Some(s.layout.misspelled(s.layout.element(at as usize)?).map_or_else(Vec::new, |field| field.marks.clone()))
+        }).flatten().unwrap_or_default()
+    }
+
+    #[test]
+    fn a_host_checker_hears_only_what_changed_and_an_old_answer_is_dropped() {
+        install_field_host();
+        let id = hosted("state name = \"\"\nTextField(\"Name\", text: $name).lineLimit(9).frame(width: 300, height: 200)");
+        assert_eq!(hear(id, 0, true, None), (false, None));
+        type_field(id, Typed::Focus(Some(0), None));
+        assert_eq!(hear(id, 0, true, None), (false, None));
+        type_field(id, Typed::Paste("first line\nhello wrold "));
+        let (_, asked) = hear(id, 0, true, None);
+        let (stamp, start, text) = asked.unwrap();
+        assert_eq!((start, text.as_str()), (0, "first line\nhello wrold "));
+        assert_eq!(hear(id, 0, true, Some((stamp, &[17, 22]))), (true, None));
+        assert_eq!(marked(id), [17..22]);
+        assert_eq!(hear(id, 0, true, None), (false, None));
+        type_field(id, Typed::Text("x"));
+        let (stamp, start, text) = hear(id, 0, true, None).1.unwrap();
+        assert_eq!((start, text.as_str()), (23, "x"));
+        assert_eq!(hear(id, 0, true, Some((stamp, &[0, 1]))).1, None);
+        assert_eq!(marked(id), [17..22]);
+        type_field(id, Typed::Text(" "));
+        let (stamp, ..) = hear(id, 0, true, None).1.unwrap();
+        type_field(id, Typed::Text("y"));
+        assert_eq!(hear(id, 0, true, Some((stamp, &[0, 1]))).1, None);
+        assert_eq!(marked(id), [17..22]);
+        let (stamp, ..) = hear(id, 0, true, None).1.unwrap();
+        type_field(id, Typed::Marked { text: "z", start: 1, end: 1 });
+        assert_eq!(hear(id, 0, true, Some((stamp, &[0, 1]))).1, None);
+        assert_eq!(hear(id, 0, true, None).1, None);
+        assert_eq!(marked(id), [17..22]);
+        type_field(id, Typed::Unmark);
+        let (stamp, ..) = hear(id, 0, true, None).1.unwrap();
+        type_field(id, Typed::Focus(None, None));
+        hear(id, 0, false, Some((stamp, &[0, 1])));
+        assert!(hear(id, 0, false, None).1.is_some());
+        assert_eq!(hear(id, 1, false, None).1.unwrap().1, 0);
+        assert!(crate::free(id));
+    }
+
+    fn substring(id: u64) -> Option<Vec<u8>> {
+        let handle = find::<PageHandle>(id).unwrap();
+        let mut guard = handle.lock().unwrap();
+        let live = guard.as_mut().unwrap();
+        super::track_editor(live);
+        let (field, lease) = live.editing;
+        let parts = [Input::Int(id as i64), Input::Int(field?.0 as i64), Input::Int(lease as i64)];
+        let request = [Input::Text("editing"), Input::List(&parts), Input::Text("substring"), Input::Int(0), Input::Int(5)];
+        crate::page::queries::answer(id, live, &request, &mut crate::page::Reason::Unavailable)
+    }
+
+    #[test]
+    fn a_host_checker_never_gets_the_text_of_a_private_field() {
+        install_field_host();
+        for field in [
+            "TextField(\"Name\", text: $name).lineLimit(3).secure(true)",
+            "TextField(\"Name\").lineLimit(3).secretField(\"pin\")",
+            "CodeField(count: 4)",
+            "TextField(\"Name\", text: $name).lineLimit(3).contentType(\"password\")",
+            "TextField(\"Name\", text: $name).lineLimit(3).contentType(\"oneTimeCode\")",
+        ] {
+            let id = hosted(&format!("state name = \"wrold \"\n{field}.frame(width: 200, height: 50)"));
+            type_field(id, Typed::Focus(Some(0), None));
+            type_field(id, Typed::Text("1234"));
+            assert_eq!(hear(id, 0, true, None), (false, None), "{field}");
+            assert_eq!(substring(id), None, "{field}");
+            assert!(crate::free(id));
+        }
+        let id = hosted("state hidden = false\nstate name = \"\"\nTextField(\"Name\", text: $name).lineLimit(3).secure(hidden).frame(width: 200, height: 50)");
+        type_field(id, Typed::Focus(Some(0), None));
+        type_field(id, Typed::Paste("hello wrold "));
+        let (stamp, ..) = hear(id, 0, true, None).1.unwrap();
+        hear(id, 0, true, Some((stamp, &[6, 11])));
+        assert_eq!(marked(id), [6..11]);
+        update_first_slot(id, Input::Bool(true));
+        assert_eq!(hear(id, 1, true, None).1, None);
+        assert_eq!(marked(id), []);
+        assert!(find::<PageHandle>(id).unwrap().lock().unwrap().as_ref().unwrap().spelling.is_empty());
         assert!(crate::free(id));
     }
 

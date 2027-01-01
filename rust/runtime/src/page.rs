@@ -5121,6 +5121,10 @@ impl<'doc> Page<'doc> {
         Ok(Some((id, access::is_secret(&self.session, at)?)))
     }
 
+    pub fn types_private(&self) -> bool {
+        self.focus().is_none_or(|field| access::is_private(&self.session, field).unwrap_or(true))
+    }
+
     pub fn types_secret(&self) -> bool {
         self.focus().is_none_or(|field| access::is_secret(&self.session, field).unwrap_or(true))
     }
