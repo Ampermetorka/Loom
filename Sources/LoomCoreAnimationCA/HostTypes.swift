@@ -40,22 +40,20 @@ package final class LoomNativeContainerView: NSView {
     let content: NSView?
     var resized: ((CGSize) -> Void)?
     var moved: ((Bool) -> Void)?
-    package fileprivate(set) weak var surface: LoomPresentationSlot?
+    var pointerMoved: ((NSEvent) -> Void)?
+    var pointerExited: ((NSEvent) -> Void)?
+    var route: ((NSView, CGPoint) -> NSView?)?
 
     package override func mouseMoved(with event: NSEvent) {
-        if let surface { surface.moved?(event) } else { super.mouseMoved(with: event) }
+        if let pointerMoved { pointerMoved(event) } else { super.mouseMoved(with: event) }
     }
 
     package override func mouseEntered(with event: NSEvent) {
-        if let surface { surface.moved?(event) } else { super.mouseEntered(with: event) }
+        if let pointerMoved { pointerMoved(event) } else { super.mouseEntered(with: event) }
     }
 
     package override func mouseExited(with event: NSEvent) {
-        if let surface { surface.exited?(event) } else { super.mouseExited(with: event) }
-    }
-
-    package override func cursorUpdate(with event: NSEvent) {
-        if let cursor = surface?.cursor { cursor() } else { super.cursorUpdate(with: event) }
+        if let pointerExited { pointerExited(event) } else { super.mouseExited(with: event) }
     }
 
     package override func viewDidMoveToWindow() {
@@ -99,14 +97,12 @@ package final class LoomNativeContainerView: NSView {
     package override var isFlipped: Bool { usesFlippedCoordinates }
     package override var wantsUpdateLayer: Bool { true }
     package override func hitTest(_ point: NSPoint) -> NSView? {
-        LoomSlotHit<NSView>(ignored: ignoreHits, takesHits: takesHits, passesBackground: passThroughBackground, accepts: accepts, route: surface?.route)
+        LoomSlotHit<NSView>(ignored: ignoreHits, takesHits: takesHits, passesBackground: passThroughBackground, accepts: accepts, route: route)
             .target(in: self, at: point) { super.hitTest($0) }
     }
 
     package override func setFrameSize(_ newSize: NSSize) {
-        let previous = frame.size
         super.setFrameSize(newSize)
-        if previous != newSize { surface?.resize(from: previous) }
         resized?(newSize)
         if let content, content.frame != bounds { content.frame = bounds }
         applyMirror()
@@ -179,29 +175,6 @@ open class LoomLayerSlot {
         slotView = LoomNativeContainerView(content, takesHits: interactive)
         slotView.usesFlippedCoordinates = flipped
     }
-}
-
-open class LoomPresentationSlot: LoomLayerSlot {
-    public var moved: ((NSEvent) -> Void)?
-    public var exited: ((NSEvent) -> Void)?
-    public var cursor: (() -> Void)?
-    public var frame: CGRect {
-        get { view.frame }
-        set { view.frame = newValue }
-    }
-    public var bounds: CGRect { view.bounds }
-    public var layer: CALayer? { view.layer }
-    public var window: NSWindow? { view.window }
-
-    public init(frame: CGRect) {
-        super.init(interactive: true)
-        view.frame = frame
-        view.setAccessibilityElement(false)
-        slotView.surface = self
-    }
-
-    open func resize(from previous: CGSize) {}
-    public var route: ((NSView, CGPoint) -> NSView?)?
 }
 
 public enum LoomMainScreen {
