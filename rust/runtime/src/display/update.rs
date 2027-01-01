@@ -377,7 +377,7 @@ impl PageLayout {
         let mut faded = self.queue_row_moves(update.map(|update| update.curve));
         faded.extend(self.row_moves.hosted.iter().filter(|list| self.has(**list)).map(|list| list.element));
         if update.is_none() && (!self.movers.shows_exits || self.layout.left_offsets.is_empty()) { return; }
-        self.shift_scrolls(update.is_some());
+        self.shift_scrolls(update.is_some(), &places);
         if update.is_none() && self.movers.updates.shifts.is_empty() { return; }
         for (e, old) in places {
             let node = self.layout.tree.n(e);
@@ -404,7 +404,38 @@ impl PageLayout {
         }
     }
 
-    fn shift_scrolls(&mut self, is_animated: bool) {
+    fn drift_of_views(&self, scroll: u32, offset: f64, places: &[(u32, Frame)]) -> Option<f64> {
+        let tree = &self.layout.tree;
+        let mut left = Map::default();
+        for &(e, frame) in places {
+            left.entry(e).or_insert(frame);
+        }
+        let end = offset + tree.n(scroll).frame.height;
+        let (mut parents, mut drift) = (vec![(scroll, 0.0, 0.0)], None::<f64>);
+        while let Some((parent, top, by)) = parents.pop() {
+            for &e in tree.children(parent) {
+                let node = tree.n(e);
+                if node.kind.transparent() {
+                    parents.push((e, top, by));
+                    continue;
+                }
+                let old = left.get(&e);
+                let frame = old.copied().unwrap_or(node.frame);
+                let (top, by) = (top + frame.y, by + node.frame.y - frame.y);
+                if top >= end || top + frame.height <= offset {
+                    continue;
+                }
+                if !tree.children(e).is_empty() && !matches!(node.kind, Kind::Scroll | Kind::HScroll) {
+                    parents.push((e, top, by));
+                } else if (old.is_some() || node.has(bit::REACHED)) && self.was_shown(e) && drift.is_none_or(|known| by.abs() < known.abs()) {
+                    drift = Some(by);
+                }
+            }
+        }
+        drift
+    }
+
+    fn shift_scrolls(&mut self, is_animated: bool, places: &[(u32, Frame)]) {
         let offsets = std::mem::take(&mut self.layout.left_offsets);
         let use_sets = offsets.len() > 8;
         let mut seen = if use_sets {
@@ -445,9 +476,12 @@ impl PageLayout {
                 Some(map) => map.get(&scroll).map(|&index| &self.pinned[index]),
                 None => self.pinned.iter().find(|pinned| pinned.0 == scroll),
             };
-            let (drift, keeps_rows) = pinned.map_or((None, false), |(_, _, rows)| self.drift(scroll, rows, at_bottom.then_some(by[1])));
+            let (mut drift, keeps_rows) = pinned.map_or((None, false), |(_, _, rows)| self.drift(scroll, rows, at_bottom.then_some(by[1])));
             if !is_animated && (drift.is_none() || pinned.is_some_and(|pin| pin.1)) {
                 continue;
+            }
+            if slides && !at_bottom && drift.is_none() && self.free_scroll != Some(self.identity(scroll)) {
+                drift = self.drift_of_views(scroll, old.y, places);
             }
             let held = if !slides {
                 by[1]

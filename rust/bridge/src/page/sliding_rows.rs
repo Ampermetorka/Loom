@@ -222,6 +222,73 @@ fn a_list_that_loses_its_last_row_slides_down() {
     check(&page.draw(2., None), &[("25", 0.), ("26", 20.), ("27", 40.), ("28", 60.), ("29", 80.)]);
 }
 
+fn page(rows: &str, meta: &str) -> Stage {
+    let mut stage = Stage::ready(&format!(r#"
+        {meta}
+        state open = true
+        ZStack(alignment: .topLeading) {{ ScrollView {{ VStack(spacing: 0, alignment: .leading) {{ {rows} }} }}
+            .scrollIndicators(false).fillWidth().frame(height: 100).id("scroll") }}.fillWidth().fillHeight()
+    "#));
+    stage.scroll("scroll", 1000.);
+    assert_eq!(stage.draw(0.5, &[]), None);
+    stage
+}
+
+fn tops(stage: &Stage, names: [&str; 2]) -> [f64; 2] {
+    let pictures = stage.pictures();
+    names.map(|name| pictures[name].y)
+}
+
+#[test]
+fn a_page_slides_down_when_the_section_at_its_end_closes() {
+    let views = (1..=4).map(|i| format!("Image(\"{i}\").frame(width: 20, height: 40)\n")).collect::<String>();
+    let end = "if open { Image(\"end\").frame(width: 20, height: 80) }";
+    let rows = "for i in open ? [1, 2, 3, 4, 5, 6] : [1, 2, 3, 4] key i { Image(\"\\(i)\").frame(width: 20, height: 40) }";
+    let list = "if open { for i in [1, 2] key i { Image(\"end\\(i)\").frame(width: 20, height: 40) } }";
+    for rows in [format!("{views}{end}"), format!("VStack(spacing: 0) {{ {views} }}\n{end}"), format!("List(spacing: 0) {{ {views}{list} }}"), rows.to_owned()] {
+        for meta in ["", "meta structuralAnimation = 1"] {
+            let mut stage = page(&rows, meta);
+            assert_eq!(tops(&stage, ["3", "4"]), [-60., -20.]);
+            if meta.is_empty() {
+                stage.animate(ease(1.));
+            }
+            assert!(stage.draw(1., &[("open", Bool(false))]).is_some());
+            assert_eq!((stage.offset("scroll"), tops(&stage, ["3", "4"])), (60., [-60., -20.]), "{rows}");
+            stage.draw(1.5, &[]);
+            let down = 80. * eased(0.5);
+            for (top, old) in tops(&stage, ["3", "4"]).into_iter().zip([-60., -20.]) {
+                within(top, old + down, 0.02);
+            }
+            assert_eq!(stage.draw(2., &[]), None);
+            assert_eq!(tops(&stage, ["3", "4"]), [20., 60.]);
+        }
+    }
+}
+
+#[test]
+fn views_in_sight_stay_when_a_section_above_them_closes() {
+    for motion in ["", r#".animation(duration: 2, curve: "linear")"#] {
+        let views = (1..=4).map(|i| format!("Image(\"{i}\").frame(width: 20, height: 40){motion}\n")).collect::<String>();
+        let mut stage = page(&format!("if open {{ Image(\"top\").frame(width: 20, height: 80) }}\n{views}"), "");
+        stage.animate(ease(1.));
+        for (time, changes) in [(1., &[("open", Bool(false))][..]), (1.5, &[]), (2.5, &[]), (3.5, &[])] {
+            stage.draw(time, changes);
+            assert_eq!((stage.offset("scroll"), tops(&stage, ["3", "4"])), (60., [20., 60.]), "{motion} {time}");
+        }
+    }
+}
+
+#[test]
+fn another_page_in_the_same_scroll_view_opens_at_its_top() {
+    let mut stage = page(r#"if open { Image("old").frame(width: 20, height: 400) } else { Image("1").frame(width: 20, height: 40); Image("2").frame(width: 20, height: 40) }"#, "");
+    stage.animate(ease(1.));
+    stage.draw(1., &[("open", Bool(false))]);
+    for time in [1.5, 2.] {
+        stage.draw(time, &[]);
+        assert_eq!((stage.offset("scroll"), tops(&stage, ["1", "2"])), (0., [0., 40.]), "{time}");
+    }
+}
+
 #[test]
 fn what_follows_a_list_stays_with_its_rows() {
     let mut page = Scrolled::open(&Setup { offset: 520., foot: r#"Image("foot").frame(width: 20, height: 20)"#, ..TOP });
