@@ -883,7 +883,10 @@ impl Server {
             next.keys().chain(old.keys()).cloned().collect();
         if stops {
             for (u, report) in old {
-                if !report.issues.is_empty() && report.revision == self.revisions.get(&u).copied() {
+                if !self.docs.contains_key(&u)
+                    && !report.issues.is_empty()
+                    && report.revision == self.revisions.get(&u).copied()
+                {
                     next.entry(u).or_insert(report);
                 }
             }
