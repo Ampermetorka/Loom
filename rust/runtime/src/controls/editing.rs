@@ -339,7 +339,7 @@ impl Editing {
             upstream: self.upstream == Some(origin) && edit.caret() == origin,
         });
         let (point, inside) = vertical_goal(caret, self.goal, down, page, geometry.metrics());
-        self.goal = (!self.field || inside).then_some(point);
+        self.goal = (!self.field || inside || self.windows && !page).then_some(point);
         geometry.closest(point)
     }
 

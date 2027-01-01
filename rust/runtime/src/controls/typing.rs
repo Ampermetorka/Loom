@@ -1072,6 +1072,27 @@ mod tests {
     }
 
     #[test]
+    fn windows_arrows_keep_the_column_after_hitting_a_document_edge() {
+        let rows = Rows {
+            rows: vec![row(0..6, 0.), row(7..8, 16.), row(9..15, 32.)],
+            ..Rows::default()
+        };
+        let system = System::Windows;
+        for (start, outward, inward, expected) in [
+            (4, 126, 125, [0, 8, 13]),
+            (13, 125, 126, [15, 8, 4]),
+        ] {
+            let mut field = Typing::new(InstanceId(1), "abcdef\nx\nabcdef", true, 0, system);
+            field.apply(&AsciiCharacters, &rows, system, Typed::Select([start, start])).unwrap();
+            for (code, expected) in [outward, inward, inward].into_iter().zip(expected) {
+                let key = Typed::Key { code, letter: None, flags: 0 };
+                field.apply(&AsciiCharacters, &rows, system, key).unwrap();
+                assert_eq!(field.editor.edit.selection(), expected..expected, "start {start}, key {code}");
+            }
+        }
+    }
+
+    #[test]
     fn collapsing_a_vertical_selection_moves_from_the_column_of_its_near_edge() {
         let rows = Rows {
             rows: vec![row(0..6, 0.), row(7..8, 16.), row(9..15, 32.)],
