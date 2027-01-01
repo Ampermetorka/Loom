@@ -55,13 +55,36 @@ public struct LoomPreviewSheet {
         }
     }
 
+    public struct Pixels: Equatable {
+        public let width: Int, height: Int
+        public init(width: Int, height: Int) { (self.width, self.height) = (width, height) }
+    }
+
+    public struct Layout: Decodable {
+        private struct Cell: Decodable { let label, picture: [Double] }
+        public let width: Int, height: Int
+        private let cells: [Cell]
+        public func label(_ index: Int) -> CGRect { rect(cells[index].label) }
+        public func picture(_ index: Int) -> CGRect { rect(cells[index].picture) }
+        private func rect(_ values: [Double]) -> CGRect {
+            values.count == 4 ? CGRect(x: values[0], y: values[1], width: values[2], height: values[3]) : .zero
+        }
+    }
+
+    public static func fits(_ size: CGSize, scale: CGFloat, after tiles: [Pixels]) -> Bool {
+        let width = Double(size.width), height = Double(size.height), scale = Double(scale)
+        guard width.isFinite, height.isFinite, scale.isFinite else { return false }
+        let request: Row = ["action": "fits", "width": width, "height": height, "scale": scale, "tiles": tiles.map { [$0.width, $0.height] }]
+        return (try? JSONDecoder().decode(Bool.self, from: LoomToolRequest.run("sheet", request))) == true
+    }
+
     @_spi(LoomDesktop) public struct CapturedTile<Image> {
         public let image: Image
-        public let pixels: PreviewSheetLayout.Pixels
+        public let pixels: Pixels
         public let label: String
         public let rows: [Row]
 
-        public init(image: Image, pixels: PreviewSheetLayout.Pixels, label: String, rows: [Row]) {
+        public init(image: Image, pixels: Pixels, label: String, rows: [Row]) {
             (self.image, self.pixels, self.label, self.rows) = (image, pixels, label, rows)
         }
     }
@@ -69,21 +92,21 @@ public struct LoomPreviewSheet {
     @_spi(LoomDesktop) public static func assemble<Image>(
         _ candidates: [Candidate],
         output: URL? = nil,
-        capture: (Int, Candidate, [PreviewSheetLayout.Pixels]) throws -> CapturedTile<Image>,
-        compose: ([CapturedTile<Image>], PreviewSheetLayout) throws -> Data?
+        capture: (Int, Candidate, [Pixels]) throws -> CapturedTile<Image>,
+        compose: ([CapturedTile<Image>], Layout) throws -> Data?
     ) throws -> Row {
         var tiles = [CapturedTile<Image>]()
         for (index, candidate) in candidates.enumerated() {
             tiles.append(try autoreleasepool { try capture(index, candidate, tiles.map(\.pixels)) })
         }
-        guard let layout = PreviewSheetLayout(tiles.map(\.pixels)) else { throw LoomToolError("Empty sheet") }
+        let layout = try JSONDecoder().decode(Layout.self, from: LoomToolRequest.run("sheet", ["action": "layout", "tiles": tiles.map { [$0.pixels.width, $0.pixels.height] }]))
         guard let pngData = try compose(tiles, layout), !pngData.isEmpty else {
             throw LoomToolError("Failed to encode the contact sheet")
         }
         return try reply(reports: variantReports(for: tiles.map { ($0.label, $0.rows) }), layout: layout, output: output, pngData: pngData)
     }
 
-    public static func reply(reports: [Row], layout: PreviewSheetLayout, output: URL?, pngData: Data) throws -> Row {
+    public static func reply(reports: [Row], layout: Layout, output: URL?, pngData: Data) throws -> Row {
         var result: Row = ["variants": reports, "width": layout.width, "height": layout.height]
         if let output {
             try pngData.write(to: output, options: .atomic)

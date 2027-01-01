@@ -2,10 +2,14 @@ import Foundation
 import LoomCore
 @_spi(LoomTools) import LoomUI
 
-@_spi(LoomDesktop) public extension LoomScreenBudget {
-    static func measure<Session: LoomTestScreen>(_ document: Document, file: URL?, scenario: LoomScenario, repetitions: Int = 3,
-                                                 prepareMs: (Session) -> Double, open: () throws -> Session) throws -> [String: Any] {
-        let policy = try LoomScreenBudget(document, file: file)
+extension LoomDeveloperTools {
+    @_spi(LoomDesktop) public static func measureBudget<Session: LoomTestScreen>(
+        _ document: Document, file: URL?, scenario: LoomScenario, repetitions: Int = 3,
+        prepareMs: (Session) -> Double, open: () throws -> Session
+    ) throws -> [String: Any] {
+        var request: [String: Any] = ["kind": document.meta["presentation"]?.asString ?? "screen"]
+        if let file { request["file"] = file.path }
+        _ = try LoomToolRequest.run("budget", request)
         try autoreleasepool { _ = try open() }
         var scrolled = false
         let samples = try (0..<max(1, repetitions)).map { _ in
@@ -41,17 +45,23 @@ import LoomCore
                 return values
             }
         }
-        var result = policy.report(samples)
+        request["samples"] = samples
+        var result: [String: Any]
+        do {
+            let data = try LoomToolRequest.run("budget", request)
+            guard let report = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw LoomToolError("invalid budget report") }
+            result = report
+        } catch {
+            result = ["passed": false, "regressions": [String(describing: error)]]
+        }
         result["scroll"] = scrolled
         result["switch"] = scenario.update.isEmpty ? "reopen" : "mock update"
         return result
     }
-}
 
-extension LoomDeveloperTools {
     func measureBudget(_ document: Document, file: URL?, scenario: LoomScenario, registry: LoomLibraries, trust: LoomTrust, repetitions: Int = 3, preview: LoomUIContext? = nil) throws -> [String: Any] {
         let context = preview ?? context(for: scenario)
-        return try LoomScreenBudget.measure(document, file: file, scenario: scenario, repetitions: repetitions, prepareMs: \.prepareMs) {
+        return try Self.measureBudget(document, file: file, scenario: scenario, repetitions: repetitions, prepareMs: \.prepareMs) {
             try LoomDeveloperSession(document, context: context, registry: registry, scenario: scenario, diagnostics: nil, recordCalls: false, trust: trust)
         }
     }

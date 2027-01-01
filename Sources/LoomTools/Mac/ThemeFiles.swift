@@ -9,7 +9,7 @@ extension LoomPreviewSheet {
                 let session = try make(candidate)
                 try session.playScenario()
                 let view = session.view, size = view.bounds.size
-                guard PreviewSheetLayout.fits(size, scale: candidate.scale, after: pixels),
+                guard fits(size, scale: candidate.scale, after: pixels),
                       let image = view.snapshotImage(scale: candidate.scale, drawsNativeControls: true) else {
                     throw LoomToolError("Preview exceeds 16 megapixels or cannot render")
                 }

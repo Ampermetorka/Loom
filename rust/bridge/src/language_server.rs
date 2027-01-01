@@ -59,6 +59,13 @@ mod live;
 mod mockups;
 mod manifest;
 mod sheets;
+#[cfg(not(feature = "language-server"))]
+#[allow(dead_code)]
+#[path = "../../tools/src/runner/graph/edges.rs"]
+mod graph_edges;
+#[cfg(feature = "language-server")]
+use loom_tools::runner::graph::edges as graph_edges;
+mod graph;
 #[cfg(feature = "language-server")]
 use loom_tools::budget;
 #[cfg(feature = "language-server")]
@@ -259,6 +266,9 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
                         }
                         if request.string("operation") == Some("budget") {
                             return Some(budgets::call(&request));
+                        }
+                        if request.string("operation") == Some("graph") {
+                            return Some(graph::call(&request));
                         }
                         if request.string("operation") == Some("scenario") {
                             return Some(scenarios::call(&request));
