@@ -321,6 +321,7 @@ public final class LoomRustSession {
             #if DEBUG || LOOM_DIAGNOSTICS
             diagnostics?.record("error", exceeded)
             #endif
+            delegate?.loomRuntimeNeedsFlush(self)
         }
     }
     public private(set) var lastActionError: String?

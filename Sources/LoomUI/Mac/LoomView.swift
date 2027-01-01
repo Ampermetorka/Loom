@@ -448,7 +448,11 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
         self.init(document: document, theme: context.theme, environment: ContextEnvironment(context), initialState: initialState, frame: frame, native: context, images: images, models: models, media: media, layers: layers, trust: trust, startsSources: startsSources, rendersInitially: rendersInitially, hostTextRegistry: hostTextRegistry, usesContextInk: usesContextInk)
     }
 
-    public let models: LoomModelAssetSource?
+    public var models: LoomModelAssetSource? {
+        didSet {
+            if models !== oldValue, runtime.document.uses(.scene3d) { rustPage?.display.sceneModel = sceneModel }
+        }
+    }
     public var sounds: LoomAudioAssetSource?
 
     func discardDrawing(_ root: Element) {

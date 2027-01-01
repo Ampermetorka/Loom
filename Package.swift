@@ -74,7 +74,7 @@ package.targets = [
         .target(name: "LoomAudio", dependencies: ["CLoomBridge", "LoomCore", "LoomUI"], linkerSettings: [.linkedFramework("AVFoundation")]),
         .target(name: "LoomTools", dependencies: ["LoomApp", "CLoomBridge", "LoomBridge", "LoomCore", "LoomCompiler", "LoomUI", "LoomAssetClient", "LoomAssetWire"], swiftSettings: benchSettings),
         .testTarget(name: "Loom2DTests", dependencies: ["CLoomBridge", "LoomBridge", "Loom2D", "LoomCore", "LoomCompiler", "LoomUI", "LoomTools"]),
-        .testTarget(name: "Loom3DTests", dependencies: ["Loom3D", "LoomCore", "LoomCompiler", "LoomUI"]),
+        .testTarget(name: "Loom3DTests", dependencies: ["LoomApp", "Loom3D", "LoomCore", "LoomCompiler", "LoomUI"]),
         .testTarget(name: "Loom3DPortableTests", dependencies: ["Loom3D", "LoomCore", "LoomCompiler", "LoomModelPayload"]),
         .testTarget(name: "LoomBridgeTests", dependencies: ["CLoomBridge", "LoomBridge", "LoomSpelling"]),
         .testTarget(name: "LoomGLTFTests", dependencies: ["LoomGLTF", "LoomModelPayload", "Loom3D"]),

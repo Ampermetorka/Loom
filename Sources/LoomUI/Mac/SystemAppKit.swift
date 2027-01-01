@@ -220,3 +220,10 @@ typealias LoomPressedGlass = GlassPressEntry<Element, CALayer, CATransform3D, NS
 enum LoomNativeTextInk {
     static func value(_ color: LoomColor) -> Any { color.native }
 }
+
+extension LoomPageView {
+    @_spi(LoomTools) public func snapshotPNG(scale: CGFloat) -> Data? {
+        if let view = self as? LoomView { return view.snapshotPNG(scale: scale) }
+        return snapshotImage(scale: scale).flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) }
+    }
+}

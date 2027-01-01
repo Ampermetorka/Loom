@@ -191,7 +191,13 @@ public protocol LoomPageView: LoomDocumentHost, LoomSplitPane, LoomHostFramedCon
     var textFieldInset: CGFloat { get set }
     var structuralAnimation: Double { get set }
     var sounds: LoomAudioAssetSource? { get set }
+    var models: LoomModelAssetSource? { get set }
+    var hapticBudget: LoomHapticBudget { get set }
+    var metrics: LoomMetrics { get }
     var onUpdate: ((LoomMetrics) -> Void)? { get set }
+    func hasControl(at point: CGPoint) -> Bool
+    func hideFromAccessibility()
+    func snapshotImage(scale: CGFloat) -> LoomPixelImage?
     var onWindowChange: ((LoomWindowChange) -> Void)? { get set }
     var firstMouse: ((LoomPlatformEvent?) -> Bool)? { get set }
     var onFrameSizeChange: ((CGSize, CGSize) -> Void)? { get set }
@@ -326,14 +332,14 @@ public final class LoomApplicationPage: PageEvents {
     private var hasStarted = false, wasReady = false
 
     public init(id: String?, document: Document, context: LoomUIContext, initialState: [String: LoomApp.Value], frame: CGRect,
-                images: LoomImageSource? = nil, media: LoomNativeControlFactory? = nil, mediaMeasure: LoomNativeControlMeasure? = nil,
+                images: LoomImageSource? = nil, models: LoomModelAssetSource? = nil, media: LoomNativeControlFactory? = nil, mediaMeasure: LoomNativeControlMeasure? = nil,
                 layers: LoomHostedLayerFactory? = nil, trust: LoomTrust, hostTextRegistry: LoomHostText? = nil, events: PageEvents? = nil, mountsPlatformView: Bool = true) {
         (self.id, requests, base) = (id ?? "embedded", events, context)
         #if os(macOS) && !LOOM_PORTABLE
         if mountsPlatformView, trust == .app, context.platform.opensDirectly(id: self.id) {
             let destination = Destination { [self] page, _, values, _ in
                 if requests != nil { try base.bind(page, document: document, trust: trust) }
-                let host = LoomMacPageView(page: page, document: document, context: base, values: values, frame: frame, images: delivery(page, document), media: media, mediaMeasure: mediaMeasure, layers: layers, source: images, texts: hostTextRegistry)
+                let host = LoomMacPageView(page: page, document: document, context: base, values: values, frame: frame, images: delivery(page, document), media: media, mediaMeasure: mediaMeasure, layers: layers, source: images, models: models, texts: hostTextRegistry)
                 platformView = host
                 try attach(host, to: page)
             }
@@ -342,7 +348,7 @@ public final class LoomApplicationPage: PageEvents {
         }
         #endif
         connect(LoomView(document: document, context: context, initialState: initialState, frame: frame, images: images,
-                         media: media, layers: layers, trust: trust, startsSources: false, rendersInitially: false, hostTextRegistry: hostTextRegistry, usesContextInk: document.isBlank))
+                         models: models, media: media, layers: layers, trust: trust, startsSources: false, rendersInitially: false, hostTextRegistry: hostTextRegistry, usesContextInk: document.isBlank))
         if let mediaMeasure { view.mediaMeasure = mediaMeasure }
     }
 

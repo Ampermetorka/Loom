@@ -242,4 +242,55 @@ final class SoundCardTests: XCTestCase {
         XCTAssertEqual(liveMix(0.1), [0, 0])
         stoppedPage.close()
     }
+
+    func testUntrustedDirectPageRespectsSoundSourceAndPermission() throws {
+        final class Sounds: LoomAudioAssetSource {
+            let audioAssetScope = "addon"
+            var audioAllowed: Bool
+            var requested: [String] = []
+            init(allowed: Bool) { audioAllowed = allowed }
+            func audioPayloadData(named name: String) -> Data? {
+                requested.append(name)
+                return nil
+            }
+        }
+        let previous = LoomAudio.soundLoader
+        var appReads: [String] = []
+        LoomAudio.soundLoader = { name, done in
+            appReads.append(name)
+            done(nil)
+        }
+        defer { LoomAudio.soundLoader = previous }
+
+        let (noSourcePage, noSourceView, _) = try openUntrustedDirect("""
+        import audio
+        on playAsset() { audio.play("secret.wav") }
+        Rect().frame(width: 240, height: 160)
+        """)
+        noSourceView.updateNow()
+        XCTAssertTrue(noSourceView.session.handle("playAsset", []))
+        _ = liveMix(0.1)
+        XCTAssertTrue(appReads.isEmpty)
+        noSourcePage.close()
+
+        let (page, view, _) = try openUntrustedDirect("""
+        Rect().frame(width: 240, height: 160).sound("builtin:engine", loop: true).audio(range: 240)
+        """)
+        let host: any LoomPageView = view
+        let denied = Sounds(allowed: false)
+        host.sounds = denied
+        view.updateNow()
+        XCTAssertEqual(liveMix(0.15), [0, 0])
+
+        let allowed = Sounds(allowed: true)
+        host.sounds = allowed
+        view.updateNow()
+        XCTAssertGreaterThan(liveMix(0.2)[0], 0.01)
+
+        allowed.audioAllowed = false
+        view.session.stepFollower?.willStep()
+        _ = liveMix(0.1)
+        XCTAssertEqual(liveMix(0.1), [0, 0])
+        page.close()
+    }
 }

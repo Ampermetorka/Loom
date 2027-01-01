@@ -121,3 +121,21 @@ extension TextSystem {
         return size
     }
 }
+
+public extension LoomPageView {
+    var pageLibraries: LoomLibraries? { rowSession?.libraries }
+    var limitExceeded: String? { pageSession.exceeded }
+    var elementCount: Int { pageSession.liveElements }
+    var defaultAwaitTimeout: Double {
+        get { rowSession?.defaultAwaitTimeout ?? LoomRuntimeLimits.defaultAwaitTimeout }
+        set { rowSession?.defaultAwaitTimeout = newValue }
+    }
+    func flushState() {
+        if let view = self as? LoomView { view.flushState() } else { updateNow() }
+    }
+    func redactor() -> LoomRedactor { (rowSession ?? runtime).redactor() }
+    func update(theme context: LoomUIContext) {
+        if let view = self as? LoomView { return view.update(theme: context) }
+        replaceTheme(context.theme)
+    }
+}

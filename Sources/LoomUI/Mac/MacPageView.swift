@@ -93,6 +93,14 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
             if page?.closed == false { needsLayout = true }
         }
     }
+    package var models: LoomModelAssetSource? {
+        didSet {
+            guard models !== oldValue, session.document.uses(.scene3d) else { return }
+            display.sceneModel = sceneModel
+            resourcesChanged()
+        }
+    }
+    package private(set) var metrics = LoomMetrics()
     package var slots = LoomPageSlots()
     private var artworks: [UInt64: Element] = [:], stillSlots = Set<UInt64>()
     package var placed: [UInt64: (stamp: LoomHostedStamp, style: Style?, frame: CGRect, clips: [ObjectIdentifier])] = [:]
@@ -137,14 +145,17 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     private var textMenu: LoomTextMenuPresenter?, copyText: LoomTextCopier?, copyAttributedText: LoomAttributedTextCopier?
     private(set) var tooltips: LoomTooltips?
     var hapticState: LoomHapticState?
+    var storedHapticBudget: LoomHapticBudget?
+    var hiddenFromAccessibility = false
     var spokenParts: [LoomSpokenPart: LoomAccessibilityElement] = [:], spokenRevision: UInt64?
     var busyAnnouncement = LoomBusyAnnouncement(), busyAnnouncer: ((String) -> Void)?
     var hasBusyElement: Bool { session.handle?.motion.map { $0.flags & 2 != 0 } == true }
 
     init(page: Page, document: Document, context: LoomUIContext, values: [String: LoomApp.Value], frame: CGRect, images: LoomImageSource?,
-         media: LoomNativeControlFactory? = nil, mediaMeasure: LoomNativeControlMeasure? = nil, layers: LoomHostedLayerFactory? = nil, source: LoomImageSource? = nil, trust: LoomTrust = .app, texts: LoomHostText? = nil) {
+         media: LoomNativeControlFactory? = nil, mediaMeasure: LoomNativeControlMeasure? = nil, layers: LoomHostedLayerFactory? = nil, source: LoomImageSource? = nil, models: LoomModelAssetSource? = nil, trust: LoomTrust = .app, texts: LoomHostText? = nil) {
         self.page = page
         (imageSource, deliveredImages) = (source, images)
+        self.models = models
         layerFactory = layers
         hostMedia = media
         mediaFactory = document.has(.media) ? media ?? context.makeNativeControl : nil
@@ -410,7 +421,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
             self?.needsLayout = true
         }
         if document.uses(.scene3d) {
-            display.sceneModel = LoomPlugins.sceneModel
+            display.sceneModel = sceneModel
             display.sceneChanged = { [weak self] in self?.resourcesChanged() }
         }
         storedFrameClock?.visibilityOverride = windowClosed ? false : nil
@@ -455,6 +466,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         guard !session.answering, !presenting else { throw PageFailure(.busy, .update) }
         let opening = LoomRustSession.holding(document, context, LoomAccessibilityDisplay.seeded(values, for: document), text, trust, replacing: session)
         guard opening.pageSession != nil else { throw PageFailure(opening.failure, operation: .update) }
+        opening.defaultAwaitTimeout = session.defaultAwaitTimeout
         awaited = nil
         change(to: next, opening)
         (deliveredImages, opened) = (images, false)
@@ -861,11 +873,29 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         }
     }
 
+    package func hasControl(at point: CGPoint) -> Bool {
+        guard !isHidden, bounds.contains(point) else { return false }
+        if hitsControl(at: point) { return true }
+        var native = hitTest(superview.map { convert(point, to: $0) } ?? point)
+        while let view = native, view !== self {
+            if view is NSControl || view is NSText { return true }
+            native = view.superview
+        }
+        return false
+    }
+
+    package func hideFromAccessibility() { hiddenFromAccessibility = true }
+
     private func namedLayers(id: String, captures: Bool = true) -> [LoomPlatformLayer]? {
         guard !id.isEmpty, self.page?.closed == false, let page = session.handle,
-              !captures || page.observe([.string("captureAllowed"), .string(id), .bool(true)])?.firstFlag == true,
-              var target = page.observe([.string("namedLayer"), .string(id)]), let key = target.integer(8),
-              let node = target.integer(4), let ordinal = target.integer(4) else { return nil }
+              !captures || page.observe([.string("captureAllowed"), .string(id), .bool(true)])?.firstFlag == true else { return nil }
+        return namedLayers(target: .string(id))
+    }
+
+    package func namedLayers(target: LoomApp.Value) -> [LoomPlatformLayer]? {
+        guard self.page?.closed == false, let page = session.handle,
+              var found = page.observe([.string("namedLayer"), target]), let key = found.integer(8),
+              let node = found.integer(4), let ordinal = found.integer(4) else { return nil }
         if LoomFlights.landings.contains(where: { $0.page === self && $0.identity == key }) { return nil }
         if let layer = pins?.layers[key] { return [layer] }
         return display.layers(page: page.id, node: UInt32(node), ordinal: UInt32(ordinal))
@@ -980,19 +1010,43 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     private func present(appearance changed: Bool = false) {
         owesAppearance = owesAppearance || changed
         guard let handle = session.handle, page?.closed == false else { return }
+        let t0 = CACurrentMediaTime()
+        func recordMetrics(flush: Double, layout: Double, render: Double) {
+            var next = LoomMetrics()
+            (next.lastFlush, next.lastLayout, next.lastRender) = (flush, layout, render)
+            (next.elements, next.evaluations) = (session.liveElements, session.stats.evaluations)
+            (next.liveLayers, next.createdLayers) = (renderer.liveLayers, renderer.createdLayers)
+            next.textLayouts = text.layouts
+            metrics = next
+        }
+        func reportFailure(flush: Double, layout: Double) {
+            session.onPagePresentation?(false)
+            guard session.exceeded != nil, page?.closed == false else { return }
+            asked = false
+            recordMetrics(flush: flush, layout: layout, render: 0)
+            onUpdate?(metrics)
+        }
         if bounds.isEmpty {
-            if session.hasPendingChanges { session.deferFlushForRust(); onUpdate?(LoomMetrics()) }
+            if session.hasPendingChanges || session.exceeded != nil {
+                session.deferFlushForRust()
+                recordMetrics(flush: (CACurrentMediaTime() - t0) * 1000, layout: 0, render: 0)
+                onUpdate?(metrics)
+            }
             return
         }
         if let window, prepareScale((scaleController ?? .shared).metrics(for: window)) { notifyThemeListeners() }
-        if content.bounds.size != bounds.size { resizePlanes() }
-        let changed = session.hasPendingChanges || session.dirty
+        let resized = content.bounds.size != bounds.size
+        if resized { resizePlanes() }
+        let changed = resized || renderPasses == 0 || session.hasPendingChanges || session.dirty || session.exceeded != nil
         session.deferFlushForRust()
         if tokens.isStale(in: session) { dress(base) }
         var theme = base
         let appearance = owesAppearance
+        let t1 = CACurrentMediaTime()
         let applied = session.render(surface, [], theme: appearance ? (LoomRustSession.colors(theme), LoomWallpaperMode.packet((theme.wallpaper, theme.wallpaperPhase))) : nil, pins: pins?.prepare())
-        guard applied, session.handle === handle else { session.onPagePresentation?(false); return }
+        guard applied, session.handle === handle else {
+            return reportFailure(flush: (t1 - t0) * 1000, layout: (CACurrentMediaTime() - t1) * 1000)
+        }
         renderPasses += 1
         owesAppearance = false
         if let provider = theme.wallpaperProvider, session.document.uses(.gradient), handle.observe([.string("needsWallpaper")])?.firstFlag == true {
@@ -1000,13 +1054,15 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
             (theme.wallpaper, theme.wallpaperPhase, theme.wallpaperProvider) = (wallpaper.mode, wallpaper.phase, nil)
             dress(theme)
             guard session.render(surface, [], theme: (LoomRustSession.colors(theme), LoomWallpaperMode.packet(wallpaper)), pins: pins?.prepare()), session.handle === handle else {
-                session.onPagePresentation?(false)
-                return
+                return reportFailure(flush: (t1 - t0) * 1000, layout: (CACurrentMediaTime() - t1) * 1000)
             }
         }
         if catchFlights() {
-            guard session.render(surface, [], pins: pins?.prepare()), session.handle === handle else { session.onPagePresentation?(false); return }
+            guard session.render(surface, [], pins: pins?.prepare()), session.handle === handle else {
+                return reportFailure(flush: (t1 - t0) * 1000, layout: (CACurrentMediaTime() - t1) * 1000)
+            }
         }
+        let t2 = CACurrentMediaTime()
         let flying = routeFlights(on: handle.id)
         let changedSlots = session.document.has(.media) || makeHostField != nil ? updateSlots() : false
         let shown = changedSlots != nil && display.present(page: handle.id, scale: text.scale) != .fallback
@@ -1050,11 +1106,13 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
             if changed, !spokenParts.isEmpty { NSAccessibility.post(element: self, notification: .layoutChanged) }
             if pausesWhenInactive { syncInactivePause() }
         }
+        let t3 = CACurrentMediaTime()
+        recordMetrics(flush: (t1 - t0) * 1000, layout: (t2 - t1) * 1000, render: (t3 - t2) * 1000)
         session.onPagePresentation?(mounted)
         if mounted && changed && page?.closed == false {
             checkSpelling()
             if let awaited { revealWhenReady(id: awaited.id, flash: awaited.flash) }
-            onUpdate?(LoomMetrics())
+            onUpdate?(metrics)
         }
         if mounted { traceFrame?(self) }
     }
