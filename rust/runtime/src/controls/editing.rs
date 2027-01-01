@@ -149,7 +149,7 @@ impl Motion {
         if let Some((Unit::Line, backward)) = Unit::erased_by(selector) {
             return (!marked || !backward).then_some(Self { kind: MotionKind::Line, forward: !backward, ..Self::default() });
         }
-        Self::command(selector).filter(|m| !m.visual && matches!(m.kind, MotionKind::Line | MotionKind::Vertical))
+        Self::command(selector).filter(|m| matches!(m.kind, MotionKind::Line | MotionKind::Vertical))
     }
 
     fn new(unit: &str, extending: bool) -> Option<Self> {
