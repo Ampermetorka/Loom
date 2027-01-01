@@ -91,8 +91,12 @@ impl<'a> PagePaint<'a> {
     }
 
     fn properties(&self, layer: &DisplayLayer) -> Result<&'a [EvaluatedProperty], Error> {
+        self.properties_of(layer.instance)
+    }
+
+    fn properties_of(&self, instance: u32) -> Result<&'a [EvaluatedProperty], Error> {
         self.instances
-            .get(layer.instance as usize)
+            .get(instance as usize)
             .and_then(|i| i.properties.slice(self.properties))
             .ok_or(Error::Index)
     }
@@ -572,14 +576,15 @@ impl<'a> PagePaint<'a> {
     }
 
     pub fn media_slot(&self, layer: &DisplayLayer) -> Result<Option<MediaSlot<'a>>, Error> {
-        let instance = self
-            .instances
-            .get(layer.instance as usize)
-            .ok_or(Error::Index)?;
+        self.media_of(layer.instance)
+    }
+
+    pub fn media_of(&self, at: u32) -> Result<Option<MediaSlot<'a>>, Error> {
+        let instance = self.instances.get(at as usize).ok_or(Error::Index)?;
         if Kind::from_code(instance.kind) != Some(Kind::Media) {
             return Ok(None);
         }
-        let props = self.properties(layer)?;
+        let props = self.properties_of(at)?;
         let image = self.text(last(props, 29))?;
         Ok(Some(MediaSlot {
             identity: instance.identity,

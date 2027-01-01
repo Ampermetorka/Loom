@@ -10,7 +10,7 @@ mod steps;
 mod tests;
 
 use super::{field, media::named_pictures::set_own, pinch, stage, window};
-use loom_bridge::{CallKind, Held, Holder, Opening, PageCall, Point, View, commands::{self, typing}, Sign, Theme};
+use loom_bridge::{CallKind, Held, Holder, Opening, PageCall, Point, Slot, View, commands::{self, typing}, Sign, Theme};
 pub use super::place::LoomWindowPlace as Place;
 pub use loom_bridge::{open_sounds, Environment, FunctionKind, Input, NamedBinding, Snapshot, Trust};
 pub use loom_render::text::{NamedPicture, PictureSource, TextStyles};
@@ -126,6 +126,13 @@ struct Timer {
     work: Work,
 }
 
+struct Embedded {
+    slot: String,
+    passes_through: bool,
+    closes_with_slot: bool,
+    page: Page,
+}
+
 struct Running {
     id: u64,
     slots: Vec<String>,
@@ -144,7 +151,7 @@ struct Running {
     answers: RefCell<VecDeque<MenuAnswer<'static>>>,
     program: RefCell<Box<dyn Program>>,
     hands: input::Hands,
-    inner: RefCell<Vec<(String, bool, Page)>>,
+    inner: RefCell<Vec<Embedded>>,
     holder: RefCell<Holder>,
     described: RefCell<access::Described>,
     menu: Option<MenuPage>,
@@ -262,13 +269,13 @@ impl Page {
         let sounds = (!view.is_capturing).then_some(None);
         let own = Own { background: None, panels: self.0.panels, menu: None, program: Box::new(program), is_inner: true };
         let page = Self::begin(Opening { bytes, trust, state, functions, environment, view, sounds, fonts: &[] }, own)?;
-        let replaced = self.0.inner.borrow().iter().find(|(name, ..)| name == slot).map(|(.., page)| page.clone());
+        let replaced = self.0.inner.borrow().iter().find(|held| held.slot == slot).map(|held| held.page.clone());
         if let Some(replaced) = replaced {
             replaced.tree().iter().for_each(Self::silence);
         }
         let mut inner = self.0.inner.borrow_mut();
-        inner.retain(|(name, ..)| name != slot);
-        inner.push((slot.to_owned(), passes_through, page.clone()));
+        inner.retain(|held| held.slot != slot);
+        inner.push(Embedded { slot: slot.to_owned(), passes_through, closes_with_slot: false, page: page.clone() });
         window::loom_host_redraw();
         Ok(page)
     }
@@ -277,12 +284,12 @@ impl Page {
         if handle == self.0.id {
             return Some(self.clone());
         }
-        self.0.inner.borrow().iter().find(|(.., page)| page.0.id == handle).map(|(.., page)| page.clone())
+        self.0.inner.borrow().iter().find(|held| held.page.0.id == handle).map(|held| held.page.clone())
     }
 
     fn held_in(&self, slot: &str) -> Option<Held> {
         let inner = self.0.inner.borrow();
-        inner.iter().find(|(name, ..)| name == slot).map(|&(_, passes_through, ref page)| Held { page: page.0.id, passes_through })
+        inner.iter().find(|held| held.slot == slot).map(|held| Held { page: held.page.0.id, passes_through: held.passes_through })
     }
 
     fn held_at(&self, slot: &str, at: Point) -> Option<Held> {
@@ -297,8 +304,8 @@ impl Page {
 
     fn tree(&self) -> Vec<Self> {
         let mut pages = vec![self.clone()];
-        for (.., page) in self.0.inner.borrow().iter() {
-            pages.extend(page.tree());
+        for held in self.0.inner.borrow().iter() {
+            pages.extend(held.page.tree());
         }
         pages
     }
@@ -308,8 +315,12 @@ impl Page {
         Some(under.deepest_under().unwrap_or(under))
     }
 
+    fn is_alone(&self) -> bool {
+        self.0.inner.borrow().is_empty() && self.0.holder.borrow().has_own_keys()
+    }
+
     fn typist(&self) -> Option<Self> {
-        if self.0.inner.borrow().is_empty() {
+        if self.is_alone() {
             return Some(self.clone());
         }
         let next = self.0.holder.borrow_mut().keys(|slot| self.held_in(slot))?;
@@ -317,7 +328,7 @@ impl Page {
     }
 
     fn place_inner(&self) {
-        for (.., page) in self.0.inner.borrow().iter() {
+        for Embedded { page, .. } in self.0.inner.borrow().iter() {
             let stand = self.0.holder.borrow().stand(page.0.id, |slot| self.held_in(slot));
             page.0.hands.stand.set(stand.map(|stand| stand.within(self.0.hands.stand.get())));
             page.place_inner();
@@ -330,14 +341,15 @@ impl Page {
         }
         let view = self.0.view.get();
         let mut shown = Vec::new();
-        for slot in loom_bridge::inner_slots(self.0.id) {
+        let slots = loom_bridge::inner_slots(self.0.id);
+        for slot in &slots {
             let Some(page) = self.held_in(&slot.name).and_then(|held| self.held(held.page)) else { continue };
             page.0.view.set(View { size: slot.size, now: page.0.view.get().now, ..view });
             page.run_timers(view.now);
             page.move_clock(view.now);
             page.render();
             shown.extend(page.render_inner());
-            let name = if self.0.is_inner { format!("\u{1f}{}:{}", self.0.id, slot.name) } else { slot.name };
+            let name = if self.0.is_inner { format!("\u{1f}{}:{}", self.0.id, slot.name) } else { slot.name.clone() };
             shown.push((name, page));
         }
         let steps = self.0.holder.borrow_mut().settle(|slot, at| self.held_at(slot, at));
@@ -345,7 +357,20 @@ impl Page {
         let mut told = Vec::new();
         self.leave_lost_drag(&mut told);
         told.iter().for_each(Self::changed);
+        self.close_left(&slots);
         shown
+    }
+
+    fn close_left(&self, slots: &[Slot]) {
+        let has_left = |held: &mut Embedded| {
+            if let Some(slot) = slots.iter().find(|slot| slot.name == held.slot) {
+                held.closes_with_slot = !slot.is_in_list;
+                return false;
+            }
+            held.closes_with_slot && !loom_bridge::holds_slot(self.0.id, &held.slot)
+        };
+        let left: Vec<_> = self.0.inner.borrow_mut().extract_if(.., has_left).collect();
+        left.iter().flat_map(|held| held.page.tree()).for_each(|page| page.silence());
     }
 
     fn command(&self, command: &[Input<'_>]) -> bool {

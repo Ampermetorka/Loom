@@ -253,7 +253,7 @@ impl Page {
     }
 
     pub(super) fn hand_keys(&self) -> (Option<Self>, bool) {
-        if self.0.inner.borrow().is_empty() {
+        if self.is_alone() {
             return (Some(self.clone()), false);
         }
         let typist = self.typist();
@@ -442,7 +442,7 @@ impl Page {
 
     pub(super) fn cancel_rolling(&self) {
         self.0.holder.borrow_mut().stop_rolling();
-        let inner = self.0.inner.borrow().iter().map(|(.., page)| page.clone()).collect::<Vec<_>>();
+        let inner = self.0.inner.borrow().iter().map(|held| held.page.clone()).collect::<Vec<_>>();
         for page in inner.iter().chain([self]) {
             page.touch([0.; 2], 0, &[Input::Int(control::CANCEL_SCROLL)]);
         }
@@ -496,7 +496,7 @@ impl Page {
             hands.pointer.set(Some(at));
             return self.point_at_menu(kind, at);
         }
-        if self.0.inner.borrow().is_empty() {
+        if self.is_alone() {
             return self.own_pointer(kind, at, button, clicks, modifiers);
         }
         let holds_right = self.0.holder.borrow().holds_right();
@@ -516,7 +516,7 @@ impl Page {
         let steps = self.0.holder.borrow_mut().pointer(pointer, Point { x, y }, |slot, at| self.held_at(slot, at));
         let keys_to = self.0.holder.borrow().keys_to();
         if let Some(took) = keys_to {
-            let others = self.0.inner.borrow().iter().filter(|(.., page)| page.0.id != took).map(|(.., page)| page.clone()).collect::<Vec<_>>();
+            let others = self.0.inner.borrow().iter().filter(|held| held.page.0.id != took).map(|held| held.page.clone()).collect::<Vec<_>>();
             others.iter().for_each(Self::rest);
             if took != self.0.id {
                 self.rest_own();

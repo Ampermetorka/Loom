@@ -4,7 +4,7 @@ mod wheel;
 pub use wheel::{Offer, Roll, scroll_places};
 
 use super::{PageHandle, pointer};
-use loom_runtime::{controls::Point, display::Affine, identity::InstanceId, model::Frame, page::Page};
+use loom_runtime::{controls::Point, display::Affine, identity::InstanceId, layout::tree::NIL, model::Frame, page::Page};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pointer {
@@ -29,6 +29,7 @@ pub struct Slot {
     media: InstanceId,
     pub name: String,
     pub size: [f64; 2],
+    pub is_in_list: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -119,9 +120,20 @@ pub fn inner_slots(page: u64) -> Vec<Slot> {
         Some(paint.presented_media(view.layout, view.display).filter_map(Result::ok).filter_map(|(layer, media)| {
             let (frame, _) = loom_render::page_paint::PagePaint::media_geometry(view.layout, &layer).ok()?;
             let media_id = view.layout.identity(layer.element);
-            Some(Slot { media: media_id, name: media.source.into_owned(), size: [frame.width, frame.height] })
+            let tree = &view.layout.layout.tree;
+            let above = |&e: &u32| Some(tree.n(e).parent).filter(|&e| e != NIL);
+            let is_in_list = std::iter::successors(Some(layer.element), above).any(|e| tree.is_lazy(e));
+            Some(Slot { media: media_id, name: media.source.into_owned(), size: [frame.width, frame.height], is_in_list })
         }).collect())
     }).unwrap_or_default()
+}
+
+pub fn holds_slot(page: u64, name: &str) -> bool {
+    with(page, |page| {
+        let session = page.snapshot().ok()?.session;
+        let paint = loom_render::page_paint::PagePaint::new(session);
+        Some((0..session.instances().len() as u32).any(|at| matches!(paint.media_of(at), Ok(Some(media)) if media.source == name)))
+    }).unwrap_or(true)
 }
 
 impl Holder {
@@ -152,6 +164,10 @@ impl Holder {
                 }
             }
         }
+    }
+
+    pub fn has_own_keys(&self) -> bool {
+        self.keys == Keys::Own
     }
 
     pub fn keys_to(&self) -> Option<u64> {

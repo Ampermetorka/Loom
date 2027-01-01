@@ -1848,3 +1848,118 @@ fn an_inner_page_that_only_watches_a_text_never_sees_it() {
     assert_eq!(outer, [r#"drop Text("abc")"#]);
     assert_eq!(heard.take(), [r#"one over Bool(true) Text("")"#, r#"one over Bool(false) Text("")"#]);
 }
+
+fn inner_page(fill: &str) -> Vec<u8> {
+    let source = format!(r##"Rect().fill("{fill}").fillWidth().fillHeight().onTap {{ emit("tap", x) }}"##);
+    loom_compiler::compile(&source, &Options {
+        trust: loom_compiler::Trust::App, prelude: None, libraries: &Libraries::standard(), resolver: None, source_id: None, lints: false, pixels: false,
+    }).unwrap().document.encoded().unwrap()
+}
+
+struct Pushed(Inner);
+
+impl Program for Pushed {
+    fn event(&mut self, page: &Page, name: &str, args: &[Input<'_>]) {
+        self.0.event(page, name, args);
+    }
+
+    fn call(&mut self, _: &Page, _: Call, _: &str, _: &[Input<'_>]) {}
+}
+
+impl Drop for Pushed {
+    fn drop(&mut self) {
+        self.0.0.borrow_mut().push(format!("{} closed", self.0.1));
+    }
+}
+
+fn push_of_two_pages(source: &str, mut steps: impl FnMut(u32, &Page) -> bool) -> (Vec<String>, image::RgbaImage) {
+    let (inside, mut told) = (Heard::default(), Vec::new());
+    let (_, picture) = film(source, [200., 100.], |index, page| {
+        if index == 0 {
+            for (name, fill) in [("old", "#ff0000"), ("new", "#00ff00")] {
+                let environment = Environment::new(&[], &[]).unwrap();
+                let bytes = inner_page(fill);
+                let document = Within { bytes: &bytes, trust: Trust::App, state: &[], functions: &[], environment, passes_through: false };
+                page.embed(name, document, Pushed(Inner(inside.clone(), name))).unwrap();
+            }
+            return true;
+        }
+        let goes_on = steps(index, page);
+        if !goes_on {
+            told = inside.take();
+        }
+        goes_on
+    });
+    (told, picture)
+}
+
+const PUSH: &str = r##"
+    state pushed = false
+    state covered = false
+    on push() { pushed = true }
+    on back() { pushed = false }
+    on cover() { covered = true }
+    ZStack(alignment: .topLeading) {
+        if !covered { Media("old").frame(width: 200, height: 100).offset(x: pushed ? -60 : 0).animation(duration: 1, curve: "linear").id("old") }
+        Media("new").frame(width: 200, height: 100).offset(x: pushed ? 0 : 200).animation(duration: 1, curve: "linear").id("new")
+    }.frame(width: 200, height: 100, alignment: .topLeading)
+"##;
+
+#[test]
+fn both_pages_of_a_push_are_drawn_and_pressed_where_they_are() {
+    let (told, picture) = push_of_two_pages(PUSH, |index, page| {
+        match index {
+            1 => assert!(page.handle("push", &[])),
+            2 => page.wait(0.5),
+            3 => click(page, 20., 50.),
+            4 => click(page, 150., 50.),
+            _ => return false,
+        }
+        true
+    });
+    assert_eq!([[20, 50], [90, 50], [110, 50], [190, 50]].map(|at| color(&picture, at)), ["red", "red", "green", "green"]);
+    assert_eq!(told, ["old tap Double(50.0)", "new tap Double(50.0)"]);
+}
+
+#[test]
+fn a_page_whose_slot_left_the_document_is_closed_and_a_cancelled_push_closes_none() {
+    for is_cancelled in [false, true] {
+        let (told, picture) = push_of_two_pages(PUSH, |index, page| {
+            match index {
+                1 => assert!(page.handle("push", &[])),
+                2 => page.wait(0.5),
+                3 if is_cancelled => assert!(page.handle("back", &[])),
+                4 => page.wait(1.1),
+                5 if !is_cancelled => assert!(page.handle("cover", &[])),
+                3 | 5 => (),
+                _ => return false,
+            }
+            true
+        });
+        assert_eq!(told, if is_cancelled { vec![] } else { vec!["old closed"] });
+        assert_eq!(color(&picture, [100, 50]), if is_cancelled { "red" } else { "green" });
+    }
+}
+
+#[test]
+fn a_page_in_a_row_of_a_list_stays_open_while_the_row_is_scrolled_away() {
+    let source = r##"
+        ScrollView { List(spacing: 0) { for i in range(400) key i {
+            if i == 0 { Media("old").frame(width: 200, height: 40) } else { Rect().fill("#0000ff").frame(width: 200, height: 40) }
+        } } }.frame(width: 200, height: 100)
+    "##;
+    let (told, picture) = push_of_two_pages(source, |index, page| {
+        match index {
+            1 => page.scroll_first(8000.),
+            3 => {
+                assert!(!loom_bridge::holds_slot(page.0.id, "old"));
+                page.scroll_first(-8000.);
+            }
+            2 | 4 => page.wait(0.1),
+            _ => return false,
+        }
+        true
+    });
+    assert_eq!(told, Vec::<String>::new());
+    assert_eq!(color(&picture, [100, 20]), "red");
+}
