@@ -723,6 +723,64 @@ fn host_window_input_suppresses_runtime_window_input_without_affecting_live_scro
     assert!(win.page.motion_schedule().1.is_infinite());
 }
 
+fn swiped_and_pressed(win: &mut Window<'_>) {
+    let point = at(50., 50.);
+    for (now, dx, dy, phase, momentum, precise) in [
+        (1., 0., 0., Phase::MayBegin, Phase::None, true),
+        (1.01, 7., 1., Phase::Began, Phase::None, true),
+        (1.02, 6., 2., Phase::Changed, Phase::None, true),
+        (3., 5., 0., Phase::Changed, Phase::None, true),
+        (3.01, 0., 0., Phase::Ended, Phase::None, true),
+        (3.02, 4., 0., Phase::None, Phase::Began, true),
+        (3.03, 3., 0., Phase::None, Phase::Changed, true),
+        (3.04, 0., 0., Phase::None, Phase::Ended, true),
+        (4., 0., -1., Phase::None, Phase::None, false),
+    ] {
+        win.step_at(now - 0.005, &[], &[]);
+        win.surface.now = now;
+        win.wheel_at(point, dx, dy, phase, momentum, precise);
+    }
+    win.step_at(6., &[], &[]);
+    win.send(&[
+        Touch::ClickPress { point, clicks: 1 },
+        Touch::Release { point, window_local: None, cancelled: false },
+    ]);
+    win.send(&[Touch::ContextMenu { point, segments: None }]);
+}
+
+#[test]
+fn a_direct_page_hears_window_input_once_and_as_it_came() {
+    let bytes = fixture("window_input_basic");
+    let heard = |direct: bool, trust: Trust, right_to_left: bool| {
+        let mut win = Window::open(&bytes, trust, Size { width: 200., height: 200. }, right_to_left);
+        (win.surface.host_window_input, win.surface.host_row_tracks) = (true, direct);
+        swiped_and_pressed(&mut win);
+        win.events
+    };
+    let wanted = |sign: &str| {
+        [
+            "scroll 0 0 changed true true false".to_owned(),
+            format!("scroll {sign}7 1 began true true false"),
+            format!("scroll {sign}6 2 changed true true false"),
+            format!("scroll {sign}5 0 changed true true false"),
+            "scroll 0 0 ended true true false".to_owned(),
+            format!("scroll {sign}4 0  true true true"),
+            format!("scroll {sign}3 0  true true true"),
+            "scroll 0 0  true true true".to_owned(),
+            "scroll 0 -1  false true false".to_owned(),
+            "press 0 0  false true false".to_owned(),
+            "tap".to_owned(),
+            "menu 0 0  false true false".to_owned(),
+            "menu".to_owned(),
+        ]
+    };
+    assert_eq!(heard(true, Trust::App, false), wanted(""));
+    assert_eq!(heard(true, Trust::App, true), wanted("-"));
+    for (direct, trust) in [(false, Trust::App), (true, Trust::User), (true, Trust::Untrusted)] {
+        assert_eq!(heard(direct, trust, false), ["tap", "menu"]);
+    }
+}
+
 #[test]
 fn live_scroll_offset_drift_arms_due_immediately() {
     let basic = fixture("live_scroll_basic");

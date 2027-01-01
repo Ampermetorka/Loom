@@ -106,7 +106,7 @@ impl Page<'_> {
     }
 
     fn hears_window_input(&self, surface: Surface) -> bool {
-        !surface.host_window_input
+        (!surface.host_window_input || surface.host_row_tracks)
             && self.session.trust() == Trust::App
             && self.session.has_handler(WINDOW_INPUT_HANDLER)
     }
@@ -261,7 +261,7 @@ impl Page<'_> {
                     &mut self.document_events.window_scroll_phased,
                     next_phased,
                 );
-                if precise && !is_momentum {
+                if precise && !is_momentum && !surface.host_row_tracks {
                     match phase {
                         Phase::Ended | Phase::Cancelled => {
                             let unphased_lift = !was_phased && (dx, dy) == (0., 0.);

@@ -127,17 +127,19 @@ impl Drop for View {
 
 #[test]
 fn wheel_steps_between_two_frames_compose_one_scene_also_when_the_document_hears_them() {
-    let source = format!("on liveScroll(phase, y, id, t) {{ if phase != \"changed\" {{ emit(\"live\", phase) }} }}\n{ROWS}");
-    let mut view = View::open(&source, 800);
-    view.wheel(-20., 1);
-    for frame in 0..30 {
-        let (before, offset) = (view.composed(), view.offset());
-        for _ in 0..3 { view.step(-10., 4); }
-        view.now += 0.001;
-        view.render();
-        assert_eq!(view.offset(), offset + 30.);
-        assert_eq!(view.composed() - before, 1, "frame {frame}");
-        view.agrees(&format!("frame {frame}"));
+    for (context, heard) in [(800, "liveScroll(phase, y, id, t)"), (820, "windowInput(kind, dx, dy, phase, precise, over, momentum)")] {
+        let source = format!("on {heard} {{ if phase != \"changed\" {{ emit(\"live\", phase) }} }}\n{ROWS}");
+        let mut view = View::open(&source, context);
+        view.wheel(-20., 1);
+        for frame in 0..30 {
+            let (before, offset) = (view.composed(), view.offset());
+            for _ in 0..3 { view.step(-10., 4); }
+            view.now += 0.001;
+            view.render();
+            assert_eq!(view.offset(), offset + 30.);
+            assert_eq!(view.composed() - before, 1, "{heard} frame {frame}");
+            view.agrees(&format!("{heard} frame {frame}"));
+        }
     }
 }
 
