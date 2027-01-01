@@ -460,12 +460,8 @@ extension LoomClusterText: LoomParagraphText {
         let rows = zip(laid.lines, laid.rows).map { line, row in
             LoomParagraphFlow.Row(line: line, location: row.location, length: row.length, x: CGFloat(row.x), y: CGFloat(row.y), boxed: row.boxed)
         }
-        return LoomParagraphFlow(rows: rows, boxes: laid.boxes, width: CGFloat(laid.answer.width), turnedWidth: CGFloat(laid.answer.turnedWidth),
-                                 height: CGFloat(laid.answer.height), boxWidth: CGFloat(laid.answer.boxWidth), truncated: laid.answer.truncated)
-    }
-
-    public func foregroundColor(at location: Int, effectiveRange: inout NSRange) -> LoomColor? {
-        style(at: location, effectiveRange: &effectiveRange)?.color
+        return LoomParagraphFlow(rows: rows, boxes: laid.boxes, width: CGFloat(laid.answer.width), height: CGFloat(laid.answer.height),
+                                 boxWidth: CGFloat(laid.answer.boxWidth), truncated: laid.answer.truncated)
     }
 
     public func forEachDecorationRun(in range: NSRange, _ body: (NSRange, LoomDecorationRun) -> Void) {

@@ -59,23 +59,9 @@ enum LoomEmbeddedText {
             let pending = ranges.indices.filter { out[$0] == nil && NSIntersectionRange(lineRange, ranges[$0]) == ranges[$0] }
             guard !pending.isEmpty else { continue }
             let spots = LoomShapedLine.inked([(line, pending.map { ranges[$0] })])
-            let ascent = line.metrics.ascent, descent = line.metrics.descent
+            let metrics = line.metrics
             for (n, spot) in zip(pending, spots) {
-                let inside = lineRange.location != ranges[n].location
-                let left: CGFloat, right: CGFloat
-                if let extent = spot.ink {
-                    if inside, truncated || extent.minX <= 0, spot.start.primary == 0 { continue }
-                    left = floor(extent.minX)
-                    right = ceil(extent.maxX)
-                } else {
-                    let caret = spot.start
-                    if inside, caret.primary == 0 { continue }
-                    left = floor(caret.secondary)
-                    right = ceil(spot.end.secondary)
-                }
-                guard abs(right - left) < 200 else { continue }
-                let rect = LoomInlineMediaFrame.rect(from: min(left, right), to: max(left, right), ascent: ascent, descent: descent)
-                out[n] = rect.offsetBy(dx: floor(origin.x), dy: origin.y)
+                out[n] = line.mediaFrame(of: ranges[n], at: spot, metrics: metrics, truncated: truncated)?.offsetBy(dx: floor(origin.x), dy: origin.y)
             }
         }
         return out
