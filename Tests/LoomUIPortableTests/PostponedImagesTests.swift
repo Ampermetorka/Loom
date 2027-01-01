@@ -30,8 +30,8 @@ final class PostponedImagesTests: XCTestCase {
         picture.postponed = (size, resized)
     }
 
-    private func load(margin: CGFloat = 200) -> Double? {
-        images.load(margin: margin, clock: { now }, isNear: { $0.distance <= $1 }, load: { picture in
+    private func load(margin: CGFloat = 200, touched: Bool = false) -> Double? {
+        images.load(margin: margin, clock: { now }, touched: touched, isNear: { $0.distance <= $1 }, load: { picture in
             XCTAssertNil(picture.postponed, picture.name)
             loaded.append(picture.name)
             onLoad?(picture)
@@ -262,94 +262,78 @@ final class PostponedImagesTests: XCTestCase {
         XCTAssertTrue(isVisible(20, 290), "a scroll view that is not drawn hides nothing")
     }
 
-    func testPicturesThatOnlyPassByWaitUntilTheyStayOrTheListStops() {
-        var stays: Set = ["stays"]
-        func load(moves: Bool = true) -> Double? {
-            images.load(margin: 200, clock: { now }, passes: moves ? { !stays.contains($0.name) } : nil, isNear: { $0.distance <= $1 }, load: { loaded.append($0.name) })
-        }
-        for name in ["first", "second", "third", "stays"] { postpone(Picture(name, away: 0, shown: false), resized: false) }
-        postpone(Picture("resizes", away: 0), resized: false)
-        XCTAssertEqual(load(), 0.1)
-        XCTAssertEqual(loaded, ["stays", "resizes"])
-        stays.insert("second")
+    func testResizeTimerRetriesAfterTheQueueEmpties() {
+        let tile = Picture("tile", away: 250, shown: false)
+        postpone(tile)
+        XCTAssertEqual(load(), 0.25)
+        now += 0.0625
+        postpone(tile, to: 60)
         XCTAssertNil(load())
-        XCTAssertEqual(loaded, ["stays", "resizes"], "the timer looks again")
-        XCTAssertNil(wake())
-        XCTAssertEqual(load(), 0.1)
-        XCTAssertEqual(loaded, ["stays", "resizes", "second"])
-        XCTAssertFalse(images.isEmpty)
-        XCTAssertNil(load(moves: false))
-        XCTAssertEqual(loaded, ["stays", "resizes", "second", "first", "third"])
+        XCTAssertNil(load(margin: 300))
+        XCTAssertEqual(loaded, ["tile"])
         XCTAssertTrue(images.isEmpty)
+        now += 0.1875
+        XCTAssertEqual(wake(), 0.1)
+        now += 0.1
+        XCTAssertNil(wake())
     }
 
-    func testAMovingListAsksForSixteenPicturesAtATime() {
-        var stay = false
-        func load(moves: Bool = true) -> Double? {
-            images.load(margin: 200, clock: { now }, passes: moves ? { _ in !stay } : nil, isNear: { $0.distance <= $1 }, load: { loaded.append($0.name) })
-        }
+    func testATouchedListAsksForSixteenPicturesAtATime() {
         for i in 0..<60 { postpone(Picture("\(i)", away: i % 2 == 0 ? 0 : 500, shown: false), resized: false) }
-        XCTAssertEqual(load(), 0.1)
-        XCTAssertEqual(loaded, [])
-        stay = true
-        XCTAssertNil(wake())
-        XCTAssertEqual(load(), 0.01)
+        XCTAssertEqual(load(touched: true), 0.01)
         XCTAssertEqual(Set(loaded), Set((0..<16).map(String.init)))
-        XCTAssertNil(load())
+        XCTAssertNil(load(touched: true))
         XCTAssertEqual(Set(loaded), Set((0..<32).map(String.init)))
-        XCTAssertNil(load(moves: false))
+        XCTAssertNil(load())
         XCTAssertEqual(Set(loaded), Set((0..<60).map(String.init)))
         XCTAssertEqual(loaded.count, 60)
         XCTAssertTrue(images.isEmpty)
     }
 
     func testAReadyPictureNeitherWaitsNorTakesAPlaceOfTheSixteen() {
-        var passes = true
-        func load() -> Double? {
-            images.load(margin: 200, clock: { now }, passes: { _ in passes }, isNear: { $0.distance <= $1 }, load: { loaded.append($0.name) })
-        }
         let pictures = (0..<60).map { Picture("\($0)", away: $0 % 4 == 1 ? 500 : 0, shown: false) }
-        for picture in pictures.suffix(30) { picture.isReady = true }
-        for picture in pictures { postpone(picture, resized: false) }
-        XCTAssertEqual(load(), 0.1)
+        for picture in pictures.suffix(30) {
+            picture.isReady = true
+            postpone(picture, resized: false)
+        }
+        XCTAssertNil(load(touched: true))
         XCTAssertEqual(Set(loaded), Set((30..<60).map(String.init)))
         loaded = []
-        passes = false
-        for picture in pictures.suffix(30) { postpone(picture, resized: false) }
-        XCTAssertNil(wake())
-        XCTAssertEqual(load(), 0.01)
+        for i in 0..<30 {
+            postpone(pictures[i], resized: false)
+            postpone(pictures[i + 30], resized: false)
+        }
+        XCTAssertEqual(load(touched: true), 0.01)
         XCTAssertEqual(Set(loaded), Set(((0..<16).map { $0 } + (30..<60)).map(String.init)))
         for picture in pictures.prefix(30) { picture.isReady = true }
-        XCTAssertNil(load())
+        XCTAssertNil(load(touched: true))
         XCTAssertEqual(Set(loaded), Set((0..<60).map(String.init)))
         XCTAssertEqual(loaded.count, 60)
         XCTAssertTrue(images.isEmpty)
     }
 
     func testATouchAsksForSixteenPicturesAndTheNextLookForTheRest() {
-        func load(moves: Bool = false) -> Double? {
-            images.load(margin: 200, clock: { now }, passes: moves ? { _ in true } : nil, touched: true, isNear: { _, _ in true }, load: { loaded.append($0.name) })
-        }
         for i in 0..<60 { postpone(Picture("\(i)", away: 0, shown: false), resized: false) }
-        XCTAssertEqual(load(moves: true), 0.1)
-        XCTAssertNil(load())
+        XCTAssertEqual(load(touched: true), 0.01)
         XCTAssertEqual(loaded, (0..<16).map(String.init))
-        XCTAssertNil(load(moves: true))
-        XCTAssertEqual(loaded.count, 16, "the list moves on before the next look")
+        now += 0.01
         XCTAssertNil(wake())
-        XCTAssertNil(load())
+        XCTAssertNil(load(touched: true))
         XCTAssertEqual(loaded, (0..<60).map(String.init))
         XCTAssertTrue(images.isEmpty)
     }
 
-    func testAPictureThatLeftWhileItPassedIsForgotten() {
+    func testACancelledPictureIsSkippedWhenTheNextBatchWakes() {
+        for i in 0..<16 { postpone(Picture("\(i)", away: 0, shown: false), resized: false) }
         let picture = Picture("tile", away: 0, shown: false)
         postpone(picture, resized: false)
-        XCTAssertEqual(images.load(margin: 200, clock: { now }, passes: { _ in true }, isNear: { _, _ in true }, load: { loaded.append($0.name) }), 0.1)
+        XCTAssertEqual(load(touched: true), 0.01)
+        XCTAssertNotNil(picture.postponed)
         picture.postponed = nil
+        now += 0.01
         XCTAssertNil(wake())
-        XCTAssertNil(images.load(margin: 200, clock: { now }, passes: { _ in true }, isNear: { _, _ in true }, load: { loaded.append($0.name) }))
+        XCTAssertNil(load(touched: true))
         XCTAssertTrue(images.isEmpty)
-        XCTAssertEqual(loaded, [])
+        XCTAssertEqual(loaded, (0..<16).map(String.init))
     }
 }

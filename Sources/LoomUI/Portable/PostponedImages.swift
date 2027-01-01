@@ -15,7 +15,6 @@ final class LoomPostponedImages<Image: LoomPostponableImage> {
 
     private let pause: Double
     private var waiting: [Image] = []
-    private var passing: [Image] = []
     private var looksAgain = false
     private var lastResize = -Double.infinity
     private var lastShrink = -Double.infinity
@@ -25,7 +24,7 @@ final class LoomPostponedImages<Image: LoomPostponableImage> {
         self.pause = pause
     }
 
-    var isEmpty: Bool { waiting.isEmpty && passing.isEmpty }
+    var isEmpty: Bool { waiting.isEmpty }
 
     func resizes(at now: Double) -> Bool { now - lastResize < pause }
 
@@ -33,16 +32,12 @@ final class LoomPostponedImages<Image: LoomPostponableImage> {
         waiting.append(image)
     }
 
-    func load(margin: CGFloat, clock: () -> Double, passes: ((Image) -> Bool)? = nil, touched: Bool = false, isNear: (Image, CGFloat) -> Bool, load: (Image) -> Void) -> Double? {
-        let limit = passes != nil || touched && !looksAgain ? Self.group : .max
-        if passes == nil || looksAgain {
-            waiting += passing
-            passing = []
-            looksAgain = false
-        }
+    func load(margin: CGFloat, clock: () -> Double, touched: Bool = false, isNear: (Image, CGFloat) -> Bool, load: (Image) -> Void) -> Double? {
+        let limit = touched && !looksAgain ? Self.group : .max
+        looksAgain = false
         var images: [Image] = []
         swap(&images, &waiting)
-        var distant: [(image: Image, key: Image.Key)] = [], shrinking = distant, hurrying = distant
+        var distant: [(image: Image, key: Image.Key)] = [], shrinking = distant
         var later: [Image] = [], asked = 0
         for image in images {
             guard let postponed = image.postponed else { continue }
@@ -53,9 +48,7 @@ final class LoomPostponedImages<Image: LoomPostponableImage> {
             }
             let shrinks = image.showsPicture && image.shrinks
             image.postponed = nil
-            if isEmpty, !isReady, passes?(image) == true {
-                hurrying.append((image, postponed.key))
-            } else if isNear(image, image.showsPicture ? 0 : margin) {
+            if isNear(image, image.showsPicture ? 0 : margin) {
                 if shrinks, postponed.resized { lastShrink = clock() }
                 if shrinks, clock() - lastShrink < pause {
                     shrinking.append((image, postponed.key))
@@ -73,12 +66,8 @@ final class LoomPostponedImages<Image: LoomPostponableImage> {
             for (image, _) in distant { load(image) }
             distant = []
         }
-        for (image, key) in hurrying {
-            image.postponed = (key, resized: false)
-            passing.append(image)
-        }
         waiting += later
-        guard !distant.isEmpty || !shrinking.isEmpty || !later.isEmpty || !passing.isEmpty else { return nil }
+        guard !distant.isEmpty || !shrinking.isEmpty || !later.isEmpty else { return nil }
         for (image, key) in distant + shrinking {
             image.postponed = (key, resized: false)
             waiting.append(image)
