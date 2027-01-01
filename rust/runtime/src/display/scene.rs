@@ -4575,14 +4575,16 @@ impl Traversal<'_> {
         }
         let emits_particles = seen && is_plain(kind) && effects.is_some_and(|fx| fx.loses_particles || fx.missing == key::PARTICLES || fx.emitter().as_ref().is_some_and(|emitter| !emitter.is_plain()));
         let mut next = clip;
-        if clips {
-            next = self.seen_through(e, unshadowed.take().unwrap_or(clip), frame);
-        } else if !leaf && !empty(clip)
+        if !leaf && !empty(clip)
             && let Some(shadow) = effects.and_then(|fx| fx.shadow)
             && shadow.follows_content && shadow.opacity > 0. && self.color(shadow.ink, Named::Black)[3] > 0.
         {
             let visible = *unshadowed.get_or_insert(clip);
             next = crossing(shadow_source(clip, shadow.offset, shadow.radius), widened_clip(visible, CULL_MARGIN));
+        }
+        if clips {
+            unshadowed = None;
+            next = self.seen_through(e, next, frame);
         }
         if effects.is_some_and(|fx| fx.bends_bottom) {
             next = seen_in_bend(next, frame);

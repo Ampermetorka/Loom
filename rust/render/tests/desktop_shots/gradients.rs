@@ -55,6 +55,22 @@ fn mask_keyframes_clip_the_whole_group() {
 }
 
 #[test]
+fn a_clipped_group_outside_its_parent_still_casts_its_shadow_inside() {
+    let glow = ".shadow(color: .blue, radius: 0, x: -20, y: 0, opacity: 1, path: false)";
+    let show = |clip: &str, own: &str, outer: &str| {
+        let moved = "Rect().fill(.red).frame(width: 10, height: 10).offset(x: 20)";
+        let group = format!("ZStack {{ {moved} }}.frame(width: 100, height: 100){clip}{own}");
+        stack(&format!("ZStack {{ ZStack {{ {group} }}.frame(width: 100, height: 100){outer} }}.frame(width: 60, height: 60).clip()"))
+    };
+    let empty = show("", "", "");
+    for (own, outer) in [(glow, ""), ("", glow)] {
+        let plain = show("", own, outer);
+        assert_ne!(plain, empty);
+        assert_eq!(show(".clip()", own, outer), plain);
+    }
+}
+
+#[test]
 fn shadow_keyframes_replace_opacity_and_preserve_color() {
     let render = |suffix: &str| stack(&format!("Rect().fill(.white).frame(width: 48, height: 36){suffix}"));
     let shadow = r##".shadow(color: "#ff0000", radius: 5, opacity: 0.1)"##;
