@@ -216,6 +216,18 @@ final class MacPageServicesTests: XCTestCase {
         }
     }
 
+    func testALinkUnderThePointerIsNamedWithoutSelectingIt() throws {
+        for way in ["page", "never"] {
+            let linked = ".selectable(\"\(way)\").onLink {}.id(\"link\")\n                Text(spans: [[\"text\": \"here\", \"link\": \"target\"]]).selectable(\"\(way)\").onLink {}"
+            try showTexts(linked) { host, window, copied, _ in
+                let rect = try XCTUnwrap(host.pageRect(id: "one"))
+                XCTAssertEqual(host.linkTarget(at: CGPoint(x: rect.minX + 4, y: rect.midY)), "target", way)
+                XCTAssertNil(host.selectedPageText, way)
+                XCTAssertFalse(host.validateUserInterfaceItem(NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")), way)
+            }
+        }
+    }
+
     func testAProtectedTextIsNotCopiedByAMenuAShortcutAServiceOrADrag() throws {
         for modifiers in [".selectable(false)", ".selectable(\"never\").onLink {}", ".selectable(\"page\").preventsCapture()"] {
             drags = 0

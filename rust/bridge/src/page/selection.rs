@@ -592,7 +592,7 @@ impl LivePage {
         let spot = snap.layout.text_spot(snap.session, hit.instance, hit.point).ok()??;
         let identity = instances.get(hit.instance as usize)?.identity;
         let way = way(&snap, hit.instance).map(|(_, way)| way);
-        if way == Some(Way::Never) { return None }
+        if way == Some(Way::Never) && !look { return None }
         let is_selectable = way.is_some();
         let target = match self.metrics.text_hit(&spot, snap.session)?.press {
             Some(super::TextPress::Link(target)) => Some(target),
@@ -602,7 +602,7 @@ impl LivePage {
         let mut place = Selection::new(spot, WORD, true, &snap, &self.metrics)?;
         let is_anywhere = acts(hit.instance, OnLink)
             || !place.links.is_empty() && std::iter::successors(above(&hit.instance), above).any(|at| acts(at, OnLink));
-        if acts(hit.instance, OnMenu) || !is_anywhere && !is_selectable { return None }
+        if !look && (acts(hit.instance, OnMenu) || !is_anywhere && !is_selectable) { return None }
         let (top, height) = place.place(&snap, &self.metrics)?;
         let p = place.spot.point;
         let line = place.line(p)?;
