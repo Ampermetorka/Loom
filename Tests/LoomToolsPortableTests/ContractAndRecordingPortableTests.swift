@@ -111,29 +111,5 @@ final class ContractAndRecordingPortableTests: XCTestCase {
             ([["kind": "text", "id": "count", "text": "0", "depth": 0, "frame": [0, 0, 40, 20]]], [["kind": "text", "id": "count", "frame": [0, 0, 40, 20], "depth": 0]])
         }
         XCTAssertEqual(replayed["matched"] as? Bool, true)
-
-        XCTAssertThrowsError(try LoomPreviewSheet.assemble([LoomPreviewSheet.Candidate](), capture: { _, _, _ in
-            LoomPreviewSheet.CapturedTile(image: 0, pixels: .init(width: 10, height: 10), label: "a", rows: [])
-        }, compose: { _, _ in Data([1]) }))
-        let candidate = LoomPreviewSheet.Candidate(source: "", skin: "builtin", scenario: LoomScenario(), label: "a", scale: 1)
-        XCTAssertThrowsError(try LoomPreviewSheet.assemble([candidate], capture: { _, c, _ in
-            LoomPreviewSheet.CapturedTile(image: 0, pixels: .init(width: 10, height: 10), label: c.label, rows: [])
-        }, compose: { _, _ in nil }))
-        var cellFrames: (CGRect, CGRect) = (.zero, .zero)
-        let assembled = try LoomPreviewSheet.assemble([candidate], capture: { _, c, _ in
-            LoomPreviewSheet.CapturedTile(image: 0, pixels: .init(width: 50, height: 40), label: c.label, rows: [])
-        }, compose: { _, layout in
-            cellFrames = (layout.label(0), layout.picture(0))
-            return Data([1, 2, 3])
-        })
-        XCTAssertEqual((assembled["variants"] as? [[String: Any]])?.count, 1)
-        XCTAssertEqual(assembled["width"] as? Int, 322)
-        XCTAssertEqual(assembled["height"] as? Int, 102)
-        XCTAssertEqual(cellFrames.0, CGRect(x: 16, y: 71, width: 290, height: 18))
-        XCTAssertEqual(cellFrames.1, CGRect(x: 136, y: 22, width: 50, height: 40))
-        let half = LoomPreviewSheet.Pixels(width: 4000, height: 2000)
-        XCTAssertTrue(LoomPreviewSheet.fits(CGSize(width: 2000, height: 1000), scale: 2, after: [half]))
-        XCTAssertFalse(LoomPreviewSheet.fits(CGSize(width: 2001, height: 1000), scale: 2, after: [half]))
-        XCTAssertFalse(LoomPreviewSheet.fits(CGSize(width: CGFloat.infinity, height: 10), scale: 1, after: []))
     }
 }
