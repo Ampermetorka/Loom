@@ -2843,7 +2843,7 @@ impl<'doc> Page<'doc> {
                     let at = self.named_instance(id).filter(|_| !id.is_empty())?;
                     let laid = self.layout.laid_instance(&self.session, at)?;
                     self.layout.element(laid as usize).filter(|&element| !self.layout.is_hidden(element))?;
-                    self.inspected_frame(laid).ok()
+                    self.drawn_frame(laid).ok()
                 }
                 effects::Place::Rect(rect) => Some(*rect),
                 effects::Place::Nowhere => None,
@@ -3118,6 +3118,19 @@ impl<'doc> Page<'doc> {
 
     pub fn inspected_frame(&mut self, instance: u32) -> Result<Frame> {
         self.inspected_frame_in(instance, None)
+    }
+
+    pub fn drawn_frame(&mut self, instance: u32) -> Result<Frame> {
+        let Some(e) = self.layout.element(instance as usize) else { return Err(Error::PageFault) };
+        if !self.layout.paints[e as usize].insets {
+            return self.inspected_frame(instance);
+        }
+        self.sync_controls()?;
+        let insets = self.layout.insets(e);
+        self.interaction
+            .as_ref()
+            .and_then(|state| state.view.drawn_inset_frame(instance, insets))
+            .ok_or(Error::PageFault)
     }
 
     pub fn inspected_frame_in(&mut self, instance: u32, container: Option<u32>) -> Result<Frame> {
