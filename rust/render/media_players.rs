@@ -125,7 +125,7 @@ impl MediaPlayers {
         let moving = shown.moves && (emits || !shown.identical_frames);
         self.moves |= moving && image.id == 0;
         if image.id != 0 {
-            let opens = in_view && !moving && !emits && (self.is_active || self.options & 1 != 0)
+            let opens = !moving && !emits && (self.is_active || self.options & 1 != 0)
                 && !name.contains(":paused") && frame_pictures::is_opening(self.owner, element);
             let streamed = moving && !emits || opens;
             if moving && emits {
@@ -146,6 +146,7 @@ impl MediaPlayers {
             if streamed {
                 let mut cycle = frame_pictures::ResidentLoop::new(self.owner, element);
                 cycle.opens = opens;
+                cycle.ahead = opens && !in_view;
                 self.loops.push((image.id, cycle));
             }
         }

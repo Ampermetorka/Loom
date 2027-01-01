@@ -175,6 +175,7 @@ impl ResidentLoop {
     pub fn sample(self, elapsed: f64) -> Option<(u32, f64)> {
         let (id, wait, asked) = STORE.with_borrow_mut(|store| {
             let time = self.start + elapsed;
+            if self.opens && self.ahead { return Some((store.pixels(self.owner, self.element)?.0.id, f64::INFINITY, false)); }
             if self.opens && store.starts_with_page(self.owner, self.element) { return None; }
             let started = store.start_clip(self.owner, self.element, time, !self.ahead);
             if let Some((picture, wait, asked)) = store.stream_frame(self.owner, self.element, time) {
@@ -432,5 +433,43 @@ fn outlines_follow_the_visible_reservation_and_never_replace_a_real_frame() {
         assert!(!players.moves());
         assert_eq!(ask().kind, 0);
     }
+    crate::desktop::window::set_test_time(None);
+}
+
+#[test]
+fn a_kept_sticker_of_a_row_ahead_waits_for_its_file_in_its_own_place() {
+    use super::media_players::MediaPlayers;
+    let _guard = super::tests::exclusive();
+    super::reset();
+    let mut players = MediaPlayers::default();
+    let turn = |players: &mut MediaPlayers, now: f64, shown: Option<bool>| {
+        crate::desktop::window::set_test_time(Some(now));
+        players.begin(now, true, [9].into_iter());
+        let id = shown.map_or(0, |in_view| players.frame_picture(9, 0, "frames:k:once", [16, 16], false, in_view).id);
+        players.finish_frames();
+        age();
+        let mut cycle = None;
+        players.retain_loops(|_| true, |_, found, _| { cycle = Some(found); true });
+        (id, cycle)
+    };
+    for _ in 0..2 {
+        turn(&mut players, 0., Some(true));
+        answer_two_frames();
+    }
+    let (first, _) = turn(&mut players, 0., Some(true));
+    assert_ne!(first, 0);
+    for now in [1., 4., 8.] { turn(&mut players, now, None); }
+    let (kept, ahead) = turn(&mut players, 9., Some(false));
+    assert_eq!(kept, first);
+    let ahead = ahead.unwrap();
+    assert!(ahead.opens && ahead.ahead);
+    assert_eq!(ahead.sample(0.), Some((first, f64::INFINITY)));
+    answer_two_frames();
+    assert_eq!(ahead.sample(0.5), Some((first, f64::INFINITY)));
+    let (seen, playing) = turn(&mut players, 10., Some(true));
+    assert_eq!(seen, first);
+    answer_two_frames();
+    let (next, wait) = playing.unwrap().sample(0.11).unwrap();
+    assert!(next != first && next != 0 && wait > 0.);
     crate::desktop::window::set_test_time(None);
 }
