@@ -1,6 +1,6 @@
 #![allow(clippy::single_range_in_vec_init)]
 
-use loom_text_tools::{Mark, Template, each_run, marks, needs_parsing, parse};
+use loom_text_tools::{Mark, each_run, marks, needs_parsing, parse};
 use std::borrow::Cow;
 use std::ops::Range;
 
@@ -99,32 +99,6 @@ fn brackets_inside_code_do_not_make_links() {
 }
 
 #[test]
-fn templates_put_values_in_as_plain_text() {
-    let mut template = Template::new("7F");
-    let (name, count) = (template.insert("**Маша**"), template.insert("[3](x)"));
-    let text = format!("**{name}** sent [{count} photos](open)");
-    assert_eq!(template.substituted(&text), "****Маша**** sent [[3](x) photos](open)");
-    let run = |text: &str, bold| (text.to_owned(), bold);
-    assert_eq!(template.plain_runs(&text, false), [run("**Маша**", true), run(" sent [3](x) photos", false)]);
-    assert_eq!(
-        template.plain_runs(&text, true),
-        [run("**Маша**", true), run(" sent ", false), run("[3](x) photos", true)]
-    );
-}
-
-#[test]
-fn a_template_holds_a_limited_amount() {
-    let mut template = Template::new("7F");
-    let first = template.insert(&"👍".repeat(199_999));
-    let second = template.insert("a👍👍");
-    assert_eq!(template.substituted(&second), "a\u{FFFD}");
-    assert_eq!(template.insert("b"), "");
-    assert_eq!(template.substituted(&(first.clone() + &first)).encode_utf16().count(), 400_000);
-    let mut template = Template::new("7F");
-    assert_eq!((0..300).filter(|_| !template.insert("a").is_empty()).count(), 256);
-}
-
-#[test]
 fn hostile_texts_end() {
     for part in ["[", "**", "***\u{301}", "\\", "[](a(b)", "[](a\\(", "[](a \"", "[](<a", "*[*a](b)", "](", "[](a(b"] {
         let text = part.repeat(100_000);
@@ -132,14 +106,6 @@ fn hostile_texts_end() {
         assert!(found.text.len() <= text.len(), "{part}");
         assert_eq!(parse(&(text + ")"), false).bold, [], "{part}");
     }
-}
-
-#[test]
-fn a_template_counts_its_marks_in_utf16_units() {
-    let mut template = Template::new("ключ👍");
-    let mark = template.insert("a");
-    assert_eq!(template.substituted(&mark), "a");
-    assert_eq!(template.substituted(&(mark.clone() + "é" + &mark)), "aéa");
 }
 
 #[test]
@@ -154,20 +120,6 @@ fn titles_stop_at_thirty_two_nested_parentheses() {
         } else {
             assert_eq!(found.text, format!("x{} 'title')", ")".repeat(depth - 1)));
             assert_eq!(found.links[0].target, &target[..target.len() - depth]);
-        }
-    }
-}
-
-#[test]
-fn plain_runs_share_one_output_limit_in_utf16() {
-    for n in [399_998, 399_999, 400_000, 400_001] {
-        let text = format!("**{}**👍", "a".repeat(n));
-        let runs = Template::new("x").plain_runs(&text, false);
-        assert_eq!(runs[0], ("a".repeat(n.min(400_000)), true));
-        match n {
-            399_998 => assert_eq!(runs[1], ("👍".into(), false)),
-            399_999 => assert_eq!(runs[1], ("\u{FFFD}".into(), false)),
-            _ => assert_eq!(runs.len(), 1),
         }
     }
 }
@@ -206,9 +158,6 @@ fn markers_follow_the_unicode_version_of_the_search() {
         let text = "**\u{1acf}a**";
         let parsed = parse_marked(text, true, search);
         assert_eq!(parsed.text, if joins { "**\u{1acf}a" } else { "\u{1acf}a" });
-        let mut template = Template::with_search("x", search);
-        let source = template.insert("a") + "\u{1acf}";
-        assert_eq!(template.substituted(&source), if joins { &source } else { "a\u{1acf}" });
     }
 }
 
@@ -228,46 +177,4 @@ fn closing_stars_before_a_kannada_vowel_follow_foundation() {
         assert_eq!(bold, shown("a\u{cc7}", &[0..1], &[]));
         assert_eq!(link, shown("\u{cc7}", &[], &[]));
     }
-}
-
-#[test]
-fn a_value_on_its_own_preserves_marker_order_and_spelling() {
-    let mut template = Template::new("x");
-    let first = template.insert("LMMDVALUExN1END");
-    let second = template.insert("**Маша**");
-    assert_eq!(template.substituted(&first), "**Маша**");
-    assert_eq!(template.plain_runs(&format!("**{second}**"), false), [("**Маша**".to_owned(), true)]);
-    for literal in ["LMMDVALUExN01END", "LMMDVALUExN+1END", "LMMDVALUExN2END"] {
-        assert_eq!(template.substituted(literal), literal);
-    }
-}
-
-#[test]
-fn a_single_value_respects_the_space_left_in_the_run() {
-    let mut template = Template::new("x");
-    let marker = template.insert("👍");
-    let text = format!("{}**{marker}**", "x".repeat(399_999));
-    assert_eq!(template.plain_runs(&text, false)[1], ("\u{FFFD}".to_owned(), true));
-}
-
-#[test]
-fn repeated_values_keep_joined_markers_and_expand_later_values() {
-    let mut template = Template::new("x");
-    let first = template.insert("LMMDVALUExN1END");
-    let second = template.insert("🎁");
-    let text = format!("{first}{first}\u{301}{first} {second}");
-    assert_eq!(template.substituted(&text), format!("🎁{first}\u{301}🎁 🎁"));
-    assert_eq!(template.substituted(&first.repeat(1024)), "🎁".repeat(1024));
-}
-
-#[test]
-fn repeated_values_use_the_remaining_utf16_budget_from_the_right() {
-    let mut template = Template::new("x");
-    let value = "abcde!".repeat(20);
-    let marker = template.insert(&value);
-    let prefix = "a".repeat(399_900);
-    let text = format!("{prefix}{marker}{marker}");
-    let left = &value[..marker.len()];
-    let right = &value[..100 - marker.len()];
-    assert_eq!(template.substituted(&text), format!("{prefix}{left}{right}"));
 }

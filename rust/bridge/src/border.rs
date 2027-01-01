@@ -300,21 +300,6 @@ crate::border! {
     answer loom_markdown_rich = crate::markdown::rich;
     answer loom_spans_parse = crate::page::spans::parse;
     answer loom_text_question = crate::page::fonts::question;
-    answer loom_markdown_substitute = crate::markdown::substitute;
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_markdown_insert(
-    id: u64,
-    options: u64,
-    value: *const u8,
-    length: usize,
-) -> crate::markdown::Insert {
-    guard(crate::markdown::Insert::FAILED, || {
-        lend(value, length, |value| {
-            crate::markdown::insert(id, options, value)
-        })
-    })
 }
 
 #[unsafe(no_mangle)]
@@ -347,22 +332,6 @@ crate::border! {
 
 crate::border! {
     fill loom_cli_run = crate::language_server::run;
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_markdown_plain_runs(
-    id: u64,
-    options: u64,
-    text: *const u8,
-    length: usize,
-    marked: bool,
-    emphasize: bool,
-) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        lend(text, length, |text| {
-            crate::markdown::plain_runs(id, options, text, marked, emphasize)
-        })
-    })
 }
 
 use loom_wire_bytes::sha256;

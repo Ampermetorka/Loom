@@ -1,16 +1,8 @@
 #![forbid(unsafe_code)]
 
-use crate::{LoomBridgeAnswer, bytes, find, keep};
-use loom_text_tools::{
-    MarkdownSearch, Template, each_run, parse_marked_text, single_bold,
-};
-use std::collections::hash_map::RandomState;
-use std::hash::{BuildHasher, Hasher};
+use crate::{LoomBridgeAnswer, bytes};
+use loom_text_tools::{MarkdownSearch, each_run, parse_marked_text, single_bold};
 use std::ops::Range;
-use std::sync::{
-    Mutex,
-    atomic::{AtomicU64, Ordering},
-};
 
 fn text(input: &[u8]) -> Option<&str> {
     u32::try_from(input.len()).ok()?;
@@ -185,101 +177,9 @@ pub(crate) fn rich(_: u64, input: &[u8]) -> LoomBridgeAnswer {
     })
 }
 
-#[repr(C)]
-pub(crate) struct Insert {
-    pub(crate) state: LoomBridgeAnswer,
-    pub(crate) marker: LoomBridgeAnswer,
-}
-
-impl Insert {
-    pub(crate) const FAILED: Self = Self {
-        state: crate::FAILED_ANSWER,
-        marker: crate::FAILED_ANSWER,
-    };
-    pub(crate) const REFUSED: Self = Self {
-        state: crate::REFUSED_ANSWER,
-        marker: crate::REFUSED_ANSWER,
-    };
-}
-
-fn unique() -> String {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    let a = RandomState::new().build_hasher().finish();
-    let b = RandomState::new().build_hasher().finish();
-    format!("{a:016X}{b:016X}{n:X}")
-}
-
-pub(crate) fn insert(id: u64, options: u64, input: Option<&[u8]>) -> Insert {
-    let Some(value) = input.and_then(text) else {
-        return Insert::REFUSED;
-    };
-    if id == 0 {
-        let mut template = Template::with_search(&unique(), search(options));
-        let marker = template.insert(value).into_bytes();
-        let state = keep(|_| 0, || Some(Mutex::new(template)));
-        if state.id == 0 {
-            return Insert::REFUSED;
-        }
-        let marker = bytes(|| Some(marker));
-        if marker.state != crate::DONE {
-            crate::free(state.id);
-            return Insert {
-                state: crate::REFUSED_ANSWER,
-                marker,
-            };
-        }
-        return Insert { state, marker };
-    }
-    let marker = bytes(|| {
-        let template = find::<Mutex<Template>>(id)?;
-        Some(template.lock().ok()?.insert(value).into_bytes())
-    });
-    Insert {
-        state: LoomBridgeAnswer::default(),
-        marker,
-    }
-}
-
-pub(crate) fn substitute(id: u64, input: &[u8]) -> LoomBridgeAnswer {
-    bytes(|| {
-        let template = find::<Mutex<Template>>(id)?;
-        Some(template.lock().ok()?.substituted(text(input)?).into_bytes())
-    })
-}
-
-pub(crate) fn plain_runs(
-    id: u64,
-    options: u64,
-    input: Option<&[u8]>,
-    marked: bool,
-    emphasize: bool,
-) -> LoomBridgeAnswer {
-    bytes(|| {
-        let value = text(input?)?;
-        let runs = if id == 0 {
-            Template::with_search("", search(options)).runs_with_markers(value, marked, emphasize)
-        } else {
-            find::<Mutex<Template>>(id)?
-                .lock()
-                .ok()?
-                .runs_with_markers(value, marked, emphasize)
-        };
-        let capacity = runs.iter().map(|(text, _)| text.len() + 5).sum();
-        let mut out = Vec::with_capacity(capacity);
-        for (text, bold) in runs {
-            out.extend((text.len() as u32).to_le_bytes());
-            out.extend_from_slice(text.as_bytes());
-            out.push(u8::from(bold));
-        }
-        Some(out)
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{DONE, REFUSED, free};
 
     #[test]
     fn parse_matches_parse_marked_and_keeps_short_output_untouched() {
@@ -381,23 +281,5 @@ mod tests {
         assert_eq!(&output[6..26], fields.as_flattened());
         assert_eq!(&output[26..28], b"cd");
         assert_eq!(&output[28..], &[0xa5; 4]);
-    }
-
-    #[test]
-    fn a_template_lives_until_swift_releases_it() {
-        let first = insert(0, 0, Some(b"**x**"));
-        assert_eq!((first.state.state, first.marker.state), (DONE, DONE));
-        let handle = first.state.id;
-        assert_ne!(handle, 0);
-        let text = find::<Vec<u8>>(first.marker.id).unwrap();
-        let value = substitute(handle, &text);
-        assert_eq!(find::<Vec<u8>>(value.id).unwrap().as_slice(), b"**x**");
-        let empty = plain_runs(0, 0, Some(b"**bold**"), true, false);
-        assert_eq!(empty.state, DONE);
-        assert_eq!(find::<Vec<u8>>(empty.id).unwrap().as_slice(), b"\x04\0\0\0bold\x01");
-        let second = insert(handle, 0, Some(b"y"));
-        assert_eq!((second.state.id, second.marker.state), (0, DONE));
-        assert!(free(first.marker.id) && free(second.marker.id) && free(value.id) && free(empty.id) && free(handle));
-        assert_eq!(insert(handle, 0, Some(b"x")).marker.state, REFUSED);
     }
 }

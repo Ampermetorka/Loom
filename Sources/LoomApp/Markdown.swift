@@ -54,11 +54,6 @@ private struct MarkdownResult {
         bytes = [UInt8](repeating: 0, count: capacity)
     }
 
-    init?(_ answer: LoomBridgeAnswer) {
-        guard let data = try? answer.bytes() else { return nil }
-        bytes = data
-    }
-
     mutating func number() -> Int {
         defer { position += 4 }
         return Int(UInt32(bytes[position]) | UInt32(bytes[position + 1]) << 8 | UInt32(bytes[position + 2]) << 16 | UInt32(bytes[position + 3]) << 24)
@@ -77,33 +72,5 @@ private struct MarkdownResult {
     mutating func byte() -> UInt8 {
         defer { position += 1 }
         return bytes[position]
-    }
-}
-
-public final class LoomMarkdownTemplate {
-    private var template: LoomBridgeObject?
-
-    public init() {}
-
-    public func insert(_ value: String) -> String {
-        let reply = withExtendedLifetime(template) { loom_markdown_insert(template?.id ?? 0, LoomRichMarkdown.search, value, value.utf8.count) }
-        if reply.state.id != 0 { template = try? LoomBridgeObject(reply.state) }
-        guard let bytes = try? reply.marker.bytes() else { return "" }
-        return String(decoding: bytes, as: UTF8.self)
-    }
-
-    public func plainRuns(_ template: String, emphasizeLinks: Bool = false) -> Value {
-        let answer = withExtendedLifetime(self.template) { loom_markdown_plain_runs(self.template?.id ?? 0, LoomRichMarkdown.search, template, template.utf8.count, LoomMarkdown.needsParsing(template), emphasizeLinks) }
-        guard var result = MarkdownResult(answer) else { return .list([]) }
-        var runs: [Value] = []
-        while result.position < result.bytes.count {
-            runs.append(.record(["text": .string(result.string()), "bold": .bool(result.byte() != 0)]))
-        }
-        return .list(runs)
-    }
-
-    public func substituted(_ text: String) -> String {
-        guard let template, let bytes = try? template.use({ loom_markdown_substitute($0, text, text.utf8.count) }).bytes() else { return text }
-        return String(decoding: bytes, as: UTF8.self)
     }
 }

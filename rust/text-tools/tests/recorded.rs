@@ -1,10 +1,10 @@
 use loom_text_tools::{
-    Kind, Pairs, Template, Window, clusters, each_run, has_complete_tail, is_space_unit, links, marks, needs_parsing,
-    pairs, pairs_in, parse, window,
+    Kind, Pairs, Window, clusters, each_run, has_complete_tail, is_space_unit, links, marks, needs_parsing, pairs,
+    pairs_in, parse, window,
 };
 use std::ops::Range;
 
-const SOURCE: &str = "1ffcb43a2f7249b769639fd8a0c8e3db905d98bc 5335 cases, seed 3953\n";
+const SOURCE: &str = "1ffcb43a2f7249b769639fd8a0c8e3db905d98bc 5023 cases, seed 3953\n";
 
 fn recorded() -> Vec<u8> {
     let payload = include_bytes!("recorded.bin").strip_prefix(SOURCE.as_bytes()).expect("the recording of this Swift");
@@ -55,17 +55,6 @@ fn show_pairs(pairs: Pairs) -> String {
     list(&pairs, ",", |(old, new)| format!("{old}-{new}"))
 }
 
-fn template(values: &str, text: &str, has_links: bool) -> String {
-    let mut template = Template::new(&"0".repeat(32));
-    let markers: Vec<String> = values.split(',').map(|value| template.insert(&string(value))).collect();
-    let marker = |letter: char| (letter as usize).checked_sub(0xE000).and_then(|at| markers.get(at).cloned());
-    let text: String = string(text).chars().map(|letter| marker(letter).unwrap_or(letter.into())).collect();
-    let runs = template.plain_runs(&text, has_links);
-    let runs = runs.iter().map(|(run, is_bold)| hex(run) + if *is_bold { "b" } else { "p" });
-    let shown = std::iter::once(hex(&template.substituted(&text))).chain(runs).collect::<Vec<_>>().join(",");
-    shown.replace(&hex(&("LMMDVALUE".to_owned() + &"0".repeat(32))), "@")
-}
-
 fn answer(line: &str) -> String {
     match line.split(' ').collect::<Vec<_>>()[..] {
         ["links", text] => list(&links(&units(text)), " ", show),
@@ -83,7 +72,6 @@ fn answer(line: &str) -> String {
             });
             runs.join(",")
         }
-        ["template", values, text, links] => template(values, text, links == "1"),
         ["spans", code, text] => list(&marks(&units(text), &ranges(code)), ",", |mark| {
             format!("{}:{}:{}:{}", mark.open, mark.close, show(&mark.target), mark.end)
         }),
@@ -125,5 +113,5 @@ fn every_tool_answers_as_the_last_swift() {
         assert_eq!(answer(input), expected, "{input}");
         count += 1;
     }
-    assert_eq!(count, 5335);
+    assert_eq!(count, 5023);
 }
