@@ -32,6 +32,7 @@ public final class LoomCodeEditorView: LoomHostView {
     public private(set) var text = ""
     public var isEditable = true { didSet { if isEditable != oldValue { page.handle("allow", [.bool(isEditable)]) } } }
     public var changedLines: Set<Int> = [] { didSet { if changedLines != oldValue { page.handle("mark", [.list(changedLines.map(Value.int))]) } } }
+    public var appliedText: String? { didSet { if let appliedText { send("mark", appliedText) } else { page.handle("mark", [.list([])]) } } }
     public var theme: LoomTheme? { didSet { wearTheme() } }
 
     let page: LoomApplicationPage
@@ -155,7 +156,7 @@ public final class LoomCodeEditorView: LoomHostView {
         page.platformView.updateNow()
     }
 
-    func completionChanged() { page.handle("know", [.list(completionSource.libraryNames.map(Value.string))]) }
+    func completionChanged() { page.handle("know", [.list(completionSource.libraryNames.map(Value.string)), .list(completionSource.jsonItems.map(\.record))]) }
 
     public func insert(_ template: String, importing library: String? = nil) {
         guard isEditable else { return }
@@ -216,7 +217,7 @@ public final class LoomCodeEditorView: LoomHostView {
             page.handle("complete", [.int(first), values.last ?? .null, .int(range.location), .int(range.length), .list(offered.map(\.record))])
         case "choose" where offered.indices.contains(first):
             let item = offered[first], prefix = NSRange(location: values[1].asInt ?? 0, length: values[2].asInt ?? 0)
-            let (range, insert) = language == .loom ? completion.completionEdit(for: item, in: text, prefix: prefix) : (prefix, item.insert)
+            let (range, insert) = completion.completionEdit(for: item, in: text, prefix: prefix)
             page.handle("choose", [.int(range.location), .int(range.length), .string(insert), .bool(item.retriggerCompletion)])
         case "sign":
             let help = LoomCompletion.signatureHelp(text, cursor: first, data: indexedCompletion)

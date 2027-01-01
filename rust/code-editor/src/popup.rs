@@ -195,6 +195,8 @@ pub struct DocEntry {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompletionItem {
     pub label: String,
+    /// The text put in for the row, where the editor completes by itself.
+    pub insert: String,
     pub detail: String,
     pub kind: ItemKind,
     pub summary: String,

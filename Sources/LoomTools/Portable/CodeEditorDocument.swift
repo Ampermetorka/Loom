@@ -43,9 +43,9 @@ enum CodeEditorDocument {
     on open(part, isLast, language) { emit("opened", part, isLast, language) }
     on resize(across, down, advance) { emit("resized", across, down, advance) }
     on wear(isDark, colors, day, night) { emit("worn", isDark, colors, day, night) }
-    on know(libraries) { emit("known", libraries) }
+    on know(libraries, keys) { emit("known", libraries, keys) }
     on allow(edits) { emit("allowed", edits) }
-    on mark(lines) { emit("marked", lines) }
+    on mark(lines, isLast) { emit("marked", lines, isLast) }
     on diagnose(problems) { emit("diagnosed", problems) }
     on reveal(line, column) { emit("revealed", line, column) }
     on bring(library) { emit("imported", library) }
@@ -216,7 +216,7 @@ extension LoomDocEntry {
 
 extension LoomCompletionItem {
     var record: Value {
-        ["label": .string(label), "detail": .string(detail), "kind": .string(kind.rawValue), "summary": .string(summary), "access": orNull(access?.name),
+        ["label": .string(label), "insert": .string(insert), "detail": .string(detail), "kind": .string(kind.rawValue), "summary": .string(summary), "access": orNull(access?.name),
          "permission": orNull(permission), "doc": doc?.record ?? .null]
     }
 }

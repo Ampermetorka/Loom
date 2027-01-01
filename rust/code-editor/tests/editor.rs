@@ -873,3 +873,42 @@ fn the_next_match_is_found_while_the_search_field_has_the_keyboard() {
     page.shortcut(44, &["cmd"], false);
     assert_eq!((page.names(), page.text()), (vec!["pass"], "one two one two one"));
 }
+
+#[test]
+fn a_json_text_completes_without_asking_the_host() {
+    let keys = ["title", "theme", "id"].map(|label| record(&[("label", word(label)), ("insert", word(&format!("{label}!"))), ("kind", word("field"))]));
+    let mut page = Page::new("{}", 1, "json");
+    page.send("known", &[Value::list(Vec::new()), Value::list(keys.to_vec())]);
+    page.insert("\"t");
+    assert_eq!(page.told("complete"), None);
+    assert_eq!(page.list("completions").len(), 2);
+    page.press("down", &[]);
+    page.press("return", &[]);
+    assert_eq!(page.text(), "{\"theme!}");
+    assert!(page.told("choose").is_none() && page.told("sign").is_none() && page.list("completions").is_empty());
+    page.select(0, 0);
+    page.insert("a");
+    assert!(page.told("complete").is_none() && page.list("completions").is_empty());
+}
+
+#[test]
+fn the_lines_that_differ_from_the_applied_text_are_marked_after_every_edit() {
+    let mut page = Page::new("one\ntwo\nthree", 7, "plain");
+    let marks = |page: &Page| page.list("fills").iter().filter(|fill| field(fill, "w") == &Value::Double(3.)).count();
+    page.send("marked", &[word("one\ntwo\n"), Value::Bool(false)]);
+    page.send("marked", &[word("three"), Value::Bool(true)]);
+    assert_eq!(marks(&page), 0);
+    page.insert("!");
+    assert_eq!(marks(&page), 1);
+    page.insert("\nmore");
+    assert_eq!(marks(&page), 2);
+    page.open("one\ntwo\nthree", 0, "plain");
+    assert_eq!(marks(&page), 0);
+    page.insert("x");
+    page.send("marked", &[Value::list(Vec::new())]);
+    assert_eq!(marks(&page), 0);
+    page.insert("y");
+    assert_eq!(marks(&page), 0);
+    page.send("marked", &[Value::list(vec![Value::Int(2)])]);
+    assert_eq!(marks(&page), 1);
+}

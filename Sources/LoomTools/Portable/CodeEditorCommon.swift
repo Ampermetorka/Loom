@@ -42,21 +42,18 @@ extension LoomCodeEditorView {
 
     public var jsonCompletions: [LoomCompletionItem] {
         get { completionSource.jsonItems }
-        set { completionSource.jsonItems = newValue }
+        set {
+            completionSource.jsonItems = newValue
+            completionChanged()
+        }
     }
 
     var indexedCompletion: LoomCompletionData { completion }
 
     public func completions(_ text: String, cursor: Int) -> (range: NSRange, items: [LoomCompletionItem]) {
-        switch language {
-        case .loom:
-            let result = LoomCompletion.complete(text, cursor: cursor, data: indexedCompletion)
-            return (result.range, result.items)
-        case .json:
-            return CodeJSONCompletion.complete(text, cursor: cursor, items: jsonCompletions)
-        case .plain:
-            return (NSRange(location: cursor, length: 0), [])
-        }
+        guard language == .loom else { return (NSRange(location: cursor, length: 0), []) }
+        let result = LoomCompletion.complete(text, cursor: cursor, data: indexedCompletion)
+        return (result.range, result.items)
     }
 
     public static func changedLines(from old: String, to new: String) -> Set<Int> { CodeLineChanges.lines(from: old, to: new) }

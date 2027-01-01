@@ -130,6 +130,16 @@ final class PortableCodeEditorViewTests: XCTestCase {
         XCTAssertEqual(editor.text, "{\"title\"}")
     }
 
+    func testLinesOtherThanTheAppliedTextAreMarked() {
+        editor.appliedText = "one\ntwo"
+        put("one\ntwo", at: 7, .plain)
+        let unmarked = list("fills").count
+        type("!")
+        XCTAssertEqual(list("fills").count, unmarked + 1)
+        editor.appliedText = nil
+        XCTAssertEqual(list("fills").count, unmarked)
+    }
+
     func testUndoFallsBackToTheOwnerOnceTheTextHasNothingToUndo() {
         final class Owner: LoomUndoing {
             var events: [String] = []

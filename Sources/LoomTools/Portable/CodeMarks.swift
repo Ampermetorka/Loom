@@ -1,5 +1,4 @@
 import Foundation
-import LoomCompiler
 
 enum CodeLineChanges {
     static func lines(from old: String, to new: String) -> Set<Int> {
@@ -40,34 +39,5 @@ enum CodeLineChanges {
         let first = min(prefix + 1, after.count)
         let last = max(first, after.count - suffix)
         return Set(first...last)
-    }
-}
-
-enum CodeJSONCompletion {
-    static func complete(_ text: String, cursor: Int, items: [LoomCompletionItem]) -> (range: NSRange, items: [LoomCompletionItem]) {
-        let ns = text as NSString
-        guard cursor >= 0, cursor <= ns.length else {
-            return (NSRange(location: max(0, min(cursor, ns.length)), length: 0), [])
-        }
-        var i = cursor
-        while i > 0 {
-            let unit = ns.character(at: i - 1)
-            if unit == 10 || unit == 13 { break }
-            i -= 1
-        }
-        var start: Int?
-        while i < cursor {
-            let unit = ns.character(at: i)
-            i += 1
-            if unit == 34 {
-                start = start == nil ? i : nil
-            } else if unit == 92, start != nil {
-                i += 1
-            }
-        }
-        guard let start else { return (NSRange(location: cursor, length: 0), []) }
-        let range = NSRange(location: start, length: cursor - start)
-        let prefix = ns.substring(with: range).lowercased()
-        return (range, prefix.isEmpty ? items : items.filter { $0.label.lowercased().hasPrefix(prefix) })
     }
 }

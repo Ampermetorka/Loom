@@ -5,9 +5,9 @@ use crate::buffer::{CodeBuffer, Move};
 use crate::geometry::{Point, Rect, Size};
 use crate::highlight::{CodeTokenPages, Kind};
 use crate::layout::CodeLayout;
-use crate::marks::{CodeDiagnosticMarks, Diagnostic};
+use crate::marks::{CodeDiagnosticMarks, CodeJsonCompletion, CodeLineChanges, Diagnostic};
 use crate::matches::CodeMatches;
-use crate::popup::{CompletionList, EditorPopupLayout};
+use crate::popup::{CompletionItem, CompletionList, EditorPopupLayout};
 use crate::range::NsRange;
 use crate::text::{character_at, is_newline, string};
 use crate::typing::Syntax;
@@ -21,6 +21,7 @@ const INSET: Size = Size { width: 6., height: 8. };
 const ORIGIN: Point = Point { x: GUTTER + INSET.width, y: INSET.height };
 const OVERSCAN: usize = 24;
 const PART_UNITS: usize = 1 << 20;
+const MAXIMUM_COMPLETIONS: usize = 300;
 
 #[derive(Default)]
 pub struct EditorAnswer {
@@ -82,6 +83,9 @@ pub struct CodeEditor {
     caret: (f64, f64, bool),
     caret_moves: i64,
     changed_lines: BTreeSet<usize>,
+    /// The text in use, when the host wants the lines marked that differ from it.
+    applied: Option<String>,
+    json_items: Vec<CompletionItem>,
     colors: HashMap<String, String>,
     is_dark: bool,
     is_editable: bool,
@@ -126,6 +130,8 @@ impl Default for CodeEditor {
             caret: (0., 0., false),
             caret_moves: 0,
             changed_lines: BTreeSet::new(),
+            applied: None,
+            json_items: Vec::new(),
             colors: HashMap::new(),
             is_dark: false,
             is_editable: true,
@@ -176,16 +182,27 @@ impl CodeEditor {
                 self.publish(page);
             }
             "known" => {
-                self.libraries = items(value(0)).iter().map(|name| text(Some(name)).into()).collect();
-                self.highlight();
-                self.publish(page);
+                self.json_items = items(value(1)).iter().filter_map(read::item).collect();
+                let libraries = items(value(0)).iter().map(|name| text(Some(name)).into()).collect();
+                if libraries != self.libraries {
+                    self.libraries = libraries;
+                    self.highlight();
+                    self.publish(page);
+                }
             }
             "allowed" => {
                 self.is_editable = flag(value(0));
                 self.publish(page);
             }
             "marked" => {
-                self.changed_lines = items(value(0)).iter().map(|line| place(Some(line))).collect();
+                if value(0).is_some_and(|value| value.as_str().is_some()) {
+                    let Some(whole) = self.arrived(value(0), value(1)) else { return true };
+                    self.applied = Some(whole);
+                    self.mark_changes();
+                } else {
+                    self.applied = None;
+                    self.changed_lines = items(value(0)).iter().map(|line| place(Some(line))).collect();
+                }
                 self.publish(page);
             }
             "diagnosed" => {
@@ -208,7 +225,8 @@ impl CodeEditor {
             "pressed" => self.shortcut(whole(value(0)), items(value(1)), page),
             "owned" => self.has_owner = flag(value(0)),
             "completed" => {
-                self.completed(place(value(0)), flag(value(1)), self.range(value(2), value(3)), items(value(4)), page)
+                let found = items(value(4)).iter().filter_map(read::item).collect();
+                self.completed(place(value(0)), flag(value(1)), self.range(value(2), value(3)), found, page)
             }
             "chosen" => {
                 let range = self.range(value(0), value(1));
@@ -312,6 +330,7 @@ impl CodeEditor {
             _ => Syntax::Plain,
         };
         self.buffer.reset(text);
+        self.mark_changes();
         self.forget_diagnostics();
         self.goal = None;
         page.set("text", Value::string(text));
@@ -335,6 +354,12 @@ impl CodeEditor {
 
     fn relayout(&mut self) {
         self.layout = CodeLayout::new(&self.buffer, self.size.width - GUTTER - INSET.width * 2., self.layout.advance);
+    }
+
+    fn mark_changes(&mut self) {
+        if let Some(applied) = &self.applied {
+            self.changed_lines = CodeLineChanges::lines(applied, &self.buffer.text());
+        }
     }
 
     fn forget_diagnostics(&mut self) {
@@ -385,6 +410,7 @@ impl CodeEditor {
         self.goal = None;
         self.hide_hover(page);
         if let Some(edit) = edit {
+            self.mark_changes();
             self.forget_diagnostics();
             self.layout.replace(edit, &self.buffer);
             self.highlighted.replace(NsRange::new(edit.location, edit.removed), edit.inserted, self.buffer.units());
@@ -890,13 +916,23 @@ impl CodeEditor {
         if !self.is_editable || self.buffer.selection().length != 0 {
             self.publish(page);
         } else if is_forced || self.can_complete() {
-            page.tell("complete", vec![Value::Int(self.buffer.head() as i64), Value::Bool(is_forced)]);
+            let head = self.buffer.head();
+            match self.buffer.syntax {
+                Syntax::Loom => page.tell("complete", vec![Value::Int(head as i64), Value::Bool(is_forced)]),
+                Syntax::Json => {
+                    let (range, mut found) =
+                        CodeJsonCompletion::complete(&self.buffer.text(), head as i64, &self.json_items, |item| &item.label);
+                    found.truncate(MAXIMUM_COMPLETIONS);
+                    self.completed(head, is_forced, range, found, page);
+                }
+                Syntax::Plain => self.refresh_help(page),
+            }
         } else {
             self.refresh_help(page);
         }
     }
 
-    fn completed(&mut self, head: usize, is_forced: bool, range: NsRange, found: &[Value], page: &mut EditorAnswer) {
+    fn completed(&mut self, head: usize, is_forced: bool, range: NsRange, items: Vec<CompletionItem>, page: &mut EditorAnswer) {
         if head != self.buffer.head() || self.buffer.selection().length != 0 {
             return;
         }
@@ -909,7 +945,6 @@ impl CodeEditor {
             Some('"') => crate::is_in_string(units, head),
             _ => false,
         };
-        let items: Vec<_> = found.iter().filter_map(read::item).collect();
         let is_done = matches!(&items[..], [item] if loom_strings::equal(&item.label, &partial));
         if items.is_empty() || is_done || !is_forced && partial.is_empty() && !is_trigger {
             return self.refresh_help(page);
@@ -928,6 +963,11 @@ impl CodeEditor {
         let prefix = popup.list.range;
         if self.buffer.selection().length != 0 || self.buffer.head() != prefix.max() {
             return self.publish(page);
+        }
+        if self.buffer.syntax == Syntax::Json {
+            let insert = popup.list.item(index).map(|item| item.insert.clone()).unwrap_or_default();
+            self.edit(Then::Nothing, page, |buffer| buffer.insert_snippet(&insert, Some(prefix)));
+            return self.refresh_help(page);
         }
         page.tell("choose", [index, prefix.location as i64, prefix.length as i64].map(Value::Int).to_vec());
     }

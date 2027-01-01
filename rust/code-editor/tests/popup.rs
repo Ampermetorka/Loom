@@ -12,7 +12,7 @@ fn size(width: f64, height: f64) -> Size {
 }
 
 fn item(label: &str, kind: ItemKind, doc: Option<DocEntry>) -> CompletionItem {
-    CompletionItem { label: label.into(), detail: String::new(), kind, summary: String::new(), access: None, permission: None, doc }
+    CompletionItem { label: label.into(), insert: String::new(), detail: String::new(), kind, summary: String::new(), access: None, permission: None, doc }
 }
 
 fn doc(name: &str, kind: &str) -> DocEntry {

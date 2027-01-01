@@ -95,6 +95,7 @@ pub(super) fn item(record: &Value) -> Option<CompletionItem> {
     let value = |name| field(Some(record), name);
     Some(CompletionItem {
         label: text(value("label")).into(),
+        insert: text(value("insert")).into(),
         detail: text(value("detail")).into(),
         kind: ItemKind::named(text(value("kind")))?,
         summary: text(value("summary")).into(),
