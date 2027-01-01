@@ -17,8 +17,6 @@ enum Desktop {
     static var stayOnTop: (UInt32, Bool) -> Void = { loom_host_stay_on_top($0, $1) }
     static var limit: (UInt32, LoomWindowLimits) -> Void = { loom_host_limit_window($0, $1.hosted) }
     static var running: (@escaping () -> Bool) -> Bool = { $0() }
-    private static let hostWillTerminate = Notification.Name("LoomDesktop.hostWillTerminate")
-    static var willTerminate = hostWillTerminate
     static var steps: [Options.Step] = []
     static var element: String?
     static var tree: URL?
@@ -99,21 +97,15 @@ enum Desktop {
         } else {
             let title = screen.title
             let file = options.hasExplicitSize ? nil : options.place
-            main.start(at: file.flatMap(WindowPlace.init(contentsOf:)), minimumSize: options.minimumSize)
-            let finish = file.map { file in main.keepPlace { try $0.write(to: file) } }
+            if file != nil { main.place = nil }
+            main.start(at: nil, minimumSize: options.minimumSize)
             drivesFrames = true
-            defer {
-                drivesFrames = false
-                finish?()
-            }
+            defer { drivesFrames = false }
             return running {
                 #if os(Windows)
-                if file != nil, willTerminate == hostWillTerminate {
-                    loom_window_observe({ _, _, _, _ in }, { NotificationCenter.default.post(name: Desktop.hostWillTerminate, object: nil) })
-                }
                 defer { loom_host_hold_main_queue(true) }
                 #endif
-                return loom_host_run(title, width, height, { frame($0, $1, $2, $3) }, { mouse($0, $1, $2, $3, $4, $5) },
+                return loom_host_run(title, width, height, file?.path ?? "", { frame($0, $1, $2, $3) }, { mouse($0, $1, $2, $3, $4, $5) },
                                      scroll, { key($0, $1, $2) })
             }
         }

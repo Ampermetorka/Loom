@@ -2885,15 +2885,18 @@ pub fn loom_host_run(
     title: char_p::Ref<'_>,
     width: f32,
     height: f32,
+    place_file: char_p::Ref<'_>,
     frame: extern "C" fn(f32, f32, f32, f64),
     mouse: extern "C" fn(u32, f32, f32, u32, u32, u32),
     scroll: extern "C" fn(f32, f32, f32, f32, bool, u32),
     key: extern "C" fn(u32, u32, u32),
 ) -> bool {
-    run(title.to_str().to_owned(), [width, height], Hooks { frame, input: Some(Input { mouse, scroll, key }) })
+    let path = place_file.to_str();
+    let place_file = (!path.is_empty()).then(|| (path.into(), true));
+    run(title.to_str().to_owned(), [width, height], place_file, Hooks { frame, input: Some(Input { mouse, scroll, key }) })
 }
 
-pub(super) fn run(title: String, [width, height]: [f32; 2], hooks: Hooks) -> bool {
+pub(super) fn run(title: String, [width, height]: [f32; 2], place_file: Option<(std::path::PathBuf, bool)>, hooks: Hooks) -> bool {
     HOOKS.set(Some(hooks));
     loom_bridge::set_pointer_capture(super::pointer_lock::host_capture());
     #[cfg(target_os = "windows")]
@@ -2906,6 +2909,9 @@ pub(super) fn run(title: String, [width, height]: [f32; 2], hooks: Hooks) -> boo
         return false;
     };
     text::install_platform(platform.text_system());
+    if let Some((file, report_failure)) = place_file {
+        place::keep_file(file, report_failure);
+    }
     let app = gpui::Application::with_platform(platform).with_quit_mode(gpui::QuitMode::LastWindowClosed);
     app.run(move |cx: &mut App| {
         #[cfg(target_os = "windows")]
@@ -3001,6 +3007,7 @@ pub(super) fn run(title: String, [width, height]: [f32; 2], hooks: Hooks) -> boo
     });
     #[cfg(target_os = "linux")]
     super::pasteboard::keep();
+    place::finish_file();
     !REFUSED.get()
 }
 

@@ -3,30 +3,14 @@ import Foundation
 import LoomCore
 import LoomRenderer
 
-struct WindowPlace: Codable, Equatable {
-    enum State: String, Codable, CaseIterable { case normal, maximized, fullScreen }
+extension LoomWindowPlace {
+    enum State: UInt32 { case normal, maximized, fullScreen }
 
-    var frame: CGRect
-    var state = State.normal
-
-    init(frame: CGRect, state: State = .normal) { (self.frame, self.state) = (frame, state) }
-
-    init(_ place: LoomWindowPlace) {
-        frame = CGRect(x: Double(place.x), y: Double(place.y), width: Double(place.width), height: Double(place.height))
-        state = State.allCases.indices.contains(Int(place.state)) ? State.allCases[Int(place.state)] : .normal
+    init(frame: CGRect, state: State = .normal) {
+        self.init(state: state.rawValue, x: Float(frame.minX), y: Float(frame.minY), width: Float(frame.width), height: Float(frame.height))
     }
 
-    var hosted: LoomWindowPlace {
-        LoomWindowPlace(state: UInt32(State.allCases.firstIndex(of: state) ?? 0), x: Float(frame.minX), y: Float(frame.minY),
-                  width: Float(frame.width), height: Float(frame.height))
-    }
-
-    init?(contentsOf file: URL) {
-        guard let data = try? Data(contentsOf: file), let place = try? JSONDecoder().decode(Self.self, from: data) else { return nil }
-        self = place
-    }
-
-    func write(to file: URL) throws { try JSONEncoder().encode(self).write(to: file, options: .atomic) }
+    var frame: CGRect { CGRect(x: Double(x), y: Double(y), width: Double(width), height: Double(height)) }
 }
 
 extension LoomWindowLimits {
@@ -37,8 +21,8 @@ extension LoomWindowLimits {
 }
 
 extension HostWindow {
-    func start(at place: WindowPlace?, minimumSize: CGSize?) {
-        if let place { Desktop.placeWindow(id, place.hosted) }
+    func start(at place: LoomWindowPlace?, minimumSize: CGSize?) {
+        if let place { Desktop.placeWindow(id, place) }
         guard let minimumSize else { return }
         var limits = presented?.limits ?? LoomWindowLimits()
         limits.minimum = minimumSize
@@ -61,45 +45,12 @@ extension HostWindow {
         stage?.window.origin = corner
     }
 
-    func keepPlace(_ write: @escaping (WindowPlace) throws -> Void) -> () -> Void {
-        let queue = DispatchQueue(label: "loom.window.place")
-        var pending: DispatchWorkItem?
-        var warned = false
-        func save(_ place: WindowPlace) {
-            do { try write(place) } catch {
-                guard !warned else { return }
-                warned = true
-                Log.warn("cannot keep the place of the window: \(error)")
-            }
-        }
-
-        place = nil
-        placeChanged = { place in
-            pending?.cancel()
-            let work = DispatchWorkItem { save(place) }
-            pending = work
-            queue.asyncAfter(deadline: .now() + 0.3, execute: work)
-        }
-        let finish = { [self] in
-            guard placeChanged != nil else { return }
-            placeChanged = nil
-            pending?.cancel()
-            if let place { queue.sync { save(place) } }
-        }
-        let observer = NotificationCenter.default.addObserver(forName: Desktop.willTerminate, object: nil, queue: nil) { _ in finish() }
-        return {
-            NotificationCenter.default.removeObserver(observer)
-            finish()
-        }
-    }
-
-    func moved(to place: WindowPlace) {
-        guard place != self.place else { return }
+    func moved(to place: LoomWindowPlace) {
+        guard self.place?.state != place.state || self.place?.frame != place.frame else { return }
         let old = self.place ?? place
         self.place = place
         if old.frame.size == place.frame.size { movedBySystem() }
-        stage?.moved(fullScreen: place.state == .fullScreen)
-        placeChanged?(place)
+        stage?.moved(fullScreen: place.state == LoomWindowPlace.State.fullScreen.rawValue)
     }
 }
 

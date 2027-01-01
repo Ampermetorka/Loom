@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 use loom_gpui::runtime_render::DesktopMeasurer;
-use loom_gpui::program::{self, Anchor, Call, Document, FunctionKind, Glass, Input, MenuAnswer, MenuPage, MenuRow, MenuRows, Mouse, Note, OwnModels, Page, PictureSource, Place, Program};
+use loom_gpui::program::{self, Anchor, Call, Document, FunctionKind, Glass, Input, MenuAnswer, MenuPage, MenuRow, MenuRows, Mouse, Note, OwnModels, Page, PictureSource, Program};
 use loom_tools::{
     Record, Value,
     driver::{
@@ -9,7 +9,6 @@ use loom_tools::{
         models::read_models,
         options::{self, Button, Options, Step, USAGE},
     },
-    json,
     protocol::Fields,
     runner::{
         answers::{self, Cursors, Reply},
@@ -21,7 +20,7 @@ use loom_tools::{
     },
 };
 use std::{
-    cell::{Cell, RefCell},
+    cell::RefCell,
     collections::{BTreeMap, BTreeSet, HashSet},
     io::Write,
     path::{Path, PathBuf},
@@ -108,12 +107,6 @@ impl Talk {
         }
     }
 
-    fn keep(&self, file: &Path, place: Place) {
-        if let Err(error) = keep(file, place) {
-            self.note(format!("cannot keep the place of the window: {error}"));
-        }
-    }
-
     fn fail(&self, problem: String) {
         if self.is_window {
             warn(&problem);
@@ -164,8 +157,6 @@ struct Desktop {
     scripts: &'static BTreeMap<String, Value>,
     cursors: Cursors,
     update: Vec<(&'static str, Input<'static>)>,
-    place: Option<PathBuf>,
-    stands: Rc<Cell<Option<Place>>>,
     palettes: Option<Rc<[Palette; 2]>>,
 }
 
@@ -284,18 +275,6 @@ impl Program for Desktop {
         }
     }
 
-    fn moved(&mut self, page: &Page, place: Place) {
-        let Some(file) = self.place.clone() else { return };
-        let (stands, talk) = (self.stands.clone(), self.talk.clone());
-        stands.set(Some(place));
-        page.after(PLACE_DELAY, move |_| {
-            if stands.get() == Some(place) {
-                stands.take();
-                talk.keep(&file, place);
-            }
-        });
-    }
-
     fn darkened(&mut self, page: &Page, is_dark: bool) {
         if let Some(palettes) = &self.palettes {
             self.own = (self.pictures)(is_dark);
@@ -350,26 +329,6 @@ impl Program for Desktop {
             }
         }
     }
-}
-
-const PLACE_DELAY: f64 = 0.3;
-const STATES: [&str; 3] = ["normal", "maximized", "fullScreen"];
-
-fn kept(file: &Path) -> Option<Place> {
-    let place = json::parse(&std::fs::read_to_string(file).ok()?)?;
-    let [corner, size] = place.field("frame").as_list()? else { return None };
-    let pair = |value: &Value| Some([value.as_list()?.first()?.as_double()? as f32, value.as_list()?.get(1)?.as_double()? as f32]);
-    let ([x, y], [width, height]) = (pair(corner)?, pair(size)?);
-    let state = STATES.iter().position(|state| place.field("state").as_str() == Some(state))? as u32;
-    Some(Place { state, x, y, width, height })
-}
-
-fn keep(file: &Path, Place { state, x, y, width, height }: Place) -> std::io::Result<()> {
-    let state = STATES.get(state as usize).unwrap_or(&STATES[0]);
-    let [x, y, width, height] = [x, y, width, height].map(f64::from);
-    let draft = file.with_extension(format!("{}.draft", std::process::id()));
-    std::fs::write(&draft, format!(r#"{{"frame":[[{x},{y}],[{width},{height}]],"state":"{state}"}}"#))?;
-    std::fs::rename(draft, file)
 }
 
 struct Hands {
@@ -539,7 +498,7 @@ fn run(options: Options) -> Result<(), String> {
     let Ready { options, live, title, size, steps, models, sounds } = load(options)?;
     let size = size.map(|side| side as f32);
     let talk = Rc::new(Talk { is_verbose: options.is_verbose, is_window: options.shot.is_none(), ..Talk::default() });
-    let place = options.place.clone().filter(|_| !options.has_own_size);
+    let place = options.place.filter(|_| !options.has_own_size).map(|path| (path, options.is_verbose));
     let own = (live.pictures)(live.is_dark);
     let document = Document {
         bytes: live.bytes,
@@ -561,20 +520,12 @@ fn run(options: Options) -> Result<(), String> {
         menu: Some(MenuPage { bytes: menus::chrome()?.into(), environment: live.menu }),
         checks_words: !options.is_fixture && (options.shot.is_none() || std::env::var_os("DICPATH").is_some()),
     };
-    let stands = Rc::new(Cell::new(None));
-    let desktop = Desktop { opened: None, own, pictures: live.pictures, talk: talk.clone(), scripts: live.scripts, cursors: Cursors::default(), update: live.update, place: place.clone(), stands: stands.clone(), palettes: live.palettes };
+    let desktop = Desktop { opened: None, own, pictures: live.pictures, talk: talk.clone(), scripts: live.scripts, cursors: Cursors::default(), update: live.update, palettes: live.palettes };
     let Some(shot) = &options.shot else {
-        if let Some(place) = place.as_deref().and_then(kept) {
-            program::stand(place);
-        }
         if let Some(least) = options.least_size {
             program::keep_larger(least.map(|side| side as f32));
         }
-        let done = program::open(document, &title, size, desktop);
-        if let (Some(file), Some(stood)) = (&place, stands.take()) {
-            talk.keep(file, stood);
-        }
-        return done;
+        return program::open(document, &title, size, place, desktop);
     };
     let mut hands = Hands { steps, played: None, element: options.element.clone(), shown: None, elements: live.elements, measurer: options.tree.as_ref().map(|_| DesktopMeasurer::new(options.scale)), tree: None, talk: talk.clone() };
     let mut picture = program::picture(document, size, options.scale as f32, desktop, |index, page| hands.step(index as usize, page))?;

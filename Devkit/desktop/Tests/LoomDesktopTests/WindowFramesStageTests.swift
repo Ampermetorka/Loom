@@ -240,7 +240,7 @@ final class WindowFramesStageTests: LayerWindowTestCase {
             window.root.addSubview(view)
             second = try? DesktopStage(window, title: "Second")
             opened = second.map { stage in Desktop.makeWindow { _ in stage.show() } }
-            opened?.open("Second", size: window.frame.size, at: WindowPlace(frame: CGRect(x: 0, y: 0, width: 200, height: 100)), minimumSize: nil)
+            opened?.open("Second", size: window.frame.size, at: LoomWindowPlace(frame: CGRect(x: 0, y: 0, width: 200, height: 100)), minimumSize: nil)
             Desktop.front = opened
         }
         func stepBoth() {

@@ -65,7 +65,7 @@ final class PresentedWindows: LoomWindowPresenter {
             if floats && !window.isBorderless { host.interfaceScale = from.interfaceScale }
             host.workArea = from.workArea
             prepare(host, for: window)
-            host.open(window.title, size: window.frame.size, at: WindowPlace(frame: .zero, state: window.isShownFullScreen ? .fullScreen : .normal), minimumSize: nil)
+            host.open(window.title, size: window.frame.size, at: LoomWindowPlace(frame: .zero, state: window.isShownFullScreen ? .fullScreen : .normal), minimumSize: nil)
             if window.origin != .zero || floats || window.isBorderless { place(window, window.frame) }
         } catch {
             Log.warn("\(error)")
@@ -106,7 +106,7 @@ final class PresentedWindows: LoomWindowPresenter {
     }
 
     func place(_ window: LoomPresentedWindow, _ frame: CGRect) {
-        if let host = host(of: window) { Desktop.reframeWindow(host.id, WindowPlace(frame: frame).hosted) }
+        if let host = host(of: window) { Desktop.reframeWindow(host.id, LoomWindowPlace(frame: frame)) }
     }
 
     func setFullScreen(_ window: LoomPresentedWindow, _ full: Bool) { host(of: window)?.stage?.turn(fullScreen: full) }

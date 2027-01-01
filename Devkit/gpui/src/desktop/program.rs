@@ -22,6 +22,7 @@ pub use stage::runtime_render::OwnModels;
 use std::{
     cell::{Cell, RefCell},
     collections::VecDeque,
+    path::PathBuf,
     rc::Rc,
 };
 
@@ -533,14 +534,14 @@ fn hooks() -> window::Hooks {
     window::Hooks { frame, input: Some(input::hooks()) }
 }
 
-pub fn open(document: Document<'_>, title: &str, size: [f32; 2], program: impl Program + 'static) -> Result<(), String> {
+pub fn open(document: Document<'_>, title: &str, size: [f32; 2], place_file: Option<(PathBuf, bool)>, program: impl Program + 'static) -> Result<(), String> {
     let _shown = Shown;
     let page = Page::start(document, size, 1., false, Box::new(program))?;
     system::listen();
     page.follow_system(system::system());
     show(&page);
     super::place::loom_host_on_place(moved);
-    if window::run(title.to_owned(), size, hooks()) { Ok(()) } else { Err("the window did not open".into()) }
+    if window::run(title.to_owned(), size, place_file, hooks()) { Ok(()) } else { Err("the window did not open".into()) }
 }
 
 #[cfg(feature = "capture")]

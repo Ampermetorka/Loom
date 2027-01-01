@@ -39,6 +39,7 @@ pub fn watch(cx: &mut App) {
         if let Some(mut hook) = hook.take() {
             let _ = hook.UnhookWindowsHookEx();
         }
+        super::place::finish_file();
         if let Some(ending) = ENDING.get() {
             ending();
         }

@@ -31,8 +31,7 @@ final class HostWindow: LoomRenderWindow {
     var interfaceScale: CGFloat = 1 {
         didSet { if interfaceScale != oldValue { loom_host_scale_window(id, Float(interfaceScale)) } }
     }
-    var place: WindowPlace?
-    var placeChanged: ((WindowPlace) -> Void)?
+    var place: LoomWindowPlace?
     var wasClosed: (() -> Void)?
 
     private(set) lazy var frames = LoomWindowFrames(now: { LoomHostMotion.now() }) { [weak self] wait in
@@ -100,7 +99,7 @@ final class HostWindow: LoomRenderWindow {
         lastHandledScroll = -.infinity
     }
 
-    func open(_ title: String, size: CGSize, at place: WindowPlace?, minimumSize: CGSize?) {
+    func open(_ title: String, size: CGSize, at place: LoomWindowPlace?, minimumSize: CGSize?) {
         start(at: place, minimumSize: minimumSize)
         loom_host_open_window(id, title, Float(size.width), Float(size.height), floats, isBorderless)
     }
@@ -183,9 +182,9 @@ extension Desktop {
     static var onHold: (@escaping @convention(c) (Bool, Bool) -> Void) -> Void = { loom_host_on_hold($0) }
 
     static func followWindows() {
-        loom_host_on_place { Desktop.window.moved(to: WindowPlace($0)) }
+        loom_host_on_place { Desktop.window.moved(to: $0) }
         loom_host_on_corner { Desktop.window.stands(at: CGPoint(x: Double($0), y: Double($1))) }
-        loom_host_on_work_area { Desktop.windows[$0]?.workArea = WindowPlace($1).frame }
+        loom_host_on_work_area { Desktop.windows[$0]?.workArea = $1.frame }
         onHold { Desktop.window.stage?.hold($0, pulled: $1) }
         loom_host_on_window({ id in
             if let next = Desktop.windows[id] { Desktop.window = next }

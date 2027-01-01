@@ -22,7 +22,7 @@ extern "C" fn key(_: u32, _: u32, _: u32) {}
 #[test]
 fn a_start_without_a_display_ends_and_names_the_reason() {
     if env::var_os(CHILD).is_some() {
-        assert!(!loom_host_run(c"Nobody sees it".into(), 480., 320., frame, mouse, scroll, key));
+        assert!(!loom_host_run(c"Nobody sees it".into(), 480., 320., c"".into(), frame, mouse, scroll, key));
         return;
     }
     let (_, module) = module_path!().split_once("::").unwrap();

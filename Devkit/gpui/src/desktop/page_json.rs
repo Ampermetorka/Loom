@@ -70,9 +70,13 @@ impl<'a> Parts<'a> {
         (found.start != ValueStart::Null).then_some(found)
     }
 
+    pub(super) fn first(&self, wanted: &str) -> Option<&Json<'a>> {
+        self.0.iter().find(|(name, _)| name == wanted).map(|(_, found)| found)
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn list(&self, name: &str) -> Vec<Json<'a>> {
-        let list = self.get(name).and_then(|list| Self::inside(list.source, ValueStart::Array));
-        list.map_or_else(Vec::new, |list| list.0.into_iter().map(|(_, value)| value).collect())
+        self.get(name).and_then(Json::items).unwrap_or_default()
     }
 
     pub fn text(&self, name: &str) -> Option<String> {
@@ -93,11 +97,15 @@ impl<'a> Parts<'a> {
 }
 
 impl<'a> Json<'a> {
+    pub(super) fn items(&self) -> Option<Vec<Self>> {
+        let list = Parts::inside(self.source, ValueStart::Array)?;
+        Some(list.0.into_iter().map(|(_, value)| value).collect())
+    }
+
     pub fn parts(&self) -> Option<Parts<'a>> {
         Parts::read(self.source)
     }
 
-    #[cfg(any(target_os = "linux", test))]
     pub fn double(&self) -> Option<f64> {
         match self.start {
             ValueStart::Number(Number::Int(number)) => Some(number as f64),

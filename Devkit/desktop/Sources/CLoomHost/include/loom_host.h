@@ -271,6 +271,7 @@ static inline bool loom_panel_copy(uint32_t id, void *_Nonnull data, size_t leng
 void loom_panel_close(uint32_t id);
 
 bool loom_host_run(const char *_Nonnull title, float width, float height,
+                   const char *_Nonnull place_file,
                    void (*_Nonnull frame)(float width, float height, float scale, double time),
                    void (*_Nonnull mouse)(uint32_t kind, float x, float y, uint32_t button, uint32_t clicks, uint32_t modifiers),
                    void (*_Nonnull scroll)(float x, float y, float dx, float dy, bool precise, uint32_t modifiers),

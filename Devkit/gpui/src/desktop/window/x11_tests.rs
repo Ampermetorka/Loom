@@ -212,7 +212,7 @@ fn run_with<T: Send>(title: &str, mouse: extern "C" fn(u32, f32, f32, u32, u32, 
             let opened = desktop.window(title);
             check(&desktop, opened.window)
         });
-        assert!(loom_host_run(std::ffi::CString::new(title).unwrap().as_c_str().into(), 480., 320., frame, mouse, scroll, key));
+        assert!(loom_host_run(std::ffi::CString::new(title).unwrap().as_c_str().into(), 480., 320., c"".into(), frame, mouse, scroll, key));
         checked.join().unwrap()
     })
 }

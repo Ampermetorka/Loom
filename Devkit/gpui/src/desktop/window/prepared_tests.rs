@@ -29,7 +29,7 @@ fn platform_windows() -> Vec<usize> {
 
 fn runs() -> bool {
     loom_host_signal();
-    loom_host_run(c"Prepared".into(), 480., 320., frame, mouse, scroll, key)
+    loom_host_run(c"Prepared".into(), 480., 320., c"".into(), frame, mouse, scroll, key)
 }
 
 #[test]

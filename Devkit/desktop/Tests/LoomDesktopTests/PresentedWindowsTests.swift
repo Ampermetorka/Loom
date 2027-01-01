@@ -339,10 +339,10 @@ final class PresentedWindowsTests: XCTestCase {
     #endif
 
     func testAWindowKeepsItsStateWhileItIsHidden() throws {
-        var titles: [String] = [], places: [WindowPlace] = []
+        var titles: [String] = [], places: [LoomWindowPlace] = []
         let window = try window(), field = LoomHostView(frame: .zero)
         Desktop.retitle = { titles.append($0) }
-        (Desktop.placeWindow, Desktop.reframeWindow) = ({ places.append(WindowPlace($1)) }, { places.append(WindowPlace($1)) })
+        (Desktop.placeWindow, Desktop.reframeWindow) = ({ places.append($1) }, { places.append($1) })
         window.makeKeyAndOrderFront(nil)
         weak var first = presenter.host(of: window)?.stage
         window.makeFirstResponder(field)
@@ -354,8 +354,9 @@ final class PresentedWindowsTests: XCTestCase {
         let host = try show(window)
         draw(host)
         XCTAssertEqual(titles, ["Hidden"])
-        XCTAssertEqual(places, [WindowPlace(frame: .zero), WindowPlace(frame: .zero, state: .fullScreen)])
-        host.moved(to: WindowPlace(frame: window.frame))
+        XCTAssertEqual(places.map(\.state), [0, LoomWindowPlace.State.fullScreen.rawValue])
+        XCTAssertEqual(places.map(\.frame), [.zero, .zero])
+        host.moved(to: LoomWindowPlace(frame: window.frame))
         XCTAssertTrue(window.isShownFullScreen)
         XCTAssertTrue(window.focusTarget === field)
         XCTAssertTrue(window.isKeyWindow)
@@ -518,9 +519,9 @@ final class PresentedWindowsTests: XCTestCase {
 
     func testTheUserMovesAWindowAndTurnsItFullScreen() throws {
         let (window, host) = try shownWindow(drawFrame: true)
-        host.moved(to: WindowPlace(frame: CGRect(x: 30, y: 40, width: 100, height: 40)))
-        host.moved(to: WindowPlace(frame: CGRect(x: 30, y: 40, width: 100, height: 40), state: .fullScreen))
-        host.moved(to: WindowPlace(frame: CGRect(x: 30, y: 40, width: 100, height: 40)))
+        host.moved(to: LoomWindowPlace(frame: CGRect(x: 30, y: 40, width: 100, height: 40)))
+        host.moved(to: LoomWindowPlace(frame: CGRect(x: 30, y: 40, width: 100, height: 40), state: .fullScreen))
+        host.moved(to: LoomWindowPlace(frame: CGRect(x: 30, y: 40, width: 100, height: 40)))
         XCTAssertEqual(window.seen, ["shown", "full true", "full false"])
         XCTAssertEqual(window.isFullScreen, false)
     }
@@ -539,14 +540,14 @@ final class PresentedWindowsTests: XCTestCase {
 
     func testAWindowThatFillsItsScreenStandsAtTheCornerItIsSeenAt() throws {
         let (window, host) = try shownWindow(drawFrame: true), normal = CGRect(x: 230, y: 40, width: 100, height: 40)
-        for state in [WindowPlace.State.maximized, .fullScreen] {
+        for state in [LoomWindowPlace.State.maximized, .fullScreen] {
             host.stands(at: CGPoint(x: 230, y: 40))
-            host.moved(to: WindowPlace(frame: normal))
+            host.moved(to: LoomWindowPlace(frame: normal))
             host.stands(at: CGPoint(x: 200, y: 0))
-            host.moved(to: WindowPlace(frame: normal, state: state))
+            host.moved(to: LoomWindowPlace(frame: normal, state: state))
             XCTAssertEqual(window.origin, CGPoint(x: 200, y: 0))
             XCTAssertEqual(host.place?.frame, normal)
-            host.moved(to: WindowPlace(frame: normal))
+            host.moved(to: LoomWindowPlace(frame: normal))
             host.stands(at: CGPoint(x: 230, y: 40))
             XCTAssertEqual(window.origin, CGPoint(x: 230, y: 40))
         }
@@ -555,7 +556,7 @@ final class PresentedWindowsTests: XCTestCase {
     func testEveryWindowFollowsTheScaleOfTheApp() throws {
         let chat = try window(), picker = try window(), film = try window(), windows = [main, chat, picker, film]
         var placed: [CGRect] = []
-        Desktop.reframeWindow = { placed.append(WindowPlace($1).frame) }
+        Desktop.reframeWindow = { placed.append($1.frame) }
         defer { LoomWindowScale.shared.setPercent(100) }
         Desktop.main.workArea = .zero
         XCTAssertNil(main.visibleScreenFrame)
@@ -579,9 +580,9 @@ final class PresentedWindowsTests: XCTestCase {
         main.toggleFullScreen(nil)
         XCTAssertEqual(asked.map(\.0), [0])
         XCTAssertEqual(asked.map(\.1), [true])
-        Desktop.main.moved(to: WindowPlace(frame: CGRect(x: 5, y: 5, width: 300, height: 200)))
+        Desktop.main.moved(to: LoomWindowPlace(frame: CGRect(x: 5, y: 5, width: 300, height: 200)))
         XCTAssertTrue(main.isShownFullScreen)
-        Desktop.main.moved(to: WindowPlace(frame: CGRect(x: 5, y: 5, width: 300, height: 200), state: .fullScreen))
+        Desktop.main.moved(to: LoomWindowPlace(frame: CGRect(x: 5, y: 5, width: 300, height: 200), state: .fullScreen))
         XCTAssertEqual(main.seen, ["shown", "full true"])
         XCTAssertEqual(main.isFullScreen, true)
     }
@@ -762,13 +763,13 @@ final class PresentedWindowsTests: XCTestCase {
     func testMovesAndSizesAreHeardOnce() throws {
         let (window, host, _, _) = try film()
         var frames: [CGRect] = []
-        host.moved(to: WindowPlace(frame: window.frame))
+        host.moved(to: LoomWindowPlace(frame: window.frame))
         window.onFrameChange = { [weak window] in window.map { frames.append($0.frame) } }
         let byTheApp = CGRect(x: 90, y: 70, width: 320, height: 180), byTheUser = CGRect(x: 60, y: 50, width: 320, height: 180)
         window.setFrame(byTheApp, display: true)
         for frame in [byTheApp, byTheUser] {
             host.stands(at: frame.origin)
-            host.moved(to: WindowPlace(frame: frame))
+            host.moved(to: LoomWindowPlace(frame: frame))
         }
         draw(host, 400, 180)
         XCTAssertEqual(frames, [byTheApp, byTheUser, CGRect(x: 60, y: 50, width: 400, height: 180)])

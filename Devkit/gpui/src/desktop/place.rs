@@ -12,6 +12,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod file;
+pub(super) use file::{finish_file, keep_file};
+
 const PATIENCE: Duration = Duration::from_secs(1);
 const GRIP: f32 = 80.;
 const LEAST: f32 = 100.;
@@ -58,10 +61,16 @@ pub struct Kept {
     turning: Option<(bool, Instant)>,
 }
 
+#[derive(Clone, Copy, Default)]
+struct Report {
+    changed: Option<extern "C" fn(LoomWindowPlace)>,
+    keep_file: bool,
+}
+
 thread_local! {
     pub static SCREENS: RefCell<Vec<Screen>> = const { RefCell::new(Vec::new()) };
     static DISPLAY: Cell<Option<DisplayId>> = const { Cell::new(None) };
-    static CHANGED: Cell<Option<extern "C" fn(LoomWindowPlace)>> = const { Cell::new(None) };
+    static REPORT: Cell<Option<Report>> = const { Cell::new(None) };
     static MOVED: Cell<Option<extern "C" fn(f32, f32)>> = const { Cell::new(None) };
     static WORK_AREA: Cell<Option<extern "C" fn(u32, LoomWindowPlace)>> = const { Cell::new(None) };
     static STARTS: RefCell<HashMap<u32, Start>> = RefCell::default();
@@ -448,12 +457,17 @@ pub fn report(window: &Window, cx: &App) {
     {
         moved(corner.x.into(), corner.y.into());
     }
-    let Some(changed) = CHANGED.get() else { return };
+    let Some(report) = REPORT.get() else { return };
     let mut place = LoomWindowPlace::of(window.window_bounds());
     place.x -= f32::from(offset.x);
     place.y -= f32::from(offset.y);
     if LAST.replace(Some(place)) != Some(place) {
-        changed(place);
+        if report.keep_file && panes::current() == super::stay::MAIN {
+            file::moved(place, cx.background_executor());
+        }
+        if let Some(changed) = report.changed {
+            changed(place);
+        }
     }
 }
 
@@ -462,7 +476,7 @@ pub fn forget() {
     SCREENS.take();
     AREAS.take();
     DISPLAY.set(None);
-    CHANGED.set(None);
+    REPORT.set(None);
     LAST.set(None);
     MOVED.set(None);
     CORNER.set(None);
@@ -487,7 +501,14 @@ pub fn turn(window: &Window, asked: Option<bool>) {
 
 #[ffi_export]
 pub fn loom_host_on_place(changed: extern "C" fn(LoomWindowPlace)) {
-    CHANGED.set(Some(changed));
+    REPORT.update(|report| Some(Report { changed: Some(changed), ..report.unwrap_or_default() }));
+}
+
+fn report_file(keep_file: bool) {
+    REPORT.update(|report| {
+        let changed = report.and_then(|report| report.changed);
+        (keep_file || changed.is_some()).then_some(Report { changed, keep_file })
+    });
 }
 
 #[ffi_export]
@@ -723,14 +744,14 @@ mod tests {
         cx.run_until_parked();
         cx.update(|window, cx| {
             let id = window.display(cx).unwrap().id();
-            CHANGED.set(Some(changed));
+            loom_host_on_place(changed);
             MOVED.set(Some(corner));
             SCREENS.set(vec![screen(id, bounds(1920., 0., 1920., 1080.), -960.)]);
             moved(window, cx);
             SCREENS.take();
             moved(window, cx);
         });
-        CHANGED.set(None);
+        REPORT.set(None);
         MOVED.set(None);
         assert_eq!(TOLD.take(), [[1960., 20.], [1960., 20.], [1000., 20.], [1000., 20.]]);
     }
@@ -1011,7 +1032,7 @@ mod tests {
         cx.update(|window, cx| {
             report(window, cx);
             report(window, cx);
-            CHANGED.set(Some(changed));
+            loom_host_on_place(changed);
             window.set_bounds(bounds(1920., -400., 400., 300.), None);
         });
         cx.run_until_parked();
@@ -1021,7 +1042,7 @@ mod tests {
             window.toggle_fullscreen();
             report(window, cx);
         });
-        CHANGED.set(None);
+        REPORT.set(None);
         MOVED.set(None);
         LAST.set(None);
         CORNER.set(None);
@@ -1039,7 +1060,7 @@ mod tests {
         }
         TURNING.set(None);
         LAST.set(None);
-        CHANGED.set(Some(changed));
+        loom_host_on_place(changed);
         let mut cx = TestAppContext::single();
         let window = cx.add_window(|_, _| gpui::Empty);
         cx.update_window(window.into(), |_, window, cx| {
@@ -1056,7 +1077,7 @@ mod tests {
             report(window, cx);
         })
         .unwrap();
-        CHANGED.set(None);
+        REPORT.set(None);
         LAST.set(None);
         assert_eq!(GOT.take(), [0, 2, 0]);
     }
