@@ -1236,6 +1236,7 @@ impl Report {
                             layout: &page,
                             display: &display,
                             access: &[],
+                            navigation: &Default::default(),
                             viewport: size,
                             tooltip,
                             edit_menus: Default::default(),

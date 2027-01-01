@@ -54,6 +54,7 @@ impl Screen<'_> {
                 layout: &self.viewport.page,
                 display: &games.display,
                 access: &[],
+                navigation: &Default::default(),
                 viewport: self.viewport.size,
                 tooltip: None,
                 edit_menus: [None, None],

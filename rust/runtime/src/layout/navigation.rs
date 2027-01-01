@@ -79,7 +79,7 @@ struct Navigation {
 }
 
 #[derive(Default)]
-pub(crate) struct Navigations {
+pub struct Navigations {
     next: u64,
     moving: HashMap<u64, Navigation>,
     landed: Vec<(u64, bool)>,

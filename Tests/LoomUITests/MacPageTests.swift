@@ -1893,6 +1893,46 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertNotEqual(first[0], first[2])
     }
 
+    func testAFlightLandsOnARowThatJoinsTheEndOfAListOnBothPages() throws {
+        runFrames()
+        let document = try LoomCompiler.compile("""
+            state rows = [1, 2, 3, 4, 5, 6, 7, 8]
+            state got = 0
+            state fly = 0
+            ScrollView(anchor: .bottom) {
+                LazyVStack(spacing: 0) {
+                    for k in rows key k {
+                        VStack { Rect().fill("#208040").frame(width: 200, height: 40) }.fillWidth().frame(height: 40)
+                            .onFlight { got = k }
+                            .flightTarget(fly == k ? "send" : "", hold: 0.25)
+                            .transition(.insertion(.move(edge: .bottom)))
+                    }
+                }.fillWidth()
+            }.fillWidth().fillHeight().id("list")
+            """)
+        LoomFlights.reduceMotion = { false }
+        defer { LoomFlights.reduceMotion = LoomFlights.defaultReduceMotion }
+        for choice in ["off", "flight"] {
+            let app = LoomApplicationPage(id: "flight", document: document, context: context(.light, choice), initialState: [:],
+                                          frame: CGRect(x: 0, y: 0, width: 300, height: 160), images: nil, trust: .app)
+            let host = try XCTUnwrap(app.platformView as? any LoomPageView), window = self.window(host.frame, host)
+            defer { LoomFlights.cancel("send", in: window, animated: false); app.page?.close(); window.close() }
+            (host.rigidListRows, host.structuralAnimation) = (true, 0.3)
+            host.setScrollInsets(top: 20, bottom: 30)
+            app.startSources()
+            host.updateNow()
+            XCTAssertTrue(LoomFlights.launch(LoomFlightLaunch(id: "send", frame: CGRect(x: 10, y: 5, width: 80, height: 20), timeout: 5), in: window))
+            host.set("fly", LoomApp.Value.int(9))
+            host.holdRows(in: "list", at: LoomScrollPosition(key: .int(8), offset: 90))
+            host.set("rows", LoomApp.Value.list((1 ... 9).map { .int($0) }))
+            host.updateNow()
+            XCTAssertEqual(host.value(of: "got"), LoomApp.Value.int(0), choice)
+            host.jumpRows(in: "list", to: 1000, duration: 0.3)
+            host.updateNow()
+            XCTAssertEqual(host.value(of: "got"), LoomApp.Value.int(9), choice)
+        }
+    }
+
     func testAFlightLandsTheSameWayOnBothPages() throws {
         let document = try LoomCompiler.compile("""
             state rows = [1]

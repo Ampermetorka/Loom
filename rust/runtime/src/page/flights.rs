@@ -279,18 +279,22 @@ pub fn flight_handler(session: &Session<'_>, mut at: u32) -> Option<u32> {
     }
 }
 
+fn ahead(snapshot: &Snapshot<'_, '_>, scroll: u32) -> f64 {
+    snapshot.navigation.flight(snapshot.layout.identity(scroll)).map_or(0., |flight| flight.to - snapshot.layout.layout.tree.offset(scroll).y)
+}
+
 fn at_bottom(snapshot: &Snapshot<'_, '_>, element: u32) -> bool {
     let tree = &snapshot.layout.layout.tree;
     tree.anchors_bottom(element)
         && tree
             .scroll(element)
-            .is_some_and(|scroll| scroll.content.height - tree.n(element).frame.height - scroll.offset.y <= 0.5)
+            .is_some_and(|scroll| scroll.content.height - tree.n(element).frame.height - scroll.offset.y - ahead(snapshot, element) <= 0.5)
 }
 
 pub fn place(snapshot: &Snapshot<'_, '_>, at: usize, known: Option<&HashSet<u64>>) -> Option<(Frame, bool)> {
     let tree = &snapshot.layout.layout.tree;
     let element = snapshot.layout.element(at)?;
-    let frame = frame_on_page(tree, element);
+    let mut frame = frame_on_page(tree, element);
     let mut exposed = true;
     let mut ancestor = element;
     while ancestor != NIL {
@@ -304,6 +308,7 @@ pub fn place(snapshot: &Snapshot<'_, '_>, at: usize, known: Option<&HashSet<u64>
             let mut viewport = frame_on_page(tree, ancestor);
             viewport.y += scroll.inset_top;
             viewport.height -= scroll.inset_top + scroll.inset_bottom;
+            frame.y -= ahead(snapshot, ancestor);
             exposed &= accepts(frame, viewport);
             if tree.anchors_bottom(ancestor)
                 && let Some(known) = known

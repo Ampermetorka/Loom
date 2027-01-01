@@ -777,6 +777,7 @@ pub(super) fn rasterize_screen(
         layout: &screen.viewport.page,
         display: &display,
         access: &[],
+        navigation: &Default::default(),
         effects: &[],
         viewport: size,
         tooltip: None,
