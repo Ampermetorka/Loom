@@ -13,6 +13,7 @@ pub(crate) struct Tile {
     height: usize,
     kind: u32,
     stale: bool,
+    pixels: LoomBridgeAnswer,
 }
 
 pub(crate) fn open() -> LoomBridgeAnswer {
@@ -49,6 +50,14 @@ pub(crate) fn next(id: u64) -> Tile {
             width,
             height,
             kind: if changed { 4 } else { 5 },
+            pixels: if changed {
+                crate::bytes(|| {
+                    let mut out = vec![0u8; width.checked_mul(height)?.checked_mul(4)?];
+                    t.read(key, &mut out).then_some(out)
+                })
+            } else {
+                LoomBridgeAnswer::default()
+            },
             ..Default::default()
         },
         None => Tile { stale: t.stale(), ..Default::default() },

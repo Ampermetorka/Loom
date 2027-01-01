@@ -295,7 +295,6 @@ crate::border! {
     answer loom_doc_index = crate::compiler::documentation::index;
     answer loom_doc_query = crate::compiler::documentation::query;
     answer loom_shader_source = crate::shader::metal_source;
-    answer loom_shader_diagnostic = crate::shader::metal_diagnostic;
     answer loom_page_compile_plan = crate::page::compile_plan;
     answer loom_color_transform = crate::page::color::transform;
     answer loom_markdown_rich = crate::markdown::rich;
@@ -492,19 +491,6 @@ numbers!(Cluster Glyph Layout Pen);
 extern "C" fn loom_vector_table_open(bytes: *const u8, length: usize) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || {
         lend(bytes, length, crate::vectors::table_open)
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_vector_table_names(
-    table: u64,
-    bytes: *const u8,
-    length: usize,
-) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        lend(bytes, length, |bytes| {
-            crate::vectors::table_names(table, bytes)
-        })
     })
 }
 
@@ -3698,13 +3684,6 @@ extern "C" fn loom_picture_tiles_painted(id: u64, canvas: u64) {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_picture_tiles_read(id: u64, key: u64, out: *mut u8, length: usize) -> u32 {
-    fill(no_input(), 0, out, length, |_, out| {
-        crate::picture_layer::tiles::with(id, |t| t.read(key, out))
-    })
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_picture_context_render(packet: *const u8, length: usize) -> LoomBridgeAnswer {
     guard(REFUSED_ANSWER, || {
         lend(packet, length, |bytes| {
@@ -4131,12 +4110,10 @@ control_calls! {
         if overlaps(matched,count,removed,old) || overlaps(matched,count,places,length) || overlaps(removed,old,places,length) { return 0; }
         lend_written(matched,count,|m|lend_written(removed,old,|r|lend_written(places,length,|p|Some(crate::page::merge::merge(m?,r?,p?))))).unwrap_or_default()
     };
-    fn loom_style_features(input:*const u8,len:usize) -> LoomBridgeAnswer = FAILED_ANSWER, lend(input,len,|b| b.map_or(REFUSED_ANSWER,crate::page::style::features));
     fn loom_style_edges(id:u16,n:f64,sides:crate::page::style::Edges) -> crate::page::style::Edges = Default::default(), crate::page::style::edges(id,n,sides);
     fn loom_style_scalar(id:u16,n:f64) -> f64 = f64::NAN, crate::page::style::scalar(id,n);
     fn loom_style_choice(id:u16,text:*const u8,len:usize) -> u8 = 0, code_text(text,len,0,|s|crate::page::style::choice(id,s));
     fn loom_style_extent(text:*const u8,len:usize) -> crate::page::style::Extent = Default::default(), code_text(text,len,Default::default(),crate::page::style::extent);
-    fn loom_style_drop_kinds(input:*const u8,len:usize) -> u8 = 7, lend(input,len,|b| b.map_or(7,crate::page::style::drop_kinds));
     fn loom_style_node(name:*const u8,len:usize) -> u8 = u8::MAX, code_text(name,len,u8::MAX,crate::page::style::node);
     fn loom_style_property(name:*const u8,len:usize) -> u16 = u16::MAX, code_text(name,len,u16::MAX,crate::page::style::property);
     fn loom_style_kind_flags(id:u8) -> u16 = 0, crate::page::style::kind_flags(id);

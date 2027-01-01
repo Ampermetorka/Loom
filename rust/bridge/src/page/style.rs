@@ -1,7 +1,6 @@
-use super::{LoomBridgeAnswer, bytes};
 use loom_compiler::{NodeKind, PropKey};
 use loom_runtime::{
-    controls::{drops::DropKinds, page::elastic_edges},
+    controls::page::elastic_edges,
     environment::Color,
     layout::{
         page::affects_layout,
@@ -233,59 +232,8 @@ fn elastic(text: &str) -> u8 {
     u8::from(!top) << 1 | u8::from(!bottom)
 }
 
-pub(crate) fn drop_kinds(input: &[u8]) -> u8 {
-    super::input::packet(input, |value| Some(DropKinds::parse(value).bits()))
-        .unwrap_or(DropKinds::ALL.bits())
-}
-
 fn alignment(text: &str) -> u8 {
     AlignCode::new(Input::Text(text)).bits()
-}
-
-fn tags(value: loom_runtime::session::Input<'_>) -> Option<String> {
-    use loom_runtime::session::Input;
-    let mut joined = String::new();
-    let mut add = |tag: &str| {
-        if tag.len() == 4
-            && tag.bytes().all(|b| b.is_ascii_alphanumeric())
-            && !joined.split(',').any(|known| known == tag)
-        {
-            if !joined.is_empty() {
-                joined.push(',');
-            }
-            joined.push_str(tag);
-        }
-    };
-    match value {
-        Input::Text(text) => {
-            for tag in text.split(',') {
-                add(tag.trim_matches(|c| {
-                    matches!(
-                        c,
-                        '\t' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
-                            ..='\u{200b}' | '\u{202f}' | '\u{205f}' | '\u{3000}'
-                    )
-                }));
-            }
-        }
-        Input::List(items) => {
-            for item in items {
-                if let Input::Text(tag) = item {
-                    add(tag);
-                }
-            }
-        }
-        _ => return None,
-    }
-    Some(joined)
-}
-
-pub(crate) fn features(input: &[u8]) -> LoomBridgeAnswer {
-    bytes(|| {
-        super::input::packet(input, tags)
-            .filter(|s| !s.is_empty())
-            .map(String::into_bytes)
-    })
 }
 
 fn design(name: &str) -> u8 {
@@ -297,28 +245,6 @@ fn design(name: &str) -> u8 {
         "app" => 5,
         _ => 0,
     }
-}
-
-#[test]
-fn features_keep_order_and_only_trim_a_comma_list() {
-    use loom_runtime::session::Input::{Int, List, Text};
-    assert_eq!(
-        tags(Text(" cv09 ,ss02,cv09,ss03\n,☃a")).as_deref(),
-        Some("cv09,ss02")
-    );
-    assert_eq!(tags(Text("ss01, tnum")).as_deref(), Some("ss01,tnum"));
-    assert_eq!(tags(Text(" cv09 ,ss01 ")).as_deref(), Some("cv09,ss01"));
-    assert_eq!(
-        tags(List(&[
-            Text(" ss01"),
-            Text("liga"),
-            Int(1),
-            Text("ss02"),
-            Text("liga")
-        ]))
-        .as_deref(),
-        Some("liga,ss02")
-    );
 }
 
 #[test]
@@ -486,7 +412,7 @@ fn style_names_have_one_meaning() {
     assert_eq!(extent("1100%").percent, 10.);
     assert!(extent("-1%").percent.is_nan());
     assert_eq!(extent("fill").length, f64::INFINITY);
-    use loom_runtime::session::Input::{Int, List, Text};
+    use loom_runtime::{controls::drops::DropKinds, session::Input::{Int, List, Text}};
     for (kinds, bits) in [(Text("files, images"), 3), (List(&[Text("file"), Text("string"), Int(42)]), 5), (List(&[Text("file,image")]), 7)] {
         assert_eq!(DropKinds::parse(kinds).bits(), bits);
     }

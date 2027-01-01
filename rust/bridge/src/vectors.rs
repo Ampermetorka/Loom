@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use crate::{DONE, FAILED, LoomBridgeAnswer, REFUSED_ANSWER, bytes, find, keep, with};
+use crate::{DONE, FAILED, LoomBridgeAnswer, REFUSED_ANSWER, bytes, keep, with};
 use loom_vectors::{
     table::{self, Entry, MAX_ENTRIES, Scaling, TableIndex, scaling_of_svg},
     text_path::{Cluster, TextPath},
@@ -84,8 +84,6 @@ pub(crate) struct LoomVectorTableEntry {
     pub(crate) found: bool,
 }
 
-const EMPTY_ANSWER: LoomBridgeAnswer = LoomBridgeAnswer::empty(DONE);
-
 fn error(message: String) -> LoomBridgeAnswer {
     let mut answer = bytes(|| Some(message.into_bytes()));
     if answer.state == DONE {
@@ -102,25 +100,6 @@ pub(crate) fn table_open(input: Option<&[u8]>) -> LoomBridgeAnswer {
         Ok(index) => keep(TableIndex::len, || Some(index)),
         Err(message) => error(message),
     }
-}
-
-pub(crate) fn table_names(id: u64, input: Option<&[u8]>) -> LoomBridgeAnswer {
-    let Some(input) = input else {
-        return REFUSED_ANSWER;
-    };
-    let Some(table) = find::<TableIndex>(id) else {
-        return REFUSED_ANSWER;
-    };
-    let names = table.names(input);
-    if names.is_empty() {
-        return EMPTY_ANSWER;
-    }
-    let mut out = Vec::with_capacity(names.iter().map(|name| 1 + name.len()).sum());
-    for name in names {
-        out.push(name.len() as u8);
-        out.extend_from_slice(name.as_bytes());
-    }
-    bytes(|| Some(out))
 }
 
 pub(crate) fn table_lookup(
@@ -622,6 +601,7 @@ fn read_words(head: &LoomVectorHead, words: &[u32], picture: &mut Picture) -> Op
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::find;
 
     #[test]
     fn the_path_buffer_holds_the_letters_then_the_whole_turn() {
@@ -924,9 +904,6 @@ mod tests {
         let opened = table_open(Some(&encoded));
         assert_eq!((opened.state, opened.reason, opened.length), (DONE, 0, 2));
 
-        let names_raw = take_answer(table_names(opened.id, Some(&encoded)));
-        assert_eq!(names_raw, b"\x01K\x06z.icon");
-
         let hit_k = table_lookup(opened.id, Some(&encoded), Some(b"K"));
         assert!(hit_k.found);
         assert_eq!(hit_k.scaling, 0);
@@ -965,7 +942,6 @@ mod tests {
 
         assert!(crate::free(opened.id));
         assert!(!table_lookup(opened.id, Some(&encoded), Some(b"K")).found);
-        assert_eq!(table_names(opened.id, Some(&encoded)).state, crate::REFUSED);
 
         let empty_encoded = take_answer(table_encode(Some(&pack_encode_input(&[]))));
         let empty_open = table_open(Some(&empty_encoded));
@@ -973,7 +949,6 @@ mod tests {
             (empty_open.state, empty_open.reason, empty_open.length),
             (DONE, 0, 0)
         );
-        assert!(take_answer(table_names(empty_open.id, Some(&empty_encoded))).is_empty());
         assert!(crate::free(empty_open.id));
 
         let dup = table_encode(Some(&pack_encode_input(&[

@@ -123,16 +123,6 @@ pub(crate) fn metal_source(build: u64, input: &[u8]) -> LoomBridgeAnswer {
     })
 }
 
-pub(crate) fn metal_diagnostic(length: u64, input: &[u8]) -> LoomBridgeAnswer {
-    bytes(|| {
-        let (file, log) = str::from_utf8(input)
-            .ok()?
-            .split_at_checked(length.try_into().ok()?)?;
-        let (line, column, message) = loom_compiler::shader::diagnostic(log, file)?;
-        Some(format!("{line}\n{column}\n{message}").into_bytes())
-    })
-}
-
 type Shader = Arc<Program>;
 
 const MAX_WORDS: usize = 2 << 20;

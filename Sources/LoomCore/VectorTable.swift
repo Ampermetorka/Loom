@@ -39,16 +39,20 @@ public final class LoomVectorTable {
     public let count: Int
 
     public var names: [String] {
-        guard count > 0, let raw = try? rust.use({ try loom_vector_table_names($0, bytes, bytes.count).bytes() }) else { return [] }
-        var out: [String] = [], at = 0
+        guard count > 0, bytes.count >= 8 else { return [] }
+        var out: [String] = [], at = 8
         out.reserveCapacity(count)
-        while at < raw.count {
-            let length = Int(raw[at]); at += 1
-            guard length <= raw.count - at else { break }
-            out.append(String(decoding: raw[at ..< at + length], as: UTF8.self))
-            at += length
+        while at < bytes.count {
+            let n = Int(bytes[at]); at += 1
+            guard n + 5 <= bytes.count - at else { break }
+            let start = n >= 3 && bytes[at] == 0xef && bytes[at + 1] == 0xbb && bytes[at + 2] == 0xbf ? at + 3 : at
+            out.append(String(decoding: bytes[start ..< at + n], as: UTF8.self))
+            at += n + 1
+            let body = UInt32(bytes[at]) | UInt32(bytes[at + 1]) << 8 | UInt32(bytes[at + 2]) << 16 | UInt32(bytes[at + 3]) << 24
+            guard let step = Int(exactly: body), step <= bytes.count - at - 4 else { break }
+            at += 4 + step
         }
-        return out
+        return out.sorted()
     }
 
     public static let scalingAttribute = "data-loom-scaling"

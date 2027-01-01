@@ -13,12 +13,7 @@ public struct LoomShaderInfo: Equatable {
     package var checked: LoomShaderProgram?
 
     public init(name: String, kind: String, argCount: Int, colorArgs: [Int], source: String, line: Int) {
-        self.name = name
-        self.kind = kind
-        self.argCount = argCount
-        self.colorArgs = colorArgs
-        self.source = source
-        self.line = line
+        (self.name, self.kind, self.argCount, self.colorArgs, self.source, self.line) = (name, kind, argCount, colorArgs, source, line)
     }
 
     public var value: Value {
@@ -69,12 +64,15 @@ public enum LoomShaderCode {
     }
 
     public static func firstError(_ log: String, file: String = "screen.loom") -> (line: Int, column: Int, message: String)? {
-        let input = Array(file.utf8) + log.utf8
-        guard let reply = try? loom_shader_diagnostic(UInt64(file.utf8.count), input, input.count).bytes() else { return nil }
-        let parts = reply.split(separator: 10, maxSplits: 2, omittingEmptySubsequences: false)
-        guard parts.count == 3, let line = Int(String(decoding: parts[0], as: UTF8.self)),
-              let column = Int(String(decoding: parts[1], as: UTF8.self)) else { return nil }
-        return (line, column, String(decoding: parts[2], as: UTF8.self))
+        let digits = { (s: Substring.UTF8View) in !s.isEmpty && s.allSatisfy { $0 >= 48 && $0 <= 57 } }; var at = log.startIndex
+        while let hit = log.range(of: file.isEmpty ? ":" : file, options: .literal, range: at ..< log.endIndex) {
+            at = hit.upperBound
+            guard let rest = file.isEmpty ? log[at...] : log[at...].utf8.first == 58 ? log[log.utf8.index(after: at)...] : nil,
+                  let c = rest.utf8.firstIndex(of: 58), let e = rest.range(of: ": error: ", options: .literal, range: rest.utf8.index(after: c) ..< rest.endIndex),
+                  digits(rest[..<c].utf8), digits(rest[rest.utf8.index(after: c) ..< e.lowerBound].utf8) else { continue }
+            return (Int(rest[..<c]) ?? 0, Int(rest[rest.utf8.index(after: c) ..< e.lowerBound]) ?? 0, String(decoding: rest[e.upperBound...].utf8.prefix { $0 != 10 }, as: UTF8.self))
+        }
+        return nil
     }
 
     public static let header = String(program([]).dropLast())

@@ -27,7 +27,6 @@ typedef struct { double x, y; } LoomVectorPoint;
 typedef struct { uint32_t index, start, length; uint8_t scaling; bool found; } LoomVectorTableEntry;
 
 LoomBridgeAnswer loom_vector_table_open(const uint8_t *_Nonnull bytes, size_t length);
-LoomBridgeAnswer loom_vector_table_names(uint64_t table, const uint8_t *_Nonnull bytes, size_t length);
 LoomVectorTableEntry loom_vector_table_lookup(uint64_t table, const uint8_t *_Nonnull bytes, size_t length, const uint8_t *_Nonnull name, size_t name_length);
 LoomBridgeAnswer loom_vector_table_encode(const uint8_t *_Nonnull input, size_t length);
 

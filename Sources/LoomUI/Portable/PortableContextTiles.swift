@@ -39,17 +39,16 @@ final class LoomContextPaintTiles {
                 layers[tile.key] = nil
             case LOOM_TILE_CLEAR:
                 layers[tile.key]?.contents = nil
-            case LOOM_TILE_UPDATE, LOOM_TILE_SHOW:
+            case LOOM_TILE_UPDATE:
+                guard let bytes = try? tile.pixels.bytes() else { continue }
                 let layer = layers[tile.key] ?? SimpleLayer()
-                if tile.kind == LOOM_TILE_UPDATE || layer.contents == nil {
-                    var bytes = [UInt8](repeating: 0, count: tile.width * tile.height * 4)
-                    guard loom_picture_tiles_read(tiles.id, tile.key, &bytes, bytes.count) == LOOM_BRIDGE_DONE else { continue }
-                    layer.contentsScale = scale
-                    layer.frame = tile.frame.rect
-                    layer.contents = LoomBitmap.image(bytes, width: tile.width, height: tile.height, bytesPerRow: tile.width * 4, space: LoomRasterSpace.sRGB)
-                    layers[tile.key] = layer
-                }
+                layer.contentsScale = scale
+                layer.frame = tile.frame.rect
+                layer.contents = LoomBitmap.image(bytes, width: tile.width, height: tile.height, bytesPerRow: tile.width * 4, space: LoomRasterSpace.sRGB)
+                layers[tile.key] = layer
                 if layer.contents != nil { shown.append(layer) }
+            case LOOM_TILE_SHOW:
+                if let layer = layers[tile.key], layer.contents != nil { shown.append(layer) }
             default: isStale = tile.stale; return shown
             }
         }

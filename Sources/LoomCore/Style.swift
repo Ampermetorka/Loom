@@ -114,22 +114,10 @@ public enum ColorRef: Hashable {
         return color
     }
 
-    public static func shaded(_ c: ColorRef, _ factor: Double) -> ColorRef? {
-        transform("shade", c.packet, .double(factor))
-    }
-
-    public static func mixed(_ a: ColorRef, _ b: ColorRef, _ amount: Double) -> ColorRef? {
-        transform("mix", a.packet, b.packet, .double(amount))
-    }
-
-    public static func withAlpha(_ c: ColorRef, _ alpha: Double) -> ColorRef? {
-        transform("fixed", c.packet, .double(alpha))
-    }
-
-    public static func mixedGenericRGB(_ from: ColorRef, _ to: ColorRef, _ fraction: Double, hsb: Bool = false) -> ColorRef {
-        transform(hsb ? "hsb" : "rgb", from.packet, to.packet, .double(fraction)) ?? from
-    }
-
+    public static func shaded(_ c: ColorRef, _ factor: Double) -> ColorRef? { transform("shade", c.packet, .double(factor)) }
+    public static func mixed(_ a: ColorRef, _ b: ColorRef, _ amount: Double) -> ColorRef? { transform("mix", a.packet, b.packet, .double(amount)) }
+    public static func withAlpha(_ c: ColorRef, _ alpha: Double) -> ColorRef? { transform("fixed", c.packet, .double(alpha)) }
+    public static func mixedGenericRGB(_ from: ColorRef, _ to: ColorRef, _ fraction: Double, hsb: Bool = false) -> ColorRef { transform(hsb ? "hsb" : "rgb", from.packet, to.packet, .double(fraction)) ?? from }
     public static func hsl(_ h: Double, _ s: Double, _ l: Double, _ a: Double = 1) -> UInt32 {
         guard case let .rgba(value) = transform("hsl", .double(h), .double(s), .double(l), .double(a)) else { return 0 }
         return value
@@ -192,9 +180,23 @@ public enum LoomFontFeatures {
     private static var names = [""], ids: [String: UInt16] = [:]
 
     public static func set(of v: Value) -> UInt16 {
-        let bytes = LoomRustPacket(v).bytes
-        guard let text = try? loom_style_features(bytes, bytes.count).bytes(), !text.isEmpty else { return 0 }
-        let name = String(decoding: text, as: UTF8.self)
+        var tags: [Substring] = []
+        let add: (Substring) -> Void = { tag in
+            if tag.utf8.count == 4, tag.utf8.allSatisfy({ ($0 >= 48 && $0 <= 57) || ($0 >= 65 && $0 <= 90) || ($0 >= 97 && $0 <= 122) }), !tags.contains(tag) { tags.append(tag) }
+        }
+        let trim: (Unicode.Scalar) -> Bool = { $0 == "\t" || $0 == " " || $0 == "\u{a0}" || $0 == "\u{1680}" || ($0 >= "\u{2000}" && $0 <= "\u{200b}") || $0 == "\u{202f}" || $0 == "\u{205f}" || $0 == "\u{3000}" }
+        switch v {
+        case let .string(s):
+            for var part in s.unicodeScalars.split(whereSeparator: { $0 == "," }) {
+                while let f = part.first, trim(f) { part = part.dropFirst() }
+                while let l = part.last, trim(l) { part = part.dropLast() }
+                add(Substring(part))
+            }
+        case let .list(items): for item in items { if case let .string(s) = item { add(s[...]) } }
+        default: return 0
+        }
+        guard !tags.isEmpty else { return 0 }
+        let name = tags.joined(separator: ",")
         lock.lock(); defer { lock.unlock() }
         if let id = ids[name] { return id }
         guard names.count < 1024 else { return 0 }
@@ -227,13 +229,7 @@ public struct FontSpec: Hashable {
     }
 
     @inlinable public init(style: String? = nil, size: CGFloat? = nil, weight: String? = nil, monospaced: Bool? = nil, digits: Bool? = nil, lineHeightBits: UInt16 = 0, design: UInt8 = 0, features: String? = nil) {
-        self.style = style
-        self.size = size
-        self.weight = weight
-        self.monospaced = monospaced
-        self.digits = digits
-        self.lineHeightBits = lineHeightBits
-        self.design = design
+        (self.style, self.size, self.weight, self.monospaced, self.digits, self.lineHeightBits, self.design) = (style, size, weight, monospaced, digits, lineHeightBits, design)
         self.featureSet = features.map { LoomFontFeatures.set(of: .string($0)) } ?? 0
     }
 
@@ -287,10 +283,7 @@ public struct FontSpec: Hashable {
 public struct Insets: Hashable {
     public var top: CGFloat = 0, leading: CGFloat = 0, bottom: CGFloat = 0, trailing: CGFloat = 0
     public init(top: CGFloat = 0, leading: CGFloat = 0, bottom: CGFloat = 0, trailing: CGFloat = 0) {
-        self.top = top
-        self.leading = leading
-        self.bottom = bottom
-        self.trailing = trailing
+        (self.top, self.leading, self.bottom, self.trailing) = (top, leading, bottom, trailing)
     }
     public var horizontal: CGFloat { leading + trailing }
     public var vertical: CGFloat { top + bottom }
@@ -596,10 +589,6 @@ struct RareLayout: StylePart {
     private mutating func ownFx() -> StyleBox<RareFx> { own(\.fx) }
     private mutating func ownText() -> StyleBox<RareText> { own(\.text) }
     private mutating func ownControl() -> StyleBox<RareControl> { own(\.control) }
-    private mutating func ownAccess() -> StyleBox<RareAccess> { own(\.access) }
-    private mutating func ownMotion() -> StyleBox<RareMotion> { own(\.motion) }
-    private mutating func ownInteract() -> StyleBox<RareInteract> { own(\.interact) }
-    private mutating func ownLayout() -> StyleBox<RareLayout> { own(\.layout) }
     private mutating func ownChart() -> StyleBox<RareChart> {
         let control = ownControl()
         var chart: StyleBox<RareChart>?
@@ -627,19 +616,19 @@ struct RareLayout: StylePart {
     }
     subscript<T: Equatable>(dynamicMember part: WritableKeyPath<RareAccess, T>) -> T {
         @inline(__always) get { rare?.v.access?.v[keyPath: part] ?? RareAccess.defaults[keyPath: part] }
-        @inline(__always) set { if rare?.v.access != nil || newValue != RareAccess.defaults[keyPath: part] { ownAccess().v[keyPath: part] = newValue } }
+        @inline(__always) set { if rare?.v.access != nil || newValue != RareAccess.defaults[keyPath: part] { own(\.access).v[keyPath: part] = newValue } }
     }
     subscript<T: Equatable>(dynamicMember part: WritableKeyPath<RareMotion, T>) -> T {
         @inline(__always) get { rare?.v.motion?.v[keyPath: part] ?? RareMotion.defaults[keyPath: part] }
-        @inline(__always) set { if rare?.v.motion != nil || newValue != RareMotion.defaults[keyPath: part] { ownMotion().v[keyPath: part] = newValue } }
+        @inline(__always) set { if rare?.v.motion != nil || newValue != RareMotion.defaults[keyPath: part] { own(\.motion).v[keyPath: part] = newValue } }
     }
     subscript<T: Equatable>(dynamicMember part: WritableKeyPath<RareInteract, T>) -> T {
         @inline(__always) get { rare?.v.interact?.v[keyPath: part] ?? RareInteract.defaults[keyPath: part] }
-        @inline(__always) set { if rare?.v.interact != nil || newValue != RareInteract.defaults[keyPath: part] { ownInteract().v[keyPath: part] = newValue } }
+        @inline(__always) set { if rare?.v.interact != nil || newValue != RareInteract.defaults[keyPath: part] { own(\.interact).v[keyPath: part] = newValue } }
     }
     subscript<T: Equatable>(dynamicMember part: WritableKeyPath<RareLayout, T>) -> T {
         @inline(__always) get { rare?.v.layout?.v[keyPath: part] ?? RareLayout.defaults[keyPath: part] }
-        @inline(__always) set { if rare?.v.layout != nil || newValue != RareLayout.defaults[keyPath: part] { ownLayout().v[keyPath: part] = newValue } }
+        @inline(__always) set { if rare?.v.layout != nil || newValue != RareLayout.defaults[keyPath: part] { own(\.layout).v[keyPath: part] = newValue } }
     }
     subscript<T: Equatable>(dynamicMember part: WritableKeyPath<RareChart, T>) -> T {
         @inline(__always) get { rare?.v.control?.v.chart?.v[keyPath: part] ?? RareChart.defaults[keyPath: part] }
@@ -1139,8 +1128,14 @@ public enum DropKinds {
     public static let names: [(String, UInt8)] = [("files", files), ("image", image), ("text", text), ("app", app)]
 
     public static func parse(_ v: Value) -> UInt8 {
-        let bytes = LoomRustPacket(v).bytes
-        return loom_style_drop_kinds(bytes, bytes.count)
+        let bit: (Substring) -> UInt8 = { $0 == "files" || $0 == "file" ? files : $0 == "image" || $0 == "images" ? image : $0 == "text" || $0 == "string" ? text : $0 == "app" ? app : 0 }
+        var mask: UInt8 = 0
+        switch v {
+        case let .string(s): for p in s.unicodeScalars.split(whereSeparator: { $0 == "," || $0 == " " }) { mask |= bit(Substring(p)) }
+        case let .list(items): for item in items { if case let .string(s) = item { mask |= bit(s[...]) } }
+        default: break
+        }
+        return mask == 0 ? all : mask
     }
 
     public static func list(_ mask: UInt8) -> Value {
