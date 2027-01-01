@@ -62,6 +62,7 @@ const COPY_SHIFT: u32 = 24;
 const EFFECT: u32 = SHOWN_LETTERS | CONTROL_RESOURCE;
 const TEXT_KEY: u16 = 0;
 const INK_KEY: u16 = 18;
+const SPANS_KEY: u16 = 125;
 const ALIGN_KEY: u16 = 28;
 const DIRECTION_KEY: u16 = 257;
 const VALUE_KEY: u16 = 30;
@@ -846,6 +847,12 @@ pub(super) fn text_rows(page: &Snapshot<'_, '_>, instance: u32, text: &str, area
     Some(bytes)
 }
 
+pub(crate) fn suffixed_text(page: &Snapshot<'_, '_>, instance: u32, text: &str, align: Align, (at, ink): (usize, [f64; 4])) -> Option<Vec<u8>> {
+    let mut bytes = Vec::new();
+    append_rows(page.session, instance, Some((text, None)), None, false, Rows::Suffixed(align, at, ink), &mut bytes)?;
+    Some(bytes)
+}
+
 pub(super) struct HostedMotion {
     pub enter: Option<HostedSide>,
     pub exit: Option<HostedSide>,
@@ -908,7 +915,7 @@ impl HandedMotion {
 }
 
 /// `Target` is an element with the actions and slots that a host connects to it.
-enum Rows { Element, Label(Align), Target(Option<(f64, HandedMotion)>), Press, Counter, Inspection { alone: bool } }
+enum Rows { Element, Label(Align), Suffixed(Align, usize, [f64; 4]), Target(Option<(f64, HandedMotion)>), Press, Counter, Inspection { alone: bool } }
 
 const LEVELS: u32 = 512;
 
@@ -1026,7 +1033,7 @@ fn append_rows(
                 }
                 for p in slice {
                     if counter && (matches!(p.key, 27 | 131..=134 | 145 | 216 | 271) || p.key == 28 && moved.is_some() || p.key == 53 && p.value != Value::Bool(true)) { continue; }
-                    if matches!(rows, Rows::Label(_)) && matches!(p.key, ALIGN_KEY | DIRECTION_KEY) { continue; }
+                    if matches!(rows, Rows::Label(_) | Rows::Suffixed(..)) && matches!(p.key, ALIGN_KEY | DIRECTION_KEY) { continue; }
                     if p.key == ITEMS_KEY && matches!(rows, Rows::Inspection { .. }) { continue; }
                     if p.action.is_none() && !replaced(p.key) && (matches!(rows, Rows::Inspection { .. })
                         || !(is_text && p.key == DIRECTION_KEY || is_drawn_still && drawn_on_parent(p.key)))
@@ -1070,7 +1077,24 @@ fn append_rows(
                     w.byte(5)?;
                     w.string(text)?;
                 }
-                if let Rows::Label(align) = rows {
+                if let (Rows::Suffixed(_, at, ink), Some((text, _))) = (&rows, letters) {
+                    count = count.checked_add(1)?;
+                    w.put(&SPANS_KEY.to_le_bytes())?;
+                    w.byte(6)?;
+                    w.count(2)?;
+                    for (part, ink) in [(text.get(..*at)?, None), (text.get(*at..)?, Some(ink))] {
+                        w.fields(1 + usize::from(ink.is_some()))?;
+                        w.string("text")?;
+                        w.byte(5)?;
+                        w.string(part)?;
+                        if let Some([r, g, b, a]) = ink.map(|ink| ink.map(|c| (c * 255.).round() as u8)) {
+                            w.string("color")?;
+                            w.byte(5)?;
+                            w.string(&format!("#{r:02x}{g:02x}{b:02x}{a:02x}"))?;
+                        }
+                    }
+                }
+                if let Rows::Label(align) | Rows::Suffixed(align, ..) = rows {
                     count = count.checked_add(1)?;
                     w.put(&ALIGN_KEY.to_le_bytes())?;
                     w.byte(5)?;

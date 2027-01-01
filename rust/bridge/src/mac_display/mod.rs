@@ -2903,6 +2903,7 @@ impl Presenter {
                             }
                             let [role, size, weight_name, limit] = font;
                             let single_line = simple && values.integer(limit) == Some(1) && !node.name.contains(['\r', '\n']);
+                            let suffix = field.as_ref().and_then(|label| Some((label.align, label.suffix?)));
                             let field_lines = field.and_then(|label| label.lines);
                             style.args[2] = f64::from(field_lines.map_or(single_line, |lines| lines.single_line()));
                             let name = |v| if let Value::String(i) = v { values.string(i).unwrap_or("") } else { "" };
@@ -2962,6 +2963,11 @@ impl Presenter {
                                     _ => 0.,
                                 };
                                 style.radii[3] = duration;
+                            }
+                            if let (Some((align, suffix)), Some(resources)) = (suffix, labels.as_deref_mut()) {
+                                style.flags |= SHAPED_TEXT;
+                                node.resource = s.layout.theme.generation();
+                                node.resource_instance = resources.keep(crate::page::host::suffixed_text(&s, cmd.instance, &node.name, align, suffix)?)?;
                             }
                             let rolls = last(173) != Value::Null;
                             let roll = if rolls { s.layout.text_roll(cmd.element) } else { None };
@@ -4708,6 +4714,33 @@ fn the_direct_mac_host_centers_a_single_line_in_the_field() {
     let [_, y, _, height] = label.1.style.frame;
     assert_eq!(height, 16.);
     assert_eq!(y + height / 2., frame.y + frame.height / 2.);
+    assert!(crate::free(page));
+}
+
+#[test]
+fn the_suffix_of_a_field_is_drawn_in_the_ink_of_a_hint() {
+    use crate::page::{Output, element_into, host::tests::hosted_document, motion_tests, step};
+
+    let page = motion_tests::hosted(hosted_document(&motion_tests::test_document(r#"
+        state name = "news"
+        VStack { TextField("", text: $name).prefix("@").suffix("bot").frame(width: 240, height: 16)
+            TextField("", text: $name).frame(width: 240, height: 16) }
+    "#), 1));
+    assert_eq!(step(page, Some(&motion_tests::packet(None, None)), Output::Advance).state, crate::DONE);
+    let mut presenter = Presenter::default();
+    presenter.direct_controls = true;
+    let tree = crate::page::with_display(page, |s, labels| {
+        labels.direct = true;
+        presenter.collect_frame(s, 2., &mut None, Some(labels))
+    }).flatten().unwrap();
+    let field = |text: &str| tree.nodes.iter().find(|(_, n)| n.style.kind == 9 && n.name == text).unwrap().1.resource_instance;
+    assert_eq!(field("news"), 0);
+    let mut bytes = [0; 512];
+    let answer = element_into(page, field("@newsbot"), &mut bytes);
+    assert_eq!(answer.state, crate::DONE);
+    let leaf = String::from_utf8_lossy(&bytes[..answer.length]).into_owned();
+    let (typed, suffix) = leaf.split_once("@news").and_then(|(_, rest)| rest.rsplit_once("bot")).unwrap();
+    assert!(!typed.contains("color") && suffix.contains("color"), "{leaf:?}");
     assert!(crate::free(page));
 }
 
