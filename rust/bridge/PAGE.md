@@ -2,8 +2,6 @@
 
 Include loom_page.h. Open the compiled document and keep the returned id for the window. Trust codes 0, 1 and 2 select untrusted, user and bundled app documents. The host chooses the trust level and grants library access. Each loom_page_advance applies an event batch in order and scrolls. Copy an answer with loom_bridge_read and release its id with loom_bridge_free. Release the page id when the window closes. A malformed command packet returns REFUSED before the turn. A failed running turn retires the page.
 
-The host can read page metadata and its bound state slots in one batch after a changed frame. Pass an LPI1 list [includeMetadata, slotIndices] to loom_page_observe. The result starts with LPO1, the u64 frame revision, the typed document metadata or null, then a u32 slot count and one typed value per requested index in request order. This covers host bindings such as widthState, heightState, ready and childPagesState. An observation leaves pending effects and the revision intact.
-
 To edit the rows of a list in place, send event [7, slot, fieldOrNull, generationOrNull, operations]. Operations are [0, at, record] to insert, [1, key, record, atOrNull] to update, [2, key, fieldsRecord, atOrNull] to patch, [3, key, atOrNull] to remove, [4, key, to, fromOrNull] to move and [5, at, count, records] to replace count rows from a position without looking at keys. An optional index is a lookup hint. A null generation identifies a direct host write. For a handler published by a subscription, send [8, slot, generation, handlerName, arguments]. The live runtime ignores deliveries from retired generations.
 
 ## Input

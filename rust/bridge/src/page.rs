@@ -3105,22 +3105,7 @@ pub(crate) fn observe(id: u64, request: Option<&[u8]>) -> LoomBridgeAnswer {
                     _ => None,
                 };
             }
-            let &[Input::Bool(metadata), slots] = request else {
-                return queries::answer(id, live, request, reason);
-            };
-            let slots = list(slots)?;
-            let snapshot = live.page.snapshot().ok()?;
-            let session = snapshot.session;
-            let values = session.values();
-            let mut w = frame::Writer(b"LPO1".to_vec());
-            w.put(&snapshot.revision.to_le_bytes())?;
-            let meta = metadata.then_some(session.document().meta).flatten();
-            w.value(values, meta.unwrap_or(loom_runtime::model::Value::Null), 0)?;
-            w.count(slots.len())?;
-            for &slot in slots {
-                w.value(values, *session.state().get(integer::<usize>(slot)?)?, 0)?;
-            }
-            Some(w.0)
+            queries::answer(id, live, request, reason)
         })
     })
 }
