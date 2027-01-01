@@ -855,6 +855,7 @@ fn the_first_span_sets_the_line_height_of_measured_spans() {
             "text.measure([\"ab\", [\"text\": \"cd\", \"size\": 30]], 13)",
             "text.measure([[\"text\": \"ab\", \"font\": [\"size\": 24]]], 13)",
             "text.measure([[\"text\": \"ab\", \"size\": 24]], [\"weight\": \"medium\"])",
+            "text.measure(mixed, nil, 40)",
             "map(text.clusters(mixed, 13, 40), c => c.top)",
             "map(text.clusters(mixed, 13, 40), c => c.baseline)",
             "map(text.clusters(mixed, 13, 40, 1), c => c.size)",
@@ -871,6 +872,7 @@ fn the_first_span_sets_the_line_height_of_measured_spans() {
         plain_first,
         record,
         weight,
+        no_base,
         tops,
         baselines,
         sizes,
@@ -898,6 +900,7 @@ fn the_first_span_sets_the_line_height_of_measured_spans() {
     assert_eq!(plain_first[1..], [small.1, 1.]);
     assert_eq!(record, [thin.0, thin.1, 1.]);
     assert_eq!(weight, [large.0, height, 1.]);
+    assert_eq!(no_base, measure);
     assert_eq!(tops, [0., 0., 0., height, height]);
     assert_eq!(sizes.last(), Some(&24.));
     near(
