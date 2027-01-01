@@ -2103,15 +2103,8 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
     private var hasHoverColor: Bool { Self.buttonFeedback && Self.buttonHoverFallback || pointerCensus.contains(.hoverColor) }
     private func updateHover(_ p: CGPoint?) {
         followRustHover(p)
-        var found = LoomHoverTargets(.init(in: runtime, color: hasHoverColor, content: false, segments: false).subtracting(.action))
-        if let p, !found.isComplete {
-            for (e, local) in hits(at: p) {
-                found.take(e, at: local, hasFeedback: { $0.defaultHoverFeedback }, changesContent: { _ in false }, hasGlass: { _ in false })
-                if found.isComplete { break }
-            }
-            found.drop(where: isBusy)
-        }
-        setHovered(found.color?.element)
+        let color = hasHoverColor ? p.flatMap { p in hits(at: p).first { !$0.0.style.disabled && ($0.0.style.hoverColor != nil || $0.0.defaultHoverFeedback) }?.0 } : nil
+        setHovered(color.flatMap { isBusy($0) ? nil : $0 })
     }
 
     func refreshHover(scrolled _: Element) {
@@ -2307,9 +2300,6 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
     func openLink(_ e: Element, _ target: String) { _ = runtime.openLink(target, from: e) }
 
     static func cursor(named name: String) -> NSCursor? { LoomHostCursor.named(name) }
-    func textCursor(at p: CGPoint) -> NSCursor? { textCursorName(at: p).flatMap(LoomHostCursor.named) }
-    func textActionCursor(at p: CGPoint) -> NSCursor? { textActionCursorName(at: p).flatMap(LoomHostCursor.named) }
-    func elementCursor(at p: CGPoint) -> NSCursor? { elementCursorName(at: p).flatMap(LoomHostCursor.named) }
 
     public func textAction(at point: CGPoint) -> (id: String, payload: Value, frame: CGRect, cursor: NSCursor)? {
         if !rustDeferredLayout { prepareInput() }
@@ -2320,12 +2310,15 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
 
     func resolvedCursor(at p: CGPoint) -> NSCursor? {
         if let cursor = keyEntryCursorName(at: p).flatMap(LoomHostCursor.named) { return cursor }
-        if let pointerCursor { return textActionCursor(at: p) ?? pointerCursor(p) }
+        if let pointerCursor { return textActionHit(at: p).map { LoomHostCursor.named($0.cursor) ?? .pointingHand } ?? pointerCursor(p) }
+        let point = projectedPoint(fromView: p), hidden = spoiler(at: p) != nil, action = textActionHit(at: p)?.cursor
+        let hasLink = link(at: p) != nil, field = lazyField(at: p) != nil, selectable = pointerCensus.contains(.selectableText) && selectableText(at: p) != nil
         if let page = rustPage, page.isLive {
-            return page.cursor(at: projectedPoint(fromView: p), buttons: Self.buttonPointer, hidden: spoiler(at: p) != nil, action: textActionHit(at: p)?.cursor,
-                               link: link(at: p) != nil, field: lazyField(at: p) != nil, selectable: pointerCensus.contains(.selectableText) && selectableText(at: p) != nil).flatMap(LoomHostCursor.named)
+            return page.cursor(at: point, buttons: Self.buttonPointer, hidden: hidden, action: action, link: hasLink, field: field, selectable: selectable).flatMap(LoomHostCursor.named)
         }
-        return textCursor(at: p) ?? elementCursor(at: p)
+        var reader = runtime.request([.string("cursor"), .double(point.x), .double(point.y), .bool(Self.buttonPointer), .bool(hidden),
+                                      action.map(Value.string) ?? .null, .bool(hasLink), .bool(field), .bool(selectable)], observing: true)
+        return reader?.text().flatMap { $0.isEmpty ? nil : LoomHostCursor.named($0) }
     }
 
     private func updateLinkCursor(_ cursor: NSCursor?) {

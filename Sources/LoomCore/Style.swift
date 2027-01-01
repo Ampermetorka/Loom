@@ -484,7 +484,6 @@ struct RareInteract: StylePart {
     var onPage: Int32? = nil
     var hoverImage: String = ""
     var stateFlags: UInt8 = 0
-    var cursor: String = ""
     var onDrop: Int32? = nil
     var onDropHover: Int32? = nil
     var onFocus: Int32? = nil
@@ -983,7 +982,6 @@ struct RareLayout: StylePart {
         case .pressImage: setStateLook(1, !v.text.isEmpty)
         case .hoverTint: setStateLook(2, ColorRef(v) != nil)
         case .pressTint: setStateLook(4, ColorRef(v) != nil)
-        case .cursor: self.cursor = v.text
         case .secure: self.secure = v.isTruthy
         case .smoothFonts: self.smoothFonts = v.isTruthy
         case .hardEdges: self.hardEdges = v.isTruthy
@@ -1002,7 +1000,7 @@ struct RareLayout: StylePart {
         case .chartType: self.chartType = v.text
         case .chartOptions: self.chartOptions = v
         case .onAppear, .onDisappear, .onFlight, .rowSpacing: break
-        case .minWidth, .minCellWidth, .cellHeight, .blobs, .glassWave, .priority, .justify, .position, .twist, .clockwise, .cancelIcon, .inset, .cutout, .animated, .force, .ceilShares, .alignsOverflow, .pixelCenter, .counterKerned, .counterReversed, .counterCount, .compact, .origin, .step, .loading, .rasterize, .svg, .knob, .swallowsScroll, .scrollBinding, .geometryBinding, .hoverPoint, .glassSize, .tooltip, .loadMore, .series, .axisX, .chartRange, .chartVisible, .flightSource, .progress, .iconOffset, .badge, .margin, .marginH, .marginV, .marginTop, .marginBottom, .marginLeading, .marginTrailing, .blocksPaging, .focusable: break
+        case .minWidth, .minCellWidth, .cellHeight, .blobs, .glassWave, .priority, .justify, .position, .twist, .clockwise, .cancelIcon, .inset, .cutout, .animated, .force, .ceilShares, .alignsOverflow, .pixelCenter, .counterKerned, .counterReversed, .counterCount, .compact, .origin, .step, .loading, .rasterize, .svg, .knob, .swallowsScroll, .scrollBinding, .geometryBinding, .hoverPoint, .glassSize, .tooltip, .loadMore, .series, .axisX, .chartRange, .chartVisible, .flightSource, .progress, .iconOffset, .badge, .margin, .marginH, .marginV, .marginTop, .marginBottom, .marginLeading, .marginTrailing, .blocksPaging, .focusable, .cursor: break
         case .flightTarget:
             let id: String? = switch v { case let .string(name): name; case let .record(fields): fields["id"]?.asString; default: nil }
             self.flightTargetId = id?.isEmpty == false ? id : nil
