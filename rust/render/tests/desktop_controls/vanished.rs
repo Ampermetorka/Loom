@@ -70,6 +70,23 @@ fn a_drag_of_a_disabled_or_busy_control_changes_nothing() {
 }
 
 #[test]
+fn a_step_slider_that_disappeared_forgets_the_step_under_the_pointer() {
+    for dragged in [false, true] {
+        for gone in ["", "removed", "removed parent", "hidden", "hidden parent", "disabled", "busy"] {
+            let mut screen = open(CONTROLS[5]);
+            screen.down(if dragged { 15. } else { 185. }, 47.);
+            if dragged {
+                screen.drag_to(185., 47.);
+            }
+            screen.vanish(gone, 0.1);
+            screen.up(185., 47.);
+            screen.frame_at(1.);
+            assert_eq!(screen.take().len(), usize::from(gone.is_empty()), "{gone} {dragged}");
+        }
+    }
+}
+
+#[test]
 fn a_drag_goes_on_when_the_slider_is_no_longer_busy() {
     let mut screen = open(CONTROLS[0]);
     screen.down(15., 47.);

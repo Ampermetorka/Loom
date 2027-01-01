@@ -1607,7 +1607,7 @@ impl Controls {
                         continue;
                     }
                     if let Tracking::Steps = press.tracking {
-                        if cancelled || c.busy || c.disabled {
+                        if cancelled || c.busy || c.disabled || is_hidden(scene.tree.nodes, id) {
                             self.steps.cancel();
                         } else {
                             let choice = ChoiceInput::find(scene.choices, id);
