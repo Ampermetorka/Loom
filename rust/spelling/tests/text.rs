@@ -200,6 +200,24 @@ fn sentence_marks_finish_a_word_and_start_the_next_sentence() {
 }
 
 #[test]
+fn inverted_marks_may_stand_before_a_finished_word() {
+    for (input, want) in [
+        ("¿teh ", "^teh"),
+        ("¡teh! ", "^teh"),
+        ("One. ¿Teh ", "^Teh"),
+        ("One, ¿teh? ", "teh"),
+        ("«¡teh!» ", "^teh"),
+        ("(¿teh?) ", "^teh"),
+        ("¡¿teh?! ", "^teh"),
+    ] {
+        assert_eq!(finished_text(input).as_deref(), Some(want), "{input}");
+    }
+    for input in ["teh¿ ", "teh¡ ", "¿@teh ", "¿teh.com? "] {
+        assert_eq!(finished_text(input), None, "{input}");
+    }
+}
+
+#[test]
 fn commas_colons_and_semicolons_finish_only_the_current_word() {
     for mark in [',', ':', ';', '،', '؛', '、', '，', '：', '；'] {
         assert_eq!(
