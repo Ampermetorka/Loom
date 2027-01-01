@@ -49,11 +49,9 @@ LoomPictureHostArea loom_picture_host_area(uint64_t host, LoomPictureHostRead _N
 bool loom_picture_host_draw(uint64_t host, LoomPictureHostRead _Nonnull read, LoomPictureHostDraw _Nonnull draw, uint64_t canvas, LoomPictureRect placement, double scale, float opacity, bool capture, bool snapshot);
 typedef struct { uint64_t key; LoomPictureRect device, frame; size_t width, height; uint32_t kind; bool stale; LoomBridgeAnswer pixels; } LoomPictureTile;
 enum { LOOM_TILE_PAINT = 1, LOOM_TILE_RETIRE, LOOM_TILE_CLEAR, LOOM_TILE_UPDATE, LOOM_TILE_SHOW };
-LoomBridgeAnswer loom_picture_tiles_open(void);
 bool loom_picture_tiles_invalidate(uint64_t id, bool whole, LoomPictureRect rect);
-void loom_picture_tiles_prepare(uint64_t id, double width, double height, double scale, bool planned, LoomPictureRect view);
-LoomPictureTile loom_picture_tiles_next(uint64_t id);
-void loom_picture_tiles_painted(uint64_t id, uint64_t canvas);
+LoomBridgeAnswer loom_picture_tiles_prepare(uint64_t id, double width, double height, double scale, bool planned, LoomPictureRect view);
+LoomPictureTile loom_picture_tiles_next(uint64_t id, bool painted, uint64_t canvas);
 typedef struct { LoomBridgeAnswer answer; LoomPictureRect frame; double scale; size_t width, height; } LoomPictureCanvas;
 LoomPictureCanvas loom_picture_layer_open(LoomPictureRect frame, double requested, bool fit);
 bool loom_picture_layer_border(uint64_t layer, LoomPictureTransform transform, LoomPictureCorners outer, double width, LoomPicturePixel color);

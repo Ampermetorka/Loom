@@ -16,17 +16,29 @@ pub(crate) struct Tile {
     pixels: LoomBridgeAnswer,
 }
 
-pub(crate) fn open() -> LoomBridgeAnswer {
-    keep(|_: &Mutex<Tiles>| 0, || Some(Mutex::new(Tiles::default())))
-}
-
 pub(crate) fn with<T: Default>(id: u64, work: impl FnOnce(&mut Tiles) -> T) -> T {
     find::<Mutex<Tiles>>(id)
         .and_then(|t| t.lock().ok().map(|mut g| work(&mut g)))
         .unwrap_or_default()
 }
 
-pub(crate) fn next(id: u64) -> Tile {
+pub(crate) fn prepare(id: u64, size: [f64; 2], scale: f64, view: Option<loom_render::Frame>) -> LoomBridgeAnswer {
+    if id == 0 {
+        let mut tiles = Tiles::default();
+        tiles.prepare(size, scale, view);
+        return keep(|_: &Mutex<Tiles>| 0, || Some(Mutex::new(tiles)));
+    }
+    with(id, |t| t.prepare(size, scale, view));
+    LoomBridgeAnswer::default()
+}
+
+pub(crate) fn next(id: u64, did_paint: bool, canvas: u64) -> Tile {
+    if did_paint && !change(canvas, |stack| {
+        with(id, |t| t.painted(stack.last()));
+        Some(())
+    }) {
+        with(id, |t| t.painted(None));
+    }
     with(id, |t| match t.action() {
         Some(Action::Paint(device, frame)) => Tile {
             device: device.into(),
@@ -64,11 +76,34 @@ pub(crate) fn next(id: u64) -> Tile {
     })
 }
 
-pub(crate) fn painted(id: u64, canvas: u64) {
-    if !change(canvas, |stack| {
-        with(id, |t| t.painted(stack.last()));
-        Some(())
-    }) {
-        with(id, |t| t.painted(None));
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::picture_layer::{Pixel, context::{shape as ink_shape, state as ink_state}, open};
+
+    #[test]
+    fn prepare_opens_lazily_and_next_completes_painted_and_failed_tiles() {
+        let view = loom_render::Frame { x: 0., y: 0., width: 10., height: 10. };
+        let opened = prepare(0, [10., 10.], 2., Some(view));
+        assert_ne!(opened.id, 0);
+        let id = opened.id;
+        assert_eq!(next(id, false, 0).kind, 1);
+        let after_fail = next(id, true, 0);
+        assert_eq!(after_fail.kind, 3);
+        let done_stale = next(id, false, 0);
+        assert_eq!((done_stale.kind, done_stale.stale), (0, true));
+
+        assert_eq!(prepare(id, [10., 10.], 2., Some(view)).id, 0);
+        let paint = next(id, false, 0);
+        assert_eq!(paint.kind, 1);
+        let canvas = open(paint.device, None).unwrap();
+        assert!(ink_state(canvas.answer.id, 2, 0., Pixel { blue: 0., green: 0., red: 1., alpha: 1. }));
+        assert!(ink_shape(canvas.answer.id, 1, 0, paint.device, 0., &[]));
+        let update = next(id, true, canvas.answer.id);
+        assert_eq!((update.kind, update.width, update.height), (4, 20, 20));
+        assert_ne!(update.pixels.id, 0);
+        let done = next(id, false, 0);
+        assert_eq!((done.kind, done.stale), (0, false));
+        assert!(crate::free(update.pixels.id) && crate::free(canvas.answer.id) && crate::free(id));
     }
 }

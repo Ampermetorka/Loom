@@ -81,21 +81,20 @@ private struct MarkdownResult {
 }
 
 public final class LoomMarkdownTemplate {
-    private let template: LoomBridgeObject?
+    private var template: LoomBridgeObject?
 
-    public init() {
-        let unique = UUID().uuidString.replacingOccurrences(of: "-", with: "")
-        template = try? LoomBridgeObject(loom_markdown_template(LoomRichMarkdown.search, unique, unique.utf8.count))
-    }
+    public init() {}
 
     public func insert(_ value: String) -> String {
-        guard let template, let bytes = try? loom_markdown_insert(template.id, value, value.utf8.count).bytes() else { return "" }
+        let reply = withExtendedLifetime(template) { loom_markdown_insert(template?.id ?? 0, LoomRichMarkdown.search, value, value.utf8.count) }
+        if reply.state.id != 0 { template = try? LoomBridgeObject(reply.state) }
+        guard let bytes = try? reply.marker.bytes() else { return "" }
         return String(decoding: bytes, as: UTF8.self)
     }
 
     public func plainRuns(_ template: String, emphasizeLinks: Bool = false) -> Value {
-        guard let object = self.template,
-              var result = MarkdownResult(loom_markdown_plain_runs(object.id, template, template.utf8.count, LoomMarkdown.needsParsing(template), emphasizeLinks)) else { return .list([]) }
+        let answer = withExtendedLifetime(self.template) { loom_markdown_plain_runs(self.template?.id ?? 0, LoomRichMarkdown.search, template, template.utf8.count, LoomMarkdown.needsParsing(template), emphasizeLinks) }
+        guard var result = MarkdownResult(answer) else { return .list([]) }
         var runs: [Value] = []
         while result.position < result.bytes.count {
             runs.append(.record(["text": .string(result.string()), "bold": .bool(result.byte() != 0)]))
@@ -104,7 +103,7 @@ public final class LoomMarkdownTemplate {
     }
 
     public func substituted(_ text: String) -> String {
-        guard let template, let bytes = try? loom_markdown_substitute(template.id, text, text.utf8.count).bytes() else { return text }
+        guard let template, let bytes = try? template.use({ loom_markdown_substitute($0, text, text.utf8.count) }).bytes() else { return text }
         return String(decoding: bytes, as: UTF8.self)
     }
 }

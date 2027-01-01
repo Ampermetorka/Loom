@@ -257,6 +257,7 @@ pub struct LoomSplitPlan {
     pub(crate) handle: ControlRect,
     pub(crate) slot: ControlRect,
     pub(crate) backdrop: ControlRect,
+    pub(crate) state: LoomBridgeAnswer,
     pub(crate) acts: LoomBridgeAnswer,
     pub(crate) fixed_width: f64,
     pub(crate) corner: f64,
@@ -294,10 +295,6 @@ struct Held {
     page: u64,
     is_timed: bool,
     frame: Option<f64>,
-}
-
-pub fn new() -> LoomBridgeAnswer {
-    keep(|_| 0, || Some(Mutex::new(Held::default())))
 }
 
 fn hold<R: Default>(id: u64, work: impl FnOnce(&mut Held) -> R) -> R {
@@ -398,7 +395,16 @@ pub fn tell(
     panes: Option<&[LoomSplitInsets]>,
 ) -> LoomSplitPlan {
     let panes: Vec<_> = panes.unwrap_or_default().iter().map(|&item| item.is_live.then(|| item.into())).collect();
-    let plan = hold(id, |held| {
+    let (state, handle) = if id == 0 {
+        let opened = keep(|_| 0, || Some(Mutex::new(Held::default())));
+        if opened.id == 0 {
+            return LoomSplitPlan::default();
+        }
+        (opened, opened.id)
+    } else {
+        (LoomBridgeAnswer::default(), id)
+    };
+    let mut plan = hold(handle, |held| {
         let mut host = Host::from(host);
         held.is_timed = host.now.is_finite();
         if !held.is_timed {
@@ -407,7 +413,8 @@ pub fn tell(
         held.split.tell(host, ask.into(), &panes);
         plan(&mut held.split)
     });
-    crate::page::follow_split(page, id);
+    plan.state = state;
+    crate::page::follow_split(page, handle);
     plan
 }
 
@@ -445,6 +452,7 @@ fn plan(split: &mut Split) -> LoomSplitPlan {
         handle,
         slot: slot.map(rect).unwrap_or_default(),
         backdrop: backdrop.map(rect).unwrap_or_default(),
+        state: LoomBridgeAnswer::default(),
         acts: encode_acts(split),
         fixed_width: split.fixed_leading_width(),
         corner: split.tokens().corner,
@@ -509,7 +517,10 @@ pub(crate) mod tests {
 
     #[test]
     fn the_tokens_of_a_theme_arrive_in_one_call() {
-        let id = new().id;
+        let first = tell(0, 0, host(false), LoomSplitAsk::default(), None);
+        let _ = decode_acts(first.acts);
+        let id = first.state.id;
+        assert_ne!(id, 0);
         let names = b"navigationCornerRadiussplitHandleWidth";
         set_tokens(id, Some(names), Some(&[22, 16]), Some(&[16., 12.]));
         assert_eq!(tokens(id), Tokens { corner: 16., handle_width: 12., ..Tokens::default() });
@@ -550,11 +561,15 @@ pub(crate) mod tests {
     const LIVE: LoomSplitInsets = LoomSplitInsets { top: 0., leading: 0., bottom: 0., trailing: 0., is_live: true };
 
     fn two_panes() -> u64 {
-        let id = new().id;
+        let mut id = 0;
         for (pane, min) in [(1, 300.), (2, 0.)] {
             let index = usize::from(pane == 2);
             let ask = LoomSplitAsk { kind: 1, pane, index, min, max: min, ..Default::default() };
-            let _ = decode_acts(tell(id, 0, host(false), ask, Some(&[LIVE; 2][..=index])).acts);
+            let plan = tell(id, 0, host(false), ask, Some(&[LIVE; 2][..=index]));
+            if plan.state.id != 0 {
+                id = plan.state.id;
+            }
+            let _ = decode_acts(plan.acts);
         }
         id
     }

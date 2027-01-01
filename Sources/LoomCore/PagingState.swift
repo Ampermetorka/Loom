@@ -18,13 +18,7 @@ package struct LoomPagingState {
     package init() {}
     package mutating func reset() { self = Self() }
 
-    private mutating func motion() -> LoomBridgeObject? {
-        if !isKnownUniquelyReferenced(&object) { object = try? LoomBridgeObject(object?.use(loom_paging_open) ?? loom_paging_open(0)) }
-        return object
-    }
-
     package mutating func handle(_ event: LoomInputEvent, inverted: Bool, pager: Element? = nil, canBegin: (CGFloat) -> Bool) -> (consumed: Bool, step: Step) {
-        guard let storage = motion() else { isPaging = false; return (false, .none) }
         let phase = event.eventPhase, momentum = event.eventMomentum
         let dx = event.scrollingDeltaX, dy = event.scrollingDeltaY, time = event.timestamp
         func apply(_ answer: UInt8) -> LoomPagingStep {
@@ -33,7 +27,10 @@ package struct LoomPagingState {
                 if answer == 1 { frame.selected = Int64(pager.selectedPage) }
                 else if phase.contains(.ended), isPaging { frame = LoomPagingFrame(pager, width: pager.pageWidth) }
             }
-            return storage.use { loom_paging_handle($0, UInt64(phase.rawValue), UInt64(momentum.rawValue), dx, dy, time, inverted, answer, frame) }
+            let copy = !isKnownUniquelyReferenced(&object)
+            let reply = withExtendedLifetime(object) { loom_paging_handle(object?.id ?? 0, copy, UInt64(phase.rawValue), UInt64(momentum.rawValue), dx, dy, time, inverted, answer, frame) }
+            if reply.state.id != 0 { object = try? LoomBridgeObject(reply.state) }
+            return reply
         }
         var reply = apply(0)
         if reply.kind == 5 { reply = apply(canBegin(reply.delta) ? 1 : 2) }

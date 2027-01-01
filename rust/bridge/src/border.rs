@@ -300,9 +300,21 @@ crate::border! {
     answer loom_markdown_rich = crate::markdown::rich;
     answer loom_spans_parse = crate::page::spans::parse;
     answer loom_text_question = crate::page::fonts::question;
-    answer loom_markdown_template = crate::markdown::template;
-    answer loom_markdown_insert = crate::markdown::insert;
     answer loom_markdown_substitute = crate::markdown::substitute;
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_markdown_insert(
+    id: u64,
+    options: u64,
+    value: *const u8,
+    length: usize,
+) -> crate::markdown::Insert {
+    guard(crate::markdown::Insert::FAILED, || {
+        lend(value, length, |value| {
+            crate::markdown::insert(id, options, value)
+        })
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -340,6 +352,7 @@ crate::border! {
 #[unsafe(no_mangle)]
 extern "C" fn loom_markdown_plain_runs(
     id: u64,
+    options: u64,
     text: *const u8,
     length: usize,
     marked: bool,
@@ -347,7 +360,7 @@ extern "C" fn loom_markdown_plain_runs(
 ) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || {
         lend(text, length, |text| {
-            crate::markdown::plain_runs(id, text, marked, emphasize)
+            crate::markdown::plain_runs(id, options, text, marked, emphasize)
         })
     })
 }
@@ -3654,11 +3667,6 @@ extern "C" fn loom_picture_host_draw(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_picture_tiles_open() -> LoomBridgeAnswer {
-    guard(REFUSED_ANSWER, crate::picture_layer::tiles::open)
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_picture_tiles_invalidate(id: u64, whole: bool, rect: crate::picture_layer::Rect) -> bool {
     guard(false, || {
         crate::picture_layer::tiles::with(id, |t| {
@@ -3669,18 +3677,13 @@ extern "C" fn loom_picture_tiles_invalidate(id: u64, whole: bool, rect: crate::p
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_picture_tiles_prepare(id: u64, width: f64, height: f64, scale: f64, planned: bool, view: crate::picture_layer::Rect) {
-    guard((), || crate::picture_layer::tiles::with(id, |t| t.prepare([width, height], scale, planned.then(|| view.into()))))
+extern "C" fn loom_picture_tiles_prepare(id: u64, width: f64, height: f64, scale: f64, planned: bool, view: crate::picture_layer::Rect) -> LoomBridgeAnswer {
+    guard(REFUSED_ANSWER, || crate::picture_layer::tiles::prepare(id, [width, height], scale, planned.then(|| view.into())))
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_picture_tiles_next(id: u64) -> crate::picture_layer::tiles::Tile {
-    guard(Default::default(), || crate::picture_layer::tiles::next(id))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_picture_tiles_painted(id: u64, canvas: u64) {
-    guard((), || crate::picture_layer::tiles::painted(id, canvas))
+extern "C" fn loom_picture_tiles_next(id: u64, painted: bool, canvas: u64) -> crate::picture_layer::tiles::Tile {
+    guard(Default::default(), || crate::picture_layer::tiles::next(id, painted, canvas))
 }
 
 #[unsafe(no_mangle)]
@@ -4843,13 +4846,11 @@ extern "C" fn loom_path_run(stops:*const f64,length:usize,base:f64,times:*const 
 }
 
 control_calls! {
-    fn loom_horizontal_open() -> LoomBridgeAnswer = REFUSED_ANSWER, scroll::router();
     fn loom_horizontal_turn(id:u64,event:scroll::TurnInput) -> scroll::TurnStep = scroll::TurnStep::default(), scroll::turn(id,event).unwrap_or_default();
 }
 
 control_calls! {
-    fn loom_paging_open(id:u64) -> LoomBridgeAnswer = FAILED_ANSWER, scroll::paging_open(id);
-    fn loom_paging_handle(id:u64,phase:u64,momentum:u64,dx:f64,dy:f64,time:f64,inverted:bool,answer:u8,frame:scroll::PagingFrame) -> scroll::PagingStep = Default::default(), scroll::paging_handle(id,phase,momentum,dx,dy,time,inverted,answer,frame);
+    fn loom_paging_handle(id:u64,copy:bool,phase:u64,momentum:u64,dx:f64,dy:f64,time:f64,inverted:bool,answer:u8,frame:scroll::PagingFrame) -> scroll::PagingStep = Default::default(), scroll::paging_handle(id,copy,phase,momentum,dx,dy,time,inverted,answer,frame);
 }
 
 control_calls! {
@@ -4873,7 +4874,6 @@ extern "C" fn loom_selection_lines(input:*const find_text::Line,count:usize,widt
 numbers!(split::LoomSplitInsets);
 
 control_calls! {
-    fn loom_split_new() -> LoomBridgeAnswer = FAILED_ANSWER, split::new();
     fn loom_split_tokens(id:u64,names:*const u8,length:usize,sizes:*const usize,values:*const f64,count:usize) -> () = (),
         lend(names, length, |names| lend(sizes, count, |sizes| lend(values, count, |values| split::set_tokens(id, names, sizes, values))));
     fn loom_split_tell(id:u64,page:u64,host:split::LoomSplitHost,ask:split::LoomSplitAsk,panes:*const split::LoomSplitInsets,count:usize) -> split::LoomSplitPlan = Default::default(),

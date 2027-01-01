@@ -64,12 +64,12 @@ public final class LoomSplit {
         didSet {
             guard layoutTokens != oldValue else { return }
             let tokens = Array(layoutTokens), names = tokens.map { Array($0.key.utf8) }
-            split.use { loom_split_tokens($0, Array(names.joined()), names.reduce(0) { $0 + $1.count }, names.map(\.count), tokens.map { Double($0.value) }, tokens.count) }
+            split?.use { loom_split_tokens($0, Array(names.joined()), names.reduce(0) { $0 + $1.count }, names.map(\.count), tokens.map { Double($0.value) }, tokens.count) }
             needsLayout = true
         }
     }
 
-    private let split: LoomBridgeObject
+    private var split: LoomBridgeObject?
     private var laidOutForFrame = false
     private var isRendering = false, isStepping = false
     private var shownWallpaper = Value.null
@@ -86,8 +86,6 @@ public final class LoomSplit {
     var clockNow: (() -> TimeInterval)?
 
     public init(frame frameRect: CGRect) {
-        guard let split = try? LoomBridgeObject(loom_split_new()) else { preconditionFailure("No room for a split") }
-        self.split = split
         view = LoomView(document: LoomPlans.split, frame: frameRect, media: { [weak host] element, _ in host?.split?.slot(element.style.image) }, trust: .app)
         host.split = self
         _ = look()
@@ -121,8 +119,9 @@ public final class LoomSplit {
             reduces_motion: Host.reducesMotion, has_window: window != nil, is_shown: animationsVisible, awaits_layout: needsLayout, has_owner: trailingOwner != nil,
             dock_insets: docked[plan.docked].map { LoomSplitInsets($0.pane.splitPaneInsets) } ?? LoomSplitInsets())
         let panes = insets ? entries.map { $0.pane.map { LoomSplitInsets($0.splitPaneInsets) } ?? LoomSplitInsets() } : []
-        return split.use {
-            plan = loom_split_tell($0, view.runtime.handle?.id ?? 0, host, ask, panes, panes.count)
+        return withExtendedLifetime(split) {
+            plan = loom_split_tell(split?.id ?? 0, view.runtime.handle?.id ?? 0, host, ask, panes, panes.count)
+            if plan.state.id != 0 { split = try? LoomBridgeObject(plan.state) }
             guard plan.acts.length > 0, var reader = (try? plan.acts.bytes()).map({ LoomRustReader($0) }) else { return [] }
             return reader.items(minimum: 59) { r in
                 guard let kind = r.byte(), let phase = r.byte(), let flags = r.byte(), let pane = r.integer(8),

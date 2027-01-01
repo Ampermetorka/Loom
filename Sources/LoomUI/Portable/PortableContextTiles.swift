@@ -7,7 +7,7 @@ import LoomGeometry
 import LoomNavigation
 
 final class LoomContextPaintTiles {
-    private let tiles = try? LoomBridgeObject(loom_picture_tiles_open())
+    private var tiles: LoomBridgeObject?
     private var layers: [UInt64: SimpleLayer] = [:]
     private let texts = LoomContextTexts()
     var plan: LoomContextPaint?
@@ -19,21 +19,22 @@ final class LoomContextPaintTiles {
     }
 
     func layers(size: CGSize, scale: CGFloat, visible: CGRect) -> [SimpleLayer] {
+        let state = withExtendedLifetime(tiles) { loom_picture_tiles_prepare(tiles?.id ?? 0, size.width, size.height, scale, plan != nil, LoomPictureRect(visible)) }
+        if state.id != 0 { tiles = try? LoomBridgeObject(state) }
         guard let tiles else { return [] }
-        loom_picture_tiles_prepare(tiles.id, size.width, size.height, scale, plan != nil, LoomPictureRect(visible))
-        var shown: [SimpleLayer] = []
+        var shown: [SimpleLayer] = [], painted = false, canvas: LoomLayerCanvas?
         while true {
-            let tile = tiles.use(loom_picture_tiles_next)
+            let tile = withExtendedLifetime(canvas) { tiles.use { loom_picture_tiles_next($0, painted, canvas?.layer.id ?? 0) } }
+            (painted, canvas) = (false, nil)
             switch Int(tile.kind) {
             case LOOM_TILE_PAINT:
-                if let plan, let canvas = LoomLayerCanvas(covering: tile.device.rect) {
-                    paintedPixels += canvas.layout.width * canvas.layout.height
-                    let context = LoomContextCanvas(layer: canvas.layer, texts: texts)
+                painted = true
+                if let plan, let drawn = LoomLayerCanvas(covering: tile.device.rect) {
+                    paintedPixels += drawn.layout.width * drawn.layout.height
+                    let context = LoomContextCanvas(layer: drawn.layer, texts: texts)
                     context.scale(x: scale, y: scale)
                     plan.replay(on: context, dirtyRect: tile.frame.rect)
-                    canvas.layer.use { loom_picture_tiles_painted(tiles.id, $0) }
-                } else {
-                    loom_picture_tiles_painted(tiles.id, 0)
+                    canvas = drawn
                 }
             case LOOM_TILE_RETIRE:
                 layers[tile.key] = nil

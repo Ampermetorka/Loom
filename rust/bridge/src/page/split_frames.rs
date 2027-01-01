@@ -29,8 +29,11 @@ impl Drop for Window {
 
 impl Window {
     fn open(now: f64) -> Self {
-        let mut window = Self { id: split::new().id, stage: Stage::open(SPLIT), now };
+        let mut window = Self { id: 0, stage: Stage::open(SPLIT), now };
         window.stage.size = [1000., 300.];
+        let plan = split::tell(0, window.stage.id, LoomSplitHost { now, ..split::tests::host(false) }, LoomSplitAsk::default(), None);
+        let _ = split::decode_acts(plan.acts);
+        window.id = plan.state.id;
         for (index, min) in [300., 0.].into_iter().enumerate() {
             window.tell(LoomSplitAsk { kind: 1, pane: index as u64 + 1, index, min, max: min, ..Default::default() });
         }
