@@ -763,8 +763,9 @@ fn read_properties_iter<'a>(
                 node.escapes_frame &= !clip;
             }
             56 => {
-                target.selectable = values.truth(v)?;
-                target.select_whole = matches!(v, Value::String(s) if values.string(s)? == "all");
+                let way = if let Value::String(s) = v { values.string(s)? } else { "" };
+                target.selectable = way != "never" && values.truth(v)?;
+                target.select_whole = way == "all";
             }
             58 => control.disabled = values.truth(v)?,
             61 => target.on_menu = p.action,

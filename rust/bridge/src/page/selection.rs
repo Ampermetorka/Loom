@@ -165,9 +165,10 @@ enum Way {
     Parts,
     Whole,
     Joined,
+    Never,
 }
 
-fn selectable(s: &Snapshot<'_, '_>, instance: u32) -> Option<(InstanceId, Way)> {
+fn way(s: &Snapshot<'_, '_>, instance: u32) -> Option<(InstanceId, Way)> {
     let item = s.session.instances().get(instance as usize)?;
     let props = item.properties.slice(s.session.properties())?;
     let value = props.iter().rev().find(|p| p.key == SELECTABLE && p.action.is_none())?.value;
@@ -176,11 +177,16 @@ fn selectable(s: &Snapshot<'_, '_>, instance: u32) -> Option<(InstanceId, Way)> 
         Value::String(id) => match values.string(id).ok()? {
             "all" => Way::Whole,
             "page" => Way::Joined,
+            "never" => Way::Never,
             _ => Way::Parts,
         },
         _ => Way::Parts,
     };
     values.truth(value).ok()?.then_some((item.identity, way))
+}
+
+fn selectable(s: &Snapshot<'_, '_>, instance: u32) -> Option<(InstanceId, Way)> {
+    way(s, instance).filter(|&(_, way)| way != Way::Never)
 }
 
 struct Piece {
@@ -585,7 +591,9 @@ impl LivePage {
         let above = |at: &u32| instances.get(*at as usize)?.parent;
         let spot = snap.layout.text_spot(snap.session, hit.instance, hit.point).ok()??;
         let identity = instances.get(hit.instance as usize)?.identity;
-        let is_selectable = selectable(&snap, hit.instance).is_some();
+        let way = way(&snap, hit.instance).map(|(_, way)| way);
+        if way == Some(Way::Never) { return None }
+        let is_selectable = way.is_some();
         let target = match self.metrics.text_hit(&spot, snap.session)?.press {
             Some(super::TextPress::Link(target)) => Some(target),
             Some(_) => return None,

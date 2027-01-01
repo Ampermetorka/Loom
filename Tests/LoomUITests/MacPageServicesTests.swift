@@ -217,7 +217,7 @@ final class MacPageServicesTests: XCTestCase {
     }
 
     func testAProtectedTextIsNotCopiedByAMenuAShortcutAServiceOrADrag() throws {
-        for modifiers in [".selectable(false)", ".selectable(\"page\").preventsCapture()"] {
+        for modifiers in [".selectable(false)", ".selectable(\"never\").onLink {}", ".selectable(\"page\").preventsCapture()"] {
             drags = 0
             try showTexts(modifiers) { host, window, copied, menus in
                 try dragOverTheTexts(host, window)

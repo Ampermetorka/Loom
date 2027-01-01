@@ -897,7 +897,7 @@ struct RareLayout: StylePart {
         case .underline: self.underline = v.isTruthy
         case .strikeStyle: self.legacyStrike = v.asString == "legacy"
         case .selectable:
-            self.selectable = v.isTruthy
+            self.selectable = v.isTruthy && v.asString != "never"
             self.selectWhole = v.asString == "all"
         case .disabled: disabled = v.isTruthy
         case .pressColor: self.pressColor = ColorRef(v)

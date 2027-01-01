@@ -633,6 +633,7 @@ fn a_joined_selection_stays_while_its_letters_do() {
 fn a_protected_text_offers_nothing_to_copy() {
     for source in [
         TWO.replacen(r#"selectable("page")"#, "selectable(false)", 1),
+        TWO.replacen(r#"selectable("page")"#, r#"selectable("never").onLink { emit("link", url) }"#, 1),
         TWO.replacen(r#"selectable("page")"#, r#"selectable("page").preventsCapture()"#, 1),
     ] {
         let page = Direct::open(&source, &WORDS);
