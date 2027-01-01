@@ -32,8 +32,7 @@ pub(in crate::text::label) fn held(text: &str) -> Label {
         letters: &letters,
         spans: &[Span { end: units.len() as isize, style: 0 }],
         looks: &looks,
-        breaks: &breaks,
-        fallback: &[],
+        breaks: Some(&breaks),
         readings: &readings,
     };
     Label::open(source).unwrap()

@@ -1,5 +1,5 @@
 use super::source::Font;
-use crate::text::line_fit::{Reading, Scalar};
+use crate::text::line_fit::Reading;
 use loom_runtime::{controls::tooltip::starts_right_to_left, display::contains_right_to_left};
 use loom_strings::{characters, is_emoji};
 use std::sync::OnceLock;
@@ -153,61 +153,4 @@ pub(super) fn readings(text: &str) -> Vec<Reading> {
         }
     }
     parts
-}
-
-pub(super) fn scalar(last: char) -> Scalar {
-    let opens = matches!(
-        last,
-        '(' | '['
-            | '{'
-            | '\u{ab}'
-            | '\u{2018}'
-            | '\u{201c}'
-            | '\u{2039}'
-            | '\u{3008}'
-            | '\u{300a}'
-            | '\u{300c}'
-            | '\u{300e}'
-            | '\u{3010}'
-            | '\u{3014}'
-            | '\u{3016}'
-            | '\u{3018}'
-            | '\u{301a}'
-            | '\u{301d}'
-            | '\u{ff08}'
-            | '\u{ff3b}'
-            | '\u{ff5b}'
-            | '\u{ff5f}'
-            | '\u{ff62}'
-    );
-    let closes = matches!(
-        last,
-        ')' | ']'
-            | '}'
-            | '\u{bb}'
-            | '\u{2019}'
-            | '\u{201d}'
-            | '\u{203a}'
-            | '\u{3009}'
-            | '\u{300b}'
-            | '\u{300d}'
-            | '\u{300f}'
-            | '\u{3011}'
-            | '\u{3015}'
-            | '\u{3017}'
-            | '\u{3019}'
-            | '\u{301b}'
-            | '\u{301e}'
-            | '\u{301f}'
-            | '\u{ff09}'
-            | '\u{ff3d}'
-            | '\u{ff5d}'
-            | '\u{ff60}'
-            | '\u{ff63}'
-    );
-    Scalar {
-        value: last.into(),
-        opens: opens.into(),
-        closes: closes.into(),
-    }
 }

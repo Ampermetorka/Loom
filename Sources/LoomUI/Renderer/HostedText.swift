@@ -173,8 +173,6 @@ final class LabelShaper: LoomTextShaper {
         return Thread.isMainThread ? shaped(by: shaper) : backgroundLock.withLock { shaped(by: backgroundShaper) }
     }
 
-    func lineBreaks(in text: String) -> [Int]? { shaper.lineBreaks(in: text) }
-
     func readingParts(of text: String) -> [LoomReadingPart] { shaper.readingParts(of: text) }
 
     func face(of font: LoomFont) -> LoomShapedFace? {

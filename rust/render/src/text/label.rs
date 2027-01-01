@@ -1,7 +1,7 @@
 use super::{
     FirstLineIndent, LineGrid, MeasuredLine, PlacedLine, TextAlignment, TextFlow,
     block_layout::{Backdrop, Block, Options},
-    line_fit::{self, Reading, Scalar, Shaped, index_at},
+    line_fit::{self, Reading, Shaped, index_at},
     line_geometry::{self, Laid, Paragraph, Placed, Question},
     stack::{self, Stack},
 };
@@ -240,14 +240,13 @@ pub struct Source<'a> {
     pub letters: &'a [Letter],
     pub spans: &'a [Span],
     pub looks: &'a [Look],
-    pub breaks: &'a [isize],
-    pub fallback: &'a [Scalar],
+    pub breaks: Option<&'a [isize]>,
     pub readings: &'a [Reading],
 }
 
 impl Label {
     pub fn open(source: Source) -> Option<Self> {
-        let Source { units, letters, spans, looks, breaks, fallback, readings } = source;
+        let Source { units, letters, spans, looks, breaks, readings } = source;
         let mut classes: Vec<u8> = units.iter().map(|&unit| class(unit)).collect();
         let mut unlike = Vec::new();
         composed_starts(
@@ -269,7 +268,7 @@ impl Label {
             flowing: Default::default(),
         };
         label.clusters = label.shape(letters);
-        label.tabs = line_fit::prepare(&mut label.clusters, units, breaks, fallback)?;
+        label.tabs = line_fit::prepare(&mut label.clusters, units, breaks)?;
         Some(label)
     }
 

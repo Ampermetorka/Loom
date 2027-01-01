@@ -37,8 +37,6 @@ private final class MeasuredShaper: LoomTextShaper {
         }
     }
 
-    func lineBreaks(in text: String) -> [Int]? { HostTextShaper.breaks(in: text) }
-
     func lineEnds(_ text: String, width: CGFloat) -> [Int] {
         let style = LoomClusterStyle(font: .systemFont(ofSize: 13))
         let breaker = LoomClusterText([.init(text, style: style)], shaper: self).breaker()
@@ -176,12 +174,13 @@ final class TypesetterTests: TypesetterTestCase {
 
     #if os(Linux) || os(Windows)
     func testLabelsHaveTheSameLineBreaksOffTheMainThread() throws {
-        let shaper = LabelShaper(try Palette(file: nil, name: "light")), done = expectation(description: "breaks"), text = "see https://t.me/a :) and 1/2"
-        let breaks = shaper.lineBreaks(in: text)
-        XCTAssertEqual(breaks, [4, 12, 17, 22, 26, 29])
+        let shaper = LabelShaper(try Palette(file: nil, name: "light")), done = expectation(description: "breaks")
+        let text = LoomClusterText([.init("see https://t.me/a :) and 1/2", style: LoomClusterStyle(font: .systemFont(ofSize: 14)))], shaper: shaper)
+        func ends(_ width: CGFloat) -> [Int]? { LoomStackedLines(text, maxWidth: width)?.lines.map { NSMaxRange($0.characterRange) } }
+        XCTAssertEqual([ends(50), ends(62)], [[4, 12, 17, 26, 29], [4, 12, 22, 29]])
         XCTAssertEqual(shaper.readingParts(of: "שלום 12").map(\.level), [1, 2])
         DispatchQueue.global().async {
-            XCTAssertEqual(shaper.lineBreaks(in: text), breaks)
+            XCTAssertEqual([ends(50), ends(62)], [[4, 12, 17, 26, 29], [4, 12, 22, 29]])
             done.fulfill()
         }
         wait(for: [done], timeout: 10)
@@ -384,7 +383,6 @@ final class TypesetterTests: TypesetterTestCase {
         XCTAssertEqual(first.map { $0.range.length }.reduce(0, +), 18)
         for index in 0..<2048 { _ = shaper.clusters(of: "\(index)", style: style) }
         XCTAssertEqual(shaper.clusters(of: "shared text\nsecond", style: style), first)
-        XCTAssertEqual(shaper.lineBreaks(in: "a b\nc"), [2, 4, 5])
     }
 
     func testALongTextThatKeepsChangingLeavesFewOldCopies() {

@@ -13,7 +13,7 @@ fn held(advances: &[f64], parts: &[Reading]) -> Label {
 }
 
 fn open(units: &[u16], letters: &[Letter], spans: &[Span], looks: &[Look], breaks: &[isize], readings: &[Reading]) -> Label {
-    Label::open(Source { units, letters, spans, looks, breaks, fallback: &[], readings }).unwrap()
+    Label::open(Source { units, letters, spans, looks, breaks: Some(breaks), readings }).unwrap()
 }
 
 fn turned() -> [Reading; 2] {

@@ -129,11 +129,4 @@ final class SecretReleaseTests: DesktopTextTestCase {
         screen.setSecretText(nil, for: "code")
         XCTAssertEqual(secret.filter(isKept).count, 0)
     }
-
-    func testTheWordBreaksOfASecretAreForgotten() throws {
-        let screen = try open("")
-        XCTAssertEqual(HostTextShaper.breaks(in: "abandon ability"), [8, 15])
-        draw(screen, secret: "abandon ability", at: 1)
-        XCTAssertEqual(loom_text_break(0), 0)
-    }
 }

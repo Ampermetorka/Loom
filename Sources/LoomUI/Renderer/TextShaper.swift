@@ -101,10 +101,6 @@ final class HostTextShaper: LoomTextShaper {
         clusters(of: text, style: style).reduce(0) { $0 + Double($1.advance) }
     }
 
-    func lineBreaks(in text: String) -> [Int]? { Self.breaks(in: text) }
-
-    static func breaks(in text: String) -> [Int] { (0..<loom_text_breaks(plain(text))).map { Int(loom_text_break($0)) } }
-
     func readingParts(of text: String) -> [LoomReadingPart] {
         (0..<loom_text_levels(Self.plain(text))).map { index in
             let part = loom_text_level(index)

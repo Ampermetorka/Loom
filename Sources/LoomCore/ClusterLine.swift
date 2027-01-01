@@ -25,7 +25,6 @@ extension LoomBidiPart: @retroactive Equatable {
 
 public protocol LoomTextShaper: AnyObject {
     func clusters(of text: String, style: LoomClusterStyle) -> [LoomGlyphCluster]
-    func lineBreaks(in text: String) -> [Int]?
     func readingParts(of text: String) -> [LoomReadingPart]
     func mask(of text: String, font: LoomFont, scale: CGFloat, x: CGFloat) -> LoomTextMask?
     func face(of font: LoomFont) -> LoomShapedFace?
@@ -56,7 +55,6 @@ public struct LoomTextMask {
 }
 
 extension LoomTextShaper {
-    public func lineBreaks(in text: String) -> [Int]? { nil }
     public func readingParts(of text: String) -> [LoomReadingPart] { LoomEstimatedTextShaper.readingParts(of: text) }
     public func mask(of text: String, font: LoomFont, scale: CGFloat, x: CGFloat) -> LoomTextMask? { nil }
     public func face(of font: LoomFont) -> LoomShapedFace? { nil }
@@ -237,7 +235,7 @@ public final class LoomClusterBreaker {
     let source: NSString
     public let length: Int
 
-    fileprivate init(_ text: LoomClusterText, lineBreaks: [Int]?, parts: [LoomReadingPart]) {
+    fileprivate init(_ text: LoomClusterText, parts: [LoomReadingPart]) {
         let source = text.string as NSString
         self.source = source
         self.text = text
@@ -245,17 +243,8 @@ public final class LoomClusterBreaker {
         var units = [unichar](repeating: 0, count: length)
         source.getCharacters(&units, range: NSRange(location: 0, length: length))
         let letters = text.letters(in: NSRange(location: 0, length: length), source: source)
-        let fallback: [LoomBreakScalar] = lineBreaks == nil ? letters.map { letter in
-            let scalar = Self.scalar(in: units, at: letter.location + letter.length - 1)
-            switch Unicode.Scalar(scalar)?.properties.generalCategory {
-            case .openPunctuation?, .initialPunctuation?: return LoomBreakScalar(value: scalar, opens: true, closes: false)
-            case .closePunctuation?, .finalPunctuation?: return LoomBreakScalar(value: scalar, opens: false, closes: true)
-            default: return LoomBreakScalar(value: scalar, opens: false, closes: false)
-            }
-        } : []
         let spans = text.spans, looks = text.looks
-        object = try? LoomBridgeObject(loom_label_open(units, units.count, letters, letters.count, spans, spans.count, looks, looks.count,
-                                                       lineBreaks ?? [], lineBreaks?.count ?? 0, fallback, fallback.count, parts, parts.count))
+        object = try? LoomBridgeObject(loom_label_open(units, units.count, letters, letters.count, spans, spans.count, looks, looks.count, parts, parts.count))
     }
 
     fileprivate func call<R>(_ body: (UInt64) -> R) -> R { object?.use(body) ?? body(0) }
@@ -351,13 +340,6 @@ public final class LoomClusterBreaker {
         let count = suggestedCount(at: start, width: width)
         return count > 0 ? count : clusterEnd(at: start, width: width) - start + 1
     }
-
-    private static func scalar(in units: [UInt16], at index: Int) -> UInt32 {
-        let unit = UInt32(units[index])
-        guard unit & 0xFC00 == 0xDC00, index > 0 else { return unit }
-        let lead = UInt32(units[index - 1])
-        return lead & 0xFC00 == 0xD800 ? 0x10000 + (lead & 0x3FF) << 10 + unit & 0x3FF : unit
-    }
 }
 
 public struct LoomClusterText {
@@ -398,7 +380,7 @@ public struct LoomClusterText {
     public var firstFont: LoomFont? { styles.first?.font }
 
     public func breaker() -> LoomClusterBreaker {
-        LoomClusterBreaker(self, lineBreaks: shaper.lineBreaks(in: string), parts: shaper.readingParts(of: string))
+        LoomClusterBreaker(self, parts: shaper.readingParts(of: string))
     }
 
     fileprivate var spans: [LoomLabelSpan] {

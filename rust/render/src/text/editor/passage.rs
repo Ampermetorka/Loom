@@ -1,9 +1,9 @@
 use super::{
-    shaping::{HOST, estimated, readings, scalar},
+    shaping::{HOST, estimated, readings},
     source::{Attachment, Style, Text},
 };
 use crate::text::{
-    line_fit::{Reading, Scalar, Shaped, index_at, line_range, prepare, resolve_tabs_from, splits},
+    line_fit::{Reading, Shaped, index_at, line_range, prepare, resolve_tabs_from, splits},
     line_geometry::{Laid, Placed, lay},
     stack::clip,
 };
@@ -132,12 +132,12 @@ impl Passage {
         }
         let string = String::from_utf16_lossy(&passage.units);
         passage.clusters = passage.shape(0..passage.units.len(), Some(&string));
-        let (breaks, fallback, parts) = match HOST.get() {
-            Some(host) => ((host.breaks)(&string), Vec::new(), (host.readings)(&string)),
-            None => (Vec::new(), passage.scalars(), readings(&string)),
+        let (breaks, parts) = match HOST.get() {
+            Some(host) => (Some((host.breaks)(&string)), (host.readings)(&string)),
+            None => (None, readings(&string)),
         };
         passage.readings = parts;
-        passage.tabs = prepare(&mut passage.clusters, &passage.units, &breaks, &fallback).unwrap_or(false);
+        passage.tabs = prepare(&mut passage.clusters, &passage.units, breaks.as_deref()).unwrap_or(false);
         passage
     }
 
@@ -156,31 +156,6 @@ impl Passage {
             self.runs.get(usize::try_from(index).ok()?)
         };
         run.map(|run| &run.1)
-    }
-
-    fn scalars(&self) -> Vec<Scalar> {
-        self.clusters
-            .iter()
-            .map(|cluster| {
-                let end = (cluster.location + cluster.length) as usize;
-                let is_pair = end > 1
-                    && self.units[end - 1] & 0xfc00 == 0xdc00
-                    && self.units[end - 2] & 0xfc00 == 0xd800;
-                match char::decode_utf16(
-                    self.units[end - 1 - usize::from(is_pair)..end]
-                        .iter()
-                        .copied(),
-                )
-                .next()
-                {
-                    Some(Ok(letter)) => scalar(letter),
-                    _ => Scalar {
-                        value: self.units[end - 1].into(),
-                        ..Scalar::default()
-                    },
-                }
-            })
-            .collect()
     }
 
     fn shape(&self, range: Range<usize>, whole: Option<&str>) -> Vec<Shaped> {
@@ -410,7 +385,7 @@ fn ellipsis(style: &Style) -> Option<Shown> {
     if let Some(host) = host {
         let breaks = (host.breaks)(MARK);
         let parts = (host.readings)(MARK);
-        prepare(&mut clusters, &UNITS, &breaks, &[])?;
+        prepare(&mut clusters, &UNITS, Some(&breaks))?;
         if !parts.is_empty() {
             levels.resize(clusters.len(), 0);
             if !Reading::levels(&parts, &clusters, &mut levels) {

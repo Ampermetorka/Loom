@@ -18,7 +18,6 @@ typedef struct {
 } LoomEditorPositions;
 LoomEditorPositions loom_editor_follow(LoomEditorPositions positions, intptr_t delta, intptr_t length, intptr_t original, bool external);
 
-typedef struct { uint32_t value; bool opens, closes; } LoomBreakScalar;
 typedef struct { double lower, upper; } LoomClusterWidths;
 typedef struct { intptr_t end, level, paragraph; } LoomBidiPart;
 typedef struct {
@@ -34,8 +33,7 @@ typedef struct {
 } LoomLabelLook;
 LoomBridgeAnswer loom_label_open(const uint16_t *_Nullable units, size_t length,
                                  const LoomLabelLetter *_Nullable letters, size_t count, const LoomLabelSpan *_Nullable spans, size_t spanCount,
-                                 const LoomLabelLook *_Nullable looks, size_t lookCount, const intptr_t *_Nullable breaks, size_t total,
-                                 const LoomBreakScalar *_Nullable fallback, size_t scalars, const LoomBidiPart *_Nullable parts, size_t readings);
+                                 const LoomLabelLook *_Nullable looks, size_t lookCount, const LoomBidiPart *_Nullable parts, size_t readings);
 LoomBridgeAnswer loom_text_question(uint64_t options, const uint8_t *_Nonnull data, size_t count);
 
 typedef struct {

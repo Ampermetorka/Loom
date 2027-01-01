@@ -10,7 +10,6 @@ import CoreText
 final class TextFlowTests: XCTestCase {
     private final class FixedShaper: LoomTextShaper {
         var shaped: [String] = []
-        var breaks: [Int]?
         var finalAdvance: CGFloat = 10
         var advances: [CGFloat] = []
 
@@ -25,8 +24,6 @@ final class TextFlowTests: XCTestCase {
                 return LoomGlyphCluster(range: NSRange(location: location, length: length), advance: advance)
             }
         }
-
-        func lineBreaks(in text: String) -> [Int]? { breaks }
     }
 
     private let shaper = FixedShaper()
@@ -84,22 +81,6 @@ final class TextFlowTests: XCTestCase {
             XCTAssertEqual(balanced.lines.count, plain.lines.count, "\(width)")
             XCTAssertLessThanOrEqual(balanced.lines.map(\.flowWidth).max() ?? 0, plain.lines.map(\.flowWidth).max() ?? 0, "\(width)")
         }
-    }
-
-    func testALineEndsAfterTheBlankThatDoesNotFit() {
-        shaper.breaks = [4, 11, 12]
-        for text in ["one two :) x", "one two\t:) x"] {
-            let breaker = breaker(text), isTab = text.contains("\t")
-            XCTAssertEqual(breaker.suggestedCount(at: 0, width: 70), 8)
-            XCTAssertEqual(breaker.suggestedCount(at: 0, width: isTab ? 90 : 80), 4)
-            XCTAssertEqual(breaker.suggestedCount(at: 4, width: 30), 4)
-            XCTAssertEqual(breaker.suggestedCount(at: 8, width: 20), 3)
-        }
-        shaper.breaks = [4, 13, 14]
-        XCTAssertEqual(breaker("one two \u{A0} :) x").suggestedCount(at: 0, width: 70), 10)
-        shaper.breaks = [4, 11, 12]
-        XCTAssertEqual(breaker("one two\u{A0}:) x").suggestedCount(at: 0, width: 70), 4)
-        XCTAssertEqual(breaker("one two\u{202F}:) x").suggestedCount(at: 0, width: 70), 4)
     }
 
     func testTheLastLineShortensLikeCoreText() throws {
@@ -182,14 +163,6 @@ final class TextFlowTests: XCTestCase {
         for width: CGFloat in [-1, 0, 1] {
             XCTAssertEqual(try breaker.wrapped(.wrapped(width: width)).lines.map { $0.characterRange.length }, text.map { $0.utf16.count })
         }
-    }
-
-    func testTheShaperCanChooseTheBreaks() {
-        shaper.breaks = [3, 6]
-        let breaker = breaker("abcdef")
-        XCTAssertEqual(breaker.count(at: 0, width: 45), 3)
-        XCTAssertEqual(breaker.count(at: 3, width: 45), 3)
-        XCTAssertEqual(shaper.shaped, ["abcdef"])
     }
 
     func testNoSpaceStandsBesideTheEllipsis() throws {

@@ -54,8 +54,6 @@ bool loom_paragraphs_read(LoomParagraphs *_Nonnull cache, LoomClusterBuffer outp
 static inline bool loom_paragraphs_copy(LoomParagraphs *_Nonnull cache, LoomTextCluster *_Nonnull data, size_t length) {
     return loom_paragraphs_read(cache, (LoomClusterBuffer){data, length});
 }
-uint32_t loom_text_breaks(const char *_Nonnull text);
-uint32_t loom_text_break(uint32_t index);
 typedef struct {
     uint32_t end;
     uint8_t level, paragraph;
