@@ -739,3 +739,64 @@ fn a_field_inside_a_view_above_natives_takes_its_press() {
         assert_eq!(taken, Some(inside), "{cover}");
     }
 }
+
+#[test]
+fn a_structurally_hidden_and_restored_tap_requires_a_fresh_press() {
+    for (view, parent) in [(".hidden(!shown)", ""), ("", ".hidden(!shown)")] {
+        for control in ["Rect()", "Button { Text(\"Send\") }"] {
+            let source = format!(r#"state shown = true
+                ZStack {{ {control}.frame(width: 100, height: 100){view}.onTap {{ emit("tap") }} }}{parent}"#);
+            let mut screen = square(&source);
+            screen.down(50., 50.);
+            screen.turn_to(0.1, "shown", false);
+            screen.turn_to(0.2, "shown", true);
+            screen.up(50., 50.);
+            assert!(screen.take().is_empty(), "stale tap: {control}, {view}/{parent}");
+            screen.click(50., 50.);
+            assert_eq!(screen.take(), ["tap"], "fresh tap: {control}, {view}/{parent}");
+        }
+    }
+}
+
+#[test]
+fn a_structurally_hidden_pressed_view_only_releases_its_press_handler() {
+    for (view, parent) in [(".hidden(!shown)", ""), ("", ".hidden(!shown)")] {
+        let source = format!(r#"state shown = true
+            ZStack {{ Button {{ Text("Send") }}.frame(width: 100, height: 100){view}
+                 .onPress {{ emit("press", pressed) }}.onTap {{ emit("tap") }} }}{parent}"#);
+        let mut screen = square(&source);
+        screen.down(50., 50.);
+        screen.turn_to(0.1, "shown", false);
+        screen.turn_to(0.2, "shown", true);
+        screen.up(50., 50.);
+        assert_eq!(screen.take(), ["press true", "press false"], "{view}/{parent}");
+        screen.click(50., 50.);
+        assert_eq!(screen.take(), ["press true", "press false", "tap"]);
+    }
+}
+
+#[test]
+fn a_tap_survives_an_unrelated_hidden_view() {
+    let mut screen = square(r#"state shown = true
+        ZStack { Rect().frame(width: 1, height: 1).hidden(!shown)
+                 Rect().frame(width: 100, height: 100).onTap { emit("tap") } }"#);
+    screen.down(50., 50.);
+    screen.turn_to(0.1, "shown", false);
+    screen.turn_to(0.2, "shown", true);
+    screen.up(50., 50.);
+    assert_eq!(screen.take(), ["tap"]);
+}
+
+#[test]
+fn a_tap_remains_live_across_explicit_opacity_zero() {
+    for (view, parent) in [(".opacity(shown ? 1 : 0)", ""), ("", ".opacity(shown ? 1 : 0)")] {
+        let source = format!(r#"state shown = true
+            ZStack {{ Rect().frame(width: 100, height: 100){view}.onTap {{ emit("tap") }} }}{parent}"#);
+        let mut screen = square(&source);
+        screen.down(50., 50.);
+        screen.turn_to(0.1, "shown", false);
+        screen.turn_to(0.2, "shown", true);
+        screen.up(50., 50.);
+        assert_eq!(screen.take(), ["tap"], "{view}/{parent}");
+    }
+}
