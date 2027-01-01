@@ -178,3 +178,14 @@ fn horizontal_scroll_stores_the_reveal_target_as_text() {
     refusal(r#"ScrollView(reveal: "a") { Text("x") }"#);
     refusal(r#"ScrollView(.diagonal) { Text("x") }"#);
 }
+
+#[test]
+fn list_modifiers_reject_unknown_labels_and_wrong_targets() {
+    for source in [
+        r#"ScrollView { VStack {}.loadMore(direction: "start") }"#,
+        r#"Text("a").onMove { emit("m", from, to) }"#,
+        r#"for x in range(3) { Text("a") }.onTap { emit("t") }"#,
+    ] {
+        assert!(!refusal(source).is_empty(), "{source}");
+    }
+}
