@@ -15,6 +15,10 @@ class TextEditorStoredText: NSMutableAttributedString {
 }
 #else
 typealias TextEditorStoredText = NSMutableAttributedString
+
+extension TextEditorStorage {
+    convenience init() { self.init(string: "") }
+}
 #endif
 
 final class TextEditorStorage: TextEditorStoredText {

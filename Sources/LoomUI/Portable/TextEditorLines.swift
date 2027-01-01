@@ -126,7 +126,7 @@ class TextEditorLines {
     }
 
     convenience init(width: CGFloat = 0, padding: CGFloat = 0, formatted: Bool = false, attributes: LoomEditorAttributes? = nil) {
-        let storage = TextEditorStorage(string: "")
+        let storage = TextEditorStorage()
         self.init(storage: storage, width: width, padding: padding)
         self.formatted = formatted
         self.attributes = attributes
