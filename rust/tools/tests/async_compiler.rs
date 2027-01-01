@@ -598,7 +598,7 @@ Text(title)"#
     for (call, message) in [
         (
             "add([\"nme\": \"Ada\"], await load())",
-            "10:11: unknown field nme on Item",
+            "10:11: unknown field nme on Item (did you mean name?)",
         ),
         (
             "add([\"name\": 5], await load())",
@@ -606,7 +606,7 @@ Text(title)"#
         ),
         (
             "pick(ready ? .all : .unred, await load())",
-            "10:11: unknown case unred on Tab",
+            "10:11: unknown case unred on Tab (did you mean unread?)",
         ),
     ] {
         assert_eq!(

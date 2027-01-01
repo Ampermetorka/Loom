@@ -340,7 +340,7 @@ fn an_unknown_field_of_a_text_a_number_or_a_list_is_reported() {
     for (value, expected, at) in [
         ("text.lenght", "unknown field lenght on string", 19),
         ("number.value", "unknown field value on int", 21),
-        ("numbers.size", "unknown field size on [int]", 22),
+        ("numbers.size", "unknown field size on [int]: write count", 22),
         ("numbers[0].x", "unknown field x on int", 25),
     ] {
         let error = diagnostic(&page(value));

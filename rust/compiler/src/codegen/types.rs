@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use crate::{BinaryOp, Builtin, EachOp, TypeCompletion, UnaryOp, Value};
 
 use super::exprs::location_of;
+use super::lint::nearest_name;
 use super::pixels::{is_length, is_px, is_whole, part, px};
 use super::{Codegen, Result, Scope, error};
 use crate::contract::{Call, merged};
@@ -19,6 +20,18 @@ fn optional(t: LoomType) -> LoomType {
 
 fn list(t: LoomType) -> LoomType {
     LoomType::List(t.into())
+}
+
+pub(crate) fn foreign_type(lowered: &str) -> Option<&'static str> {
+    Some(match lowered {
+        "integer" | "int" => "int",
+        "boolean" | "bool" => "bool",
+        "float" | "cgfloat" | "double" => "double",
+        "object" => "record",
+        "string" => "string",
+        "number" => "number",
+        _ => return None,
+    })
 }
 
 impl Codegen<'_> {
@@ -126,6 +139,21 @@ impl Codegen<'_> {
         Some(member)
     }
 
+    fn similar_type(&self, name: &str, generics: &BTreeSet<String>) -> String {
+        let written = match name.to_lowercase().as_str() {
+            "array" | "list" => "the type of one item in brackets, as in [string]",
+            "dictionary" | "dict" | "map" => "the types of a key and a value in brackets, as in [string: int]",
+            lowered => match foreign_type(lowered) {
+                Some(written) => written,
+                None => {
+                    let own = self.file.types.keys().chain(generics).map(String::as_str);
+                    return nearest_name(name, own.chain(LoomType::BUILTINS.iter().copied()));
+                }
+            },
+        };
+        format!(": write {written}")
+    }
+
     pub(super) fn validate_type(
         &self,
         ty: &LoomType,
@@ -135,7 +163,7 @@ impl Codegen<'_> {
         match ty {
             LoomType::Named(name) => {
                 if !(LoomType::is_builtin(name) || self.file.types.contains_key(name) || generics.contains(name)) {
-                    return Err(error(format!("unknown type {name}"), loc));
+                    return Err(error(format!("unknown type {name}{}", self.similar_type(name, generics)), loc));
                 }
                 Ok(())
             }
@@ -205,7 +233,8 @@ impl Codegen<'_> {
                 return Err(error(format!("duplicate field {name} on {expected}"), loc));
             }
             let Some(ty) = fields.get(name) else {
-                return Err(error(format!("unknown field {name} on {expected}"), loc));
+                let near = nearest_name(name, fields.keys().map(String::as_str));
+                return Err(error(format!("unknown field {name} on {expected}{near}"), loc));
             };
             self.require_type(value, ty, scope, loc, depth + 1)?;
         }
@@ -397,7 +426,8 @@ impl Codegen<'_> {
                         return Err(TypeCompletion::report(fields, true));
                     }
                     if !cases.contains(name) {
-                        return Err(error(format!("unknown case {name} on {expected}"), loc));
+                        let near = nearest_name(name, cases.iter().map(String::as_str));
+                        return Err(error(format!("unknown case {name} on {expected}{near}"), loc));
                     }
                     if let LoomType::Named(ty) = expected
                         && self.file.types.get(ty).is_some_and(|t| t.payloads.contains_key(name))
@@ -966,7 +996,8 @@ impl Codegen<'_> {
                 return Err(TypeCompletion::report(fields, true));
             }
             if !cases.contains(field) {
-                return Err(error(format!("unknown case {field} on {}", crate::syntax::display_name(&name)), loc));
+                let near = nearest_name(field, cases.iter().map(String::as_str));
+                return Err(error(format!("unknown case {field} on {}{near}", crate::syntax::display_name(&name)), loc));
             }
             if self.file.types.get(&name).is_some_and(|t| t.payloads.contains_key(field)) {
                 return Err(error(format!("{}.{field} requires a payload", crate::syntax::display_name(&name)), loc));
@@ -982,7 +1013,8 @@ impl Codegen<'_> {
                 return Err(TypeCompletion::report(members, false));
             }
             if !fields.contains_key(field) {
-                return Err(error(format!("unknown field {field} on {ty}"), loc));
+                let near = nearest_name(field, fields.keys().map(String::as_str));
+                return Err(error(format!("unknown field {field} on {ty}{near}"), loc));
             }
             return Ok(None);
         }
@@ -1001,7 +1033,11 @@ impl Codegen<'_> {
             && self.notes.is_none()
             && !scope.has_params()
         {
-            return Err(error(format!("unknown field {field} on {ty}"), loc));
+            let near = match field {
+                "length" | "size" if known.contains(&"count") => ": write count".to_owned(),
+                _ => nearest_name(field, known.iter().copied()),
+            };
+            return Err(error(format!("unknown field {field} on {ty}{near}"), loc));
         }
         Ok(None)
     }

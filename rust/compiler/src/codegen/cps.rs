@@ -3,6 +3,7 @@ use crate::{
 };
 
 use super::exprs::location_of;
+use super::lint::nearest_name;
 use super::{Codegen, CpsContext, CpsWorkItem, MAX_LOCALS, Result, Scope, error};
 use crate::libraries::FunctionKind;
 use crate::syntax::{Expr as Ast, Location, LoomType, Stmt, contains_await};
@@ -995,7 +996,9 @@ impl Codegen<'_> {
             {
                 return Err(Self::missing_module_export(name, library, loc));
             }
-            return Err(error(format!("unknown function {name}"), Some(loc)));
+            let own = self.resolved_action_functions.keys().filter(|_| caller.module() == 0).map(String::as_str);
+            let near = nearest_name(name, own.chain(["emit", "send", "animate", "withAnimation"]));
+            return Err(error(format!("unknown function {name}{near}"), Some(loc)));
         };
         self.inlined_actions.insert(af.name.clone());
         if af.is_async && !awaited {

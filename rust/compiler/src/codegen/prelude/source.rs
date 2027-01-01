@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 const MARKER: &str = "//@family ";
 
 fn name(line: &str) -> Option<&str> {
-    let rest = declaration_body(line)?.trim_start_matches([' ', '\t']);
+    let rest = declaration_body(line)?;
     let first = *rest.as_bytes().first()?;
     if first.is_ascii_digit() || !WORD_PARTS[usize::from(first)] {
         return None;

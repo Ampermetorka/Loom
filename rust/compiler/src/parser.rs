@@ -1,4 +1,5 @@
 mod braces;
+mod spelling;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{BinaryOp, Builtin, EachOp, TimerKind, UnaryOp, Value};
@@ -158,8 +159,9 @@ pub(crate) fn document(source: &str, lints: bool, record_spans: bool) -> Result<
     warnings.append(&mut parser.warnings);
     let result = result.map_err(|e| {
         let mut error = parser.explained(e);
-        if let Some(message) = foreign_statement(source, &error) {
-            error.message = message.into();
+        let statement = || foreign_statement(source, &error).map(str::to_owned);
+        if let Some(message) = spelling::foreign(source, &error).or_else(statement) {
+            error.message = message;
         }
         parser.unit_named(error)
     });
@@ -1856,7 +1858,8 @@ impl Parser {
                 }
                 _ => {
                     return Err(self.error(format!(
-                        "unknown mutation .{method}(): {target} takes = value, += value, -= value, *= value, .toggle(), .append(value) or .remove(at: index)"
+                        "unknown mutation .{method}(): {target} takes = value, += value, -= value, *= value, .toggle(), .append(value) or .remove(at: index){}",
+                        near_mutation(&method, &name, index.as_ref(), field.as_deref())
                     )));
                 }
             }
@@ -2508,6 +2511,21 @@ impl Parser {
         let shape = if is_enum { TypeShape::Enumeration(cases) } else { TypeShape::Record(fields) };
         Ok(TypeDeclaration { shape, loc, payloads, ordered_cases: if is_enum { ordered } else { Vec::new() } })
     }
+}
+
+fn near_mutation(method: &str, name: &str, index: Option<&Expr>, field: Option<&str>) -> String {
+    let known = match method {
+        "push" | "add" => "append",
+        "delete" | "removeAt" => "remove",
+        "clear" | "removeAll" => {
+            let index = index.map(|index| format!("[{}]", record_value_text(index).unwrap_or_else(|| "…".into())));
+            let field = field.map(|field| format!(".{field}"));
+            let target = format!("{name}{}{}", index.unwrap_or_default(), field.unwrap_or_default());
+            return format!("; to empty a list write {target} = []");
+        }
+        _ => return crate::codegen::nearest_name(method, ["toggle", "append", "remove"]).replace("mean ", "mean ."),
+    };
+    format!(" (did you mean .{known}?)")
 }
 
 fn binary(op: BinaryOp, lhs: Expr, rhs: Expr) -> Expr {

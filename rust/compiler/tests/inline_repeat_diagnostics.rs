@@ -42,7 +42,7 @@ component BoundSwitch(value, id) { HStack { Toggle(value: value) }.onTap { value
 fn descriptions_are_type_checked() {
     let prelude = Prelude::parse(ROW_PRELUDE).unwrap();
     for (source, message) in [
-        (r#"Rows(rows: [["kind": "text", "id": "a", "tittle": "A"]])"#, "unknown field tittle on KitRow"),
+        (r#"Rows(rows: [["kind": "text", "id": "a", "tittle": "A"]])"#, "unknown field tittle on KitRow (did you mean title?)"),
         (r#"Rows(rows: [["kind": "text", "title": "A"]])"#, "missing field id on KitRow"),
     ] {
         let error = compiled(source, Some(&prelude)).err().expect("expected a compilation error");

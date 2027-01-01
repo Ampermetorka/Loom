@@ -73,15 +73,15 @@ fn pages_with_these_signs_and_names_are_accepted() {
 }
 
 #[test]
-fn a_type_or_a_comparison_keeps_its_message() {
-    for source in [
-        "state n: Array<String> = []\nText(\"a\")",
-        "state n: list<int> = []\nText(\"a\")",
-        "func f(x: Array<String>) { }\nText(\"a\")",
-        "func f() -> Array<String> { }\nText(\"a\")",
-        "state b = 1\nText(\"a\") < b",
+fn a_type_or_a_comparison_is_not_a_tag() {
+    for (source, message) in [
+        ("state n: Array<String> = []\nText(\"a\")", "write [string] instead of Array<String>"),
+        ("state n: list<int> = []\nText(\"a\")", "write [int] instead of list<int>"),
+        ("func f(x: Array<String>) { }\nText(\"a\")", "write [string] instead of Array<String>"),
+        ("func f() -> Array<String> { }\nText(\"a\")", "write [string] instead of Array<String>"),
     ] {
-        let message = refusal(source);
-        assert!(message.starts_with("expected "), "{source}: {message}");
+        assert_eq!(refusal(source), message, "{source}");
     }
+    let message = refusal("state b = 1\nText(\"a\") < b");
+    assert!(message.starts_with("expected "), "{message}");
 }

@@ -1,5 +1,6 @@
 use crate::{Action, ActionOp, Overlap, TimerKind, TimerTarget, BinaryOp, UnaryOp, Value};
 
+use super::lint::nearest_name;
 use super::{Codegen, MAX_LOCALS, Result, Scope, error};
 use crate::libraries::FunctionKind;
 use crate::syntax::{Expr as Ast, Location, LoomType, Stmt, TimerBinding, TypeShape};
@@ -226,8 +227,10 @@ impl Codegen<'_> {
                     } else {
                         let item = holder.element().unwrap_or(&holder);
                         if let Some(TypeShape::Record(fields)) = self.declaration(item) {
-                            let expected = fields.get(field)
-                                .ok_or_else(|| error(format!("unknown field {field} on {item}"), Some(*loc)))?;
+                            let Some(expected) = fields.get(field) else {
+                                let near = nearest_name(field, fields.keys().map(String::as_str));
+                                return Err(error(format!("unknown field {field} on {item}{near}"), Some(*loc)));
+                            };
                             self.require_type(value, expected, scope, Some(*loc), 0)?;
                         } else if self.is_scalar(&holder) && !scope.has_params() {
                             return Err(error(format!("unknown field {field} on {holder}"), Some(*loc)));

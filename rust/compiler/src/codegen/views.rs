@@ -15,6 +15,11 @@ use crate::syntax::{
     Arg, ArgValue, Component, Expr as Ast, Location, LoomType, Modifier, PureBinding, Stmt, TypeShape, View,
 };
 
+const SPAN_MODIFIERS: [&str; 20] = [
+    "bold", "italic", "monospaced", "rounded", "code", "fontWeight", "weight", "fontSize", "size", "font", "color",
+    "foreground", "kerning", "background", "strikethrough", "underline", "spoiler", "emoji", "image", "link",
+];
+
 const IDENTITY_FIELDS: [&str; 2] = ["id", "key"];
 const SCALAR_ELEMENT_TYPES: [&str; 6] = ["string", "int", "double", "number", "bool", "date"];
 
@@ -1200,7 +1205,13 @@ impl Codegen<'_> {
                     }
                     "image" => push("image", value.ok_or_else(|| error(".image needs an image name", Some(m.loc)))?),
                     "link" => push("link", value.ok_or_else(|| error(".link needs a target", Some(m.loc)))?),
-                    _ => return Err(error(format!("Span has no modifier .{}", m.name), Some(m.loc))),
+                    _ => {
+                        let near = match m.name.as_str() {
+                            "foregroundColor" | "foregroundStyle" => " (did you mean .color?)".to_owned(),
+                            other => nearest_name(other, SPAN_MODIFIERS).replace("mean ", "mean ."),
+                        };
+                        return Err(error(format!("Span has no modifier .{}{near}", m.name), Some(m.loc)));
+                    }
                 }
                 if self.lints {
                     for (_, weight) in fields[added..].iter().filter(|field| field.0 == "weight") {

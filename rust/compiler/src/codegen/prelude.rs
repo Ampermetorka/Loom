@@ -149,11 +149,15 @@ fn shape(word: &str) -> (usize, u64) {
 }
 
 fn declaration_body(line: &str) -> Option<&str> {
-    let (keyword, rest) = line.split_once([' ', '\t'])?;
+    let (keyword, mut rest) = line.split_at(line.find(|c: char| c.is_whitespace() || c == '/')?);
     if !matches!(keyword, "component" | "func" | "let" | "type" | "enum") {
         return None;
     }
-    Some(rest)
+    rest = rest.trim_start();
+    while let Some(comment) = rest.strip_prefix("/*") {
+        rest = comment.split_once("*/")?.1.trim_start();
+    }
+    (!rest.starts_with("//")).then_some(rest)
 }
 
 fn declaration(line: &str) -> Option<&str> {

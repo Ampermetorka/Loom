@@ -129,6 +129,24 @@ fn a_tab_between_a_family_declaration_keyword_and_its_name_is_whitespace() {
 }
 
 #[test]
+fn unicode_spaces_separate_family_declarations_from_their_names() {
+    let card = "component\u{a0}Card() { Text(\"hello\") }";
+    let expected = built("Card()", card).unwrap();
+    assert_eq!(built("Card()", &format!("//@family cards\r\n{card}")).unwrap(), expected);
+    assert_eq!(Prelude::declared(card).collect::<Vec<_>>(), ["Card"]);
+}
+
+#[test]
+fn comments_do_not_supply_the_name_of_a_family_declaration() {
+    for gap in [" /* shared */ ", "/* first *//* second */"] {
+        let card = format!("component{gap}Card() {{ Text(\"hello\") }}");
+        let expected = built("Card()", &card).unwrap();
+        assert_eq!(built("Card()", &format!("//@family cards\n{card}")).unwrap(), expected);
+        assert_eq!(Prelude::declared(&card).collect::<Vec<_>>(), ["Card"]);
+    }
+}
+
+#[test]
 fn the_words_of_a_text_are_its_names() {
     let many: Vec<_> = (0..9000).map(|n| format!("Row{}({n}, k{}: .id{n})", n * 7919 % 5000, n % 13)).collect();
     let part = |c: char| c.is_ascii_alphanumeric() || c == '_';

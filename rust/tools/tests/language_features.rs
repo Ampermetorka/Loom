@@ -574,7 +574,7 @@ fn action_function_arguments_are_type_checked() {
         ),
         (
             valid.replace("open(item: Item)", "open(item: Itme)"),
-            "3:6: unknown type Itme",
+            "3:6: unknown type Itme (did you mean Item?)",
         ),
     ] {
         assert_eq!(error(&invalid).to_string(), message);
