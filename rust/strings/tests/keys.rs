@@ -118,6 +118,16 @@ fn key_labels_preserve_graphemes_and_byte_limits() {
 }
 
 #[test]
+fn punctuation_keys_before_another_held_key_keep_their_separator() {
+    use loom_strings::{key_label, Keys};
+
+    for (text, label) in [("⌃+ + K", "Ctrl++ + K"), ("⌥, + B", "Alt+, + B"), ("⌃+ K", "Ctrl+ K")] {
+        assert_eq!(key_label(text, Keys::Names, 64).as_deref(), Some(label));
+        assert_eq!(key_label(text, Keys::Symbols, 64).as_deref(), Some(text));
+    }
+}
+
+#[test]
 fn chords_and_sentences_name_their_keys_and_phones_drop_the_hint() {
     use loom_strings::{key_label, Keys};
 

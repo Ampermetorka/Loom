@@ -79,7 +79,7 @@ pub fn key_label(text: &str, keys: Keys, limit: usize) -> Option<Cow<'_, str>> {
     if text.is_ascii() || !text.contains(might_be_key) {
         return Some(Cow::Borrowed(text));
     }
-    let mut iter = characters(text);
+    let mut iter = characters(text).peekable();
     let mut prefix = 0;
     let first = loop {
         let Some(cluster) = iter.next() else { return Some(Cow::Borrowed(text)) };
@@ -128,8 +128,12 @@ pub fn key_label(text: &str, keys: Keys, limit: usize) -> Option<Cow<'_, str>> {
             }
             if let Some(key) = next
                 && !is_whitespace(key)
-                && (key != "+" || matches!(after, None | Some(")" | "）")))
-                && (key != "," || !after.is_some_and(is_whitespace))
+                && match key {
+                    "+" | "," if after == Some(" ") && iter.peek() == Some(&"+") => true,
+                    "+" => matches!(after, None | Some(")" | "）")),
+                    "," => !after.is_some_and(is_whitespace),
+                    _ => true,
+                }
             {
                 out.push('+');
             }
