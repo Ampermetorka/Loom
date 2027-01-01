@@ -123,6 +123,7 @@ pub struct Parser {
     rereads: bool,
     completing: bool,
     pub(crate) found_unclosed_brace: bool,
+    stray_modifier: Option<usize>,
     misspelled: Vec<(usize, &'static str)>,
     rare_words: BTreeMap<usize, String>,
     collect_warnings: bool,
@@ -199,6 +200,7 @@ impl Parser {
             rereads: false,
             completing: false,
             found_unclosed_brace: false,
+            stray_modifier: None,
             misspelled: Vec::new(),
             collect_warnings: false,
             warnings: Vec::new(),
@@ -391,6 +393,14 @@ impl Parser {
     fn explained(&self, mut error: CompileError) -> CompileError {
         let place = (error.line, error.column);
         let equals = self.tokens.iter().position(|t| (t.loc.line, t.loc.column) == place);
+        if error.message == "expected identifier"
+            && let Some(at) = self.stray_modifier
+            && equals == Some(at)
+            && let Some(TokenKind::Ident(name)) = self.tokens.get(at + 1).map(|t| &t.kind)
+        {
+            error.message =
+                format!(".{name} has no view before it: write a modifier after the view it changes; an if takes none");
+        }
         if error.message == "expected '{'"
             && let Some(at) = equals
             && self.tokens[at].kind == TokenKind::Symbol("=")
@@ -1082,6 +1092,7 @@ impl Parser {
         while !self.is_symbol("}") {
             self.check_block_continues()?;
             let (start, depth) = (self.p, self.depth);
+            self.note_stray_modifier();
             match self.view() {
                 Ok(view) => out.push(view),
                 Err(error) => self.recover(error, start, depth)?,
@@ -1089,6 +1100,12 @@ impl Parser {
         }
         self.next();
         Ok(self.finished_list(out))
+    }
+
+    fn note_stray_modifier(&mut self) {
+        if self.is_symbol(".") && self.peek_ident(1).is_some() && !self.has_surplus_brace() {
+            self.stray_modifier = Some(self.p);
+        }
     }
 
     pub fn view(&mut self) -> Result<View> {

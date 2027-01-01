@@ -48,6 +48,10 @@ impl Parser {
         follows.then_some(keyword)
     }
 
+    pub(super) fn has_surplus_brace(&self) -> bool {
+        self.braces().surplus.is_some()
+    }
+
     pub(super) fn surplus_brace(&self) -> CompileError {
         let at = self.braces().surplus.unwrap_or_else(|| self.loc());
         Self::error_at("unexpected '}': every { is already closed", at)
