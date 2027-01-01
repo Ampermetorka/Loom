@@ -487,7 +487,7 @@ final class NativeFollowTests: LoomUITestCase {
         view.runtime.set("moved", .bool(true))
         view.updateNow()
         let card = try XCTUnwrap(view.element(id: "to")?.renderObject as? LoomLayer)
-        XCTAssertNotNil(card.animation(forKey: LoomNativeFollow.matchedPositionKey))
+        XCTAssertNotNil(card.animation(forKey: "loom.matched.position"))
         let native = try XCTUnwrap(view.nativeView(for: try XCTUnwrap(view.element(id: "m2"))))
         let layer = try XCTUnwrap(native.layer)
         let found = mirrors(layer)
@@ -500,9 +500,9 @@ final class NativeFollowTests: LoomUITestCase {
         let space = try XCTUnwrap(layer.superlayer)
         let down = space.convert(CGPoint(x: 0, y: 1), from: try XCTUnwrap(card.superlayer)).y - space.convert(CGPoint.zero, from: try XCTUnwrap(card.superlayer)).y
         XCTAssertEqual((y.fromValue as? NSNumber)?.doubleValue ?? 0, -100 * Double(down), accuracy: 0.5)
-        XCTAssertEqual(x.duration, try XCTUnwrap(card.animation(forKey: LoomNativeFollow.matchedPositionKey)).duration)
-        card.removeAnimation(forKey: LoomNativeFollow.matchedPositionKey)
-        card.removeAnimation(forKey: LoomNativeFollow.matchedSizeKey)
+        XCTAssertEqual(x.duration, try XCTUnwrap(card.animation(forKey: "loom.matched.position")).duration)
+        card.removeAnimation(forKey: "loom.matched.position")
+        card.removeAnimation(forKey: "loom.matched.size")
         view.syncNativesAfterPluginMove()
         XCTAssertTrue(mirrors(layer).isEmpty)
     }

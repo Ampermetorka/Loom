@@ -8,8 +8,6 @@ public struct LoomTextFillTracker: Sendable {
         painted = onEmptyCanvas ? [] : nil
     }
 
-    public var isTracking: Bool { painted != nil }
-
     public mutating func takeEmpty(_ rect: CGRect) -> Bool {
         guard let known = painted, known.count < Self.trackedLimit else {
             painted = nil

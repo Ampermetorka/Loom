@@ -4,7 +4,6 @@ import XCTest
 final class TextFillTrackerTests: XCTestCase {
     func testDisabledTrackerAlwaysReturnsFalse() {
         var tracker = LoomTextFillTracker(onEmptyCanvas: false)
-        XCTAssertFalse(tracker.isTracking)
         XCTAssertFalse(tracker.takeEmpty(CGRect(x: 0, y: 0, width: 10, height: 10)))
     }
 
@@ -17,7 +16,6 @@ final class TextFillTrackerTests: XCTestCase {
         XCTAssertFalse(tracker.takeEmpty(CGRect(x: 105, y: 0, width: 10, height: 10)))
         XCTAssertTrue(tracker.takeEmpty(CGRect(x: 30, y: 0, width: 10, height: 10)))
         XCTAssertTrue(tracker.takeEmpty(CGRect(x: 102, y: 2, width: 0, height: 4)))
-        XCTAssertTrue(tracker.isTracking)
     }
 
     func testDisablesTrackingAfterTrackedLimit() {
@@ -26,6 +24,5 @@ final class TextFillTrackerTests: XCTestCase {
             XCTAssertTrue(tracker.takeEmpty(CGRect(x: Double(index * 10), y: 0, width: 5, height: 5)))
         }
         XCTAssertFalse(tracker.takeEmpty(CGRect(x: 10_000, y: 0, width: 5, height: 5)))
-        XCTAssertFalse(tracker.isTracking)
     }
 }

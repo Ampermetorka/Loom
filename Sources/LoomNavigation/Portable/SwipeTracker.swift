@@ -68,6 +68,4 @@ public struct LoomSwipeTracker: Equatable {
     public func ending(width: CGFloat, at time: TimeInterval, cancelled: Bool, flings: Bool) -> Self {
         advanced(by: Scroll(phase: cancelled ? .cancelled : .ended, deltaX: 0, deltaY: 0, time: time), width: width, flings: flings) ?? self
     }
-
-    public var aborted: Self { advanced(by: nil) ?? self }
 }

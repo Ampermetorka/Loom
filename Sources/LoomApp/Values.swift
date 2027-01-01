@@ -62,7 +62,6 @@ public typealias LoomRecord = LoomCore.LoomRecord
 public typealias LoomShape = LoomCore.LoomShape
 public typealias LoomShapeBuilder = LoomCore.LoomShapeBuilder
 public typealias LoomRecordFields = LoomCore.LoomRecordFields
-public typealias LoomRecordLiteral = LoomCore.LoomRecordLiteral
 
 extension Value {
     func checked(_ operation: PageFailure.Operation) throws {

@@ -138,8 +138,6 @@ extension LoomFollowGeometry {
 
 package enum LoomNativeFollow {
     package static let keyPrefix = "loom.follow."
-    package static let matchedPositionKey = "loom.matched.position"
-    package static let matchedSizeKey = "loom.matched.size"
     static let lateAge: CFTimeInterval = 0.02
 
     package static func now() -> CFTimeInterval { CACurrentMediaTime() }

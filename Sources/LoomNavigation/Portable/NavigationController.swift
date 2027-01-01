@@ -85,14 +85,6 @@ public final class LoomNavigationController<Screen: AnyObject> {
     public func pop() -> Screen? { change { stack, _, left, room in loom_stack_back(stack, 0, 0, false, false, false, false, &left, room) }.removed.first }
 
     @discardableResult
-    public func replace(with screen: Screen, above root: Screen) -> [Screen] {
-        change(screen, root) {
-            loom_stack_push($0, $1(screen), $1(root), LoomStackPush(animated: false, clears: true, shows_default: false, immediate: false,
-                                                                   always: false, primary: false, main: false, requested: false, style: 0), &$2, $3)
-        }.removed
-    }
-
-    @discardableResult
     public func popToRoot() -> [Screen] { change { stack, _, left, room in loom_stack_keep(stack, 1, &left, room) }.removed }
 
     public func beginSwipe<View: LoomHost>(active: LoomPage<View>, previous: LoomPage<View>, distanceThreshold: Bool) {
@@ -183,11 +175,6 @@ public final class LoomNavigationController<Screen: AnyObject> {
 }
 
 extension LoomNavigationController {
-    public func push(contentsOf pages: [Screen], display: (Screen) -> Void = { _ in }) {
-        guard let last = pages.last else { return }
-        for page in pages { push(page) }
-        LoomStageTransaction.still { display(last) }
-    }
 }
 
 package enum LoomStackDeparture: UInt8 {

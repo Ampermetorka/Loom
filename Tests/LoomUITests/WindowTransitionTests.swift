@@ -271,7 +271,8 @@ final class WindowTransitionTests: LoomUITestCase {
         XCTAssertEqual(content.frame, setup.local(setup.content))
         XCTAssertNotNil(content.layer?.animation(forKey: "loom.mirror.transform"))
         XCTAssertEqual(content.layer?.mask?.name, "loom.mirror.mask")
-        overlay.giveBack(content, to: callWindow)
+        overlay.release(content)
+        callWindow.contentView = content
         XCTAssertTrue(callWindow.contentView === content)
         XCTAssertNil(content.layer?.mask)
         XCTAssertNil(content.layer?.animation(forKey: "loom.mirror.transform"))

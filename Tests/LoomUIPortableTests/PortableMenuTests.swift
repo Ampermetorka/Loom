@@ -103,8 +103,8 @@ final class PortableMenuTests: HeldMotionTestCase {
 
     func testAMenuThatStaysAtItsTriggerIsOnlyPushedInsideTheWindow() throws {
         let menu = try open(three, at: CGPoint(x: 590, y: 395)) { $0.staysAtTrigger = true }
-        XCTAssertEqual(shown(menu).maxX, 600 - LoomMenuPlacement.margin, accuracy: 0.5)
-        XCTAssertEqual(shown(menu).maxY, 400 - LoomMenuPlacement.margin, accuracy: 0.5)
+        XCTAssertEqual(shown(menu).maxX, 596, accuracy: 0.5)
+        XCTAssertEqual(shown(menu).maxY, 396, accuracy: 0.5)
     }
 
     func testALongMenuUsesTheHeightOfTheWindow() throws {

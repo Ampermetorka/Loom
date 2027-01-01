@@ -172,7 +172,6 @@ public extension LoomTransform3D {
 package enum LoomCubeTurn {
     package static let key = LoomCubeTurnPlan.key
     package static let fadeKey = LoomCubeTurnPlan.fadeKey
-    package static let samples = LoomCubeTurnPlan.samples
     package static let duration = LoomCubeTurnPlan.duration
 
     package static func place(_ layer: CALayer, transform: LoomTransform3D, opacity: Float) {

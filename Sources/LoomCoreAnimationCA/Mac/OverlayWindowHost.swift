@@ -65,22 +65,12 @@ open class LoomOverlayPanel {
         update()
     }
 
-    public func rect(fromScreen rect: CGRect) -> CGRect {
-        presentation.content.convert(window.convertFromScreen(rect), from: nil)
-    }
-
     package func borrow(_ hosted: LoomHost, at frame: CGRect) {
         if let view = hosted.appKitView { borrow(view, at: frame) }
     }
 
     public func borrow(_ hosted: NSView, at frame: CGRect) {
         presentation.borrow(hosted, at: frame)
-    }
-
-    public func giveBack(_ hosted: NSView, to target: NSWindow) {
-        target.disableScreenUpdatesUntilFlush()
-        release(hosted)
-        target.contentView = hosted
     }
 
     public func release(_ hosted: NSView) {

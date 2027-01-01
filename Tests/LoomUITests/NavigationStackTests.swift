@@ -67,7 +67,7 @@ final class NavigationStackTests: XCTestCase {
         XCTAssertTrue(nav.previous === child)
         XCTAssertEqual(nav.screens.count, 4)
         XCTAssertTrue(nav.pop() === settings)
-        XCTAssertTrue(nav.replace(with: chat, above: root).first === child)
+        XCTAssertTrue(nav.pop() === child)
         nav.setRoot(settings)
         XCTAssertTrue(nav.previous === settings)
         XCTAssertTrue(nav.popToRoot().first === chat)
