@@ -2731,7 +2731,8 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
         if !gestureMagnify(event, at: convert(event.locationInWindow, from: nil)), onHostMagnify?(event) != true { super.magnify(with: event) }
     }
 
-    public func routeGameKey(_ event: NSEvent, down: Bool) {
+    public func routeGameKey(_ event: LoomInputEvent, down: Bool) {
+        guard let event = event as? NSEvent else { return }
         guard !down || allowsKeys else { return }
         if down, event.keyCode == 53 { releasePointerLock() }
         if pluginOrSceneKey(event, down: down) { return }

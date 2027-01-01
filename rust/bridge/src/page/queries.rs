@@ -613,7 +613,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         let texts = super::shown_texts(shown)?;
         return super::recited_tree_live(live, sensitive, surface, coord(px)?, coord(py)?, focus, &words, texts);
     }
-    if matches!(request.first(), Some(Input::Text("hitIDs" | "hitRows" | "hitTargets" | "hitUncovered" | "stopsBefore" | "reachesBody" | "hitDrag" | "hitStrip" | "hitPager" | "hitPress" | "hitPressOrTap" | "control" | "takesClick" | "tap" | "menu" | "menuText" | "inlineAction" | "concealed" | "fieldAt" | "fieldTakesPress" | "textDrop" | "tokenAt" | "wheelTargets" | "hostTargets" | "horizontalSwipe" | "cursor" | "pointer" | "text"))) {
+    if matches!(request.first(), Some(Input::Text("hitIDs" | "hitRows" | "hitTargets" | "hitUncovered" | "stopsBefore" | "reachesBody" | "hitDrag" | "hitStrip" | "hitPager" | "hitPress" | "hitPressOrTap" | "control" | "takesClick" | "tap" | "menu" | "menuText" | "inlineAction" | "concealed" | "fieldAt" | "fieldTakesPress" | "textDrop" | "tokenAt" | "wheelTargets" | "hostTargets" | "horizontalSwipe" | "cursor" | "pointer" | "text" | "lookTarget" | "lookState"))) {
         live.page.follow_session(live.surface, &mut live.metrics).ok()?;
     }
     let page = &mut live.page;
@@ -2412,6 +2412,13 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         [Input::Text("swipeHandler"), x, y, slid, distance] => {
             let index = page.swipe_target(Point { x: number(x)?, y: number(y)? }, false, slide(slid, distance)?).ok()??;
             w.u64(super::element_name(page, index)?)?;
+        }
+        [Input::Text("lookTarget"), x, y] => {
+            let hit = page.look_target_at(Point { x: number(x)?, y: number(y)? }).ok()??;
+            w.u64(hit.target.0)?;
+        }
+        [Input::Text("lookState"), Input::Int(target)] => {
+            w.byte(page.look_target_status(loom_runtime::identity::InstanceId(target as u64)).ok()?)?;
         }
         [Input::Text("pinchHandler"), x, y, Input::Bool(rotate), slid, distance] => {
             let kind = if rotate { loom_runtime::controls::batch::Pinch::Rotate } else { loom_runtime::controls::batch::Pinch::Magnify };

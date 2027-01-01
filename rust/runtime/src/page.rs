@@ -4756,6 +4756,19 @@ impl<'doc> Page<'doc> {
             .and_then(|state| state.view.look_target_at(point)))
     }
 
+    pub fn look_target_status(&mut self, id: crate::identity::InstanceId) -> Result<u8> {
+        self.sync_controls()?;
+        Ok(match self
+            .interaction
+            .as_ref()
+            .and_then(|state| state.view.look_target_state(id))
+        {
+            None => 0,
+            Some((_, disabled, busy, hidden, _)) if disabled || busy || hidden => 1,
+            Some(_) => 2,
+        })
+    }
+
     pub fn perform_look(
         &mut self,
         id: crate::identity::InstanceId,
@@ -4767,14 +4780,14 @@ impl<'doc> Page<'doc> {
         }
         let result = catch_unwind(AssertUnwindSafe(|| -> Result<bool> {
             self.sync_controls()?;
-            let Some((instance, disabled, busy, _action)) = self
+            let Some((instance, disabled, busy, hidden, _action)) = self
                 .interaction
                 .as_ref()
                 .and_then(|state| state.view.look_target_state(id))
             else {
                 return Ok(false);
             };
-            if look.locked && (disabled || busy) {
+            if look.locked && (disabled || busy || hidden) {
                 return Ok(false);
             }
             let captured = self

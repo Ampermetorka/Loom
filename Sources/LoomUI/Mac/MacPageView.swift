@@ -57,7 +57,11 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     package var rowsRest = 0.0
     package var reveal: (flags: UInt8, id: String)?
     package let text: TextSystem
-    private let content = CALayer()
+    let content = CALayer()
+    var pointerLockState: LoomPointerLock?
+    package var inputCaptureHint: String?
+    var captureHintPill: LoomCaptureHintPill?
+    package var routesKeys = false, routesShortcutKeys = false
     let display: LoomMacDisplay
     private var landed: [LoomPresentationHost] = [], routesFlights = false, presented: (id: String, host: LoomPresentationHost)?
     private var presentedKey: UInt64?, presentedOrigin = CGPoint.zero
@@ -441,6 +445,8 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
             session.actionTimerClock = nil
         }
         session.onPageRetired = { [weak self, weak page] in
+            self?.releasePointerLock()
+            self?.hideInputCaptureHint()
             self?.setFrames(false)
             self?.storedFrameClock?.visibilityOverride = false
             self?.storedFrameClock?.pauseAnimationsWhenHidden(in: nil)
@@ -464,6 +470,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
 
     func replace(_ document: Document, on next: Page, context: LoomUIContext, values: [String: LoomApp.Value], images: LoomImageSource?) throws {
         guard !session.answering, !presenting else { throw PageFailure(.busy, .update) }
+        releasePointerLock()
         let opening = LoomRustSession.holding(document, context, LoomAccessibilityDisplay.seeded(values, for: document), text, trust, replacing: session)
         guard opening.pageSession != nil else { throw PageFailure(opening.failure, operation: .update) }
         opening.defaultAwaitTimeout = session.defaultAwaitTimeout
@@ -552,6 +559,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     @objc private func windowWillClose(_ notification: Notification) {
         guard let window, notification.object as? NSWindow === window else { return }
         windowClosed = true
+        releasePointerLock()
         session.endTimers()
         storedFrameClock?.visibilityOverride = false
         storedFrameClock?.refresh()
@@ -692,6 +700,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
 
     package override func viewDidHide() {
         super.viewDidHide()
+        releasePointerLock()
         storedFrameClock?.refresh()
         if storedFrameClock == nil { session.pauseFrames(for: .infinity) }
         refreshInlinePlayback()
@@ -757,6 +766,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     package override func viewWillMove(toWindow next: NSWindow?) {
         if next !== window {
             storedFrameClock?.windowWillChange()
+            releasePointerLock()
             onWindowWillChange?(next)
         }
         super.viewWillMove(toWindow: next)
@@ -1549,18 +1559,26 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     package override func mouseDown(with event: NSEvent) {
         pressDropped = false
         if hostTakes(event) { return }
+        if pointerLockState == nil, session.lookHandlers {
+            if !isCommitted { updateNow() }
+            pointerLockMouseDown(event, at: convert(event.locationInWindow, from: nil))
+            if pointerLockState != nil { return }
+        }
         guard event.modifierFlags.contains(.control), fieldTaking(event) == nil else {
             LoomOpeningPress.dispatch(event, from: self) { activationEvent = event; defer { activationEvent = nil }; pointer(0, event, [.int(event.clickCount)]) }
             return
         }
+        releasePointerLock()
         pointer(7, event, [])
         (windowPress, pressesEntry) = (nil, false)
         if event.clickCount == 1 { _ = opensMenu(event) }
     }
     package override func rightMouseDown(with event: NSEvent) {
+        releasePointerLock()
         if onHostSecondaryPointer?(event, convert(event.locationInWindow, from: nil)) != true, !opensMenu(event) { super.rightMouseDown(with: event) }
     }
     func opensMenu(_ event: NSEvent) -> Bool {
+        releasePointerLock()
         menuEvent = event
         defer { menuEvent = nil }
         return opensTextMenu(event) || !isOverEditedField(event) && pointer(15, event, [])
@@ -1574,7 +1592,10 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         var reply = session.handle?.observe([.string("fieldTakesPress"), .double(point.x), .double(point.y)])
         return reply?.integer(8)
     }
-    package override func rightMouseDragged(with event: NSEvent) { if !rightDrag(18, event) { super.rightMouseDragged(with: event) } }
+    package override func rightMouseDragged(with event: NSEvent) {
+        if pointerLockState != nil, routeCapturedPointer(event) { return }
+        if !rightDrag(18, event) { super.rightMouseDragged(with: event) }
+    }
     package override func rightMouseUp(with event: NSEvent) { if !rightDrag(19, event) { super.rightMouseUp(with: event) } }
     private func rightDrag(_ kind: Int, _ event: NSEvent) -> Bool { pointer(kind, event, [.double(dragThreshold), .int(Int(event.modifierFlags.rawValue))]) }
     private func shownText(_ instance: Int) -> TextBox? {
@@ -1777,6 +1798,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     }
     package override func mouseDragged(with event: NSEvent) {
         if hostTakes(event) || pressDropped || LoomOpeningPress.consume(event, from: self) { return }
+        if pointerLockState != nil, routeCapturedPointer(event) { return }
         pointer(6, event, [.double(dragThreshold * renderer.interfaceScale)])
         let point = convert(event.locationInWindow, from: nil)
         if pressesEntry { send([.int(21), .double(point.x), .double(point.y), .bool(event.modifierFlags.contains(.shift))]); return }
@@ -1811,6 +1833,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         insertText("", replacementRange: dragged.range)
     }
     package override func mouseMoved(with event: NSEvent) {
+        if pointerLockState != nil, routeCapturedPointer(event) { return }
         if isCoveredByViewAbove(at: event.locationInWindow) { return hovers ? mouseExited(with: event) : () }
         (hovers, hoverPlace) = (true, event.locationInWindow)
         onHostPointerMove?(convert(event.locationInWindow, from: nil))
@@ -1832,6 +1855,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     package override func scrollWheel(with event: NSEvent) {
         if !event.phase.isEmpty { fingersRest = event.phase.isDisjoint(with: [.ended, .cancelled]) }
         if shouldScroll?(event) == false || onHostScrollWheel?(event) == true { return }
+        if pointerLockState != nil, routeCapturedPointer(event) { return }
         if !isTrackingReveal, let allowsRevealDirection, abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY),
            !allowsRevealDirection(event.isDirectionInvertedFromDevice ? event.scrollingDeltaX : -event.scrollingDeltaX) {
             return super.scrollWheel(with: event)
@@ -1854,12 +1878,14 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         return answer.map { $0.flags & 4 != 0 } == true
     }
     package override func magnify(with event: NSEvent) {
+        if pointerLockState != nil, routeCapturedPointer(event) { return }
         if !pointer(16, event, [.bool(false), .int(Int(event.eventPhase.rawValue)), .double(event.magnification)]), onHostMagnify?(event) != true { super.magnify(with: event) }
     }
     package override func smartMagnify(with event: NSEvent) {
         if onHostMagnify?(event) != true { super.smartMagnify(with: event) }
     }
     package override func rotate(with event: NSEvent) {
+        if pointerLockState != nil, routeCapturedPointer(event) { return }
         if !pointer(16, event, [.bool(true), .int(Int(event.eventPhase.rawValue)), .double(Double(event.rotation))]) { super.rotate(with: event) }
     }
     private func drop(_ info: NSDraggingInfo, _ phase: String) -> Bool {
@@ -2029,6 +2055,17 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextCon
         return taken
     }
 
+    package func routeGameKey(_ event: LoomInputEvent, down: Bool) {
+        guard let event = event as? NSEvent else { return }
+        if down, event.keyCode == 53 { releasePointerLock() }
+        guard !down || allowsKeys else { return }
+        if down ? sceneKey(event) : releaseKeys(event) { return }
+        let name = LoomPlugins.keyName(event)
+        if !down { _ = handleTaking("keyUp", [.string(name)]) }
+        else if reservesNavigationKey(name) { keyDown(with: event) }
+        else { _ = handleTaking("key", [.string(name), LoomPlatformView.keyModifiers(event.eventModifiers), .bool(event.isARepeat)]) }
+    }
+
     package override func keyUp(with event: NSEvent) {
         if !releaseKeys(event) { super.keyUp(with: event) }
     }
@@ -2042,6 +2079,8 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextCon
     package override func resignFirstResponder() -> Bool {
         hostedTextSelection?.clear()
         guard super.resignFirstResponder() else { return false }
+        releasePointerLock()
+        hideInputCaptureHint()
         guardTyping(focused: false)
         _ = releaseKeys(nil)
         send([.int(16), .null])
@@ -2049,9 +2088,11 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextCon
     }
 
     package override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 { releasePointerLock() }
         guard allowsKeys else { return }
         if documentTextInput != nil { return super.keyDown(with: event) }
         updateNow()
+        let name = LoomPlatformView.keyName(event)
         if let edit = editing {
             if !hasMarkedText() {
                 let letter = event.charactersIgnoringModifiers.map(LoomApp.Value.string) ?? .null
@@ -2060,11 +2101,16 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextCon
             interpretKeyEvents([event])
         } else if sceneKey(event) {
             return
+        } else if event.keyCode != 53, let name, reservesNavigationKey(name), send([.int(4), .string(name), .bool(event.isARepeat), .bool(event.modifierFlags.contains(.shift))]) {
+            return
+        } else if routesKeys, let routed = name ?? (routesShortcutKeys ? event.shortcutName : nil),
+                  handleTaking("key", [.string(routed), LoomPlatformView.keyModifiers(event.eventModifiers), .bool(event.isARepeat)], directInput: (routesShortcutKeys || routed == "return" || routed == "space") && !event.isARepeat) {
+            return
         } else if event.keyCode == 48 {
             traverse(forward: !event.modifierFlags.contains(.shift))
         } else if extendsSelection(event) {
             return
-        } else if event.keyCode != 53, let name = LoomPlatformView.keyName(event) ?? event.shortcutName, send([.int(4), .string(name), .bool(event.isARepeat), .bool(event.modifierFlags.contains(.shift))]) {
+        } else if event.keyCode != 53, let routed = name ?? event.shortcutName, send([.int(4), .string(routed), .bool(event.isARepeat), .bool(event.modifierFlags.contains(.shift))]) {
             return
         } else if event.keyCode == 53, send([.int(16), .int(-1)]) {
             return

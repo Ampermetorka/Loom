@@ -301,6 +301,18 @@ public protocol LoomPageView: LoomDocumentHost, LoomSplitPane, LoomHostFramedCon
     func textInputResponder(id: String) -> LoomPlatformResponder?
     @discardableResult func focusField(id: String, selectAll: Bool) -> Bool
     @discardableResult func reveal(id: String, animated: Bool, flash: Bool) -> Bool
+    var inputCaptureHint: String? { get set }
+    var pointerLocked: Bool { get }
+    var inputCaptureHintShown: Bool { get }
+    func showInputCaptureHint()
+    func hideInputCaptureHint()
+    func releasePointerLock()
+    func routeCapturedPointer(_ event: LoomInputEvent) -> Bool
+    func capturesGesture(_ event: LoomInputEvent) -> Bool
+    func deliverCapturedGesture(_ event: LoomInputEvent)
+    func routeGameKey(_ event: LoomInputEvent, down: Bool)
+    var routesKeys: Bool { get set }
+    var routesShortcutKeys: Bool { get set }
 }
 
 public extension LoomPageView {

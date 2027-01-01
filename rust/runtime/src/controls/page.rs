@@ -3722,8 +3722,15 @@ impl ControlPage {
         if !self.ready || !self.has_look_handlers {
             return None;
         }
-        let target = self.targets.iter().find(|t| t.identity == id)?;
-        if target.control.disabled || target.control.busy {
+        let (index, target) = self
+            .targets
+            .iter()
+            .enumerate()
+            .find(|(_, t)| t.identity == id)?;
+        if target.control.disabled
+            || target.control.busy
+            || super::batch::is_hidden(&self.nodes, index as u32)
+        {
             return None;
         }
         target.on_look
@@ -3732,7 +3739,7 @@ impl ControlPage {
     pub(crate) fn look_target_state(
         &self,
         id: crate::identity::InstanceId,
-    ) -> Option<(u32, bool, bool, ActionId)> {
+    ) -> Option<(u32, bool, bool, bool, ActionId)> {
         if !self.ready || !self.has_look_handlers {
             return None;
         }
@@ -3742,7 +3749,8 @@ impl ControlPage {
             .enumerate()
             .find(|(_, t)| t.identity == id)?;
         let action = target.on_look?;
-        Some((index as u32, target.control.disabled, target.control.busy, action))
+        let hidden = super::batch::is_hidden(&self.nodes, index as u32);
+        Some((index as u32, target.control.disabled, target.control.busy, hidden, action))
     }
 
     pub fn look_target_at(&mut self, point: Point) -> Option<LookTarget> {
