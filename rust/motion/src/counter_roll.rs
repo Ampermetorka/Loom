@@ -249,7 +249,12 @@ impl Plan {
                 let moving_column = || {
                     let prior = view(&old[replaced?]);
                     let digit = glyph.segment.text.chars().all(char::is_numeric);
-                    (digit && prior.animates && prior.x != glyph.x).then(|| find(prior.x))?
+                    let compact_unit = j > 0
+                        && j + 1 == next.len()
+                        && prior.segment.numeric
+                        && view(&next[j - 1]).segment.numeric
+                        && matches!(glyph.segment.text.as_str(), "K" | "M" | "B" | "T");
+                    ((digit || compact_unit) && prior.animates && prior.x != glyph.x).then(|| find(prior.x))?
                 };
                 let revived = moving_column().or_else(|| find(glyph.x));
                 if let Some(i) = replaced {
@@ -613,6 +618,23 @@ mod tests {
     }
 
     #[test]
+    fn a_reversing_compact_badge_keeps_one_suffix_in_motion() {
+        let mut badge = roll("1K", "999", false);
+        let suffix = |badge: &CounterRoll| {
+            badge
+                .glyphs(MIDDLE)
+                .filter(|g| g.text == "K")
+                .map(|g| (g.x, g.pose))
+                .collect::<Vec<_>>()
+        };
+        let before = suffix(&badge);
+        assert_eq!(before.len(), 1);
+        badge.change(whole("1K"), false, MIDDLE);
+        assert_eq!(suffix(&badge), before);
+        assert_eq!(text(&badge, MIDDLE + FINISH), "1K");
+    }
+
+    #[test]
     fn an_empty_counter_does_not_roll_in() {
         let mut roll = CounterRoll::new(whole(""));
         roll.change(whole("5"), false, 0.);
@@ -693,6 +715,14 @@ mod tests {
         assert_eq!(shorter.steps, [Step::Enter(Some(1)), Step::Enter(Some(2))]);
         let longer = plan(&glyphs("99", false), "100", vec![], false);
         assert_eq!(longer.steps, [Step::Enter(None), Step::Enter(Some(0)), Step::Enter(Some(1))]);
+    }
+
+    #[test]
+    fn ordinary_letters_stay_in_their_own_column() {
+        let old = glyphs("999", true);
+        for (next, leaving) in [("1X", "99X"), ("AK", "99K")] {
+            assert_eq!(plan(&old, next, glyphs(leaving, true), false).steps[1], Step::Keep(2));
+        }
     }
 
     #[test]
