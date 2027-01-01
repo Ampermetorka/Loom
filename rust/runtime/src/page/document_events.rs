@@ -79,14 +79,14 @@ fn announces_window_input(event: Input<'_>) -> bool {
 
 impl Page<'_> {
     pub(super) fn document_events_due(&self) -> Option<f64> {
-        let live_due = self.document_events.live_scroll.as_ref().map(|scroll| {
+        let live_due = self.document_events.live_scroll.as_ref().and_then(|scroll| {
             if self
                 .live_scroll_target(scroll.identity)
                 .is_some_and(|(_, offset, _)| offset != scroll.offset)
             {
-                self.surface.now
+                Some(self.surface.now)
             } else {
-                scroll.rest_at
+                (!self.holds_live_scroll()).then_some(scroll.rest_at)
             }
         });
         match (
@@ -99,6 +99,11 @@ impl Page<'_> {
             (Some(a), None) | (None, Some(a)) => Some(a),
             (None, None) => None,
         }
+    }
+
+    fn holds_live_scroll(&self) -> bool {
+        self.document_events.live_scroll.as_ref().is_some_and(|live| live.precise)
+            && self.interaction.as_ref().is_some_and(|state| state.controls.has_fingers_on_trackpad())
     }
 
     pub fn owes_document_events(&self, now: f64) -> bool {
@@ -736,7 +741,7 @@ impl Page<'_> {
                             .controls
                             .is_settling_edge(page.session.instances(), identity)
                     });
-                    if page.has_released_bar() || expired(rest_at) && !settling {
+                    if page.has_released_bar() || expired(rest_at) && !settling && !page.holds_live_scroll() {
                         page.end_live_scroll(surface.now, surface, host)?;
                     } else {
                         page.follow_live_scroll(surface.now, true, surface, host)?;

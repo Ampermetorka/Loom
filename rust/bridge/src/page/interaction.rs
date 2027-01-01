@@ -11797,6 +11797,41 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     #[test]
+    #[cfg(target_os = "macos")]
+    fn fingers_that_rest_on_the_trackpad_keep_a_live_scroll() {
+        use Input::{Bool, Double, Int, List, Null, Text};
+        let id = hosted(
+            r#"
+            state live = ""
+            on liveScroll(phase) { if phase != "changed" { live += phase + "," } }
+            ScrollView { Rect().frame(width: 200, height: 1000) }.fillWidth().fillHeight().id("feed")
+        "#,
+        );
+        let surface = |now| [Int(200), Int(200), Double(now), Int(1), Int(1), Int(4096 | 16777216), Null, Int(1)];
+        requested(id, &[Text("render"), List(&surface(0.)), List(&[])]);
+        let rest = |now| {
+            requested(id, &[Text("render"), List(&surface(now)), List(&[])]);
+            slot(id, 0)
+        };
+        let step = |now: f64, dy: f64, phase: i64| {
+            let wheel = [Int(3), Double(100.), Double(100.), Double(0.), Double(dy), Int(phase), Int(0), Bool(true), Int(0), Bool(false)];
+            let at = surface(now);
+            let packet = [List(&at), List(&[]), List(&[Double(100.), Double(100.), Int(0), Bool(true)]), List(&[List(&wheel)])];
+            let answer = dispatch(id, Some(&[b"LPI1", &written(&packet)[..]].concat()));
+            assert_eq!(answer.state, crate::DONE);
+            assert!(crate::free(answer.id));
+            slot(id, 0)
+        };
+        assert_eq!(step(0., 0., 1), "");
+        assert_eq!(step(0.1, -20., 4), "began,");
+        assert_eq!(rest(1.), "began,");
+        assert_eq!(step(2., -20., 4), "began,");
+        step(4., 0., 8);
+        assert_eq!(rest(4.1), "began,ended,");
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn a_bar_a_host_drags_is_a_live_scroll() {
         use Input::{Bool, Double, Int, List, Null, Text};
         let id = hosted(

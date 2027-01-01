@@ -745,6 +745,7 @@ pub struct Controls {
     wheel_lifted: bool,
     pub(super) wheel_pulled: bool,
     pub(super) wheel_phased: bool,
+    pub(super) wheel_held: bool,
     host_wheel: bool,
     handler_glide: Option<Point>,
     wheel_heard: Option<crate::identity::InstanceId>,
@@ -2009,6 +2010,7 @@ impl Controls {
                 } => {
                     self.scroll_point = point;
                     let phased = phase != Phase::None || momentum != Phase::None && self.glide.is_none();
+                    self.wheel_held = momentum == Phase::None && matches!(phase, Phase::MayBegin | Phase::Began | Phase::Changed);
                     let lifts = !std::mem::replace(&mut self.wheel_phased, phased)
                         && precise
                         && phase == Phase::Ended

@@ -429,6 +429,10 @@ impl Controls {
         self.hold_edge(scene, delta, now);
     }
 
+    pub(crate) fn has_fingers_on_trackpad(&self) -> bool {
+        cfg!(all(target_os = "macos", not(test))) && self.wheel_held
+    }
+
     fn hold_edge(&mut self, scene: &mut Scene<'_>, delta: f64, now: f64) {
         let Some((edge, (s, track))) = self
             .edge
