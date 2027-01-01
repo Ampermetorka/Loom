@@ -5114,6 +5114,17 @@ impl<'doc> Page<'doc> {
         at
     }
 
+    pub fn take_tab_place(&mut self, id: InstanceId) -> Vec<(u32, InstanceId)> {
+        self.host_tab_ring(id);
+        self.interaction.as_mut().map(|state| std::mem::take(&mut state.controls.host_tab_path)).unwrap_or_default()
+    }
+
+    pub fn put_back_tab_place(&mut self, place: Vec<(u32, InstanceId)>) {
+        if let Some(state) = &mut self.interaction && state.controls.focus.is_none() {
+            state.controls.host_tab_path = place;
+        }
+    }
+
     pub fn tab_visible(&mut self, at: u32) -> bool {
         self.sync_controls().is_ok()
             && self.interaction.as_ref().and_then(|state| state.view.targets().get(at as usize)).is_some_and(|target| !target.control.is_disabled_field())

@@ -1365,10 +1365,13 @@ pub(super) fn focus_key(live: &mut super::LivePage, identity: i64, key: &str, re
     let at = super::queries::instance(&live.page, identity)?;
     if key.len() > 128 { return None }
     if !live.page.focus_takes_key(at, key)? { return Some(()) }
-    live.page.ring(Some(loom_runtime::identity::InstanceId(identity as u64))).ok()?;
+    let id = loom_runtime::identity::InstanceId(identity as u64);
+    let place = live.page.take_tab_place(id);
+    live.page.ring(Some(id)).ok()?;
     let time = live.surface.now;
     let keys = [TimedInput { time, event: Control::RepeatsKey }, TimedInput { time, event: Control::Key(key) }, TimedInput { time, event: Control::Focus(None) }];
     live.page.step_inputs(&[], &keys[usize::from(!repeats)..], live.surface, &mut live.metrics, |_, _, _| Tap::default()).ok()?;
+    if key != "escape" { live.page.put_back_tab_place(place) }
     Some(())
 }
 
@@ -9213,6 +9216,58 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         crate::with_page_snapshot(id, |snap| {
             assert_eq!(snap.session.values().text(snap.session.state()[0]).unwrap(), "xx");
         }).unwrap();
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_key_that_removes_its_button_keeps_the_tab_place() {
+        use super::super::{Event, Output, SlotId, perform, queries::query};
+        use Input::{Bool, Double, Int, Null, Text};
+        let id = open(r#"state shown = true
+            VStack {
+                Rect().frame(width: 80, height: 20).onTap {}
+                if shown { Rect().frame(width: 80, height: 20).onTap { shown = false } }
+                Rect().frame(width: 80, height: 20).onTap {}
+                Rect().frame(width: 80, height: 20).onTap {}
+            }"#);
+        let handle = find::<PageHandle>(id).unwrap();
+        let stop = |forward, from| {
+            let row = query(id, &[Text("tabStop"), Bool(forward), from]).unwrap();
+            i64::from_le_bytes(row[12..20].try_into().unwrap())
+        };
+        let ring = |target| query(id, &[Text("tabRing"), Int(target), Null, Double(0.)]).unwrap() != u32::MAX.to_le_bytes();
+        let input = |event| {
+            let mut guard = handle.lock().unwrap();
+            let live = guard.as_mut().unwrap();
+            let inputs = [TimedInput { time: live.surface.now, event }];
+            live.page.step_inputs(&[], &inputs, live.surface, &mut live.metrics, |_, _, _| Tap::default()).unwrap();
+        };
+        let advance = |events: &[Event<'_>]| {
+            let mut guard = handle.lock().unwrap();
+            let live = guard.as_mut().unwrap();
+            perform(live, live.surface, events, &[], Output::Advance).unwrap();
+        };
+        let first = stop(true, Null);
+        for (key, held, blurs) in [("space", true, false), ("space", false, false), ("return", false, false), ("return", false, true)] {
+            advance(&[Event::Set(SlotId(0), Bool(true))]);
+            let button = stop(true, Int(first));
+            let next = stop(true, Int(button));
+            if held {
+                let at = super::super::queries::instance(&handle.lock().unwrap().as_ref().unwrap().page, button);
+                input(Control::Focus(at));
+                input(Control::Key(key));
+            } else {
+                assert!(ring(button));
+                let bytes = written(&[Text("focusKey"), Int(button), Text(key), Bool(false)]);
+                assert_eq!(dispatch(id, Some(&[b"LPS1LPI1", &bytes[..]].concat())).state, crate::DONE);
+            }
+            advance(&[]);
+            assert!(!ring(button));
+            if blurs { input(Control::Focus(None)) }
+            assert_eq!(stop(true, Null), if blurs { first } else { next }, "{key} {held}");
+            if !blurs { assert_eq!(stop(false, Null), first, "{key} {held}") }
+            input(Control::Focus(None));
+        }
         assert!(crate::free(id));
     }
 

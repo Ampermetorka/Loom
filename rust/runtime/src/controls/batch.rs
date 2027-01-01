@@ -772,7 +772,7 @@ pub struct Controls {
     pub focus: Option<u32>,
     pub(crate) focus_is_removed: bool,
     focus_follower: Option<InstanceId>,
-    host_tab_path: Vec<(u32, InstanceId)>,
+    pub(crate) host_tab_path: Vec<(u32, InstanceId)>,
     pub(crate) has_marked_text: bool,
     pub(crate) pending_field: Option<usize>,
     pub(crate) tips: Option<TooltipState>,
