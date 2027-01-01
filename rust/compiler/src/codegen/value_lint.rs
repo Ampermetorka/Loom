@@ -1,7 +1,7 @@
 use super::{Codegen, PRELUDE_BASE, Scope, branches::visit_children, error, lint::edit_distance};
 use super::exprs::{condition_text, location_of};
 use crate::syntax::{Expr, Location, LoomType};
-use crate::{BinaryOp, PropKey, TimerKind, Value, parse_double};
+use crate::{BinaryOp, PropKey, TimerKind, UnaryOp, Value, parse_double};
 
 #[derive(Clone, Copy)]
 enum Usage {
@@ -479,6 +479,20 @@ impl Codegen<'_> {
             TimerKind::Debounce => "debounce",
             TimerKind::Throttle => "throttle",
         };
+        let number = |expr: &Expr| match expr {
+            Expr::Literal(Value::Int(n)) => Some(*n as f64),
+            Expr::Literal(Value::Double(n)) => Some(*n),
+            _ => None,
+        };
+        let seconds = match delay {
+            Expr::Unary(UnaryOp::Neg, operand) => number(operand).map(|n| -n),
+            _ => number(delay),
+        };
+        let limit = if self.trust == crate::Trust::App { 3600.0 } else { 300.0 };
+        if let Some(n) = seconds.filter(|n| !(0.0..=limit).contains(n)) {
+            let problem = format!("{name} takes 0 to {limit} seconds, so with {n} its block never runs");
+            self.report_input(problem, loc, scope, true);
+        }
         leaves(delay, &mut |leaf| {
             let shown = match leaf {
                 Expr::EnumCase(case) => format!(".{case}"),
