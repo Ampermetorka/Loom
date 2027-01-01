@@ -411,7 +411,7 @@ fn joins(before: u16, sign: u16, after: u16) -> bool {
 fn gather(letters: &[u16], run: Range<usize>, result: &mut Vec<Word>) {
     let mut at = run.start;
     while at < run.end {
-        if !is_letter(letters[at]) {
+        if !is_letter(letters[at]) || matches!(letters[at], 0xFE0E | 0xFE0F) {
             at += 1;
             continue;
         }

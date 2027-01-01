@@ -601,6 +601,16 @@ fn ranges_are_those_of_the_text_with_emoji_and_two_languages() {
 }
 
 #[test]
+fn words_touching_an_emoji_keep_their_marks_in_both_presentations() {
+    let (folder, system) = (Folder::new(&[]), Arc::new(fake()));
+    let speller = folder.served(&system);
+    assert_eq!(ranges(&speller, "❤wrold hello"), [1..6]);
+    assert_eq!(ranges(&speller, "❤️wrold hello"), [2..7]);
+    assert_eq!(ranges(&speller, "❤\u{fe0e}мошина привет"), [2..8]);
+    assert_eq!(ranges(&speller, "❤️мошина привет"), [2..8]);
+}
+
+#[test]
 fn only_the_wrong_part_of_a_word_with_a_hyphen_is_marked_at_once() {
     let (folder, system) = (Folder::new(&[]), Arc::new(fake()));
     let speller = folder.served(&system);
