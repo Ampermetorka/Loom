@@ -353,3 +353,54 @@ fn a_held_row_is_not_cut_at_the_corners_of_its_card() {
         assert_eq!(rows.row(1).card.is_none(), hold);
     }
 }
+
+#[test]
+fn a_list_asks_again_after_loading_that_began_and_ended_before_a_frame() {
+    use loom_runtime::{model::Value, session::{Event, Input}};
+    let list = |id: &str, n: usize| format!(r#"
+        ScrollView {{ VStack(spacing: 0) {{ for i in range(20) key i {{ Rect().frame(width: 100, height: 20) }} }} }}
+            .loadMore({id}threshold: 100, loading: busy{n}, token: token).frame(width: 100, height: 100)"#);
+    let set = |list: &mut Screen, name: &str, value| {
+        let event = Event::Set(list.slot(name), value);
+        list.page.with_session(|session| session.step(&[event])).unwrap();
+    };
+    let named = list("id: \"a\", ", 1);
+    let mixed = named.replace("} } }", "} }.loadMore(threshold: 100) }");
+    for body in [list("", 1), mixed, named.clone(), named + &list("id: \"b\", ", 2)] {
+        let source = format!("state asks = 0\nstate token = 0\nstate busy1 = false\nstate busy2 = false\non loadMore(id) {{ asks += 1 }}\nVStack(spacing: 0) {{ {body} }}");
+        let open = |distance: f64| {
+            let mut list = Screen::open(&source, surface(100., 200.));
+            list.scroll(at(50., 50.), 0., -distance, true);
+            (0..3).for_each(|_| list.frame());
+            list
+        };
+        for (steps, more) in [("+-", 1), ("+-+-+-", 1), ("+-t", 1), ("t+-", 1), ("+-+", 0), ("+", 0)] {
+            for distance in [400., 10.] {
+                let mut list = open(distance);
+                let Value::Int(asked) = list.value("asks") else { panic!() };
+                assert_eq!(asked > 0, distance == 400.);
+                for step in steps.chars() {
+                    match step {
+                        't' => set(&mut list, "token", Input::Int(1)),
+                        _ => set(&mut list, "busy1", Input::Bool(step == '+')),
+                    }
+                }
+                (0..5).for_each(|_| list.frame());
+                assert_eq!(list.value("asks"), Value::Int(asked + more * asked.signum()), "{steps}");
+            }
+        }
+        for is_apart in [true, false] {
+            let mut list = open(400.);
+            let Value::Int(first) = list.value("asks") else { panic!() };
+            for asked in first..first + 10 {
+                assert_eq!(list.value("asks"), Value::Int(asked));
+                set(&mut list, "busy1", Input::Bool(true));
+                if is_apart { list.frame() }
+                set(&mut list, "busy1", Input::Bool(false));
+                if !is_apart { list.frame() }
+                assert_eq!(list.value("asks"), Value::Int(asked));
+                list.frame();
+            }
+        }
+    }
+}

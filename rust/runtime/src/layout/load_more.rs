@@ -17,6 +17,7 @@ const THRESHOLD: f64 = 1500.;
 struct Gate {
     in_flight: Option<Vec<u64>>,
     saw_loading: bool,
+    heard_loading: bool,
 }
 
 struct Offer<'a> {
@@ -59,6 +60,7 @@ pub(crate) struct LoadMore {
     scrolls: Vec<Scroll>,
     targets: Vec<Target>,
     asked: Vec<String>,
+    waits: bool,
 }
 
 fn distinct(tokens: &[u64]) -> Vec<u64> {
@@ -83,9 +85,10 @@ fn distinct(tokens: &[u64]) -> Vec<u64> {
 
 impl Gate {
     fn fires(&mut self, group: &Group<'_>, remaining: f64) -> bool {
+        let loading = std::mem::take(&mut self.heard_loading) || group.loading;
         if group.changed {
             self.in_flight = None;
-        } else if !group.loading && !self.saw_loading && let Some(before) = &mut self.in_flight {
+        } else if !loading && !self.saw_loading && let Some(before) = &mut self.in_flight {
             if *before == group.tokens {
                 return false;
             }
@@ -94,7 +97,7 @@ impl Gate {
                 return false;
             }
         }
-        if group.loading {
+        if loading {
             self.saw_loading = true;
             return false;
         }
@@ -202,7 +205,34 @@ impl LoadMore {
 
 impl PageLayout {
     pub fn asks_for_more(&self) -> bool {
-        !self.load_more.asked.is_empty()
+        !self.load_more.asked.is_empty() || self.load_more.waits
+    }
+
+    pub(crate) fn hear_loading(&mut self, session: &Session<'_>) {
+        let more = &mut self.load_more;
+        if more.scrolls.iter().all(|scroll| scroll.gate.in_flight.is_none()) && more.gates.values().all(|gate| gate.in_flight.is_none()) {
+            return;
+        }
+        let instances = session.instances();
+        for target in &more.targets {
+            let known = more.indices.iter().copied().find(|&at| instances.get(at).is_some_and(|item| item.identity == target.id));
+            let Some(at) = known.or_else(|| instances.iter().position(|item| item.identity == target.id)) else { continue };
+            let properties = instances[at].properties.slice(session.properties()).unwrap_or_default();
+            let Some(value) = properties.iter().rev().find(|p| p.key == LOAD_MORE).map(|p| p.value) else { continue };
+            let Ok(Some(offer)) = Offer::read(session.values(), value) else { continue };
+            if !offer.loading {
+                continue;
+            }
+            for id in std::iter::once(offer.id).chain(offer.start_id.map(Some)) {
+                let gate = match id {
+                    Some(id) => more.gates.get_mut(id),
+                    None => more.scrolls.iter_mut().find(|scroll| scroll.id == target.scroll).map(|scroll| &mut scroll.gate),
+                };
+                if let Some(gate) = gate.filter(|gate| gate.in_flight.is_some()) {
+                    gate.heard_loading = true;
+                }
+            }
+        }
     }
 
     pub fn take_more_requests(&mut self) -> Vec<String> {
@@ -250,6 +280,7 @@ impl PageLayout {
     }
 
     pub(crate) fn track_more_requests(&mut self, session: &Session<'_>) -> Result<()> {
+        self.load_more.waits = false;
         let stamp = Some(self.stamp());
         if std::mem::replace(&mut self.load_more.seen, stamp) == stamp {
             return Ok(());
@@ -286,7 +317,7 @@ impl PageLayout {
                 };
                 let loading = gate.is_some_and(|gate| gate.saw_loading);
                 let reached = if leading { distances.0 <= offer.threshold } else { offer.has_more && distances.1 <= offer.threshold };
-                if loading == offer.loading && (loading || !reached || gate.and_then(|gate| gate.in_flight.as_deref()) == Some(&[offer.token])) {
+                if gate.is_none_or(|gate| !gate.heard_loading) && loading == offer.loading && (loading || !reached || gate.and_then(|gate| gate.in_flight.as_deref()) == Some(&[offer.token])) {
                     return Ok(());
                 }
             }
@@ -338,6 +369,10 @@ impl PageLayout {
                     },
                     None => &mut scroll.gate,
                 };
+                if gate.heard_loading && !group.loading {
+                    tracker.waits = true;
+                    tracker.seen = None;
+                }
                 if gate.fires(&group, remaining) {
                     if !group.start && self.layout.tree.n(place).kind == Kind::Scroll {
                         let state = self.layout.tree.own_scroll(place);
