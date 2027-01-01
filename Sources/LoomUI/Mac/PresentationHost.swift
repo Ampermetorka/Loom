@@ -7,18 +7,8 @@ import LoomNavigation
 public final class LoomPresentationHost: NSView {
     var blocksMisses = false
     public var followsElementFrame = false
-    private(set) var loadedForeground: CALayer?
     weak var owner: LoomView?
     weak var element: Element?
-
-    var foreground: CALayer {
-        if let loadedForeground { return loadedForeground }
-        let created = CALayer()
-        created.zPosition = 1
-        layer?.addSublayer(created)
-        loadedForeground = created
-        return created
-    }
 
     public override init(frame: NSRect) {
         super.init(frame: frame)

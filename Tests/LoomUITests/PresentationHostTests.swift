@@ -71,7 +71,7 @@ final class PresentationHostTests: LoomUITestCase {
         XCTAssertEqual(host.frame, CGRect(x: 80, y: 40, width: 150, height: 120))
     }
 
-    func testAPresentedSubtreeDrawsInItsHostWithItsNativesBetweenItsLayersAndItsForeground() throws {
+    func testAPresentedSubtreeDrawsInItsHostWithItsNatives() throws {
         let (view, host, box) = try makeView()
         let container = try XCTUnwrap(view.element(id: "container"))
         XCTAssertEqual(view.layoutFrame(of: container), CGRect(x: 50, y: 40, width: 200, height: 120))
@@ -79,10 +79,6 @@ final class PresentationHostTests: LoomUITestCase {
         XCTAssertEqual(box.view.frame, CGRect(x: 0, y: 0, width: 200, height: 120))
         let background = try XCTUnwrap(container.renderObject as? CALayer)
         XCTAssertTrue(LoomLayerOrder.reaches(background, try XCTUnwrap(host.layer)))
-        XCTAssertFalse(LoomLayerOrder.reaches(background, host.foreground))
-        let button = try XCTUnwrap(view.element(id: "button")?.renderObject as? CALayer)
-        XCTAssertTrue(LoomLayerOrder.reaches(button, host.foreground))
-        XCTAssertGreaterThan(host.foreground.zPosition, box.view.layer?.zPosition ?? 0)
     }
 
     func testAPresentedTextFieldMovesIntoItsHostAndBackWithItsSelection() throws {
@@ -133,7 +129,6 @@ final class PresentationHostTests: LoomUITestCase {
         view.addSubview(host)
         view.setPresentationHosts([(container, host)])
         view.updateNow()
-        XCTAssertNil(host.loadedForeground)
         XCTAssertNil(view.element(id: "content")?.renderObject as? CALayer)
         let containerLayer = try XCTUnwrap(container.renderObject as? CALayer)
         XCTAssertEqual(host.layer?.sublayers?.filter { $0 !== box.view.layer }.map(ObjectIdentifier.init), [ObjectIdentifier(containerLayer)])

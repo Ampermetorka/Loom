@@ -1906,7 +1906,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
             for isForeground in [false, true] {
                 let root = display.root(route: UInt(index), isForeground: isForeground)
                 if root.superlayer !== layer {
-                    if let last = shown.last(where: { $0 !== host.loadedForeground }) { layer.insertSublayer(root, above: last) } else { layer.insertSublayer(root, at: 0) }
+                    if let last = shown.last { layer.insertSublayer(root, above: last) } else { layer.insertSublayer(root, at: 0) }
                 }
                 root.position = CGPoint(x: -route.origin.x, y: -route.origin.y)
                 root.zPosition = isForeground ? 1 : 0
@@ -2733,7 +2733,7 @@ private func cleanupTimer(_ deadline: Double, _ fire: @escaping () -> Void) -> T
 }
 
 private struct Hosted { weak var host: LoomPresentationHost?; let origin: CGPoint }
-extension LoomPresentationHost { fileprivate var shownBySwift: [CALayer] { (layer?.sublayers ?? []).filter { $0 === loadedForeground || ($0 as? LoomLayer)?.owner != nil } } }
+extension LoomPresentationHost { fileprivate var shownBySwift: [CALayer] { (layer?.sublayers ?? []).filter { ($0 as? LoomLayer)?.owner != nil } } }
 extension CALayer { fileprivate var opacityInSwift: Float { Float((self as? LoomLayer)?.owner?.style.opacity ?? 1) } }
 extension NodeKind {
     static let pageEditors: Set<NodeKind> = [.textField, .searchField, .tokenField, .codeField, .timePicker, .keyEntry]
