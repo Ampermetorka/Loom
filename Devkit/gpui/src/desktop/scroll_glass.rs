@@ -378,6 +378,17 @@ mod tests {
     }
 
     #[test]
+    fn the_first_window_prepares_every_shader_of_a_fading_tinted_lens() {
+        let mut prepared = Vec::new();
+        super::super::prepare_programs(|shader, points| prepared.push((gpui::EffectSource::Shader(shader).key(), points)));
+        let lens = at(Frame { x: 148., y: 10., width: 88., height: 44. }, true, 0.4);
+        for step in &lens.steps {
+            let (source, points) = step.shader();
+            assert!(prepared.contains(&(source.key(), points)), "{}: {points:?}", source.label());
+        }
+    }
+
+    #[test]
     fn a_fading_lens_keeps_the_body_blend_and_joins_tint_rim_and_opacity() {
         let lens = at(Frame { x: 148., y: 10., width: 88., height: 44. }, true, 0.4);
         let draws: Vec<_> = lens.steps.iter().filter_map(|step| match step {

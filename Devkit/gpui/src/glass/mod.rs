@@ -2,7 +2,7 @@ mod cache;
 mod decode;
 mod table;
 #[cfg(feature = "desktop")]
-pub(crate) use table::scrolling;
+pub(crate) use table::{scrolling, shader};
 #[cfg(test)]
 pub(crate) mod tests;
 

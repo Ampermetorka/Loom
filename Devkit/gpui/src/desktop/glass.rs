@@ -808,6 +808,9 @@ fn prepare_programs(mut prepare: impl FnMut(gpui::EffectShader, gpui::EffectEntr
             prepare(shader, points);
         }
     }
+    if let Some(overlay) = crate::glass::shader(2) {
+        prepare(overlay, gpui::EffectEntryPoints::Draw { vertex: "canvas_vert", fragment: "tinted_rim_frag" });
+    }
     super::blend::prepare(&mut prepare);
     super::group::prepare(prepare);
 }
