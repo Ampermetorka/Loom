@@ -798,7 +798,7 @@ impl<M: Measurer> Pass<'_, M> {
         }
         let mut list = std::mem::take(&mut self.tree.boundaries);
         let mut queued = Vec::new();
-        if let [only] = list[..] {
+        if let [only] = list.as_slice() {
             let mut next = if self.is_live(only.element) && !self.n(only.element).has(bit::MEASURED) {
                 self.settle(only.element, &only.saved, 0, &queued)
             } else {
@@ -814,25 +814,26 @@ impl<M: Measurer> Pass<'_, M> {
                     && !self.n(b.element).has(bit::MEASURED)
                     && let Some(depth) = self.depth_under(b.element, root)
                 {
-                    items.push(Settling { element: b.element, saved: b.saved, depth });
+                    items.push((depth, b));
                 }
             }
-            items.sort_by_key(|s| std::cmp::Reverse(s.depth));
+            items.sort_by_key(|&(depth, _)| std::cmp::Reverse(depth));
             let mut raised: Vec<Settling> = Vec::new();
             let (mut i, mut r) = (0, 0);
             while i < items.len() || r < raised.len() {
-                let s;
-                if r < raised.len() && (i >= items.len() || raised[r].depth >= items[i].depth) {
-                    s = raised[r];
+                let (element, saved, depth) = if r < raised.len() && (i >= items.len() || raised[r].depth >= items[i].0) {
+                    let s = &raised[r];
                     r += 1;
+                    (s.element, &s.saved, s.depth)
                 } else {
-                    s = items[i];
+                    let (depth, b) = items[i];
                     i += 1;
-                    if self.n(s.element).has(bit::MEASURED) {
+                    if self.n(b.element).has(bit::MEASURED) {
                         continue;
                     }
-                }
-                if let Some(up) = self.settle(s.element, &s.saved, s.depth, &queued) {
+                    (b.element, &b.saved, depth)
+                };
+                if let Some(up) = self.settle(element, saved, depth, &queued) {
                     queued.push(up.element);
                     raised.push(up);
                 }

@@ -357,6 +357,31 @@ fn compare_updates(code: &str, width: f64, steps: i64, choices: u64) {
 }
 
 #[test]
+fn a_batch_of_dirty_labels_keeps_the_cold_layout() {
+    let mut batched = false;
+    for code in [MIXED_BOUNDARIES_PAGE, NESTED_TEXT_PAGE, NESTED_BADGES_PAGE] {
+        let data = bytes(code);
+        let session = open(&data, &[], Trust::Untrusted);
+        let mut live = page();
+        place(&mut live, &session, 220.0, 900.0);
+        let before = placed(&live, &session);
+        let labels: Vec<_> = (0..session.instances().len())
+            .filter_map(|i| live.element(i))
+            .filter(|&e| live.layout.n(e).kind == Kind::Text && !live.is_hidden(e))
+            .collect();
+        live.layout.tree.begin_marks();
+        for &e in labels.iter().rev() {
+            live.layout.tree.mark(e, true, loom_runtime::layout::tree::ParentChange::None);
+        }
+        batched |= live.layout.tree.boundaries.len() > 1;
+        place(&mut live, &session, 220.0, 900.0);
+        assert!(live.layout.tree.boundaries.is_empty());
+        assert_eq!(placed(&live, &session), before);
+    }
+    assert!(batched);
+}
+
+#[test]
 fn mixed_boundaries() {
     compare_updates(MIXED_BOUNDARIES_PAGE, 220.0, 300, 8);
 }
