@@ -32,6 +32,22 @@ fn entered(direct: bool, command: i64, before: &str, field: &str) -> String {
     format!("{}|{sent}", told_things(&data))
 }
 
+const HOST_FOCUS: bool = cfg!(target_os = "macos");
+const RENDERER: [&str; 2] = ["0 1 123|submitted;", "1 1 123|submitted;"];
+const DIRECT: [&str; 2] = if HOST_FOCUS {
+    [
+        "0 5 name=code text=123|submitted;",
+        "1 5 name=code text=123|submitted;",
+    ]
+} else {
+    RENDERER
+};
+const LEGACY: [&str; 2] = if HOST_FOCUS {
+    ["0 1 123|", "1 1 123|"]
+} else {
+    RENDERER
+};
+
 #[test]
 fn a_finished_code_follows_its_field_when_on_change_moves_it() {
     let text_field = format!("if ready {{ {OTHER} }}");
@@ -40,12 +56,20 @@ fn a_finished_code_follows_its_field_when_on_change_moves_it() {
     let shape = r#"if ready { Rect().frame(height: 10) }"#;
     let ordinary = r#"CodeField(count: 3, code: $code).onChange { if code == "123" { ready = true } }.onTap { sent += code }"#;
     for command in [12, 13] {
-        for before in [text_field.as_str(), tappable, shape] {
-            assert_eq!(entered(true, command, before, SECRET), "0 5 name=code text=123|submitted;", "{command} {before}");
+        for (direct, [first, second]) in [(true, DIRECT), (false, LEGACY)] {
+            let enter = |before| entered(direct, command, before, SECRET);
+            for before in [text_field.as_str(), tappable, shape] {
+                assert_eq!(enter(before), first, "{command} {direct} {before}");
+            }
+            assert_eq!(enter(code_field), second, "{command} {direct}");
+            let expected = if HOST_FOCUS && !direct {
+                "0 1 123|"
+            } else {
+                "|123"
+            };
+            let sent = entered(direct, command, &text_field, ordinary);
+            assert_eq!(sent, expected, "{command} {direct}");
         }
-        assert_eq!(entered(true, command, code_field, SECRET), "1 5 name=code text=123|submitted;", "{command}");
-        assert_eq!(entered(true, command, &text_field, ordinary), "|123", "{command}");
-        assert_eq!(entered(false, command, code_field, SECRET), "1 1 123|", "{command}");
     }
 }
 
@@ -65,7 +89,10 @@ fn a_finished_code_is_dropped_when_on_change_replaces_or_renames_its_field() {
 fn a_finished_code_is_still_sent_when_on_change_disables_its_field() {
     let disabled = format!("{SECRET}.disabled(ready)");
     for command in [12, 13] {
-        assert_eq!(entered(true, command, "", &disabled), "0 5 name=code text=123|submitted;", "{command}");
+        for (direct, [first, _]) in [(true, DIRECT), (false, LEGACY)] {
+            let sent = entered(direct, command, "", &disabled);
+            assert_eq!(sent, first, "{command} {direct}");
+        }
     }
 }
 
