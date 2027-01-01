@@ -1222,7 +1222,10 @@ impl Codegen<'_> {
                     }
                 };
                 if let Some(ty) = comp.param_types.get(pname) {
-                    self.require_type(d, ty, &defaults, Some(loc), 0)?;
+                    self.require_type(d, ty, &defaults, Some(loc), 0).map_err(|mut e| {
+                        e.message = format!("the default of {pname} in component {}: {}", comp.name, e.message);
+                        e
+                    })?;
                 }
                 if !defaults.0.params.borrow().is_empty() {
                     self.spend(comp.params.len(), Some(loc))?;

@@ -262,8 +262,14 @@ fn component_defaults_keep_earlier_arguments_and_validate_literal_types() {
     page.handle("change", &[]);
     assert_eq!(page.texts(), ["Default!3P", "Next!5A", "Custom4P"]);
     for (parameter, message) in [
-        ("value: int = false", "3:1: expected int, got bool"),
-        ("value: Tone = .other", "3:1: unknown case other on Tone"),
+        (
+            "value: int = false",
+            "3:1: the default of value in component Label: expected int, got bool",
+        ),
+        (
+            "value: Tone = .other",
+            "3:1: the default of value in component Label: unknown case other on Tone",
+        ),
     ] {
         let source = format!(
             "enum Tone {{ plain }}\ncomponent Label({parameter}) {{ Text(value) }}\nLabel()"
