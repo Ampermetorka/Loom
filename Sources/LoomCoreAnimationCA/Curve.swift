@@ -73,18 +73,6 @@ package enum LoomCellAnimations {
     }
 }
 
-public struct LoomKeyframeTiming {
-    private let plan: LoomSegmentCurves<CAMediaTimingFunction>
-
-    public init(_ frames: LoomKeyframes) {
-        plan = LoomSegmentCurves(frames) { $0.function }
-    }
-
-    public func functions(for track: String?, values: Int) -> [CAMediaTimingFunction] {
-        plan.expanded(for: track, values: values)
-    }
-}
-
 extension LoomCurve {
     public func timingFunction(_ name: String) -> CAMediaTimingFunction { LoomTiming.named(name).function }
 

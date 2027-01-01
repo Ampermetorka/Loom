@@ -1,5 +1,6 @@
 #if LOOM_PORTABLE
 import Foundation
+import LoomCompiler
 import LoomCore
 import LoomCoreAnimation
 import LoomGeometry
@@ -65,6 +66,43 @@ final class PortableLayerAnimationsTests: XCTestCase {
         (0 ..< count).map { _ in
             wait(1.0 / 60)
             return layer.shownFrame.midX
+        }
+    }
+
+    func testAMirrorStoppedOrReplacedHalfwayEndsAsBeforeAndCompletesOnce() throws {
+        let source = "VStack { Rect().id(\"a\").keyframes(opacity: [0.25, 0.75], duration: 1); Rect().id(\"b\").keyframes(opacity: [0.5, 0.5], duration: 1) }"
+        let view = LoomView(document: try LoomCompiler.compile(source), context: LoomUIContext(theme: .light, localize: { $0 }),
+                            frame: CGRect(x: 0, y: 0, width: 50, height: 50), trust: .app)
+        for completesWhenCut in [false, true] {
+            var done = [0, 0]
+            func start(_ id: String, _ index: Int) {
+                XCTAssertTrue(view.mirrorKeyframes(of: id, onto: layer, completesWhenCut: completesWhenCut) { done[index] += 1 })
+                wait(0.5)
+            }
+            let cut = completesWhenCut ? 1 : 0
+            start("a", 0)
+            XCTAssertEqual(layer.shownOpacity, 0.5, accuracy: 0.01)
+            view.stopMirroringKeyframes(onto: layer)
+            XCTAssertEqual(layer.shownOpacity, 1)
+            wait(2)
+            XCTAssertEqual(done, [cut, 0])
+            done = [0, 0]
+            start("a", 0)
+            start("b", 1)
+            XCTAssertEqual(layer.shownOpacity, 0.5, accuracy: 0.01)
+            XCTAssertEqual(done, [cut, 0])
+            wait(2)
+            XCTAssertEqual(layer.shownOpacity, 1)
+            XCTAssertEqual(done, [cut, 1])
+            done = [0, 0]
+            start("a", 0)
+            let next = view.keyframes(of: "b")
+            view.syncKeyframeMirrors { _ in next }
+            XCTAssertEqual(layer.shownOpacity, 0.5, accuracy: 0.01)
+            wait(2)
+            XCTAssertEqual(layer.shownOpacity, 1)
+            XCTAssertEqual(done, [cut, 0])
+            view.forgetKeyframeMirrors()
         }
     }
 

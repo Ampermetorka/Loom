@@ -22,8 +22,6 @@ public struct LoomKeyframeMaskPlan {
         public let additive: Bool
     }
 
-    public static let name = "loom.kf.mask"
-
     public let samples: [String: LoomKeyframeTrack]
     private let frames: LoomKeyframes
     private let layer: CGRect

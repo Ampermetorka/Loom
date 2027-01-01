@@ -13,9 +13,9 @@ final class MotionLimitsTests: XCTestCase {
         XCTAssertEqual(LoomMotionLimits.of(.untrusted), LoomMotionLimits(duration: 10, repeats: 100))
         XCTAssertEqual(LoomMotionLimits.of(.user), LoomMotionLimits(duration: 600, repeats: .infinity))
         XCTAssertEqual(LoomMotionLimits.of(.app), LoomMotionLimits.trusted)
-        XCTAssertEqual(LoomLimits.of(.untrusted), LoomLimits.untrusted)
-        XCTAssertEqual(LoomLimits.of(.user), LoomLimits.trusted)
-        XCTAssertEqual(LoomLimits.of(.app), LoomLimits.trusted)
+        XCTAssertEqual([LoomLimits.of(.untrusted).duration, LoomLimits.of(.app).duration], [10, 600])
+        XCTAssertEqual([LoomLimits.of(.untrusted).repeats, LoomLimits.of(.app).repeats], [100, .infinity])
+        XCTAssertEqual(LoomLimits.of(.user), LoomLimits.of(.app))
     }
 
     func testAnUntrustedTimelineStopsAtTenSecondsAndAHundredRepeats() {

@@ -1,4 +1,5 @@
 import XCTest
+import LoomCompiler
 import LoomCore
 @testable import LoomUI
 
@@ -25,6 +26,12 @@ final class KeyframeMirrorRegistryTests: XCTestCase {
         ])))
     }
 
+    private func mirror(_ id: String, _ target: MockTarget, holds: Bool = false, completion: (() -> Void)? = nil) -> LoomKeyframeMirror {
+        LoomKeyframeMirror(id: id, target: target, options: {
+            LoomKeyframeMirrorOptions(maximumDuration: LoomLimits.of($0).duration, maximumRepeats: 3, maximumBlur: 12, holdsLastFrame: holds)
+        }, completion: completion)
+    }
+
     func testMirrorAppliesDeduplicatesReappliesAndConsumesCompletionOnce() throws {
         let first = try makeFrames(0, 1)
         let second = try makeFrames(1, 0)
@@ -33,24 +40,11 @@ final class KeyframeMirrorRegistryTests: XCTestCase {
         let target = MockTarget()
         var completed = 0
 
-        let didApply = LoomKeyframeMirrorRegistry.mirror(
-            in: &mirrors,
-            id: "hero",
-            target: target,
-            flipped: true,
-            holdsLastFrame: true,
-            completesWhenCut: false,
-            completion: { completed += 1 },
-            resolve: { table[$0] },
-            maxDuration: 5,
-            maxRepeats: 3,
-            maxBlur: 12
-        )
-        XCTAssertTrue(didApply)
+        XCTAssertTrue(mirrors.add(mirror("hero", target, holds: true) { completed += 1 }, onto: target, table["hero"], .untrusted))
         XCTAssertEqual(target.applied.count, 1)
         XCTAssertTrue(target.applied[0].hasCompletion)
         XCTAssertEqual(target.applied[0].frames, first)
-        XCTAssertEqual(target.applied[0].options.maximumDuration, 5)
+        XCTAssertEqual(target.applied[0].options.maximumDuration, 10)
         XCTAssertEqual(target.applied[0].options.maximumRepeats, 3)
         XCTAssertEqual(target.applied[0].options.maximumBlur, 12)
         XCTAssertTrue(target.applied[0].options.flipped)
@@ -59,58 +53,64 @@ final class KeyframeMirrorRegistryTests: XCTestCase {
         target.completions.first?()
         XCTAssertEqual(completed, 1)
 
-        LoomKeyframeMirrorRegistry.sync(in: &mirrors, resolve: { table[$0] }, maxDuration: 5, maxRepeats: 3, maxBlur: 12)
+        mirrors.sync(.untrusted) { table[$0] }
         XCTAssertEqual(target.applied.count, 1)
 
         table["hero"] = second
-        LoomKeyframeMirrorRegistry.sync(in: &mirrors, resolve: { table[$0] }, maxDuration: 5, maxRepeats: 3, maxBlur: 12)
+        mirrors.sync(.app) { table[$0] }
         XCTAssertEqual(target.applied.count, 2)
         XCTAssertEqual(target.applied[1].frames, second)
+        XCTAssertEqual(target.applied[1].options.maximumDuration, 600, "the limits follow the trust of the page")
         XCTAssertFalse(target.applied[1].hasCompletion)
 
         table["hero"] = nil
-        LoomKeyframeMirrorRegistry.sync(in: &mirrors, resolve: { table[$0] }, maxDuration: 5, maxRepeats: 3, maxBlur: 12)
+        mirrors.sync(.app) { table[$0] }
         XCTAssertEqual(target.removedCount, 1)
         XCTAssertNil(mirrors.first?.applied)
 
-        let missing = LoomKeyframeMirrorRegistry.mirror(
-            in: &mirrors,
-            id: "missing",
-            target: target,
-            flipped: false,
-            holdsLastFrame: false,
-            completesWhenCut: true,
-            completion: nil,
-            resolve: { table[$0] },
-            maxDuration: 5,
-            maxRepeats: 3,
-            maxBlur: 12
-        )
-        XCTAssertFalse(missing)
+        XCTAssertFalse(mirrors.add(mirror("missing", target), onto: target, table["missing"], .app))
         XCTAssertEqual(target.removedCount, 2)
     }
 
-    func testStopPrunesDeadTargetsAndForgetAllDoesNotRemove() throws {
+    func testStopPrunesDeadTargets() throws {
         let frames = try makeFrames(0, 1)
         var mirrors: [LoomKeyframeMirror] = []
         let kept = MockTarget()
         let stopped = MockTarget()
 
-        _ = LoomKeyframeMirrorRegistry.mirror(in: &mirrors, id: "a", target: kept, flipped: true, holdsLastFrame: false, completesWhenCut: false, completion: nil, resolve: { _ in frames }, maxDuration: 2, maxRepeats: 1, maxBlur: 8)
-        _ = LoomKeyframeMirrorRegistry.mirror(in: &mirrors, id: "b", target: stopped, flipped: true, holdsLastFrame: false, completesWhenCut: false, completion: nil, resolve: { _ in frames }, maxDuration: 2, maxRepeats: 1, maxBlur: 8)
+        _ = mirrors.add(mirror("a", kept), onto: kept, frames, .app)
+        _ = mirrors.add(mirror("b", stopped), onto: stopped, frames, .app)
         do {
             let ephemeral = MockTarget()
-            _ = LoomKeyframeMirrorRegistry.mirror(in: &mirrors, id: "c", target: ephemeral, flipped: true, holdsLastFrame: false, completesWhenCut: false, completion: nil, resolve: { _ in frames }, maxDuration: 2, maxRepeats: 1, maxBlur: 8)
+            _ = mirrors.add(mirror("c", ephemeral), onto: ephemeral, frames, .app)
         }
         XCTAssertEqual(mirrors.count, 3)
 
-        LoomKeyframeMirrorRegistry.stop(in: &mirrors, onto: stopped)
+        mirrors.stop(onto: stopped)
         XCTAssertEqual(stopped.removedCount, 1)
         XCTAssertEqual(kept.removedCount, 0)
-        XCTAssertEqual(mirrors.count, 1)
+        XCTAssertEqual(mirrors.map(\.id), ["a"])
+    }
 
-        LoomKeyframeMirrorRegistry.forgetAll(in: &mirrors)
-        XCTAssertTrue(mirrors.isEmpty)
-        XCTAssertEqual(kept.removedCount, 0)
+    func testThePageLimitsAMirrorByItsTrustAndForgetsItWithoutARemoval() throws {
+        for (trust, limits) in [(LoomTrust.untrusted, (10.0, Float(100), 30.0)), (.app, (600, .infinity, 200))] {
+            let source = "Rect().frame(width: 10, height: 10).keyframes(opacity: [1, 0], duration: 0.3).id(\"fade\")"
+            let view = LoomView(document: try LoomCompiler.compile(source), context: LoomUIContext(theme: .light, localize: { $0 }),
+                                frame: CGRect(x: 0, y: 0, width: 50, height: 50), trust: trust)
+            let target = MockTarget()
+            XCTAssertTrue(view.mirrorKeyframes(of: "fade", onto: target, flipped: false, completesWhenCut: true))
+            let options = try XCTUnwrap(target.applied.first?.options)
+            XCTAssertEqual(options.maximumDuration, limits.0)
+            XCTAssertEqual(options.maximumRepeats, limits.1)
+            XCTAssertEqual(options.maximumBlur, limits.2)
+            XCTAssertFalse(options.flipped)
+            XCTAssertFalse(options.holdsLastFrame)
+            XCTAssertTrue(options.completesWhenCut)
+            view.forgetKeyframeMirrors()
+            XCTAssertTrue(view.keyframeMirrors.isEmpty)
+            XCTAssertEqual(target.removedCount, 0)
+            XCTAssertTrue(view.playKeyframes(of: "fade", onto: target))
+            XCTAssertEqual(target.applied.last?.options.maximumDuration, limits.0)
+        }
     }
 }

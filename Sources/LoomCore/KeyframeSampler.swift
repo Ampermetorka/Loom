@@ -9,7 +9,7 @@ public struct LoomKeyframeSegments: Equatable {
         let supplied = k.times(for: count), last = Double(max(1, count - 1))
         keys = supplied ?? (0..<max(0, count)).map { Double($0) / last }
         ordered = supplied.map { zip($0, $0.dropFirst()).allSatisfy(<=) } ?? true
-        curves = LoomSegmentCurves(k).selected(for: name).map(LoomTimingCurve.init)
+        curves = k.timings(for: name).map(LoomTimingCurve.init)
     }
 
     public func sample(at progress: Double) -> (from: Int, to: Int, fraction: Double)? {
@@ -45,6 +45,11 @@ public struct LoomKeyframeTrack {
 
 extension LoomKeyframes {
     public func times(for count: Int) -> [Double]? { times?.count == count ? times : nil }
+
+    package func timings(for track: String?) -> [LoomTiming] {
+        if let own = track.flatMap({ trackCurves[$0] }) { return [own] }
+        return curves.flatMap { $0.isEmpty ? nil : $0 } ?? [timing]
+    }
 
     package func playedBlur(maximumBlur: Double) -> [Double]? {
         guard let frames = values["blur"], !frames.isEmpty else { return nil }

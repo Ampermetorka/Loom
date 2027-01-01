@@ -1,22 +1,9 @@
-import Foundation
-
 public enum LoomKeyframeMirrorSampling {
     public static let keyPrefix = "loom.mirror."
     public static let maskName = "loom.mirror.mask"
-    public static let transformTracks = ["x", "y", "scale", "scaleX", "scaleY", "rotation"]
-    public static let keys = [
-        keyPrefix + "transform",
-        keyPrefix + "opacity",
-        keyPrefix + "cornerRadius",
-        keyPrefix + "blur"
-    ] + LoomKeyframes.maskTracks.map { keyPrefix + $0 }
 
     public struct TransformSample: Equatable {
-        public let x: Double
-        public let y: Double
-        public let scaleX: Double
-        public let scaleY: Double
-        public let angleRadians: Double
+        public let x, y, scaleX, scaleY, angleRadians: Double
 
         func blended(_ to: TransformSample, _ t: Double) -> TransformSample {
             func mix(_ a: Double, _ b: Double) -> Double { a + (b - a) * t }
@@ -24,7 +11,7 @@ public enum LoomKeyframeMirrorSampling {
         }
     }
 
-    public struct TransformPlan: Equatable {
+    public struct TransformPlan {
         public let samples: [TransformSample]
         public let track: String?
         public let times: [Double]?
@@ -35,7 +22,7 @@ public enum LoomKeyframeMirrorSampling {
         }
     }
 
-    public static func sample(_ values: [Double], times: [Double]?, at fraction: Double) -> Double {
+    static func sample(_ values: [Double], times: [Double]?, at fraction: Double) -> Double {
         guard values.count > 1 else { return values.first ?? 0 }
         let given = times?.count == values.count ? times : nil, span = Double(values.count - 1)
         func time(_ index: Int) -> Double { given?[index] ?? Double(index) / span }
@@ -43,14 +30,6 @@ public enum LoomKeyframeMirrorSampling {
         guard let next = values.indices.dropFirst().first(where: { fraction <= time($0) }) else { return values[values.count - 1] }
         let start = time(next - 1), length = time(next) - start
         return values[next - 1] + (values[next] - values[next - 1]) * (length > 0 ? (fraction - start) / length : 1)
-    }
-
-    public static func clampedDuration(_ duration: Double, maximum: Double) -> Double {
-        min(duration, maximum)
-    }
-
-    public static func clampedRepeats(_ repeatCount: Float, maximum: Float) -> Float {
-        min(repeatCount, maximum)
     }
 
     package static func limited(_ track: String, _ value: Double) -> Double {
@@ -61,44 +40,25 @@ public enum LoomKeyframeMirrorSampling {
         }
     }
 
-    public static func clampedDelay(_ delay: Double, maximum: Double) -> Double {
-        min(delay, maximum)
-    }
-
     public static func transformPlan(for k: LoomKeyframes, flippedSuperview: Bool) -> TransformPlan? {
-        let present = transformTracks.filter { k.values[$0] != nil }
-        guard !present.isEmpty else { return nil }
-        let ySign: Double = flippedSuperview ? 1 : -1
-        let counts = present.compactMap { k.values[$0]?.count }
-        let count = counts.max() ?? 2
-        let uniform = counts.allSatisfy { $0 == count }
-        let times = uniform ? k.times(for: count) : nil
-        let fractions = (0..<count).map { times?[$0] ?? Double($0) / Double(max(1, count - 1)) }
+        let present = ["x", "y", "scale", "scaleX", "scaleY", "rotation"].filter { k.values[$0] != nil }
+        let counts = present.compactMap { k.values[$0]?.count }, ySign: Double = flippedSuperview ? 1 : -1
+        guard let count = counts.max() else { return nil }
+        let uniform = counts.allSatisfy { $0 == count }, track = present.count == 1 ? present[0] : nil
+        var paced = k
+        paced.times = uniform ? k.times(for: count) : nil
+        let segments = LoomKeyframeSegments(count: count, in: paced, named: track)
         func value(_ track: String, _ i: Int, _ fallback: Double) -> Double {
             guard let values = k.values[track] else { return fallback }
-            return uniform ? values[i] : sample(values, times: k.times(for: values.count), at: fractions[i])
+            return uniform ? values[i] : sample(values, times: k.times(for: values.count), at: segments.keys[i])
         }
-        let samples: [TransformSample] = (0..<count).map { i in
+        let samples = (0..<count).map { i in
             let scale = value("scale", i, 1)
-            let sx = scale * value("scaleX", i, 1)
-            let sy = scale * value("scaleY", i, 1)
-            let angle = value("rotation", i, 0) * .pi / 180 * ySign
-            return TransformSample(
-                x: value("x", i, 0),
-                y: value("y", i, 0) * ySign,
-                scaleX: sx,
-                scaleY: sy,
-                angleRadians: angle
-            )
+            return TransformSample(x: value("x", i, 0), y: value("y", i, 0) * ySign, scaleX: scale * value("scaleX", i, 1),
+                                   scaleY: scale * value("scaleY", i, 1), angleRadians: value("rotation", i, 0) * .pi / 180 * ySign)
         }
-        let track = present.count == 1 ? present[0] : nil
-        var paced = k
-        paced.times = times
-        return TransformPlan(samples: samples, track: track, times: times, segments: LoomKeyframeSegments(count: count, in: paced, named: track))
+        return TransformPlan(samples: samples, track: track, times: paced.times, segments: segments)
     }
 
-    public static func maskYSign(flippedSuperview: Bool, down: Double) -> Double {
-        let ySign: Double = flippedSuperview ? 1 : -1
-        return ySign * (down < 0 ? -1 : 1)
-    }
+    public static func maskYSign(flippedSuperview: Bool, down: Double) -> Double { flippedSuperview == (down < 0) ? -1 : 1 }
 }

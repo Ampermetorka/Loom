@@ -59,12 +59,6 @@ final class KeyframeMirrorSamplingTests: XCTestCase {
         XCTAssertEqual(LoomKeyframeMirrorSampling.transformPlan(for: frames, flippedSuperview: false)?.sample(at: 0.5), LoomKeyframeMirrorSampling.TransformSample(x: 20, y: -5, scaleX: 1, scaleY: 1, angleRadians: 0))
     }
 
-    func testClampingHelpers() {
-        XCTAssertEqual(LoomKeyframeMirrorSampling.clampedDuration(10, maximum: 4), 4)
-        XCTAssertEqual(LoomKeyframeMirrorSampling.clampedRepeats(5, maximum: 2), 2)
-        XCTAssertEqual(LoomKeyframeMirrorSampling.clampedDelay(3, maximum: 1.5), 1.5)
-    }
-
     func testAMaskMovesDownInAFlippedParent() {
         XCTAssertEqual(LoomKeyframeMirrorSampling.maskYSign(flippedSuperview: true, down: 1), 1)
         XCTAssertEqual(LoomKeyframeMirrorSampling.maskYSign(flippedSuperview: true, down: -1), -1)

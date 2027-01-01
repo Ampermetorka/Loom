@@ -101,7 +101,7 @@ final class KeyframeTrackTests: XCTestCase {
         XCTAssertEqual(firstPath.height, 60, accuracy: 1e-9)
         let b = try XCTUnwrap(view.element(id: "b")?.renderObject as? CALayer)
         let mask = try XCTUnwrap(b.mask)
-        XCTAssertEqual(mask.name, LoomKeyframeMaskPlan.name)
+        XCTAssertEqual(mask.name, "loom.kf.mask")
         XCTAssertEqual(mask.bounds.size, CGSize(width: 100, height: 60))
         XCTAssertEqual(mask.position, CGPoint(x: b.bounds.midX, y: b.bounds.midY))
         let widths = try XCTUnwrap(mask.animation(forKey: "loom.kf.maskWidth") as? CAKeyframeAnimation)

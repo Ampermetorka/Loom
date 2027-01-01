@@ -1,9 +1,6 @@
-public struct LoomKeyframeMirrorPlan: Equatable {
+public struct LoomKeyframeMirrorPlan {
     public enum Property: String {
-        case transform
-        case opacity
-        case cornerRadius
-        case blur
+        case transform, opacity, cornerRadius, blur
 
         public var key: String { LoomKeyframeMirrorSampling.keyPrefix + rawValue }
     }
@@ -11,13 +8,6 @@ public struct LoomKeyframeMirrorPlan: Equatable {
     public enum Samples: Equatable {
         case numbers([Double])
         case transforms([LoomKeyframeMirrorSampling.TransformSample])
-
-        public var count: Int {
-            switch self {
-            case let .numbers(values): return values.count
-            case let .transforms(values): return values.count
-            }
-        }
     }
 
     public struct Track: Equatable {
@@ -27,40 +17,24 @@ public struct LoomKeyframeMirrorPlan: Equatable {
         public let times: [Double]?
     }
 
-    public struct Begin: Equatable {
-        public let since: Double?
-        public let delay: Double
-    }
-
     public let tracks: [Track]
-    public let duration: Double
-    public let repeatCount: Float
-    public let autoreverses: Bool
-    public let holds: Bool
-    public let begin: Begin?
+    public let frames: LoomKeyframes
+    public let begin: (since: Double?, delay: Double)?
 
     public init(_ k: LoomKeyframes, flippedSuperview: Bool, modelOpacity: Double, _ options: LoomKeyframeMirrorOptions) {
-        func track(_ property: Property, _ values: [Double]) -> Track {
-            Track(property: property, samples: .numbers(values), curveTrack: property.rawValue, times: k.times(for: values.count))
+        func track(_ property: Property, _ values: [Double]?) -> Track? {
+            values.map { Track(property: property, samples: .numbers($0), curveTrack: property.rawValue, times: k.times(for: $0.count)) }
         }
-        var tracks: [Track] = []
-        if let plan = LoomKeyframeMirrorSampling.transformPlan(for: k, flippedSuperview: flippedSuperview) {
-            tracks.append(Track(property: .transform, samples: .transforms(plan.samples), curveTrack: plan.track, times: plan.times))
-        }
-        if let values = k.values["opacity"] {
-            tracks.append(track(.opacity, values.map { LoomKeyframeMirrorSampling.limited("opacity", $0) * modelOpacity }))
-        }
-        if let values = k.values["cornerRadius"] {
-            tracks.append(track(.cornerRadius, values.map { LoomKeyframeMirrorSampling.limited("cornerRadius", $0) }))
-        }
-        if let values = k.playedBlur(maximumBlur: options.maximumBlur), options.maximumBlur > 0 {
-            tracks.append(track(.blur, values))
-        }
-        self.tracks = tracks
-        duration = LoomKeyframeMirrorSampling.clampedDuration(k.duration, maximum: options.maximumDuration)
-        repeatCount = LoomKeyframeMirrorSampling.clampedRepeats(k.repeatCount, maximum: options.maximumRepeats)
-        autoreverses = k.autoreverse
-        holds = options.holdsLastFrame
-        begin = k.delay > 0 || k.since != nil ? Begin(since: k.since, delay: LoomKeyframeMirrorSampling.clampedDelay(k.delay, maximum: options.maximumDuration)) : nil
+        func limited(_ property: Property) -> [Double]? { k.values[property.rawValue]?.map { LoomKeyframeMirrorSampling.limited(property.rawValue, $0) } }
+        tracks = [
+            LoomKeyframeMirrorSampling.transformPlan(for: k, flippedSuperview: flippedSuperview).map {
+                Track(property: .transform, samples: .transforms($0.samples), curveTrack: $0.track, times: $0.times)
+            },
+            track(.opacity, limited(.opacity)?.map { $0 * modelOpacity }),
+            track(.cornerRadius, limited(.cornerRadius)),
+            track(.blur, options.maximumBlur > 0 ? k.playedBlur(maximumBlur: options.maximumBlur) : nil),
+        ].compactMap { $0 }
+        frames = LoomMotionLimits(duration: options.maximumDuration, repeats: options.maximumRepeats).limited(k)
+        begin = k.delay > 0 || k.since != nil ? (k.since, frames.delay) : nil
     }
 }
