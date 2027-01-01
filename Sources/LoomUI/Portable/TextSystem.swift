@@ -330,6 +330,7 @@ public final class TextSystem: TextMeasurer {
         let text = t.spans.isNull ? s.rawText : ""
         var k = TextKey(text: text, font: font, lineLimit: s.lineLimit, align: align, strike: t.strike, underline: t.underline, markdown: t.markdown, ink: TextSystem.ink(text, spans: t.spans, markdown: t.markdown, markdownInk: t.markdownInk, foreground: foreground), boldInk: t.markdownInk, spans: t.spans, linkWeight: t.markdownLink, truncation: t.truncation, smooth: t.smooth, legacyStrike: t.legacyStrike, firstLineIndent: t.firstLineIndent, indentsFromRight: indentsFromRight, naturalAlignment: s.naturalTextAlignment, linkInk: t.markdownLinkInk)
         k.kern = t.kerning
+        k.secret = s.isPrivateInput
         return k
     }
 

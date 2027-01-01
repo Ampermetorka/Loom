@@ -667,6 +667,7 @@ struct RareLayout: StylePart {
         return t.v.counter.isEmpty && t.v.roll == .null && t.v.alongPath == .null
     }
     package var hasCounter: Bool { !(rare?.v.text?.v.counter.isEmpty ?? true) }
+    package var isPrivateInput: Bool { rare?.v.text.map { $0.v.secure || !$0.v.secretField.isEmpty } ?? false }
     package var followsPath: Bool { rare?.v.text.map { $0.v.alongPath != .null } ?? false }
     package var textPath: LoomTextPathSpec? { rare?.v.text.flatMap { LoomTextPathSpec($0.v.alongPath) } }
     package var leafText: (spans: Value, strike: Bool, underline: Bool, legacyStrike: Bool, smooth: Bool, firstLineIndent: CGFloat, secretText: String, secretFormat: String, markdownLinkInk: ColorRef?, markdown: String, markdownInk: ColorRef?, markdownLink: String, truncation: UInt8, kerning: CGFloat)? {

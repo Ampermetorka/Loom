@@ -448,7 +448,7 @@ pub(super) fn mark_field(live: &mut super::LivePage) -> Option<()> {
 pub(super) fn mac_rows(live: &mut super::LivePage) -> Option<Rows> {
     use loom_runtime::controls::field_label::FieldLabel;
     use loom_runtime::display::DisplayLayer;
-    if !live.display_link || live.page.types_secret() { return None }
+    if !live.display_link || live.page.code_caret(None).is_some() { return None }
     let focused = live.page.focused_identity()?;
     let instance = live.page.snapshot().ok()?.layout.mounted_instance(focused)?;
     let frame = live.page.visible_frame(instance, None, Some(0.)).ok()??;
@@ -456,6 +456,7 @@ pub(super) fn mac_rows(live: &mut super::LivePage) -> Option<Rows> {
     let element = snap.layout.element(instance as usize)?;
     let layer = DisplayLayer { instance, element, frame, clip: frame, opacity: 1., ops: 0 };
     let label = FieldLabel::read(snap.layout, snap.session, &layer).ok()??;
+    if !live.page.types_secret() && loom_runtime::controls::field_capture::protected_ancestor(snap.session, instance as usize) { return None }
     let typed = if label.hint { "" } else { live.page.field_edit()?.text() };
     let (shown, end) = if label.hint { ("", 0) } else { (&*label.text, label.suffix.map_or(label.text.len(), |(at, _)| at)) };
     let start = end.checked_sub(typed.len())?;
@@ -488,7 +489,7 @@ impl TypedPart {
 
 pub(super) fn measured_rows(snap: &loom_runtime::page::Snapshot<'_, '_>, metrics: &Measurements, instance: u32, area: Frame, text: &str, typed: Option<TypedPart>) -> Option<Rows> {
     use loom_runtime::controls::{caret_places::{CaretPlaces, Letter}, field_label::{FieldLines, LINE_BREAKS}, typing::Row};
-    if loom_runtime::controls::field_capture::protected_ancestor(snap.session, instance as usize) { return None }
+    if typed.is_none() && loom_runtime::controls::field_capture::protected_ancestor(snap.session, instance as usize) { return None }
     if text.is_empty() {
         let typed = typed.unwrap_or(TypedPart { units: 0..0, align: loom_runtime::layout::style::Align::Start, opens_line: false });
         let empty = |y, height| typed.empty_row(0, area, y, height);

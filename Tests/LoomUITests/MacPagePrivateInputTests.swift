@@ -246,6 +246,7 @@ final class MacPagePrivateInputTests: XCTestCase, PageEvents {
                 XCTAssertTrue(host.focusField(id: "field", selectAll: false))
                 type("123", host)
                 host.selectAll(nil)
+                if field.hasPrefix("Text") { XCTAssertEqual(host.selectedRange(), NSRange(location: 0, length: 3), field) }
                 let saved = LoomHostPasteboard.text
                 for name in ["copy:", "cut:", "startSpeaking:", "startDictation:", "checkSpelling:", "showGuessPanel:", "performTextFinderAction:", "toggleAutomaticTextCompletion:", "lookUpInDictionary:"] {
                     let item = NSMenuItem(title: "", action: Selector(name), keyEquivalent: "")
@@ -256,6 +257,64 @@ final class MacPagePrivateInputTests: XCTestCase, PageEvents {
                 XCTAssertNil(host.validRequestor(forSendType: .string, returnType: nil), field)
                 XCTAssertNil(host.attributedSubstring(forProposedRange: NSRange(location: 0, length: 3), actualRange: nil), field)
                 XCTAssertNil(host.selectedPageText)
+            }
+        }
+    }
+
+    private func strings(_ layer: CALayer) -> [String] {
+        (((layer as? CATextLayer)?.string as? String).map { [$0] } ?? []) + (layer.sublayers ?? []).flatMap(strings)
+    }
+
+    func testACaretStandsBetweenTheDots() throws {
+        for (field, isMasked) in [(#"TextField("Pass", text: $pin).secure()"#, true), (#"TextField("Pass").secure().secretField("pin")"#, true), (#"TextField("Pass").secretField("pin")"#, false)] {
+            var places: [[CGFloat]] = []
+            for text in ["WWWW", "iiii", "👩‍👩‍👧iii"] {
+                let starts = isMasked ? Array(0 ... 4) : text.indices.map { text.utf16.distance(from: text.startIndex, to: $0) } + [text.utf16.count]
+                try open("state pin = \"\"\nVStack { \(field).frame(width: 200, height: 30).id(\"field\") }") { host, window, _ in
+                    XCTAssertTrue(host.focusField(id: "field", selectAll: false))
+                    type(text, host)
+                    func rect(_ units: NSRange) -> CGRect { host.convert(window.convertFromScreen(host.firstRect(forCharacterRange: units, actualRange: nil)), from: nil) }
+                    let letters = (0 ..< 4).map { rect(NSRange(location: starts[$0], length: starts[$0 + 1] - starts[$0])) }
+                    XCTAssertTrue(letters.allSatisfy { $0.width > 1 && $0.height > 1 }, field)
+                    places.append(letters.map(\.minX))
+                    let place = host.convert(CGPoint(x: letters[1].maxX, y: letters[1].midY), to: nil)
+                    for (kind, press) in [(NSEvent.EventType.leftMouseDown, host.mouseDown), (.leftMouseUp, host.mouseUp)] {
+                        press(try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: place, modifierFlags: [], timestamp: 1, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)))
+                    }
+                    XCTAssertEqual(host.selectedRange(), NSRange(location: starts[2], length: 0), field)
+                }
+            }
+            XCTAssertEqual(places[0] == places[1] && places[0] == places[2], isMasked, field)
+        }
+    }
+
+    func testNoPictureShowsTheLetters() throws {
+        func picture(_ field: String, _ text: String) throws -> Data? {
+            var found: Data?
+            try open("state pin = \"\"\nVStack { \(field).frame(width: 200, height: 30).id(\"field\") }") { host, window, _ in
+                XCTAssertTrue(host.focusField(id: "field", selectAll: false))
+                type(text, host)
+                window.makeFirstResponder(nil)
+                host.layoutSubtreeIfNeeded()
+                XCTAssertEqual(strings(try XCTUnwrap(host.layer)).contains(text), !field.contains("secure"), field)
+                found = host.snapshot(id: "field", scale: 1)?.dataProvider?.data as Data?
+            }
+            return found
+        }
+        let plain = #"TextField("Pass", text: $pin)"#, masked = plain + ".secure()"
+        XCTAssertNotEqual(try XCTUnwrap(picture(plain, "WWWW")), try picture(plain, "iiii"))
+        XCTAssertEqual(try XCTUnwrap(picture(masked, "WWWW")), try picture(masked, "iiii"))
+        XCTAssertNil(try picture(#"TextField("Pass").secretField("pin")"#, "WWWW"), "a named field gives no picture at all")
+    }
+
+    func testNoSharedTextKeepsTheLetters() throws {
+        for (field, keeps) in [(#"TextField("Pass", text: $pin)"#, true), (#"TextField("Pass", text: $pin).secure()"#, false), (#"TextField("Pass").secretField("pin")"#, false)] {
+            try open("state pin = \"\"\nVStack { \(field).frame(width: 200, height: 30).id(\"field\") }") { host, _, _ in
+                XCTAssertTrue(host.focusField(id: "field", selectAll: false))
+                type("W", host)
+                let before = LoomSharedTextBoxes.shared.count
+                type(keeps ? "Qxz" : "Zqj", host)
+                XCTAssertEqual(LoomSharedTextBoxes.shared.count > before, keeps, field)
             }
         }
     }
