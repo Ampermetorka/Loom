@@ -198,6 +198,9 @@ impl Timer {
         let state = motion.sample(self, wall);
         if self.has_change {
             marks.events(motion.events(wall));
+            if let Some(due) = motion.due(wall) {
+                marks.due((due - wall).max(0.));
+            }
         }
         let blend = if self.colors.is_empty() {
             FireTimerBlend::new(vec![Some(fallback)])
@@ -271,9 +274,6 @@ impl Timer {
             })
         {
             marks.again(delay);
-        }
-        if self.has_change && let Some(due) = motion.due(wall) {
-            marks.due((due - wall).max(0.));
         }
     }
 }

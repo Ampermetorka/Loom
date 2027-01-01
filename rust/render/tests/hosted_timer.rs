@@ -72,3 +72,44 @@ fn the_host_burns_the_timer_without_the_screen() {
         }
     }
 }
+
+#[path = "desktop_input/mod.rs"]
+#[allow(dead_code)]
+mod desktop_input;
+
+#[test]
+fn a_visible_timer_disc_wakes_for_its_events_without_a_ring() {
+    use loom_runtime::{display::Step, layout::box_model::Size, model::{SlotId, Trust}, page::{Page, Surface}, session::{Event, Input}};
+    for (width, linewidth) in [(50, 0), (12, 16)] {
+        for (paused, hidden, has_change) in [(false, false, true), (true, false, true), (false, true, true), (false, false, false)] {
+            let callback = if has_change { r#".onChange { events = events + newValue + ";" }"# } else { "" };
+            let source = format!(r##"state deadline = 0.0
+state events = ""
+FireTimer(deadline: deadline, timeout: 10, colors: ["#00FF00"], disc: 8, lineWidth: {linewidth}, paused: {paused})
+    .frame(width: {width}, height: {width}).hidden({hidden}){callback}"##);
+            let bytes = desktop_input::compiled(&source);
+            let surface = Surface { viewport: Size { width: width as f64, height: width as f64 }, ..Surface::default() };
+            let mut page = Page::open_owned(&bytes, Trust::App, &[], &[], surface, &mut desktop_input::Host).unwrap();
+            let step = |page: &mut Page<'_>, wall: f64, now: f64, events: &[Event<'_>]| {
+                page.set_timer_wall(Some(wall));
+                page.step(events, &[], Surface { now, ..surface }, &mut desktop_input::Host).unwrap();
+                let session = page.session();
+                session.values().text(session.state()[1]).unwrap().to_owned()
+            };
+            let scenario = format!("{width}/{linewidth} paused={paused} hidden={hidden} has_change={has_change}");
+            assert_eq!(step(&mut page, 100., 1., &[Event::Set(SlotId(0), Input::Double(110.))]), "", "{scenario}");
+            let shown = page.snapshot().unwrap();
+            let drawing = shown.display.drawing().unwrap();
+            assert_eq!(drawing.commands.iter().filter(|command| matches!(command.step, Step::Fill { .. })).count(), usize::from(!hidden), "disc: {scenario}");
+            assert!(!drawing.commands.iter().any(|command| matches!(command.step, Step::Path { .. })), "no ring: {scenario}");
+            let sends = has_change && !hidden;
+            assert_eq!(page.motion_schedule(), (false, if sends { 6. } else { f64::INFINITY }), "half wake: {scenario}");
+            assert_eq!(step(&mut page, 105., 6., &[]), if sends { "half;" } else { "" }, "{scenario}");
+            assert_eq!(page.motion_schedule(), (false, if sends && !paused { 11. } else { f64::INFINITY }), "timeout wake: {scenario}");
+            let reported = if !sends { "" } else if paused { "half;" } else { "half;timeout;" };
+            assert_eq!(step(&mut page, 110., 11., &[]), reported, "{scenario}");
+            assert_eq!(page.motion_schedule(), (false, f64::INFINITY), "{scenario}");
+            assert_eq!(step(&mut page, 111., 12., &[]), reported, "{scenario}");
+        }
+    }
+}
