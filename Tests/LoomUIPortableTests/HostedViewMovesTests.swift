@@ -16,10 +16,8 @@ final class HostedViewMovesTests: XCTestCase {
     func testAViewThatComesBackGoesBelowTheRaisedView() {
         XCTAssertNil(LoomHostedPlace.screen.returnToScreen(hasRaisedView: true))
         XCTAssertEqual(LoomHostedPlace.presentation.returnToScreen(hasRaisedView: true), .onTop)
-        for place in [LoomHostedPlace.scrolledDocument, .raised] {
-            XCTAssertEqual(place.returnToScreen(hasRaisedView: true), .belowRaisedView)
-            XCTAssertEqual(place.returnToScreen(hasRaisedView: false), .onTop)
-        }
+        XCTAssertEqual(LoomHostedPlace.raised.returnToScreen(hasRaisedView: true), .belowRaisedView)
+        XCTAssertEqual(LoomHostedPlace.raised.returnToScreen(hasRaisedView: false), .onTop)
     }
 
     func testAnUnchangedPlaceNeedsNoUpdate() {

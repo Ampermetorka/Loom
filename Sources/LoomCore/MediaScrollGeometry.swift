@@ -1,31 +1,5 @@
 import Foundation
 
-package struct LoomMediaScrollGeometry {
-    private var visible: CGRect?
-
-    package init() {}
-
-    package mutating func clip(to rect: CGRect) {
-        visible = visible.map { $0.intersection(rect) } ?? rect
-    }
-
-    package func visibleClipMask(in bounds: CGRect) -> CGRect? {
-        guard let visible, !visible.contains(bounds) else { return nil }
-        return visible.isNull ? .zero : visible
-    }
-}
-
-extension LoomMediaScrollGeometry {
-    package init<Layer: AnyObject>(above scroll: Layer, upTo root: Layer?, parent: (Layer) -> Layer?, clips: (Layer) -> CGRect?) {
-        self.init()
-        var ancestor = parent(scroll)
-        while let layer = ancestor, layer !== root {
-            if let rect = clips(layer) { clip(to: rect) }
-            ancestor = parent(layer)
-        }
-    }
-}
-
 package enum LoomMediaScrollPolicy {
     package static func container<Layer>(for element: Element, mediaFollowsScroll: Bool, hostedViewsFollowScroll: Bool,
                                  layer: (Element) -> (value: Layer, horizontal: Bool, attached: Bool)?) -> (Element, Layer)? {

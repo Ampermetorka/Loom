@@ -4,18 +4,6 @@ import LoomCore
 import XCTest
 
 final class MediaScrollGeometryTests: XCTestCase {
-    func testRaisedBoundsAndClipping() {
-        let bounds = CGRect(x: 0, y: 0, width: 100, height: 80)
-        let document = CGRect(x: 1, y: 2, width: 90, height: 20)
-        var geometry = LoomMediaScrollGeometry()
-        geometry.clip(to: bounds)
-        XCTAssertNil(geometry.visibleClipMask(in: bounds))
-        geometry.clip(to: document)
-        XCTAssertEqual(geometry.visibleClipMask(in: bounds), document)
-        geometry.clip(to: bounds.offsetBy(dx: 120, dy: 0))
-        XCTAssertEqual(geometry.visibleClipMask(in: bounds), .zero)
-    }
-
     func testHostedViewUsesNearestVerticalScrollOnly() throws {
         let runtime = LoomTestPage(document: try LoomCompiler.compile("ScrollView { ScrollView { Rect() } }"))
         let inner = try XCTUnwrap(runtime.root.children.first)

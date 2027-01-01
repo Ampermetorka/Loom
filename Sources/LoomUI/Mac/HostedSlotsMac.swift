@@ -293,7 +293,7 @@ extension LoomHostedMediaHost {
 }
 
 extension HostedClipPlan {
-    static func clip(_ control: LoomNativeControl, at frame: CGRect, ancestors first: Element?, isFlipped: Bool, followsScroll: Bool = false, plane: CALayer? = nil, cuts: [Shape] = [],
+    static func clip(_ control: LoomNativeControl, at frame: CGRect, ancestors first: Element?, isFlipped: Bool, plane: CALayer? = nil, cuts: [Shape] = [],
                            rectOf: (Element) -> CGRect?) -> [ObjectIdentifier] {
         let view = control.view
         var plan = Self(frame: frame, flipsY: view.isFlipped != isFlipped, overflows: control.drawsOutsideFrame)
@@ -302,7 +302,6 @@ extension HostedClipPlan {
         var owners: [ObjectIdentifier] = []
         var ancestor = first
         while let candidate = ancestor {
-            if followsScroll, candidate.kind == .scroll { break }
             ancestor = candidate.parent
             guard let clip = clip(of: candidate, viewports: viewports) else { continue }
             var corners = clip == .viewport ? nil : LoomCornerRadii(candidate.style.corners, fallback: candidate.style.cornerRadius)

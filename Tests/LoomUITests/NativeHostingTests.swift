@@ -218,31 +218,6 @@ final class NativeHostingTests: LoomUITestCase {
         XCTAssertEqual(view.runtime.value(of: "over")?.asInt, 0)
     }
 
-    func testAClickTransparentNativeInsideAScrolledMediaContainerPassesClicksToTheDocument() throws {
-        var made: [String: PolicyNative] = [:]
-        let (view, container) = try host("""
-        ScrollView {
-            VStack(spacing: 0) {
-                Media("a").frame(width: 40, height: 40).margin(leading: 10, top: 10)
-                Media("b").frame(width: 40, height: 40).margin(leading: 10, top: 10)
-                Rect().frame(width: 10, height: 600)
-            }
-        }.fillWidth().fillHeight()
-        """) { view in
-            view.mediaFollowsScroll = true
-            view.hostedViewsFollowScroll = true
-            view.media = { e, _ in
-                let control = PolicyNative(e.style.image == "a" ? .none : .view)
-                made[e.style.image] = control
-                return control
-            }
-        }
-        XCTAssertEqual(made.count, 2)
-        XCTAssertTrue(made["a"]?.view.superview is LoomMediaScrollContainer.Document)
-        XCTAssertIdentical(hit(container, CGPoint(x: 15, y: 15)), view)
-        XCTAssertIdentical(hit(container, CGPoint(x: 15, y: 65)), made["b"]?.view)
-    }
-
     func testAnOverflowingNativeIsMaskedByItsClippedAncestorAndOnlyItsPartTakesClicks() throws {
         var made: [String: OverflowNative] = [:]
         let (view, container) = try host(Self.fixture("native-an-overflowing-native-is-masked")) { view in

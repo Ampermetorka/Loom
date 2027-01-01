@@ -30,28 +30,6 @@ final class NativeFollowTests: LoomUITestCase {
         return try XCTUnwrap(all.values.first as? CAPropertyAnimation)
     }
 
-    func testFeedJumpSpringOfTheScrollViewIsMirroredOntoItsMediaContainer() throws {
-        let view = try makeView(Self.fixture("media-slot-jump-spring"))
-        let container = try XCTUnwrap(view.mediaContainers.values.first)
-        XCTAssertTrue(mirrors(container.layer).isEmpty)
-        let feed = try XCTUnwrap(view.element(id: "feed")?.renderObject as? ScrollLayer)
-        let curve = LoomCurve(kind: .spring(mass: 3, stiffness: 1000, damping: 500, springDuration: 0.5), duration: 0.5, delay: 0)
-        feed.add(curve.animation(keyPath: "transform", from: NSValue(caTransform3D: CATransform3DMakeTranslation(0, 40, 0))), forKey: "transform")
-        view.syncNativesAfterPluginMove()
-        let spring = try XCTUnwrap(try single(container.layer) as? CASpringAnimation)
-        XCTAssertEqual(spring.keyPath, "transform")
-        XCTAssertTrue(spring.isAdditive)
-        XCTAssertNil(spring.delegate)
-        let from = try XCTUnwrap((spring.fromValue as? NSValue)?.caTransform3DValue)
-        XCTAssertEqual(from.m42, 40, accuracy: 0.001)
-        XCTAssertTrue(CATransform3DIsIdentity(try XCTUnwrap((spring.toValue as? NSValue)?.caTransform3DValue)))
-        XCTAssertEqual(spring.mass, 3)
-        XCTAssertTrue(natives(view).allSatisfy { mirrors($0.layer).isEmpty })
-        feed.removeAnimation(forKey: "transform")
-        view.syncNativesAfterPluginMove()
-        XCTAssertTrue(mirrors(container.layer).isEmpty)
-    }
-
     func testRowKeyframesAreMirroredOntoTheHostedNativesIncludingOnesCreatedLater() throws {
         let view = try makeView(Self.fixture("media-slot-row-keyframes"))
         XCTAssertTrue(natives(view).allSatisfy { mirrors($0.layer).isEmpty })
@@ -142,20 +120,6 @@ final class NativeFollowTests: LoomUITestCase {
         view.runtime.set("pulse", .bool(true))
         view.updateNow()
         XCTAssertTrue(mirrors(native.layer).isEmpty)
-    }
-
-    func testStaticAncestorOpacityDimsHostedNativesAndTheMediaContainer() throws {
-        let view = try makeView(Self.fixture("native-scroll-ancestor-opacity"))
-        XCTAssertTrue(natives(view).allSatisfy { $0.layer?.opacity == 1 })
-        view.runtime.set("dim", .bool(true))
-        view.updateNow()
-        let container = try XCTUnwrap(view.mediaContainers.values.first)
-        XCTAssertEqual(container.layer?.opacity ?? 0, 0.4, accuracy: 0.0001)
-        XCTAssertTrue(natives(view).allSatisfy { abs(($0.layer?.opacity ?? 0) - 0.5) < 0.0001 })
-        view.runtime.set("dim", .bool(false))
-        view.updateNow()
-        XCTAssertEqual(container.layer?.opacity, 1)
-        XCTAssertTrue(natives(view).allSatisfy { $0.layer?.opacity == 1 })
     }
 
     func testNativesInAMediaContainerAppearAndLeaveWithTheirOwnerTransition() throws {
@@ -370,17 +334,6 @@ final class NativeFollowTests: LoomUITestCase {
         XCTAssertFalse(tracks().isEmpty, "after the frame has landed")
     }
 
-    func testNativesScrolledOutOfTheViewportDoNotRunTheirExit() throws {
-        let view = try makeView(Self.fixture("native-scrolled-native-exit"))
-        view.runtime.set("rows", .list((1...60).map { .int($0) }))
-        view.updateNow()
-        let scroll = try XCTUnwrap(view.firstScroll())
-        view.scroll(scroll, by: scroll.maxScrollOffset)
-        view.updateNow()
-        let container = try XCTUnwrap(view.mediaContainers.values.first)
-        XCTAssertTrue(container.document.subviews.allSatisfy { $0.layer?.animation(forKey: "loom.retire") == nil })
-    }
-
     func testPlainScrollingAndRecyclingWalksNothing() throws {
         let view = try makeView(Self.fixture("media-slot-recycling"))
         view.runtime.set("rows", .list((1...60).map { .int($0) }))
@@ -505,19 +458,6 @@ final class NativeFollowTests: LoomUITestCase {
         XCTAssertTrue(up.isRemovedOnCompletion)
         try assertScale(up.fromValue, 0.95, pivot: center)
         try assertScale(up.toValue, 1, pivot: center)
-    }
-
-    func testPressScaleReachesNativesHostedInAScrollAndSkipsOthers() throws {
-        let view = try makeView(Self.fixture("media-slot-press"))
-        let first = try XCTUnwrap(view.element(id: "row1"))
-        let firstNative = try XCTUnwrap(view.nativeView(for: try XCTUnwrap(view.element(id: "m1"))))
-        let secondNative = try XCTUnwrap(view.nativeView(for: try XCTUnwrap(view.element(id: "m2"))))
-        XCTAssertTrue(firstNative.superview is LoomMediaScrollContainer.Document)
-        XCTAssertTrue(view.pressScale(first, on: true))
-        let down = try XCTUnwrap(pressMirror(firstNative))
-        try assertScale(down.toValue, 0.97, pivot: try pivot(of: try XCTUnwrap(first.renderObject as? CALayer), for: firstNative))
-        XCTAssertNil(pressMirror(secondNative))
-        XCTAssertFalse(LoomView.pressScale(try XCTUnwrap(first.renderObject as? CALayer), 0.97, true))
     }
 
     func testPressScaleIsNotMirroredOntoNativesThatDoNotFollowMotionAndLeavesWithTheNative() throws {

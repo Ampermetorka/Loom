@@ -661,7 +661,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
                 element.setMediaOpacity(level)
                 inputsChanged = true
             } else if let follower {
-                self.view.followStaticOpacity(follower, element, nil, level: shown)
+                self.view.followStaticOpacity(follower, element, level: shown)
             }
         }
     }

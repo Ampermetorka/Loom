@@ -13,10 +13,7 @@ extension LoomView: LoomRaisedOwner {
 extension LoomView {
     static let belowPlaneZ = LoomRaisedPlane.belowZ
 
-    public func mountedMediaDocument(for scroll: Element) -> LoomMediaDocumentView? {
-        guard let container = mediaContainers[ObjectIdentifier(scroll)], container.superview === self else { return nil }
-        return container.document
-    }
+    public func mountedMediaDocument(for _: Element) -> LoomPlatformView? { nil }
 
     func raisedLayerHost(forLift: Bool = false, below: Bool = false) -> LoomRaisedView {
         if !forLift, let view = below ? belowView : raisedView { return view }

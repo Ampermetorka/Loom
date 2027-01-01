@@ -6,7 +6,6 @@ import LoomGeometry
 enum LoomHostedPlace: Equatable {
     case screen
     case presentation
-    case scrolledDocument
     case raised
 
     enum Return: Equatable {
@@ -18,7 +17,7 @@ enum LoomHostedPlace: Equatable {
         switch self {
         case .screen: return nil
         case .presentation: return .onTop
-        case .scrolledDocument, .raised: return hasRaisedView ? .belowRaisedView : .onTop
+        case .raised: return hasRaisedView ? .belowRaisedView : .onTop
         }
     }
 }

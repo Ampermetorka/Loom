@@ -222,18 +222,6 @@ final class NativeScrollFollowTests: VisibleWindowTestCase {
         XCTAssertLessThanOrEqual(m.clip, 0.5, "\(name): natives are clipped like their rows", file: file, line: line)
     }
 
-    func testNativesInsideAScrollLiveInItsContainerByDefault() throws {
-        let s = try make()
-        XCTAssertTrue(s.view.hostedViewsFollowScroll)
-        let container = try XCTUnwrap(s.view.mediaContainers[ObjectIdentifier(s.scroll)])
-        XCTAssertFalse(s.view.natives.isEmpty)
-        XCTAssertTrue(s.view.natives.values.allSatisfy { $0.view.superview === container.document })
-        var m = Measure()
-        m.add(sample(s, at: clock))
-        check("rest", m)
-        s.window.close()
-    }
-
     func testTurningContainersOffMovesTheNativesBackToTheView() throws {
         let s = try make()
         s.view.hostedViewsFollowScroll = false

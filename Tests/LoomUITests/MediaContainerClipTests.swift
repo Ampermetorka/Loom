@@ -38,69 +38,6 @@ final class MediaContainerClipTests: LoomUITestCase {
         XCTAssertNil(slot.view.layer?.mask)
     }
 
-    private func makeView() throws -> LoomView {
-        let view = try loomView(#"""
-        HStack(spacing: 0, alignment: .top) {
-        ZStack(alignment: .topLeading) {
-            ScrollView {
-                VStack(spacing: 0) { Media("shown").frame(height: 50).fillWidth().id("shown") }
-            }.frame(width: 300, height: 400).id("shownScroll")
-            ScrollView {
-                VStack(spacing: 0) { Media("hidden").frame(height: 50).fillWidth().id("hidden") }
-            }.frame(width: 300, height: 400).offset(x: 260).id("hiddenScroll")
-        }.frame(width: 300, height: 400).clip()
-            Spacer()
-        }.fillWidth()
-        """#, width: 800, height: 400, encoded: true)
-        view.mediaFollowsScroll = true
-        view.media = { _, _ in EmptyControl() }
-        keepWindow(view, frame: NSRect(x: 0, y: 0, width: 800, height: 400), deferred: true)
-        view.updateNow()
-        CATransaction.flush()
-        return view
-    }
-
-    private func visibleRect(of id: String, in view: LoomView) throws -> CGRect {
-        let element = try XCTUnwrap(view.element(id: id))
-        let media = try XCTUnwrap(view.nativeView(for: element))
-        let container = try XCTUnwrap(media.superview?.superview as? LoomMediaScrollContainer)
-        let layer = try XCTUnwrap(container.layer)
-        var visible = layer.bounds
-        if let mask = layer.mask { visible = visible.intersection(mask.frame) }
-        let inView = container.convert(visible, to: view)
-        return inView.intersection(media.convert(media.bounds, to: view))
-    }
-
-    func testMediaInAScrollOutsideAClippingAncestorStaysClipped() throws {
-        let view = try makeView()
-        XCTAssertEqual(try visibleRect(of: "shown", in: view).width, 300, accuracy: 0.5)
-        XCTAssertEqual(try visibleRect(of: "hidden", in: view).width, 40, accuracy: 0.5)
-    }
-
-    func testNewScrollInOffsetViewClipsMediaBeforeFirstScroll() throws {
-        let doc = try LoomCompiler.compile(#"""
-        state open = false
-        ZStack(alignment: .topLeading) {
-            if open {
-                ScrollView {
-                    VStack { Media("icon").frame(width: 30, height: 30).id("icon") }
-                }.frame(width: 300, height: 260)
-            }
-        }.frame(width: 300, height: 260).clip()
-        """#)
-        let view = LoomView(document: try Document(data: doc.encoded()), frame: CGRect(x: 110, y: 66, width: 300, height: 260))
-        view.media = { _, _ in EmptyControl() }
-        let window = keepWindow(frame: CGRect(x: 0, y: 0, width: 600, height: 400))
-        window.contentView?.wantsLayer = true
-        window.contentView?.addSubview(view)
-        view.updateNow()
-        CATransaction.flush()
-
-        view.runtime.set("open", .bool(true))
-        view.updateNow()
-        XCTAssertEqual(try visibleRect(of: "icon", in: view).size, CGSize(width: 30, height: 30))
-    }
-
     func testNativeSlotClipsToRectangularViewportWithoutResizing() throws {
         let viewport = #"""
         ZStack(alignment: .topLeading) {
