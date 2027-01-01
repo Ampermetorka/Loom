@@ -93,6 +93,52 @@ final class ImageReleaseTests: LoomUITestCase {
         return condition()
     }
 
+    func testAFastFlingLoadsOnlyThePhotosItStopsAt() throws {
+        let document = try LoomCompiler.compile("""
+        VStack(spacing: 0) {
+            ScrollView { List(spacing: 0) { for row in range(2000) key row { Image("photo:" + str(row)).frame(width: 100, height: 50) } } }
+                .scrollIndicators(false).fillWidth().fillHeight()
+        }
+        """)
+        for (distance, passes) in [(Int32(-150), true), (-10, false)] {
+            let images = CachedImages()
+            var context = LoomUIContext(theme: .light, localize: { $0 })
+            context.platform.directPage = "feed"
+            let app = LoomApplicationPage(id: "feed", document: document, context: context, initialState: [:], frame: CGRect(x: 0, y: 0, width: 200, height: 300), images: images, trust: .app)
+            let host = try XCTUnwrap(app.platformView as? LoomMacPageView)
+            defer { app.page?.close() }
+            keepWindow(host)
+            app.startSources()
+            host.updateNow()
+            let place = host.convert(CGPoint(x: 100, y: 150), to: nil)
+            func turn(_ dy: Int32, phase: Int64 = 0, momentum: Int64 = 0) throws {
+                try autoreleasepool {
+                    let event = try XCTUnwrap(wheel(dy: dy, phase: phase, momentum: momentum, at: ProcessInfo.processInfo.systemUptime).cgEvent)
+                    event.location = CGPoint(x: place.x, y: CGDisplayBounds(CGMainDisplayID()).height - place.y)
+                    host.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: event)))
+                    host.updateNow()
+                    spin(0.008)
+                }
+            }
+            var offset: CGFloat { host.pageScroll?.scrollOffset.y ?? 0 }
+            try turn(0, phase: 1)
+            for _ in 0..<4 { try turn(distance, phase: 2) }
+            try turn(0, phase: 4)
+            try turn(distance, momentum: 1)
+            var rests = 0, last = offset
+            for _ in 0..<400 where rests < 20 {
+                try turn(distance, momentum: 2)
+                rests = offset == last ? rests + 1 : 0
+                last = offset
+            }
+            try turn(0, momentum: 3)
+            XCTAssertGreaterThan(last, -CGFloat(distance) * 5)
+            let asked = Set(images.pending.map(\.name)), passed = Int(last / 50)
+            for row in passed...Int((last + 299) / 50) { XCTAssertTrue(asked.contains("photo:\(row)"), "\(row)") }
+            if passes { XCTAssertLessThan(asked.count * 3, passed * 2) } else { XCTAssertGreaterThan(asked.count, passed) }
+        }
+    }
+
     func testContentsAreDroppedAfterTheDelayOffWindow() throws {
         let images = CachedImages()
         let (view, window) = try make(delay: 0.2, images: images)

@@ -17,6 +17,7 @@ const LONGEST_HOLD: f64 = if cfg!(any(target_os = "linux", test)) {
     Router::TIMEOUT
 };
 const SMALLEST_PULL: f64 = 0.01;
+const GLANCE: f64 = 0.1;
 
 pub(super) struct Edge {
     pub instance: u32,
@@ -283,6 +284,12 @@ impl Controls {
 
     pub(crate) fn holds_edge(&self, instance: u32) -> bool {
         self.edge.as_ref().is_some_and(|edge| edge.instance == instance)
+    }
+
+    pub(crate) fn passing_fling(&self, now: f64) -> Option<u32> {
+        let edge = self.edge.as_ref()?;
+        let plan = edge.stretch.settling.as_ref()?;
+        (plan.speed(now) * GLANCE >= plan.edges().length).then_some(edge.instance)
     }
 
     pub(crate) fn is_settling_edge(&self, instances: &[crate::session::Instance], id: InstanceId) -> bool {
@@ -589,6 +596,26 @@ mod stretch_tests {
                 }
             });
         }
+    }
+
+    #[test]
+    fn a_fling_flies_past_until_it_slows_down() {
+        with_scroll(Kind::Scroll, 0, |page, session, e, instance| {
+            page.layout.tree.m(e).frame = Frame { width: 200., height: 100., ..Default::default() };
+            page.layout.tree.own_scroll(e).content = Size { width: 200., height: 90_000. };
+            let mut view = ControlPage::default();
+            view.sync(session, page).unwrap();
+            let (s, track) = view.scene().unwrap().elastic(instance, true).unwrap();
+            for (speed, passes) in [(6_000., true), (-6_000., true), (900., false)] {
+                let mut edge = Edge::new(instance, Point::default(), s, 0.);
+                edge.stretch.settle(40_000., speed, track, 1., 0.);
+                let mut controls = Controls::default();
+                controls.edge = Some(edge);
+                assert_eq!(controls.passing_fling(0.01), passes.then_some(instance), "{speed}");
+                assert_eq!(controls.passing_fling(60.), None, "{speed}");
+            }
+            assert_eq!(Controls::default().passing_fling(0.), None);
+        });
     }
 
     #[test]

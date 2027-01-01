@@ -954,6 +954,13 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.count(drawn)?;
             w.count(retained)?;
         }
+        [Input::Text("fliesPast"), instance] => {
+            let instance = match instance {
+                Input::Null => None,
+                at => Some(integer::<u32>(at)?),
+            };
+            w.byte(page.flies_past(instance, live.surface.now).into())?;
+        }
         [Input::Text("needsWallpaper")] => w.byte(page.snapshot().ok()?.layout.needs_theme_wallpaper().into())?,
         [Input::Text("listHeight"), name, Input::Bool(outside)] => {
             let snapshot = page.snapshot().ok()?;

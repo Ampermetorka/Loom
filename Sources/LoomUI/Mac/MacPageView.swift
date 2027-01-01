@@ -165,6 +165,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
                 followFades()
             }
             self?.thumbLenses.drop(all: false)
+            self?.loadPassedPictures()
             self?.finishPresentedShaders()
             self?.reportScroll()
             self?.playPictures()
@@ -306,8 +307,10 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
             if let images = deliveredImages ?? imageSource, images.handles(name) {
                 let transforms = imageSource?.appliesTransforms(name) == true
                 if leaf != nil, !transforms { layer.contentsGravity = ImageLayer.ordinaryGravity(picture.mode) }
-                let request = images.loadImage(name, size: frame.size, scale: text.scale, options: LoomImageOptions(contentMode: picture.mode.isEmpty ? "fill" : picture.mode)) { [weak self, weak layer] image, animated in
+                let options = LoomImageOptions(contentMode: picture.mode.isEmpty ? "fill" : picture.mode), scale = text.scale
+                let show: (CGImage?, Bool) -> Void = { [weak self, weak layer] image, animated in
                     guard let layer else { return }
+                    if image != nil { self?.renderer.noteShown(imageNamed: name) }
                     let shade = picture.linearGray && tint == nil ? image.map(LoomLinearGray.image) : image
                     layer.contents = tint.flatMap { tint in shade.flatMap { ImageLayer.tinted($0, tint, grey: picture.greyTint) } } ?? shade
                     if animated, image != nil, self?.reducedMotion == false {
@@ -316,7 +319,15 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
                         layer.add(fade, forKey: "contents")
                     }
                 }
-                layer.setValue(request, forKey: "loomMediaRequest")
+                let load = { [weak layer] in
+                    guard let layer else { return }
+                    layer.setValue(images.loadImage(name, size: frame.size, scale: scale, options: options, update: show), forKey: "loomMediaRequest")
+                }
+                if !renderer.hasShown(imageNamed: name), fliesPast(instance), !images.hasReadyImage(name, size: frame.size, scale: scale, options: options) {
+                    passedPictures.append(load)
+                } else {
+                    load()
+                }
             } else if let leaf {
                 layer.contentsGravity = ImageLayer.gravity(picture.mode)
                 let shown = LoomSymbolStyle.fallback(picture.symbol, name: name) ?? name
@@ -332,6 +343,16 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         show(document, on: page, context)
     }
 
+    private var passedPictures: [() -> Void] = []
+    private func fliesPast(_ instance: UInt32?) -> Bool {
+        session.handle?.observe([.string("fliesPast"), instance.map { .int(Int($0)) } ?? .null])?.firstFlag == true
+    }
+    private func loadPassedPictures() {
+        guard !passedPictures.isEmpty, !fliesPast(nil) else { return }
+        let loads = passedPictures
+        passedPictures = []
+        loads.forEach { $0() }
+    }
     private let watchedPictures = NSMapTable<CALayer, LoomWatchedPicture>.weakToStrongObjects()
     private var awaitedMasks: Set<String> = []
     private func paintPicture(_ name: String, in layer: CALayer, _ style: borrowing Style, _ leaf: LoomWatchedPicture.Leaf, _ size: CGSize) {
@@ -887,6 +908,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         }
         thumbLenses.drop(all: false)
         if mounted {
+            loadPassedPictures()
             finishPresentedShaders()
             reportScroll()
             playPictures()

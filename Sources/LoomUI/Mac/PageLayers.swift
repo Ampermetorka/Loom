@@ -274,6 +274,8 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
         return path.speed(at: now) * LoomPostponedImages<ImageLayer>.glance >= scroll.bounds.height
     }
 
+    func hasShown(imageNamed name: String) -> Bool { shownImages.contains(name) }
+
     func noteShown(imageNamed name: String) {
         if shownImages.count >= Self.shownImageLimit { shownImages.removeAll(keepingCapacity: true) }
         shownImages.insert(name)

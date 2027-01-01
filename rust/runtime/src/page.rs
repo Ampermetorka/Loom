@@ -1603,6 +1603,12 @@ impl<'doc> Page<'doc> {
         self.interaction.as_ref()?.controls.running_glide()
     }
 
+    pub fn flies_past(&self, instance: Option<u32>, now: f64) -> bool {
+        let Some(scroll) = self.interaction.as_ref().and_then(|state| state.controls.passing_fling(now)) else { return false };
+        let element = |at: u32| self.layout.element(at as usize).filter(|&e| e != crate::layout::tree::NIL);
+        instance.is_none_or(|at| element(at).zip(element(scroll)).is_some_and(|(e, scroll)| self.layout.is_inside(e, scroll)))
+    }
+
     pub fn advance_host_scrolls(&mut self, host: &mut impl TextHost, now: f64, reduces_motion: bool, owner: Option<InstanceId>) -> Result<(bool, bool)> {
         self.host_changed = true;
         self.advance_scrolls(host, self.surface.viewport, Moment { now, reduces_motion }, owner)
