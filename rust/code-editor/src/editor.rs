@@ -713,6 +713,7 @@ impl CodeEditor {
             1 => page.tell("save", Vec::new()),
             5 if is_next => self.find_command("next", keys.shift, page),
             3 => self.open_find(page),
+            44 if self.buffer.syntax == Syntax::Json => {}
             44 => {
                 self.hide_popups(page);
                 self.edit(Then::Nothing, page, CodeBuffer::toggle_comment);

@@ -329,6 +329,21 @@ fn undo_falls_back_to_the_owner_once_the_text_has_nothing_to_undo() {
 }
 
 #[test]
+fn comment_shortcuts_leave_json_and_its_undo_history_alone() {
+    let source = "{\n  \"a\": 1\n}";
+    let mut page = Page::new(source, 0, "json");
+    page.select(4, 7);
+    let selection = page.selection();
+    for key in ["cmd", "ctrl"] {
+        page.shortcut(44, &[key], false);
+        assert_eq!(page.text(), source);
+        assert_eq!(page.selection(), selection);
+    }
+    page.shortcut(6, &["cmd"], true);
+    assert_eq!(page.names(), ["undo"]);
+}
+
+#[test]
 fn a_shortcut_the_editor_does_not_know_passes_on() {
     let mut page = Page::new("a", 0, "loom");
     page.shortcut(1, &["cmd"], false);

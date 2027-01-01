@@ -279,6 +279,76 @@ fn an_import_keeps_the_caret_and_a_snippet_places_it() {
 }
 
 #[test]
+fn tab_indents_the_selected_lines_in_one_step() {
+    for ending in ["\n", "\r\n", "\r"] {
+        let source = format!("🌿a{ending}b{ending}next");
+        let mut code = loom(&source, 0);
+        let selected = NsRange::new(2, 2 + 2 * ending.len());
+        code.select(selected);
+        code.indent();
+        assert_eq!(code.text(), format!("    🌿a{ending}    b{ending}next"));
+        assert_eq!(code.selected_text(), format!("a{ending}    b{ending}"));
+        code.undo();
+        assert_eq!(code.text(), source);
+        assert_eq!(code.selection(), selected);
+        assert!(!code.can_undo());
+    }
+}
+
+#[test]
+fn tab_replaces_a_selection_within_one_line() {
+    let mut code = loom("abc\nnext", 0);
+    code.select(NsRange::new(1, 2));
+    code.indent();
+    assert_eq!(code.text(), "a    \nnext");
+}
+
+#[test]
+fn closer_outdents_one_tab_in_code_only() {
+    let mut code = loom("Row {\n\t\t", 8);
+    code.type_text("}");
+    assert_eq!(code.text(), "Row {\n\t}");
+    code.undo();
+    assert_eq!(code.text(), "Row {\n\t\t");
+    assert_eq!(code.head(), 8);
+    assert!(!code.can_undo());
+    let mut quoted = loom("Text(\"\"\"\n\t", 10);
+    quoted.type_text("}");
+    assert_eq!(quoted.text(), "Text(\"\"\"\n\t}");
+}
+
+#[test]
+fn tab_indented_comments_keep_the_caret_and_selection() {
+    let mut code = loom("\tText()", 2);
+    code.toggle_comment();
+    assert_eq!(code.text(), "\t// Text()");
+    assert_eq!(code.selection(), NsRange::new(5, 0));
+    code.undo();
+    assert_eq!(code.text(), "\tText()");
+    assert_eq!(code.head(), 2);
+    assert!(!code.can_undo());
+
+    let mut code = loom("\t🌿a\r\n\t\tb!", 9);
+    code.move_head(3, true);
+    code.toggle_comment();
+    assert_eq!(code.text(), "\t// 🌿a\r\n\t// \tb!");
+    assert_eq!(code.selected_text(), "a\r\n\t// \tb");
+    assert_eq!(code.head(), 6);
+    code.toggle_comment();
+    assert_eq!(code.selected_text(), "a\r\n\t\tb");
+    assert_eq!(code.head(), 3);
+}
+
+#[test]
+fn comment_key_leaves_json_alone() {
+    let mut code = buffer("{\n  \"a\": 1\n}", 4, Syntax::Json);
+    code.toggle_comment();
+    assert_eq!(code.text(), "{\n  \"a\": 1\n}");
+    assert_eq!(code.head(), 4);
+    assert!(!code.can_undo());
+}
+
+#[test]
 fn commenting_toggles_the_selected_lines() {
     let mut code = loom("a\nb", 0);
     code.select(NsRange::new(0, 3));

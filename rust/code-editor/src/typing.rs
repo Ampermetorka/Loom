@@ -102,7 +102,7 @@ impl<'a> CodeTyping<'a> {
             || next.is_some_and(|next| next.is_whitespace() || is_closer(next) || next == ',' || next == '.');
         let is_quote = letter == Some('"');
         let opens = letter.and_then(pair_of);
-        let needs_context = (closer && self.syntax != Syntax::Plain && (same || self.character(caret.checked_sub(1)) == Some(' ')))
+        let needs_context = (closer && self.syntax != Syntax::Plain && (same || matches!(self.character(caret.checked_sub(1)), Some(' ' | '\t'))))
             || (is_quote && (same || free_after))
             || (opens.is_some() && free_after);
         let context = if needs_context { self.context(caret) } else { Context::Code };
@@ -123,10 +123,11 @@ impl<'a> CodeTyping<'a> {
         }
         if closer {
             let start = line_range(self.units, NsRange::new(caret, 0)).location;
-            let head = NsRange::new(start, caret.saturating_sub(start));
-            if head.length > 0 && self.units[head.location..head.max()].iter().all(|&unit| unit == 32) {
-                let spaces = " ".repeat(head.length.saturating_sub(Self::INDENT_WIDTH));
-                return CodeEdit { text: Some(format!("{spaces}{typed}")), range: Some(head), selection: None };
+            let head = &self.units[start..caret];
+            if !head.is_empty() && head.iter().all(|&unit| matches!(unit, 9 | 32)) {
+                let spaces = head.iter().rev().take(Self::INDENT_WIDTH).take_while(|&&unit| unit == 32).count();
+                let width = spaces.max(1);
+                return CodeEdit { range: Some(NsRange::new(caret - width, width)), ..CodeEdit::text(typed) };
             }
         }
         CodeEdit::text(typed)
@@ -172,12 +173,10 @@ impl<'a> CodeTyping<'a> {
         }
     }
 
-    pub fn comment_toggle(&self, selection: NsRange) -> CodeEdit {
-        let range = line_range(self.units, selection);
-        let block = string(&self.units[range.location..range.max()]);
+    fn block_lines(block: &str) -> Vec<(&str, &str)> {
         let mut lines: Vec<(&str, &str)> = Vec::new();
         let mut start = 0;
-        for (at, letter) in loom_strings::characters(&block).scan(0, |at, letter| {
+        for (at, letter) in loom_strings::characters(block).scan(0, |at, letter| {
             let place = *at;
             *at += letter.len();
             Some((place, letter))
@@ -190,26 +189,74 @@ impl<'a> CodeTyping<'a> {
         if start < block.len() {
             lines.push((&block[start..], ""));
         }
+        lines
+    }
+
+    pub(crate) fn indent(&self, selection: NsRange) -> CodeEdit {
+        let indent = " ".repeat(Self::INDENT_WIDTH);
+        if selection.length == 0 || !self.units[selection.location..selection.max()].iter().any(|&unit| crate::text::is_line_end(unit)) {
+            return CodeEdit::text(indent);
+        }
+        let range = line_range(self.units, selection);
+        let block = string(&self.units[range.location..range.max()]);
+        let lines = Self::block_lines(&block);
+        let mut text = String::new();
+        let next = NsRange::new(selection.location + Self::INDENT_WIDTH, selection.length + (lines.len() - 1) * Self::INDENT_WIDTH);
+        for (line, ending) in lines {
+            text += &indent;
+            text += line;
+            text += ending;
+        }
+        CodeEdit { text: Some(text), range: Some(range), selection: Some(next) }
+    }
+
+    pub fn comment_toggle(&self, selection: NsRange) -> CodeEdit {
+        let mut edit = self.comment_preserving_selection(selection);
+        if let (Some(range), Some(text)) = (edit.range, &edit.text) {
+            edit.selection = Some(NsRange::new(range.location, text.encode_utf16().count()));
+        }
+        edit
+    }
+
+    pub(crate) fn comment_preserving_selection(&self, selection: NsRange) -> CodeEdit {
+        if self.syntax == Syntax::Json {
+            return CodeEdit::default();
+        }
+        let range = line_range(self.units, selection);
+        let block = string(&self.units[range.location..range.max()]);
+        let lines = Self::block_lines(&block);
         let filled: Vec<&str> = lines.iter().map(|line| line.0).filter(|line| !trim(line, is_blank).is_empty()).collect();
         let commented = !filled.is_empty() && filled.iter().all(|line| has_prefix(trim(line, is_blank), "//"));
-        let indent = filled.iter().map(|line| loom_strings::characters(line).take_while(|&letter| letter == " ").count()).min().unwrap_or(0);
+        let indent = filled.iter().map(|line| loom_strings::characters(line).take_while(|&letter| matches!(letter, " " | "\t")).count()).min().unwrap_or(0);
         let mut replaced = String::new();
+        let mut offset = range.location;
+        let mut ends = [selection.location, selection.max()];
         for (line, ending) in lines {
+            let start = replaced.len();
             if trim(line, is_blank).is_empty() {
                 replaced += line;
             } else if let Some((before, after)) = if commented { split_marker(line) } else { None } {
+                let at = offset + before.encode_utf16().count();
+                let width: usize = if first_is_space(after) { 3 } else { 2 };
+                for end in &mut ends {
+                    *end -= width.min(end.saturating_sub(at));
+                }
                 replaced += before;
-                replaced += after.strip_prefix(' ').filter(|_| first_is_space(after)).unwrap_or(after);
+                replaced += &after[width - 2..];
             } else {
-                let at = loom_strings::characters(line).take(indent).map(str::len).sum();
-                replaced += &line[..at];
+                for end in &mut ends {
+                    if *end >= offset + indent {
+                        *end += 3;
+                    }
+                }
+                replaced += &line[..indent];
                 replaced += "// ";
-                replaced += &line[at..];
+                replaced += &line[indent..];
             }
             replaced += ending;
+            offset += replaced[start..].encode_utf16().count();
         }
-        let length = replaced.encode_utf16().count();
-        CodeEdit { text: Some(replaced), range: Some(range), selection: Some(NsRange::new(range.location, length)) }
+        CodeEdit { text: Some(replaced), range: Some(range), selection: Some(NsRange::new(ends[0], ends[1] - ends[0])) }
     }
 
     /// Whether the source already imports the library. The selected text counts as a blank.

@@ -17,7 +17,7 @@ pub(crate) fn character_at(units: &[u16], index: usize) -> Option<char> {
     units.get(index).and_then(|&unit| char::from_u32(unit.into()))
 }
 
-fn is_line_end(unit: u16) -> bool {
+pub(crate) fn is_line_end(unit: u16) -> bool {
     matches!(unit, 10 | 13 | 0x85 | 0x2028 | 0x2029)
 }
 

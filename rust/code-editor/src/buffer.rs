@@ -360,7 +360,8 @@ impl CodeBuffer {
     }
 
     pub fn indent(&mut self) {
-        self.insert(&" ".repeat(CodeTyping::INDENT_WIDTH), None);
+        let edit = CodeTyping::new(&self.text, self.syntax).indent(self.selection);
+        self.apply_line_edit(edit);
     }
 
     pub fn insert(&mut self, text: &str, replacing: Option<NsRange>) {
@@ -368,8 +369,8 @@ impl CodeBuffer {
     }
 
     pub fn toggle_comment(&mut self) {
-        let edit = CodeTyping::new(&self.text, self.syntax).comment_toggle(self.selection);
-        self.apply(edit, false);
+        let edit = CodeTyping::new(&self.text, self.syntax).comment_preserving_selection(self.selection);
+        self.apply_line_edit(edit);
     }
 
     pub fn insert_snippet(&mut self, snippet: &str, replacing: Option<NsRange>) {
@@ -430,6 +431,14 @@ impl CodeBuffer {
 
     pub fn take_change(&mut self) -> Option<CodeChange> {
         self.change.take()
+    }
+
+    fn apply_line_edit(&mut self, edit: CodeEdit) {
+        let backwards = self.anchor > self.selection.location;
+        self.apply(edit, false);
+        if backwards {
+            self.anchor = self.selection.max();
+        }
     }
 
     fn apply(&mut self, edit: CodeEdit, typed: bool) {
