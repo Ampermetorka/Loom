@@ -1,6 +1,7 @@
 use super::*;
 use crate::page::{Output, Scroll, host, input::packet, perform};
 use loom_runtime::display::{FoundMark, Rgba};
+use std::borrow::Cow;
 
 pub(in crate::page) struct Finder {
     query: String,
@@ -11,7 +12,41 @@ pub(in crate::page) struct Finder {
     reveals: bool,
     failed: bool,
     marks: Vec<FoundMark>,
-    answers: HashMap<InstanceId, (Vec<u8>, Vec<u8>)>,
+    answers: HashMap<InstanceId, Seen>,
+}
+
+struct Seen {
+    request: Vec<u8>,
+    answer: Vec<u8>,
+    clip: Frame,
+    reading: Option<Reading>,
+    found: Vec<Vec<Hit>>,
+}
+
+type Hit = (Range<usize>, Vec<Frame>);
+
+impl Seen {
+    fn read(&mut self, clip: Frame, room: usize, query: &str) -> Option<Reading> {
+        let is_kept = self.clip == clip && self.reading.as_ref().is_some_and(|reading| reading.omitted & LIMIT == 0 && reading.cost <= room);
+        if !is_kept {
+            self.clip = clip;
+            self.reading = packet(&self.answer, |answer| reading(answer, clip, room));
+            let pieces = self.reading.iter().flat_map(|reading| &reading.pieces);
+            self.found = pieces.map(|piece| hits(piece, query)).collect();
+        }
+        self.reading.clone()
+    }
+}
+
+fn hits(piece: &Piece, query: &str) -> Vec<Hit> {
+    let mut found = Vec::new();
+    shown_text::matches(&piece.string, query, |units| {
+        let frames = rects(piece, &(piece.start + units.start..piece.start + units.end));
+        if !frames.is_empty() {
+            found.push((units, frames));
+        }
+    });
+    found
 }
 
 impl LivePage {
@@ -156,19 +191,21 @@ impl LivePage {
         let [r, g, b, _] = self.page.snapshot().ok()?.layout.theme.token("accent");
         let (plain, strong): (Rgba, Rgba) = ([r, g, b, 0.18], [r, g, b, 0.4]);
         let mut marks: Vec<FoundMark> = Vec::new();
+        let (mut first, mut text) = (0, None);
         for (index, segment) in self.find.texts.segments.iter().enumerate() {
-            let instance = self.find.texts.leaves[segment.text].instance;
-            shown_text::matches(&segment.piece.string, &finder.query, |units| {
-                let color = if chosen.as_ref() == Some(&(index, units.clone())) { strong } else { plain };
-                let frames = self.find.rects(index, &units);
-                if frames.is_empty() {
-                    return;
+            if text.replace(segment.text) != Some(segment.text) {
+                first = index;
+            }
+            let leaf = &self.find.texts.leaves[segment.text];
+            let kept = finder.answers.get(&leaf.identity).and_then(|seen| seen.found.get(index - first));
+            let found = kept.map_or_else(|| Cow::Owned(hits(&segment.piece, &finder.query)), |found| Cow::Borrowed(&found[..]));
+            for (units, frames) in found.iter() {
+                let color = if chosen.as_ref().is_some_and(|chosen| (chosen.0, &chosen.1) == (index, units)) { strong } else { plain };
+                match marks.iter_mut().rev().take(2).find(|mark| mark.instance == leaf.instance && mark.color == color) {
+                    Some(mark) => mark.frames.extend_from_slice(frames),
+                    None => marks.push(FoundMark { instance: leaf.instance, frames: frames.clone(), color }),
                 }
-                match marks.iter_mut().rev().take(2).find(|mark| mark.instance == instance && mark.color == color) {
-                    Some(mark) => mark.frames.extend(frames),
-                    None => marks.push(FoundMark { instance, frames, color }),
-                }
-            });
+            }
         }
         Some(marks)
     }
@@ -209,7 +246,8 @@ impl LivePage {
         name_rows(&snapshot, &self.find.searches, &mut walk.leaves)?;
         let draws_itself = self.metrics.hosted.as_ref()?.own_spots().is_some();
         let mut readings = Vec::with_capacity(walk.leaves.len());
-        let mut old = std::mem::take(&mut self.finder.as_mut()?.answers);
+        let finder = self.finder.as_mut()?;
+        let (query, mut old) = (&finder.query, std::mem::take(&mut finder.answers));
         let mut answers = HashMap::new();
         let mut left = MOST_GLYPHS;
         for leaf in &walk.leaves {
@@ -226,14 +264,14 @@ impl LivePage {
                 host::element_into(&snapshot, leaf.instance, None, &mut look)?;
                 w.put(&look)?;
                 let mut request = w.0;
-                let kept = old.remove(&leaf.identity).filter(|kept| kept.0 == request);
+                let kept = old.remove(&leaf.identity).filter(|kept| kept.request == request);
                 let kept = kept.or_else(|| {
                     let question = request.clone();
                     let answer = self.metrics.hosted.as_ref()?.asker.ask_with(host::FOUND_TEXT, &mut request, |answer| Some(answer.to_vec()))?;
-                    Some((question, answer))
+                    Some(Seen { request: question, answer, clip: leaf.clip, reading: None, found: Vec::new() })
                 });
-                kept.and_then(|kept| {
-                    let reading = packet(&kept.1, |answer| reading(answer, leaf.clip, left));
+                kept.and_then(|mut kept| {
+                    let reading = kept.read(leaf.clip, left, query);
                     answers.insert(leaf.identity, kept);
                     reading
                 })

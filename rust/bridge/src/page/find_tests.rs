@@ -888,7 +888,7 @@ fn ink(text: &str, hidden: &[(i64, i64)], runs: &[(i64, i64, [f64; 4], &[(i64, f
 
 fn told(answer: V, room: usize) -> (Vec<Glyph>, usize, u8) {
     let found = answer.with(|answer| reading(answer, WHOLE, room)).unwrap();
-    (found.pieces.into_iter().flat_map(|piece| piece.glyphs).collect(), found.cost, found.omitted)
+    (found.pieces.into_iter().flat_map(|piece| piece.glyphs.clone()).collect(), found.cost, found.omitted)
 }
 
 #[test]
@@ -1302,4 +1302,36 @@ fn a_host_without_letters_still_reveals_the_text() {
     page.live(|live| live.show_found());
     let mut reply = page.ask("findNext", &[Int(1)]).unwrap();
     assert_eq!((reply.bytes(1)[0], reply.count(), reply.count()), (1, 100, 70));
+}
+
+#[test]
+fn kept_marks_follow_the_visible_part_of_their_texts() {
+    let source = r#"
+state tall = 32.0
+ScrollView { List(spacing: 0) { for i in range(0, 100) key i {
+    VStack(alignment: .leading) { Text("row \(i) Needle") }.frame(height: tall).clip()
+} } }.id("scroll")
+"#;
+    let opened = bridge::open_hosted(Some(&test_document(source)), 2, Some(&host::tests::opening()), host::Asker::new(1, finds));
+    let page = TestPage(opened.id);
+    let finish = || while page.ask("findNext", &[Int(64)]).unwrap().bytes(1)[0] == 0 {};
+    let find = || {
+        page.ask("findText", &[word("needle"), List(vec![Int(1)]), Bool(false)]).unwrap();
+        finish();
+    };
+    let marked = || page.live(|live| {
+        live.show_found();
+        let snapshot = live.page.snapshot().unwrap();
+        let marks = |at| snapshot.layout.element(at).map(|element| snapshot.layout.found_marks(element).to_vec());
+        (0..snapshot.session.instances().len()).filter_map(marks).filter(|marks| !marks.is_empty()).collect::<Vec<_>>()
+    });
+    find();
+    for (tall, height) in [(32., 10.), (6., 6.), (4., 4.), (32., 10.)] {
+        page.set(0, Double(tall));
+        finish();
+        let kept = marked();
+        assert!(!kept.is_empty() && kept.iter().flatten().all(|mark| mark.0.height == height), "{tall} {kept:?}");
+        find();
+        assert_eq!(marked(), kept);
+    }
 }

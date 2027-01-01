@@ -15,6 +15,7 @@ use loom_runtime::{
 use std::{
     collections::HashMap,
     ops::Range,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -62,7 +63,7 @@ struct Leaf {
 
 struct Segment {
     text: usize,
-    piece: Piece,
+    piece: Arc<Piece>,
 }
 
 #[derive(Default)]
@@ -206,7 +207,7 @@ fn cut(glyph: Glyph, clip: Frame) -> Option<Glyph> {
     (frame.width > 0. && frame.height > 0.).then_some(Glyph { frame, ..glyph })
 }
 
-fn pieces(string: &[u16], glyphs: Vec<Glyph>) -> Vec<Piece> {
+fn pieces(string: &[u16], glyphs: Vec<Glyph>) -> Vec<Arc<Piece>> {
     let mut spans: Vec<_> = glyphs.iter().map(|glyph| glyph.units.clone()).collect();
     spans.sort_unstable_by_key(|span| (span.start, span.end));
     let mut pieces: Vec<Piece> = Vec::new();
@@ -223,7 +224,7 @@ fn pieces(string: &[u16], glyphs: Vec<Glyph>) -> Vec<Piece> {
     for piece in &mut pieces {
         piece.string = String::from_utf16_lossy(&string[piece.start..piece.start + piece.length]);
     }
-    pieces
+    pieces.into_iter().map(Arc::new).collect()
 }
 
 fn rects(piece: &Piece, units: &Range<usize>) -> Vec<Frame> {
@@ -246,8 +247,9 @@ fn rects(piece: &Piece, units: &Range<usize>) -> Vec<Frame> {
     joined.into_iter().map(|(_, frame)| frame).collect()
 }
 
+#[derive(Clone)]
 struct Reading {
-    pieces: Vec<Piece>,
+    pieces: Vec<Arc<Piece>>,
     cost: usize,
     omitted: u8,
     is_open: bool,
