@@ -163,6 +163,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
                 pins.map(placePinnedSlots)
                 followFades()
             }
+            if let self, !renderer.liveGlassGroups.isEmpty { renderer.placeGlassGroups() }
             self?.thumbLenses.drop(all: false)
             self?.loadPassedPictures()
             self?.finishPresentedShaders()

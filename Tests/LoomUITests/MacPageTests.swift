@@ -3563,6 +3563,39 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(app.value(of: "presses"), .int(1))
     }
 
+    func testGlassOfAGroupFollowsItsPaneThroughTheFramesOfAMoveOnADirectPage() throws {
+        guard #available(macOS 26, *) else { throw XCTSkip("needs Liquid Glass") }
+        let document = try LoomCompiler.compile("""
+        state wide = false
+        ZStack(alignment: .topLeading) {
+            ZStack {}.frame(width: wide ? 160 : 100, height: 40).glass(radius: 20).animation(duration: 0.2, curve: "easeOut").id("pane")
+        }.frame(width: 200, height: 80).glassGroup(spacing: 8)
+        """)
+        var context = context(.light, nil)
+        context.makeGlass = { _ in LoomDocumentModalView.HostedControl(view: NSGlassEffectView()) }
+        context.makeGlassGroup = { spacing in
+            let group = NSGlassEffectContainerView()
+            (group.wantsLayer, group.spacing, group.contentView) = (true, spacing, LoomGlassHostView(frame: .zero))
+            return LoomDocumentModalView.HostedControl(view: group)
+        }
+        let app = LoomApplicationPage(id: "move", document: document, context: context, initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 200, height: 80), trust: .app)
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView), window = self.window(host.frame, host)
+        defer { app.page?.close(); window.close() }
+        app.startSources()
+        host.updateNow()
+        func width() throws -> CGFloat { try XCTUnwrap(host.renderer.liveGlassGroups.values.flatMap(\.tiers).flatMap(\.members).first).placed.width }
+        XCTAssertEqual(try width(), 100)
+        app.set(["wide": true])
+        host.updateNow()
+        let start = Date().timeIntervalSince1970
+        _ = host.display.advance(to: start + 0.06)
+        XCTAssertGreaterThan(try width(), 101)
+        XCTAssertLessThan(try width(), 160)
+        _ = host.display.advance(to: start + 1)
+        XCTAssertEqual(try width(), 160)
+    }
+
     func testDirectPagePressesDrawnGlassOfAGroupWhereTheSystemHasNone() throws {
         let document = try LoomCompiler.compile("""
         ZStack(alignment: .topLeading) {
