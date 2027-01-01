@@ -574,7 +574,9 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                         }
                         _ => super::interaction::control(Input::List(parts))?,
                     };
-                    let strays = live.display_link && matches!(event, Control::DragMove { .. } | Control::DragEnd { .. }) && !live.page.is_right_dragged();
+                    let strays = (live.display_link || live.surface.renders_frames)
+                        && matches!(event, Control::DragMove { .. } | Control::DragEnd { .. })
+                        && !live.page.is_right_dragged();
                     if live.page.checks_window() {
                         match &mut event {
                             Control::Release { point, window_local, cancelled: false } => *window_local = live.page.window_press_local(*point).ok()?,

@@ -225,6 +225,23 @@ fn a_host_that_keeps_its_own_menus_begins_a_right_drag_by_itself() {
 }
 
 #[test]
+fn releasing_a_stationary_right_press_does_not_end_a_left_drag() {
+    for mac in [true, false] {
+        let stage = open(&format!(r#"Rect().frame(width: 200, height: 200){TELLS}.onDoubleTap {{ emit("reset") }}"#));
+        stage.page(|live| {
+            live.display_link = mac;
+            live.surface.renders_frames = !mac;
+        });
+        assert!(stage.told_by(17, MIDDLE, &[Bool(true)]).0);
+        assert_eq!(stage.told_by(0, MIDDLE, &[Int(1)]).1, [""; 0]);
+        assert_eq!(stage.told_by(6, [120., 100.], &[Double(3.)]).1, ["drag left 20 false "]);
+        assert_eq!(stage.told_by(19, [120., 100.], &[Double(3.), Int(0)]), (false, vec![]), "mac={mac}");
+        assert_eq!(stage.told_by(6, [130., 100.], &[Double(3.)]).1, ["drag left 30 false "]);
+        assert_eq!(stage.told_by(1, [130., 100.], &[Null, Bool(false), Int(1)]).1, ["drag left 30 true "]);
+    }
+}
+
+#[test]
 fn a_right_drag_outlives_its_row_like_a_left_one() {
     let told = [("left", 0, 6, 1), ("right", 15, 18, 19)].map(|(button, down, moved, up)| {
         let mut stage = direct(&format!("state rows = [1, 2]\nScrollView {{ LazyVStack(spacing: 0) {{ for row in rows key row {{ Rect().frame(width: 200, height: 150){TELLS} }} }} }}.frame(width: 200, height: 200)"));
