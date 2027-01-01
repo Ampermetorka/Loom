@@ -68,25 +68,6 @@ fn answers_of_many_threads_stay_apart() {
 }
 
 #[test]
-fn blur_stops_arrive_as_ordered_location_and_alpha_pairs() {
-    let mut pairs = [[0.; 2]; 90];
-    let output = pairs.as_flattened_mut();
-    assert_eq!(loom_blur_stops(output.as_mut_ptr(), output.len()), DONE);
-    assert_eq!(
-        pairs,
-        loom_motion::effects::GRADIENT_STOPS.map(|(at, alpha)| [at, alpha])
-    );
-    assert_eq!(pairs[0], [0., 1.]);
-    assert_eq!(pairs[89], [1., 0.]);
-    assert!(
-        pairs
-            .windows(2)
-            .all(|p| p[0][0] < p[1][0] && p[0][1] >= p[1][1])
-    );
-    assert!((pairs[38][1] - 0.6862745098039216 / 0.8470588235294118).abs() <= 1e-12);
-}
-
-#[test]
 fn dictionary_open_check_and_free_cross_the_border_cleanly() {
     let affixes = "SET UTF-8\nTRY aehlorstw\nSFX S Y 1\nSFX S 0 s .\n".as_bytes();
     let list = "2\nhello\nworld/S\n".as_bytes();

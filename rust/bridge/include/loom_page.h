@@ -42,8 +42,6 @@ enum {
     LOOM_PROPERTY_WORDS = 16,
     LOOM_PAGE_READS_IMAGE_SIZES = 1u << 0,
 };
-typedef struct { uint32_t instructions, actions; uint8_t builtin, each, high; } LoomBinaryUses;
-uint16_t loom_binary_version(uint16_t requested, LoomBinaryUses uses, bool asynchronous, bool shapes, bool vectors);
 size_t loom_list_merge(intptr_t *_Nonnull matched, size_t count, intptr_t *_Nonnull removed, size_t old_count, intptr_t *_Nonnull places, size_t length);
 uint8_t loom_style_node(const char *_Nonnull name, size_t length);
 uint16_t loom_style_property(const char *_Nonnull name, size_t length);

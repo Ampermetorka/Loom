@@ -8,7 +8,7 @@ use crate::{
     DONE, FAILED, FAILED_ANSWER, LoomBridgeAnswer, REFUSED, REFUSED_ANSWER,
     asset_values::{self, LoomAssetLimits},
     bytes, clock, find, free, gltf,
-    pixels, read, shader, shapes, signatures, spelling, split, svg, text_tools,
+    pixels, read, shader, signatures, spelling, split, svg, text_tools,
     wire_bytes,
 };
 use loom_asset_values::document::{Limits, read as read_document};
@@ -1190,16 +1190,6 @@ pub fn physics_kernels() -> loom_physics::Kernels {
         return unsafe { loom_physics::Kernels::fused() };
     }
     loom_physics::Kernels::default()
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_blur_stops(output: *mut f64, length: usize) -> u32 {
-    guard(FAILED, || {
-        if length != 180 {
-            return REFUSED;
-        }
-        fill(no_input(), 0, output, length, |_, out| shapes::blur_stops(out))
-    })
 }
 
 #[unsafe(no_mangle)]
@@ -3945,7 +3935,6 @@ control_calls! {
         lend(input,len,|data|data.map_or(crate::page::document::tables::INVALID,|d|crate::page::document::tables::prefix(d,limits)));
     fn loom_document_validate(input:*const u8,len:usize,limits:loom_runtime::binary::ReadLimits,vectors:LoomVectorLimits,names:bool) -> crate::page::document::tables::Read = crate::page::document::tables::INVALID,
         lend(input,len,|data|data.map_or(crate::page::document::tables::INVALID,|d|crate::page::document::tables::validate(d,limits,vectors,names)));
-    fn loom_binary_version(requested:u16,uses:crate::page::document::Uses,asynchronous:bool,shapes:bool,vectors:bool) -> u16 = requested, crate::page::document::version(requested,uses,asynchronous,shapes,vectors);
     fn loom_list_merge(matched:*mut isize,count:usize,removed:*mut isize,old:usize,places:*mut isize,length:usize) -> usize = 0, {
         if overlaps(matched,count,removed,old) || overlaps(matched,count,places,length) || overlaps(removed,old,places,length) { return 0; }
         lend_written(matched,count,|m|lend_written(removed,old,|r|lend_written(places,length,|p|Some(crate::page::merge::merge(m?,r?,p?))))).unwrap_or_default()
@@ -4108,15 +4097,11 @@ use crate::menu;
 mod text_checking {
     use super::{FAILED_ANSWER, LoomBridgeAnswer, guard, lend, lend_optional, lend_written, spelling};
     use crate::{page::spelling as field, text_editor};
-    use loom_runtime::controls::text_checking::{self as checking, CORRECTION, DASH, QUOTE, REPLACEMENT, Span};
+    use loom_runtime::controls::text_checking::{self as checking, Span};
 
     #[repr(C)]
     #[derive(Default)]
     struct Flags { marked: bool, pending: bool, next: Span }
-
-    #[repr(C)]
-    #[derive(Default)]
-    struct TypingRequest { kinds: u32, range: Span }
 
     fn flags(editor: u64, scope: Span, rows: &mut [isize], caret: Option<isize>, length: isize, selection: Span, pending: bool) -> Flags {
         let (count, skipped) = checking::classify(rows, caret, length);
@@ -4172,12 +4157,6 @@ mod text_checking {
         fn loom_editor_spelling_frames(editor:u64,x:f64,y:f64) -> LoomBridgeAnswer = FAILED_ANSWER, text_editor::spelling_frames(editor,x,y);
         fn loom_spelling_accept(speller:u64,word:*const u16,length:usize,keeps:bool) -> usize = 0,
             lend(word, length, |word| word.and_then(|word| spelling::accept(speller, word, keeps)).unwrap_or_default());
-        fn loom_typing_kinds(editor:u64,caret:usize,quote:bool,separator:bool,quotes:bool,dashes:bool,corrections:bool,replacements:bool) -> TypingRequest = TypingRequest::default(), {
-            let settings = [(quotes, QUOTE), (dashes, DASH), (corrections, CORRECTION), (replacements, REPLACEMENT)];
-            let kinds = checking::typing_kinds(quote, separator, settings.iter().filter(|kind| kind.0).fold(0, |all, kind| all | kind.1));
-            let range = if kinds != 0 && editor != 0 { text_editor::typed_range(editor, caret) } else { Span::default() };
-            TypingRequest { kinds, range }
-        };
         fn loom_editor_completed_word(editor:u64,caret:usize,typed:bool,speller:u64) -> text_editor::Proposal = text_editor::Proposal::NONE,
             text_editor::completed(editor, caret, typed, speller);
         fn loom_editor_correction(editor:u64,token:u64,speller:u64,caret:usize,start:usize,length:usize) -> LoomBridgeAnswer = FAILED_ANSWER,
@@ -4241,8 +4220,6 @@ mod text_checking {
         assert_eq!(checking::plan(&plan, 5, 1, &mut order), 2);
         assert_eq!(order, [1, 0, 9]);
         assert_eq!(loom_typing_caret(10, [0, 3, 5, 10, 2, 9].as_ptr(), 2, 99, 0, 0), 19);
-        let typed = loom_typing_kinds(editor, 16, false, true, true, true, true, false);
-        assert_eq!((typed.kinds, typed.range), (6, Span::new(8, 8)));
         assert!(crate::free(editor));
     }
 }

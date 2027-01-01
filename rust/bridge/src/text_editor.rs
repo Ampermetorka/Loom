@@ -623,6 +623,7 @@ pub fn mark(id: u64, index: isize) -> Mark {
     })
 }
 
+#[cfg(test)]
 pub fn typed_range(id: u64, caret: usize) -> Span {
     edit(id, |editor| {
         editor

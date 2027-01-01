@@ -61,12 +61,7 @@ struct Writer {
     private var lastShape: (ObjectIdentifier, Int)?
     var shapeKeyIndices: [[Int]] = []
     var shaped = true
-    var uses = LoomBinaryUses()
-
-    mutating func instruction(_ tag: UInt8) {
-        uses.instructions |= 1 << tag
-        u8(tag)
-    }
+    var features: UInt16 = 0
 
     mutating func u8(_ v: UInt8) { bytes.append(v) }
 
@@ -74,7 +69,7 @@ struct Writer {
         let raw = key.rawValue
         u8(UInt8(truncatingIfNeeded: raw))
         let high = UInt8(truncatingIfNeeded: raw >> 8)
-        uses.high |= high
+        if high != 0 { features |= 1 << 9 }
         return high << PropKey.valueTagBits
     }
 
@@ -172,7 +167,7 @@ extension Document {
         }
         Self.encode(exprs, &body)
         body.uint(actions.count)
-        for a in actions { body.uses.actions |= a.wireTags; Self.encode(a.ops, &body) }
+        for a in actions { body.features |= (a.wireTags & (1 << 16) != 0 ? 1 << 8 : 0) | (a.wireTags & ((1 << 12) | (1 << 13)) != 0 ? 1 << 7 : 0); Self.encode(a.ops, &body) }
         body.uint(nodes.count)
         for n in nodes {
             body.u8(n.kind.rawValue)
@@ -203,7 +198,12 @@ extension Document {
             }
             body.value(.record(meta))
         }
-        let written = loom_binary_version(version, body.uses, hasAsyncActions, !body.shapeKeyIndices.isEmpty, !vectors.isEmpty)
+        body.features |= (hasAsyncActions ? 1 << 7 : 0) | (body.shapeKeyIndices.isEmpty ? 0 : 1 << 6)
+        var written = version
+        while written >= 6, written <= 10, body.features & (1 << written) == 0 {
+            written -= 1
+            if written == 5, vectors.isEmpty { written = 4 }
+        }
         if written >= 5 {
             body.uint(vectors.count)
             for v in vectors { LoomVector.encode(v.content, &body) }
@@ -266,17 +266,13 @@ extension Document {
         case let .binary(op): w.u8(6); w.u8(op.rawValue)
         case let .jump(t): w.u8(7); w.uint(Int(t))
         case let .jumpIfFalse(t): w.u8(8); w.uint(Int(t))
-        case let .shortCircuit(op, t): w.instruction(18); w.u8(op.rawValue); w.uint(Int(t))
-        case let .call(fn, argc):
-            w.uses.builtin = max(w.uses.builtin, fn.rawValue)
-            w.u8(9); w.u8(fn.rawValue); w.u8(argc)
+        case let .shortCircuit(op, t): w.features |= 1 << 10; w.u8(18); w.u8(op.rawValue); w.uint(Int(t))
+        case let .call(fn, argc): w.features |= fn.rawValue >= 62 ? (1 << 8) | (1 << 7) : fn.rawValue >= 41 ? 1 << 7 : 0; w.u8(9); w.u8(fn.rawValue); w.u8(argc)
         case let .host(index, argc): w.u8(13); w.uint(Int(index)); w.u8(argc)
         case let .apply(f, argc): w.u8(14); w.uint(Int(f)); w.u8(argc)
-        case let .each(op, f, base):
-            w.uses.each = max(w.uses.each, op.rawValue)
-            w.u8(15); w.u8(op.rawValue); w.uint(Int(f)); w.u8(base)
-        case let .frame(n): w.instruction(16); w.u8(n)
-        case let .store(l): w.instruction(17); w.u8(l)
+        case let .each(op, f, base): if op.rawValue == 12 { w.features |= 1 << 7 }; w.u8(15); w.u8(op.rawValue); w.uint(Int(f)); w.u8(base)
+        case let .frame(n): w.features |= 1 << 8; w.u8(16); w.u8(n)
+        case let .store(l): w.features |= 1 << 8; w.u8(17); w.u8(l)
         case let .concat(n): w.u8(10); w.uint(Int(n))
         case let .makeList(n): w.u8(11); w.uint(Int(n))
         case let .makeRecord(literal):

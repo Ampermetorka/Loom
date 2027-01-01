@@ -13,7 +13,7 @@ module CLoomBridge {
     header "loom_pixels.h"
     header "loom_prelude.h"
     header "loom_pose.h"
-    header "loom_radial.h"
+    header "loom_painting.h"
     header "loom_signatures.h"
     header "loom_spelling.h"
     header "loom_page.h"

@@ -1212,8 +1212,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         guard let switches = LoomPageChecking.app?.read(), let last = typed.unicodeScalars.last else { return }
         let caret = selectedRange()
         guard caret.length == 0 else { return }
-        let kinds = LoomTextCheckingSession.SubstitutionKinds(rawValue: Int(LoomTextEditor.typingRequest(0, caret.location, typed, last,
-            switches.isQuotes, switches.isDashes, switches.isCorrection, switches.isReplacement).kinds))
+        let kinds = LoomTextEditor.typingKinds(typed, last, switches.isQuotes, switches.isDashes, switches.isCorrection, switches.isReplacement)
         let from = max(0, caret.location - 600)
         guard !kinds.isEmpty, let shown = shownText(around: NSRange(location: from, length: caret.location - from)) else { return }
         var text = shown.text as NSString

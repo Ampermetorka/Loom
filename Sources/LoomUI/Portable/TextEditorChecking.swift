@@ -64,24 +64,21 @@ extension LoomTextEditor {
         }.sorted { $0.range.location > $1.range.location }
     }
 
-    static func typingRequest(_ session: UInt64, _ caret: Int, _ typed: String, _ last: Unicode.Scalar,
-                              _ quotes: Bool, _ dashes: Bool, _ corrections: Bool, _ replacements: Bool) -> LoomTypingRequest {
-        loom_typing_kinds(session, caret, typed == "\"" || typed == "'", CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters).contains(last),
-                          quotes, dashes, corrections, replacements)
+    static func typingKinds(_ typed: String, _ last: Unicode.Scalar, _ quotes: Bool, _ dashes: Bool, _ corrections: Bool, _ replacements: Bool) -> LoomTextCheckingSession.SubstitutionKinds {
+        let quote = typed == "\"" || typed == "'", boundary = !quote && CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters).contains(last)
+        return [quotes && quote ? .quote : [], dashes ? .dash : [], corrections && boundary ? .correction : [], replacements && boundary ? .replacement : []]
     }
 
     func substituteAfterTyping(_ typed: String) {
         guard composition == nil, selection.length == 0 else { return }
         defer { correctTypedWord(after: typed) }
-        guard let last = typed.unicodeScalars.last,
-              isAutomaticQuoteSubstitutionEnabled || isAutomaticDashSubstitutionEnabled || isAutomaticSpellingCorrectionEnabled || isAutomaticTextReplacementEnabled else { return }
-        lines.settle()
-        let caret = selection.location
-        let request = Self.typingRequest(lines.session, caret, typed, last,
-            isAutomaticQuoteSubstitutionEnabled, isAutomaticDashSubstitutionEnabled, isAutomaticSpellingCorrectionEnabled, isAutomaticTextReplacementEnabled)
-        let kinds = LoomTextCheckingSession.SubstitutionKinds(rawValue: Int(request.kinds))
-        guard !kinds.isEmpty, request.range.length > 0 else { return }
-        let planned = Self.planSubstitutions(substitutions(kinds, in: NSRange(request.range)), caret: caret, typedLength: (typed as NSString).length)
+        guard let last = typed.unicodeScalars.last else { return }
+        let kinds = Self.typingKinds(typed, last, isAutomaticQuoteSubstitutionEnabled, isAutomaticDashSubstitutionEnabled, isAutomaticSpellingCorrectionEnabled, isAutomaticTextReplacementEnabled)
+        let caret = min(selection.location, length)
+        guard !kinds.isEmpty, caret > 0 else { return }
+        let start = characters.paragraphRange(for: NSRange(location: caret - 1, length: 0)).location
+        guard caret > start else { return }
+        let planned = Self.planSubstitutions(substitutions(kinds, in: NSRange(location: start, length: caret - start)), caret: caret, typedLength: (typed as NSString).length)
         guard !planned.isEmpty else { return }
         let applied = planned.compactMap { replace($0.range, keepingStyleIn: $0.replacement) ? [$0.range.location, $0.range.length, ($0.replacement as NSString).length] : nil }
         let next = loom_typing_caret(caret, applied.flatMap { $0 }, applied.count, length, 0, 0)

@@ -20,50 +20,6 @@ fn take<'a>(input: &mut &'a [i32]) -> Option<&'a [i32]> {
     Some(values)
 }
 
-#[repr(C)]
-pub(crate) struct Uses {
-    instructions: u32,
-    actions: u32,
-    builtin: u8,
-    each: u8,
-    high: u8,
-}
-
-pub(crate) fn version(requested: u16, uses: Uses, asynchronous: bool, shapes: bool, vectors: bool) -> u16 {
-    use loom_runtime::document::instruction_version;
-    let call = instruction_version(9, uses.builtin);
-    let required = |version| match version {
-        10 => uses.instructions & (1 << 18) != 0,
-        9 => uses.high != 0,
-        8 => call >= 8 || (uses.instructions & ((1 << 16) | (1 << 17))) != 0 || uses.actions & (1 << 16) != 0,
-        7 => asynchronous || call >= 7 || instruction_version(15, uses.each) >= 7 || uses.actions & ((1 << 12) | (1 << 13)) != 0,
-        6 => shapes,
-        _ => true,
-    };
-    let mut v = requested;
-    while !required(v) {
-        v -= 1;
-        if v == 5 && !vectors { return 4; }
-    }
-    v
-}
-
-#[test]
-fn minimum_wire_version_respects_explicit_legacy_formats() {
-    let blank = || Uses { instructions: 0, actions: 0, builtin: 0, each: 0, high: 0 };
-    assert_eq!(version(10, blank(), false, false, false), 4);
-    assert_eq!(version(5, blank(), false, false, false), 5);
-    assert_eq!(version(10, blank(), false, false, true), 5);
-    assert_eq!(version(10, blank(), false, true, false), 6);
-    assert_eq!(version(10, blank(), true, false, false), 7);
-    assert_eq!(version(10, Uses { each: 12, ..blank() }, false, false, false), 7);
-    assert_eq!(version(10, Uses { builtin: 41, ..blank() }, false, false, false), 7);
-    assert_eq!(version(10, Uses { builtin: 62, ..blank() }, false, false, false), 8);
-    assert_eq!(version(10, Uses { actions: 1 << 16, ..blank() }, false, false, false), 8);
-    assert_eq!(version(10, Uses { high: 1, ..blank() }, false, false, false), 9);
-    assert_eq!(version(10, Uses { instructions: 1 << 18, ..blank() }, false, false, false), 10);
-}
-
 #[cfg(test)]
 #[derive(PartialEq)]
 enum Key<'a> {
