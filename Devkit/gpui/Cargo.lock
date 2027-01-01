@@ -3257,7 +3257,6 @@ dependencies = [
  "rustix",
  "safer-ffi",
  "serde",
- "tiny-skia",
  "ttf-parser",
  "unicode-bidi",
  "url",

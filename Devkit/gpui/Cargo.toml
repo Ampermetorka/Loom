@@ -43,7 +43,6 @@ image = { version = "0.25", default-features = false, features = ["ico", "png"],
 loom_media = { path = "../media", optional = true }
 lyon_path = { version = "1.0.19", optional = true }
 safer-ffi = { version = "0.1", default-features = false, features = ["std"] }
-tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
 unicode-bidi = "0.3.18"
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]

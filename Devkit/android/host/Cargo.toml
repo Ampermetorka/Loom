@@ -36,7 +36,6 @@ resvg = { version = "0.51", default-features = false }
 rustix = { version = "1", features = ["fs"] }
 safer-ffi = { version = "0.1", default-features = false, features = ["std"] }
 tar = { version = "0.4", default-features = false }
-tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
 unicode-bidi = "0.3.18"
 
 [lints.rust]
