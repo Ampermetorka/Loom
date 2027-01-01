@@ -242,7 +242,7 @@ package extension LoomRustSession {
         return LoomRustSession(document: document, environment: environment, initialState: values,
                                lazy: context.virtualizesLists, libraries: context.libraries, trust: trust,
                                maximumElements: context.maximumElements,
-                               text: text, pageRules: context.pageRules, mode: .direct, replacing: old)
+                               imageSizes: { [weak text] in text?.naturalImageSize($0) }, text: text, pageRules: context.pageRules, mode: .direct, replacing: old)
     }
 
     func input(_ event: [Value], surface: [Value], editor: Value?, copies: (String) -> Void, documentAsked: Bool = false, telling: ((LoomRustReader) -> Void)? = nil) -> LoomRustReader? {

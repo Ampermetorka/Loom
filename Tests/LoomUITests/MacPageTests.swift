@@ -2972,6 +2972,22 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertNil(sparks(root))
     }
 
+    func testAProgressRingShowsTheThemedPictureOfItsHost() throws {
+        let document = try LoomCompiler.compile(#"RadialProgress("icon", progress: 0, image: "star").background(.accent).color(.white).frame(width: 40, height: 40)"#)
+        let image = FakeImageSource.image("star")
+        let pictures = try ["off", nil].map { direct in
+            var theme = LoomTheme.light
+            theme.images = { $0 == "star" ? image : nil }
+            let app = LoomApplicationPage(id: "ring", document: document, context: context(theme, direct), initialState: [:],
+                                          frame: CGRect(x: 0, y: 0, width: 60, height: 60), trust: .app)
+            defer { app.page?.close() }
+            XCTAssertEqual(app.platformView is LoomMacPageView, direct == nil)
+            app.startSources()
+            return try pixels(app)
+        }
+        XCTAssertEqual(pictures[0], pictures[1])
+    }
+
     func testDirectGlassMatchesTheOriginalSurfaceAndReleasesItsHost() throws {
         let document = try LoomCompiler.compile("""
         state shown = true
