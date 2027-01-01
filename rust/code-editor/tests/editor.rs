@@ -704,6 +704,18 @@ fn a_draft_takes_the_place_of_a_selection_or_a_range_and_an_empty_one_removes_it
 }
 
 #[test]
+fn committing_a_draft_keeps_the_literal_text_of_the_input_method() {
+    let mut page = Page::new("Text", 4, "loom");
+    page.compose("（", None, Some(1..1));
+    page.compose("(", None, None);
+    assert_eq!((page.text(), page.editor.typing()), ("Text(".into(), (5..5, None)));
+    page.shortcut(6, &["cmd"], false);
+    assert_eq!(page.text(), "Text");
+    page.shortcut(6, &["cmd", "shift"], false);
+    assert_eq!(page.text(), "Text(");
+}
+
+#[test]
 fn a_mac_finds_the_letters_and_the_place_of_a_draft() {
     let mut page = Page::new("a\n🎈b", 3, "plain");
     page.compose("漢", None, Some(1..1));

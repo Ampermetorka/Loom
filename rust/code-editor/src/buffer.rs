@@ -42,6 +42,7 @@ struct Step {
     removed: Vec<u16>,
     inserted: Vec<u16>,
     before: NsRange,
+    anchor: usize,
     after: NsRange,
     is_typed: bool,
 }
@@ -338,6 +339,9 @@ impl CodeBuffer {
         if self.draft.is_some() {
             self.undo();
             self.undone.clear();
+            if selected.is_none() {
+                return self.insert(text, None);
+            }
         } else if let Some(range) = replacing {
             self.select(range);
         }
@@ -405,6 +409,7 @@ impl CodeBuffer {
         let Some(step) = self.done.pop() else { return };
         self.write(&step.removed, step.written());
         self.select(step.before);
+        self.anchor = step.anchor;
         self.undone.push(step);
     }
 
@@ -451,6 +456,7 @@ impl CodeBuffer {
         self.draft = None;
         let removed = self.text[range.location..range.max()].to_vec();
         let before = self.selection;
+        let anchor = self.anchor;
         self.write(inserted, range);
         let after = next.unwrap_or_else(|| NsRange::new(self.boundary(start + inserted.len(), true), 0));
         let merges = typed
@@ -469,6 +475,7 @@ impl CodeBuffer {
                 removed,
                 inserted: inserted.to_vec(),
                 before,
+                anchor,
                 after: self.selection,
                 is_typed: typed,
             });
@@ -594,21 +601,17 @@ impl CodeBuffer {
 
     fn word(&self, offset: usize, forward: bool) -> usize {
         let mut at = offset;
-        if forward {
-            while at < self.length() && !self.is_word(at) {
-                at += 1;
+        let mut in_word = false;
+        let edge = if forward { self.length() } else { 0 };
+        while at != edge {
+            let next = self.step(at, forward);
+            let letter = self.is_word(at.min(next));
+            if in_word && !letter {
+                break;
             }
-            while at < self.length() && self.is_word(at) {
-                at += 1;
-            }
-        } else {
-            while at > 0 && !self.is_word(at - 1) {
-                at -= 1;
-            }
-            while at > 0 && self.is_word(at - 1) {
-                at -= 1;
-            }
+            in_word = letter;
+            at = next;
         }
-        self.boundary(at, forward)
+        at
     }
 }

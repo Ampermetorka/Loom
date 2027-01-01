@@ -176,6 +176,16 @@ fn word_right_can_cross_an_accented_last_letter() {
 }
 
 #[test]
+fn word_steps_keep_an_accent_in_the_middle_of_an_identifier() {
+    let mut code = loom("re\u{301}sume\u{301} = 1", 0);
+    code.move_caret(Move::WordRight, true);
+    assert_eq!(code.selected_text(), "re\u{301}sume\u{301}");
+    code.move_caret(Move::Right, false);
+    code.delete(Move::WordLeft);
+    assert_eq!(code.text(), " = 1");
+}
+
+#[test]
 fn a_word_is_deleted_with_the_marks_of_its_last_letter() {
     let mut code = loom("cafe\u{301} x", 0);
     code.delete(Move::WordRight);
@@ -192,6 +202,17 @@ fn undo_restores_the_selection_that_was_replaced() {
     assert_eq!(code.selected_text(), "two");
     code.reset("fresh");
     assert!(!code.can_undo() && !code.can_redo());
+}
+
+#[test]
+fn undo_keeps_the_active_end_of_a_backwards_selection() {
+    let mut code = loom("one two", 7);
+    code.move_caret(Move::WordLeft, true);
+    code.type_text("2");
+    code.undo();
+    assert_eq!(code.selected_text(), "two");
+    code.move_caret(Move::Left, true);
+    assert_eq!(code.selected_text(), " two");
 }
 
 #[test]
