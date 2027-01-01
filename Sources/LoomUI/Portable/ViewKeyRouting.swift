@@ -30,6 +30,14 @@ public extension LoomPageView {
         return rowSession?.handle?.focusTakes(name == "tab" ? "" : name) == true
     }
 
+    func extendsSelection(_ event: LoomInputEvent) -> Bool {
+        guard [123, 124].contains(event.keyCode), event.eventModifiers.intersection([.shift, .control, .option, .command]) == .shift,
+              window?.focusTarget === self, allowsKeys,
+              rowSession?.handle?.observe([.string("selectionKey"), .bool(event.keyCode == 124)])?.firstFlag == true else { return false }
+        needsLayout = true
+        return true
+    }
+
     func passEvent() {
         rowSession?.eventPassed = true
         #if LOOM_PORTABLE
