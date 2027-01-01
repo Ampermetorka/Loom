@@ -237,3 +237,60 @@ HStack(spacing: 0) {
     screen.frame();
     assert_eq!(phases(&screen), [["began", "left"], ["changed", "left"], ["ended", "left"], ["began", "right"], ["changed", "right"]]);
 }
+
+#[test]
+fn a_list_that_left_and_came_back_asks_for_more_again() {
+    let list = |more: &str| format!(r#"List(spacing: 0) {{ for i in range(found) key i {{ Text("Row \(i)").frame(height: 49) }} }}.loadMore({more})"#);
+    let bodies = [
+        format!("if ready {{ ScrollView {{ {} }} }} else {{ Text(\"Loading\") }}", list(r#"id: "global", token: ["global", query, found]"#)),
+        format!("ScrollView {{ VStack {{ Text(\"Search\") if ready {{ {} }} }} }}", list(r#"id: "global", token: ["global", query, found]"#)),
+        format!("ScrollView {{ VStack {{ Text(\"Search\") if ready {{ {} }} }} }}", list("token: [query, found]")),
+        format!("ScrollView {{ {} }}", list("id: \"global\", enabled: ready, token: found")),
+        format!("ScrollView {{ {} }}", list("enabled: ready, token: found")),
+    ];
+    for body in &bodies {
+        for leaves in [true, false] {
+            let source = format!("state query = \"lov\"\nstate found = 20\nstate ready = true\nstate loads = 0\nstate mark = 0\nVStack(spacing: 0) {{ Text(str(mark)).frame(height: 10 + mark) {body} }}\non loadMore(id) {{ loads = loads + 1 }}");
+            let mut screen = open(&source, 300., 240., false);
+            screen.frame();
+            assert_eq!(screen.value("loads"), Value::Int(1), "{body}");
+            if leaves {
+                put(&mut screen, &[("ready", Input::Bool(false)), ("query", Input::Text("lovs"))]);
+                screen.frame();
+                put(&mut screen, &[("query", Input::Text("lov")), ("ready", Input::Bool(true))]);
+            }
+            for mark in 1..4 {
+                put(&mut screen, &[("mark", Input::Int(mark))]);
+                screen.frame();
+                assert_eq!(screen.value("loads"), Value::Int(1 + i64::from(leaves)), "{leaves} {body}");
+            }
+            put(&mut screen, &[("found", Input::Int(21))]);
+            assert_eq!(screen.value("loads"), Value::Int(2 + i64::from(leaves)), "{leaves} {body}");
+        }
+    }
+}
+
+#[test]
+fn a_list_that_comes_back_before_its_answer_asks_for_each_part_once() {
+    for id in ["", "id: \"global\", "] {
+        let source = format!(
+            r#"state found = 20
+state ready = true
+state busy = false
+state loads = 0
+if ready {{ ScrollView {{ List(spacing: 0) {{ for i in range(found) key i {{ Text("Row \(i)").frame(height: 49) }} }}.loadMore({id}loading: busy, token: found) }} }} else {{ Text("Chats") }}
+on loadMore(id) {{ loads = loads + 1; busy = true }}"#
+        );
+        let mut screen = open(&source, 300., 240., false);
+        screen.frame();
+        assert_eq!(screen.value("loads"), Value::Int(1), "{id}");
+        for ready in [false, true, false, true] {
+            put(&mut screen, &[("ready", Input::Bool(ready))]);
+            screen.frame();
+            assert_eq!(screen.value("loads"), Value::Int(1), "{id} {ready}");
+        }
+        put(&mut screen, &[("found", Input::Int(21)), ("busy", Input::Bool(false))]);
+        screen.frame();
+        assert_eq!(screen.value("loads"), Value::Int(2), "{id}");
+    }
+}

@@ -325,6 +325,7 @@ impl PageLayout {
             offers.push((element, scroll, offer));
         }
         let mut tracker = std::mem::take(&mut self.load_more);
+        tracker.gates.retain(|id, _| offers.iter().filter_map(|(.., offer)| offer.as_ref()).any(|offer| [offer.id, offer.start_id].contains(&Some(id))));
         if !found.iter().copied().eq(tracker.targets.iter().map(|target| (target.id, target.scroll))) {
             tracker.settle(found);
         }
@@ -358,6 +359,9 @@ impl PageLayout {
                     let (threshold, loading) = (offer.threshold, offer.loading);
                     groups.push(Group { id, start: leading, threshold, has_more, loading, tokens: vec![token], changed });
                 }
+            }
+            if groups.iter().all(|group| group.id.is_some()) {
+                scroll.gate = Gate::default();
             }
             let Some((place, (start, end))) = remaining else { continue };
             for group in groups {
