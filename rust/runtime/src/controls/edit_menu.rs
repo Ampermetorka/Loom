@@ -380,6 +380,12 @@ impl EditMenus {
                 self.point_at(point);
                 self.holds_input()
             }
+            Input::Leave | Input::LeaveLook => {
+                if let Some(open) = &mut self.open {
+                    open.menu.selected = None;
+                }
+                false
+            }
             Input::Key(name) => {
                 if is_open {
                     self.choice = self.key(rules, name).ok().flatten();

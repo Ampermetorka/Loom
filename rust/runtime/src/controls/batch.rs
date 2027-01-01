@@ -2857,6 +2857,7 @@ impl Controls {
                 self.pointer = None;
                 self.show_bar(scene, None);
             }
+            Input::LeaveLook => self.pointer = None,
             Input::HoldShift => self.holds_shift = true,
             Input::KeepPage => self.keeps_page = true,
             Input::RepeatsKey => self.repeats_key = true,

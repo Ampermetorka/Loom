@@ -8321,6 +8321,25 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     #[test]
+    fn a_row_of_the_edit_menu_is_lit_only_while_the_pointer_is_in_the_window() {
+        use Input::{Bool, Double, Int, List, Null};
+        let id = field_under_a_menu("TextField(\"Name\", text: $name)");
+        show_menu(id);
+        let (paste, _) = menu_row(id, "Paste").unwrap();
+        let lit = || crate::with_page_snapshot(id, |s| (s.edit_menus[1].unwrap().menu.selected.is_some(), s.revision)).unwrap();
+        tell_menu(id, &[Int(2), Double(paste.x), Double(paste.y), Null, Bool(false)]);
+        let (is_lit, before) = lit();
+        assert!(is_lit);
+        field_list_input(id, 0., 0., &[List(&[Int(2)]), List(&[Int(2), Null, Double(330.), Double(20.)])]).unwrap();
+        let (is_lit, after) = lit();
+        assert!(!is_lit);
+        assert!(after > before, "the page draws again");
+        assert_eq!(press_at(id, paste), None);
+        assert_eq!(release_at(id, paste), Some(4));
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn a_row_of_the_edit_menu_is_chosen_by_a_press_and_a_release_and_told_once() {
         let id = field_under_a_menu("TextField(\"Name\", text: $name)");
         show_menu(id);

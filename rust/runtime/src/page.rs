@@ -2592,6 +2592,7 @@ impl<'doc> Page<'doc> {
             Some(state) if state.edit_menus.holds_input() => {
                 use crate::controls::menu::UnicodeMenuText;
                 let mut heard = false;
+                let selected = state.edit_menus.open().and_then(|menu| menu.selected);
                 unheard = inputs.iter().copied().filter_map(|mut input| {
                     if !state.edit_menus.take(&UnicodeMenuText, &input.event) {
                         return Some(input);
@@ -2603,7 +2604,7 @@ impl<'doc> Page<'doc> {
                     *cancelled = true;
                     Some(input)
                 }).collect::<Vec<_>>();
-                if heard {
+                if heard || selected != state.edit_menus.open().and_then(|menu| menu.selected) {
                     self.revision = self.revision.checked_add(1).ok_or(Error::Limit("revision"))?;
                 }
                 unheard.as_slice()

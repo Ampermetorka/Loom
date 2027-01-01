@@ -96,6 +96,22 @@ VStack(spacing: 0) {{
 }
 
 #[test]
+fn keys_leave_the_side_list_alone_after_the_pointer_left_the_window() {
+    let list = "ScrollView { List(spacing: 0) { for row in range(100) key row { Rect().frame(height: 10) } } }";
+    let mut screen = open(&format!(
+        r#"HStack(spacing: 0) {{ {list}.frame(width: 60, height: 100).id("side"); {list}.frame(width: 140, height: 100).id("main") }}"#
+    ));
+    screen.input(&[Touch::Hover { point: at(20., 50.), leave_local: None, content_changed: false }]);
+    screen.turn_page("pagedown", 1.);
+    screen.wait(1.);
+    assert_eq!(["side", "main"].map(|id| screen.y_of(id)), [PAGE, 0.]);
+    screen.input(&[Touch::LeaveLook, Touch::LeaveHover(at(-5., 50.))]);
+    screen.turn_page("pagedown", 1.);
+    screen.wait(1.);
+    assert_eq!(["side", "main"].map(|id| screen.y_of(id)), [PAGE, PAGE]);
+}
+
+#[test]
 fn keys_outside_the_lists_skip_transparent_scrolls_and_parents() {
     let mut screen = open(
         r#"VStack(spacing: 0) {
