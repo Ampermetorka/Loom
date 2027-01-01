@@ -289,6 +289,21 @@ impl KeyframeClock {
         now - self.start + self.offset
     }
 
+    fn in_cycle(&self, now: f64, elapsed: f64) -> f64 {
+        if elapsed < self.cycle && now < self.origin() + self.cycle {
+            return elapsed;
+        }
+        if self.cycle == 1.0 {
+            return elapsed.fract();
+        }
+        let lap = (elapsed / self.cycle).round();
+        let boundary = lap * self.cycle;
+        if lap < 9007199254740992.0 && boundary < self.total && now == self.origin() + boundary {
+            return 0.;
+        }
+        elapsed % self.cycle
+    }
+
     pub fn progress(&self, now: f64) -> Option<f64> {
         let elapsed = self.elapsed(now);
         if elapsed.is_nan() || self.total.is_nan() || elapsed >= self.total {
@@ -297,13 +312,7 @@ impl KeyframeClock {
         if elapsed <= 0.0 {
             return Some(0.0);
         }
-        let phase = if self.cycle == 1.0 {
-            elapsed.fract() / self.duration
-        } else if elapsed < self.cycle {
-            elapsed / self.duration
-        } else {
-            elapsed % self.cycle / self.duration
-        };
+        let phase = self.in_cycle(now, elapsed) / self.duration;
         Some(if phase > 1.0 { 2.0 - phase } else { phase })
     }
 
@@ -312,7 +321,7 @@ impl KeyframeClock {
             return None;
         }
         let elapsed = self.elapsed(now);
-        let passed = if elapsed <= 0.0 { elapsed } else { elapsed % self.cycle };
+        let passed = if elapsed <= 0.0 { elapsed } else { self.in_cycle(now, elapsed) };
         Some(min(progress * self.duration - passed, self.total - elapsed))
     }
 }

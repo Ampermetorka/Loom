@@ -122,6 +122,20 @@ fn long_and_short_tracks_find_the_same_segments() {
 }
 
 #[test]
+fn a_repeating_track_and_its_next_wake_start_the_new_lap_together() {
+    let duration = 1. / 1.75;
+    for (start, offset) in [(1., 0.), (1., 1. / 7.), (100., 0.)] {
+        let options = KeyframeOptions { duration, offset, repeat_count: f32::INFINITY, ..Default::default() };
+        let clock = KeyframeClock::starting(&options, start);
+        let boundary = clock.origin() + 5. * duration;
+        assert!(clock.progress(boundary.next_down()).unwrap() > 0.99);
+        assert_eq!(clock.progress(boundary), Some(0.));
+        assert_eq!(clock.wait(0.5, boundary), Some(duration / 2.));
+        assert!(clock.progress(boundary.next_up()).unwrap() < 0.01);
+    }
+}
+
+#[test]
 fn a_clock_repeats_reverses_and_ends() {
     let expected = [
         (0.0, false, [Some(0.0), Some(0.125), Some(0.75), None, None, None]),
