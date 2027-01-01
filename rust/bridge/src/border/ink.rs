@@ -4,10 +4,10 @@ use crate::{pixels::ink, scroll::ControlRect};
 impl super::Number for ink::PathStep {}
 
 control_calls! {
-    fn loom_ink_selection(rects:*const ControlRect, count:usize, radius:f64, output:*mut ink::PathStep, capacity:usize) -> usize = 0, {
+    fn loom_ink_selection(rects:*const ControlRect, count:usize, outer:f64, inner:f64, overhang:f64, output:*mut ink::PathStep, capacity:usize) -> usize = 0, {
         if count > 1_048_576 || capacity > 10_485_760 || overlaps(rects, count, output, capacity) { return 0; }
         lend(rects, count, |rects| lend_written(output, capacity, |steps| match (rects, steps) {
-            (Some(rects), Some(steps)) => ink::selection(rects, radius, steps),
+            (Some(rects), Some(steps)) => ink::selection(rects, outer, inner, overhang, steps),
             _ => 0,
         }))
     };
@@ -32,6 +32,8 @@ mod tests {
             lines.as_ptr(),
             lines.len(),
             radius,
+            radius,
+            0.,
             steps.as_mut_ptr(),
             steps.len(),
         );
@@ -92,13 +94,13 @@ mod tests {
         assert_eq!(steps.iter().filter(|s| s.kind == 3).count(), 2);
         let mut small = [ink::PathStep::default(); 3];
         assert_eq!(
-            loom_ink_selection(lines.as_ptr(), lines.len(), 4., small.as_mut_ptr(), 2),
+            loom_ink_selection(lines.as_ptr(), lines.len(), 4., 4., 0., small.as_mut_ptr(), 2),
             steps.len()
         );
         assert_eq!(&small[..2], &steps[..2]);
         assert_eq!(small[2], ink::PathStep::default());
         assert_eq!(
-            loom_ink_selection(lines.as_ptr(), 1_048_577, 4., small.as_mut_ptr(), 3),
+            loom_ink_selection(lines.as_ptr(), 1_048_577, 4., 4., 0., small.as_mut_ptr(), 3),
             0
         );
     }

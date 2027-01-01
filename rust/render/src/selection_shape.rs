@@ -56,11 +56,13 @@ pub fn groups(rects: &[Frame], min_width: f64) -> Vec<Mark> {
             && r.x + r.width > a.x
             && mid_y(*r) > mid_y(*a)
         {
+            let overlap = (end - r.y).max(0.);
             let middle = ((end + r.y) / 2.).max(mid_y(*a)).min(mid_y(*r));
             a.height = middle - a.y;
             r.height = (r.y + r.height) - middle;
             r.y = middle;
             next[0].kind = 0;
+            next[0].radius = overlap;
         }
     }
     sorted
@@ -79,13 +81,16 @@ fn cross(a: Pair, b: Pair, c: Pair) -> f64 {
     (b.0 - a.0) * (c.1 - b.1) - (b.1 - a.1) * (c.0 - b.0)
 }
 pub fn outline(rects: &[Frame]) -> Vec<Mark> {
+    trace(rects, rects)
+}
+fn trace(right: &[Frame], left: &[Frame]) -> Vec<Mark> {
     let distinct = |a: Pair, b: Pair| (a.0 - b.0).abs() > 0.001 || (a.1 - b.1).abs() > 0.001;
-    let mut pts = Vec::with_capacity(rects.len() * 4);
-    for p in rects
+    let mut pts = Vec::with_capacity(right.len() * 4);
+    for p in right
         .iter()
         .flat_map(|r| [(r.x + r.width, r.y), (r.x + r.width, r.y + r.height)])
         .chain(
-            rects
+            left
                 .iter()
                 .rev()
                 .flat_map(|r| [(r.x, r.y + r.height), (r.x, r.y)]),
@@ -130,9 +135,14 @@ pub fn segments(input: &[Frame], outer: f64, inner: f64) -> Vec<Mark> {
     result.push(at(((first.0 + last.0) / 2., (first.1 + last.1) / 2.)));
     for i in 0..n {
         let (a, b, c) = (point((i + n - 1) % n), point(i), point((i + 1) % n));
-        let radius = if cross(a, b, c) > 0. { outer } else { inner }
-            .min(distance(a, b) / 2.)
-            .min(distance(b, c) / 2.);
+        let wanted = |i: usize| {
+            if cross(point((i + n - 1) % n), point(i), point((i + 1) % n)) > 0. { outer } else { inner }
+        };
+        let radius = wanted(i);
+        let share = |other: usize| radius / (radius + wanted(other));
+        let radius = radius
+            .min(distance(a, b) * share((i + n - 1) % n))
+            .min(distance(b, c) * share((i + 1) % n));
         result.push(Mark {
             rect: Frame {
                 x: b.0,
@@ -187,14 +197,26 @@ pub fn contour(corners: &[TextBackground], mut step: impl FnMut(Step)) {
     step(Step::Close);
 }
 
-fn outlines(marks: &[Mark]) -> impl Iterator<Item = Vec<Frame>> + '_ {
-    marks.chunk_by(|_, next| next.kind != 1).map(|group| {
+fn outlines(marks: &[Mark], overhang: f64) -> impl Iterator<Item = Vec<Frame>> + '_ {
+    marks.chunk_by(|_, next| next.kind != 1).map(move |group| {
         let rects: Vec<_> = group.iter().map(|mark| mark.rect).collect();
-        outline(&rects).into_iter().map(|mark| mark.rect).collect()
+        let side = |edge: fn(&Frame) -> f64| {
+            let mut side = rects.clone();
+            for i in 1..side.len() {
+                let (before, after) = (edge(&rects[i - 1]), edge(&rects[i]));
+                let shift = if before == after { 0. } else { group[i].radius * overhang / 2. * (before - after).signum() };
+                side[i - 1].height += shift;
+                side[i].y += shift;
+                side[i].height -= shift;
+            }
+            side
+        };
+        let (right, left) = (side(|r| r.x + r.width), side(|r| -r.x));
+        trace(&right, &left).into_iter().map(|mark| mark.rect).collect()
     })
 }
 
-pub fn path(lines: &[Frame], radius: f64, mut emit: impl FnMut(Step)) {
+pub fn path(lines: &[Frame], outer: f64, inner: f64, overhang: f64, mut emit: impl FnMut(Step)) {
     fn toward(from: [f64; 2], to: [f64; 2], distance: f64) -> [f64; 2] {
         let (x, y) = (to[0] - from[0], to[1] - from[1]);
         let length = x.hypot(y);
@@ -205,12 +227,12 @@ pub fn path(lines: &[Frame], radius: f64, mut emit: impl FnMut(Step)) {
         }
     }
 
-    for points in outlines(&groups(lines, LINE_WIDTH)) {
+    for points in outlines(&groups(lines, LINE_WIDTH), overhang) {
         if points.len() > 1_048_576 {
             continue;
         }
         let mut pen = [0.; 2];
-        for mark in segments(&points, radius, radius) {
+        for mark in segments(&points, outer, inner) {
             let corner = [mark.rect.x, mark.rect.y];
             match mark.kind {
                 0 => emit(Step::Move(corner)),
@@ -238,7 +260,7 @@ pub fn corners(lines: &[Frame], color: u32, mut add: impl FnMut(TextBackground) 
     let Some(height) = lines.iter().map(|line| line.height).reduce(f64::min) else { return Ok(()) };
     let radius = radius(height);
     let marks = groups(lines, LINE_WIDTH);
-    for points in outlines(&marks) {
+    for points in outlines(&marks, 0.) {
         let path = segments(&points, radius, radius);
         let shown = path.iter().filter(|mark| matches!(mark.kind, 1 | 2)).count();
         for (i, mark) in path.iter().filter(|mark| matches!(mark.kind, 1 | 2)).enumerate() {
@@ -308,6 +330,25 @@ mod mark_tests {
             Step::Close => {}
         });
         assert_eq!([lines, bends], [8, 8]);
+    }
+
+    #[test]
+    fn a_longer_line_keeps_the_overlap_and_both_radii_share_a_short_edge() {
+        let line = |y, width| Frame { x: 0., y, width, height: 20. };
+        let corners = |overhang| {
+            let mut ends = Vec::new();
+            path(&[line(0., 100.), line(16., 60.)], 10., 5., overhang, |step| {
+                if let Step::Curve(_, _, end) = step {
+                    ends.push(end);
+                }
+            });
+            ends
+        };
+        assert_eq!(corners(1.), [[100., 10.], [90., 20.], [60., 25.], [50., 36.], [0., 26.], [10., 0.]]);
+        assert_eq!(corners(0.)[1..3], [[91., 18.], [60., 23.]]);
+        let edge = [(0., 0.), (30., 0.), (30., 9.), (12., 9.), (12., 30.), (0., 30.)].map(|(x, y)| Frame { x, y, ..Frame::default() });
+        let radii: Vec<_> = segments(&edge, 10., 5.).iter().map(|mark| mark.radius).collect();
+        assert_eq!(radii[1..7], [10., 4.5, 4.5, 5., 6., 6.]);
     }
 
     #[test]

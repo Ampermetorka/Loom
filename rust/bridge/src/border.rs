@@ -4182,22 +4182,6 @@ control_calls! {
     fn loom_menu_pose(opened:f64,closed:f64,time:f64,still:bool,radius:f64,width:f64,height:f64) -> menu::Bubble = menu::Bubble::default(), menu::pose(opened,closed,time,still,radius,width,height);
 }
 
-numbers!(find_text::Mark);
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_selection_marks(rects:*const ControlRect,count:usize,outer:f64,inner:f64,output:*mut find_text::Mark,capacity:usize)->usize{
-    guard(0,||{
-        if count>1_048_576 || capacity>4_194_304 || overlaps(rects,count,output,capacity) {return 0;}
-        lend(rects,count,|input|lend_written(output,capacity,|out|{
-            let (Some(input),Some(out))=(input,out) else{return 0;};
-            let marks=find_text::block_corners(input,outer,inner);
-            let Some(to)=out.get_mut(..marks.len()) else{return 0;};
-            to.copy_from_slice(&marks);
-            marks.len()
-        }))
-    })
-}
-
 numbers!(scroll::PathFrame);
 #[unsafe(no_mangle)]
 extern "C" fn loom_path_run(stops:*const f64,length:usize,base:f64,times:*const f64,offsets:*const f64,count:usize,origin:f64,out:*mut scroll::PathFrame,capacity:usize)->scroll::PathRun {

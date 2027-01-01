@@ -9,11 +9,11 @@ pub struct PathStep {
     pub b: [f64; 2],
 }
 
-pub fn selection(rects: &[ControlRect], radius: f64, output: &mut [PathStep]) -> usize {
+pub fn selection(rects: &[ControlRect], outer: f64, inner: f64, overhang: f64, output: &mut [PathStep]) -> usize {
     use loom_render::selection_shape::{Step, path};
     let lines: Vec<_> = rects.iter().copied().map(Into::into).collect();
     let mut count = 0;
-    path(&lines, radius, |step| {
+    path(&lines, outer, inner, overhang, |step| {
         if let Some(to) = output.get_mut(count) {
             *to = match step {
                 Step::Move(point) => PathStep { point, ..PathStep::default() },

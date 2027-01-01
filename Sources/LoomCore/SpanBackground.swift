@@ -1,4 +1,3 @@
-import CLoomBridge
 import Foundation
 import LoomGeometry
 
@@ -21,24 +20,6 @@ public enum LoomBackgroundFigure: Equatable {
         }
         return rects.map { rect in
             CGRect(x: rect.minX - blockPadding, y: rect.minY + floor(-blockPadding / 2), width: rect.width + blockPadding * 2, height: rect.height + blockPadding)
-        }
-    }
-}
-
-public struct LoomBlockCorner: Equatable {
-    public let line: Int, isLeft: Bool, isTop: Bool, isInner: Bool
-    public let point: CGPoint, center: CGPoint
-
-    public var radius: CGFloat { abs(center.x - point.x) }
-    public var square: CGRect { CGRect(x: point.x, y: point.y, width: center.x - point.x, height: center.y - point.y).standardized }
-
-    public static func all(_ rects: [CGRect], outerRadius: CGFloat, innerRadius: CGFloat) -> [Self] {
-        var marks = Array(repeating: LoomSelectionMark(), count: 4 * rects.count)
-        let count = loom_selection_marks(rects.map(LoomControlRect.init), rects.count, outerRadius, innerRadius, &marks, marks.count)
-        return marks.prefix(count).map {
-            let r = $0.rect, k = $0.kind
-            return Self(line: Int(k >> 3), isLeft: k & 1 != 0, isTop: k & 2 != 0, isInner: k & 4 != 0,
-                        point: CGPoint(x: r.x, y: r.y), center: CGPoint(x: r.width, y: r.height))
         }
     }
 }

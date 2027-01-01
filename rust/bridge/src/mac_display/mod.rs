@@ -759,7 +759,8 @@ fn selection_rows(lines: &[Frame]) -> Vec<[f64; 7]> {
     use loom_render::selection_shape::{Step, path, radius};
     let height = lines.iter().map(|line| line.height).reduce(f64::min).unwrap_or(0.);
     let mut rows = Vec::new();
-    path(lines, radius(height), |step| rows.push(match step {
+    let radius = radius(height);
+    path(lines, radius, radius, 0., |step| rows.push(match step {
         Step::Move([x, y]) => [0., x, y, 0., 0., 0., 0.],
         Step::Line([x, y]) => [1., x, y, 0., 0., 0., 0.],
         Step::Curve(a, b, to) => [3., a[0], a[1], b[0], b[1], to[0], to[1]],

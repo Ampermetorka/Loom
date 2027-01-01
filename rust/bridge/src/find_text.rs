@@ -69,8 +69,6 @@ mod selection_tests {
     }
 }
 
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
 pub struct Mark {
     pub(crate) rect: ControlRect,
     pub(crate) radius: f64,

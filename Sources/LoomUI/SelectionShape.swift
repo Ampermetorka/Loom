@@ -3,9 +3,9 @@ import LoomGeometry
 import Foundation
 
 extension LoomSelectionShape {
-    public static func path(_ rects: [CGRect], radius: CGFloat) -> CGPath {
+    public static func path(_ rects: [CGRect], radius: CGFloat, inner: CGFloat? = nil, overhang: CGFloat = 0) -> CGPath {
         let path = CGMutablePath()
-        for step in steps(rects, radius: radius) {
+        for step in steps(rects, radius: radius, inner: inner, overhang: overhang) {
             switch step {
             case let .move(point): path.move(to: point)
             case let .line(point): path.addLine(to: point)
@@ -31,20 +31,9 @@ extension LoomSelectionShape {
         context.clip(to: rects.reduce(CGRect.null) { $0.union($1) })
         context.beginTransparencyLayer(auxiliaryInfo: nil)
         context.setBlendMode(.copy)
+        context.addPath(path(rects, radius: outerRadius, inner: innerRadius, overhang: 1))
         context.setFillColor(color)
-        for rect in rects { context.fill(rect) }
-        let clear = CGColor(gray: 0, alpha: 0)
-        for corner in LoomBlockCorner.all(rects, outerRadius: outerRadius, innerRadius: innerRadius) {
-            if corner.isInner {
-                context.setFillColor(color)
-                context.fill(corner.square)
-                context.setFillColor(clear)
-            } else {
-                context.clear(corner.square)
-                context.setFillColor(color)
-            }
-            context.fillEllipse(in: CGRect(origin: corner.center, size: .zero).insetBy(dx: -corner.radius, dy: -corner.radius))
-        }
+        context.fillPath()
         context.endTransparencyLayer()
         context.restoreGState()
     }

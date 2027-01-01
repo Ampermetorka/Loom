@@ -5,14 +5,14 @@ import LoomGeometry
 public enum LoomSelectionShapeModel {
     public enum Step: Equatable { case move(CGPoint), line(CGPoint), curve(CGPoint, CGPoint, CGPoint), close }
 
-    public static func steps(_ rects: [CGRect], radius: CGFloat) -> [Step] {
+    public static func steps(_ rects: [CGRect], radius: CGFloat, inner: CGFloat? = nil, overhang: CGFloat = 0) -> [Step] {
         guard (1...1_048_576).contains(rects.count) else { return [] }
         let lines = rects.map(LoomControlRect.init)
         var steps = Array(repeating: LoomInkPathStep(), count: min(lines.count * 10, 4096))
-        let count = loom_ink_selection(lines, lines.count, radius, &steps, steps.count)
+        let count = loom_ink_selection(lines, lines.count, radius, inner ?? radius, overhang, &steps, steps.count)
         if count > steps.count {
             steps = Array(repeating: LoomInkPathStep(), count: count)
-            guard loom_ink_selection(lines, lines.count, radius, &steps, count) == count else { return [] }
+            guard loom_ink_selection(lines, lines.count, radius, inner ?? radius, overhang, &steps, count) == count else { return [] }
         }
         return steps.prefix(count).map { step in
             let point = CGPoint(x: step.x, y: step.y)
