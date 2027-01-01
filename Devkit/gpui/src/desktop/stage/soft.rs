@@ -114,9 +114,9 @@ impl Hasher for FastHash {
 }
 
 type FastMap<K, V> = HashMap<K, V, BuildHasherDefault<FastHash>>;
+use loom_render::pixels::{AlphaMask, Area, Element, Place as PixelPlace, Round, Runs, path_coverage, round_coverage, stroke_coverage};
 use tiny_skia::{
-    Color, FillRule, FilterQuality, GradientStop, IntSize, LineCap, LineJoin, LinearGradient, Mask, Paint, PathBuilder, Pattern, Pixmap, PixmapPaint, PixmapRef, Point, Rect, Shader, SpreadMode,
-    Stroke, StrokeDash, Transform,
+    Color, FillRule, FilterQuality, IntSize, LineCap, LineJoin, Mask, Paint, PathBuilder, Pattern, Pixmap, PixmapPaint, PixmapRef, Rect, SpreadMode, Stroke, StrokeDash, Transform,
 };
 
 const CELLS_PER_SIGMA: f32 = 4.;
@@ -439,23 +439,22 @@ pub(super) fn path_pen(width: f32, miter_limit: f32, cap: u32, join: u32) -> loo
     }
 }
 
-#[cfg(test)]
-pub(super) fn rounded_elements([l, t, r, b]: [f32; 4], radii: [f32; 4]) -> [loom_render::pixels::Element; 10] {
+pub(super) fn rounded_elements([l, t, r, b]: [f32; 4], radii: [f32; 4]) -> [Element; 10] {
     let most = (r - l).min(b - t) / 2.;
     let [tl, tr, br, bl] = radii.map(|v| f64::from(v.clamp(0., most.max(0.))));
     let [l, t, r, b] = [l, t, r, b].map(f64::from);
     let k = 1. - f64::from(KAPPA);
     [
-        loom_render::pixels::Element::Move([l + tl, t]),
-        loom_render::pixels::Element::Line([r - tr, t]),
-        loom_render::pixels::Element::Curve([r - tr * k, t], [r, t + tr * k], [r, t + tr]),
-        loom_render::pixels::Element::Line([r, b - br]),
-        loom_render::pixels::Element::Curve([r, b - br * k], [r - br * k, b], [r - br, b]),
-        loom_render::pixels::Element::Line([l + bl, b]),
-        loom_render::pixels::Element::Curve([l + bl * k, b], [l, b - bl * k], [l, b - bl]),
-        loom_render::pixels::Element::Line([l, t + tl]),
-        loom_render::pixels::Element::Curve([l, t + tl * k], [l + tl * k, t], [l + tl, t]),
-        loom_render::pixels::Element::Close,
+        Element::Move([l + tl, t]),
+        Element::Line([r - tr, t]),
+        Element::Curve([r - tr * k, t], [r, t + tr * k], [r, t + tr]),
+        Element::Line([r, b - br]),
+        Element::Curve([r, b - br * k], [r - br * k, b], [r - br, b]),
+        Element::Line([l + bl, b]),
+        Element::Curve([l + bl * k, b], [l, b - bl * k], [l, b - bl]),
+        Element::Line([l, t + tl]),
+        Element::Curve([l, t + tl * k], [l + tl * k, t], [l + tl, t]),
+        Element::Close,
     ]
 }
 
@@ -512,27 +511,6 @@ impl Ink {
             Fill::Solid(color) | Fill::FadeSheet { color, .. } => Ink::Solid(color),
             Fill::Gradient { angle, start, len } => Ink::Gradient(angle, stops[start as usize..start as usize + usize::from(len)].to_vec()),
         }
-    }
-
-    fn paint(&self, bounds: &Bounds<Pixels>) -> Option<Paint<'static>> {
-        let shader = match self {
-            Ink::Solid(color) => Shader::SolidColor(skia(*color)),
-            Ink::Gradient(angle, stops) => {
-                let (first, last) = (stops.first()?, stops.last()?);
-                let span = last.0 - first.0;
-                let [l, t, r, b] = edges(bounds);
-                let (sin, cos) = angle.to_radians().sin_cos();
-                let length = ((r - l) * sin).abs() + ((b - t) * cos).abs();
-                let at = |v: f32| Point::from_xy((l + r) / 2. + sin * (v - 0.5) * length, (t + b) / 2. - cos * (v - 0.5) * length);
-                if span <= 0. || length <= 0. {
-                    Shader::SolidColor(skia(last.1))
-                } else {
-                    let stops = stops.iter().map(|(v, color)| GradientStop::new((v - first.0) / span, skia(*color))).collect();
-                    LinearGradient::new(at(first.0), at(last.0), stops, SpreadMode::Pad, Transform::identity())?
-                }
-            }
-        };
-        Some(Paint { shader, anti_alias: true, ..Paint::default() })
     }
 
     fn is_level(&self) -> bool {
@@ -937,18 +915,12 @@ impl Group {
         let size = [map.width(), map.height()];
         let view = self.view(size, resolution);
         let [sx, sy] = [view.sx, view.sy];
-        let row_paths = |[l, t, r, b]: [f32; 4]| {
-            let [l, r] = [l, r].map(|x| x * sx + view.tx);
-            let [t, b] = [t, b].map(|y| y * sy + view.ty);
-            rows.iter().filter_map(move |&[_, up, _, down]| {
-                Rect::from_ltrb(l, t.max(up as f32), r, b.min(down as f32)).map(PathBuilder::from_rect)
-            })
-        };
         let [x, y] = self.start.unwrap_or_default();
         let near = self.start.map(|_| rect(left + (x - 1) as f32 / sx, top + (y - 1) as f32 / sy, (size[0] + 2) as f32 / sx, (size[1] + 2) as f32 / sy));
         let areas: Vec<_> = cells.iter().map(|[l, t, r, b]| rect(left + (l - EDGE_CELLS) as f32 / sx, top + (t - EDGE_CELLS) as f32 / sy, (r - l + 2 * EDGE_CELLS) as f32 / sx, (b - t + 2 * EDGE_CELLS) as f32 / sy)).collect();
         let is_far = |area: &Bounds<Pixels>| near.is_some_and(|near| !near.intersects(area)) || !cells.is_empty() && !areas.iter().any(|near| near.intersects(area));
-        let mut mask: Option<(Bounds<Pixels>, Mask)> = None;
+        let mut mask: Option<(Bounds<Pixels>, AlphaMask)> = None;
+        let mut skia_mask: Option<(Bounds<Pixels>, Mask)> = None;
         let mut kept: Vec<Pixmap> = Vec::new();
         let is_sharp = self.is_sharp && resolution > 0.;
         let place = |bounds: &Bounds<Pixels>| if is_sharp { as_painted(*bounds, resolution) } else { *bounds };
@@ -972,7 +944,12 @@ impl Group {
             let clip = &if is_sharp { layer::whole_pixels(*clip, resolution) } else { *clip };
             let whole = self.bounds.intersect(clip) == self.bounds;
             let glyph_rect_clip = matches!(part, Part::Glyph { .. }) && is_sharp && !self.fit_pixels;
-            let unmasked = whole || glyph_rect_clip || match part {
+            let [cl, ct, cr, cb] = edges(&clip.intersect(&self.bounds));
+            let [cx0, cy0, cx1, cy1] = [cl * sx + view.tx, ct * sy + view.ty, cr * sx + view.tx, cb * sy + view.ty];
+            let int_clip = !whole && rows.is_empty() && [cx0, cy0, cx1, cy1].iter().all(|v| (v - v.round()).abs() < 1e-4);
+            let is_black_shadow = matches!(part, Part::Shadow(_, _, _, color) if channels(*color)[..3] == [0.; 3] && view.kx == 0. && view.ky == 0.);
+            let box_clipped = int_clip && (matches!(part, Part::Quad(..) | Part::Path(..) | Part::Glyph { .. }) || is_black_shadow);
+            let unmasked = whole || glyph_rect_clip || box_clipped || match part {
                 Part::Quad(bounds, ..) => inside_clip(place(bounds), clip),
                 Part::Shadow(bounds, _, sigma, _) => inside_clip(bounds.dilate(px(blur::REACH * sigma)), clip),
                 Part::Picture(bounds, image, ..) => inside_clip(bounds.intersect(image), clip),
@@ -980,58 +957,53 @@ impl Group {
                 _ => false,
             };
             if !unmasked && mask.as_ref().is_none_or(|(known, _)| known != clip) {
-                let [l, t, r, b] = edges(&clip.intersect(&self.bounds));
-                let mut made = Mask::new(size[0], size[1])?;
-                let clip_rect = Rect::from_ltrb(l, t, r, b)?;
-                if rows.is_empty() {
-                    made.fill_path(&PathBuilder::from_rect(clip_rect), FillRule::Winding, true, view);
-                } else {
-                    for path in row_paths([l, t, r, b]) {
-                        made.fill_path(&path, FillRule::Winding, true, Transform::identity());
-                    }
+                if !(cl < cr && ct < cb) {
+                    return None;
                 }
+                let made = if rows.is_empty() {
+                    let mut alpha = AlphaMask::filled(size[0] as usize, size[1] as usize)?;
+                    alpha.intersect_rect(cx0, cy0, cx1, cy1);
+                    alpha
+                } else {
+                    let mut alpha = AlphaMask::new(size[0] as usize, size[1] as usize)?;
+                    fill_rect_alpha_rows(&mut alpha, cx0, cy0, cx1, cy1, rows);
+                    alpha
+                };
                 mask = Some((*clip, made));
             }
-            let mask = mask.as_ref().filter(|_| !unmasked).map(|(_, mask)| mask);
+            let mask_slice = mask.as_ref().filter(|_| !unmasked).map(|(_, alpha)| alpha.data());
+            let clip_box = (!whole && (glyph_rect_clip || box_clipped)).then(|| [cx0.round() as i32, cy0.round() as i32, cx1.round() as i32, cy1.round() as i32]);
             match part {
                 Part::Quad(bounds, radii, ink, border, color) => {
                     let bounds = &place(bounds);
-                    let border = &if is_sharp && *border > 0. { ((border * resolution - 0.5).ceil().max(1.)) / resolution } else { *border };
+                    let border = if is_sharp && *border > 0. { ((border * resolution - 0.5).ceil().max(1.)) / resolution } else { *border };
                     let (area, radii) = (edges(bounds), sides(radii));
-                    if *border == 0. && radii == [0.; 4] && mask.is_none() && !self.fit_pixels
+                    if border == 0. && radii == [0.; 4] && mask_slice.is_none() && clip_box.is_none() && !self.fit_pixels
                         && let Ink::Solid(fill) = ink && fill.a >= 1.
                         && fill_opaque_rect(&mut map, area, *fill, view, rows, cells)
                     {
                         continue;
                     }
                     if !rows.is_empty() {
-                        let Some(mut paint) = ink.paint(bounds) else { continue };
-                        paint.shader.transform(view);
-                        for path in row_paths(area) {
-                            map.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), mask);
-                        }
+                        fill_rect_ink(&mut map, area, bounds, ink, view, mask_slice, clip_box, rows);
                         continue;
                     }
-                    let under = if *border > 0. && color.a == 1. { border / 2. } else { 0. };
-                    let mut path = PathBuilder::new();
-                    rounded(&mut path, [area[0] + under, area[1] + under, area[2] - under, area[3] - under], radii.map(|v| (v - under).max(0.)));
-                    if let (Some(path), Some(paint)) = (path.finish(), ink.paint(bounds)) {
-                        map.fill_path(&path, &paint, FillRule::Winding, view, mask);
-                    }
-                    if *border > 0. {
-                        let [l, t, r, b] = area;
-                        let mut path = PathBuilder::new();
-                        rounded(&mut path, area, radii);
-                        if r - l > 2. * border && b - t > 2. * border {
-                            rounded(&mut path, [l + border, t + border, r - border, b - border], radii.map(|v| (v - border).max(0.)));
-                        }
-                        if let (Some(path), Some(paint)) = (path.finish(), Ink::Solid(*color).paint(bounds)) {
-                            map.fill_path(&path, &paint, FillRule::EvenOdd, view, mask);
+                    let under = if border > 0. && color.a == 1. { border / 2. } else { 0. };
+                    let fill_area = [area[0] + under, area[1] + under, area[2] - under, area[3] - under];
+                    let fill_radii = radii.map(|v| (v - under).max(0.));
+                    draw_rounded_ink(&mut map, fill_area, fill_radii, bounds, ink, view, mask_slice, clip_box);
+                    if border > 0. {
+                        let border_rgba = channels(*color);
+                        if border_rgba[3] > 0. {
+                            let [l, t, r, b] = area;
+                            let inner = (r - l > 2. * border && b - t > 2. * border)
+                                .then(|| ([l + border, t + border, r - border, b - border], radii.map(|v| (v - border).max(0.))));
+                            draw_rounded_border(&mut map, area, radii, inner, border_rgba, view, mask_slice, clip_box);
                         }
                     }
                 }
                 Part::Path(index, bounds, ink) => {
-                    draw_path(&mut map, &drawn[*index].contours, bounds, area, ink, view, mask);
+                    draw_path(&mut map, &drawn[*index].contours, bounds, area, ink, view, mask_slice, clip_box);
                 }
                 Part::Shadow(bounds, radii, sigma, color) => {
                     let shadow_hidden = (on_grid && !self.fit_pixels && resolution > 0.).then(|| {
@@ -1072,26 +1044,29 @@ impl Group {
                         strip_areas[0] = place_rect;
                         1
                     };
-                    let is_black = channels(*color)[..3] == [0.; 3] && view.kx == 0. && view.ky == 0.;
-                    let is_stamped = if is_black {
+                    let is_stamped = if is_black_shadow {
                         sources.alpha_shadow([area[2] - area[0], area[3] - area[1]], sides(radii), *sigma, *color, resolution, |shadow_alpha| {
                             for strip in &strip_areas[..strip_count] {
-                                stamp_alpha(&mut map, shadow_alpha, place_rect, *strip, view, mask, cells);
+                                let clipped = if box_clipped {
+                                    [strip[0].max(cl), strip[1].max(ct), strip[2].min(cr), strip[3].min(cb)]
+                                } else {
+                                    *strip
+                                };
+                                if clipped[0] < clipped[2] && clipped[1] < clipped[3] {
+                                    stamp_alpha(&mut map, shadow_alpha, place_rect, clipped, view, mask_slice, cells);
+                                }
                             }
                         })
                     } else {
+                        let legacy = legacy_mask(&mut skia_mask, clip, mask_slice, size);
                         sources.shadow([area[2] - area[0], area[3] - area[1]], sides(radii), *sigma, *color, resolution, |map_of_shadow| {
                             for strip in &strip_areas[..strip_count] {
-                                stamp(&mut map, map_of_shadow, place_rect, *strip, [0.; 4], 1., view, mask, cells);
+                                stamp(&mut map, map_of_shadow, place_rect, *strip, [0.; 4], 1., view, legacy, cells);
                             }
                         })
                     };
                     if !is_stamped {
-                        let mut path = PathBuilder::new();
-                        rounded(&mut path, area, sides(radii));
-                        if let (Some(path), Some(paint)) = (path.finish(), Ink::Solid(*color).paint(bounds)) {
-                            map.fill_path(&path, &paint, FillRule::Winding, view, mask);
-                        }
+                        draw_rounded_solid(&mut map, area, sides(radii), channels(*color), view, mask_slice, clip_box);
                     }
                 }
                 Part::Picture(bounds, image, radii, opacity, data) => {
@@ -1100,13 +1075,14 @@ impl Group {
                     let img_edges = edges(image);
                     let area = edges(&bounds.intersect(image));
                     let rad = sides(radii);
-                    if rad == [0.; 4] && mask.is_none() && *opacity >= 1. && view.kx == 0. && view.ky == 0. && media::is_opaque(data)
+                    if rad == [0.; 4] && mask_slice.is_none() && *opacity >= 1. && view.kx == 0. && view.ky == 0. && media::is_opaque(data)
                         && stamp_opaque_cached(&mut map, sources, data, most, img_edges, area, view, cells)
                     {
                         continue;
                     }
                     let source = source(sources, data, most)?;
-                    stamp(&mut map, source, img_edges, area, rad, *opacity, view, mask, cells);
+                    let legacy = legacy_mask(&mut skia_mask, clip, mask_slice, size);
+                    stamp(&mut map, source, img_edges, area, rad, *opacity, view, legacy, cells);
                 }
                 Part::Blend(blend, bounds, radii, ink) => {
                     let [l, t, r, b] = edges(bounds);
@@ -1116,7 +1092,7 @@ impl Group {
                         Ink::Solid(color) => blend.look(place, radii, 0., &[(0., *color)]),
                         Ink::Gradient(angle, stops) => blend.look(place, radii, *angle, stops),
                     };
-                    Tint::new(&look).mix(*blend, map.data_mut().as_chunks_mut::<4>().0, size[0] as usize, mask.map(Mask::data));
+                    Tint::new(&look).mix(*blend, map.data_mut().as_chunks_mut::<4>().0, size[0] as usize, mask_slice);
                 }
                 Part::Layer(Layer::Keep { clears }, _) => {
                     kept.push(map.clone());
@@ -1131,6 +1107,7 @@ impl Group {
                 }
                 Part::Turned(turned) => {
                     let (EffectContents::Pixels(pixels), [width, height]) = (&turned.picture.contents, turned.picture.texture.size) else { return None };
+                    let legacy = legacy_mask(&mut skia_mask, clip, mask_slice, size);
                     let mut rounds: Option<Mask> = None;
                     for (clip, radii) in &turned.clips {
                         let mut path = PathBuilder::new();
@@ -1138,7 +1115,7 @@ impl Group {
                         let path = path.finish()?;
                         if let Some(mask) = &mut rounds {
                             mask.intersect_path(&path, FillRule::Winding, true, view);
-                        } else if let Some(mask) = mask {
+                        } else if let Some(mask) = legacy {
                             rounds.insert(mask.clone()).intersect_path(&path, FillRule::Winding, true, view);
                         } else {
                             rounds.insert(Mask::new(size[0], size[1])?).fill_path(&path, FillRule::Winding, true, view);
@@ -1149,11 +1126,11 @@ impl Group {
                         let shader = Pattern::new(source, SpreadMode::Pad, FilterQuality::Bilinear, turned.opacity, blended(turned.place.flat));
                         let paint = Paint { shader, anti_alias: true, ..Paint::default() };
                         let path = PathBuilder::from_rect(Rect::from_xywh(0., 0., width as f32, height as f32)?).transform(skia_transform(turned.place.flat))?;
-                        map.fill_path(&path, &paint, FillRule::Winding, view, rounds.as_ref().or(mask));
+                        map.fill_path(&path, &paint, FillRule::Winding, view, rounds.as_ref().or(legacy));
                     } else {
                         let Some((sheet, [x, y])) = projected(&turned.place, source, &turned.bounds().intersect(&self.bounds).intersect(clip), [left + x as f32 / sx, top + y as f32 / sy], [sx, sy], size) else { continue };
                         let paint = PixmapPaint { opacity: turned.opacity, ..PixmapPaint::default() };
-                        map.draw_pixmap(x, y, sheet.as_ref(), &paint, Transform::identity(), rounds.as_ref().or(mask));
+                        map.draw_pixmap(x, y, sheet.as_ref(), &paint, Transform::identity(), rounds.as_ref().or(legacy));
                     }
                 }
                 Part::Glyph { origin, params, color, .. } => {
@@ -1167,19 +1144,10 @@ impl Group {
                     }
                     let Glyph { place, pixels, .. } = glyph(glyphs, params, *color)?;
                     let [gx, gy] = [at[0] + place.origin.x.0 - x, at[1] + place.origin.y.0 - y];
-                    let clip_box = (!whole && glyph_rect_clip).then(|| {
-                        let [cl, ct, cr, cb] = edges(&clip.intersect(&self.bounds));
-                        [
-                            ((cl - left) * sx - x as f32).round() as i32,
-                            ((ct - top) * sy - y as f32).round() as i32,
-                            ((cr - left) * sx - x as f32).round() as i32,
-                            ((cb - top) * sy - y as f32).round() as i32,
-                        ]
-                    });
                     if is_emoji {
-                        overlay(&mut map, [gx, gy], place.size.width.0, pixels, channels(*color)[3], mask, clip_box);
+                        overlay(&mut map, [gx, gy], place.size.width.0, pixels, channels(*color)[3], mask_slice, clip_box);
                     } else {
-                        cover(&mut map, [gx, gy], place.size.width.0, pixels, channels(*color), mask, clip_box);
+                        cover(&mut map, [gx, gy], place.size.width.0, pixels, channels(*color), mask_slice, clip_box);
                     }
                 }
             }
@@ -1412,7 +1380,7 @@ fn stamp_opaque_cached(map: &mut Pixmap, sources: &mut Sources, data: &Arc<Rende
     true
 }
 
-fn stamp_alpha(map: &mut Pixmap, picture: &AlphaShadow, [l, t, r, b]: [f32; 4], area: [f32; 4], view: Transform, mask: Option<&Mask>, cells: &[[i32; 4]]) {
+fn stamp_alpha(map: &mut Pixmap, picture: &AlphaShadow, [l, t, r, b]: [f32; 4], area: [f32; 4], view: Transform, mask: Option<&[u8]>, cells: &[[i32; 4]]) {
     let (pw, ph) = (picture.width, picture.height);
     if pw == 0 || ph == 0 || r <= l || b <= t {
         return;
@@ -1437,7 +1405,7 @@ fn stamp_alpha(map: &mut Pixmap, picture: &AlphaShadow, [l, t, r, b]: [f32; 4], 
     let src_stride = pw as usize;
     let src = picture.pixels.as_slice();
     let dst = map.data_mut().as_chunks_mut::<4>().0;
-    let mask_data = mask.map(Mask::data);
+    let mask_data = mask;
     let whole = [[x0 as i32, y0 as i32, x1 as i32, y1 as i32]];
     let boxes = if cells.is_empty() { &whole[..] } else { cells };
     let mut xs = Vec::new();
@@ -1535,35 +1503,34 @@ impl Sources {
     }
 }
 
+fn raster_shadow_source(size: [f32; 2], radii: [f32; 4], rgba: [f32; 4], w: u32, h: u32) -> Option<Vec<[u8; 4]>> {
+    let count = (w as usize).checked_mul(h as usize)?;
+    let mut pixels = vec![[0u8; 4]; count];
+    let view = Transform::from_scale(w as f32 / size[0], h as f32 / size[1]);
+    fill_rounded_solid_pixels(&mut pixels, w as usize, h as usize, [0., 0., size[0], size[1]], radii, rgba, view, None, None);
+    Some(pixels)
+}
+
 fn build_alpha_shadow(size: [f32; 2], radii: [f32; 4], sigma: f32, color: Hsla, resolution: f32) -> Option<AlphaShadow> {
     let shape = blur::Shape::new(size, [0., 0., size[0], size[1]], sigma)?;
     let resolution = resolution.min(CELLS_PER_SIGMA / sigma).min(MAX_SIDE / size[0].max(size[1]));
-    let mut map = Pixmap::new((size[0] * resolution).ceil().max(1.) as u32, (size[1] * resolution).ceil().max(1.) as u32)?;
-    let mut path = PathBuilder::new();
-    rounded(&mut path, [0., 0., size[0], size[1]], radii);
-    let paint = Paint { shader: Shader::SolidColor(skia(color)), anti_alias: true, ..Paint::default() };
-    let view = Transform::from_scale(map.width() as f32 / size[0], map.height() as f32 / size[1]);
-    map.fill_path(&path.finish()?, &paint, FillRule::Winding, view, None);
-    let (source, extent) = (map.data().as_chunks::<4>().0, (map.width(), map.height()));
-    let soft = blur_last::<1>(source, extent, true, shape)?;
+    let (w, h) = ((size[0] * resolution).ceil().max(1.) as u32, (size[1] * resolution).ceil().max(1.) as u32);
+    let source = raster_shadow_source(size, radii, [0., 0., 0., channels(color)[3]], w, h)?;
+    let soft = blur_last::<1>(&source, (w, h), true, shape)?;
     Some(AlphaShadow { width: soft.width, height: soft.height, pixels: soft.pixels })
 }
 
 fn shadow(size: [f32; 2], radii: [f32; 4], sigma: f32, color: Hsla, resolution: f32) -> Option<Pixmap> {
     let shape = blur::Shape::new(size, [0., 0., size[0], size[1]], sigma)?;
     let resolution = resolution.min(CELLS_PER_SIGMA / sigma).min(MAX_SIDE / size[0].max(size[1]));
-    let mut map = Pixmap::new((size[0] * resolution).ceil().max(1.) as u32, (size[1] * resolution).ceil().max(1.) as u32)?;
-    let mut path = PathBuilder::new();
-    rounded(&mut path, [0., 0., size[0], size[1]], radii);
-    let paint = Paint { shader: Shader::SolidColor(skia(color)), anti_alias: true, ..Paint::default() };
-    let view = Transform::from_scale(map.width() as f32 / size[0], map.height() as f32 / size[1]);
-    map.fill_path(&path.finish()?, &paint, FillRule::Winding, view, None);
-    let (source, extent) = (map.data().as_chunks::<4>().0, (map.width(), map.height()));
-    let soft = if channels(color)[..3] == [0.; 3] {
-        let soft = blur_last::<1>(source, extent, true, shape)?;
+    let (w, h) = ((size[0] * resolution).ceil().max(1.) as u32, (size[1] * resolution).ceil().max(1.) as u32);
+    let rgba = channels(color);
+    let source = raster_shadow_source(size, radii, rgba, w, h)?;
+    let soft = if rgba[..3] == [0.; 3] {
+        let soft = blur_last::<1>(&source, (w, h), true, shape)?;
         blur::Blurred { pixels: soft.pixels.iter().flat_map(|alpha| [0, 0, 0, *alpha]).collect(), ..soft }
     } else {
-        blur(source, extent, true, shape)?
+        blur(&source, (w, h), true, shape)?
     };
     Pixmap::from_vec(soft.pixels, IntSize::from_wh(soft.width, soft.height)?)
 }
@@ -1591,8 +1558,8 @@ fn fill_opaque_rect(map: &mut Pixmap, [l, t, r, b]: [f32; 4], color: Hsla, view:
     if left >= right || top >= bottom {
         return true;
     }
-    let pixel = skia(color).to_color_u8().premultiply();
-    let bytes = [pixel.red(), pixel.green(), pixel.blue(), pixel.alpha()];
+    let [cr, cg, cb, ca] = channels(color);
+    let bytes = [cr * ca, cg * ca, cb * ca, ca].map(|v| round_channel((v * 255.).min(255.)));
     let stride = map.width() as usize;
     let rows = map.data_mut().as_chunks_mut::<4>().0;
     if cells.is_empty() {
@@ -1616,21 +1583,104 @@ fn fill_opaque_rect(map: &mut Pixmap, [l, t, r, b]: [f32; 4], color: Hsla, view:
     true
 }
 
-fn cover(map: &mut Pixmap, place: [i32; 2], width: i32, coverage: &[u8], [r, g, b, a]: [f32; 4], mask: Option<&Mask>, clip_box: Option<[i32; 4]>) {
-    lay(map, place, width, coverage, mask, clip_box, |part, clip| {
-        let alpha = a * f32::from(*part) / 255. * clip;
-        (*part != 0).then_some([r * alpha, g * alpha, b * alpha, alpha])
-    });
+const BYTE_PART: [f32; 256] = {
+    let mut table = [0.0f32; 256];
+    let mut i = 0;
+    while i < 256 {
+        table[i] = i as f32 / 255.0;
+        i += 1;
+    }
+    table
+};
+
+fn legacy_mask<'a>(cache: &'a mut Option<(Bounds<Pixels>, Mask)>, clip: &Bounds<Pixels>, bytes: Option<&[u8]>, size: [u32; 2]) -> Option<&'a Mask> {
+    let bytes = bytes?;
+    if cache.as_ref().is_none_or(|(known, _)| known != clip) {
+        let made = Mask::from_vec(bytes.to_vec(), IntSize::from_wh(size[0], size[1])?)?;
+        *cache = Some((*clip, made));
+    }
+    cache.as_ref().map(|(_, m)| m)
 }
 
-fn overlay(map: &mut Pixmap, place: [i32; 2], width: i32, pixels: &[u8], opacity: f32, mask: Option<&Mask>, clip_box: Option<[i32; 4]>) {
-    lay(map, place, width, pixels.as_chunks::<4>().0, mask, clip_box, |pixel, clip| {
-        (pixel[3] != 0).then(|| pixel.map(|v| f32::from(v) / 255. * opacity * clip))
-    });
+fn fill_rect_alpha_rows(mask: &mut AlphaMask, x0: f32, y0: f32, x1: f32, y1: f32, rows: &[[i32; 4]]) {
+    if !(x0.is_finite() && y0.is_finite() && x1.is_finite() && y1.is_finite()) || x1 <= x0 || y1 <= y0 {
+        return;
+    }
+    let (w, h) = (mask.width(), mask.height());
+    let left = x0.clamp(0., w as f32);
+    let right = x1.clamp(0., w as f32);
+    if right <= left {
+        return;
+    }
+    let col_start = left.floor() as usize;
+    let col_end = (right.ceil() as usize).min(w);
+    if col_start >= col_end {
+        return;
+    }
+    let data = mask.data_mut();
+    for &[_, up, _, down] in rows {
+        let top = y0.max(up as f32).clamp(0., h as f32);
+        let bottom = y1.min(down as f32).clamp(0., h as f32);
+        if bottom <= top {
+            continue;
+        }
+        let r0 = top.floor() as usize;
+        let r1 = (bottom.ceil() as usize).min(h);
+        for y in r0..r1 {
+            let cov_y = (((y + 1) as f32).min(bottom) - (y as f32).max(top)).clamp(0., 1.);
+            let dst_row = &mut data[y * w..][..w];
+            if col_start + 1 == col_end {
+                let cov_x = (((col_start + 1) as f32).min(right) - (col_start as f32).max(left)).clamp(0., 1.);
+                dst_row[col_start] = (cov_x * cov_y * 255.).round() as u8;
+            } else {
+                let cov_l = ((col_start + 1) as f32 - left).clamp(0., 1.) * cov_y;
+                dst_row[col_start] = (cov_l * 255.).round() as u8;
+                let mid = (cov_y * 255.).round() as u8;
+                dst_row[col_start + 1..col_end - 1].fill(mid);
+                let cov_r = (right - (col_end - 1) as f32).clamp(0., 1.) * cov_y;
+                dst_row[col_end - 1] = (cov_r * 255.).round() as u8;
+            }
+        }
+    }
 }
 
-fn lay<T>(map: &mut Pixmap, [x, y]: [i32; 2], width: i32, cells: &[T], mask: Option<&Mask>, clip_box: Option<[i32; 4]>, color: impl Fn(&T, f32) -> Option<[f32; 4]>) {
-    if width <= 0 {
+fn apply_alpha_mask(map: &mut Pixmap, mask: &[u8]) {
+    let pixels = map.data_mut().as_chunks_mut::<4>().0;
+    let len = pixels.len().min(mask.len());
+    let mut i = 0;
+    while i < len {
+        while let Some(chunk) = mask[i..len].first_chunk::<8>() {
+            let word = u64::from_ne_bytes(*chunk);
+            if word == 0 {
+                pixels[i..i + 8].fill([0; 4]);
+                i += 8;
+            } else if word == u64::MAX {
+                i += 8;
+            } else {
+                break;
+            }
+        }
+        if i >= len {
+            break;
+        }
+        match mask[i] {
+            0 => pixels[i] = [0; 4],
+            255 => {}
+            m => {
+                let m = u16::from(m);
+                let p = &mut pixels[i];
+                p[0] = ((u16::from(p[0]) * m + 127) / 255) as u8;
+                p[1] = ((u16::from(p[1]) * m + 127) / 255) as u8;
+                p[2] = ((u16::from(p[2]) * m + 127) / 255) as u8;
+                p[3] = ((u16::from(p[3]) * m + 127) / 255) as u8;
+            }
+        }
+        i += 1;
+    }
+}
+
+fn cover(map: &mut Pixmap, [x, y]: [i32; 2], width: i32, coverage: &[u8], [r, g, b, a]: [f32; 4], mask: Option<&[u8]>, clip_box: Option<[i32; 4]>) {
+    if width <= 0 || !(a > 0.) {
         return;
     }
     let (columns, rows) = (map.width() as i32, map.height() as i32);
@@ -1638,6 +1688,108 @@ fn lay<T>(map: &mut Pixmap, [x, y]: [i32; 2], width: i32, cells: &[T], mask: Opt
     if cx0 >= cx1 || cy0 >= cy1 {
         return;
     }
+    let height = (coverage.len() / width as usize) as i32;
+    let r0 = (cy0 - y).max(0) as usize;
+    let r1 = (cy1 - y).min(height).max(0) as usize;
+    let c0 = (cx0 - x).max(0) as usize;
+    let c1 = (cx1 - x).min(width).max(0) as usize;
+    if r0 >= r1 || c0 >= c1 {
+        return;
+    }
+    let src255 = [r * a * 255., g * a * 255., b * a * 255., a * 255.];
+    let solid = (a >= 1.).then(|| src255.map(round_channel));
+    let pixels = map.data_mut().as_chunks_mut::<4>().0;
+    let stride = width as usize;
+    let map_stride = columns as usize;
+    match mask {
+        None => {
+            for row in r0..r1 {
+                let py = (y + row as i32) as usize;
+                let line = &coverage[row * stride + c0..row * stride + c1];
+                let base = py * map_stride + (x + c0 as i32) as usize;
+                let dst = &mut pixels[base..base + line.len()];
+                let len = line.len();
+                let mut i = 0;
+                while i < len {
+                    let cov = line[i];
+                    if cov == 0 {
+                        i += 1;
+                        while let Some(chunk) = line[i..].first_chunk::<8>() {
+                            if u64::from_ne_bytes(*chunk) != 0 {
+                                break;
+                            }
+                            i += 8;
+                        }
+                        continue;
+                    }
+                    if cov == 255
+                        && let Some(filled) = solid
+                    {
+                        let start = i;
+                        i += 1;
+                        while let Some(chunk) = line[i..].first_chunk::<8>() {
+                            if u64::from_ne_bytes(*chunk) != u64::MAX {
+                                break;
+                            }
+                            i += 8;
+                        }
+                        while i < len && line[i] == 255 {
+                            i += 1;
+                        }
+                        dst[start..i].fill(filled);
+                        continue;
+                    }
+                    let c = BYTE_PART[usize::from(cov)];
+                    let inv = 1. - a * c;
+                    let p = &mut dst[i];
+                    p[0] = round_channel(src255[0] * c + f32::from(p[0]) * inv);
+                    p[1] = round_channel(src255[1] * c + f32::from(p[1]) * inv);
+                    p[2] = round_channel(src255[2] * c + f32::from(p[2]) * inv);
+                    p[3] = round_channel(src255[3] * c + f32::from(p[3]) * inv);
+                    i += 1;
+                }
+            }
+        }
+        Some(mask_bytes) => {
+            for row in r0..r1 {
+                let py = (y + row as i32) as usize;
+                let line = &coverage[row * stride + c0..row * stride + c1];
+                let base = py * map_stride + (x + c0 as i32) as usize;
+                let dst = &mut pixels[base..base + line.len()];
+                let mrow = &mask_bytes[base..base + line.len()];
+                for ((&cov, &m), p) in line.iter().zip(mrow).zip(dst.iter_mut()) {
+                    if cov == 0 || m == 0 {
+                        continue;
+                    }
+                    if cov == 255
+                        && m == 255
+                        && let Some(filled) = solid
+                    {
+                        *p = filled;
+                        continue;
+                    }
+                    let c = if m == 255 { BYTE_PART[usize::from(cov)] } else { BYTE_PART[usize::from(cov)] * BYTE_PART[usize::from(m)] };
+                    let inv = 1. - a * c;
+                    p[0] = round_channel(src255[0] * c + f32::from(p[0]) * inv);
+                    p[1] = round_channel(src255[1] * c + f32::from(p[1]) * inv);
+                    p[2] = round_channel(src255[2] * c + f32::from(p[2]) * inv);
+                    p[3] = round_channel(src255[3] * c + f32::from(p[3]) * inv);
+                }
+            }
+        }
+    }
+}
+
+fn overlay(map: &mut Pixmap, [x, y]: [i32; 2], width: i32, src_pixels: &[u8], opacity: f32, mask: Option<&[u8]>, clip_box: Option<[i32; 4]>) {
+    if width <= 0 || !(opacity > 0.) {
+        return;
+    }
+    let (columns, rows) = (map.width() as i32, map.height() as i32);
+    let [cx0, cy0, cx1, cy1] = clip_box.map_or([0, 0, columns, rows], |[l, t, r, b]| [l.max(0), t.max(0), r.min(columns), b.min(rows)]);
+    if cx0 >= cx1 || cy0 >= cy1 {
+        return;
+    }
+    let cells = src_pixels.as_chunks::<4>().0;
     let height = (cells.len() / width as usize) as i32;
     let r0 = (cy0 - y).max(0) as usize;
     let r1 = (cy1 - y).min(height).max(0) as usize;
@@ -1649,16 +1801,52 @@ fn lay<T>(map: &mut Pixmap, [x, y]: [i32; 2], width: i32, cells: &[T], mask: Opt
     let pixels = map.data_mut().as_chunks_mut::<4>().0;
     let stride = width as usize;
     let map_stride = columns as usize;
-    for row in r0..r1 {
-        let py = (y + row as i32) as usize;
-        let line = &cells[row * stride + c0..row * stride + c1];
-        let base = py * map_stride + (x + c0 as i32) as usize;
-        for (offset, cell) in line.iter().enumerate() {
-            let index = base + offset;
-            let clip = mask.map_or(1., |mask| f32::from(mask.data()[index]) / 255.);
-            let Some(over) = color(cell, clip) else { continue };
-            for (under, channel) in pixels[index].iter_mut().zip(over) {
-                *under = round_channel(channel * 255. + f32::from(*under) * (1. - over[3]));
+    let full = opacity >= 1.;
+    match mask {
+        None => {
+            for row in r0..r1 {
+                let py = (y + row as i32) as usize;
+                let line = &cells[row * stride + c0..row * stride + c1];
+                let base = py * map_stride + (x + c0 as i32) as usize;
+                let dst = &mut pixels[base..base + line.len()];
+                for (&src, p) in line.iter().zip(dst.iter_mut()) {
+                    if src[3] == 0 {
+                        continue;
+                    }
+                    if full && src[3] == 255 {
+                        *p = src;
+                        continue;
+                    }
+                    let inv = 1. - BYTE_PART[usize::from(src[3])] * opacity;
+                    p[0] = round_channel(f32::from(src[0]) * opacity + f32::from(p[0]) * inv);
+                    p[1] = round_channel(f32::from(src[1]) * opacity + f32::from(p[1]) * inv);
+                    p[2] = round_channel(f32::from(src[2]) * opacity + f32::from(p[2]) * inv);
+                    p[3] = round_channel(f32::from(src[3]) * opacity + f32::from(p[3]) * inv);
+                }
+            }
+        }
+        Some(mask_bytes) => {
+            for row in r0..r1 {
+                let py = (y + row as i32) as usize;
+                let line = &cells[row * stride + c0..row * stride + c1];
+                let base = py * map_stride + (x + c0 as i32) as usize;
+                let dst = &mut pixels[base..base + line.len()];
+                let mrow = &mask_bytes[base..base + line.len()];
+                for ((&src, &m), p) in line.iter().zip(mrow).zip(dst.iter_mut()) {
+                    if src[3] == 0 || m == 0 {
+                        continue;
+                    }
+                    if full && src[3] == 255 && m == 255 {
+                        *p = src;
+                        continue;
+                    }
+                    let scale = if m == 255 { opacity } else { opacity * BYTE_PART[usize::from(m)] };
+                    let inv = 1. - BYTE_PART[usize::from(src[3])] * scale;
+                    p[0] = round_channel(f32::from(src[0]) * scale + f32::from(p[0]) * inv);
+                    p[1] = round_channel(f32::from(src[1]) * scale + f32::from(p[1]) * inv);
+                    p[2] = round_channel(f32::from(src[2]) * scale + f32::from(p[2]) * inv);
+                    p[3] = round_channel(f32::from(src[3]) * scale + f32::from(p[3]) * inv);
+                }
             }
         }
     }
@@ -1669,13 +1857,31 @@ fn blend_solid_span(span: &mut [[u8; 4]], eff: [f32; 4]) {
     if !(eff[3] > 0.) {
         return;
     }
+    let filled = eff.map(|v| round_channel((v * 255.).min(255.)));
     if eff[3] >= 1. {
-        span.fill(eff.map(|v| round_channel((v * 255.).min(255.))));
+        span.fill(filled);
         return;
     }
     let e = eff.map(|v| v * 255.);
     let inv = 1. - eff[3];
-    for pixel in span {
+    let (blocks, tail) = span.as_chunks_mut::<16>();
+    for block in blocks {
+        let mut any = 0u64;
+        for word in block.as_flattened().as_chunks::<8>().0 {
+            any |= u64::from_ne_bytes(*word);
+        }
+        if any == 0 {
+            *block = [filled; 16];
+            continue;
+        }
+        for pixel in block.iter_mut() {
+            pixel[0] = round_channel((e[0] + f32::from(pixel[0]) * inv).min(255.));
+            pixel[1] = round_channel((e[1] + f32::from(pixel[1]) * inv).min(255.));
+            pixel[2] = round_channel((e[2] + f32::from(pixel[2]) * inv).min(255.));
+            pixel[3] = round_channel((e[3] + f32::from(pixel[3]) * inv).min(255.));
+        }
+    }
+    for pixel in tail {
         pixel[0] = round_channel((e[0] + f32::from(pixel[0]) * inv).min(255.));
         pixel[1] = round_channel((e[1] + f32::from(pixel[1]) * inv).min(255.));
         pixel[2] = round_channel((e[2] + f32::from(pixel[2]) * inv).min(255.));
@@ -1683,40 +1889,41 @@ fn blend_solid_span(span: &mut [[u8; 4]], eff: [f32; 4]) {
     }
 }
 
-fn fill_runs_solid(map: &mut Pixmap, runs: &loom_render::pixels::Runs, [r, g, b, a]: [f32; 4], mask: Option<&Mask>) {
+#[inline(always)]
+fn blend_masked_solid(dst_row: &mut [[u8; 4]], mask_row: Option<&[u8]>, start: usize, end: usize, src: [f32; 4], cov: f32) {
+    if start >= end || !(cov > 0.) {
+        return;
+    }
+    match mask_row {
+        None => blend_solid_span(&mut dst_row[start..end], if cov == 1. { src } else { src.map(|v| v * cov) }),
+        Some(mask_row) => {
+            let mut x = start;
+            while x < end {
+                while x < end && mask_row[x] == 0 {
+                    x += 1;
+                }
+                if x >= end {
+                    break;
+                }
+                let seg = x;
+                let m = mask_row[x];
+                x += 1;
+                while x < end && mask_row[x] == m {
+                    x += 1;
+                }
+                let c = if m == 255 { cov } else { cov * BYTE_PART[usize::from(m)] };
+                blend_solid_span(&mut dst_row[seg..x], if c == 1. { src } else { src.map(|v| v * c) });
+            }
+        }
+    }
+}
+
+fn fill_runs_solid_pixels(dst: &mut [[u8; 4]], width: usize, height: usize, runs: &Runs, [r, g, b, a]: [f32; 4], mask: Option<&[u8]>) {
     if !(a > 0.) || runs.is_empty() {
         return;
     }
     let src = [r * a, g * a, b * a, a];
-    let solid = (a >= 1.).then(|| src.map(|v| round_channel((v * 255.).min(255.))));
-    let mut lut: Option<[[u8; 256]; 4]> = None;
-    let mut blend_cov = |span: &mut [[u8; 4]], cov: f32| {
-        if cov == 1. {
-            if let Some(filled) = solid {
-                span.fill(filled);
-                return;
-            }
-            if span.len() >= 32 {
-                let table = lut.get_or_insert_with(|| {
-                    let e = src.map(|v| v * 255.);
-                    let inv = 1. - src[3];
-                    from_fn(|c| from_fn(|d| round_channel((e[c] + d as f32 * inv).min(255.))))
-                });
-                let [tr, tg, tb, ta] = table;
-                for pixel in span {
-                    *pixel = [tr[usize::from(pixel[0])], tg[usize::from(pixel[1])], tb[usize::from(pixel[2])], ta[usize::from(pixel[3])]];
-                }
-                return;
-            }
-            blend_solid_span(span, src);
-        } else {
-            blend_solid_span(span, src.map(|v| v * cov));
-        }
-    };
-    let (mw, mh) = (map.width() as i64, map.height() as i64);
-    let stride = map.width() as usize;
-    let dst = map.data_mut().as_chunks_mut::<4>().0;
-    let mask_data = mask.map(Mask::data);
+    let (mw, mh) = (width as i64, height as i64);
     let rows = runs.rows();
     let r0 = rows.start.max(0);
     let r1 = rows.end.min(mh);
@@ -1725,186 +1932,650 @@ fn fill_runs_solid(map: &mut Pixmap, runs: &loom_render::pixels::Runs, [r, g, b,
         if row_runs.is_empty() {
             continue;
         }
-        let row_base = row as usize * stride;
-        let dst_row = &mut dst[row_base..row_base + stride];
-        match mask_data {
-            None => {
-                for run in row_runs {
-                    let start = run.start.clamp(0, mw) as usize;
-                    let end = run.end.clamp(0, mw) as usize;
-                    if start < end {
-                        blend_cov(&mut dst_row[start..end], run.value);
-                    }
-                }
-            }
-            Some(mask_bytes) => {
-                let mask_row = &mask_bytes[row_base..row_base + stride];
-                for run in row_runs {
-                    let start = run.start.clamp(0, mw) as usize;
-                    let end = run.end.clamp(0, mw) as usize;
-                    if start >= end {
-                        continue;
-                    }
-                    let mut x = start;
-                    while x < end {
-                        while x < end && mask_row[x] == 0 {
-                            x += 1;
-                        }
-                        if x >= end {
-                            break;
-                        }
-                        let seg = x;
-                        let m = mask_row[x];
-                        x += 1;
-                        while x < end && mask_row[x] == m {
-                            x += 1;
-                        }
-                        let cov = if m == 255 { run.value } else { run.value * (f32::from(m) * LEVEL) };
-                        blend_cov(&mut dst_row[seg..x], cov);
-                    }
-                }
+        let row_base = row as usize * width;
+        let dst_row = &mut dst[row_base..row_base + width];
+        let mask_row = mask.map(|bytes| &bytes[row_base..row_base + width]);
+        for run in row_runs {
+            let start = run.start.clamp(0, mw) as usize;
+            let end = run.end.clamp(0, mw) as usize;
+            if start < end {
+                blend_masked_solid(dst_row, mask_row, start, end, src, run.value);
             }
         }
     }
 }
 
-fn fill_runs_gradient(map: &mut Pixmap, runs: &loom_render::pixels::Runs, bounds: &Bounds<Pixels>, angle: f32, stops: &[Stop], view: Transform, mask: Option<&Mask>) {
-    let (Some(first), Some(last)) = (stops.first(), stops.last()) else { return };
-    let span = last.0 - first.0;
-    let [l, t, r, b] = edges(bounds);
-    let (sin, cos) = angle.to_radians().sin_cos();
-    let length = ((r - l) * sin).abs() + ((b - t) * cos).abs();
-    if span <= 0. || length <= 0. || view.sx == 0. || view.sy == 0. {
-        return fill_runs_solid(map, runs, channels(last.1), mask);
-    }
-    const RAMP: usize = 1024;
-    let mut table = [[0.0f32; 4]; RAMP];
-    let mut solid_table = [[0u8; 4]; RAMP];
-    let colors: Vec<[f32; 4]> = stops.iter().map(|(_, c)| channels(*c)).collect();
-    let all_opaque = colors.iter().all(|c| c[3] >= 1.);
-    let pos = |i: usize| ((stops[i].0 - first.0) / span).clamp(0., 1.);
-    let mut seg = 0usize;
-    for i in 0..RAMP {
-        let at = i as f32 / (RAMP - 1) as f32;
-        while seg + 1 < stops.len() && at >= pos(seg + 1) {
-            seg += 1;
+fn fill_runs_solid(map: &mut Pixmap, runs: &Runs, rgba: [f32; 4], mask: Option<&[u8]>) {
+    let (width, height) = (map.width() as usize, map.height() as usize);
+    fill_runs_solid_pixels(map.data_mut().as_chunks_mut::<4>().0, width, height, runs, rgba, mask);
+}
+
+const GRADIENT_RAMP: usize = 1024;
+
+struct GradientRamp {
+    table: [[f32; 4]; GRADIENT_RAMP],
+    solid: [[u8; 4]; GRADIENT_RAMP],
+    all_opaque: bool,
+    dt_dx: f64,
+    dt_dy: f64,
+    t_origin: f64,
+}
+
+impl GradientRamp {
+    fn new(bounds: &Bounds<Pixels>, angle: f32, stops: &[Stop], view: Transform) -> Option<Self> {
+        let (first, last) = (stops.first()?, stops.last()?);
+        let span = last.0 - first.0;
+        let [l, t, r, b] = edges(bounds);
+        let (sin, cos) = angle.to_radians().sin_cos();
+        let length = ((r - l) * sin).abs() + ((b - t) * cos).abs();
+        if span <= 0. || length <= 0. || view.sx == 0. || view.sy == 0. {
+            return None;
         }
-        let c = if seg + 1 < stops.len() {
-            let p0 = pos(seg);
-            let seg_span = pos(seg + 1) - p0;
-            let frac = if seg_span > 0. { ((at - p0) / seg_span).clamp(0., 1.) } else { 1. };
-            let (a, b) = (colors[seg], colors[seg + 1]);
-            [0, 1, 2, 3].map(|k| a[k] + (b[k] - a[k]) * frac)
-        } else {
-            colors[stops.len() - 1]
-        };
-        let premul = [c[0] * c[3], c[1] * c[3], c[2] * c[3], c[3]];
-        table[i] = premul;
-        if all_opaque {
-            solid_table[i] = premul.map(|v| round_channel((v * 255.).min(255.)));
+        let mut table = [[0.0f32; 4]; GRADIENT_RAMP];
+        let mut solid = [[0u8; 4]; GRADIENT_RAMP];
+        let colors: Vec<[f32; 4]> = stops.iter().map(|(_, c)| channels(*c)).collect();
+        let all_opaque = colors.iter().all(|c| c[3] >= 1.);
+        let pos = |i: usize| ((stops[i].0 - first.0) / span).clamp(0., 1.);
+        let mut seg = 0usize;
+        for i in 0..GRADIENT_RAMP {
+            let at = i as f32 / (GRADIENT_RAMP - 1) as f32;
+            while seg + 1 < stops.len() && at >= pos(seg + 1) {
+                seg += 1;
+            }
+            let c = if seg + 1 < stops.len() {
+                let p0 = pos(seg);
+                let seg_span = pos(seg + 1) - p0;
+                let frac = if seg_span > 0. { ((at - p0) / seg_span).clamp(0., 1.) } else { 1. };
+                let (a, b) = (colors[seg], colors[seg + 1]);
+                [0, 1, 2, 3].map(|k| a[k] + (b[k] - a[k]) * frac)
+            } else {
+                colors[stops.len() - 1]
+            };
+            let premul = [c[0] * c[3], c[1] * c[3], c[2] * c[3], c[3]];
+            table[i] = [premul[0] * 255., premul[1] * 255., premul[2] * 255., premul[3]];
+            solid[i] = [0, 1, 2, 3].map(|k| round_channel((premul[k] * 255.).min(255.)));
         }
+        let scale_len = f64::from(span) * f64::from(length);
+        let ux = f64::from(sin) / scale_len;
+        let uy = -f64::from(cos) / scale_len;
+        let p0x = f64::from(l + r) * 0.5 + f64::from(sin) * (f64::from(first.0) - 0.5) * f64::from(length);
+        let p0y = f64::from(t + b) * 0.5 - f64::from(cos) * (f64::from(first.0) - 0.5) * f64::from(length);
+        let dt_dx = ux / f64::from(view.sx);
+        let dt_dy = uy / f64::from(view.sy);
+        let t_origin = (-f64::from(view.tx) / f64::from(view.sx) - p0x) * ux + (-f64::from(view.ty) / f64::from(view.sy) - p0y) * uy;
+        Some(Self { table, solid, all_opaque, dt_dx, dt_dy, t_origin })
     }
-    let scale_len = f64::from(span) * f64::from(length);
-    let ux = f64::from(sin) / scale_len;
-    let uy = -f64::from(cos) / scale_len;
-    let p0x = f64::from(l + r) * 0.5 + f64::from(sin) * (f64::from(first.0) - 0.5) * f64::from(length);
-    let p0y = f64::from(t + b) * 0.5 - f64::from(cos) * (f64::from(first.0) - 0.5) * f64::from(length);
-    let dt_dx = ux / f64::from(view.sx);
-    let dt_dy = uy / f64::from(view.sy);
-    let t_origin = (-f64::from(view.tx) / f64::from(view.sx) - p0x) * ux + (-f64::from(view.ty) / f64::from(view.sy) - p0y) * uy;
-    let (mw, mh) = (map.width() as i64, map.height() as i64);
-    let stride = map.width() as usize;
-    let dst = map.data_mut().as_chunks_mut::<4>().0;
-    let mask_data = mask.map(Mask::data);
-    let rows = runs.rows();
-    let r0 = rows.start.max(0);
-    let r1 = rows.end.min(mh);
-    let ramp_max = (RAMP - 1) as f64;
-    let blend_grad_span = |dst_span: &mut [[u8; 4]], start_x: usize, row_t: f64, cov: f32| {
-        if dt_dx == 0. {
+
+    #[inline(always)]
+    fn blend_span(&self, dst_span: &mut [[u8; 4]], start_x: usize, row_t: f64, cov: f32) {
+        if !(cov > 0.) {
+            return;
+        }
+        let ramp_max = (GRADIENT_RAMP - 1) as f64;
+        if self.dt_dx == 0. {
             let idx = (row_t.clamp(0., 1.) * ramp_max + 0.5) as usize;
-            let src = table[idx];
-            let eff = if cov == 1. { src } else { src.map(|v| v * cov) };
+            let s = self.table[idx];
+            let eff = [s[0] * LEVEL * cov, s[1] * LEVEL * cov, s[2] * LEVEL * cov, s[3] * cov];
             blend_solid_span(dst_span, eff);
             return;
         }
-        let mut t = row_t + (start_x as f64 + 0.5) * dt_dx;
-        if all_opaque && cov >= 1. {
-            for pixel in dst_span {
-                let idx = (t.clamp(0., 1.) * ramp_max + 0.5) as usize;
-                *pixel = solid_table[idx];
-                t += dt_dx;
+        let mut t = row_t + (start_x as f64 + 0.5) * self.dt_dx;
+        if cov >= 1. {
+            if self.all_opaque {
+                for pixel in dst_span {
+                    let idx = (t.clamp(0., 1.) * ramp_max + 0.5) as usize;
+                    *pixel = self.solid[idx];
+                    t += self.dt_dx;
+                }
+            } else {
+                for pixel in dst_span {
+                    let idx = (t.clamp(0., 1.) * ramp_max + 0.5) as usize;
+                    let src = self.table[idx];
+                    if src[3] > 0. {
+                        if src[3] >= 1. || *pixel == [0; 4] {
+                            *pixel = self.solid[idx];
+                        } else {
+                            let inv = 1. - src[3];
+                            pixel[0] = round_channel((src[0] + f32::from(pixel[0]) * inv).min(255.));
+                            pixel[1] = round_channel((src[1] + f32::from(pixel[1]) * inv).min(255.));
+                            pixel[2] = round_channel((src[2] + f32::from(pixel[2]) * inv).min(255.));
+                            pixel[3] = round_channel((src[3] * 255. + f32::from(pixel[3]) * inv).min(255.));
+                        }
+                    }
+                    t += self.dt_dx;
+                }
             }
         } else {
             for pixel in dst_span {
                 let idx = (t.clamp(0., 1.) * ramp_max + 0.5) as usize;
-                let src = table[idx];
-                let eff = if cov == 1. { src } else { src.map(|v| v * cov) };
-                if eff[3] > 0. {
-                    if eff[3] >= 1. {
-                        *pixel = eff.map(|v| round_channel((v * 255.).min(255.)));
-                    } else {
-                        let inv = 1. - eff[3];
-                        pixel[0] = round_channel((eff[0] * 255. + f32::from(pixel[0]) * inv).min(255.));
-                        pixel[1] = round_channel((eff[1] * 255. + f32::from(pixel[1]) * inv).min(255.));
-                        pixel[2] = round_channel((eff[2] * 255. + f32::from(pixel[2]) * inv).min(255.));
-                        pixel[3] = round_channel((eff[3] * 255. + f32::from(pixel[3]) * inv).min(255.));
-                    }
+                let src = self.table[idx];
+                let a = src[3] * cov;
+                if a > 0. {
+                    let inv = 1. - a;
+                    pixel[0] = round_channel((src[0] * cov + f32::from(pixel[0]) * inv).min(255.));
+                    pixel[1] = round_channel((src[1] * cov + f32::from(pixel[1]) * inv).min(255.));
+                    pixel[2] = round_channel((src[2] * cov + f32::from(pixel[2]) * inv).min(255.));
+                    pixel[3] = round_channel((a * 255. + f32::from(pixel[3]) * inv).min(255.));
                 }
-                t += dt_dx;
+                t += self.dt_dx;
             }
         }
-    };
-    for row in r0..r1 {
-        let row_runs = runs.row(row);
-        if row_runs.is_empty() {
-            continue;
+    }
+
+    #[inline(always)]
+    fn blend_masked(&self, dst_row: &mut [[u8; 4]], mask_row: Option<&[u8]>, start: usize, end: usize, row_t: f64, cov: f32) {
+        if start >= end || !(cov > 0.) {
+            return;
         }
-        let row_t = t_origin + (row as f64 + 0.5) * dt_dy;
-        let row_base = row as usize * stride;
-        let dst_row = &mut dst[row_base..row_base + stride];
-        match mask_data {
-            None => {
-                for run in row_runs {
-                    let start = run.start.clamp(0, mw) as usize;
-                    let end = run.end.clamp(0, mw) as usize;
-                    if start < end {
-                        blend_grad_span(&mut dst_row[start..end], start, row_t, run.value);
-                    }
-                }
-            }
-            Some(mask_bytes) => {
-                let mask_row = &mask_bytes[row_base..row_base + stride];
-                for run in row_runs {
-                    let start = run.start.clamp(0, mw) as usize;
-                    let end = run.end.clamp(0, mw) as usize;
-                    if start >= end {
-                        continue;
-                    }
-                    let mut x = start;
-                    while x < end {
-                        while x < end && mask_row[x] == 0 {
-                            x += 1;
-                        }
-                        if x >= end {
-                            break;
-                        }
-                        let seg = x;
-                        let m = mask_row[x];
+        match mask_row {
+            None => self.blend_span(&mut dst_row[start..end], start, row_t, cov),
+            Some(mask_row) => {
+                let mut x = start;
+                while x < end {
+                    while x < end && mask_row[x] == 0 {
                         x += 1;
-                        while x < end && mask_row[x] == m {
-                            x += 1;
-                        }
-                        let cov = if m == 255 { run.value } else { run.value * (f32::from(m) * LEVEL) };
-                        blend_grad_span(&mut dst_row[seg..x], seg, row_t, cov);
                     }
+                    if x >= end {
+                        break;
+                    }
+                    let seg = x;
+                    let m = mask_row[x];
+                    x += 1;
+                    while x < end && mask_row[x] == m {
+                        x += 1;
+                    }
+                    let c = if m == 255 { cov } else { cov * BYTE_PART[usize::from(m)] };
+                    self.blend_span(&mut dst_row[seg..x], seg, row_t, c);
                 }
             }
         }
     }
 }
 
-fn draw_path(map: &mut Pixmap, drawn: &Contours, bounds: &Bounds<Pixels>, area: &Bounds<Pixels>, ink: &Ink, view: Transform, mask: Option<&Mask>) {
+fn fill_runs_gradient_ramp(map: &mut Pixmap, runs: &Runs, ramp: &GradientRamp, mask: Option<&[u8]>) {
+    let (mw, mh) = (map.width() as i64, map.height() as i64);
+    let stride = map.width() as usize;
+    let dst = map.data_mut().as_chunks_mut::<4>().0;
+    let rows = runs.rows();
+    let r0 = rows.start.max(0);
+    let r1 = rows.end.min(mh);
+    for row in r0..r1 {
+        let row_runs = runs.row(row);
+        if row_runs.is_empty() {
+            continue;
+        }
+        let row_t = ramp.t_origin + (row as f64 + 0.5) * ramp.dt_dy;
+        let row_base = row as usize * stride;
+        let dst_row = &mut dst[row_base..row_base + stride];
+        let mask_row = mask.map(|bytes| &bytes[row_base..row_base + stride]);
+        for run in row_runs {
+            let start = run.start.clamp(0, mw) as usize;
+            let end = run.end.clamp(0, mw) as usize;
+            if start < end {
+                ramp.blend_masked(dst_row, mask_row, start, end, row_t, run.value);
+            }
+        }
+    }
+}
+
+fn fill_runs_gradient(map: &mut Pixmap, runs: &Runs, bounds: &Bounds<Pixels>, angle: f32, stops: &[Stop], view: Transform, mask: Option<&[u8]>) {
+    let Some(last) = stops.last() else { return };
+    let Some(ramp) = GradientRamp::new(bounds, angle, stops, view) else {
+        return fill_runs_solid(map, runs, channels(last.1), mask);
+    };
+    fill_runs_gradient_ramp(map, runs, &ramp, mask);
+}
+
+fn fill_rect_solid_pixels(dst: &mut [[u8; 4]], width: usize, height: usize, [l, t, r, b]: [f32; 4], [cr, cg, cb, ca]: [f32; 4], view: Transform, mask: Option<&[u8]>, clip_box: Option<[i32; 4]>, rows: &[[i32; 4]]) {
+    if !(ca > 0.) || r <= l || b <= t {
+        return;
+    }
+    let [cx0, cy0, cx1, cy1] = clip_box.map_or([0, 0, width as i32, height as i32], |[a, b, c, d]| [a.max(0), b.max(0), c.min(width as i32), d.min(height as i32)]);
+    if cx0 >= cx1 || cy0 >= cy1 {
+        return;
+    }
+    let dx0 = (l * view.sx + view.tx).max(cx0 as f32);
+    let dx1 = (r * view.sx + view.tx).min(cx1 as f32);
+    if dx1 <= dx0 {
+        return;
+    }
+    let x0 = dx0.floor() as usize;
+    let x1 = (dx1.ceil() as usize).min(cx1 as usize);
+    if x0 >= x1 {
+        return;
+    }
+    let src = [cr * ca, cg * ca, cb * ca, ca];
+    let dy0 = t * view.sy + view.ty;
+    let dy1 = b * view.sy + view.ty;
+    let mut paint_band = |band_top: f32, band_bottom: f32| {
+        let top = band_top.max(cy0 as f32);
+        let bottom = band_bottom.min(cy1 as f32);
+        if bottom <= top {
+            return;
+        }
+        let y0 = top.floor() as usize;
+        let y1 = (bottom.ceil() as usize).min(cy1 as usize);
+        for y in y0..y1 {
+            let cov_y = (((y + 1) as f32).min(bottom) - (y as f32).max(top)).clamp(0., 1.);
+            if !(cov_y > 0.) {
+                continue;
+            }
+            let row_base = y * width;
+            let dst_row = &mut dst[row_base..row_base + width];
+            let mask_row = mask.map(|bytes| &bytes[row_base..row_base + width]);
+            if x0 + 1 == x1 {
+                let cov_x = (((x0 + 1) as f32).min(dx1) - (x0 as f32).max(dx0)).clamp(0., 1.);
+                blend_masked_solid(dst_row, mask_row, x0, x1, src, cov_x * cov_y);
+            } else {
+                let cov_l = ((x0 + 1) as f32 - dx0).clamp(0., 1.);
+                let cov_r = (dx1 - (x1 - 1) as f32).clamp(0., 1.);
+                if cov_l == 1. && cov_r == 1. {
+                    blend_masked_solid(dst_row, mask_row, x0, x1, src, cov_y);
+                } else {
+                    if cov_l > 0. {
+                        blend_masked_solid(dst_row, mask_row, x0, x0 + 1, src, cov_l * cov_y);
+                    }
+                    if x0 + 1 < x1 - 1 {
+                        blend_masked_solid(dst_row, mask_row, x0 + 1, x1 - 1, src, cov_y);
+                    }
+                    if cov_r > 0. {
+                        blend_masked_solid(dst_row, mask_row, x1 - 1, x1, src, cov_r * cov_y);
+                    }
+                }
+            }
+        }
+    };
+    if rows.is_empty() {
+        paint_band(dy0, dy1);
+    } else {
+        for &[_, up, _, down] in rows {
+            paint_band(dy0.max(up as f32), dy1.min(down as f32));
+        }
+    }
+}
+
+fn fill_rect_gradient_ramp(dst: &mut [[u8; 4]], width: usize, height: usize, [l, t, r, b]: [f32; 4], ramp: &GradientRamp, view: Transform, mask: Option<&[u8]>, clip_box: Option<[i32; 4]>, rows: &[[i32; 4]]) {
+    if r <= l || b <= t {
+        return;
+    }
+    let [cx0, cy0, cx1, cy1] = clip_box.map_or([0, 0, width as i32, height as i32], |[a, b, c, d]| [a.max(0), b.max(0), c.min(width as i32), d.min(height as i32)]);
+    if cx0 >= cx1 || cy0 >= cy1 {
+        return;
+    }
+    let dx0 = (l * view.sx + view.tx).max(cx0 as f32);
+    let dx1 = (r * view.sx + view.tx).min(cx1 as f32);
+    if dx1 <= dx0 {
+        return;
+    }
+    let x0 = dx0.floor() as usize;
+    let x1 = (dx1.ceil() as usize).min(cx1 as usize);
+    if x0 >= x1 {
+        return;
+    }
+    let dy0 = t * view.sy + view.ty;
+    let dy1 = b * view.sy + view.ty;
+    let mut paint_band = |band_top: f32, band_bottom: f32| {
+        let top = band_top.max(cy0 as f32);
+        let bottom = band_bottom.min(cy1 as f32);
+        if bottom <= top {
+            return;
+        }
+        let y0 = top.floor() as usize;
+        let y1 = (bottom.ceil() as usize).min(cy1 as usize);
+        for y in y0..y1 {
+            let cov_y = (((y + 1) as f32).min(bottom) - (y as f32).max(top)).clamp(0., 1.);
+            if !(cov_y > 0.) {
+                continue;
+            }
+            let row_t = ramp.t_origin + (y as f64 + 0.5) * ramp.dt_dy;
+            let row_base = y * width;
+            let dst_row = &mut dst[row_base..row_base + width];
+            let mask_row = mask.map(|bytes| &bytes[row_base..row_base + width]);
+            if x0 + 1 == x1 {
+                let cov_x = (((x0 + 1) as f32).min(dx1) - (x0 as f32).max(dx0)).clamp(0., 1.);
+                ramp.blend_masked(dst_row, mask_row, x0, x1, row_t, cov_x * cov_y);
+            } else {
+                let cov_l = ((x0 + 1) as f32 - dx0).clamp(0., 1.);
+                let cov_r = (dx1 - (x1 - 1) as f32).clamp(0., 1.);
+                if cov_l == 1. && cov_r == 1. {
+                    ramp.blend_masked(dst_row, mask_row, x0, x1, row_t, cov_y);
+                } else {
+                    if cov_l > 0. {
+                        ramp.blend_masked(dst_row, mask_row, x0, x0 + 1, row_t, cov_l * cov_y);
+                    }
+                    if x0 + 1 < x1 - 1 {
+                        ramp.blend_masked(dst_row, mask_row, x0 + 1, x1 - 1, row_t, cov_y);
+                    }
+                    if cov_r > 0. {
+                        ramp.blend_masked(dst_row, mask_row, x1 - 1, x1, row_t, cov_r * cov_y);
+                    }
+                }
+            }
+        }
+    };
+    if rows.is_empty() {
+        paint_band(dy0, dy1);
+    } else {
+        for &[_, up, _, down] in rows {
+            paint_band(dy0.max(up as f32), dy1.min(down as f32));
+        }
+    }
+}
+
+fn fill_rect_ink(map: &mut Pixmap, rect_edges: [f32; 4], bounds: &Bounds<Pixels>, ink: &Ink, view: Transform, mask: Option<&[u8]>, clip_box: Option<[i32; 4]>, rows: &[[i32; 4]]) {
+    let (width, height) = (map.width() as usize, map.height() as usize);
+    let dst = map.data_mut().as_chunks_mut::<4>().0;
+    match ink {
+        Ink::Solid(color) => fill_rect_solid_pixels(dst, width, height, rect_edges, channels(*color), view, mask, clip_box, rows),
+        Ink::Gradient(angle, stops) => {
+            let Some(last) = stops.last() else { return };
+            let Some(ramp) = GradientRamp::new(bounds, *angle, stops, view) else {
+                return fill_rect_solid_pixels(dst, width, height, rect_edges, channels(last.1), view, mask, clip_box, rows);
+            };
+            fill_rect_gradient_ramp(dst, width, height, rect_edges, &ramp, view, mask, clip_box, rows);
+        }
+    }
+}
+
+fn fill_rect_border_solid(map: &mut Pixmap, outer: [f32; 4], inner: [f32; 4], [cr, cg, cb, ca]: [f32; 4], view: Transform, mask: Option<&[u8]>, clip_box: Option<[i32; 4]>) {
+    if !(ca > 0.) {
+        return;
+    }
+    let (width, height) = (map.width() as usize, map.height() as usize);
+    let [cx0, cy0, cx1, cy1] = clip_box.map_or([0, 0, width as i32, height as i32], |[a, b, c, d]| [a.max(0), b.max(0), c.min(width as i32), d.min(height as i32)]);
+    if cx0 >= cx1 || cy0 >= cy1 {
+        return;
+    }
+    let [ol, ot, or, ob] = [outer[0] * view.sx + view.tx, outer[1] * view.sy + view.ty, outer[2] * view.sx + view.tx, outer[3] * view.sy + view.ty];
+    let [il, it, ir, ib] = [inner[0] * view.sx + view.tx, inner[1] * view.sy + view.ty, inner[2] * view.sx + view.tx, inner[3] * view.sy + view.ty];
+    let x0 = (ol.floor() as i32).max(cx0).min(cx1) as usize;
+    let x1 = (or.ceil() as i32).max(cx0).min(cx1) as usize;
+    let y0 = (ot.floor() as i32).max(cy0).min(cy1) as usize;
+    let y1 = (ob.ceil() as i32).max(cy0).min(cy1) as usize;
+    if x0 >= x1 || y0 >= y1 {
+        return;
+    }
+    let src = [cr * ca, cg * ca, cb * ca, ca];
+    let dst = map.data_mut().as_chunks_mut::<4>().0;
+    for y in y0..y1 {
+        let cov_oy = (((y + 1) as f32).min(ob) - (y as f32).max(ot)).clamp(0., 1.);
+        if !(cov_oy > 0.) {
+            continue;
+        }
+        let cov_iy = (((y + 1) as f32).min(ib) - (y as f32).max(it)).clamp(0., 1.);
+        let row_base = y * width;
+        let dst_row = &mut dst[row_base..row_base + width];
+        let mask_row = mask.map(|bytes| &bytes[row_base..row_base + width]);
+        if cov_iy == 0. {
+            let lx = ol.max(cx0 as f32);
+            let rx = or.min(cx1 as f32);
+            if x0 + 1 == x1 {
+                let cov_x = (((x0 + 1) as f32).min(rx) - (x0 as f32).max(lx)).clamp(0., 1.);
+                blend_masked_solid(dst_row, mask_row, x0, x1, src, cov_x * cov_oy);
+            } else {
+                let cov_l = ((x0 + 1) as f32 - lx).clamp(0., 1.);
+                let cov_r = (rx - (x1 - 1) as f32).clamp(0., 1.);
+                if cov_l == 1. && cov_r == 1. {
+                    blend_masked_solid(dst_row, mask_row, x0, x1, src, cov_oy);
+                } else {
+                    blend_masked_solid(dst_row, mask_row, x0, x0 + 1, src, cov_l * cov_oy);
+                    blend_masked_solid(dst_row, mask_row, x0 + 1, x1 - 1, src, cov_oy);
+                    blend_masked_solid(dst_row, mask_row, x1 - 1, x1, src, cov_r * cov_oy);
+                }
+            }
+            continue;
+        }
+        let inner_x0 = (il.ceil() as i32).clamp(x0 as i32, x1 as i32) as usize;
+        let inner_x1 = (ir.floor() as i32).clamp(inner_x0 as i32, x1 as i32) as usize;
+        let paint_px = |dst_row: &mut [[u8; 4]], px: usize| {
+            let cov_ox = (((px + 1) as f32).min(or) - (px as f32).max(ol)).clamp(0., 1.);
+            let cov_ix = (((px + 1) as f32).min(ir) - (px as f32).max(il)).clamp(0., 1.);
+            let cov = (cov_ox * cov_oy - cov_ix * cov_iy).max(0.);
+            if cov > 0. {
+                blend_masked_solid(dst_row, mask_row, px, px + 1, src, cov);
+            }
+        };
+        if cov_iy >= 1. && cov_oy >= 1. {
+            let left_solid_start = (ol.ceil() as i32).clamp(x0 as i32, inner_x0 as i32) as usize;
+            let left_solid_end = (il.floor() as i32).clamp(left_solid_start as i32, inner_x0 as i32) as usize;
+            for px in x0..left_solid_start {
+                paint_px(dst_row, px);
+            }
+            blend_masked_solid(dst_row, mask_row, left_solid_start, left_solid_end, src, 1.);
+            for px in left_solid_end..inner_x0 {
+                paint_px(dst_row, px);
+            }
+            let right_solid_start = (ir.ceil() as i32).clamp(inner_x1 as i32, x1 as i32) as usize;
+            let right_solid_end = (or.floor() as i32).clamp(right_solid_start as i32, x1 as i32) as usize;
+            for px in inner_x1..right_solid_start {
+                paint_px(dst_row, px);
+            }
+            blend_masked_solid(dst_row, mask_row, right_solid_start, right_solid_end, src, 1.);
+            for px in right_solid_end..x1 {
+                paint_px(dst_row, px);
+            }
+        } else {
+            for px in x0..inner_x0 {
+                paint_px(dst_row, px);
+            }
+            let mid_cov = (cov_oy - cov_iy).max(0.);
+            if mid_cov > 0. {
+                blend_masked_solid(dst_row, mask_row, inner_x0, inner_x1, src, mid_cov);
+            }
+            for px in inner_x1..x1 {
+                paint_px(dst_row, px);
+            }
+        }
+    }
+}
+
+fn for_rounded_runs(
+    width: usize,
+    height: usize,
+    [l, t, r, b]: [f32; 4],
+    radii: [f32; 4],
+    inner: Option<([f32; 4], [f32; 4])>,
+    view: Transform,
+    clip_box: Option<[i32; 4]>,
+    mut emit: impl FnMut(&Runs),
+) {
+    if r <= l || b <= t || view.sx <= 0. || view.sy <= 0. {
+        return;
+    }
+    let [cx0, cy0, cx1, cy1] = clip_box.map_or([0, 0, width as i64, height as i64], |[a, b, c, d]| [i64::from(a).max(0), i64::from(b).max(0), i64::from(c).min(width as i64), i64::from(d).min(height as i64)]);
+    if cx0 >= cx1 || cy0 >= cy1 {
+        return;
+    }
+    let dl = f64::from(l) * f64::from(view.sx) + f64::from(view.tx);
+    let dt = f64::from(t) * f64::from(view.sy) + f64::from(view.ty);
+    let dr = f64::from(r) * f64::from(view.sx) + f64::from(view.tx);
+    let db = f64::from(b) * f64::from(view.sy) + f64::from(view.ty);
+    let x0 = ((dl.floor() as i64) - 1).clamp(cx0, cx1);
+    let y0 = ((dt.floor() as i64) - 1).clamp(cy0, cy1);
+    let x1 = ((dr.ceil() as i64) + 1).clamp(x0, cx1);
+    let y1 = ((db.ceil() as i64) + 1).clamp(y0, cy1);
+    if x0 >= x1 || y0 >= y1 {
+        return;
+    }
+    let most = ((r - l).min(b - t) / 2.).max(0.);
+    let radii = radii.map(|v| v.clamp(0., most));
+    let isotropic = (view.sx - view.sy).abs() <= 1e-2 * view.sx.max(view.sy);
+    if !isotropic {
+        let place = PixelPlace { a: f64::from(view.sx), b: 0., c: 0., d: f64::from(view.sy), tx: f64::from(view.tx), ty: f64::from(view.ty) };
+        let unit = f64::from(view.sx.max(view.sy));
+        let area = Area { columns: x0..x1, rows: y0..y1 };
+        let runs = match inner {
+            None => path_coverage(&rounded_elements([l, t, r, b], radii), false, &place, unit, &area),
+            Some((in_rect, in_radii)) => {
+                let mut elements = Vec::with_capacity(20);
+                elements.extend_from_slice(&rounded_elements([l, t, r, b], radii));
+                elements.extend_from_slice(&rounded_elements(in_rect, in_radii));
+                path_coverage(&elements, true, &place, unit, &area)
+            }
+        };
+        if !runs.is_empty() {
+            emit(&runs);
+        }
+        return;
+    }
+    let scale = f64::from((view.sx + view.sy) * 0.5);
+    let middle = [(dl + dr) * 0.5, (dt + db) * 0.5];
+    let outer_size = [dr - dl, db - dt];
+    let identity = PixelPlace { a: 1., b: 0., c: 0., d: 1., tx: 0., ty: 0. };
+    let inner_info = inner.map(|([il, it, ir, ib], irad)| {
+        let idl = f64::from(il) * f64::from(view.sx) + f64::from(view.tx);
+        let idt = f64::from(it) * f64::from(view.sy) + f64::from(view.ty);
+        let idr = f64::from(ir) * f64::from(view.sx) + f64::from(view.tx);
+        let idb = f64::from(ib) * f64::from(view.sy) + f64::from(view.ty);
+        let imost = ((ir - il).min(ib - it) / 2.).max(0.);
+        ([(idl + idr) * 0.5, (idt + idb) * 0.5], [idr - idl, idb - idt], irad.map(|v| f64::from(v.clamp(0., imost)) * scale))
+    });
+    let dev_radii = radii.map(|v| f64::from(v) * scale);
+    let uniform = dev_radii == [dev_radii[0]; 4] && inner_info.is_none_or(|(_, _, ir)| ir == [ir[0]; 4]);
+    if uniform {
+        let area = Area { columns: x0..x1, rows: y0..y1 };
+        let outer = Round { middle, size: outer_size, radius: dev_radii[0], corners: [dev_radii[0] > 0.; 4], unit: 1., continuous: false };
+        let inner_round = inner_info.map(|(im, isize, ir)| Round { middle: im, size: isize, radius: ir[0], corners: [ir[0] > 0.; 4], unit: 1., continuous: false });
+        let runs = round_coverage(&area, &identity, &outer, inner_round.as_ref());
+        if !runs.is_empty() {
+            emit(&runs);
+        }
+        return;
+    }
+    let mx = ((middle[0] - 0.5).ceil() as i64).clamp(x0, x1);
+    let my = ((middle[1] - 0.5).ceil() as i64).clamp(y0, y1);
+    for (left, right, top, bottom, corner) in [(x0, mx, y0, my, 0), (mx, x1, y0, my, 1), (x0, mx, my, y1, 3), (mx, x1, my, y1, 2)] {
+        if left >= right || top >= bottom {
+            continue;
+        }
+        let area = Area { columns: left..right, rows: top..bottom };
+        let radius = dev_radii[corner];
+        let outer = Round { middle, size: outer_size, radius, corners: [radius > 0.; 4], unit: 1., continuous: false };
+        let inner_round = inner_info.map(|(im, isize, ir)| Round { middle: im, size: isize, radius: ir[corner], corners: [ir[corner] > 0.; 4], unit: 1., continuous: false });
+        let runs = round_coverage(&area, &identity, &outer, inner_round.as_ref());
+        if !runs.is_empty() {
+            emit(&runs);
+        }
+    }
+}
+
+fn rounded_middle_rows(height: usize, [l, t, r, b]: [f32; 4], radii: [f32; 4], view: Transform, clip_box: Option<[i32; 4]>) -> Option<[i32; 4]> {
+    let [cx0, cy0, cx1, cy1] = clip_box.map_or([0, 0, i32::MAX, height as i32], |[a, b, c, d]| [a.max(0), b.max(0), c, d.min(height as i32)]);
+    if cx0 >= cx1 || cy0 >= cy1 {
+        return None;
+    }
+    let most = ((r - l).min(b - t) / 2.).max(0.);
+    let [tl, tr, br, bl] = radii.map(|v| v.clamp(0., most));
+    let top_cut = ((t + tl.max(tr)) * view.sy + view.ty).ceil() as i32;
+    let bot_cut = ((b - bl.max(br)) * view.sy + view.ty).floor() as i32;
+    let mid_y0 = top_cut.max(cy0);
+    let mid_y1 = bot_cut.min(cy1);
+    (mid_y1 - mid_y0 >= 64).then_some([cx0, mid_y0, cx1, mid_y1])
+}
+
+fn fill_rounded_solid_pixels(dst: &mut [[u8; 4]], width: usize, height: usize, rect_edges: [f32; 4], radii: [f32; 4], rgba: [f32; 4], view: Transform, mask: Option<&[u8]>, clip_box: Option<[i32; 4]>) {
+    if !(rgba[3] > 0.) || rect_edges[2] <= rect_edges[0] || rect_edges[3] <= rect_edges[1] {
+        return;
+    }
+    if radii == [0.; 4] {
+        fill_rect_solid_pixels(dst, width, height, rect_edges, rgba, view, mask, clip_box, &[]);
+        return;
+    }
+    if let Some([cx0, mid_y0, cx1, mid_y1]) = rounded_middle_rows(height, rect_edges, radii, view, clip_box) {
+        let [bx0, by0, bx1, by1] = clip_box.map_or([0, 0, width as i32, height as i32], |[a, b, c, d]| [a.max(0), b.max(0), c.min(width as i32), d.min(height as i32)]);
+        let top_box = [bx0, by0, bx1, mid_y0];
+        let bot_box = [bx0, mid_y1, bx1, by1];
+        if top_box[1] < top_box[3] {
+            for_rounded_runs(width, height, rect_edges, radii, None, view, Some(top_box), |runs| {
+                fill_runs_solid_pixels(dst, width, height, runs, rgba, mask);
+            });
+        }
+        fill_rect_solid_pixels(dst, width, height, rect_edges, rgba, view, mask, Some([cx0.min(bx1), mid_y0, cx1.min(bx1), mid_y1]), &[]);
+        if bot_box[1] < bot_box[3] {
+            for_rounded_runs(width, height, rect_edges, radii, None, view, Some(bot_box), |runs| {
+                fill_runs_solid_pixels(dst, width, height, runs, rgba, mask);
+            });
+        }
+        return;
+    }
+    for_rounded_runs(width, height, rect_edges, radii, None, view, clip_box, |runs| {
+        fill_runs_solid_pixels(dst, width, height, runs, rgba, mask);
+    });
+}
+
+fn draw_rounded_solid(map: &mut Pixmap, rect_edges: [f32; 4], radii: [f32; 4], rgba: [f32; 4], view: Transform, mask: Option<&[u8]>, clip_box: Option<[i32; 4]>) {
+    let (width, height) = (map.width() as usize, map.height() as usize);
+    fill_rounded_solid_pixels(map.data_mut().as_chunks_mut::<4>().0, width, height, rect_edges, radii, rgba, view, mask, clip_box);
+}
+
+fn draw_rounded_ink(map: &mut Pixmap, rect_edges: [f32; 4], radii: [f32; 4], bounds: &Bounds<Pixels>, ink: &Ink, view: Transform, mask: Option<&[u8]>, clip_box: Option<[i32; 4]>) {
+    if rect_edges[2] <= rect_edges[0] || rect_edges[3] <= rect_edges[1] {
+        return;
+    }
+    if let Ink::Solid(color) = ink {
+        draw_rounded_solid(map, rect_edges, radii, channels(*color), view, mask, clip_box);
+        return;
+    }
+    let Ink::Gradient(angle, stops) = ink else { return };
+    let Some(last) = stops.last() else { return };
+    let Some(ramp) = GradientRamp::new(bounds, *angle, stops, view) else {
+        draw_rounded_solid(map, rect_edges, radii, channels(last.1), view, mask, clip_box);
+        return;
+    };
+    let (width, height) = (map.width() as usize, map.height() as usize);
+    if radii == [0.; 4] {
+        fill_rect_gradient_ramp(map.data_mut().as_chunks_mut::<4>().0, width, height, rect_edges, &ramp, view, mask, clip_box, &[]);
+        return;
+    }
+    if let Some([cx0, mid_y0, cx1, mid_y1]) = rounded_middle_rows(height, rect_edges, radii, view, clip_box) {
+        let [bx0, by0, bx1, by1] = clip_box.map_or([0, 0, width as i32, height as i32], |[a, b, c, d]| [a.max(0), b.max(0), c.min(width as i32), d.min(height as i32)]);
+        let top_box = [bx0, by0, bx1, mid_y0];
+        let bot_box = [bx0, mid_y1, bx1, by1];
+        if top_box[1] < top_box[3] {
+            for_rounded_runs(width, height, rect_edges, radii, None, view, Some(top_box), |runs| {
+                fill_runs_gradient_ramp(map, runs, &ramp, mask);
+            });
+        }
+        fill_rect_gradient_ramp(map.data_mut().as_chunks_mut::<4>().0, width, height, rect_edges, &ramp, view, mask, Some([cx0.min(bx1), mid_y0, cx1.min(bx1), mid_y1]), &[]);
+        if bot_box[1] < bot_box[3] {
+            for_rounded_runs(width, height, rect_edges, radii, None, view, Some(bot_box), |runs| {
+                fill_runs_gradient_ramp(map, runs, &ramp, mask);
+            });
+        }
+        return;
+    }
+    for_rounded_runs(width, height, rect_edges, radii, None, view, clip_box, |runs| {
+        fill_runs_gradient_ramp(map, runs, &ramp, mask);
+    });
+}
+
+fn draw_rounded_border(map: &mut Pixmap, outer: [f32; 4], radii: [f32; 4], inner: Option<([f32; 4], [f32; 4])>, rgba: [f32; 4], view: Transform, mask: Option<&[u8]>, clip_box: Option<[i32; 4]>) {
+    if !(rgba[3] > 0.) || outer[2] <= outer[0] || outer[3] <= outer[1] {
+        return;
+    }
+    if radii == [0.; 4] {
+        match inner {
+            None => draw_rounded_solid(map, outer, radii, rgba, view, mask, clip_box),
+            Some((in_rect, _)) => fill_rect_border_solid(map, outer, in_rect, rgba, view, mask, clip_box),
+        }
+        return;
+    }
+    let (width, height) = (map.width() as usize, map.height() as usize);
+    for_rounded_runs(width, height, outer, radii, inner, view, clip_box, |runs| {
+        fill_runs_solid(map, runs, rgba, mask);
+    });
+}
+
+fn rounded_alpha_mask(width: u32, height: u32, rect_edges: [f32; 4], radii: [f32; 4], scale_x: f32, scale_y: f32) -> Option<AlphaMask> {
+    let mut mask = AlphaMask::new(width as usize, height as usize)?;
+    let view = Transform::from_scale(scale_x, scale_y);
+    for_rounded_runs(width as usize, height as usize, rect_edges, radii, None, view, None, |runs| {
+        mask.fill_runs(runs);
+    });
+    Some(mask)
+}
+
+fn draw_path(map: &mut Pixmap, drawn: &Contours, bounds: &Bounds<Pixels>, area: &Bounds<Pixels>, ink: &Ink, view: Transform, mask: Option<&[u8]>, clip_box: Option<[i32; 4]>) {
     if let Ink::Solid(color) = ink
         && !(channels(*color)[3] > 0.)
     {
@@ -1912,10 +2583,14 @@ fn draw_path(map: &mut Pixmap, drawn: &Contours, bounds: &Bounds<Pixels>, area: 
     }
     let [al, at, ar, ab] = edges(area);
     let (mw, mh) = (map.width() as i64, map.height() as i64);
-    let x0 = ((al * view.sx + view.tx).floor() as i64 - 1).clamp(0, mw);
-    let y0 = ((at * view.sy + view.ty).floor() as i64 - 1).clamp(0, mh);
-    let x1 = ((ar * view.sx + view.tx).ceil() as i64 + 1).clamp(x0, mw);
-    let y1 = ((ab * view.sy + view.ty).ceil() as i64 + 1).clamp(y0, mh);
+    let [cx0, cy0, cx1, cy1] = clip_box.map_or([0, 0, mw, mh], |[a, b, c, d]| [i64::from(a).max(0), i64::from(b).max(0), i64::from(c).min(mw), i64::from(d).min(mh)]);
+    if cx0 >= cx1 || cy0 >= cy1 {
+        return;
+    }
+    let x0 = ((al * view.sx + view.tx).floor() as i64 - 1).clamp(cx0, cx1);
+    let y0 = ((at * view.sy + view.ty).floor() as i64 - 1).clamp(cy0, cy1);
+    let x1 = ((ar * view.sx + view.tx).ceil() as i64 + 1).clamp(x0, cx1);
+    let y1 = ((ab * view.sy + view.ty).ceil() as i64 + 1).clamp(y0, cy1);
     if x0 >= x1 || y0 >= y1 {
         return;
     }
@@ -1923,7 +2598,7 @@ fn draw_path(map: &mut Pixmap, drawn: &Contours, bounds: &Bounds<Pixels>, area: 
     if elements.is_empty() {
         return;
     }
-    let place = loom_render::pixels::Place {
+    let place = PixelPlace {
         a: f64::from(view.sx),
         b: f64::from(view.ky),
         c: f64::from(view.kx),
@@ -1932,16 +2607,16 @@ fn draw_path(map: &mut Pixmap, drawn: &Contours, bounds: &Bounds<Pixels>, area: 
         ty: f64::from(view.ty),
     };
     let unit = f64::from(view.sx.hypot(view.ky).max(view.kx.hypot(view.sy)));
-    let clip_area = loom_render::pixels::Area { columns: x0..x1, rows: y0..y1 };
+    let clip_area = Area { columns: x0..x1, rows: y0..y1 };
     let runs = match drawn.style {
-        PathStyleKey::Fill(even_odd) => loom_render::pixels::path_coverage(elements, even_odd, &place, unit, &clip_area),
+        PathStyleKey::Fill(even_odd) => path_coverage(elements, even_odd, &place, unit, &clip_area),
         PathStyleKey::Stroke { width, cap, join, miter } => {
             let pen = path_pen(f32::from_bits(width), f32::from_bits(miter), cap, join);
             if drawn.dash.is_empty() {
-                loom_render::pixels::stroke_coverage(elements, &pen, &[], 0., &place, unit, &clip_area)
+                stroke_coverage(elements, &pen, &[], 0., &place, unit, &clip_area)
             } else {
                 let dash: Vec<f64> = drawn.dash.iter().copied().map(f64::from).collect();
-                loom_render::pixels::stroke_coverage(elements, &pen, &dash, 0., &place, unit, &clip_area)
+                stroke_coverage(elements, &pen, &dash, 0., &place, unit, &clip_area)
             }
         }
     };
@@ -2044,11 +2719,7 @@ impl Bend<'_> {
         let source = map.data().as_chunks::<4>().0;
         let mut pixels = vec![0u8; width.checked_mul(height)?.checked_mul(4)?];
         let mask = if self.radii.iter().any(|r| *r > 0.) {
-            let mut path = PathBuilder::new();
-            rounded(&mut path, [0., -self.above, f32::from(self.source.size.width), self.height], self.radii);
-            let mut mask = Mask::new(width as u32, height as u32)?;
-            mask.fill_path(&path.finish()?, FillRule::Winding, true, Transform::from_scale(output_x, output_y));
-            Some(mask)
+            Some(rounded_alpha_mask(width as u32, height as u32, [0., -self.above, logical_width, self.height], self.radii, output_x, output_y)?)
         } else {
             None
         };
@@ -2064,6 +2735,10 @@ impl Bend<'_> {
             let bottom_row = &source[y1 * width..(y1 + 1) * width];
             let mask = mask.as_ref().map(|m| &m.data()[row * width..(row + 1) * width]);
             for (column, (pixel, x)) in line.as_chunks_mut::<4>().0.iter_mut().zip(&across).enumerate() {
+                let m = mask.map_or(255, |m| m[column]);
+                if m == 0 {
+                    continue;
+                }
                 let sx = center + x / scale - 0.5;
                 if sx <= -1. || sx >= width as f32 {
                     continue;
@@ -2076,7 +2751,7 @@ impl Bend<'_> {
                 }
                 let dx = sx - x0 as f32;
                 let [a, b, c, d] = corners.map(|corner| corner.map(f32::from));
-                let opacity = alpha * mask.map_or(1., |m| f32::from(m[column]) / 255.);
+                let opacity = if m == 255 { alpha } else { alpha * BYTE_PART[usize::from(m)] };
                 for i in 0..4 {
                     pixel[i] = round_channel(mix(mix(a[i], b[i], dx), mix(c[i], d[i], dx), dy) * opacity);
                 }
@@ -2191,23 +2866,56 @@ impl Reveal {
     }
 
     fn draw(&self, mut map: Pixmap, scale: f32) -> Option<Arc<RenderImage>> {
-        let [a, b, c, d, x, y] = self.matrix.map(|v| v * scale);
-        let mut path = PathBuilder::new();
-        if self.curve == CornerCurve::Circular {
-            rounded(&mut path, [0., 0., self.size[0], self.size[1]], [self.radius; 4]);
-        } else {
-            for [x, y] in self.corners::<33>().into_iter().flatten() {
-                if path.is_empty() { path.move_to(x, y) } else { path.line_to(x, y) }
-            }
-            path.close();
+        let (width, height) = (map.width(), map.height());
+        let [a, b, c, d, x, y] = self.matrix.map(|v| f64::from(v) * f64::from(scale));
+        let mut mask = AlphaMask::new(width as usize, height as usize)?;
+        let det = a * d - b * c;
+        if det != 0. && det.is_finite() {
+            let area = Area { columns: 0..width as i64, rows: 0..height as i64 };
+            let across = a.hypot(b);
+            let down = c.hypot(d);
+            let runs = if b == 0. && c == 0. && across > 0. && (across - down).abs() <= across * 1e-4 {
+                let inv_det = 1. / det;
+                let inverse = PixelPlace {
+                    a: d * inv_det,
+                    b: 0.,
+                    c: 0.,
+                    d: a * inv_det,
+                    tx: -d * x * inv_det,
+                    ty: -a * y * inv_det,
+                };
+                let outer = Round {
+                    middle: [f64::from(self.size[0]) * 0.5, f64::from(self.size[1]) * 0.5],
+                    size: [f64::from(self.size[0]), f64::from(self.size[1])],
+                    radius: f64::from(self.radius),
+                    corners: [self.radius > 0.; 4],
+                    unit: across,
+                    continuous: self.curve == CornerCurve::Continuous,
+                };
+                round_coverage(&area, &inverse, &outer, None)
+            } else {
+                let place = PixelPlace { a, b, c, d, tx: x, ty: y };
+                let unit = across.max(down);
+                if self.curve == CornerCurve::Circular {
+                    let elements = rounded_elements([0., 0., self.size[0], self.size[1]], [self.radius; 4]);
+                    path_coverage(&elements, false, &place, unit, &area)
+                } else {
+                    let mut elements = Vec::with_capacity(133);
+                    for (index, [px, py]) in self.corners::<33>().into_iter().flatten().enumerate() {
+                        let point = [f64::from(px), f64::from(py)];
+                        elements.push(if index == 0 { Element::Move(point) } else { Element::Line(point) });
+                    }
+                    elements.push(Element::Close);
+                    path_coverage(&elements, false, &place, unit, &area)
+                }
+            };
+            mask.fill_runs(&runs);
         }
-        let mut mask = Mask::new(map.width(), map.height())?;
-        mask.fill_path(&path.finish()?, FillRule::Winding, true, Transform::from_row(a, b, c, d, x, y));
         if self.inverted {
             mask.invert();
         }
-        map.apply_mask(&mask);
-        bitmap(map.width(), map.height(), map.take())
+        apply_alpha_mask(&mut map, mask.data());
+        bitmap(width, height, map.take())
     }
 }
 
@@ -3705,11 +4413,7 @@ mod tests {
         let source = map.data().as_chunks::<4>().0;
         let mut pixels = vec![0u8; width.checked_mul(height)?.checked_mul(4)?];
         let mask = if bend.radii.iter().any(|r| *r > 0.) {
-            let mut path = PathBuilder::new();
-            rounded(&mut path, [0., -bend.above, f32::from(bend.source.size.width), bend.height], bend.radii);
-            let mut mask = Mask::new(width as u32, height as u32)?;
-            mask.fill_path(&path.finish()?, FillRule::Winding, true, Transform::from_scale(output_x, output_y));
-            Some(mask)
+            Some(rounded_alpha_mask(width as u32, height as u32, [0., -bend.above, logical_width, bend.height], bend.radii, output_x, output_y)?)
         } else {
             None
         };
@@ -5772,29 +6476,27 @@ mod level {
         let view = Transform::identity();
         let even_odd = Contours::new(PathStyleKey::Fill(true), &square, &[]);
         let mut map = Pixmap::new(side, side).unwrap();
-        draw_path(&mut map, &even_odd, &bounds, &bounds, &Ink::Solid(rgba(0xff0000ff).into()), view, None);
+        draw_path(&mut map, &even_odd, &bounds, &bounds, &Ink::Solid(rgba(0xff0000ff).into()), view, None, None);
         assert_eq!(map.pixel(12, 12).unwrap().red(), 255);
         assert_eq!(map.pixel(32, 32).unwrap().alpha(), 0);
 
         let grad = Ink::Gradient(90., vec![(0., rgba(0xff0000ff).into()), (1., rgba(0x0000ffff).into())]);
         let mut gmap = Pixmap::new(side, side).unwrap();
-        draw_path(&mut gmap, &even_odd, &bounds, &bounds, &grad, view, None);
+        draw_path(&mut gmap, &even_odd, &bounds, &bounds, &grad, view, None, None);
         assert!(gmap.pixel(12, 32).unwrap().red() > gmap.pixel(52, 32).unwrap().red());
         assert!(gmap.pixel(52, 32).unwrap().blue() > gmap.pixel(12, 32).unwrap().blue());
 
-        let mut mask = Mask::new(side, side).unwrap();
-        let mut clip = PathBuilder::new();
-        rounded(&mut clip, [0., 0., 32., 64.], [0.; 4]);
-        mask.fill_path(&clip.finish().unwrap(), FillRule::Winding, true, view);
+        let mut mask = AlphaMask::filled(side as usize, side as usize).unwrap();
+        mask.intersect_rect(0., 0., 32., 64.);
         let mut mmap = Pixmap::new(side, side).unwrap();
-        draw_path(&mut mmap, &even_odd, &bounds, &bounds, &grad, view, Some(&mask));
+        draw_path(&mut mmap, &even_odd, &bounds, &bounds, &grad, view, Some(mask.data()), None);
         assert!(mmap.pixel(12, 32).unwrap().alpha() == 255);
         assert_eq!(mmap.pixel(52, 32).unwrap().alpha(), 0);
 
         let line = vec![Step::Move(8., 32.), Step::Line(56., 32.)];
         let dashed = Contours::new(PathStyleKey::Stroke { width: 4_f32.to_bits(), cap: 0, join: 0, miter: 4_f32.to_bits() }, &line, &[12., 12.]);
         let mut smap = Pixmap::new(side, side).unwrap();
-        draw_path(&mut smap, &dashed, &bounds, &bounds, &Ink::Solid(rgba(0x00ff0080).into()), view, None);
+        draw_path(&mut smap, &dashed, &bounds, &bounds, &Ink::Solid(rgba(0x00ff0080).into()), view, None, None);
         assert!(smap.pixel(14, 32).unwrap().alpha() > 0);
         assert_eq!(smap.pixel(26, 32).unwrap().alpha(), 0);
         assert!(smap.pixel(38, 32).unwrap().alpha() > 0);

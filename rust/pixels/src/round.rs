@@ -98,10 +98,53 @@ impl Round {
         };
         if self.continuous && self.radius() > 0.0 && self.corners.contains(&true) {
             let outer = within([2.0 * soft + slack[0], 2.0 * soft + slack[1]]);
-            let deep = most(2.0 * self.radius(), soft);
-            let down = if inverse.is_upright() && self.corners == [true; 4] { 2.0 * soft } else { -deep };
+            let r = self.radius();
+            let reach = CONTINUOUS_CORNER_REACH * r;
+            let deep = most(reach, soft);
+            let upright = inverse.is_upright() && self.corners == [true; 4];
+            if upright && self.unit > 0.0 {
+                let half = [self.size[0] / 2.0, self.size[1] / 2.0];
+                let from_y = (lines[1][1] + lines[1][2] - self.middle[1]).abs() - half[1];
+                let (out_x, in_x) = if from_y <= -reach - soft - slack[1] {
+                    (2.0 * soft, -soft)
+                } else if from_y >= 2.0 * soft + slack[1] {
+                    return [columns.start..columns.start, columns.start..columns.start];
+                } else {
+                    let mut o_lo = -reach;
+                    let mut o_hi = 2.0 * soft;
+                    for _ in 0..10 {
+                        let mid = 0.5 * (o_lo + o_hi);
+                        if continuous_distance([mid, from_y], half, r) >= soft {
+                            o_hi = mid;
+                        } else {
+                            o_lo = mid;
+                        }
+                    }
+                    let in_x = if from_y > -soft - slack[1] {
+                        -deep
+                    } else if continuous_distance([-reach, from_y], half, r) > -soft {
+                        -half[0] - 1.0
+                    } else {
+                        let mut i_lo = -reach;
+                        let mut i_hi = 0.0;
+                        for _ in 0..10 {
+                            let mid = 0.5 * (i_lo + i_hi);
+                            if continuous_distance([mid, from_y], half, r) <= -soft {
+                                i_lo = mid;
+                            } else {
+                                i_hi = mid;
+                            }
+                        }
+                        i_lo
+                    };
+                    (o_hi, in_x)
+                };
+                let outer = within([out_x + slack[0], 2.0 * soft + slack[1]]);
+                let (low, high) = within([in_x - slack[0], 2.0 * soft - slack[1]]);
+                return [inside(outer.0.floor() - 1.0, outer.1.ceil() + 2.0), inside(low.ceil() + 1.0, high.floor())];
+            }
             let inner = if self.unit > 0.0 {
-                let (low, high) = within([-deep - slack[0], down - slack[1]]);
+                let (low, high) = within([-deep - slack[0], -deep - slack[1]]);
                 inside(low.ceil() + 1.0, high.floor())
             } else {
                 columns.start..columns.start
@@ -218,7 +261,7 @@ pub(crate) fn shaped(area: &Area, inverse: &Place, shapes: &[&Round], value: imp
         for row in area.rows.clone() {
             let same = repeats && shapes.iter().all(|shape| {
                 let down = (inverse.center(0, row)[1] - shape.middle[1]).abs() - shape.size[1] / 2.0;
-                let reach = if shape.continuous { 2.0 * shape.radius() } else { shape.radius() };
+                let reach = if shape.continuous { CONTINUOUS_CORNER_REACH * shape.radius() } else { shape.radius() };
                 down <= -most(reach, 0.5 / shape.unit)
             });
             if same && same_row {
