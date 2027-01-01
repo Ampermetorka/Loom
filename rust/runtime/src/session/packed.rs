@@ -30,8 +30,18 @@ pub(super) struct WireShapeDef<'a> {
     pub(super) sorted_input: bool,
     pub(super) input_for_sorted: [u8; SMALL],
     pub(super) sorted_for_input: [u8; SMALL],
-    pub(super) sorted_names: [&'a str; SMALL],
     pub(super) global_id: u16,
+}
+
+impl<'a> WireShapeDef<'a> {
+    fn sorted_names(&self) -> [&'a str; SMALL] {
+        debug_assert!(self.ascii_unique);
+        let mut names = [""; SMALL];
+        for (at, &input) in self.input_for_sorted[..self.names.len()].iter().enumerate() {
+            names[at] = self.names[input as usize];
+        }
+        names
+    }
 }
 
 #[derive(Clone, Default)]
@@ -81,13 +91,11 @@ impl<'a> WireShapes<'a> {
                 sorted = false;
             }
         }
-        let mut sorted_names = [""; SMALL];
         let mut input_for_sorted = [0u8; SMALL];
         let mut sorted_for_input = [0u8; SMALL];
         let mut ascii_unique = false;
         if ascii && n > 0 && n <= SMALL {
             if sorted {
-                sorted_names[..n].copy_from_slice(&names[..n]);
                 for i in 0..n {
                     input_for_sorted[i] = i as u8;
                     sorted_for_input[i] = i as u8;
@@ -101,7 +109,6 @@ impl<'a> WireShapes<'a> {
                 order[..n].sort_by(|&a, &b| names[a].cmp(names[b]));
                 if order[..n].windows(2).all(|w| names[w[0]] != names[w[1]]) {
                     for (sp, &ip) in order[..n].iter().enumerate() {
-                        sorted_names[sp] = names[ip];
                         input_for_sorted[sp] = ip as u8;
                         sorted_for_input[ip] = sp as u8;
                     }
@@ -141,7 +148,6 @@ impl<'a> WireShapes<'a> {
             sorted_input: sorted,
             input_for_sorted,
             sorted_for_input,
-            sorted_names,
             global_id,
         });
         Some(id)
@@ -192,7 +198,6 @@ pub struct Rows<'a> {
     shape: Option<RowShape<'a>>,
     v2: bool,
     v2_shapes: WireShapes<'a>,
-    v2_shapes_before: usize,
     input_bytes: usize,
     nested_shape_bytes: usize,
     max_rel_depth: u8,
@@ -205,7 +210,6 @@ impl std::fmt::Debug for Rows<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut data = self.data;
         let mut shapes = self.v2_shapes.clone();
-        shapes.truncate(self.v2_shapes_before);
         let mut list = f.debug_list();
         while super::packet::one_with_shapes(&mut data, self.v2, &mut shapes, |row| {
             list.entry(&row);
@@ -540,7 +544,7 @@ impl<'a> Rows<'a> {
             let def = shapes.get(sid)?;
             Some(RowShape {
                 n: def.names.len(),
-                names: def.sorted_names,
+                names: def.sorted_names(),
                 input_for_sorted: def.input_for_sorted,
                 sorted_for_input: def.sorted_for_input,
                 sorted_input: def.sorted_input,
@@ -557,7 +561,10 @@ impl<'a> Rows<'a> {
             .then(|| packer.map(|p| p.finish(wire_shapes_lazy)))
             .flatten();
         let v2_shapes = if v2 {
-            shapes.clone()
+            WireShapes {
+                defs: shapes.defs[..v2_shapes_before].to_vec(),
+                global: shapes.global.clone(),
+            }
         } else {
             WireShapes::default()
         };
@@ -570,7 +577,6 @@ impl<'a> Rows<'a> {
             shape,
             v2,
             v2_shapes,
-            v2_shapes_before,
             input_bytes: stats.input_bytes,
             nested_shape_bytes: stats.nested_shape_bytes,
             max_rel_depth: stats.max_rel_depth,
@@ -634,7 +640,6 @@ impl<'a> Rows<'a> {
         arena.reserve(&self.amounts, self.count);
         let mut row = Cursor(self.data);
         let mut shapes = self.v2_shapes.clone();
-        shapes.truncate(self.v2_shapes_before);
         let v2 = self.v2;
         let made = arena.import_items(None, self.count, |arena, _| {
             row.import(constants, arena, left, depth + 1, v2, &mut shapes)
@@ -729,7 +734,10 @@ pub(crate) fn import_streamed_list(
                 };
                 let def = chunk_shapes.get(sid).ok_or(MALFORMED)?;
                 if row_idx == 0 {
-                    owned_names = def.sorted_names[..n].iter().map(|&s| s.to_string()).collect();
+                    owned_names = def.input_for_sorted[..n]
+                        .iter()
+                        .map(|&at| def.names[at as usize].to_owned())
+                        .collect();
                     shape_meta = Some((def.input_for_sorted, def.sorted_for_input, def.sorted_input));
                     v2_row_global = Some(def.global_id);
                 } else if v2_row_global != Some(def.global_id) {
@@ -2906,6 +2914,39 @@ mod tests {
             })
             .is_err()
         );
+    }
+
+    #[test]
+    fn lpi2_replay_keeps_only_prior_shapes_and_reads_new_ones_again() {
+        let mut shapes = super::WireShapes::default();
+        shapes.define(0, vec!["z", "a"]).unwrap();
+        let mut packet = Writer(Vec::new(), 1);
+        packet.head(18, 0);
+        packet.0.extend([10, 1, 10, 2]);
+        packet.head(17, 1);
+        packet.0.extend(1u32.to_le_bytes());
+        packet.text("b");
+        packet.0.extend([10, 3]);
+        packet.head(18, 1);
+        packet.0.extend([10, 4]);
+        let mut data = packet.0.as_slice();
+        let rows = super::Rows::read(&mut data, 3, 4, &mut 100, &mut shapes, true).unwrap();
+        assert!(data.is_empty());
+        assert_eq!(shapes.len(), 2);
+        assert_eq!(rows.v2_shapes.len(), 1);
+        assert_eq!(shapes.get(1).unwrap().names, ["b"]);
+        assert_eq!(&shapes.get(0).unwrap().sorted_names()[..2], &["a", "z"]);
+        let constants = Constants::default();
+        for _ in 0..2 {
+            let mut arena = Arena::default();
+            let value = rows.import(&constants, &mut arena, &mut 10000, 0).unwrap();
+            let view = Values { constants: &constants, arena: &arena };
+            let Value::List(list) = value else { panic!() };
+            let values = view.list(list).unwrap();
+            assert_eq!(view.text(values[0]).unwrap(), "{a: 2, z: 1}");
+            assert_eq!(view.text(values[1]).unwrap(), "{b: 3}");
+            assert_eq!(view.text(values[2]).unwrap(), "{b: 4}");
+        }
     }
 
     #[test]
