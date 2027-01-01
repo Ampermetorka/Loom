@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 use crate::{LoomBridgeAnswer, bytes};
-use loom_text_tools::{MarkdownSearch, each_run, parse_marked_text, single_bold};
+use loom_text_tools::{MarkdownSearch, parse_marked_text, single_bold};
 use std::ops::Range;
 
 fn text(input: &[u8]) -> Option<&str> {
@@ -130,25 +130,6 @@ pub(crate) fn parse(options: u64, input: &[u8], output: &mut [u8]) -> bool {
         out.range(link.range);
         out.string(&link.target);
     }
-    true
-}
-
-pub(crate) fn runs(keep_brackets: u64, input: &[u8], output: &mut [u8]) -> bool {
-    let Some(text) = text(input) else {
-        return false;
-    };
-    if output.len() < 3 * text.len() + 6 {
-        return false;
-    }
-    let mut out = Output(output);
-    each_run(text, keep_brackets != 0, |text, target| {
-        out.put(&[if target.is_some() { 2 } else { 1 }]);
-        out.string(text);
-        if let Some(target) = target {
-            out.string(target);
-        }
-    });
-    out.put(&[0]);
     true
 }
 

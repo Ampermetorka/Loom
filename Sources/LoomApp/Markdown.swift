@@ -28,22 +28,6 @@ public struct LoomMarkdown {
         let links = (0..<result.number()).map { _ in (result.range(), result.string()) }
         return LoomMarkdown(string: string, bold: bold, links: links)
     }
-
-    public static func forEachLinkRun(_ text: String, keepUnmatchedBrackets: Bool = true, _ append: (String, String?) -> Void) {
-        let count = text.utf8.count
-        guard text.utf8.contains(UInt8(ascii: "[")), UInt32(exactly: count) != nil else {
-            if !text.isEmpty { append(text, nil) }
-            return
-        }
-        var result = MarkdownResult(capacity: 6 + count * 3)
-        guard loom_markdown_runs(keepUnmatchedBrackets ? 1 : 0, text, count, &result.bytes, result.bytes.count) == LOOM_BRIDGE_DONE else {
-            append(text, nil)
-            return
-        }
-        while case let kind = result.byte(), kind != 0 {
-            append(result.string(), kind == 2 ? result.string() : nil)
-        }
-    }
 }
 
 private struct MarkdownResult {
@@ -67,10 +51,5 @@ private struct MarkdownResult {
         let count = number()
         defer { position += count }
         return String(decoding: bytes[position..<position + count], as: UTF8.self)
-    }
-
-    mutating func byte() -> UInt8 {
-        defer { position += 1 }
-        return bytes[position]
     }
 }

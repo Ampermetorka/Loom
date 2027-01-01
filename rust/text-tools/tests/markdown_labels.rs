@@ -88,6 +88,32 @@ fn inner_link_wins_without_capturing_surrounding_text() {
 }
 
 #[test]
+fn substituting_a_link_label_keeps_both_targets_on_their_runs() {
+    let mut labels = Vec::new();
+    let mut targets = Vec::new();
+    each_run("Open [TOKEN](a) and [more](b)", false, |label, target| {
+        labels.push(label.replace("TOKEN", "the list"));
+        targets.push(target.map(|value| format!("go:{value}")));
+    });
+    assert_eq!(labels, ["Open ", "the list", " and ", "more"]);
+    assert_eq!(labels.concat(), "Open the list and more");
+    assert_eq!(targets, [None, Some("go:a".to_owned()), None, Some("go:b".to_owned())]);
+}
+
+#[test]
+fn uppercasing_the_runs_leaves_the_link_destination_unchanged() {
+    let mut labels = Vec::new();
+    let mut targets = Vec::new();
+    each_run("visit [Loom](https://loom.test) now", false, |label, target| {
+        labels.push(label.to_uppercase());
+        targets.push(target.map(|value| format!("url:{value}")));
+    });
+    assert_eq!(labels, ["VISIT ", "LOOM", " NOW"]);
+    assert_eq!(labels.concat(), "VISIT LOOM NOW");
+    assert_eq!(targets, [None, Some("url:https://loom.test".to_owned()), None]);
+}
+
+#[test]
 fn bold_markers_straddling_both_label_edges() {
     let parsed = parse("🧭*[*[地図]*](map)*!", true);
     assert_eq!(parsed.text, "🧭[地図]!");

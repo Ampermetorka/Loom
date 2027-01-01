@@ -38,9 +38,10 @@ final class LabelSpanTextTests: XCTestCase {
         XCTAssertEqual(text.spans.map { $0.font == bold }, [true, true])
     }
 
-    func testMarkdownLinksBecomeSpansWithTheirTargets() {
-        let text = SpanText(markdownLinks: "Open [TOKEN](a) and [more](b)", substitute: { $0.replacingOccurrences(of: "TOKEN", with: "the list") }, linkValue: { "go:" + $0 },
-                            makeSpan: { .init($0, font: $1 ? self.bold : self.font) })
+    func testLinkSpansKeepTheirTargetsAndFonts() {
+        var text = SpanText("Open the list and more", font: font, color: nil)
+        text.update(text.range(of: "the list")) { $0.font = self.bold; $0.linkValue = "go:a" }
+        text.update(text.range(of: "more")) { $0.font = self.bold; $0.linkValue = "go:b" }
         XCTAssertEqual(text.spans.map(\.text), ["Open ", "the list", " and ", "more"])
         XCTAssertEqual(text.spans.map { $0.linkValue as? String }, [nil, "go:a", nil, "go:b"])
         XCTAssertEqual(text.spans.map { $0.font == bold }, [false, true, false, true])

@@ -180,17 +180,13 @@ final class CoreTextBackendSharedTests: XCTestCase {
         XCTAssertEqual(wide.fitting(width: 0).label, wide)
     }
 
-    func testSpanTextMarkdownLinksLabelHelpersAndSvgFormatting() throws {
+    func testSpanTextLinksLabelHelpersAndSvgFormatting() throws {
         let regular = LoomFont.systemFont(ofSize: 13)
         let bold = LoomFont.boldSystemFont(ofSize: 13)
-        let spanText = LoomCoreTextBackend.Label.SpanText(
-            markdownLinks: "visit [Loom](https://loom.test) now",
-            body: (font: regular, color: .black),
-            link: (font: bold, color: .white),
-            alignment: .center,
-            substitute: { $0.uppercased() },
-            linkValue: { "url:" + $0 }
-        )
+        var spanText = LoomCoreTextBackend.Label.SpanText("VISIT LOOM NOW", font: regular, color: .black)
+        spanText.updateAll { $0.alignment = .center }
+        spanText.update(spanText.range(of: "LOOM")) { $0.font = bold; $0.color = .white; $0.linkValue = "url:https://loom.test" }
+        XCTAssertEqual(spanText.spans.map(\.alignment), [.center, .center, .center])
         let label = spanText.label
         XCTAssertEqual(label.string, "VISIT LOOM NOW")
         XCTAssertEqual(label.foreground(at: 0), .black)

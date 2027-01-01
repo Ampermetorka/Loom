@@ -1,5 +1,5 @@
 import Foundation
-import LoomApp; import LoomCore
+import LoomCore
 
 extension LoomCoreTextBackend.Label {
     public struct SpanText {
@@ -13,26 +13,6 @@ extension LoomCoreTextBackend.Label {
 
         public init(_ text: String, font: LoomFont?, color: LoomColor?) {
             self.init([Span(text, font: font, color: color)])
-        }
-
-        public init(markdownLinks text: String, body: (font: LoomFont, color: LoomColor), link: (font: LoomFont, color: LoomColor),
-                    alignment: LoomLabelAlignment? = nil, substitute: (String) -> String = { $0 }, linkValue: (String) -> Any? = { _ in nil }) {
-            self.init(markdownLinks: text, substitute: substitute, linkValue: linkValue) { run, isLink in
-                let style = isLink ? link : body
-                var span = Span(run, font: style.font, color: style.color)
-                span.alignment = alignment
-                return span
-            }
-        }
-
-        init(markdownLinks text: String, substitute: (String) -> String, linkValue: (String) -> Any?, makeSpan: (String, Bool) -> Span) {
-            var spans: [Span] = []
-            LoomMarkdown.forEachLinkRun(text, keepUnmatchedBrackets: false) { run, target in
-                var span = makeSpan(substitute(run), target != nil)
-                span.linkValue = target.flatMap(linkValue)
-                spans.append(span)
-            }
-            self.init(spans)
         }
 
         public var string: String { spans.map(\.text).joined() }

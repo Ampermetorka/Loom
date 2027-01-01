@@ -24,9 +24,11 @@ final class LabelSpanTextTests: XCTestCase {
         XCTAssertNil(bridged.attribute(.link, at: 0, effectiveRange: nil))
     }
 
-    func testMarkdownLinksMatchTheAttributedMarkdownRoute() {
-        let text = SpanText(markdownLinks: "Open [TOKEN](a) and [more](b)", body: (font, .gray), link: (bold, .blue), alignment: .natural,
-                            substitute: { $0.replacingOccurrences(of: "TOKEN", with: "the list") }, linkValue: { "go:" + $0 })
+    func testLinkSpansKeepTheirAttributesAndAlignment() {
+        var text = SpanText("Open the list and more", font: font, color: .gray)
+        text.updateAll { $0.alignment = .natural }
+        text.update(text.range(of: "the list")) { $0.font = self.bold; $0.color = .blue; $0.linkValue = "go:a" }
+        text.update(text.range(of: "more")) { $0.font = self.bold; $0.color = .blue; $0.linkValue = "go:b" }
         XCTAssertEqual(text.string, "Open the list and more")
         let bridged = text.label.bridged
         let first = (bridged.string as NSString).range(of: "the list")

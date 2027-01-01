@@ -32,11 +32,6 @@ public extension Element {
         lazyState.rowMoves?.first { $0.rows.contains(index) }?.destinations
     }
 
-    package func rowDestination(from index: Int, by offset: Int) -> Int? {
-        guard offset == -1 || offset == 1, movableRange(around: index)?.contains(index + offset) == true else { return nil }
-        return index + offset
-    }
-
     package var canMoveProjectedRow: Bool {
         guard let (loop, row) = reorderableRow else { return false }
         guard loop.lazyState.rowMoves != nil else { return row.isMovableRow }

@@ -82,25 +82,11 @@ fn plain(text: &str) -> (String, Vec<Range>, Vec<Link>) {
 }
 
 fn link_runs(text: &str, keep: bool) -> Vec<(String, Option<String>)> {
-    let mut output = vec![0; 6 + text.len() * 3];
-    let state = loom_markdown_runs(
-        u64::from(keep),
-        text.as_ptr(),
-        text.len(),
-        output.as_mut_ptr(),
-        output.len(),
-    );
-    assert_eq!(state, DONE);
-    let mut reader = Reader(&output);
     let mut runs = Vec::new();
-    loop {
-        let kind = reader.byte();
-        if kind == 0 {
-            return runs;
-        }
-        let piece = reader.text();
-        runs.push((piece, (kind == 2).then(|| reader.text())));
-    }
+    loom_text_tools::each_run(text, keep, |label, target| {
+        runs.push((label.to_owned(), target.map(str::to_owned)));
+    });
+    runs
 }
 
 fn rich(text: &str) -> (String, Vec<Run>) {
