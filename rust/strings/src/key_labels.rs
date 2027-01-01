@@ -128,7 +128,7 @@ pub fn key_label(text: &str, keys: Keys, limit: usize) -> Option<Cow<'_, str>> {
             }
             if let Some(key) = next
                 && !is_whitespace(key)
-                && (key != "+" || after.is_none())
+                && (key != "+" || matches!(after, None | Some(")" | "）")))
                 && (key != "," || !after.is_some_and(is_whitespace))
             {
                 out.push('+');

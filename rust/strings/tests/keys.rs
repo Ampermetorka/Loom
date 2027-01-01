@@ -124,6 +124,8 @@ fn chords_and_sentences_name_their_keys_and_phones_drop_the_hint() {
     for (text, label) in [
         ("⌘K", "Ctrl+K"), ("⇧⌘F", "Ctrl+Shift+F"), ("⌃⌘⌥D", "Ctrl+Alt+D"), ("⌘ + ?", "Ctrl + ?"),
         ("⌘+K or ESC", "Ctrl+K or ESC"), ("⌘+", "Ctrl++"), ("⌘↑ / ⌘↓", "Ctrl+↑ / Ctrl+↓"), ("⌘,", "Ctrl+,"),
+        ("Zoom in (⌘+)", "Zoom in (Ctrl++)"), ("放大（⇧⌘+）", "放大（Ctrl+Shift++）"),
+        ("Search (⌘+K)", "Search (Ctrl+K)"), ("Zoom in (⌘++)", "Zoom in (Ctrl++)"),
         ("Stop (⌘.)", "Stop (Ctrl+.)"), ("⇧⌘↩", "Ctrl+Shift+Enter"), ("Add ⌘, ⌃ or ⌥ to the key.", "Add Ctrl, Ctrl or Alt to the key."),
         ("⌘B / **", "Ctrl+B / **"), ("Привет → é", "Привет → é"), ("", ""),
     ] {
