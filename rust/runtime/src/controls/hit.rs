@@ -683,6 +683,9 @@ impl HitWalk {
                 if !inside && !(careful && node.escapes_frame) {
                     continue;
                 }
+                if inside && !inside_foreground_clip(node, inside, local) {
+                    continue;
+                }
                 p = local;
                 if inside && in_shape(node, p) {
                     self.stack.push(Visit::Match(Hit { point: p, ..hit }));
@@ -944,7 +947,7 @@ impl HitWalk {
         let Some((inside, inner)) = placed(tree, &node, p) else {
             return false;
         };
-        if (node.clips || node.scroll_offset.is_some()) && !inside {
+        if !inside_foreground_clip(&node, inside, inner) {
             return false;
         }
         let content = match node.scroll_offset {
