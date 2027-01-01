@@ -568,7 +568,7 @@ fn value_problem(key: PropKey, expr: &Expr, subject: impl std::fmt::Display + Co
         | Margin | MarginH | MarginV | MarginTop | MarginBottom | MarginLeading | MarginTrailing | CornerRadius
         | BorderWidth | Opacity | Shadow | RowSpacing | MinCellWidth | CellHeight | OffsetX | OffsetY | Scale
         | ScaleX | ScaleY | Rotation | Aspect | Priority | PressScale | PressOpacity | Blur | ZIndex | LineHeight
-        | LineHeightPoints | FirstLineIndent | Kerning | FontSize => {
+        | LineHeightPoints | FirstLineIndent | Kerning | FontSize | LineLimit => {
             if word.and_then(parse_double).is_some_and(f64::is_finite) {
                 return None;
             }
