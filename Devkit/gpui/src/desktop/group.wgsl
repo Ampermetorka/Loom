@@ -41,6 +41,7 @@ fn kept(image: texture_2d<f32>, pos: vec4f) -> vec4f {
 fn round_alpha(pos: vec4f) -> f32 {
     let half_size = P.area.zw * 0.5;
     let d = abs(pos.xy - P.look.zw - half_size) - half_size + P.look.x;
+    if any(d > vec2f(P.look.x)) { return 0.0; }
     let distance = length(max(d, vec2f(0.0))) + min(max(d.x, d.y), 0.0) - P.look.x;
     var edge = 1.0;
     if P.look.y != 0.0 && all(d > vec2f(0.0)) {

@@ -1144,8 +1144,11 @@ impl Item {
             || *radii != Corners::all(radii.top_left) || window.effect_opacity() != 1. { return None; }
         let bounds = *bounds + by;
         let scale = window.scale_factor();
-        if bounds != clip && (!clip.is_contained_within(&bounds) || !layer::is_on_grid(&clip, scale)) { return None; }
-        layer::is_on_grid(&bounds, scale).then(|| (bounds, radii.clamp_radii_for_quad_size(bounds.size).top_left))
+        let radius = radii.clamp_radii_for_quad_size(bounds.size).top_left;
+        let painted = as_painted(bounds, scale);
+        let [whole, shown, touched] = [painted, as_painted(clip, scale), clip].map(|bounds| group::area(bounds, scale));
+        (whole?.intersect(&shown?) == whole?.intersect(&touched?))
+            .then(|| (painted, radius.min(painted.size.width / 2.).min(painted.size.height / 2.)))
     }
 
     fn drawings(&self) -> usize {
@@ -1165,6 +1168,15 @@ impl Item {
         let Shape::Quad(bounds, radii, Fill::Solid(color), edges, _) = &self.shape else { return false };
         color.a == 1. && self.clip == background.clip && bounds == base
             && *radii == Corners::default() && *edges == Edges::default()
+    }
+
+    fn ground(&self, viewport: Bounds<Pixels>, scale: f32) -> Option<Bounds<Pixels>> {
+        let area = match &self.shape {
+            Shape::Quad(bounds, ..) => bounds.intersect(&self.clip).intersect(&viewport),
+            _ => viewport,
+        };
+        let is_wide = area.size.width == viewport.size.width && area.size.height * 2. >= viewport.size.height;
+        (is_wide && self.covers_viewport(area, scale)).then_some(area)
     }
 
     fn covers_viewport(&self, viewport: Bounds<Pixels>, scale: f32) -> bool {
@@ -1322,10 +1334,13 @@ impl Scene {
 
     fn begin_groups(&self, start: usize, window: &Window) {
         let Some(frame) = &self.frame else { return };
-        let mut ground = (start..).zip(&self.items()[start..]).take_while(|(_, item)| !matches!(item.shape, Shape::Group(..)));
-        if ground.any(|(at, item)| item.covers_viewport(frame.viewport, window.scale_factor()) && !self.parts.iter().any(|part| part.items.contains(&at))) {
-            group::begin_opaque();
-        }
+        let scale = window.scale_factor();
+        let end = self.scroll.as_ref().map_or(self.items().len(), |scroll| scroll.range().start.max(start));
+        let mut ground = (start..).zip(&self.items()[start..end]).take_while(|(_, item)| !matches!(item.shape, Shape::Group(..)));
+        let ground = ground.find_map(|(at, item)| {
+            item.ground(frame.viewport, scale).filter(|_| !self.parts.iter().any(|part| part.items.contains(&at)))
+        });
+        if let Some(ground) = ground { group::begin_opaque(ground, scale); }
     }
 
     fn paint_items(&self, range: Range<usize>, letters: &mut text::Letters, window: &mut Window, cx: &mut gpui::App) {

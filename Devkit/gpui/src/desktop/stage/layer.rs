@@ -1502,29 +1502,49 @@ mod shots {
     }
 
     #[test]
-    fn a_round_mask_matches_the_same_mask_inside_a_larger_group() {
-        fn draw(inset: f32, parts: usize) {
+    fn a_round_mask_matches_the_same_mask_over_a_kept_group() {
+        thread_local! { static AT: std::cell::Cell<[f32; 2]> = const { std::cell::Cell::new([8., 0.]) }; }
+        fn draw(inset: f32, parts: usize, keeps: bool) {
+            let [x, down] = AT.get();
             quad(0., 0., 80., 0x124c82ff);
             quad(16., 0., 32., 0xfd9c21ad);
-            for (y, radius) in [(6., 6.), (42., 14.)] {
+            for (y, radius) in [(6. + down, 6.), (42. + down, 14.)] {
                 let height = (28. + inset * 2.) / parts as f32;
                 for part in 0..parts {
-                    assert!(loom_group_begin(8. - inset, y - inset + part as f32 * height, 64. + inset * 2., height, false));
+                    assert!(loom_group_begin(x - inset, y - inset + part as f32 * height, 64. + inset * 2., height, false));
                     quad(0., 0., 80., 0xd23a57cb);
                     loom_group_next();
-                    loom_quad(8., y, 64., 28., radius, radius, radius, radius, 0x000000ff, 0., 0);
+                    if keeps { loom_quad(x + 30., y + 10., 4., 4., 0., 0., 0., 0., 0x000000ff, 0., 0); }
+                    loom_quad(x, y, 64., 28., radius, radius, radius, radius, 0x000000ff, 0., 0);
                     assert!(loom_group_end(0, 1.));
                 }
             }
         }
+        fn cut(keeps: bool) {
+            loom_clip_push(0., 0., 80., 54.4);
+            draw(0., 1, keeps);
+            loom_clip_pop();
+        }
+        let far = |one: &image::RgbaImage, two: &image::RgbaImage| {
+            one.pixels().zip(two.pixels()).map(|(a, b)| a.0.iter().zip(b.0).map(|(a, b)| a.abs_diff(b)).max().unwrap())
+                .fold((0, 0), |(most, differ), d| (most.max(d), differ + usize::from(d > 0)))
+        };
         for scale in [1., 1.5, 2.] {
-            let reference = shot_at("inset-mask", 80., scale, || draw(1., 1));
-            let direct = shot_at("direct-mask", 80., scale, || draw(0., 1));
-            let bands = shot_at("mask-bands", 80., scale, || draw(0., 2));
+            let reference = shot_at("kept-mask", 80., scale, || draw(1., 1, true));
             assert_ne!(reference.get_pixel(8, 0), reference.get_pixel((12. * scale) as u32, (18. * scale) as u32));
-            for (x, y, pixel) in reference.enumerate_pixels() {
-                assert_eq!(pixel, direct.get_pixel(x, y), "scale {scale} at ({x}, {y})");
-                assert_eq!(pixel, bands.get_pixel(x, y), "bands at scale {scale} at ({x}, {y})");
+            for (name, draw) in [("direct", (|| draw(0., 1, false)) as fn()), ("inset", || draw(1., 1, false)), ("bands", || draw(0., 2, false))] {
+                assert_eq!(far(&reference, &shot_at("direct-mask", 80., scale, draw)), (0, 0), "{name} at scale {scale}");
+            }
+        }
+        for step in 0..12 {
+            AT.set([7.1 + step as f32 * 0.17, step as f32 * 0.29]);
+            for (name, kept, direct) in [
+                ("direct", (|| draw(0., 1, true)) as fn(), (|| draw(0., 1, false)) as fn()),
+                ("inset", || draw(0.3, 1, true), || draw(0.3, 1, false)),
+                ("cut", || cut(true), || cut(false)),
+            ] {
+                let (most, differ) = far(&shot_at("odd-kept", 80., 1.875, kept), &shot_at("odd-direct", 80., 1.875, direct));
+                assert!(most <= 1 && differ <= 8, "{name}: {most} in {differ} pixels at {:?}", AT.get());
             }
         }
     }

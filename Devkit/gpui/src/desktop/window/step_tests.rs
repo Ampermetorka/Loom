@@ -33,6 +33,7 @@ enum Content {
     Offbeat,
     Gone,
     Parts,
+    Short,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -321,7 +322,7 @@ extern "C" fn draw(_: f32, _: f32, _: f32, time: f64) {
     PLAYED.set(true);
     LAST.set(time);
     let content = CONTENT.get();
-    loom_quad(0., 0., 120., 90., 0., 0., 0., 0., 0x1c2733ff, 0., 0);
+    loom_quad(0., 0., 120., if content == Content::Short { 70.4 } else { 90. }, 0., 0., 0., 0., 0x1c2733ff, 0., 0);
     block(4., 4., 60., 40., 0x3390ecff);
     MARKS.take();
     let ring = |x, y| match WAIT.get() {
@@ -449,7 +450,7 @@ extern "C" fn draw(_: f32, _: f32, _: f32, time: f64) {
             loom_path_stroke(COLORS[turn] & 0xffffff00 | 0x40, 3.3, 1, 1);
         }
         Content::Gone => {}
-        Content::Parts => PARTS.with_borrow(|parts| parts.iter().for_each(|part| show(part, time))),
+        Content::Parts | Content::Short => PARTS.with_borrow(|parts| parts.iter().for_each(|part| show(part, time))),
     }
     if !PLAYED.get() {
         let every = if content == Content::Two { 0.01 } else { EVERY };
@@ -1481,9 +1482,9 @@ fn an_occluded_background_stays_skipped_during_partial_steps() {
 #[test]
 fn a_rounded_or_faded_group_on_an_opaque_page_reads_the_page_once() {
     let _guard = exclusive();
-    let shot = |page: &[Part], group: &[Part], scale: f32| {
+    let shot = |page: &[Part], group: &[Part], scale: f32, content: Content| {
         PARTS.set([page, group].concat());
-        let mut stand = Stand::new(Content::Parts, scale);
+        let mut stand = Stand::new(content, scale);
         let pixels = stand.pixels();
         let effects = stand.cx.update_window(stand.window, |_, window, _| {
             window.rendered_scene().customs.iter().filter_map(|custom| custom.effect().map(|placed| placed.effect.clone())).collect::<Vec<_>>()
@@ -1491,14 +1492,19 @@ fn a_rounded_or_faded_group_on_an_opaque_page_reads_the_page_once() {
         let reads = effects.iter().filter(|effect| effect.steps.iter().any(|step| step.reads_frame())).count();
         (pixels, effects.len(), reads)
     };
-    let page = [Part::Block([0., 0., 120., 90.], 0., 0xe0f0d0ff), Part::Block([20., 20., 60., 30.], 3., 0x803020ff)];
-    for scale in [1., 1.5, 2., 3.] {
-        for (name, group) in [("round", Part::Cropped([8., 8., 72., 48.], 12.)), ("faded", Part::Cropped([4., 4., 64., 40.], 0.))] {
-            let (direct, effects, reads) = shot(&page, &[group], scale);
+    for (scale, content) in [(1., Content::Parts), (1.5, Content::Parts), (2., Content::Parts), (3., Content::Parts), (1., Content::Short), (1.5, Content::Short), (2., Content::Short)] {
+        let page = [Part::Block([0., 0., 120., if content == Content::Short { 70.4 } else { 90. }], 0., 0xe0f0d0ff), Part::Block([20., 20., 60., 30.], 3., 0x803020ff)];
+        for (name, group, low) in [
+            ("round", Part::Cropped([8., 8., 72., 48.], 12.), Part::Cropped([8., 40., 72., 48.], 12.)),
+            ("faded", Part::Cropped([4., 4., 64., 40.], 0.), Part::Cropped([4., 40., 64., 40.], 0.)),
+        ] {
+            let (direct, effects, reads) = shot(&page, &[group], scale, content);
             let apart = [&[Part::GroupOpen([0., 0., 120., 90.])], &page[..]].concat();
-            let (mixed, all, more) = shot(&apart, &[group, Part::GroupClose(1.)], scale);
+            let (mixed, all, more) = shot(&apart, &[group, Part::GroupClose(1.)], scale, content);
             assert_eq!((effects, reads, all, more), (2, 1, 4, 4), "{name} at {scale}");
             assert!(is_close(&direct, &mixed, 1), "{name} at {scale}");
+            let below = if content == Content::Short { 2 } else { 1 };
+            assert_eq!(shot(&page, &[low], scale, content).2, below, "{name} across the end of the page at {scale}");
         }
     }
 }

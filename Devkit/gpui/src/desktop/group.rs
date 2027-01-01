@@ -80,7 +80,7 @@ struct Spare {
 #[derive(Default)]
 pub struct Kept {
     stack: Vec<(Rc<EffectImage>, bool)>,
-    is_opaque: bool,
+    ground: Option<Bounds<ScaledPixels>>,
     drawn: Vec<Rc<EffectImage>>,
     spares: Vec<Spare>,
 }
@@ -118,7 +118,7 @@ impl Kept {
 
     fn begin_steps(&mut self, free: Vec<Rc<EffectImage>>) {
         self.stack.clear();
-        self.is_opaque = false;
+        self.ground = None;
         self.spares.retain_mut(|spare| {
             spare.idle = spare.idle.saturating_add(1);
             spare.idle < IDLE_FRAMES
@@ -139,8 +139,14 @@ pub fn begin_frame() {
     KEPT.with_borrow_mut(Kept::begin_frame);
 }
 
-pub fn begin_opaque() {
-    KEPT.with_borrow_mut(|kept| kept.is_opaque = true);
+pub fn begin_opaque(ground: Bounds<Pixels>, scale: f32) {
+    let near = |v: Pixels| ScaledPixels::from((f32::from(v) * scale - GPUI_TOLERANCE).ceil());
+    let far = |v: Pixels| ScaledPixels::from((f32::from(v) * scale + GPUI_TOLERANCE).floor());
+    let ground = Bounds::from_corners(
+        gpui::point(near(ground.left()), near(ground.top())),
+        gpui::point(far(ground.right()), far(ground.bottom())),
+    );
+    KEPT.with_borrow_mut(|kept| kept.ground = Some(ground));
 }
 
 pub type Held = Rc<RefCell<Vec<Rc<EffectImage>>>>;
@@ -227,7 +233,8 @@ pub fn fade(clip: Bounds<Pixels>, bounds: Bounds<Pixels>, stops: &[(f32, gpui::H
 fn composite(area: Bounds<ScaledPixels>, [mixes, covers]: [&'static str; 2], params: Rc<[f32]>, window: &mut Window) {
     let Some((below, is_opaque)) = KEPT.with_borrow_mut(|kept| {
         let (below, _) = kept.stack.pop()?;
-        Some((below, kept.is_opaque && kept.stack.iter().all(|(_, clears)| !clears)))
+        let is_opaque = kept.ground.is_some_and(|ground| area.is_contained_within(&ground));
+        Some((below, is_opaque && kept.stack.iter().all(|(_, clears)| !clears)))
     }) else { return };
     let (fragment, bindings) = if is_opaque {
         (covers, vec![EffectBinding::Image(below), EffectBinding::Uniform(params)])
