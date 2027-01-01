@@ -102,8 +102,17 @@ public final class LoomMockupFolder {
     public func compile(_ name: String, prelude: String) throws -> Document {
         guard let mockup = mockup(named: name) else { throw LoomMockupError("No mockup named \(name).") }
         let source = try String(contentsOf: mockup.source, encoding: .utf8)
-        return try LoomCompilation.document(source, prelude: prelude, libraries: LoomMockupLibrary.registry(), trust: .app,
+        do {
+            return try LoomCompiler.compile(source, prelude: prelude, libraries: LoomMockupLibrary.registry(), trust: .app,
                                             modules: LoomModules.fileResolver(root: directory), sourceID: mockup.source.path)
+        } catch let error as CompileError {
+            // LoomCompiler answers with the same file/line/text diagnostics the in-process
+            // compiler used to: keep the message intact and drop only the host-side sourceID.
+            if let file = error.file, file != mockup.source.path {
+                throw LoomCompilationFailure(message: "\(file):\(error)")
+            }
+            throw LoomCompilationFailure(message: error.message, line: error.line, column: error.column)
+        }
     }
 
     public func stamps() -> [String: Date] {
