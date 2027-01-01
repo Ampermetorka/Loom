@@ -2120,6 +2120,24 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
+    func testAControlThatDrawsOutsideItsFrameTakesClicksAsFarAsItsClipShowsIt() throws {
+        final class Box: LoomNativeControl {
+            let view: LoomPlatformView = LoomHostView(), inner = NSView(frame: CGRect(x: 0, y: -70, width: 40, height: 110)), drawsOutsideFrame = true
+            init() { view.addSubview(inner); (view as? LoomHostView)?.clipsContent(false) }
+            func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+        }
+        let box = Box(), source = """
+            VStack(spacing: 0) {
+                Rect().fill(.accent).frame(width: 200, height: 40)
+                ZStack(alignment: .topLeading) { Media("box").frame(width: 40, height: 40).margin(top: 60) }.frame(width: 200, height: 160, alignment: .topLeading).clip()
+            }
+            """
+        try onBothPages(source, media: { _, _ in box }) { _, host, choice in
+            func takes(_ y: CGFloat) -> Bool { host.hitTest(host.convert(CGPoint(x: 20, y: y), to: host.superview)) === box.inner }
+            XCTAssertEqual([20, 35, 60, 95, 120, 150].map(takes), [false, false, true, true, true, false], choice)
+        }
+    }
+
     private static let longList = "ScrollView { VStack(spacing: 0) { for r in range(0, 40) key r { Rect().fill(.accent).frame(height: 40).fillWidth() } } }.id(\"list\").fillWidth().fillHeight()"
 
     func testATextThatLosesItsLayoutForAFrameLeavesNoPlainCopyBehind() throws {

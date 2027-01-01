@@ -88,9 +88,9 @@ open class LoomHostView: NSView, LoomAppearanceView, LoomBackgroundColorView, Lo
 
     open override func hitTest(_ point: NSPoint) -> NSView? {
         var hit = super.hitTest(point)
-        if hit == nil, layer?.masksToBounds == false, layer?.mask == nil, userInteractionEnabled, alphaValue > 0, !isHiddenOrHasHiddenAncestor {
+        if hit == nil, layer?.masksToBounds == false, userInteractionEnabled, alphaValue > 0, !isHiddenOrHasHiddenAncestor {
             let local = convert(point, from: superview)
-            if !bounds.contains(local) { hit = subviews.reversed().lazy.compactMap { $0.hitTest(local) }.first }
+            if !bounds.contains(local), layer?.mask.map({ ($0 as? CAShapeLayer)?.path?.contains(local) == true }) ?? true { hit = subviews.reversed().lazy.compactMap { $0.hitTest(local) }.first }
         }
         if isEventLess, hit === self || (hit as? LoomHostView)?.isEventLess == true { return nil }
         return hit
