@@ -507,6 +507,21 @@ fn attached(tree: &Tree, e: u32) -> Option<[f64; 2]> {
         .map(|s| [s.value, f64::from(s.pager_keep)])
 }
 
+fn prepare_control_table<T>(table: &mut Vec<T>, count: usize) {
+    const MIN_GROWTH: usize = 256;
+    table.clear();
+    let capacity = table.capacity();
+    if count <= capacity {
+        return;
+    }
+    if capacity < MIN_GROWTH {
+        table.reserve(count);
+    } else {
+        let growth = (capacity / 2).max(MIN_GROWTH);
+        table.reserve_exact(count.max(capacity + growth));
+    }
+}
+
 fn read_scroll(tree: &Tree, e: u32, node: &mut HitNode, target: &mut Target) {
     let (position, offset, insets) = scroll_position(tree, e);
     if tree.n(e).kind == Element::TokenField {
@@ -1421,33 +1436,26 @@ impl ControlPage {
         let instances = session.instances();
         self.by_element.clear();
         self.by_element.resize(page.layout.tree.nodes.len(), NIL);
-        self.nodes.clear();
         self.poses.clear();
         self.content_poses.clear();
         self.paths.clear();
         self.own_poses.clear();
-        self.focus.clear();
-        self.targets.clear();
         let mut cursors = LabelWriter::new(&mut self.cursors);
         let mut tooltips = LabelWriter::new(&mut self.tooltips);
         self.allows.clear();
         self.embed_states.clear();
         self.sliders.clear();
         self.choices.clear();
-        self.logical.clear();
-        self.edges.clear();
-        self.z.clear();
-        self.rows.clear();
         self.scrolls.clear();
         self.lists.clear();
         let count = instances.len();
-        self.nodes.reserve(count);
-        self.focus.reserve(count);
-        self.targets.reserve(count);
-        self.z.reserve(count);
-        self.rows.reserve(count);
-        self.edges.reserve(count);
-        self.logical.reserve(count);
+        prepare_control_table(&mut self.nodes, count);
+        prepare_control_table(&mut self.focus, count);
+        prepare_control_table(&mut self.targets, count);
+        prepare_control_table(&mut self.z, count);
+        prepare_control_table(&mut self.rows, count);
+        prepare_control_table(&mut self.edges, count);
+        prepare_control_table(&mut self.logical, count);
         let tree = &page.layout.tree;
         if page.element(count).is_some() || page.element(0) != Some(page.root()) {
             return Err(Error::InvalidReference);
@@ -4544,6 +4552,29 @@ mod tests {
                 ("title".to_owned(), ChildValue::String("Wallet".to_owned())),
             ]))
         );
+    }
+
+    #[test]
+    fn control_tables_keep_room_for_new_rows_without_doubling_a_large_page() {
+        let mut targets = vec![Target::default(); 1024];
+        prepare_control_table(&mut targets, 1025);
+        assert!(targets.is_empty());
+        let room = targets.capacity();
+        assert!((1025..2048).contains(&room));
+        targets.resize(1025, Target::default());
+        let buffer = targets.as_ptr();
+        for count in [0, 1024, 1090, 1500] {
+            prepare_control_table(&mut targets, count);
+            assert!(targets.is_empty());
+            targets.resize(count, Target::default());
+            assert_eq!(targets.as_ptr(), buffer);
+            assert_eq!(targets.capacity(), room);
+        }
+        prepare_control_table(&mut targets, 4096);
+        assert!(targets.capacity() >= 4096);
+        let mut rows = vec![1u32; 16];
+        prepare_control_table(&mut rows, 17);
+        assert!(rows.is_empty() && rows.capacity() >= 17);
     }
 
     #[test]
