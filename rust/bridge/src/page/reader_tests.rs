@@ -73,6 +73,7 @@ struct Row {
     rights: i64,
     enabled: bool,
     on: Option<bool>,
+    selected: Option<bool>,
     frame: Frame,
     range: Vec<f64>,
     label: String,
@@ -98,6 +99,7 @@ impl Row {
             rights: integer(row[3])?,
             enabled: state(row[4])?,
             on: state(row[5]),
+            selected: state(row[6]),
             frame: Frame { x, y, width, height },
             range: numbers(list(row[11])?)?,
             label: word(row[12])?,
@@ -917,6 +919,23 @@ fn a_sensitive_text_stays_out_of_the_row_around_it() {
     "#);
     assert_eq!(page.labels(), ["Code", "Phone"]);
     assert_eq!(page.values(), ["", ""]);
+}
+
+#[test]
+fn the_reader_reports_tabs_as_selected_instead_of_checked() {
+    let mut page = Reader::open(r#"
+        state page = 0
+        HStack {
+            ZStack { Text("All") }.accessibility("All", role: "tab", value: page == 0).onTap { page = 0 }
+            ZStack { Text("News") }.accessibility("News", role: "tab", value: page == 1).onTap { page = 1 }
+        }
+    "#);
+    assert_eq!(page.labels(), ["All", "News"]);
+    assert_eq!(page.all(|row| row.role), [18, 18]);
+    assert_eq!(page.on(), [None, None]);
+    assert_eq!(page.all(|row| row.selected), [Some(true), Some(false)]);
+    assert!(page.act("News", PRESS));
+    assert_eq!(page.all(|row| row.selected), [Some(false), Some(true)]);
 }
 
 #[test]

@@ -43,6 +43,7 @@ pub enum ToldRole {
     Row,
     MenuItem,
     TabGroup,
+    Tab,
     Toggle = 19,
     ScrollBar,
 }
@@ -50,7 +51,7 @@ pub enum ToldRole {
 impl ToldRole {
     pub fn coded(code: u32) -> Option<Self> {
         use ToldRole::*;
-        [Group, Button, CheckBox, RadioButton, Text, Link, Image, Slider, Progress, Meter, Field, Area, Search, Secret, RadioGroup, Row, MenuItem, TabGroup, Toggle, ScrollBar]
+        [Group, Button, CheckBox, RadioButton, Text, Link, Image, Slider, Progress, Meter, Field, Area, Search, Secret, RadioGroup, Row, MenuItem, TabGroup, Tab, Toggle, ScrollBar]
             .into_iter().find(|role| *role as u32 == code)
     }
 
@@ -237,6 +238,7 @@ impl<P: ToldPlaces> Teller<'_, '_, P> {
             }
         }
         Ok(match node.role {
+            Role::RadioButton if named == "tab" => Some(ToldRole::Tab),
             Role::TextField if kind != Kind::KeyEntry && super::is_secret(self.session, node.instance)? => Some(ToldRole::Secret),
             Role::TextField if kind == Kind::SearchField => Some(ToldRole::Search),
             Role::TextField if matches!(kind, Kind::TextField | Kind::KeyEntry) && self.number(node.instance, crate::controls::field_label::LINE_LIMIT)?.is_some_and(|n| n > 1.) => Some(ToldRole::Area),
@@ -415,8 +417,12 @@ impl<P: ToldPlaces> Teller<'_, '_, P> {
             row.range = node.number.map(|value| [value, 0., 100.]);
             row.scroll = Some((position.page_percent(), position.horizontal));
         } else {
-            let selected = self.value(instance, key::SELECTED)?;
-            row.is_selected = if selected == Value::Null { None } else { Some(self.session.values().truth(selected)?) };
+            row.is_selected = if role == ToldRole::Tab {
+                row.on.take()
+            } else {
+                let selected = self.value(instance, key::SELECTED)?;
+                if selected == Value::Null { None } else { Some(self.session.values().truth(selected)?) }
+            };
             row.range = self.range(node, kind)?;
             row.actions = identified_actions(self.session, self.layout, instance)?.into_iter().map(|(action, id)| (action.name, id)).collect();
         }
