@@ -147,7 +147,7 @@ extension LoomLabelAsk {
     static func wrapped(from start: Int = 0, above: Int = 0, width: CGFloat, limit: Int = 0, truncation: UInt8 = 0, indent: CGFloat = 0) -> Self {
         var ask = Self()
         (ask.start, ask.length, ask.above, ask.width, ask.indent) = (start, -1, above, Double(width), Double(indent))
-        ask.stack = LoomLabelStack(limit: limit, mode: LoomTextLineMode.standard.rawValue, wraps: false)
+        ask.stack = LoomLabelStack(limit: limit, mode: LoomTextLineMode.standard.rawValue)
         (ask.truncation, ask.cutsOnlyWhenTextRemains, ask.keepsWidestLine) = (truncation, true, true)
         return ask
     }

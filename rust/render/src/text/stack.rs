@@ -14,14 +14,9 @@ pub const FIT: u32 = 3;
 pub struct Stack {
     pub limit: isize,
     pub mode: u8,
-    pub wraps: bool,
 }
 
 impl Stack {
-    fn standard(self) -> bool {
-        self.mode == STANDARD && !self.wraps
-    }
-
     pub fn stacking(self, alignment: u8, height: f64, spacing: f64, lift: f64) -> Stacking {
         let grid = LineGrid::new(height, spacing, if self.mode == COMPACT { 0. } else { lift });
         let (ltr, rtl) = match alignment {
@@ -33,7 +28,7 @@ impl Stack {
         };
         let (ends_at, end) = if self.mode == SINGLE {
             (1, WHOLE)
-        } else if self.mode != COMPACT && !self.wraps {
+        } else if self.mode != COMPACT {
             (self.limit, LAST)
         } else {
             (self.limit, FIT)
@@ -46,8 +41,8 @@ impl Stack {
             first: grid.baseline(0),
             ltr,
             rtl,
-            contains_at: if self.standard() { self.limit } else { 0 },
-            skip_leading: self.standard() && alignment != 4,
+            contains_at: if self.mode == STANDARD { self.limit } else { 0 },
+            skip_leading: self.mode == STANDARD && alignment != 4,
         }
     }
 }
@@ -141,45 +136,41 @@ mod tests {
         font(height, cap).lift(height, spacing, Some(font(reference_height, reference_cap)))
     }
 
-    fn rows(mode: u8, limit: isize, wraps: bool) -> Stack {
-        Stack { mode, limit, wraps }
+    fn rows(mode: u8, limit: isize) -> Stack {
+        Stack { mode, limit }
     }
 
     #[test]
-    fn only_a_wrapped_last_line_that_leaves_text_needs_fitting() {
+    fn only_the_last_line_of_a_compact_text_needs_fitting() {
         let ends = |stack: Stack| {
             let stacking = stack.stacking(0, 17., 2., 1.);
             (stacking.ends_at, stacking.end, stacking.composes)
         };
-        assert_eq!(ends(rows(STANDARD, 2, false)), (2, LAST, true));
-        assert_eq!(ends(rows(COMPACT, 2, false)), (2, FIT, false));
-        assert_eq!(ends(rows(STANDARD, 2, true)), (2, FIT, true));
-        assert_eq!(ends(rows(COMPACT, 0, false)), (0, FIT, false));
-        assert_eq!(ends(rows(SINGLE, 1, true)), (1, WHOLE, true));
-        assert_eq!(ends(rows(SINGLE, 0, false)), (1, WHOLE, true));
+        assert_eq!(ends(rows(STANDARD, 2)), (2, LAST, true));
+        assert_eq!(ends(rows(COMPACT, 2)), (2, FIT, false));
+        assert_eq!(ends(rows(COMPACT, 0)), (0, FIT, false));
+        assert_eq!(ends(rows(SINGLE, 1)), (1, WHOLE, true));
+        assert_eq!(ends(rows(SINGLE, 0)), (1, WHOLE, true));
     }
 
     #[test]
-    fn the_last_natural_line_uses_all_runs_unless_it_wraps_first() {
-        let lifted = rows(STANDARD, 0, false).stacking(0, 15., 1., lift(15., 1., 9., 20., 14.));
+    fn the_last_natural_line_uses_all_runs() {
+        let lifted = rows(STANDARD, 0).stacking(0, 15., 1., lift(15., 1., 9., 20., 14.));
         assert_eq!((lifted.first, lifted.first + lifted.advance), (11., 27.));
-        let natural = rows(STANDARD, 3, false).stacking(3, 17., 2., 1.);
+        let natural = rows(STANDARD, 3).stacking(3, 17., 2., 1.);
         assert_eq!((natural.ltr, natural.rtl, natural.contains_at), (0., 1., 3));
         assert!(natural.skip_leading);
-        let trailing = rows(STANDARD, 3, false).stacking(4, 17., 2., 1.);
+        let trailing = rows(STANDARD, 3).stacking(4, 17., 2., 1.);
         assert_eq!((trailing.ltr, trailing.rtl), (1., 0.));
         assert!(!trailing.skip_leading);
-        let wrapped = rows(STANDARD, 3, true).stacking(3, 17., 2., 1.);
-        assert_eq!(wrapped.contains_at, 0);
-        assert!(!wrapped.skip_leading);
     }
 
     #[test]
     fn a_label_uses_the_page_grid_and_matching_cap_heights() {
-        let aligned = rows(STANDARD, 0, false).stacking(1, 17., 2., 1.);
+        let aligned = rows(STANDARD, 0).stacking(1, 17., 2., 1.);
         assert_eq!((aligned.ltr, aligned.rtl), (0.5, 0.5));
         assert_eq!((aligned.first, aligned.advance), (14., 19.));
-        let compact = rows(COMPACT, 0, false).stacking(2, 17., 2., 1.);
+        let compact = rows(COMPACT, 0).stacking(2, 17., 2., 1.);
         assert_eq!(compact.first, 13.);
         assert_eq!((compact.ltr, compact.rtl), (1., 1.));
         assert_eq!(lift(17., 2., 10., 17., 10.), 0.);

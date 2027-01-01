@@ -135,7 +135,7 @@ fn a_stack_that_asks_for_letters_and_a_mark_goes_on_where_it_stopped() {
     let label = open(&[97; 60], &letters, &spans, &[Look::default()], &[], &[]);
     let mark = held(&[2.], &[]).line(0, 1, true).unwrap();
     let looks = [Look::default()];
-    let ask = Ask { length: -1, width: 20., height: 10., stack: Stack { limit: 9, mode: 0, wraps: false }, ..Ask::default() };
+    let ask = Ask { length: -1, width: 20., height: 10., stack: Stack { limit: 9, mode: 0 }, ..Ask::default() };
     let (mut wanted, mut marked, mut asked) = (Vec::new(), false, 0);
     let stacked = loop {
         let found = label.stack(ask, |at, styled| {

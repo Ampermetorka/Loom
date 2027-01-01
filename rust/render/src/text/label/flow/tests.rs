@@ -97,7 +97,7 @@ fn wrapped<S: LineSource>(
     limit: isize,
 ) -> Result<Lines<S::Line>, S::Stop> {
     let mut laid = Lines::default();
-    let stacking = Stack { limit, mode: 0, wraps: false }.stacking(0, 17., 2., 0.);
+    let stacking = Stack { limit, mode: 0 }.stacking(0, 17., 2., 0.);
     assert!(walk::stack(source, stacking, room, &mut laid)?);
     Ok(laid)
 }

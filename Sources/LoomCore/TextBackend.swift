@@ -31,7 +31,6 @@ public struct LoomTextRequest: Hashable {
     public var truncation: LoomTextTruncation
     public var lineMode: LoomTextLineMode = .standard
     public var alignsToSystemBaseline = true
-    public var wrapsBeforeTruncating = false
     public var pixelScale: CGFloat?
 
     public init(text: LoomParsedSpans, font: FontSpec, color: ColorRef? = nil, maxWidth: CGFloat = .greatestFiniteMagnitude,
@@ -43,12 +42,6 @@ public struct LoomTextRequest: Hashable {
         self.lineLimit = max(0, lineLimit)
         self.alignment = alignment
         self.truncation = truncation
-    }
-
-    public init(_ text: LoomRichText, font: FontSpec, color: ColorRef? = nil, maxWidth: CGFloat = .greatestFiniteMagnitude,
-                lineLimit: Int = 0, alignment: LoomTextAlignment = .natural, truncation: LoomTextTruncation = .end) {
-        self.init(text: text.runs.isEmpty ? LoomParsedSpans(plain: text.string) : LoomParsedSpans(text), font: font, color: color,
-                  maxWidth: maxWidth, lineLimit: lineLimit, alignment: alignment, truncation: truncation)
     }
 
     public init(_ text: String, font: FontSpec, color: ColorRef? = nil, maxWidth: CGFloat = .greatestFiniteMagnitude,

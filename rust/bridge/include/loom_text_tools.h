@@ -51,7 +51,7 @@ typedef struct {
     bool boxed, isMark;
 } LoomLabelRow;
 
-typedef struct { intptr_t limit; uint8_t mode; bool wraps; } LoomLabelStack;
+typedef struct { intptr_t limit; uint8_t mode; } LoomLabelStack;
 typedef struct {
     intptr_t endsAt;
     uint32_t end;

@@ -82,14 +82,14 @@ public struct LoomStackedLines {
     public let truncated: Bool
 
     public init?(_ text: LoomClusterText, maxWidth: CGFloat, alignment: LoomTextAlignment = .leading, lineLimit: Int? = nil,
-                 truncation: LoomTextTruncation = .end, mode: LoomTextLineMode = .standard, wrapsBeforeTruncating: Bool = false,
+                 truncation: LoomTextTruncation = .end, mode: LoomTextLineMode = .standard,
                  alignsToSystemBaseline: Bool = true) {
         guard let font = text.firstFont else { return nil }
         let height = LoomTextBaseline.lineHeight(font), spacing = LoomTextBaseline.spacing(lineHeight: height)
         var ask = LoomLabelAsk()
         (ask.length, ask.width, ask.height, ask.spacing) = (-1, Double(maxWidth), Double(height), Double(spacing))
         ask.lift = alignsToSystemBaseline ? Double(LoomTextBaseline.lift(font, lineHeight: height, spacing: spacing)) : 0
-        ask.stack = LoomLabelStack(limit: lineLimit ?? 0, mode: mode.rawValue, wraps: wrapsBeforeTruncating)
+        ask.stack = LoomLabelStack(limit: lineLimit ?? 0, mode: mode.rawValue)
         (ask.alignment, ask.truncation) = (alignment.rawValue, truncation.rawValue)
         let rows = max(0, min(text.length, lineLimit.flatMap { $0 > 0 ? $0 : nil } ?? 64))
         guard let stacked = text.breaker().lay(ask, rows: rows, places: text.length + 8, mark: { index, styled in

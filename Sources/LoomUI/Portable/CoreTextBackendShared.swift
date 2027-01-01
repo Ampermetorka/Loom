@@ -200,7 +200,6 @@ public final class LoomCoreTextBackend {
         let embedded = request.lineMode == .textView && key.nativeFaces != nil ? attributed.emojis.map(\.range) : []
         guard let shaped = label.stacked(width: request.maxWidth, lineLimit: lineLimit, alignment: request.alignment,
                                          truncation: truncation(request.truncation), mode: request.lineMode,
-                                         wrapsBeforeTruncating: request.wrapsBeforeTruncating,
                                          alignsToSystemBaseline: request.alignsToSystemBaseline,
                                          embedded: embedded, pixelScale: request.pixelScale) else { return nil }
         return (shaped, [], shaped.paragraph != nil && key.nativeFaces != nil)
@@ -228,14 +227,14 @@ public final class LoomCoreTextBackend {
     #endif
 
     static func stacked(_ text: LoomSpanStorage, width: CGFloat, lineLimit: Int?, alignment: LoomTextAlignment,
-                        truncation: LoomLineTruncation, mode: LoomTextLineMode, wrapsBeforeTruncating: Bool = false,
+                        truncation: LoomLineTruncation, mode: LoomTextLineMode,
                         alignsToSystemBaseline: Bool = true) -> Shaped? {
         #if LOOM_PORTABLE && !canImport(CoreText)
-        LoomStackedLines(LoomTypesetter.clusters(text), maxWidth: width, alignment: alignment, lineLimit: lineLimit, truncation: truncation, mode: mode, wrapsBeforeTruncating: wrapsBeforeTruncating, alignsToSystemBaseline: alignsToSystemBaseline).map {
+        LoomStackedLines(LoomTypesetter.clusters(text), maxWidth: width, alignment: alignment, lineLimit: lineLimit, truncation: truncation, mode: mode, alignsToSystemBaseline: alignsToSystemBaseline).map {
             Shaped(lines: $0.lines, origins: $0.origins, size: $0.size, lineHeight: $0.lineHeight, truncated: $0.truncated)
         }
         #else
-        guard let shaped = LoomTypesetter.lines(text, maxWidth: width, lineLimit: lineLimit, truncation: truncation, mode: mode, wrapsBeforeTruncating: wrapsBeforeTruncating, alignment: alignment, alignsToSystemBaseline: alignsToSystemBaseline,
+        guard let shaped = LoomTypesetter.lines(text, maxWidth: width, lineLimit: lineLimit, truncation: truncation, mode: mode, alignment: alignment, alignsToSystemBaseline: alignsToSystemBaseline,
                                                 mark: stackedMark, fallback: LoomTextInk.value(.black)) else { return nil }
         let (size, origins) = shaped.placed
         return Shaped(lines: shaped.lines, origins: origins, size: size, lineHeight: shaped.lineHeight, truncated: shaped.truncated)
@@ -391,11 +390,11 @@ public final class LoomCoreTextBackend {
         }
 
         func stacked(width: CGFloat, lineLimit: Int? = nil, alignment: LoomTextAlignment = .leading,
-                     truncation: LoomLineTruncation = .end, mode: LoomTextLineMode = .standard, wrapsBeforeTruncating: Bool = false,
+                     truncation: LoomLineTruncation = .end, mode: LoomTextLineMode = .standard,
                      alignsToSystemBaseline: Bool = true, embedded: [NSRange] = [], pixelScale: CGFloat? = nil) -> Shaped? {
             guard mode == .textView else {
                 return LoomCoreTextBackend.stacked(source, width: width, lineLimit: lineLimit, alignment: alignment, truncation: truncation,
-                                                   mode: mode, wrapsBeforeTruncating: wrapsBeforeTruncating, alignsToSystemBaseline: alignsToSystemBaseline)
+                                                   mode: mode, alignsToSystemBaseline: alignsToSystemBaseline)
             }
             var options = TextSystem.AttributedParagraphOptions()
             options.rules = .textView

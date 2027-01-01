@@ -380,10 +380,9 @@ mod tests {
         source: &mut Letters,
         mode: u8,
         limit: isize,
-        wraps: bool,
         width: f64,
     ) -> (Option<bool>, Vec<Made>) {
-        let stacking = Stack { mode, limit, wraps }.stacking(0, 17., 2., 0.);
+        let stacking = Stack { mode, limit }.stacking(0, 17., 2., 0.);
         let mut out = Lines::default();
         let room = Room { width, hard_breaks: true, ..Room::default() };
         let laid = stack(source, stacking, room, &mut out).unwrap();
@@ -394,41 +393,41 @@ mod tests {
     fn a_single_line_is_cut_only_when_its_ink_is_wider_than_the_room() {
         let whole = Made::Closing(0, 6);
         let mut source = Letters::new("abcd  ");
-        assert_eq!(run(&mut source, SINGLE, 1, false, 4.), (Some(false), vec![whole.clone()]));
+        assert_eq!(run(&mut source, SINGLE, 1, 4.), (Some(false), vec![whole.clone()]));
         assert!(source.marked_at.is_empty());
         assert_eq!(
-            run(&mut source, SINGLE, 1, false, 3.),
+            run(&mut source, SINGLE, 1, 3.),
             (Some(true), vec![Made::Cut(Box::new(whole), 3.)])
         );
         assert_eq!(source.marked_at, [(0, true)]);
         source.refuses = true;
-        assert_eq!(run(&mut source, SINGLE, 1, false, 3.), (Some(true), vec![Made::Mark]));
+        assert_eq!(run(&mut source, SINGLE, 1, 3.), (Some(true), vec![Made::Mark]));
     }
 
     #[test]
     fn the_last_allowed_line_takes_the_rest_and_the_mark_of_the_cut_place() {
         let mut source = Letters::new("abcdefghij");
         assert_eq!(
-            run(&mut source, STANDARD, 2, false, 4.),
+            run(&mut source, STANDARD, 2, 4.),
             (Some(true), vec![Made::Line(0, 4), Made::Cut(Box::new(Made::Closing(4, 6)), 4.)])
         );
         assert_eq!(source.marked_at, [(7, false)]);
         assert_eq!(
-            run(&mut source, STANDARD, 3, false, 4.),
+            run(&mut source, STANDARD, 3, 4.),
             (Some(false), vec![Made::Line(0, 4), Made::Line(4, 4), Made::Closing(8, 2)])
         );
         source.mark = 9.;
         source.refuses = true;
-        assert_eq!(run(&mut source, STANDARD, 1, false, 4.), (Some(true), vec![Made::Mark]));
+        assert_eq!(run(&mut source, STANDARD, 1, 4.), (Some(true), vec![Made::Mark]));
     }
 
     #[test]
     fn a_hard_break_ends_the_last_line_with_the_mark_after_the_paragraph() {
         let mut source = Letters::new("abc\ndefgh");
         let paragraph = Made::Cut(Box::new(Made::Line(0, 3)), 4.);
-        assert_eq!(run(&mut source, STANDARD, 1, false, 8.), (Some(true), vec![paragraph]));
+        assert_eq!(run(&mut source, STANDARD, 1, 8.), (Some(true), vec![paragraph]));
         assert_eq!(source.marked_at, [(7, false)]);
-        let stacking = Stack { mode: STANDARD, limit: 1, wraps: false }.stacking(0, 17., 2., 0.);
+        let stacking = Stack { mode: STANDARD, limit: 1 }.stacking(0, 17., 2., 0.);
         let mut out = Lines::default();
         let room = Room { width: 8., ..Room::default() };
         assert_eq!(stack(&mut source, stacking, room, &mut out), Ok(true));
@@ -442,21 +441,21 @@ mod tests {
         let mut source = Letters::new("abcdefghij");
         source.stuck = Some(4.25);
         assert_eq!(
-            run(&mut source, COMPACT, 2, false, 4.),
+            run(&mut source, COMPACT, 2, 4.),
             (Some(true), vec![Made::Line(0, 4), Made::Cut(rest, 3.)])
         );
         assert_eq!(source.marked_at, [(7, true)]);
         source.refuses = true;
-        assert_eq!(run(&mut source, COMPACT, 2, false, 4.).0, None);
+        assert_eq!(run(&mut source, COMPACT, 2, 4.).0, None);
     }
 
     #[test]
     fn a_line_that_fits_no_letter_takes_a_whole_character_or_ends_a_compact_text() {
         let mut source = Letters::new("abcd");
         assert_eq!(
-            run(&mut source, STANDARD, 0, false, 0.5),
+            run(&mut source, STANDARD, 0, 0.5),
             (Some(false), vec![Made::Line(0, 2), Made::Line(2, 2)])
         );
-        assert_eq!(run(&mut source, COMPACT, 0, false, 0.5), (Some(false), vec![]));
+        assert_eq!(run(&mut source, COMPACT, 0, 0.5), (Some(false), vec![]));
     }
 }

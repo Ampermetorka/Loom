@@ -54,16 +54,11 @@ final class PortableParagraphTests: XCTestCase {
         XCTAssertEqual(Layout.reusing(centered, label, width: 100, alignment: .center).numberOfLines, 1)
     }
 
-    func testWrapBeforeTruncationTakesTheColorAtTheWordBreak() throws {
-        typealias Label = LoomCoreTextBackend.Label
-        let label = Label(spans: [.init("ab ", font: font, color: .white), .init("cdefg", font: font, color: .black)])
-        func token(_ wrap: Bool) throws -> LoomColor? {
-            let shape = try XCTUnwrap(label.stacked(width: 50, lineLimit: 1, alignment: .leading, truncation: .end, mode: .standard, wrapsBeforeTruncating: wrap))
-            XCTAssertTrue(shape.truncated)
-            return shape.lines.first?.glyphs.first(where: { $0.isToken })?.style.color
-        }
-        XCTAssertEqual(try token(false), .black)
-        XCTAssertEqual(try token(true), .white)
+    func testTheMarkTakesTheColorOfTheLetterAtTheCut() throws {
+        let label = LoomCoreTextBackend.Label(spans: [.init("ab ", font: font, color: .white), .init("cdefg", font: font, color: .black)])
+        let shape = try XCTUnwrap(label.stacked(width: 50, lineLimit: 1, alignment: .leading, truncation: .end, mode: .standard))
+        XCTAssertTrue(shape.truncated)
+        XCTAssertEqual(shape.lines.first?.glyphs.first(where: { $0.isToken })?.style.color, .black)
     }
 
     func testALabelWrapsAndItsEmbeddedGlyphsAreHidden() {

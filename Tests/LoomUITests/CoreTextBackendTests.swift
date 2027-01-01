@@ -324,7 +324,7 @@ final class CoreTextBackendTests: XCTestCase {
         emoji.emoji = "5368324170671202286"
         let rich = LoomRichText(string: "Bold link 🙂 tail", runs: [bold, LoomRun(location: 4, length: 1), link, LoomRun(location: 9, length: 1), emoji, LoomRun(location: 12, length: 5)])
         let backend = LoomCoreTextBackend()
-        let layout = try XCTUnwrap(backend.coreLayout(LoomTextRequest(rich, font: font, maxWidth: 300), theme: .light))
+        let layout = try XCTUnwrap(backend.coreLayout(LoomTextRequest(text: LoomParsedSpans(rich), font: font, maxWidth: 300), theme: .light))
         let attributed = try XCTUnwrap(LoomSpanShaper.attributed(rich, font: font, color: nil, theme: .light, resolvesInk: true))
         let expected = TextSystem.shapeAttributedText(attributed.text, maxWidth: 300, alignment: .natural)
         assertSameGeometry(layout.host, expected)
@@ -340,12 +340,12 @@ final class CoreTextBackendTests: XCTestCase {
         let backend = LoomCoreTextBackend()
         var run = LoomRun(location: 0, length: 5)
         run.italic = true
-        let first = backend.coreLayout(LoomTextRequest(LoomRichText(string: "Hello world", runs: [run, LoomRun(location: 5, length: 6)]), font: font, maxWidth: 200), theme: .light)
-        let second = backend.coreLayout(LoomTextRequest(LoomRichText(string: "Hello world", runs: [run, LoomRun(location: 5, length: 6)]), font: font, maxWidth: 200), theme: .light)
+        let first = backend.coreLayout(LoomTextRequest(text: LoomParsedSpans(LoomRichText(string: "Hello world", runs: [run, LoomRun(location: 5, length: 6)])), font: font, maxWidth: 200), theme: .light)
+        let second = backend.coreLayout(LoomTextRequest(text: LoomParsedSpans(LoomRichText(string: "Hello world", runs: [run, LoomRun(location: 5, length: 6)])), font: font, maxWidth: 200), theme: .light)
         XCTAssertNotNil(first)
         XCTAssertTrue(first === second)
         XCTAssertEqual(backend.shapedCount, 1)
-        let narrower = backend.coreLayout(LoomTextRequest(LoomRichText(string: "Hello world", runs: [run, LoomRun(location: 5, length: 6)]), font: font, maxWidth: 30), theme: .light)
+        let narrower = backend.coreLayout(LoomTextRequest(text: LoomParsedSpans(LoomRichText(string: "Hello world", runs: [run, LoomRun(location: 5, length: 6)])), font: font, maxWidth: 30), theme: .light)
         XCTAssertFalse(first === narrower)
         let night = backend.coreLayout(LoomTextRequest("Hello world", font: font, maxWidth: 200), theme: .dark)
         let day = backend.coreLayout(LoomTextRequest("Hello world", font: font, maxWidth: 200), theme: .light)
@@ -371,10 +371,9 @@ final class CoreTextBackendTests: XCTestCase {
         XCTAssertEqual(native.lineGeometry.first?.origin.y, native.lineHeight - 2 * floor(native.lineHeight * 0.12))
     }
 
-    func testWrappingBeforeTruncationPreservesLineLimitAndGlyphCount() throws {
+    func testTruncationPreservesLineLimitAndGlyphCount() throws {
         let backend = LoomCoreTextBackend()
         var request = LoomTextRequest("A", font: FontSpec(size: 13), maxWidth: 155, lineLimit: 2)
-        request.wrapsBeforeTruncating = true
         let short = try XCTUnwrap(backend.coreLayout(request, theme: .light))
         XCTAssertEqual(short.lineGeometry.first?.glyphCount, 1)
         XCTAssertFalse(short.truncated)
@@ -383,8 +382,6 @@ final class CoreTextBackendTests: XCTestCase {
         XCTAssertEqual(long.lineGeometry.count, 2)
         XCTAssertTrue(long.truncated)
         XCTAssertLessThanOrEqual(long.size.width, request.maxWidth)
-        request.wrapsBeforeTruncating = false
-        XCTAssertFalse(long === backend.coreLayout(request, theme: .light))
     }
 
     func testDisabledCacheRetainsNoLayouts() {

@@ -238,7 +238,7 @@ final class CoreTextBackendSharedTests: XCTestCase {
         }
         var emoji = LoomRun(location: 3, length: 2)
         emoji.emoji = "7"
-        var textView = LoomTextRequest(LoomRichText(string: "hi 🙂 end", runs: [emoji]), font: FontSpec(size: 13), maxWidth: 200)
+        var textView = LoomTextRequest(text: LoomParsedSpans(LoomRichText(string: "hi 🙂 end", runs: [emoji])), font: FontSpec(size: 13), maxWidth: 200)
         textView.lineMode = .textView
         let shaped = try XCTUnwrap(backend.coreLayout(textView, theme: .light))
         XCTAssertTrue(try XCTUnwrap(shaped.paragraph).embeddedItems.isEmpty)

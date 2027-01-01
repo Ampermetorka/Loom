@@ -396,7 +396,7 @@ extension LoomTypesetter {
     }
 
     package static func lines(_ text: NSAttributedString, maxWidth: CGFloat, lineLimit: Int?, truncation: CTLineTruncationType,
-                              mode: LoomTextLineMode = .standard, wrapsBeforeTruncating: Bool = false, exact: Bool = false, endsAtHardBreak: Bool = true,
+                              mode: LoomTextLineMode = .standard, exact: Bool = false, endsAtHardBreak: Bool = true,
                               alignment: LoomTextAlignment? = nil, alignsToSystemBaseline: Bool = true,
                               mark: Mark, kern: CGFloat = 0, fallback: Any? = nil) -> Lines? {
         guard text.length > 0, let font = LoomFont.attribute(text.attribute(.font, at: 0, effectiveRange: nil)) else { return nil }
@@ -404,7 +404,7 @@ extension LoomTypesetter {
         let lift = alignment != nil && mode != .compact && alignsToSystemBaseline ? LoomTextBaseline.lift(font, lineHeight: height, spacing: spacing) : 0
         var ask = LoomLabelAsk()
         (ask.length, ask.width, ask.height, ask.spacing, ask.lift) = (-1, Double(maxWidth), Double(height), Double(spacing), Double(lift))
-        ask.stack = LoomLabelStack(limit: lineLimit ?? 0, mode: mode.rawValue, wraps: wrapsBeforeTruncating)
+        ask.stack = LoomLabelStack(limit: lineLimit ?? 0, mode: mode.rawValue)
         (ask.alignment, ask.truncation) = (alignment?.rawValue ?? 0, truncation == .middle ? 1 : truncation == .start ? 2 : 0)
         guard let laid = Breaker(text).lay(ask, exact: exact, hardBreaks: endsAtHardBreak, makeMark: { index, styled in
             var attributes: [NSAttributedString.Key: Any]

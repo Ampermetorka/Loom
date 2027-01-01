@@ -1271,7 +1271,7 @@ public final class TextSystem: TextMeasurer {
             (ask.height, ask.spacing, ask.lift) = (Double(grid.lineHeight), Double(grid.spacing), Double(grid.lift))
             (ask.fixed, ask.fixedBaseline) = (grid.fixedBaseline != nil, Double(grid.fixedBaseline ?? 0))
             (ask.alignment, ask.natural, ask.indentsFromRight) = (k.align.rawValue, k.naturalAlignment, k.indentsFromRight)
-            ask.stack = LoomLabelStack(limit: prepared.limit == Int.max ? 0 : prepared.limit, mode: LoomTextLineMode.standard.rawValue, wraps: false)
+            ask.stack = LoomLabelStack(limit: prepared.limit == Int.max ? 0 : prepared.limit, mode: LoomTextLineMode.standard.rawValue)
             (ask.truncation, ask.cutsOnlyWhenTextRemains, ask.keepsWidestLine) = (k.truncation, true, true)
             #if LOOM_PORTABLE && !canImport(CoreText)
             let rowCount = prepared.limit < Int.max ? prepared.limit : max(1, min(length, 64))

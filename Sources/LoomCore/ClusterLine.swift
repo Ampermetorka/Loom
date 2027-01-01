@@ -254,7 +254,7 @@ public final class LoomClusterBreaker {
     public func suggestedCount(at start: Int, width: CGFloat) -> Int {
         var ask = LoomLabelAsk()
         (ask.start, ask.length, ask.width) = (start, -1, Double(width))
-        ask.stack = LoomLabelStack(limit: 1, mode: LoomTextLineMode.compact.rawValue, wraps: false)
+        ask.stack = LoomLabelStack(limit: 1, mode: LoomTextLineMode.compact.rawValue)
         (ask.truncation, ask.cutsOnlyWhenTextRemains, ask.keepsWidestLine) = (4, true, true)
         return lay(ask, rows: 1, places: 0)?.rows.first?.length ?? 0
     }
