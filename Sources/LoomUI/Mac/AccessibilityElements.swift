@@ -452,9 +452,9 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
         if let direct {
             guard spokenLink == nil, let item = spokenItem, !item.commands.isEmpty else { return nil }
             return item.commands.enumerated().map { index, command in
-                LoomAccessibilityAction(name: direct.session.commandTitle(command)) { [weak direct] in
+                NSAccessibilityCustomAction(name: direct.session.commandTitle(command)) { [weak direct] in
                     direct.map { item.perform(in: $0.session, index, named: true) } == true
-                }.appKitAction
+                }
             }
         }
         guard mountedRowProxy != false, link == nil, let view, let element else { return nil }
@@ -462,12 +462,12 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
         guard self.view != nil else { return nil }
         guard let item = rustItem, view.ownsSpoken(item), view.isCurrent(item), !item.commands.isEmpty else { return nil }
         return item.commands.enumerated().map { index, command in
-            LoomAccessibilityAction(name: view.runtime.commandTitle(command)) { [weak self, weak view, weak element] in
+            NSAccessibilityCustomAction(name: view.runtime.commandTitle(command)) { [weak self, weak view, weak element] in
                 guard let view, let element, self?.element === element, self?.mountedRowProxy != false, !view.isBusy(element),
                       self?.rustItem?.identity == item.identity, item.perform(in: view, index, named: true) else { return false }
                 if command.kind == 1 || command.kind == 2 { view.postLayoutChange() }
                 return true
-            }.appKitAction
+            }
         }
     }
 

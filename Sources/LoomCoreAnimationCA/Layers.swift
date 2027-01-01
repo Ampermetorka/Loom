@@ -49,7 +49,7 @@ public enum LoomBlur {
             filter.setValue(NSNumber(value: Double(radius)), forKey: "inputRadius")
             return filter
         }
-        return LoomAlphaFilter.gaussianBlur(radius, name: "gaussianBlur")!
+        return LoomAlphaFilter.blur(radius, name: "gaussianBlur")!
     }
 
     public static func radius(_ layer: CALayer) -> CGFloat {

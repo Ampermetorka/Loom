@@ -255,10 +255,6 @@ public extension LoomInputEvent {
     var appKitEvent: NSEvent? { self as? NSEvent }
 }
 
-package extension LoomAccessibilityAction {
-    var appKitAction: NSAccessibilityCustomAction { NSAccessibilityCustomAction(name: name, handler: handler) }
-}
-
 package extension NSView {
     func embeddedInHost(drawsOutsideFrame: Bool) -> LoomHost {
         let host = NSView()
