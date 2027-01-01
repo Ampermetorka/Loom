@@ -8,10 +8,6 @@ final class CoreEfficiencyTests: XCTestCase {
         XCTAssertEqual(NodeKind.named("LazyVGrid"), .list)
         XCTAssertEqual(NodeKind.named("Pager"), .hscroll)
         XCTAssertNil(NodeKind.named("Text\0x"))
-        let hidden: Set<PropKey> = [.menuPoint, .tapPoint, .hoverPoint, .rowHeight, .changeOf, .onChangeOf, .greyTint, .secretFormat, .scrollBinding, .geometryBinding]
-        for key in PropKey.allCases {
-            XCTAssertEqual(PropKey.named(String(describing: key)), hidden.contains(key) ? nil : key)
-        }
         XCTAssertEqual(PropKey.allCases.filter { !$0.affectsLayout }.count, 182)
         XCTAssertEqual(NodeKind.allCases.filter(\.isFieldInput), [.searchField, .tokenField, .timePicker, .codeField, .keyEntry])
         XCTAssertEqual(NodeKind.allCases.filter(\.isTransparent), [.conditional, .forEach, .group, .bind])

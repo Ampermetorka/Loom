@@ -292,3 +292,15 @@ fn built_in_models_fit_the_preview_limits_and_retain_their_animation_tracks() {
         }
     }
 }
+
+#[test]
+fn demo_character_summary_reports_clips_and_triangles() {
+    use loom_model_payload::{Limits, decode};
+    let summary = decode(&loom_scene_3d::demo_model(false), Limits::PLUGIN)
+        .unwrap()
+        .summary();
+    assert!(summary.clips > 0);
+    assert!(summary.triangles > 0);
+    assert!(summary.meshes > 0);
+    assert!(summary.vertices > 0);
+}

@@ -378,10 +378,6 @@ public enum PropKey: UInt16, CaseIterable {
     case submitKey = 295
     case dragButton = 296, preservesTextSelectionOnPress = 297, selectionOnlyTextMenu = 298
 
-    public static func named(_ name: String) -> PropKey? {
-        PropKey(rawValue: loom_style_property(name, name.utf8.count))
-    }
-
     static let valueTagBits: UInt8 = 2
 
     static let flags = (0...(PropKey.allCases.map(\.rawValue).max() ?? 0)).map(loom_style_property_flags)

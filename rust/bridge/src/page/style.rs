@@ -11,10 +11,6 @@ pub(crate) fn node(text: &str) -> u8 {
     NodeKind::named(text).map_or(u8::MAX, |kind| kind as u8)
 }
 
-pub(crate) fn property(text: &str) -> u16 {
-    PropKey::named(text).map_or(u16::MAX, |key| key as u16)
-}
-
 fn property_key(id: u16) -> Option<PropKey> {
     const COUNT: usize = PropKey::ALL[PropKey::ALL.len() - 1] as usize + 1;
     const KEYS: [Option<PropKey>; COUNT] = {

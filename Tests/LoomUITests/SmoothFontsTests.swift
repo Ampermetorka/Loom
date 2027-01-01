@@ -47,6 +47,5 @@ final class SmoothFontsTests: XCTestCase {
         XCTAssertFalse(style.smoothFonts)
         style.apply(.smoothFonts, .bool(true))
         XCTAssertTrue(style.smoothFonts)
-        XCTAssertEqual(PropKey.named("smoothFonts"), .smoothFonts)
     }
 }

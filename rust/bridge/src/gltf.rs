@@ -2,7 +2,7 @@
 
 use crate::{LoomBridgeAnswer, bytes};
 use loom_gltf::{Error, Options, ask_for_buffers, encoded_payload};
-use loom_model_payload::{Limits, decode_with_signed_limits};
+use loom_model_payload::Limits;
 use std::cell::RefCell;
 
 const PAYLOAD: u8 = 0;
@@ -13,7 +13,6 @@ const UNSUPPORTED: u8 = 4;
 const NEEDS: u8 = 5;
 
 const NUMBERS: usize = 33;
-const LIMIT_NUMBERS: usize = 16;
 const STAND_IN: &[u8] = &[
     137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0,
     0, 0, 31, 21, 196, 137, 0, 0, 0, 11, 73, 68, 65, 84, 120, 156, 99, 248, 15, 4, 0, 9, 251, 3,
@@ -167,39 +166,6 @@ fn with_repeats(mut payload: Vec<u8>, files: &[(&str, Option<&[u8]>)], uses: &[u
     payload
 }
 
-fn summarized(payload: &[u8], numbers: &[u64]) -> Option<Vec<u8>> {
-    let numbers: &[u64; LIMIT_NUMBERS] = numbers.try_into().ok()?;
-    let limits = limits(numbers)?;
-    let summary = match decode_with_signed_limits(payload, limits.into()) {
-        Ok(model) => model.summary(),
-        Err(error) => {
-            let reason: u32 = match error {
-                loom_model_payload::Error::Malformed => 1,
-                loom_model_payload::Error::LimitExceeded => 2,
-                loom_model_payload::Error::Empty => 3,
-            };
-            return Some(reason.to_le_bytes().to_vec());
-        }
-    };
-    let counts = [
-        summary.clips,
-        summary.meshes,
-        summary.vertices,
-        summary.triangles,
-    ];
-    let mut words = vec![0];
-    for count in counts {
-        words.push(u32::try_from(count).ok()?);
-    }
-    words.extend(summary.lower.map(f32::to_bits));
-    words.extend(summary.upper.map(f32::to_bits));
-    Some(words.into_iter().flat_map(u32::to_le_bytes).collect())
-}
-
-pub(crate) fn summary(payload: Option<&[u8]>, numbers: Option<&[u64]>) -> LoomBridgeAnswer {
-    bytes(|| summarized(payload?, numbers?))
-}
-
 pub(crate) fn read(
     model: Option<&[u8]>,
     numbers: Option<&[u64]>,
@@ -211,91 +177,6 @@ pub(crate) fn read(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn limit_numbers() -> Vec<u64> {
-        let mut numbers = vec![1 << 20; LIMIT_NUMBERS];
-        numbers[15] = u64::from(3600f32.to_bits());
-        numbers
-    }
-
-    fn triangle() -> Vec<u8> {
-        let one = 1.0f32.to_bits();
-        let words = [
-            0x334d4754,
-            1,
-            0,
-            0,
-            1,
-            3,
-            1,
-            0,
-            u32::MAX,
-            0,
-            0,
-            0,
-            one,
-            0,
-            0,
-            0,
-            one,
-            0,
-            0,
-            1,
-            2,
-        ];
-        words.into_iter().flat_map(u32::to_le_bytes).collect()
-    }
-
-    fn refused(payload: &[u8], numbers: &[u64]) -> u32 {
-        let answer = summarized(payload, numbers).unwrap();
-        u32::from_le_bytes(answer.try_into().unwrap())
-    }
-
-    #[test]
-    fn a_summary_names_each_refusal_of_a_payload() {
-        let bytes = triangle();
-        let numbers = limit_numbers();
-        for length in 0..bytes.len() {
-            assert_eq!(refused(&bytes[..length], &numbers), 1, "{length}");
-        }
-        let mut longer = bytes.clone();
-        longer.push(0);
-        assert_eq!(refused(&longer, &numbers), 1);
-        let mut small = numbers.clone();
-        small[4] = 2;
-        assert_eq!(refused(&bytes, &small), 2);
-        small = numbers.clone();
-        small[8] = bytes.len() as u64 - 1;
-        assert_eq!(refused(&bytes, &small), 2);
-        let mut empty = bytes[..20].to_vec();
-        empty[16] = 0;
-        assert_eq!(refused(&empty, &numbers), 3);
-        assert!(summarized(&bytes, &numbers[..15]).is_none());
-        let mut bad = numbers.clone();
-        bad[15] = u64::MAX;
-        assert!(summarized(&bytes, &bad).is_none());
-        assert_eq!(summary(None, Some(&numbers)).id, 0);
-        assert_eq!(summary(Some(&bytes), None).id, 0);
-    }
-
-    #[test]
-    fn a_summary_lists_its_counts_and_bounds_after_a_zero() {
-        let words = [
-            0,
-            0,
-            1,
-            3,
-            1,
-            0,
-            0,
-            0,
-            1.0f32.to_bits(),
-            1.0f32.to_bits(),
-            0,
-        ];
-        let expected: Vec<u8> = words.into_iter().flat_map(u32::to_le_bytes).collect();
-        assert_eq!(summarized(&triangle(), &limit_numbers()), Some(expected));
-    }
 
     fn numbers(resolver: bool) -> Vec<u64> {
         let mut numbers = vec![1 << 20; NUMBERS];

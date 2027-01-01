@@ -3741,15 +3741,6 @@ extern "C" fn loom_gltf_read(
     })
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn loom_model_summary(payload: *const u8, length: usize, numbers: *const u64, count: usize) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        lend(payload, length, |payload| {
-            lend(numbers, count, |numbers| gltf::summary(payload, numbers))
-        })
-    })
-}
-
 use crate::scroll::{self, GlideResult, LoomGlideSample, ScrollEdges};
 
 macro_rules! control_calls {
@@ -3910,7 +3901,6 @@ control_calls! {
         lend_written(matched,count,|m|lend_written(removed,old,|r|lend_written(places,length,|p|Some(crate::page::merge::merge(m?,r?,p?))))).unwrap_or_default()
     };
     fn loom_style_node(name:*const u8,len:usize) -> u8 = u8::MAX, code_text(name,len,u8::MAX,crate::page::style::node);
-    fn loom_style_property(name:*const u8,len:usize) -> u16 = u16::MAX, code_text(name,len,u16::MAX,crate::page::style::property);
     fn loom_style_kind_flags(id:u8) -> u16 = 0, crate::page::style::kind_flags(id);
     fn loom_style_property_flags(id:u16) -> u8 = 0, crate::page::style::property_flags(id);
 }

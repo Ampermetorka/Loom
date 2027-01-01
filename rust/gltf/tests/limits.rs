@@ -617,3 +617,48 @@ fn components() {
         over("accessor data exceeds the read budget"),
     );
 }
+
+#[test]
+fn encoded_gltf_summary_counts_bounds_and_refusals() {
+    let encoded = run(&plain(), Limits::PLUGIN.into()).unwrap();
+    let summary = decode(&encoded, Limits::PLUGIN).unwrap().summary();
+    assert_eq!(
+        summary,
+        loom_model_payload::Summary {
+            clips: 0,
+            meshes: 1,
+            vertices: 3,
+            triangles: 1,
+            lower: [0.0, 0.0, 0.0],
+            upper: [1.0, 1.0, 0.0],
+        }
+    );
+    let mut few_vertices = Limits::PLUGIN;
+    few_vertices.vertices = 2;
+    assert_eq!(
+        decode(&encoded, few_vertices).unwrap_err(),
+        loom_model_payload::Error::LimitExceeded
+    );
+    let mut tight_bytes = Limits::PLUGIN;
+    tight_bytes.payload_bytes = encoded.len() - 1;
+    assert_eq!(
+        decode(&encoded, tight_bytes).unwrap_err(),
+        loom_model_payload::Error::LimitExceeded
+    );
+    assert_eq!(
+        decode(&[], Limits::PLUGIN).unwrap_err(),
+        loom_model_payload::Error::Malformed
+    );
+    assert_eq!(
+        decode(&encoded[..encoded.len() - 1], Limits::PLUGIN).unwrap_err(),
+        loom_model_payload::Error::Malformed
+    );
+    let empty: Vec<u8> = [0x334d4754u32, 1, 0, 0, 0]
+        .into_iter()
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    assert_eq!(
+        decode(&empty, Limits::PLUGIN).unwrap_err(),
+        loom_model_payload::Error::Empty
+    );
+}
