@@ -1338,7 +1338,6 @@ final class TextLayer: LoomLayer {
         rectangularSelectionLayer = nil
         glyphs?.removeFromSuperlayer()
         glyphs = nil
-        if revealed { (renderer?.hostView as? LoomView)?.textVisibilityGeneration &+= 1 }
         revealed = false
         clearSpoilerLayers()
         emoji = nil
@@ -1779,7 +1778,6 @@ final class TextLayer: LoomLayer {
     func reveal() {
         guard let box = box, !box.spoilers.isEmpty, !revealed else { return }
         revealed = true
-        (renderer?.hostView as? LoomView)?.textVisibilityGeneration &+= 1
         (renderer?.hostView as? LoomView)?.invalidateRenderedText()
         let overlay = RevealLayer()
         overlay.anchorPoint = .zero

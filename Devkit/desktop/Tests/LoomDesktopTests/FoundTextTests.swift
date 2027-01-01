@@ -168,34 +168,16 @@ final class FoundTextTests: DesktopTextTestCase {
         XCTAssertEqual(try picture(6), plain)
     }
 
-    private final class Pictures: LoomImageSource {
-        var asked = 0
-        func handles(_ name: String) -> Bool { name == "photo" }
-        func loadImage(_ name: String, size: CGSize, scale: CGFloat, update: @escaping (LoomPixelImage?, Bool) -> Void) -> LoomImageRequest? { nil }
-        func imageSize(_ name: String, scale: CGFloat) -> CGSize? {
-            asked += 1
-            return CGSize(width: 16, height: 16)
-        }
-    }
-
-    private func show(_ source: String, images: LoomImageSource? = nil) throws -> (view: LoomView, screen: Screen, frame: () -> Void) {
+    private func show(_ source: String) throws -> (view: LoomView, screen: Screen, frame: () -> Void) {
         DesktopStage.install()
         let size = CGSize(width: 300, height: 120), window = LoomViewWindow(size: size), stage = try DesktopStage(window, title: "Find"), drew = Desktop.drawsFrames
         Desktop.drawsFrames = true
         addTeardownBlock { withExtendedLifetime(stage) { (LoomView.makeSurface, Desktop.drawsFrames) = (nil, drew) } }
-        let view = LoomView(document: try LoomCompiler.compile(source, trust: .app), frame: CGRect(origin: .zero, size: size), images: images, trust: .app)
+        let view = LoomView(document: try LoomCompiler.compile(source, trust: .app), frame: CGRect(origin: .zero, size: size), trust: .app)
         window.root.addSubview(view)
         let frame = { stage.arrange(in: size, scale: 1, time: 0) }
         frame()
         return (view, try XCTUnwrap(view.surface as? Screen), frame)
-    }
-
-    private func rects(of match: LoomRenderedTextMatch, in view: LoomView) -> [CGRect] { view.foundMarks([match])?.flatMap(\.normal) ?? [] }
-
-    private func finished(_ view: LoomView, _ query: String, _ projection: LoomTextFindProjection = LoomTextFindProjection()) throws -> LoomLazyTextSearch {
-        let search = try XCTUnwrap(view.makeTextSearch(in: try XCTUnwrap(view.runtime.lazyForEaches.first), query: query, projection: projection))
-        while search.status == .searching { search.advance() }
-        return search
     }
 
     func testThePageItselfFindsAndRevealsItsRows() throws {
@@ -232,108 +214,11 @@ final class FoundTextTests: DesktopTextTestCase {
         finder.close()
     }
 
-    func testAViewFindsAndMarksItsRows() throws {
-        let (view, screen, _) = try show("""
-        ScrollView { List(spacing: 0) { for i in range(0, 60) key i {
-            VStack(alignment: .leading) { Text("row \\(i) needle").id("row_\\(i)") }.frame(height: 30)
-        } } }
-        """)
-        let blocks = screen.type.blocks.count, search = try finished(view, "NEEDLE")
-        XCTAssertEqual(search.status, .complete)
-        XCTAssertEqual(search.matches.count, 60)
-        XCTAssertEqual(screen.type.blocks.count, blocks)
-        let match = try XCTUnwrap(search.reveal(try XCTUnwrap(search.matches.dropFirst(59).first))), rects = rects(of: match, in: view)
-        XCTAssertEqual(rects.count, 1)
-        let shown = view.surface.shownFrame(of: try XCTUnwrap(view.element(id: "row_59"))).frame
-        XCTAssertTrue(view.bounds.contains(try XCTUnwrap(rects.first).offsetBy(dx: shown.minX, dy: shown.minY)))
-        let color = LoomColor(red: 1, green: 0, blue: 0, alpha: 0.2), snapshot = view.renderedTextSnapshot()
-        XCTAssertTrue(view.setFindHighlights(snapshot.matches("needle"), color: color, selectedColor: color))
-        XCTAssertEqual(screen.painter.found.count, try XCTUnwrap(view.runtime.lazyForEaches.first).children.count)
-        view.clearFindHighlights()
-        XCTAssertTrue(screen.painter.found.isEmpty)
-    }
-
     func testAPartOfALigatureIsFound() throws {
         let (view, _, _) = try show("VStack(alignment: .leading) { Text(\"office fix\") }")
-        let snapshot = view.renderedTextSnapshot(), letters = snapshot.matches("i").map { rects(of: $0, in: view) }, part = try XCTUnwrap(snapshot.matches("ice").first)
-        XCTAssertEqual(letters.map(\.count), [1, 1])
-        XCTAssertEqual(rects(of: part, in: view).map(\.minX), letters[0].map(\.minX))
-        XCTAssertTrue(view.reveal(part))
-    }
-
-    func testASearchTakesPicturesOnlyFromItsProjection() throws {
-        let images = Pictures()
-        let (view, _, _) = try show("""
-        ScrollView { List(spacing: 0) { for i in range(0, 60) key i {
-            Text(spans: [["text": "x", "image": "photo"], ["text": " needle \\(i)"]]).frame(height: 30)
-        } } }
-        """, images: images)
-        XCTAssertGreaterThan(images.asked, 0)
-        let asked = images.asked, picture = LoomPixelImage.made(width: 1, height: 1, bytesPerRow: 4, pixels: [1, 2, 3, 255])
-        let search = try finished(view, "needle", LoomTextFindProjection(image: { $0 == "photo" ? picture : nil }))
-        XCTAssertEqual(search.status, .complete)
-        XCTAssertEqual(search.matches.count, 60)
-        XCTAssertEqual(images.asked, asked)
-        let alone = try finished(view, "needle")
-        XCTAssertEqual(alone.status, .complete)
-        XCTAssertEqual(alone.matches.count, 60)
-        XCTAssertTrue(try finished(view, "x").matches.isEmpty)
-        XCTAssertEqual(images.asked, asked)
-    }
-
-    func testASearchEndsWhenAnOpenSpoilerIsCoveredAgain() throws {
-        let (view, screen, _) = try show("""
-        ScrollView { List(spacing: 0) { for i in range(0, 100) key i {
-            Text(spans: [["text": "secret", "spoiler": true]]).id("row_\\(i)").frame(height: 30)
-        } } }.id("scroll")
-        """)
-        let list = try XCTUnwrap(view.runtime.lazyForEaches.first)
-        screen.type.spoilers.reveal(try XCTUnwrap(view.element(id: "row_1")))
-        screen.spoilersChanged?()
-        let search = try finished(view, "secret")
-        XCTAssertEqual(search.matches.count, 1)
-        XCTAssertTrue(search.isCurrent)
-        view.scroll(try XCTUnwrap(view.scrollElement(id: "scroll")), toOffset: 2900, animated: false)
-        view.updateNow()
-        XCTAssertNil(view.element(id: "row_1"))
-        XCTAssertFalse(search.isCurrent)
-        XCTAssertFalse(list.children.contains(where: screen.type.spoilers.reveals))
-        XCTAssertTrue(view.renderedTextSnapshot().matches("secret").isEmpty)
-    }
-
-    func testMarksFollowTheRowsInRustAsInSwift() throws {
-        hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
-        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("CheckScreens/FoundText.json.zst")
-        let bytes = try XCTUnwrap(LoomZstandard.frames(Array(Data(contentsOf: file))[...], expected: 115207))
-        let images = try JSONDecoder().decode([String: [String: Data]].self, from: Data(bytes))
-        #if os(macOS)
-        let swift = images["mac"]
-        #elseif os(Windows)
-        let swift = images["windows"]
-        #else
-        let swift = images["desktop"]
-        #endif
-        let rows = "ScrollView { List(spacing: 0) { for i in range(0, 60) key i { VStack(alignment: .leading) { Text(\"row \\(i) needle\") }.frame(height: 30) } } }"
-        for source in [rows, "ScrollView { VStack(alignment: .leading) { Rect().frame(width: 20, height: 60)  Text(\"needle\")  Rect().frame(width: 20, height: 400) } }"] {
-            for steps in [3, 5, 9, 30] {
-                let (view, screen, _) = try show(source), color = LoomColor(red: 1, green: 0, blue: 0, alpha: 0.4)
-                let mark = {
-                    view.updateNow()
-                    let matches = view.renderedTextSnapshot().matches("needle")
-                    XCTAssertFalse(matches.isEmpty)
-                    XCTAssertTrue(view.setFindHighlights(matches, selected: matches.first, color: color, selectedColor: LoomColor(red: 0, green: 0, blue: 1, alpha: 0.4)))
-                }
-                view.onRenderedTextInvalidated = mark
-                let shot = try film(screen, view.frame.size, 2, steps: steps) { step in
-                    XCTAssertTrue(screen.drawsRustPage)
-                    if step == 1 { mark() }
-                    if step == 4 || step == 6 { _ = screen.scroll(CGPoint(x: 20, y: 60), dx: 0, dy: -45, precise: true) }
-                    RunLoop.main.run(until: Date())
-                }
-                let key = "marks-\(source == rows ? 1 : 0)-\(steps)"
-                XCTAssertEqual(shot, try XCTUnwrap(swift?[key]), key)
-            }
-        }
+        let snapshot = view.renderedTextSnapshot()
+        XCTAssertEqual(snapshot.matches("i").count, 2)
+        XCTAssertEqual(snapshot.matches("ice").count, 1)
     }
 
     func testAWheelInsideTheBuiltRowsRaisesTheNotice() throws {

@@ -2435,19 +2435,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
         return (text, CGPoint(x: x + text.style.padding.leading, y: y + text.style.padding.top))
     }
     func letters(_ node: Int, _ ordinal: Int) -> CALayer? { page.flatMap { display.letters(page: $0.id, node: UInt32(node), ordinal: UInt32(ordinal)) } }
-    func showText(_ steps: inout LoomRustReader) -> Bool {
-        while !steps.isAtEnd {
-            guard let at = steps.count(), let across = steps.byte(), let target = steps.double() else { return false }
-            if let scroll = places.first(where: { $0.instance == at })?.element {
-                if across != 0 { view.scroll(scroll, byX: target) } else { view.scroll(scroll, toOffset: target, animated: false) }
-            } else {
-                guard across != 0, step([.list([.int(at), .double(target)])]) else { return false }
-                surface = nil; sync(.scroll); flushPendingSync()
-            }
-        }
-        settleSlide(); view.updateNow()
-        return true
-    }
     func drop(_ contents: LoomDropContents, phase: String, at point: CGPoint) -> Bool? {
         guard isLive, view.rustDeferredLayout, !isWorking, let session = view.runtime.pageSession else { return nil }
         flushPendingSync(); settleSlide()
@@ -2502,7 +2489,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
         if result.flags & 128 != 0 { view.layerScrollMotion.trackPageThumb(phase: kind) }
         var reply = result.glass
         if kind == 1, result.flags & 64 == 0, let name = reply.text() {
-            view.textVisibilityGeneration &+= 1
             textSystem.hostRegistry.entry(name)?.layout.onSpoilerReveal?()
         }
         if result.flags & 64 != 0, let pick = view.onSegmentPick {

@@ -554,9 +554,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var dragThreshold = LoomPressTravel.dragThreshold { didSet { surface.dragThreshold = dragThreshold } }
     public internal(set) var playbackActive = true
     var renderedTextState: LoomRenderedTextState?
-    var activeTextSearches = 0
-    var textVisibilityGeneration: UInt64 = 0
-    public var onRenderedTextInvalidated: (() -> Void)? { didSet { if onRenderedTextInvalidated == nil { renderedTextState?.rows = nil } } }
     var pendingReveal: LoomPendingReveal? {
         didSet {
             if pendingReveal !== oldValue { (surface.session.followsLists, surface.session.listsChanged) = (pendingReveal?.isMinimal == true, false) }

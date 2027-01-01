@@ -2,6 +2,20 @@ import CLoomBridge
 import Foundation
 import LoomCore
 
+protocol LoomPageRows {
+    func heldPosition(_ scroll: Element) -> LoomView.LoomScrollPosition?
+    func holdPosition(_ position: LoomView.LoomScrollPosition?, _ scroll: Element?, _ update: Bool, _ once: Bool)
+}
+
+extension LoomView {
+    var rowPage: LoomPageRows? {
+        #if os(macOS) && !LOOM_PORTABLE
+        if let page = rustPage, page.isLive { return page }
+        #endif
+        return nil
+    }
+}
+
 extension LoomHeldRow {
     init?(firstShownIn scroll: Element, of runtime: LoomRustSession) {
         for rows in runtime.lazyForEaches {

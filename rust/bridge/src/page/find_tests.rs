@@ -855,6 +855,28 @@ fn a_match_is_scrolled_into_view_both_ways() {
     assert!(page.ask("findReveal", &[Int(generation), List(vec![Int(0), Int(0), Int(7)]), Double(2.)]).is_none());
 }
 
+#[test]
+fn a_match_taller_than_its_inner_scroll_shows_its_first_line_in_the_middle() {
+    let page = TestPage::new(r#"ScrollView { VStack(alignment: .leading, spacing: 0) {
+        Rect().frame(width: 10, height: 300)
+        ScrollView { VStack(alignment: .leading, spacing: 0) { Rect().frame(width: 10, height: 180) Text("needle").frame(height: 240) Rect().frame(width: 10, height: 180) } }.frame(height: 100)
+        Rect().frame(width: 10, height: 300)
+    } }"#);
+    page.live(|live| {
+        let surface = bridge::Surface { viewport: Size { width: 360., height: 300. }, ..live.surface };
+        bridge::perform(live, surface, &[], &[], Output::Advance).unwrap();
+    });
+    let lines = (0..6).flat_map(|line| [Int(line), Int(1), Double(0.), Double(line as f64 * 40.), Double(10.), Double(40.), Int(line)]);
+    let (generation, ..) = page.shown(&[], &[List(vec![word("needle"), Bool(false), List(lines.collect())])]);
+    let mut reply = page.ask("findReveal", &[Int(generation), List(vec![Int(0), Int(0), Int(6)]), Double(2.)]).unwrap();
+    assert_eq!(reply.count(), 0);
+    let mut target = || (reply.count(), reply.bytes(1)[0], reply.number());
+    let (inner, outer) = (target(), target());
+    assert_ne!(inner.0, outer.0);
+    assert_eq!([(inner.1, inner.2), (outer.1, outer.2)], [(0, 150.), (0, 200.)]);
+    assert!(reply.is_at_end());
+}
+
 fn ink(text: &str, hidden: &[(i64, i64)], runs: &[(i64, i64, [f64; 4], &[(i64, f64, f64)])]) -> V {
     let hidden = hidden.iter().flat_map(|&(start, end)| [Int(start), Int(end)]).collect();
     let runs = runs.iter().map(|(upper, line, sides, letters)| {

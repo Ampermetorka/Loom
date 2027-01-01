@@ -2507,9 +2507,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private var linkCursor = false
     let textSelection = LoomTextSelection()
     var renderedTextState: LoomRenderedTextState?
-    var activeTextSearches = 0
-    var textVisibilityGeneration: UInt64 = 0
-    public var onRenderedTextInvalidated: (() -> Void)? { didSet { if onRenderedTextInvalidated == nil { renderedTextState?.rows = nil } } }
 
     func link(at p: CGPoint) -> (Element, String)? { textLink(at: p).map { ($0.element, $0.target) } }
 

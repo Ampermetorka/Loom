@@ -25,19 +25,14 @@ final class ProjectionThemeTests: XCTestCase {
         XCTAssertFalse(prefetched)
         XCTAssertFalse(wallpaperRead)
 
-        let clear = LoomTheme.light.color(nil, default: "accent")
-        XCTAssertTrue(view.setFindHighlights([], selected: nil, color: clear, selectedColor: clear))
-
         let first = view.renderedTextSnapshot()
         XCTAssertTrue(view.isCurrent(first))
         view.renderedRowsDidChange()
         XCTAssertFalse(view.isCurrent(first))
 
         let second = view.renderedTextSnapshot()
-        let beforeVisibility = view.textVisibilityGeneration
         XCTAssertTrue(view.isCurrent(second))
         view.spoilersDidChange()
-        XCTAssertEqual(view.textVisibilityGeneration, beforeVisibility &+ 1)
         XCTAssertFalse(view.isCurrent(second))
     }
 }

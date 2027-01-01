@@ -12,7 +12,6 @@ public struct LoomRenderedTextSegment {
 
 public struct LoomRenderedTextMatch: Hashable {
     public let segmentID: LoomRenderedTextID, range: NSRange
-    var place: [Value] { [.int(segmentID.index), .int(range.location), .int(range.length)] }
 }
 
 extension LoomRenderedTextMatch {

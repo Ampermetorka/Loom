@@ -125,21 +125,13 @@ An incomplete snapshot is not a whole-document result.
 `snapshot.matches(query)` searches each segment, literal and case-insensitive. Hidden ancestors, transparent runs, concealed spoilers, inline replacements, clipped-away glyphs and truncation tokens are excluded. Glyph clusters keep ligatures, composed characters and bidirectional runs.
 The page answers which letters are found, matched and marked; the host only gives the places of the letters. A row that is scrolled away is still searched. Custom host text, masks, rounded clipping, shader text and animated text modes can produce `unsupportedContent`; the raw string is not searched.
 
-`setFindHighlights(_:selected:color:selectedColor:)` and `clearFindHighlights()` manage an independent overlay. They never alter selection or copy state. A new snapshot replaces the previous generation and clears its highlights.
-Rendering, scrolling, text replacement, recycling, theme changes and spoiler revelation invalidate snapshots; `isCurrent(snapshot)` and result operations reject stale IDs. `onRenderedTextInvalidated` coalesces notifications onto the next main-queue turn. Rebuild the snapshot and overlays there.
-On Linux and Windows old marks stay on unchanged text until that call returns, and a pinned header is found at its place in the list. A custom `LoomViewSurface` needs `textMeasurer`, `placedText`, `revealsText` and `highlight`.
+Rendering, scrolling, text replacement, recycling, theme changes and spoiler revelation invalidate snapshots; `isCurrent(snapshot)` rejects an old one. A snapshot never changes the selection or the copy state.
+A custom `LoomViewSurface` needs `textMeasurer`, `placedText` and `revealsText`.
 
-For an app-trusted lazy vertical list, `makeTextSearch(in:query:projection:)` starts a `LoomLazyTextSearch`. Call `advance(maximumRows:)` on successive main-queue turns, or `cancel()`. Each batch reads at most 64 rows and checks an 8 ms deadline between them. Without a number it reads up to 8. Each row has a 2,048-element limit; a search has a 1,048,576-glyph and 16,384-result limit.
-A single row is not preempted during layout. `status` distinguishes `searching`, `complete`, `incomplete`, `invalidated` and `cancelled`; only `complete` is a whole-list result.
+`LoomPageFinder(projection:)` searches a whole page, also its rows that were never built. `find(_:in:)` starts a search, `select(_:)` scrolls to a match and marks it, and `close()` removes the marks. The page finds, counts, reveals and marks the text itself.
+`onResult` receives a record with `status` (`searching`, `complete` or `incomplete`), `count`, and `kept`, the index that the selected match has after the page changed, or null. Only `complete` is a whole-page result. A search has a 1,048,576-glyph and 16,384-result limit, and each row a 2,048-element limit.
 
-The search projects one row at a time through the production runtime, layout and renderer and retains only logical matches.
-With `onRenderedTextInvalidated` set, the page keeps the read texts, at most 1,048,576 letters, for the next search, except of rows that asked the projection for a word or a function. It does not activate sources, actions, native controls, live host libraries or row-resource bindings.
-`LoomTextFindProjection` supplies read-only localization, pure-function and image lookups; they must be deterministic and side-effect-free, and return nil for unsupported requests. No live host callback is inherited. Resource-bound rows, unsupported controls or effects and exhausted budgets yield `incomplete`.
-Nested horizontal tables and fixed-frame media slots are supported; hosted native text is not searched. A revealed spoiler is copied only from a matching live text; recycled spoilers remain concealed.
-
-Hidden host views, interaction-hidden content, lazy grids, inactive fit alternatives, lists inside pagers and lists that an effect or a transform changes are rejected.
-Logical matches survive viewport recycling, not relevant content, width, theme, row reordering or reveal-state changes. `search.reveal(match)` realizes and validates the selected row before returning a fresh rendered match. `search.renderedMatch(_:in:)` maps a logical result to a current snapshot without realizing it.
-A replacement search's `match(at:)` finds the row, text path and UTF-16 range of an opaque `location(of:)` again. It returns nil when the text changed or disappeared.
+`LoomTextFindProjection` supplies read-only localization, pure-function and image lookups; they must be deterministic and side-effect-free, and return nil for unsupported requests. No live host callback is inherited. Unsupported controls or effects and exhausted budgets yield `incomplete`.
 
 ### Visible rect
 

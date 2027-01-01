@@ -5,15 +5,6 @@ import LoomCompiler
 import LoomCore
 @testable import LoomUI
 
-extension LoomView {
-    func rects(for match: LoomRenderedTextMatch) -> [CGRect] {
-        guard let mark = foundMarks([match])?.first, let shown = renderedTextState?.highlights.texts[mark.text].layer, let root = layer else { return [] }
-        let from = shown.presentation() ?? shown, to = root.presentation() ?? root
-        let clips = sequence(first: shown, next: { $0 === root ? nil : $0.superlayer }).filter { $0.masksToBounds }.map { ($0.presentation() ?? $0).convert($0.bounds, to: to) }
-        return mark.normal.map { rect in clips.reduce(from.convert(rect, to: to).intersection(bounds)) { $0.intersection($1) } }.filter { !$0.isEmpty }
-    }
-}
-
 final class RenderedTextFindTests: XCTestCase {
     private var application: NSApplication?
 
@@ -70,32 +61,15 @@ final class RenderedTextFindTests: XCTestCase {
         XCTAssertTrue(snapshot.matches("\u{fffc}").isEmpty)
         let emoji = try XCTUnwrap(snapshot.matches("😀").first)
         XCTAssertEqual(emoji.range, NSRange(location: 15, length: 2))
-        XCTAssertFalse(view.rects(for: emoji).isEmpty)
-    }
-
-    func testBidiUsesGlyphClustersNotEndpointRectangle() throws {
-        let view = try text("Text(\"abc אבג def\").selectable()")
-        let snapshot = view.renderedTextSnapshot()
-        let latin = view.rects(for: try XCTUnwrap(snapshot.matches("abc").first))
-        let hebrew = view.rects(for: try XCTUnwrap(snapshot.matches("אבג").first))
-        let trailing = view.rects(for: try XCTUnwrap(snapshot.matches("def").first))
-        XCTAssertEqual(latin.count, 1)
-        XCTAssertEqual(hebrew.count, 1)
-        XCTAssertEqual(trailing.count, 1)
-        XCTAssertLessThanOrEqual(latin[0].maxX, hebrew[0].minX)
-        XCTAssertLessThanOrEqual(hebrew[0].maxX, trailing[0].minX)
-        XCTAssertEqual(view.rects(for: try XCTUnwrap(snapshot.matches(" א").first)).count, 2)
     }
 
     func testLigaturesCombiningMarksAndWrappedRanges() throws {
         let view = try text("Text(\"office é 😀 first second third fourth\").font(size: 18).frame(width: 115).selectable()")
         let snapshot = view.renderedTextSnapshot()
         for query in ["f", "é", "😀"] {
-            let rects = view.rects(for: try XCTUnwrap(snapshot.matches(query).first))
-            XCTAssertFalse(rects.isEmpty)
-            XCTAssertTrue(rects.allSatisfy { $0.width > 0 && $0.height > 0 })
+            XCTAssertFalse(snapshot.matches(query).isEmpty, query)
         }
-        XCTAssertGreaterThan(view.rects(for: try XCTUnwrap(snapshot.matches("first second third").first)).count, 1)
+        XCTAssertEqual(snapshot.matches("first second third").count, 1)
     }
 
     func testTailHeadMiddleTruncationExcludesTokensAndUndrawnUTF16() throws {
@@ -130,7 +104,6 @@ final class RenderedTextFindTests: XCTestCase {
                     let segment = try XCTUnwrap(snapshot.segments.first { $0.id == hit.segmentID })
                     let range = NSRange(location: segment.sourceRange.location + hit.range.location, length: hit.range.length)
                     XCTAssertEqual(range, (content as NSString).range(of: query))
-                    XCTAssertFalse(view.rects(for: hit).isEmpty)
                 }
             }
         }
@@ -180,7 +153,7 @@ final class RenderedTextFindTests: XCTestCase {
         XCTAssertEqual(view.renderedTextSnapshot().matches("collapsed").count, 1)
     }
 
-    func testClippingExcludesUndrawnLinesAndClipsGeometry() throws {
+    func testClippingExcludesUndrawnLines() throws {
         let view = try view("""
         VStack(alignment: .leading) {
             ZStack(alignment: .topLeading) {
@@ -191,192 +164,28 @@ final class RenderedTextFindTests: XCTestCase {
         let snapshot = view.renderedTextSnapshot()
         XCTAssertFalse(snapshot.matches("visible").isEmpty)
         XCTAssertTrue(snapshot.matches("hidden").isEmpty)
-        let clip = view.rect(of: try XCTUnwrap(view.element(id: "clip")))
-        XCTAssertTrue(view.rects(for: try XCTUnwrap(snapshot.matches("visible").first)).allSatisfy { clip.contains($0) })
     }
 
-    func testSelectionPreservedAndHighlightsAreIndependent() throws {
+    func testASnapshotKeepsTheSelection() throws {
         let view = try text("Text(\"cat cat\").selectable().id(\"t\")")
         let element = try XCTUnwrap(view.element(id: "t"))
         view.setTextSelection(element, NSRange(location: 0, length: 3))
         let snapshot = view.renderedTextSnapshot()
-        let matches = snapshot.matches("cat")
-        XCTAssertEqual(matches.count, 2)
-        let normal = view.theme.color(.token("accent"), default: "accent").copy(alpha: 0.2)!
-        XCTAssertTrue(view.setFindHighlights(matches, selected: matches.last, color: normal, selectedColor: normal))
+        XCTAssertEqual(snapshot.matches("cat").count, 2)
         XCTAssertEqual(view.selectedText, "cat")
         XCTAssertEqual(view.selectedTextRange, NSRange(location: 0, length: 3))
-        XCTAssertFalse(view.renderedTextState!.overlays.isEmpty)
-        view.clearFindHighlights()
-        XCTAssertEqual(view.selectedText, "cat")
-        XCTAssertTrue(view.renderedTextState!.overlays.isEmpty)
         XCTAssertTrue(view.isCurrent(snapshot))
     }
 
-    func testRelayoutReplacementAndForeignViewsRejectOldResults() throws {
+    func testAReplacedTextEndsTheSnapshot() throws {
         let view = try view("state value = \"old target\"\nVStack { Text(value).selectable().id(\"t\") }")
         let snapshot = view.renderedTextSnapshot()
-        let match = try XCTUnwrap(snapshot.matches("target").first)
-        let other = try text("Text(\"old target\").selectable()")
-        XCTAssertTrue(other.rects(for: match).isEmpty)
+        XCTAssertEqual(snapshot.matches("target").count, 1)
         view.runtime.set("value", .string("new text"))
-        XCTAssertTrue(view.rects(for: match).isEmpty)
-        view.updateNow()
-        XCTAssertFalse(view.reveal(match))
-        XCTAssertTrue(view.renderedTextSnapshot().matches("target").isEmpty)
-    }
-
-    func testHighlightBatchesValidateEveryRangeBeforeInstallingOverlays() throws {
-        let view = try view("""
-        VStack {
-            Text("cat cat").selectable()
-            Text("cat").selectable()
-        }
-        """)
-        let old = try XCTUnwrap(view.renderedTextSnapshot().matches("cat").last)
-        let matches = view.renderedTextSnapshot().matches("cat")
-        XCTAssertEqual(matches.count, 3)
-        let first = try XCTUnwrap(matches.first)
-        let last = try XCTUnwrap(matches.last)
-        XCTAssertNotEqual(first.segmentID, last.segmentID)
-        let normal = view.theme.color(.token("accent"), default: "accent")
-        let active = try XCTUnwrap(normal.copy(alpha: 0.4))
-        let state = try XCTUnwrap(view.renderedTextState)
-        let invalid = [
-            old,
-            LoomRenderedTextMatch(segmentID: last.segmentID, range: NSRange(location: 0, length: 0)),
-            LoomRenderedTextMatch(segmentID: last.segmentID, range: NSRange(location: 1, length: Int.max)),
-            LoomRenderedTextMatch(segmentID: last.segmentID, range: NSRange(location: NSNotFound, length: 1))
-        ]
-        for bad in invalid {
-            XCTAssertTrue(view.setFindHighlights([last, first, last], selected: last, color: normal, selectedColor: active))
-            XCTAssertEqual(state.overlays.count, 2)
-            XCTAssertFalse(view.setFindHighlights(matches + [bad], color: normal, selectedColor: active))
-            XCTAssertTrue(state.overlays.isEmpty)
-        }
-        XCTAssertFalse(view.setFindHighlights([first], selected: last, color: normal, selectedColor: active))
-        XCTAssertTrue(state.overlays.isEmpty)
-    }
-
-    func testInterleavedFindSegmentsShareOnePairOfHighlightPaths() throws {
-        let view = try text("Text(\"cat cat\u{fffc}cat cat\").selectable()")
-        let matches = view.renderedTextSnapshot().matches("cat")
-        XCTAssertEqual(matches.count, 4)
-        guard matches.count == 4 else { return }
-        XCTAssertNotEqual(matches[0].segmentID, matches[2].segmentID)
-        let normal = view.theme.color(.token("accent"), default: "accent")
-        let active = try XCTUnwrap(normal.copy(alpha: 0.4))
-        let order = [matches[2], matches[0], matches[1], matches[3]]
-        XCTAssertTrue(view.setFindHighlights(order, selected: matches[1], color: normal, selectedColor: active))
-        let overlays = try XCTUnwrap(view.renderedTextState?.overlays)
-        XCTAssertEqual(overlays.count, 2)
-        let regular = try XCTUnwrap(overlays.first)
-        let selected = try XCTUnwrap(overlays.last)
-        let layer = try XCTUnwrap(regular.superlayer)
-        XCTAssertTrue(layer === selected.superlayer)
-        XCTAssertEqual(regular.fillColor, normal)
-        XCTAssertEqual(selected.fillColor, active)
-        for match in matches {
-            let rect = try XCTUnwrap(view.rects(for: match).first)
-            let point = layer.convert(CGPoint(x: rect.midX, y: rect.midY), from: view.layer)
-            XCTAssertEqual(regular.path?.contains(point), match != matches[1])
-            XCTAssertEqual(selected.path?.contains(point), match == matches[1])
-        }
-    }
-
-    func testFindHighlightsAfterRevealingALateMatchInOneTextLayer() throws {
-        let content = String(repeating: "row \u{1F600} note ", count: 160)
-        let view = try view("""
-        ScrollView {
-            Text("start\u{fffc}\(content)").font(size: 16).frame(width: 240).selectable()
-        }
-        """, height: 100)
-        let initial = view.renderedTextSnapshot().matches("note")
-        XCTAssertEqual(initial.count, 160)
-        let last = try XCTUnwrap(initial.last)
-        XCTAssertTrue(view.rects(for: last).isEmpty)
-        XCTAssertTrue(view.reveal(last))
-        let snapshot = view.renderedTextSnapshot()
-        let matches = snapshot.matches("note")
-        let selected = try XCTUnwrap(matches.last)
-        XCTAssertEqual(try XCTUnwrap(snapshot.segments.last).sourceRange.location, 6)
-        XCTAssertTrue(view.rects(for: try XCTUnwrap(matches.first)).isEmpty)
-        XCTAssertFalse(view.rects(for: selected).isEmpty)
-        let normal = view.theme.color(.token("accent"), default: "accent")
-        let active = try XCTUnwrap(normal.copy(alpha: 0.4))
-        XCTAssertTrue(view.setFindHighlights(matches, selected: selected, color: normal, selectedColor: active))
-        let overlays = try XCTUnwrap(view.renderedTextState?.overlays)
-        XCTAssertEqual(overlays.count, 2)
-        XCTAssertEqual(overlays.last?.fillColor, active)
-    }
-
-    func testScrollRevealAndViewportGeometryDoNotChangeSelection() throws {
-        let view = try view("""
-        ScrollView {
-            VStack(spacing: 0, alignment: .leading) {
-                Text("selected").selectable().id("selection")
-                Rect().frame(height: 180)
-                Text("target").selectable().id("target")
-                Rect().frame(height: 180)
-            }
-        }.id("scroll")
-        """, height: 100)
-        let selection = try XCTUnwrap(view.element(id: "selection"))
-        view.setTextSelection(selection, NSRange(location: 0, length: 8))
-        let snapshot = view.renderedTextSnapshot()
-        let match = try XCTUnwrap(snapshot.matches("target").first)
-        XCTAssertTrue(view.rects(for: match).isEmpty)
-        XCTAssertTrue(view.reveal(match))
-        XCTAssertEqual(view.selectedText, "selected")
-        XCTAssertGreaterThan(try XCTUnwrap(view.element(id: "scroll")).scrollOffset.y, 0)
-        let next = view.renderedTextSnapshot()
-        XCTAssertFalse(view.rects(for: try XCTUnwrap(next.matches("target").first)).isEmpty)
         XCTAssertFalse(view.isCurrent(snapshot))
-    }
-
-    func testRevealKeepsAllFourWrappedLinesInView() throws {
-        let view = try view("""
-        ScrollView {
-            VStack(spacing: 0, alignment: .leading) {
-                Rect().frame(height: 180)
-                Text("word word word word").font(size: 16).frame(width: 56).selectable()
-                Rect().frame(height: 180)
-            }
-        }
-        """, height: 100)
-        let query = "word word word word"
-        let match = try XCTUnwrap(view.renderedTextSnapshot().matches(query).first)
-        XCTAssertTrue(view.reveal(match))
-        let revealed = try XCTUnwrap(view.renderedTextSnapshot().matches(query).first)
-        let lines = view.rects(for: revealed)
-        XCTAssertEqual(lines.count, 4)
-        XCTAssertTrue(lines.allSatisfy { $0.minY > 0 && $0.maxY < view.bounds.height })
-    }
-
-    func testRevealKeepsTheFirstLineCenteredWhenTheMatchExceedsAnInnerScroll() throws {
-        let query = Array(repeating: "word", count: 12).joined(separator: " ")
-        let view = try view("""
-        ScrollView {
-            VStack(spacing: 0) {
-                Rect().frame(height: 300)
-                ScrollView {
-                    VStack(spacing: 0) {
-                        Rect().frame(height: 180)
-                        Text("\(query)").font(size: 16).frame(width: 56).selectable()
-                        Rect().frame(height: 180)
-                    }
-                }.frame(height: 100).id("inner")
-                Rect().frame(height: 300)
-            }
-        }
-        """, height: 300)
-        let match = try XCTUnwrap(view.renderedTextSnapshot().matches(query).first)
-        XCTAssertTrue(view.reveal(match))
-        let revealed = try XCTUnwrap(view.renderedTextSnapshot().matches(query).first)
-        let first = try XCTUnwrap(view.rects(for: revealed).first)
-        let inner = view.rect(of: try XCTUnwrap(view.element(id: "inner")))
-        XCTAssertEqual(first.midY, inner.midY, accuracy: 2)
-        XCTAssertEqual(inner.midY, view.bounds.midY, accuracy: 2)
+        view.updateNow()
+        XCTAssertFalse(view.isCurrent(snapshot))
+        XCTAssertTrue(view.renderedTextSnapshot().matches("target").isEmpty)
     }
 
     func testLazyListsReportIncompleteAndRecycleIDs() throws {
@@ -389,10 +198,9 @@ final class RenderedTextFindTests: XCTestCase {
         let snapshot = view.renderedTextSnapshot()
         XCTAssertTrue(snapshot.omissions.contains(.unrealizedContent))
         XCTAssertTrue(snapshot.matches("row 999").isEmpty)
-        let first = try XCTUnwrap(snapshot.matches("row 0").first)
+        XCTAssertFalse(snapshot.matches("row 0").isEmpty)
         XCTAssertTrue(view.reveal(id: "row_999", animated: false, flash: false))
-        XCTAssertTrue(view.rects(for: first).isEmpty)
-        XCTAssertFalse(view.reveal(first))
+        XCTAssertFalse(view.isCurrent(snapshot))
         let next = view.renderedTextSnapshot()
         XCTAssertFalse(next.matches("row 999").isEmpty)
     }
@@ -407,355 +215,8 @@ final class RenderedTextFindTests: XCTestCase {
         let passes = view.renderPasses
         let snapshot = view.renderedTextSnapshot()
         XCTAssertFalse(snapshot.matches("flat 0").isEmpty)
-        XCTAssertFalse(view.rects(for: try XCTUnwrap(snapshot.matches("flat 0").first)).isEmpty)
         XCTAssertEqual(view.textSystem.layouts, layouts)
         XCTAssertEqual(view.renderPasses, passes)
-    }
-
-    func testLazyProjectionFindsNeverRealizedRowsWithoutChangingLiveTree() throws {
-        let view = try view("""
-        state items = range(0, 100)
-        state expanded = false
-        ScrollView { List(spacing: 0) {
-            for i in items key i {
-                VStack(alignment: .leading) {
-                    Text("row \\(i) needle").selectable().id("row_\\(i)")
-                    if expanded { Text("collapsed").selectable() }
-                }.frame(height: 32)
-            }
-        } }.id("scroll")
-        """, height: 100)
-        let list = try XCTUnwrap(view.runtime.lazyForEaches.first)
-        let count = view.runtime.liveElements
-        let realized = list.children.map(ObjectIdentifier.init)
-        let scroll = try XCTUnwrap(view.firstScroll()).scrollOffset
-        let search = try XCTUnwrap(view.makeTextSearch(in: list, query: "needle"))
-        search.advance(maximumRows: 3)
-        XCTAssertEqual(search.processedRows, 3)
-        XCTAssertEqual(search.status, .searching)
-        while search.status == .searching { search.advance(maximumRows: 8) }
-        XCTAssertEqual(search.status, .complete)
-        XCTAssertEqual(search.matches.count, 100)
-        XCTAssertEqual(view.runtime.liveElements, count)
-        XCTAssertEqual(list.children.map(ObjectIdentifier.init), realized)
-        XCTAssertFalse(view.runtime.hasPendingChanges)
-        XCTAssertEqual(view.firstScroll()?.scrollOffset, scroll)
-        XCTAssertNil(view.element(id: "row_99"))
-        let rendered = try XCTUnwrap(search.reveal(try XCTUnwrap(search.matches.last)))
-        XCTAssertFalse(view.rects(for: rendered).isEmpty)
-        XCTAssertNotNil(view.element(id: "row_99"))
-        XCTAssertTrue(NSApp === application)
-    }
-
-    func testLazyProjectionFormatsRowsWithTheContextLocaleAndTimeZone() throws {
-        let document = try LoomCompiler.compile("""
-        ScrollView { List(spacing: 0) {
-            for i in range(0, 100) key i {
-                Text(str(formatDate(1710498030, "MMMM")) + " " + str(dateParts(1710498030).hour) + "h").frame(height: 32).selectable()
-            }
-        } }.id("scroll")
-        """, trust: .app)
-        var context = LoomUIContext(theme: .light, localize: { $0 })
-        context.locale = Locale(identifier: "ru_RU")
-        context.timeZone = TimeZone(identifier: "Asia/Tokyo")
-        let view = LoomView(document: document, context: context, frame: CGRect(x: 0, y: 0, width: 360, height: 100), trust: .app, startsSources: false)
-        view.updateNow()
-        let list = try XCTUnwrap(view.runtime.lazyForEaches.first)
-        let search = try XCTUnwrap(view.makeTextSearch(in: list, query: "март 19h"))
-        while search.status == .searching { search.advance(maximumRows: 8) }
-        XCTAssertEqual(search.status, .complete)
-        XCTAssertEqual(search.matches.count, 100)
-    }
-
-    func testLazyProjectionBudgetCancelAndStateInvalidation() throws {
-        let view = try view("""
-        state value = "old"
-        ScrollView { List { for i in range(0, 80) key i { Text(value).selectable() } } }
-        """, height: 80)
-        let list = try XCTUnwrap(view.runtime.lazyForEaches.first)
-        let cancelled = try XCTUnwrap(view.makeTextSearch(in: list, query: "old"))
-        cancelled.advance(maximumRows: 1)
-        XCTAssertEqual(cancelled.processedRows, 1)
-        cancelled.cancel()
-        cancelled.advance(maximumRows: 100)
-        XCTAssertEqual(cancelled.processedRows, 1)
-        XCTAssertEqual(cancelled.status, .cancelled)
-        XCTAssertTrue(cancelled.matches.isEmpty)
-        let stale = try XCTUnwrap(view.makeTextSearch(in: list, query: "old"))
-        stale.advance(maximumRows: 1)
-        view.runtime.set("value", .string("new"))
-        stale.advance(maximumRows: 1)
-        XCTAssertEqual(stale.status, .invalidated)
-        XCTAssertTrue(stale.matches.isEmpty)
-    }
-
-    func testLazyProjectionHonorsTruncationCollapseAndSpoilers() throws {
-        let view = try view("""
-        state expanded = false
-        ScrollView { List { for i in range(0, 20) key i {
-            VStack(alignment: .leading) {
-                Text("prefix a very long hidden tail").lineLimit(1).frame(width: 50)
-                Text(spans: [["text": "before "], ["text": "secret", "spoiler": true]]).selectable()
-                if expanded { Text("collapsed") }
-            }
-        } } }
-        """, height: 80)
-        let list = try XCTUnwrap(view.runtime.lazyForEaches.first)
-        for query in ["tail", "secret", "collapsed"] {
-            let search = try XCTUnwrap(view.makeTextSearch(in: list, query: query))
-            while search.status == .searching { search.advance() }
-            XCTAssertEqual(search.status, .complete)
-            XCTAssertTrue(search.matches.isEmpty, query)
-        }
-    }
-
-    func testLazyProjectionNeverInvokesLiveLibrariesSourcesOrActions() throws {
-        var calls = 0, subscriptions = 0, actions = 0
-        let libraries = LoomLibraries([LoomLibrary(name: "probe", summary: "", functions: [
-            LoomFunction("label", ["index"], access: .app, summary: ""),
-            LoomFunction("feed", kind: .source, access: .app, summary: ""),
-            LoomFunction("action", kind: .action, access: .app, summary: "")
-        ])])
-        libraries.implement("probe.label") { args in calls += 1; return .string("target \(args[0].text)") }
-        libraries.implementSource("probe.feed") { _, _, _ in subscriptions += 1; return {} }
-        libraries.implementAction("probe.action") { _, _ in actions += 1 }
-        let source = """
-        import probe
-        state feed = 0 from probe.feed()
-        on appear() { probe.action() }
-        ScrollView { List { for i in range(0, 40) key i { Text(probe.label(i)).selectable().onTap { probe.action() } } } }
-        """
-        let document = try LoomCompiler.compile(source, libraries: libraries, trust: .app)
-        var context = LoomUIContext(theme: .light, localize: { $0 })
-        context.libraries = libraries
-        let view = LoomView(document: document, context: context, frame: CGRect(x: 0, y: 0, width: 360, height: 80), trust: .app, startsSources: false)
-        view.updateNow()
-        let liveCalls = calls
-        let list = try XCTUnwrap(view.runtime.lazyForEaches.first)
-        let denied = try XCTUnwrap(view.makeTextSearch(in: list, query: "target"))
-        while denied.status == .searching { denied.advance() }
-        XCTAssertEqual(denied.status, .incomplete)
-        XCTAssertTrue(denied.matches.isEmpty)
-        XCTAssertEqual(calls, liveCalls)
-        let explicit = LoomTextFindProjection(evaluate: { name, args in
-            name == "probe.label" ? .string("target \(args[0].text)") : nil
-        })
-        let allowed = try XCTUnwrap(view.makeTextSearch(in: list, query: "target", projection: explicit))
-        while allowed.status == .searching { allowed.advance() }
-        XCTAssertEqual(allowed.status, .complete)
-        XCTAssertEqual(allowed.matches.count, 40)
-        XCTAssertEqual(calls, liveCalls)
-        XCTAssertEqual(subscriptions, 0)
-        XCTAssertEqual(actions, 0)
-        XCTAssertTrue(NSApp === application)
-    }
-
-    func testLazyProjectionIncludesOffscreenHorizontalTableAndPreservesScrollBinding() throws {
-        let view = try view("""
-        state scrollY = 0
-        ScrollView(offset: $scrollY) { List(spacing: 0) {
-            for i in range(0, 40) key i {
-                VStack(alignment: .leading) {
-                    Text("header \\(i)").selectable().id("header_\\(i)")
-                    ScrollView(.horizontal) {
-                        HList { for table in [i] key table {
-                            ZStack(alignment: .topLeading) {
-                                Text("left").selectable()
-                                Text("cell target \\(i)").selectable().margin(leading: 800).id("cell_\\(i)")
-                            }.frame(width: 1000, height: 40)
-                        } }
-                    }.frame(height: 40).id("table_\\(i)")
-                }
-            }
-        } }.id("outer")
-        """, height: 100)
-        let list = try XCTUnwrap(view.runtime.lazyForEaches.first { $0.layoutParent?.kind == .list })
-        let search = try XCTUnwrap(view.makeTextSearch(in: list, query: "cell target"))
-        while search.status == .searching { search.advance(maximumRows: 4) }
-        XCTAssertEqual(search.status, .complete)
-        XCTAssertEqual(search.matches.count, 40)
-        let rendered = try XCTUnwrap(search.reveal(try XCTUnwrap(search.matches.last)))
-        XCTAssertFalse(view.rects(for: rendered).isEmpty)
-        XCTAssertGreaterThan(try XCTUnwrap(view.element(id: "table_39")).scrollOffset.x, 0)
-        XCTAssertEqual(search.status, .complete)
-        XCTAssertNotNil(search.reveal(search.matches[0]))
-    }
-
-    func testLazyProjectionDeclinesOversizedRowAndSupportsFixedMediaCaptions() throws {
-        let view = try view("""
-        ScrollView { List {
-            for i in range(0, 2) key i {
-                VStack(alignment: .leading) {
-                    Media("never-load").frame(width: 100, height: 40)
-                    Text("caption").selectable()
-                    if i == 1 { for j in range(0, 3000) { Text("too many") } }
-                }
-            }
-        } }
-        """, height: 60)
-        let list = try XCTUnwrap(view.runtime.lazyForEaches.first)
-        let search = try XCTUnwrap(view.makeTextSearch(in: list, query: "caption"))
-        search.advance()
-        XCTAssertEqual(search.status, .incomplete)
-        XCTAssertEqual(search.matches.count, 1)
-    }
-
-    func testLogicalLocationSurvivesRelayoutWithoutMovingSelection() throws {
-        let view = try view("""
-        state ignored = 0
-        ScrollView { List { for i in range(0, 30) key i { Text("target target").selectable().id("t_\\(i)") } } }
-        """, height: 80)
-        let list = try XCTUnwrap(view.runtime.lazyForEaches.first)
-        let search = try XCTUnwrap(view.makeTextSearch(in: list, query: "target"))
-        while search.status == .searching { search.advance() }
-        let location = try XCTUnwrap(search.location(of: search.matches[41]))
-        view.runtime.set("ignored", .int(1))
-        view.updateNow()
-        let replacement = try XCTUnwrap(view.makeTextSearch(in: list, query: "target"))
-        while replacement.status == .searching { replacement.advance() }
-        XCTAssertEqual(replacement.match(at: location), replacement.matches[41])
-        XCTAssertNotNil(replacement.reveal(replacement.matches[41]))
-        let text = try XCTUnwrap(view.element(id: "t_20"))
-        view.setTextSelection(text, NSRange(location: 0, length: 6))
-        let selected = view.selectedTextRange
-        let snapshot = view.renderedTextSnapshot()
-        XCTAssertNotNil(replacement.renderedMatch(replacement.matches[41], in: snapshot))
-        XCTAssertEqual(view.selectedTextRange, selected)
-    }
-
-    func testLazyProjectionKeepsTheStateBudgetAndEachRowIndependent() throws {
-        let view = try view("""
-        state reserved = []
-        state spare = ""
-        ScrollView { List { for i in range(0, 12) key i { Text("row").selectable() } } }
-        """, height: 80)
-        let block = Value.string(String(repeating: "x", count: LoomRuntimeLimits.stringBytes))
-        let count = LoomRuntimeLimits.stateBytes / LoomRuntimeLimits.stringBytes - 1
-        view.runtime.set("reserved", .list(Array(repeating: block, count: count)))
-        view.updateNow()
-        func project() -> LoomTestPage? {
-            let runtime = view.runtime
-            guard let search = try? finished(view, "row"), search.status == .complete, search.matches.count == 12 else { return nil }
-            return LoomTestPage(document: runtime.document, initialState: Dictionary(uniqueKeysWithValues: zip(runtime.document.state.map(\.name), runtime.slots)), trust: .user)
-        }
-        let first = try XCTUnwrap(project())
-        let second = try XCTUnwrap(project())
-        XCTAssertFalse(first === second)
-        XCTAssertEqual(second.trust, .user)
-        second.set("spare", block)
-        XCTAssertEqual(second.value(of: "spare"), .string(""))
-        second.set("reserved", .list([]))
-        second.set("spare", block)
-        XCTAssertEqual(second.value(of: "spare"), block)
-        XCTAssertEqual(first.value(of: "reserved")?.asList?.count, count)
-        XCTAssertEqual(view.runtime.value(of: "reserved")?.asList?.count, count)
-        XCTAssertEqual(project()?.value(of: "spare"), .string(""))
-        view.runtime.set("spare", block)
-        view.updateNow()
-        XCTAssertNil(project())
-        view.runtime.set("spare", .string("ok"))
-        view.updateNow()
-        XCTAssertEqual(project()?.value(of: "spare"), .string("ok"))
-    }
-
-    func testLazyProjectionRechecksUnrelatedStateChangedDuringLocalization() throws {
-        let view = try view("""
-        state other = []
-        ScrollView { List { for i in range(0, 12) key i { Text(l10n("title")).selectable() } } }
-        """, height: 80)
-        let list = try XCTUnwrap(view.runtime.lazyForEaches.first)
-        var deep = Value.int(0)
-        for _ in 0...LoomRuntimeLimits.valueDepth { deep = .list([deep]) }
-        var calls = 0
-        let projection = LoomTextFindProjection(localize: { _, _ in
-            calls += 1
-            if calls == 1 {
-                view.runtime.set("other", deep)
-                view.updateNow()
-            }
-            return "target"
-        })
-        let search = try XCTUnwrap(view.makeTextSearch(in: list, query: "target", projection: projection))
-        while search.status == .searching { search.advance() }
-        XCTAssertEqual(search.status, .incomplete)
-        XCTAssertEqual(search.processedRows, 12)
-        XCTAssertEqual(search.matches.count, 1)
-        XCTAssertEqual(calls, 1)
-        view.runtime.set("other", .list([]))
-        view.updateNow()
-        let next = try XCTUnwrap(view.makeTextSearch(in: list, query: "target", projection: projection))
-        while next.status == .searching { next.advance() }
-        XCTAssertEqual(next.status, .complete)
-        XCTAssertEqual(next.matches.count, 12)
-    }
-
-    func testThousandRowProjectionBatchesAreBoundedAndDoNotRetainRows() throws {
-        let view = try view("ScrollView { List { for i in range(0, 1000) key i { Text(\"needle \\(i)\").selectable() } } }", height: 80)
-        let list = try XCTUnwrap(view.runtime.lazyForEaches.first)
-        let count = view.runtime.liveElements
-        let search = try XCTUnwrap(view.makeTextSearch(in: list, query: "needle"))
-        let start = CACurrentMediaTime()
-        var maximumBatch: Double = 0
-        var batches = 0
-        while search.status == .searching {
-            let before = search.processedRows
-            let clock = CACurrentMediaTime()
-            search.advance(maximumRows: 64)
-            maximumBatch = max(maximumBatch, CACurrentMediaTime() - clock)
-            XCTAssertLessThanOrEqual(search.processedRows - before, 64)
-            XCTAssertEqual(view.runtime.liveElements, count)
-            batches += 1
-        }
-        XCTAssertEqual(search.status, .complete)
-        XCTAssertEqual(search.matches.count, 1000)
-        print("FIND_PROJECTION_1000 seconds=\(CACurrentMediaTime() - start) maxBatchSeconds=\(maximumBatch) batches=\(batches)")
-    }
-
-    func testLazyCustomEmojiExcludesOnlyInlineRange() throws {
-        let view = try view("""
-        ScrollView { List { for i in range(0, 20) key i {
-            Text(spans: [["text": "before"], ["text": "INLINE", "emoji": "123"], ["text": "after"]]).selectable()
-        } } }
-        """, height: 80)
-        let list = try XCTUnwrap(view.runtime.lazyForEaches.first)
-        for (query, expected) in [("before", 20), ("after", 20), ("INLINE", 0), ("beforeafter", 0)] {
-            let search = try XCTUnwrap(view.makeTextSearch(in: list, query: query))
-            while search.status == .searching { search.advance() }
-            XCTAssertEqual(search.status, .complete)
-            XCTAssertEqual(search.matches.count, expected)
-        }
-    }
-
-    func testFindKeepsTheSelectionOfALazyRow() throws {
-        let view = try view("ScrollView { List { for i in range(0, 1000) key i { Text(\"row \\(i)\").selectable().frame(height: 30).id(\"t_\\(i)\") } } }", height: 80)
-        let list = try XCTUnwrap(view.runtime.lazyForEaches.first)
-        let element = try XCTUnwrap(view.element(id: "t_0"))
-        view.setTextSelection(element, NSRange(location: 0, length: 5))
-        _ = view.renderedTextSnapshot()
-        let search = try XCTUnwrap(view.makeTextSearch(in: list, query: "row 999"))
-        while search.status == .searching { search.advance() }
-        XCTAssertNotNil(search.reveal(try XCTUnwrap(search.matches.first)))
-        XCTAssertEqual(view.selectedText, "row 0")
-        search.cancel()
-        XCTAssertEqual(view.activeTextSearches, 0)
-    }
-
-    func testHiddenViewAndInteractionHiddenContentCannotBeProjected() throws {
-        let view = try view("ScrollView { List { for i in range(0, 20) key i { Text(\"target\").selectable().id(\"row_\\(i)\") } } }")
-        let list = try XCTUnwrap(view.runtime.lazyForEaches.first)
-        let first = try XCTUnwrap(view.makeTextSearch(in: list, query: "target"))
-        while first.status == .searching { first.advance() }
-        view.isHidden = true
-        XCTAssertFalse(first.isCurrent)
-        XCTAssertTrue(first.matches.isEmpty)
-        XCTAssertNil(view.makeTextSearch(in: list, query: "target"))
-        view.isHidden = false
-        let second = try XCTUnwrap(view.makeTextSearch(in: list, query: "target"))
-        while second.status == .searching { second.advance() }
-        view.setInteractionHidden(true, id: "row_0")
-        XCTAssertFalse(second.isCurrent)
-        XCTAssertTrue(second.matches.isEmpty)
-        XCTAssertNil(view.makeTextSearch(in: list, query: "target"))
     }
 
     func testCachedDrawnBoxRemainsSearchableWhenImageIsUnchanged() throws {
@@ -772,132 +233,6 @@ final class RenderedTextFindTests: XCTestCase {
         view.updateNow()
         XCTAssertTrue(flat.contents as AnyObject === original as AnyObject)
         XCTAssertEqual(view.renderedTextSnapshot().matches("needle").count, 1)
-    }
-
-    func testInactiveFitAlternativeAndPagerListsAreNotProjected() throws {
-        let fits = try view("""
-        ViewThatFits {
-            ScrollView { List { for i in range(0, 10) { Text("hidden target") } } }.frame(width: 1000)
-            Text("chosen")
-        }
-        """)
-        let inactive = try XCTUnwrap(fits.runtime.lazyForEaches.first)
-        XCTAssertTrue(inactive.isInactiveAlternative)
-        XCTAssertNil(fits.makeTextSearch(in: inactive, query: "target"))
-        let pager = try view("""
-        state page = 0
-        Pager(selection: $page) {
-            Text("chosen")
-            ScrollView { List { for i in range(0, 10) { Text("hidden target") } } }
-        }
-        """)
-        let unselected = try XCTUnwrap(pager.runtime.lazyForEaches.first)
-        XCTAssertNil(pager.makeTextSearch(in: unselected, query: "target"))
-    }
-
-    private func finished(_ view: LoomView, _ query: String, _ projection: LoomTextFindProjection = LoomTextFindProjection()) throws -> LoomLazyTextSearch {
-        let search = try XCTUnwrap(view.makeTextSearch(in: try XCTUnwrap(view.runtime.lazyForEaches.first), query: query, projection: projection))
-        while search.status == .searching { search.advance() }
-        return search
-    }
-
-    private func openSpoiler(_ id: String, in view: LoomView) { (view.element(id: id)?.renderObject as? TextLayer)?.reveal() }
-
-    func testASpoilerThatLeftTheScreenIsNotFoundInKeptRows() throws {
-        let view = try view("""
-        ScrollView { List(spacing: 0) { for i in range(0, 200) key i {
-            VStack(alignment: .leading, spacing: 0) {
-                if i == 0 {
-                    for line in range(0, 8) key line { HStack(spacing: 0) { for cell in range(0, 20) key cell { Text("a").selectable() } } }
-                    Text(spans: [["text": "word"], ["text": " secret", "spoiler": true]]).selectable().id("spoiler")
-                }
-                Text("row \\(i)").selectable()
-            }
-        } } }
-        """, height: 200)
-        view.onRenderedTextInvalidated = {}
-        XCTAssertTrue(try finished(view, "secret").matches.isEmpty)
-        openSpoiler("spoiler", in: view)
-        XCTAssertEqual(try finished(view, "secret").matches.count, 1)
-        view.scroll(try XCTUnwrap(view.firstScroll()), by: 2000)
-        view.updateNow()
-        let deadline = Date().addingTimeInterval(5)
-        while view.element(id: "spoiler") != nil, Date() < deadline { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.005)) }
-        XCTAssertNil(view.element(id: "spoiler"))
-        XCTAssertTrue(try finished(view, "secret").matches.isEmpty)
-    }
-
-    private struct Seeded: RandomNumberGenerator {
-        var state: UInt64
-
-        mutating func next() -> UInt64 {
-            state = state &* 6364136223846793005 &+ 1442695040888963407
-            return state ^ state >> 29
-        }
-
-        mutating func pick<T>(_ values: [T]) -> T { values[Int.random(in: values.indices, using: &self)] }
-
-        mutating func row(_ id: Int) -> Value {
-            let words = ["the", "meeting", "office", "fi", "naïve", "it’s", "привет", "😀", "e\u{301}cole", "日本語", "שלום", "\n"]
-            let styles: [[String: Value]] = [[:], [:], ["weight": "bold"], ["link": "x", "color": "accent"], ["spoiler": .bool(true)]]
-            let spans = (0..<pick([1, 2, 3, 5])).map { _ in
-                Value.record(LoomRecord(pick(styles).merging(["text": .string((0..<pick([1, 3, 6])).map { _ in pick(words) }.joined(separator: " ") + " ")]) { $1 }))
-            }
-            return .record(["id": .int(id), "titled": .bool(pick([true, false])), "lines": .int(pick([0, 0, 1, 2])), "spans": .list(spans)])
-        }
-    }
-
-    private struct Found: Equatable {
-        let status: LoomLazyTextFindStatus, rows: Int, places: [LoomTextFindLocation?]
-
-        init(_ search: LoomLazyTextSearch) { (status, rows, places) = (search.status, search.processedRows, search.matches.map(search.location)) }
-    }
-
-    func testKeptRowsGiveTheSamePlacesAsRowsThatAreReadAgain() throws {
-        var random = Seeded(state: 0xF1D)
-        let view = try view("""
-        state rows = []
-        state word = "one"
-        state open = -1
-        state other = 0
-        ScrollView { List(spacing: 4) {
-            for row in rows key row.id {
-                VStack(alignment: .leading) {
-                    if row.titled { Text(l10n("title") + " " + word).selectable() }
-                    Text(spans: row.spans).lineLimit(row.lines).selectable().id("row_\\(row.id)")
-                    if open == row.id { Text("opened late").selectable() }
-                }
-            }
-        } }
-        """, height: 120), scroll = try XCTUnwrap(view.firstScroll()), queries = ["e", "me", "meeting", "office", "é", "привет", "😀", "title", "TITLE one", "two", "late", "none"]
-        view.onRenderedTextInvalidated = {}
-        var rows = (0..<14).map { random.row($0) }, isLoud = false
-        for step in 0..<100 {
-            let index = Int.random(in: rows.indices, using: &random)
-            switch step == 0 ? 0 : Int.random(in: 0..<13, using: &random) {
-            case 0:
-                rows[index] = random.row(index)
-                view.runtime.set("rows", .list(rows))
-            case 1: view.runtime.set("word", .string(random.pick(["one", "two"])))
-            case 2: view.runtime.set("open", .int(random.pick([-1, index])))
-            case 3: view.runtime.set("other", .int(step))
-            case 4:
-                let width: CGFloat = random.pick([240, 300, 360])
-                view.setFrameSize(CGSize(width: width, height: 120))
-            case 5: view.theme = random.pick([LoomTheme.light, .dark])
-            case 6: isLoud.toggle()
-            case 7, 8: openSpoiler("row_\(index)", in: view)
-            case 9, 10: view.scroll(scroll, by: random.pick([-160, 90, 240]))
-            default: break
-            }
-            view.updateNow()
-            let loud = isLoud, projection = LoomTextFindProjection(localize: { key, _ in loud ? key.uppercased() : key }), query = random.pick(queries)
-            let found = Found(try finished(view, query, projection)), kept = view.renderedTextState?.rows
-            view.onRenderedTextInvalidated = nil
-            XCTAssertEqual(found, Found(try finished(view, query, projection)), "step \(step), \(query)")
-            view.onRenderedTextInvalidated = {}
-            view.renderedTextState?.rows = kept
-        }
     }
 
     func testBoundedSnapshotReportsOmittedWork() throws {
