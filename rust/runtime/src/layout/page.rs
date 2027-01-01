@@ -13,7 +13,7 @@ use super::window::{Asked, Margins, Pin, PinnedRow};
 use crate::hashing::{Map, WordHasher};
 use crate::display::{
     View,
-    Defaults, EffectTable, Effects, GradientSpace, GradientSpaces, HostWallpaper, Ink,
+    ConstInks, Defaults, EffectTable, Effects, GradientSpace, GradientSpaces, HostWallpaper,
     MotionLimits, Movers, Paint, Paints, Pose, Reach, Rgba, Scene, Theme,
 };
 use crate::controls::{Point, code_entry::TypedCode, field_drag::FieldHold, field_style::FieldHost};
@@ -583,7 +583,7 @@ pub struct PageLayout {
     pub(crate) facts: Map<InstanceId, Learned>,
     pub(super) holds_headers: bool,
     inputs: Map<u32, RowInputs>,
-    const_inks: Vec<[Ink; 2]>,
+    const_inks: ConstInks,
     const_inks_gen: u64,
     templates: NodeTemplates,
     pub(super) learned: u64,
@@ -819,7 +819,7 @@ impl Default for PageLayout {
             facts: Map::default(),
             holds_headers: false,
             inputs: Map::default(),
-            const_inks: Vec::new(),
+            const_inks: ConstInks::default(),
             const_inks_gen: 0,
             templates: NodeTemplates::default(),
             learned: 0,
@@ -871,7 +871,7 @@ pub(super) fn describe(
     index: usize,
     session: &Session<'_>,
     theme: &mut Theme,
-    const_inks: &mut Vec<[Ink; 2]>,
+    const_inks: &mut ConstInks,
     kind: Kind,
     props: &[EvaluatedProperty],
     limits: &MotionLimits,
