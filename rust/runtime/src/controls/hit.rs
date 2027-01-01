@@ -787,17 +787,14 @@ impl HitWalk {
         instance: u32,
         p: Point,
         hit: Option<Point>,
-    ) -> Point {
-        if let Some(local) = hit
-            && scene.tree.poses.is_empty()
-        {
-            return local;
+    ) -> Option<Point> {
+        if hit.is_some() && scene.tree.poses.is_empty() {
+            return hit;
         }
         self.convert_point(&scene.tree, scene.root, instance, p, true, hit, |id| {
             scene.targets[id as usize].control.mirrored
         })
         .or(hit)
-        .unwrap_or_default()
     }
 
     pub fn place(&mut self, tree: &HitTree<'_>, root: u32, instance: u32, slid: impl Fn(u32) -> f64) -> Option<crate::display::Affine> {

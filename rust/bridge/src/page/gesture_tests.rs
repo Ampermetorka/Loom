@@ -364,3 +364,42 @@ fn a_gesture_that_a_host_never_ended_rests_and_the_next_one_finds_its_handler() 
     stage.draw(1., &[]);
     assert_eq!(turn(&stage, 150.), ["wheel began"]);
 }
+
+fn glide(stage: &Stage, [x, y]: [f64; 2], phase: i64, momentum: i64, dy: f64) -> Vec<String> {
+    let row = [Int(3), Double(x), Double(y), Double(0.), Double(dy), Int(phase), Int(momentum), Bool(true), Int(0), Bool(false)];
+    stage.events([x, y], &[&[Int(24), Bool(true)], &row]).1
+}
+
+#[test]
+fn a_handler_disabled_during_a_glide_does_not_hear_its_end() {
+    let stage = direct(r#"state off = false
+VStack(spacing: 0) {
+    Rect().frame(width: 200, height: 100).onScroll { emit("upper", phase, momentumPhase) }.disabled(off)
+    Rect().frame(width: 200, height: 100).onScroll { emit("lower", phase, momentumPhase) }
+}"#);
+    let heard = [(0, 0), (8, 0), (0, 4)].map(|(phase, momentum)| glide(&stage, [100., 50.], phase, momentum, -5.).concat());
+    assert_eq!(heard, ["upper began ", "upper ended ", "upper  began"]);
+    stage.set("off", Bool(true));
+    assert_eq!(glide(&stage, [100., 150.], 0, 0, -5.), ["lower began "]);
+}
+
+#[test]
+fn a_stopped_glide_ends_where_it_was_in_a_right_to_left_page() {
+    let mut stage = direct(r#"Rect().frame(width: 200, height: 200).onScroll { emit("wheel", x, phase, momentumPhase) }"#);
+    stage.right_to_left = true;
+    stage.draw(0., &[]);
+    let heard = [(0, 0), (8, 0), (0, 4)].map(|(phase, momentum)| glide(&stage, [150., 50.], phase, momentum, -5.).concat());
+    assert_eq!(heard, ["wheel 50 began ", "wheel 50 ended ", "wheel 50  began"]);
+    assert_eq!(glide(&stage, [150., 50.], 0, 0, -5.), ["wheel 50  ended", "wheel 50 began "]);
+}
+
+#[test]
+fn a_press_on_a_view_that_hides_ends_where_the_pointer_is() {
+    for gone in ["VStack { VIEW.hidden(off) }", "VStack { VIEW }.hidden(off)"] {
+        let view = r#"Rect().frame(width: 160, height: 160).onPress { emit("press", pressed, x, y) }"#;
+        let stage = direct(&format!("state off = false\nZStack {{ Rect().frame(width: 200, height: 200)\n {} }}", gone.replace("VIEW", view)));
+        assert_eq!(stage.told_by(0, [150., 100.], &[Int(1)]).1, ["press true 130 80"], "{gone}");
+        stage.set("off", Bool(true));
+        assert_eq!(stage.told_by(1, [160., 110.], &[Null, Bool(false)]).1, ["press false 140 90"], "{gone}");
+    }
+}

@@ -1793,7 +1793,8 @@ impl Controls {
                     {
                         let local =
                             self.walk
-                                .press_point(scene, hit.instance, point, Some(hit.point));
+                                .press_point(scene, hit.instance, point, Some(hit.point))
+                                .unwrap_or_default();
                         if let Some(button) = button {
                             intercept(StepHook::PressTarget(button.instance, scene.targets[button.instance as usize].identity, true));
                         }
@@ -2058,8 +2059,10 @@ impl Controls {
                     let resolved = resolved && !(implicit && target.is_none() && self.host_rests && !self.wheel_router.locked(input.time));
                     if momentum == Phase::None && let Some(last) = self.handler_glide.take()
                         && let ScrollOutcome::Deliver { instance, phase, momentum } = route.route(Phase::None, Phase::Ended, || None)
-                        && let Some(action) = scene.targets.get(instance as usize).and_then(|t| t.on_scroll)
-                        && let Some(local) = self.walk.local_point(&scene.tree, scene.root, instance, last)
+                        && let Some(target) = scene.targets.get(instance as usize)
+                        && !target.control.disabled
+                        && let Some(action) = target.on_scroll
+                        && let Some(local) = self.logical_local(scene, instance, last)
                     {
                         self.changes.push(Change::Wheel {
                             instance, action, delta: Point::default(), local, phase, momentum,
@@ -3027,12 +3030,10 @@ impl Controls {
     fn end_press_handler(&mut self, scene: &Scene<'_>, point: Option<Point>) {
         self.press_anchor = None;
         let press_origin = self.press_origin.take();
-        let Some((instance, last, _)) = self.press_handler.take() else {
-            if let Some((last, fallback_local)) = self.removed_press_handler.take() {
-                let local = press_origin.map_or(fallback_local, |origin| {
-                    origin.geom.raw_local(point.unwrap_or(last))
-                });
-                self.changes.push(Change::LeavePressed(local));
+        let left = |last, pressed| press_origin.map_or(pressed, |origin| origin.geom.raw_local(point.unwrap_or(last)));
+        let Some((instance, last, pressed)) = self.press_handler.take() else {
+            if let Some((last, pressed)) = self.removed_press_handler.take() {
+                self.changes.push(Change::LeavePressed(left(last, pressed)));
             }
             return;
         };
@@ -3043,7 +3044,8 @@ impl Controls {
         {
             let local = self
                 .walk
-                .press_point(scene, instance, point.unwrap_or(last), None);
+                .press_point(scene, instance, point.unwrap_or(last), None)
+                .unwrap_or_else(|| left(last, pressed));
             self.changes.push(Change::PressHandler {
                 instance,
                 action,
