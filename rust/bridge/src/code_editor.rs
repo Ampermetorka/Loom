@@ -2,16 +2,7 @@
 
 use crate::{LoomBridgeAnswer, bytes};
 
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Frame {
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
-}
-
-pub use loom_code_editor::palette;
+use loom_code_editor::palette;
 
 pub fn chrome(dark: bool) -> LoomBridgeAnswer {
     use loom_compiler::{Record, Value, json};
@@ -42,6 +33,6 @@ mod literals;
 #[cfg(feature = "language-server")]
 use loom_tools::editor_window as literals;
 
-pub fn literal(limit: u64, input: &[u8]) -> LoomBridgeAnswer {
-    bytes(|| literals::packet_literal(input, limit.try_into().ok()?))
+pub fn literal(input: &[u8]) -> LoomBridgeAnswer {
+    bytes(|| literals::packet_literal(input, i64::MAX))
 }

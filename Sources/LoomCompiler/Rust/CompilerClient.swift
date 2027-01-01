@@ -97,6 +97,10 @@ struct CompilerReply: Decodable {
 }
 
 extension LoomCompiler {
+    package static func editorAnswer(_ request: String, _ value: [UInt8] = []) -> [UInt8] {
+        (try? CompilerReply.run(Array(request.utf8), fixture: { _ in value }).bytes()) ?? []
+    }
+
     public static func isModuleSource(_ source: String) -> Bool {
         (try? CompilerReply.request(["operation": "isModule", "source": source]).result) == true
     }

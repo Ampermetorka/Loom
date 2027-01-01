@@ -251,7 +251,6 @@ crate::border! {
 
 crate::border! {
     answer loom_page_fill = crate::page::fill;
-    answer loom_code_literal = crate::code_editor::literal;
     answer loom_cli_request = crate::language_server::request;
     answer loom_shader_source = crate::shader::metal_source;
     answer loom_page_compile_plan = crate::page::compile_plan;
@@ -3518,18 +3517,11 @@ control_calls! {
     };
 }
 
-use crate::code_editor as code;
-
-
 fn code_text<R>(text: *const u8, length: usize, failed: R, work: impl FnOnce(&str) -> R) -> R {
     lend(text, length, |text| match text.map(str::from_utf8) {
         Some(Ok(text)) => work(text),
         _ => failed,
     })
-}
-
-control_calls! {
-    fn loom_code_chrome(dark:bool) -> LoomBridgeAnswer = FAILED_ANSWER, code::chrome(dark);
 }
 
 control_calls! {

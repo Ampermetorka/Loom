@@ -69,6 +69,12 @@ pub(crate) fn request(input: &[u8], ask: Ask<'_>) -> LoomBridgeAnswer {
         match config.get("operation").and_then(Value::as_str) {
             Some("build") => return bytes(|| screens::build(config, ask)),
             Some("completionIndex") => return editor::index(ask),
+            Some("editorColors") => {
+                return crate::code_editor::chrome(config.get("dark") == Some(&Value::Bool(true)));
+            }
+            Some("valueText") => {
+                return ask(3, Vec::new()).map_or(crate::REFUSED_ANSWER, |value| crate::code_editor::literal(&value));
+            }
             Some("documentIndex") => return documentation::index(config, ask),
             Some("documentQuery") => return documentation::query(config, ask),
             _ => {}
@@ -283,5 +289,23 @@ mod tests {
         assert_eq!(editor.state, crate::DONE);
         assert!(crate::free(editor.id) && !crate::free(editor.id));
         assert_eq!(request(named, &|_, _| None), crate::REFUSED_ANSWER);
+    }
+
+    #[test]
+    fn the_editor_asks_for_its_colors_and_the_text_of_a_value_by_name() {
+        for (dark, canvas) in [(false, 0xF4F4F4), (true, 0x101820)] {
+            let input = format!(r#"{{"operation":"editorColors","dark":{dark}}}"#);
+            let reply = result(request(input.as_bytes(), &|_, _| panic!("unexpected host call")));
+            let colors = json::read(&reply, 512, 4, true).unwrap();
+            let color = colors.as_record().and_then(|colors| colors.get("groupedBackground"));
+            let color = color.and_then(Value::as_record).unwrap();
+            assert_eq!(color.get("hex"), Some(&Value::Int(canvas)));
+        }
+        let text = br#"{"operation":"valueText"}"#;
+        let list = b"LPI1\x06\x02\0\0\0\x05\x05\0\0\0alpha\x03\x02\0\0\0\0\0\0\0";
+        let answer = |packet: &[u8]| request(text, &|kind, _| (kind == 3).then(|| packet.to_vec()));
+        assert_eq!(result(answer(list)), br#"["alpha", 2]"#);
+        assert_ne!(answer(b"broken").state, crate::DONE);
+        assert_eq!(request(text, &|_, _| None), crate::REFUSED_ANSWER);
     }
 }

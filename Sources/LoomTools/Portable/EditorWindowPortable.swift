@@ -1,13 +1,10 @@
-import CLoomBridge
-import LoomBridge
 import Foundation
+import LoomCompiler
 import LoomCore
 
 extension Value {
     var literal: String {
-        let input = LoomRustPacket(self).bytes
-        let bytes = try? loom_code_literal(UInt64(Int.max), input, input.count).bytes()
-        return String(decoding: bytes ?? [], as: UTF8.self)
+        String(decoding: LoomCompiler.editorAnswer(#"{"operation":"valueText"}"#, LoomRustPacket(self).bytes), as: UTF8.self)
     }
 }
 
@@ -26,8 +23,7 @@ public enum EditorDesignPalette {
     private static let nightChrome = chrome(true)
 
     private static func chrome(_ dark: Bool) -> [String: ColorValue] {
-        guard let bytes = try? loom_code_chrome(dark).bytes() else { return [:] }
-        return (try? JSONDecoder().decode([String: ColorValue].self, from: Data(bytes))) ?? [:]
+        (try? JSONDecoder().decode([String: ColorValue].self, from: Data(LoomCompiler.editorAnswer(#"{"operation":"editorColors","dark":\#(dark)}"#)))) ?? [:]
     }
 
     private static func color(_ name: String, _ dark: Bool) -> ColorValue { chromeColors(dark: dark)[name] ?? ColorValue(0) }
