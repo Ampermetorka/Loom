@@ -5,7 +5,7 @@ use gpui::{
 use loom_render::scene_lens::layout;
 use std::{
     cell::{Cell, OnceCell},
-    rc::Rc,
+    rc::{Rc, Weak},
     time::Duration,
 };
 
@@ -75,11 +75,13 @@ pub(crate) const MAX_PANELS: usize = 4;
 
 pub(super) struct Surface {
     parameters: [Rc<[f32]>; 4],
-    image: Rc<EffectImage>,
+    image: Weak<EffectImage>,
+    _held: Option<Rc<EffectImage>>,
 }
 
 fn surface(texture: EffectTexture, step: Step, private: bool) -> Option<Binding> {
-    let Step::Draw { bindings, .. } = &step else { return None };
+    let Step::Draw { bindings, fragment, .. } = &step else { return None };
+    let is_held = *fragment != "lens_field";
     let [_, _, Binding::Uniform(lens), Binding::Uniform(rim), _, Binding::Uniform(bounds), _, Binding::Uniform(tint)] =
         bindings.as_slice()
     else {
@@ -93,16 +95,17 @@ fn surface(texture: EffectTexture, step: Step, private: bool) -> Option<Binding>
     }
     Some(Binding::Image(super::PROGRAMS.with_borrow_mut(|cache| {
         let surfaces = &mut cache.surfaces;
-        let entry = if let Some(index) = surfaces.iter().position(|s| s.parameters == parameters) {
-            surfaces.remove(index)
-        } else {
-            if surfaces.len() == MAX_PANELS {
-                surfaces.remove(0);
-            }
-            Surface { parameters, image: create() }
-        };
-        let image = entry.image.clone();
-        surfaces.push(entry);
+        surfaces.retain(|surface| surface.image.strong_count() > 0);
+        if let Some(index) = surfaces.iter().position(|s| s.parameters == parameters)
+            && let Some(image) = surfaces[index].image.upgrade() {
+            surfaces[index..].rotate_left(1);
+            return image;
+        }
+        if surfaces.len() == MAX_PANELS {
+            surfaces.remove(0);
+        }
+        let image = create();
+        surfaces.push(Surface { parameters, image: Rc::downgrade(&image), _held: is_held.then(|| image.clone()) });
         image
     })))
 }
@@ -125,7 +128,7 @@ fn visible_area(
 
 pub(super) fn full_lens(source: &BackdropEffect, private: bool) -> Option<Rc<BackdropEffect>> {
     let mut effect = BackdropEffect { bounds: source.bounds, textures: source.textures.clone(), steps: source.steps.clone() };
-    let Step::Draw { shader, vertex, fragment: "glass_rim_frag", bindings, vertices, area: Some(area), .. } =
+    let Step::Draw { shader, vertex, fragment: fragment @ "glass_rim_frag", bindings, vertices, area: Some(area), .. } =
         effect.steps.last_mut()? else { return None };
     let [_, _, Binding::Uniform(lens), _, Binding::Image(field), _, Binding::FramePixel, _] =
         bindings.as_slice() else { return None };
@@ -144,7 +147,7 @@ pub(super) fn full_lens(source: &BackdropEffect, private: bool) -> Option<Rc<Bac
     let y = (area.top().as_f32() * 0.5).floor() * 2. - 2.;
     let w = ((area.right().as_f32() - x) * 0.5).ceil() as u32;
     let h = ((area.bottom().as_f32() - y) * 0.5).ceil() as u32;
-    if w > 1023 || h > 511 || (w + 1) * (h + 1) > if private { 131_072 } else { 25_000 } {
+    if w > 1023 || h > 511 || (w + 1) * (h + 1) > if private { 131_072 } else { 40_000 } {
         return None;
     }
     let (w, h) = (w * 2 + 2, h * 2 + 2);
@@ -153,13 +156,14 @@ pub(super) fn full_lens(source: &BackdropEffect, private: bool) -> Option<Rc<Bac
     inputs[0] = inputs[4].clone();
     inputs[6] = inputs[4].clone();
     bindings[4] = surface(
-        EffectTexture { format: EffectFormat::Rgba16Float, size: [w, h], mip_levels: 1 },
+        EffectTexture { format: EffectFormat::Rgba16Float, size: [w, h * 2], mip_levels: 1 },
         Step::Draw {
             shader: *shader, vertex, fragment: "lens_field", bindings: inputs, vertices: vertices.clone(),
             target: Target::Image, area: None, blend: EffectBlend::Replace,
         },
         private,
     )?;
+    *fragment = "lit_rim_frag";
     Some(Rc::new(effect))
 }
 
@@ -411,6 +415,15 @@ mod tests {
         let Binding::Uniform(uniform) = &mut bindings[2] else { panic!() };
         Rc::make_mut(uniform)[layout::ELEMENTS] += 1.;
         assert!(!Rc::ptr_eq(&shared, &extract(&shifted, false)));
+        let size = shared.texture.size;
+        assert_eq!(size[1] % 4, 0);
+        let gone = Rc::downgrade(&shared);
+        drop(shared);
+        assert!(gone.upgrade().is_none());
+        let bar = at(Frame { x: 19.5, y: 707., width: 344., height: 48. }, true, 1.);
+        let Some(Step::Draw { bindings, .. }) = full_lens(&bar, false).unwrap().steps.last().cloned() else { panic!() };
+        let Binding::Image(field) = &bindings[4] else { panic!() };
+        assert!(field.texture.size[0] * field.texture.size[1] * 8 < 2_000_000, "{:?}", field.texture.size);
         let large = at(Frame { x: 0., y: 0., width: 380., height: 810. }, true, 1.);
         assert!(full_lens(&large, true).is_none());
     }

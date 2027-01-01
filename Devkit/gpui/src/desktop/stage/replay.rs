@@ -144,7 +144,7 @@ pub(super) fn translate_glass(effect: &gpui::BackdropEffect, by: Point<gpui::Sca
                         shift(&mut bindings[2], CANVAS_ORIGIN, -1.);
                         shift(&mut bindings[6], TARGET_ORIGIN, 1.);
                     }
-                    "glass_frag" | "glass_rim_frag" | "slide_glass" | "tint_frag" | "rim_frag" | "foreground_frag" => {
+                    "glass_frag" | "glass_rim_frag" | "lit_rim_frag" | "slide_glass" | "tint_frag" | "rim_frag" | "foreground_frag" => {
                         if frame { shift(&mut bindings[2], CANVAS_ORIGIN, -1.); }
                         if *fragment == "foreground_frag" && matches!(bindings[0], EffectBinding::Frame) {
                             shift(&mut bindings[3], FOREGROUND_ORIGIN, -1.);
@@ -572,7 +572,7 @@ mod tests {
         for step in &after.effect.steps {
             let at = match step {
                 EffectStep::Compute { entry: "lg_capture", .. } => 9,
-                EffectStep::Draw { target: EffectTarget::Frame, fragment: "glass_frag" | "glass_rim_frag", .. } => 134,
+                EffectStep::Draw { target: EffectTarget::Frame, fragment: "glass_frag" | "glass_rim_frag" | "lit_rim_frag", .. } => 134,
                 _ => continue,
             };
             let EffectBinding::Uniform(values) = &step.bindings()[2] else { panic!() };

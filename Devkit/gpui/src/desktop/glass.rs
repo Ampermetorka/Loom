@@ -7,7 +7,7 @@ use loom_render::{Frame, scene_lens::layout};
 use safer_ffi::prelude::*;
 use std::{
     borrow::Cow,
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     collections::{HashMap, VecDeque},
     rc::{Rc, Weak},
 };
@@ -36,6 +36,7 @@ pub struct Glass {
     opacity_bits: u32,
     placed: Rc<RefCell<PlacedLens>>,
     opening: Option<Rc<Opening>>,
+    lit: Option<Rc<OnceCell<Option<Rc<BackdropEffect>>>>>,
 }
 
 struct Opening {
@@ -77,6 +78,7 @@ impl Glass {
             opacity_bits: 1_f32.to_bits(),
             opening: None,
             placed: Rc::new(RefCell::new(None)),
+            lit: None,
         }
     }
 
@@ -173,11 +175,13 @@ impl Glass {
             opacity_bits: self.opacity_bits,
             opening: self.opening.clone(),
             placed: Rc::new(RefCell::new(None)),
+            lit: None,
         })
     }
 
     pub(super) fn replace_effect(&mut self, effect: Rc<BackdropEffect>, factor: f32) {
         self.effect = effect;
+        self.lit = None;
         self.opacity_bits = (f32::from_bits(self.opacity_bits) * factor).to_bits();
         self.placed = Rc::new(RefCell::new(None));
     }
@@ -215,7 +219,9 @@ impl Glass {
                 }
             }
         }
-        window.paint_backdrop_effect(self.effect.clone());
+        let lit = self.lit.as_ref().and_then(|lit| lit.get_or_init(|| scroll::full_lens(&self.effect, false)).as_ref())
+            .filter(|effect| matches!(window.prepare_backdrop_effect(effect, cx), gpui::EffectState::Ready));
+        window.paint_backdrop_effect(lit.unwrap_or(&self.effect).clone());
     }
 
     pub fn painted(&self, scale: f32) -> Option<Bounds<Pixels>> {
@@ -252,7 +258,7 @@ struct CachedProgram {
 
 impl CachedProgram {
     fn glass(&self) -> Glass {
-        Glass::new(self.program.clone(), self.effect.clone())
+        Glass { lit: Some(Rc::default()), ..Glass::new(self.program.clone(), self.effect.clone()) }
     }
 }
 
@@ -1819,6 +1825,34 @@ mod capture_tests {
                 assert_eq!(normal.get_pixel(x, y).0, [level, level, level, 255], "{x}, {y}");
             }
         }
+    }
+
+    #[test]
+    fn a_wide_lens_with_kept_geometry_has_the_same_pixels() {
+        fn paint(keeps: bool) {
+            use crate::desktop::blend::capture::quad;
+            use loom_render::{Frame, drawing::GlassStyle, scene_lens};
+            quad(0., 0., 384., 0x507090ff);
+            for i in 0..96 {
+                quad((i % 24) as f32 * 16., 285. + (i / 24 * 22 + i % 7 * 3) as f32, 11., [0xc03020ff, 0x2060c0ff, 0x204010ff][i % 3]);
+            }
+            let style = GlassStyle {
+                lens: true, baked: false, dark: false, follows_system: true, radius: Some(24.), tint: None, strength: 0.3, border: true, shadow: true,
+                force_blur: false, custom_tint: false, clip: false, clear: false, outline_blur: None, lens_depth: None, elevation: None, flatten: None, clarity: None,
+            };
+            let frame = Frame { x: 19.5, y: 307., width: 344., height: 48. };
+            let program = scene_lens::program(style, Some([0.4, 0.5, 0.6, 0.2]), frame, 24., Frame { x: 0., y: 0., width: 384., height: 384. }, 1.875, true, 1.).unwrap();
+            let mut glass = PROGRAMS.with_borrow_mut(|cache| cache.resolve(&program)).unwrap();
+            if keeps { glass.effect = scroll::full_lens(&glass.effect, false).unwrap(); }
+            glass.lit = None;
+            stage::glass(glass);
+        }
+        use crate::desktop::blend::capture::shot_at;
+        let plain = shot_at("plain-lens", 384., 1.875, || paint(false));
+        let kept = shot_at("kept-lens", 384., 1.875, || paint(true));
+        let differ = plain.pixels().zip(kept.pixels()).filter(|(a, b)| a != b).count();
+        assert_eq!(differ, 0);
+        assert!(plain.pixels().collect::<std::collections::HashSet<_>>().len() > 1000);
     }
 
     #[test]

@@ -202,7 +202,7 @@ fn aberrate(uv: vec2f, off: vec2f, r: H, texel4: H2) -> H4 {
 
 
 @fragment fn glass_frag(@builtin(position) pos: vec4f) -> @location(0) H4 {
-    return glass_color(pos, scene_sdf(canvas_point(pos), false));
+    return glass_color(pos, scene_sdf(canvas_point(pos), false), false);
 }
 
 fn glass_lighting(pt: vec2f, s: H4) -> H4 {
@@ -281,7 +281,9 @@ fn edge_color(c: H4, uv: vec2f, N: H2, d: H) -> H4 {
     return H4(mix(c.rgb, Bc, H3((k * k) * HF(U_edge_bleed_opacity))), c.a);
 }
 
-fn glass_color(pos: vec4f, s: H4) -> H4 {
+fn kept_at(pos: vec4f) -> vec2i { return vec2i(pos.xy + F2(U_origin_px) - Q.xy); }
+
+fn glass_color(pos: vec4f, s: H4, is_kept: bool) -> H4 {
     let hasC = F(U_flag_c) > 0.5;
     let hasR = F(U_flag_r) > 0.5;
     let hasE = F(U_flag_e) > 0.5;
@@ -291,16 +293,9 @@ fn glass_color(pos: vec4f, s: H4) -> H4 {
 
     let d = s.x;
     var light: H4;
-    let xy = vec2i(pos.xy + F2(U_origin_px) - Q.xy);
-    let width = max(H(fwidth(f32(s.x))), H(EPS));
-    let hit = HALF_PRECISION && Q.z < 0.0;
-    if (hit) {
-        let saved = H4(textureLoad(sdfTex, xy, 0));
-        if (saved.x == width) {
-            light = H4(s.w * H(saturate(f32(-s.x / width) + 0.5)), saved.yzw);
-        } else {
-            light = glass_lighting(pt, s);
-        }
+    if (is_kept) {
+        let saved = H4(textureLoad(sdfTex, kept_at(pos), 0));
+        light = H4(s.w * H(saturate(f32(-s.x / saved.x) + 0.5)), saved.yzw);
     } else {
         light = glass_lighting(pt, s);
     }

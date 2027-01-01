@@ -18,20 +18,26 @@ fn joined_color(src: vec4f, below: vec4f, rim: f32, tint: f32, values: array<vec
 }
 
 @fragment fn lens_field(@builtin(position) local: vec4f) -> @location(0) vec4f {
-    let pt = canvas_point(local + vec4f(Q.xy, 0.0, 0.0));
+    let layer = floor(local.y / Q.w);
+    let pt = canvas_point(local + vec4f(Q.x, Q.y - layer * Q.w, 0.0, 0.0));
     let s = scene_sdf(pt, false);
+    if (layer > 0.0) { return vec4f(s); }
     let width = max(H(fwidth(f32(s.x))), H(EPS));
     let light = glass_lighting(pt, s);
     return vec4f(H4(width, light.yzw));
 }
 
-@fragment fn glass_rim_frag(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+fn glass_rim(pos: vec4f, is_kept: bool) -> vec4f {
     let pt = canvas_point(pos);
-    let s = scene_sdf(pt, false);
+    var s: H4;
+    if (is_kept) { s = H4(textureLoad(sdfTex, kept_at(pos) + vec2i(0, i32(Q.w)), 0)); } else { s = scene_sdf(pt, false); }
     var tint = 0.0;
     if (any(tint_values[6].yzw != vec3f(0.0))) {
         tint = tint_amount(pt, f32(s.x), tint_values);
     }
-    let layer = joined(pos, vec4f(glass_color(pos, s)), rim_amount(pt, vec4f(s)), tint, tint_values);
+    let layer = joined(pos, vec4f(glass_color(pos, s, is_kept)), rim_amount(pt, vec4f(s)), tint, tint_values);
     return layer * (1.0 - tint_values[12].w);
 }
+
+@fragment fn glass_rim_frag(@builtin(position) pos: vec4f) -> @location(0) vec4f { return glass_rim(pos, false); }
+@fragment fn lit_rim_frag(@builtin(position) pos: vec4f) -> @location(0) vec4f { return glass_rim(pos, HALF_PRECISION); }

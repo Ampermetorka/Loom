@@ -1385,12 +1385,8 @@ impl Scene {
                     let mut paint = |window: &mut Window| match item.curve {
                         _ if let Shape::Glass(glass) = &item.shape => {
                             let timing = window.initial_effect_frame_time();
-                            let panel = self.scroll.as_ref().filter(|s| !s.sample.finished && !glass.opening())
-                                .and_then(|s| s.panels.iter().find(|panel| panel.item == at));
-                            let moving = panel.and_then(|p| {
-                                if GlassPanel::needed(timing) { p.paint(&glass.effect, self.time, window, cx) }
-                                else { p.full(&glass.effect, false, window, cx).cloned() }
-                            });
+                            let moving = self.scroll.as_ref().filter(|s| !s.sample.finished && !glass.opening() && GlassPanel::needed(timing))
+                                .and_then(|s| s.panels.iter().find(|panel| panel.item == at)?.paint(&glass.effect, self.time, window, cx));
                             if let Some(effect) = moving { window.paint_backdrop_effect(effect); } else { glass.paint(window, cx); }
                         }
                         _ if let (Shape::Path(outline, _), Some(color)) = (&item.shape, turned) => outline.paint(Point::default(), &Fill::Solid(color), stops, window),
