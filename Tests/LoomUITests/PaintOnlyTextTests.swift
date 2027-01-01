@@ -14,7 +14,7 @@ final class PaintOnlyTextTests: XCTestCase {
         if let drawn = view.rustPage?.drawnText("t") { XCTAssertTrue(drawn === box, line: line); return }
         let layer = try XCTUnwrap(view.attachmentLayers(id: "t").first)
         let color = view.theme.color(e.effectiveForeground, default: "text")
-        let image = TextRasterizer.shared.cached(box, color: color, size: layer.bounds.size, scale: layer.contentsScale, inset: Insets(), align: e.style.textAlign, space: view.renderer.space)
+        let image = TextRasterizer.shared.hit(TextRasterizer.key(box, color, layer.bounds.size, layer.contentsScale, Insets(), e.style.textAlign, view.renderer.space), box: box)
         XCTAssertTrue(layer.contents as CFTypeRef? === (try XCTUnwrap(image)) as CFTypeRef, line: line)
     }
 

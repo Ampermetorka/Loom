@@ -262,7 +262,7 @@ final class InlineEmojiTests: XCTestCase {
         view.renderer.updateInlinePlayback(visible: view.bounds)
         XCTAssertEqual(covered.playable, [true, false])
         checks = 0
-        layer.revealForTextProjection()
+        layer.reveal()
         XCTAssertEqual(checks, 1)
         view.renderer.updateInlinePlayback(visible: view.bounds)
         XCTAssertEqual(covered.playable, [true, false, true])
@@ -339,7 +339,7 @@ final class InlineEmojiTests: XCTestCase {
 
     func testReplacingOnlyTheCoveredEmojiEndsThePreviousReveal() throws {
         let (source, view, layer) = try makeLabel(twoEmoji("lottie:1", "2"))
-        layer.revealForTextProjection()
+        layer.reveal()
         setLabel(twoEmoji("lottie:1", "3"), in: view)
         XCTAssertTrue(layer.revealed)
         XCTAssertEqual(source.made.first?.layer.opacity, 1)
@@ -402,7 +402,7 @@ final class InlineEmojiTests: XCTestCase {
         setLabel(threeEmoji("1", covered: true), in: view)
         XCTAssertEqual(slots.map(\.opacity), [0, 0, 1])
         XCTAssertTrue(layer.sublayers?.contains { $0 is CAEmitterLayer } == true)
-        layer.revealForTextProjection()
+        layer.reveal()
         XCTAssertEqual(slots.map(\.opacity), [1, 1, 1])
         setLabel(threeEmoji("1", covered: false), in: view)
         setLabel(threeEmoji("1", covered: true), in: view)

@@ -270,9 +270,9 @@ final class StreamingRasterTests: XCTestCase {
         XCTAssertGreaterThan(kept, 8)
     }
 
-    func testBandsGiveWayToOneImageWhenTheTextIsSelectedReplacedOrReset() throws {
+    func testBandsGiveWayToOneImageWhenTheTextIsSelectedOrReplaced() throws {
         let system = TextSystem(theme: .light)
-        for step in 0..<3 {
+        for step in 0..<2 {
             let (layer, grow) = try streamedLayer(system)
             _ = try grow()
             let last = try grow()
@@ -283,13 +283,10 @@ final class StreamingRasterTests: XCTestCase {
                 layer.selection = (NSRange(location: 0, length: 20), color)
                 XCTAssertTrue(layer.hasGlyphs)
                 XCTAssertTrue(layer.displayedBox === last)
-            case 1:
+            default:
                 layer.box = try box(system, [("another short text", ["background": .string("#8040c080")])])
                 layer.refresh()
                 XCTAssertNotNil(layer.image)
-            default:
-                layer.reset()
-                XCTAssertFalse(layer.hasGlyphs)
             }
             XCTAssertTrue(layer.bands.isEmpty)
             XCTAssertTrue(bands.allSatisfy { $0.superlayer == nil })

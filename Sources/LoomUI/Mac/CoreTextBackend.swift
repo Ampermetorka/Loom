@@ -162,12 +162,6 @@ extension LoomCoreTextBackend {
     static func ink(_ attributes: NSDictionary) -> Any? {
         attributes[kCTForegroundColorAttributeName] ?? attributes[NSAttributedString.Key.foregroundColor.rawValue]
     }
-
-    public static func glyphColor(_ run: CTRun) -> CGColor? {
-        guard let value = ink(CTRunGetAttributes(run) as NSDictionary) else { return nil }
-        if let color = value as? NSColor { return color.cgColor }
-        return CFGetTypeID(value as CFTypeRef) == CGColor.typeID ? (value as! CGColor) : nil
-    }
 }
 
 extension LoomCoreTextBackend.Label {

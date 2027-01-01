@@ -314,9 +314,7 @@ final class InteractionTests: LoomUITestCase {
         layer.contentsScale = 2
         layer.refresh()
         XCTAssertTrue(layer.hasGlyphs)
-        let replacement = try XCTUnwrap(layer.sublayers?.first { $0 is CAShapeLayer })
-        layer.reset()
-        XCTAssertNil(replacement.superlayer)
+        XCTAssertNotNil(layer.sublayers?.first { $0 is CAShapeLayer })
     }
 
     func testTextDragKeepsTheRasterWhileTheSelectedRangeStaysTheSame() throws {

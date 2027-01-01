@@ -18,12 +18,6 @@ func loomSnapPixels(_ r: CGRect, scale s: CGFloat) -> CGRect {
     return CGRect(x: x0, y: y0, width: max(0, x1 - x0), height: max(0, y1 - y0))
 }
 
-typealias LoomGravity = LoomContentsGravity
-
-extension LoomContentsGravity {
-    init(_ gravity: CALayerContentsGravity) { self = Self(rawValue: gravity.rawValue) ?? .center }
-}
-
 extension CALayer {
     func retireFromSuperlayer() {
         LoomFrameCommit.retire(self)
@@ -40,7 +34,6 @@ extension CALayer {
 
 class LoomMotionLayer: CALayer {
     final private(set) var appliedGravity: CALayerContentsGravity?
-    private var knownGravity: LoomGravity?
     final private(set) var modelHasBackgroundFilters = false
     final private(set) var modelAnchorPoint = CGPoint(x: 0.5, y: 0.5)
     final private(set) var modelShadowOpacity: Float = 0
@@ -73,7 +66,6 @@ class LoomMotionLayer: CALayer {
         set {
             super.contentsGravity = newValue
             appliedGravity = newValue
-            knownGravity = nil
         }
     }
 
@@ -115,13 +107,6 @@ class LoomMotionLayer: CALayer {
             super.sublayerTransform = newValue
             modelHasSublayerTransform = !CATransform3DIsIdentity(newValue)
         }
-    }
-
-    final var gravity: LoomGravity {
-        if let known = knownGravity { return known }
-        let gravity = appliedGravity.map(LoomGravity.init) ?? .resize
-        knownGravity = gravity
-        return gravity
     }
 }
 
@@ -227,10 +212,8 @@ class LoomLayer: LoomMotionLayer {
     }
 
     var shader: LoomShaderState?
-    var contentHost: CALayer { shader?.source ?? self }
 
     func configure(_ e: Element, theme: LoomTheme) {}
-    func layoutContent() {}
 }
 
 protocol LoomSurfaceHost: LoomMaterialHost {
@@ -984,11 +967,6 @@ final class TextRasterizer {
         }
     }
 
-    func cached(_ box: TextBox, color: CGColor, size: CGSize, scale: CGFloat, inset: Insets, align: Align, space: CGColorSpace) -> CGImage? {
-        guard box.rasterized else { return nil }
-        return hit(TextRasterizer.key(box, color, size, scale, inset, align, space), box: box)
-    }
-
     func hit(_ key: Key, box: TextBox) -> CGImage? {
         if let host = box.key.host as? RegisteredHostTextIdentity {
             guard let raster = host.raster, raster.key == key else { return nil }
@@ -996,13 +974,6 @@ final class TextRasterizer {
         }
         guard box.rasterized, let hit = cache.get(key, owner: box.rasterOwner) else { return nil }
         return hit
-    }
-
-    func miss(_ plan: Plan, box: TextBox, color: CGColor, scale: CGFloat, async: Bool, completion: @escaping (CGImage?) -> Void) {
-        draw(plan, box: box, color: color, scale: scale, async: async) { drawing in
-            guard case .image(let image) = drawing else { return completion(nil) }
-            completion(image)
-        }
     }
 
     private func appendSync(_ job: Job) -> Int {
@@ -1323,31 +1294,6 @@ final class TextLayer: LoomLayer {
         spareLive = l
     }
 
-    func reset() {
-        dropStream()
-        dropLive()
-        dropTiles()
-        dropBands()
-        textChanges = 0
-        configured = false
-        syncOnce = false
-        rectangularSelectionLayer?.removeFromSuperlayer()
-        rectangularSelectionLayer = nil
-        glyphs?.removeFromSuperlayer()
-        glyphs = nil
-        revealed = false
-        clearSpoilerLayers()
-        emoji = nil
-        setDisplayedBox(nil, force: true)
-        box = nil
-        cachedInkBox = nil
-        cachedInk = nil
-        if appliedGravity != .center { contentsGravity = .center }
-        gravityMode = 0
-        if contents != nil { contents = nil }
-        invalidateRaster()
-    }
-
     func keepsReveal(_ next: TextBox?) -> Bool {
         if box === next { return true }
         guard let box, let next, box.string == next.string, box.spoilers == next.spoilers else { return false }
@@ -1433,11 +1379,6 @@ final class TextLayer: LoomLayer {
             pathLetters = made
         }
         pathLetters?.place(spec, bounds: bounds, animate: !TextLayer.reducesMotion(), carried: carried)
-    }
-
-    override func layoutContent() {
-        layoutAttachments()
-        refresh()
     }
 
     private func dropStream() {
@@ -1737,13 +1678,6 @@ final class TextLayer: LoomLayer {
             emoji?.layers.forEach { $0.layer.removeAnimation(forKey: TextLayer.emojiRevealKey) }
         }
         removeDust()
-    }
-
-    func revealForTextProjection() {
-        guard let box, !box.spoilers.isEmpty else { return }
-        revealed = true
-        renderedKey = nil
-        refresh()
     }
 
     func reveal() {
@@ -2460,8 +2394,6 @@ final class ScrollLayer: LoomLayer {
         addSublayer(content)
         addSublayer(indicator)
     }
-
-    override var contentHost: CALayer { content }
 
     override func configure(_ e: Element, theme: LoomTheme) {
         let style = LoomScrollIndicator.style

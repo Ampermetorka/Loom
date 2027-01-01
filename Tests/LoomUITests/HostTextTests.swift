@@ -779,8 +779,8 @@ final class HostTextTests: HostTextTestCase {
             let layer = try XCTUnwrap(element.renderObject as? TextLayer)
             let box = try XCTUnwrap(layer.box)
             firstBox = box
-            return try XCTUnwrap(TextRasterizer.shared.cached(box, color: layer.color, size: layer.bounds.size, scale: layer.contentsScale,
-                                                              inset: layer.inset, align: layer.align, space: layer.rasterSpace))
+            return try XCTUnwrap(TextRasterizer.shared.hit(TextRasterizer.key(box, layer.color, layer.bounds.size, layer.contentsScale,
+                                                                              layer.inset, layer.align, layer.rasterSpace), box: box))
         }
 
         autoreleasepool {
