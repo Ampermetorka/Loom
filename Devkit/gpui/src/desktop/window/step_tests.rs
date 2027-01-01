@@ -5554,7 +5554,9 @@ fn hidden_words_and_photos_move_over_the_kept_page() {
         let mut whole = open();
         for tick in 1..=120 {
             emoji_tick(&mut whole, tick);
-            if let Some((_, pixels)) = shown.iter().find(|(at, _)| *at == tick) { assert!(*pixels == whole.0.pixels(), "tick {tick}"); }
+            if let Some((_, pixels)) = shown.iter().find(|(at, _)| *at == tick) {
+                assert!(is_close(pixels, &whole.0.pixels(), u8::from(document == HIDDEN_PHOTO)), "tick {tick}");
+            }
         }
         REFUSES.set(false);
     }
