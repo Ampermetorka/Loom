@@ -23,7 +23,7 @@ final class PressHostTests: LoomUITestCase {
     }
 
     func testATapBindsItsModifiersAndItsPointInTheDocument() throws {
-        let view = shown(try loomView("""
+        let view = shown(try openPage("""
         state taps = 0
         ZStack(alignment: .topLeading) {
             Rect().frame(width: 30, height: 240).margin(leading: 14, top: 20).onTap { taps += contains(modifiers, "shift") && x == 15 && rootY == 120 ? 10 : 1 }

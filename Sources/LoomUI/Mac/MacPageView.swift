@@ -1348,7 +1348,8 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
 
     @discardableResult private func pointer(_ kind: Int, _ event: NSEvent, _ extra: [LoomApp.Value], at place: NSPoint? = nil) -> Bool {
         if !isCommitted { updateNow() }
-        return isCommitted && pointer(kind, at: convert(place ?? event.locationInWindow, from: nil), window: event.locationInWindow, flags: event.modifierFlags.rawValue, extra)
+        let point = convert(place ?? event.locationInWindow, from: nil)
+        return isCommitted && pointer(kind, at: point, window: point, flags: event.modifierFlags.rawValue, extra)
     }
     package func takeFocus() {
         if acceptsFirstResponder { window?.makeFirstResponder(self) }
@@ -1662,7 +1663,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         let p = convert(event.locationInWindow, from: nil)
         let answer = session.pointer([.int(29), .double(p.x), .double(p.y), .double(event.scrollingDeltaX), .double(event.scrollingDeltaY),
                                       .int(Int(event.eventPhase.rawValue)), .int(Int(event.eventMomentum.rawValue)), .bool(LoomPlatformView.isScrollInverted)],
-                                     window: event.locationInWindow, flags: UInt(event.eventModifiers.rawValue), time: Date().timeIntervalSince1970)
+                                     window: p, flags: UInt(event.eventModifiers.rawValue), time: Date().timeIntervalSince1970)
         if answer?.changed == true { needsLayout = true }
         return answer.map { $0.flags & 4 != 0 } == true
     }

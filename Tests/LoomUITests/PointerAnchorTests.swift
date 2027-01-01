@@ -7,7 +7,7 @@ import XCTest
 
 final class PointerAnchorTests: XCTestCase {
     func testPointerTrackingCanFollowTheActiveApp() throws {
-        let view = try loomView("Spacer()", width: 40, height: 40, encoded: true)
+        let view = try openPage("Spacer()", width: 40, height: 40, encoded: true)
         view.updateTrackingAreas()
         XCTAssertTrue(view.trackingAreas.contains { $0.options.contains(.activeInKeyWindow) })
         view.tracksPointerInActiveApp = true
@@ -16,7 +16,7 @@ final class PointerAnchorTests: XCTestCase {
     }
 
     func testHostTrackingPastTheBoundsHearsEntersAndDrags() throws {
-        let view = try loomView("Spacer()", width: 40, height: 40, encoded: true)
+        let view = try openPage("Spacer()", width: 40, height: 40, encoded: true)
         let rect = CGRect(x: -6, y: -6, width: 52, height: 66)
         view.pointerTrackingRects = [rect]
         XCTAssertFalse(view.trackingAreas.contains { $0.options.contains(.enabledDuringMouseDrag) })
