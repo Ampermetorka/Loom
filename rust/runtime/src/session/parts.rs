@@ -1,6 +1,6 @@
 use super::changes::identical;
 use super::*;
-use crate::dependencies::Consumer;
+use crate::dependencies::{Consumer, Source};
 use crate::document::{Instruction, Program};
 use crate::vm::IMAGE_SIZE;
 use std::cell::OnceCell;
@@ -181,7 +181,7 @@ impl<'a> Changes<'a> {
 
     fn selection(&self, values: Values<'_>, program: &Program, tree: &FrameState, consumer: &Consumer) -> Option<bool> {
         use Instruction::*;
-        let PropertyValue::Expression(expr) = consumer.source else { return None };
+        let Source::Expression(expr) = consumer.source else { return None };
         let code = program.expressions.get(expr.0 as usize)?.slice(&program.instructions)?;
         let [Slot(slot), Local(local), rest @ ..] = code else { return None };
         if self.written != [*slot] { return None; }
@@ -216,7 +216,7 @@ impl<'a> Changes<'a> {
     }
 
     pub(super) fn reach(&self, values: Values<'_>, program: &Program, consumer: &Consumer) -> bool {
-        let PropertyValue::Expression(expression) = consumer.source else { return true };
+        let Source::Expression(expression) = consumer.source else { return true };
         let record = matches!(self.written, &[slot] if matches!(
             self.values_of(slot), Some((Value::Record(old), Value::Record(new))) if old != new
         ));

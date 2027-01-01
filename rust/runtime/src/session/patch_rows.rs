@@ -2,6 +2,7 @@ use super::kept_rows::{ChecksTable, ORDINAL, RowPlan};
 use super::list_ops::{Extractor, Keys, same_item};
 use super::row_edit::edit_from_touched;
 use super::*;
+use crate::dependencies::Source;
 use crate::document::Instruction;
 use crate::values::COLLECTION_LIMIT;
 
@@ -1763,7 +1764,8 @@ impl Session<'_> {
                                 continue;
                             }
                             if field.is_none()
-                                && is_prev_field_neq(turn.doc, item_local, source, slot)
+                                && let Source::Expression(expr) = source
+                                && is_prev_field_neq(turn.doc, item_local, PropertyValue::Expression(expr), slot)
                                 && prev_field_unchanged(
                                     in_place_list,
                                     has_move,
@@ -1780,7 +1782,7 @@ impl Session<'_> {
                             turn.state.reads.clear();
                             let eval_mark = turn.state.arena.mark();
                             let value = match source {
-                                PropertyValue::Expression(expr) => {
+                                Source::Expression(expr) => {
                                     if row.cur_idx != row.old_idx {
                                         scope_buf.clear();
                                         scope_buf.extend_from_slice(
@@ -1796,11 +1798,11 @@ impl Session<'_> {
                                         turn.eval_scope(expr, &[], Some(locals_range))?
                                     }
                                 }
-                                PropertyValue::Binding(s) => {
+                                Source::Binding(s) => {
                                     turn.state.reads.push(s);
                                     turn.state.slots[s.0 as usize]
                                 }
-                                _ => return Err(Error::InvalidReference),
+                                Source::Fixed => return Err(Error::InvalidReference),
                             };
                             let prior = turn.state.properties[prop_idx].value;
                             let same =
