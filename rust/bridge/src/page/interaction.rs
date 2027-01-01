@@ -1996,6 +1996,10 @@ pub(super) fn act_on_page(id: u64, revision: u64, row: u32, action: u32, data: O
 
 #[cfg(test)]
 pub(crate) mod tests {
+    mod code_finished {
+        include!("code_finished_tests.rs");
+    }
+
     mod field_affix {
         include!("field_affix_tests.rs");
     }
