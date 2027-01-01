@@ -351,6 +351,8 @@ public extension LoomPageView {
         #if os(macOS) && !LOOM_PORTABLE
         (self as? LoomMacPageView)?.dropPress()
         (self as? LoomView)?.cancelPressForReorder()
+        #else
+        (self as? LoomView)?.surface.openingPressDidFinish(at: nil)
         #endif
     }
     func keepSpokenRow(_ id: String) { _ = rowSession?.handle?.observe([.string("keepSpokenRow"), .string(id)]) }

@@ -90,6 +90,18 @@ final class HostedPointerTests: HostedStageTestCase {
         return heard
     }
 
+    func testACancelledPressDoesNotTap() throws {
+        let page = try show("Rect().fillWidth().fillHeight().onTap { emit(\"tap\") }", [:])
+        for cancels in [false, true, false] {
+            heard = []
+            mouse(1, 20, 20, 0, 1, 0)
+            if cancels { page.cancelPress() }
+            mouse(2, 20, 20, 0, 1, 0)
+            draw()
+            XCTAssertEqual(heard, cancels ? [] : ["page tap"])
+        }
+    }
+
     func testAGapBetweenGiftsLetsThePageTakeATap() throws {
         try gifts(over: #"Rect().onTap { emit("tap") }"#)
         XCTAssertEqual(pressAndMove(80), ["page tap"])
