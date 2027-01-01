@@ -16,8 +16,7 @@ LoomParsedCurve loom_curve_value(const uint8_t *_Nonnull data, size_t length);
 LoomParsedCurve loom_curve_continue(LoomParsedCurve curve, double distance, double remaining, double next);
 
 /* All threads share one table of timelines: any thread may make, step and free one. Calls on the same timeline are made one at a time. */
-LoomBridgeAnswer loom_clock_timeline_new(void);
 /* input and output are arrays of 64-bit words, count and length are in bytes */
-uint32_t loom_clock_timeline_step(uint64_t handle, const uint64_t *_Nonnull input, size_t count, uint64_t *_Nonnull inout_words, size_t length);
+LoomBridgeAnswer loom_clock_timeline_step(uint64_t handle, const uint64_t *_Nonnull input, size_t count, uint64_t *_Nonnull inout_words, size_t length);
 
 #endif

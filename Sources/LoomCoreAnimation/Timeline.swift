@@ -26,8 +26,8 @@ private extension [UInt64] {
 }
 
 package final class Clock {
-    private let clock = try! LoomBridgeObject(loom_clock_timeline_new())
-    package var clockHandle: UInt64 { clock.id }
+    private var clock: LoomBridgeObject?
+    package var clockHandle: UInt64 { clock?.id ?? 0 }
     private var slots = 0
     private var completions: [UInt64: (Bool) -> Void] = [:]
     private var reply: [UInt64] = [0, 0, 0]
@@ -96,12 +96,12 @@ package final class Clock {
     }
 
     private func step(_ input: [UInt64]) {
-        let changes = input[0] == 2 ? Int(input[2]) : 0
-        let needed = 3 + 3 * slots + (input[0] == 0 ? 3 : 2 * (Int(reply[0]) + changes))
+        let needed = 3 + 3 * slots + (input[0] == 0 ? 3 : 2 * (Int(reply[0]) + (input[0] == 2 ? Int(input[2]) : 0)))
         if reply.count < needed { reply.append(contentsOf: repeatElement(0, count: max(reply.count, needed - reply.count))) }
         let bytes = reply.count * 8
-        let answer = clock.use { loom_clock_timeline_step($0, input, input.count * 8, &reply, bytes) }
-        precondition(answer == LOOM_BRIDGE_DONE, "the clock refused a call")
+        let answer = withExtendedLifetime(clock) { loom_clock_timeline_step(clock?.id ?? 0, input, input.count * 8, &reply, bytes) }
+        precondition(answer.state == LOOM_BRIDGE_DONE, "the clock refused a call")
+        if answer.id != 0 { clock = try! LoomBridgeObject(answer) }
     }
 
     private func commit(_ words: [UInt64]) {

@@ -106,6 +106,17 @@ struct Held {
     changes: Vec<Change>,
 }
 
+impl Held {
+    fn new() -> Self {
+        Self {
+            continuing: Vec::new(),
+            timeline: Timeline::new(),
+            out: Output::default(),
+            changes: Vec::new(),
+        }
+    }
+}
+
 fn held<R>(handle: u64, work: impl FnOnce(&mut Held) -> R) -> Option<R> {
     let clock = crate::find::<Mutex<Held>>(handle)?;
     let mut guard = clock.lock().unwrap_or_else(PoisonError::into_inner);
@@ -201,20 +212,6 @@ impl Words<'_> {
     }
 }
 
-pub(crate) fn create() -> crate::LoomBridgeAnswer {
-    crate::keep(
-        |_: &Mutex<Held>| 0,
-        || {
-            Some(Mutex::new(Held {
-                continuing: Vec::new(),
-                timeline: Timeline::new(),
-                out: Output::default(),
-                changes: Vec::new(),
-            }))
-        },
-    )
-}
-
 fn words_for(slots: usize, running: usize, changes: usize) -> usize {
     HEADER + PROPERTIES.len() * slots + 2 * (running + changes)
 }
@@ -263,98 +260,110 @@ fn write(held: &Held, output: &mut [u8]) {
     }
 }
 
-pub(crate) fn step(handle: u64, input: &[u8], output: &mut [u8]) -> bool {
-    let (chunks, rest) = input.as_chunks::<8>();
-    if !rest.is_empty() {
+fn apply(held: &mut Held, chunks: &[[u8; 8]], output: &mut [u8]) -> bool {
+    let mut words = Words(chunks.iter());
+    let Some(operation) = words.next() else {
         return false;
-    }
-    held(handle, |held| {
-        let mut words = Words(chunks.iter());
-        let Some(operation) = words.next() else {
-            return false;
-        };
-        held.out.clear();
-        let slots = held.timeline.slots();
-        match operation {
-            LAYER => {
-                let (Some(x), Some(y), Some(opacity)) =
-                    (words.number(), words.number(), words.number())
-                else {
-                    return false;
-                };
-                if output.len() < words_for(slots + 1, 0, 0) * 8 {
-                    return false;
-                }
-                let layer = held.timeline.make_layer(LayerState {
-                    position_x: x,
-                    position_y: y,
-                    opacity,
-                });
-                put(output, 1, layer_word(layer));
-                let start = HEADER + PROPERTIES.len() * layer.index() as usize;
-                for (i, property) in PROPERTIES.into_iter().enumerate() {
-                    let initial = held.timeline.presentation(layer, property).unwrap();
-                    put(output, start + i, initial.to_bits());
-                }
+    };
+    held.out.clear();
+    let slots = held.timeline.slots();
+    match operation {
+        LAYER => {
+            let (Some(x), Some(y), Some(opacity)) =
+                (words.number(), words.number(), words.number())
+            else {
+                return false;
+            };
+            if output.len() < words_for(slots + 1, 0, 0) * 8 {
+                return false;
             }
-            REMOVE => {
-                let Some(layer) = words.layer() else {
-                    return false;
-                };
-                if output.len() < words_for(slots, held.timeline.running(), 0) * 8 {
-                    return false;
-                }
-                held.timeline.remove(layer, &mut held.out);
-                held.continuing.retain(|c| c.layer != layer);
+            let layer = held.timeline.make_layer(LayerState {
+                position_x: x,
+                position_y: y,
+                opacity,
+            });
+            put(output, 1, layer_word(layer));
+            let start = HEADER + PROPERTIES.len() * layer.index() as usize;
+            for (i, property) in PROPERTIES.into_iter().enumerate() {
+                let initial = held.timeline.presentation(layer, property).unwrap();
+                put(output, start + i, initial.to_bits());
             }
-            COMMIT => {
-                let (Some(time), Some(count)) = (words.number(), words.count(5)) else {
-                    return false;
-                };
-                if output.len() < words_for(slots, held.timeline.running(), count) * 8 {
-                    return false;
+        }
+        REMOVE => {
+            let Some(layer) = words.layer() else {
+                return false;
+            };
+            if output.len() < words_for(slots, held.timeline.running(), 0) * 8 {
+                return false;
+            }
+            held.timeline.remove(layer, &mut held.out);
+            held.continuing.retain(|c| c.layer != layer);
+        }
+        COMMIT => {
+            let (Some(time), Some(count)) = (words.number(), words.count(5)) else {
+                return false;
+            };
+            if output.len() < words_for(slots, held.timeline.running(), count) * 8 {
+                return false;
+            }
+            match count {
+                0 => held.timeline.advance(time, &mut held.out),
+                1 => {
+                    let Some(change) = words.change() else {
+                        return false;
+                    };
+                    held.timeline
+                        .commit(time, std::slice::from_ref(&change), &mut held.out);
                 }
-                match count {
-                    0 => held.timeline.advance(time, &mut held.out),
-                    1 => {
+                _ => {
+                    held.changes.clear();
+                    for _ in 0..count {
                         let Some(change) = words.change() else {
+                            held.changes.clear();
                             return false;
                         };
-                        held.timeline
-                            .commit(time, std::slice::from_ref(&change), &mut held.out);
+                        held.changes.push(change);
                     }
-                    _ => {
-                        held.changes.clear();
-                        for _ in 0..count {
-                            let Some(change) = words.change() else {
-                                held.changes.clear();
-                                return false;
-                            };
-                            held.changes.push(change);
-                        }
-                        held.timeline.commit(time, &held.changes, &mut held.out);
-                        held.changes.clear();
-                    }
+                    held.timeline.commit(time, &held.changes, &mut held.out);
+                    held.changes.clear();
                 }
-                held.continuing.retain(|c| {
-                    let Some(track) = held.timeline.finite_track(c.layer, c.property) else { return false };
-                    if track.start != c.start { return false; }
-                    let shown = c.motion.sample(time + c.shift).position - c.target;
-                    let value = if c.property == Property::Opacity { shown.clamp(0., 1.) } else { shown };
-                    if let Some(update) = held.out.updates.iter_mut().find(|u| u.layer == c.layer && u.property == c.property) {
-                        update.value = value;
-                    } else {
-                        held.out.updates.push(loom_animation_clock::Update { layer: c.layer, property: c.property, value });
-                    }
-                    true
-                });
             }
-            _ => return false,
+            held.continuing.retain(|c| {
+                let Some(track) = held.timeline.finite_track(c.layer, c.property) else { return false };
+                if track.start != c.start { return false; }
+                let shown = c.motion.sample(time + c.shift).position - c.target;
+                let value = if c.property == Property::Opacity { shown.clamp(0., 1.) } else { shown };
+                if let Some(update) = held.out.updates.iter_mut().find(|u| u.layer == c.layer && u.property == c.property) {
+                    update.value = value;
+                } else {
+                    held.out.updates.push(loom_animation_clock::Update { layer: c.layer, property: c.property, value });
+                }
+                true
+            });
         }
-        write(held, output);
-        true
-    })
-    .unwrap_or(false)
+        _ => return false,
+    }
+    write(held, output);
+    true
+}
+
+pub(crate) fn step(handle: u64, input: &[u8], output: &mut [u8]) -> crate::LoomBridgeAnswer {
+    let (chunks, rest) = input.as_chunks::<8>();
+    if !rest.is_empty() {
+        return crate::REFUSED_ANSWER;
+    }
+    if handle == 0 {
+        let mut next = Held::new();
+        if !apply(&mut next, chunks, output) {
+            return crate::REFUSED_ANSWER;
+        }
+        return crate::keep(|_: &Mutex<Held>| 0, || Some(Mutex::new(next)));
+    }
+    if held(handle, |held| apply(held, chunks, output)).unwrap_or(false) {
+        crate::LoomBridgeAnswer::empty(crate::DONE)
+    } else {
+        crate::REFUSED_ANSWER
+    }
 }
 
 #[cfg(test)]
@@ -382,21 +391,43 @@ mod tests {
         numbers.iter().map(|number| number.to_bits()).collect()
     }
 
-    fn raw(handle: u64, input: &[u64], length: usize) -> Option<Vec<u64>> {
+    fn raw_answer(handle: u64, input: &[u64], length: usize) -> (crate::LoomBridgeAnswer, Vec<u64>) {
         let bytes: Vec<u8> = input.iter().flat_map(|word| word.to_le_bytes()).collect();
         let mut output = vec![0xff; length * 8];
-        let done = step(handle, &bytes, &mut output);
+        let answer = step(handle, &bytes, &mut output);
         let words = output
             .as_chunks::<8>()
             .0
             .iter()
             .copied()
-            .map(u64::from_le_bytes);
-        done.then(|| words.collect())
+            .map(u64::from_le_bytes)
+            .collect();
+        (answer, words)
+    }
+
+    fn raw(handle: u64, input: &[u64], length: usize) -> Option<Vec<u64>> {
+        let (answer, words) = raw_answer(handle, input, length);
+        (answer.state == crate::DONE && answer.id == 0).then_some(words)
     }
 
     fn step_of(handle: u64, input: &[u64], running: usize, changes: usize) -> Option<Vec<u64>> {
         raw(handle, input, words_for(1, running, changes))
+    }
+
+    fn open_timeline() -> u64 {
+        let (answer, words) = raw_answer(0, &[COMMIT, 0f64.to_bits(), 0], words_for(0, 0, 0));
+        assert_eq!(answer.state, crate::DONE);
+        assert_ne!(answer.id, 0);
+        assert_eq!((words[0], words[2]), (0, 0));
+        answer.id
+    }
+
+    fn open_layer() -> (u64, u64) {
+        let input = [&[LAYER][..], &bits(&[0.0, 0.0, 1.0])].concat();
+        let (answer, words) = raw_answer(0, &input, words_for(2, 0, 0));
+        assert_eq!(answer.state, crate::DONE);
+        assert_ne!(answer.id, 0);
+        (answer.id, words[1])
     }
 
     fn layer_of(handle: u64) -> u64 {
@@ -410,8 +441,7 @@ mod tests {
 
     #[test]
     fn a_commit_and_an_advance_give_what_the_timeline_gives() {
-        let handle = create().id;
-        let id = layer_of(handle);
+        let (handle, id) = open_layer();
         let mut input = vec![
             COMMIT,
             0f64.to_bits(),
@@ -460,8 +490,8 @@ mod tests {
 
     #[test]
     fn a_touch_reads_the_reversed_presentation_on_the_host_clock() {
-        let handle = create().id;
-        let layer = layer_of(handle);
+        let (handle, layer) = open_layer();
+        assert!(window_track(0, layer, 2, 1).is_none());
         card_fade(handle, layer, 3., 1., 0.);
         let track = window_track(handle, layer, 2, 1).unwrap();
         assert!(window_track(handle, layer, 2, 2).is_none());
@@ -476,8 +506,8 @@ mod tests {
 
     #[test]
     fn opening_popover_only_animates_opacity() {
-        let handle = create().id;
-        let reply = card_fade(handle, layer_of(handle), 0.0, 0.0, 1.0);
+        let (handle, layer) = open_layer();
+        let reply = card_fade(handle, layer, 0.0, 0.0, 1.0);
         assert_eq!(card_opacity(&reply).unwrap_or(0.0), 0.0);
         for (time, range, running) in [
             (0.05, 0.01..0.99, 1),
@@ -493,8 +523,8 @@ mod tests {
 
     #[test]
     fn closing_popover_fades_in_place_until_the_completion() {
-        let handle = create().id;
-        let reply = card_fade(handle, layer_of(handle), 1.0, 1.0, 0.0);
+        let (handle, layer) = open_layer();
+        let reply = card_fade(handle, layer, 1.0, 1.0, 0.0);
         assert_eq!(reply[0], 1);
         for time in [1.0, 1.05, 1.10, 1.15] {
             let frame = card_frame(handle, time);
@@ -510,8 +540,7 @@ mod tests {
 
     #[test]
     fn reversing_a_popover_fade_starts_from_the_shown_opacity() {
-        let handle = create().id;
-        let layer = layer_of(handle);
+        let (handle, layer) = open_layer();
         card_fade(handle, layer, 0.0, 0.0, 1.0);
         let shown = card_opacity(&card_frame(handle, 0.05)).unwrap();
         let reverse = card_fade(handle, layer, 0.05, shown, 0.0);
@@ -522,8 +551,11 @@ mod tests {
 
     #[test]
     fn a_short_buffer_a_broken_call_and_an_unknown_timeline_change_nothing() {
-        let handle = create().id;
-        let id = layer_of(handle);
+        let (refused, _) = raw_answer(0, &[], words_for(1, 0, 0));
+        assert_eq!((refused.state, refused.id), (crate::REFUSED, 0));
+        let (short_open, _) = raw_answer(0, &[LAYER, 0, 0, 0], words_for(1, 0, 0) - 1);
+        assert_eq!((short_open.state, short_open.id), (crate::REFUSED, 0));
+        let (handle, id) = open_layer();
         assert!(step_of(handle, &[], 1, 0).is_none());
         assert!(step_of(handle, &[9], 1, 0).is_none());
         assert!(step_of(handle, &[COMMIT, 0f64.to_bits(), 1, id, 0], 1, 1).is_none());
@@ -543,12 +575,19 @@ mod tests {
 
     #[test]
     fn two_slots_keep_untouched_axes_across_ticks_and_reuse() {
-        let handle = create().id;
+        let mut handle = 0;
         let mut bytes = [0u8; 14 * 8];
         let word = |output: &[u8], at: usize| u64::from_le_bytes(output[at * 8..at * 8 + 8].try_into().unwrap());
-        let send = |input: &[u64], output: &mut [u8]| {
+        let mut send = |input: &[u64], output: &mut [u8]| {
             let input: Vec<_> = input.iter().flat_map(|w| w.to_le_bytes()).collect();
-            assert!(step(handle, &input, output));
+            let answer = step(handle, &input, output);
+            assert_eq!(answer.state, crate::DONE);
+            if handle == 0 {
+                assert_ne!(answer.id, 0);
+                handle = answer.id;
+            } else {
+                assert_eq!(answer.id, 0);
+            }
         };
         send(&[LAYER, f64::NAN.to_bits(), 8f64.to_bits(), 2f64.to_bits()], &mut bytes);
         let first = word(&bytes, 1);
@@ -579,10 +618,8 @@ mod tests {
 
     #[test]
     fn clocks_with_the_same_slot_keep_their_own_tracks_and_lifetimes() {
-        let a = create().id;
-        let b = create().id;
-        let left = layer_of(a);
-        let right = layer_of(b);
+        let (a, left) = open_layer();
+        let (b, right) = open_layer();
         assert_eq!(left, right);
         card_fade(a, left, 1., 1., 0.);
         card_fade(b, right, 1., 0., 1.);
@@ -598,12 +635,12 @@ mod tests {
 
     #[test]
     fn a_timeline_made_on_one_thread_runs_on_any_other() {
-        let handle = std::thread::spawn(|| create().id).join().unwrap();
+        let handle = std::thread::spawn(open_timeline).join().unwrap();
         let id = layer_of(handle);
         let other = std::thread::spawn(move || {
             assert!(step_of(handle, &[REMOVE, id], 0, 0).is_some());
             assert!(crate::free(handle));
-            create().id
+            open_timeline()
         })
         .join()
         .unwrap();

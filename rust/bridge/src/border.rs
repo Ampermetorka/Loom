@@ -3679,9 +3679,19 @@ extern "C" fn loom_picture_layer_ink_image(
 #[unsafe(no_mangle)]
 extern "C" fn loom_clock_timeline_step(
     handle: u64, input: *const u8, count: usize, output: *mut u8, length: usize,
-) -> u32 {
-    change((input, count), (no_input(), 0), (no_input(), 0), (output, length), |input, _, _, output| {
-        clock::step(handle, input, output)
+) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || {
+        if overlaps(input, count, output, length) {
+            return REFUSED_ANSWER;
+        }
+        lend(input, count, |input| {
+            lend_written(output, length, |output| {
+                let (Some(input), Some(output)) = (input, output) else {
+                    return REFUSED_ANSWER;
+                };
+                clock::step(handle, input, output)
+            })
+        })
     })
 }
 
@@ -3980,7 +3990,6 @@ control_calls! {
     fn loom_host_keyframes(input:*const u8,count:usize,out:*mut u8,capacity:usize) -> LoomBridgeAnswer = FAILED_ANSWER, {
         short_answer(lend(input, count, |input| crate::page::keyframes::frames(input?)), out, capacity)
     };
-    fn loom_clock_timeline_new() -> LoomBridgeAnswer = FAILED_ANSWER, clock::create();
     fn loom_curve_value(data:*const u8,count:usize) -> ParsedCurve = ParsedCurve::default(),
         lend_optional(data, count, ParsedCurve::value);
     fn loom_curve_continue(curve:ParsedCurve,distance:f64,remaining:f64,next:f64) -> ParsedCurve = ParsedCurve::default(),
