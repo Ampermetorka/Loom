@@ -165,6 +165,7 @@ struct Parser {
     copies: usize,
 }
 struct Inherited {
+    image_size: Option<[usize; 2]>,
     kind: String,
     properties: BTreeMap<String, String>,
 }
@@ -297,6 +298,9 @@ impl Parser {
             }
             inherited =
                 alignment.and_then(|(&first, _)| self.inherited.get(&(first, tile - first)));
+            if let Some(size) = inherited.and_then(|tile| tile.image_size) {
+                defaults = size;
+            }
         }
         let size = |v: f32, default: usize| if v == 0.0 { default as f32 } else { v.max(0.0) };
         let width = size(width, defaults[0]);

@@ -191,11 +191,29 @@ impl Parser {
             if let Some(info) = info(tile, &props, tile_width, tile_height)? {
                 tiles.insert(id as u32, info);
             }
+            let image_size = if tile.contains_key("image") {
+                let size = |key, image_key, fallback| -> Result<usize> {
+                    Ok(tile
+                        .int(key, 1, 65536, false)?
+                        .or(tile.int(image_key, 1, 65536, false)?)
+                        .unwrap_or(fallback))
+                };
+                Some([
+                    size("width", "imagewidth", tile_width)?,
+                    size("height", "imageheight", tile_height)?,
+                ])
+            } else {
+                None
+            };
             let inherited = Inherited {
+                image_size,
                 kind: tile.kind()?.unwrap_or("").into(),
                 properties: texts(props).collect(),
             };
-            if !inherited.kind.is_empty() || !inherited.properties.is_empty() {
+            if image_size.is_some()
+                || !inherited.kind.is_empty()
+                || !inherited.properties.is_empty()
+            {
                 self.inherited.insert((first, id), inherited);
             }
         }

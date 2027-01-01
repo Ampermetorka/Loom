@@ -13,6 +13,27 @@ fn grouped_layers_keep_unsigned_gids_and_inherited_properties() {
 }
 
 #[test]
+fn collection_objects_use_their_own_image_size_before_alignment() {
+    let map = parse(
+        br#"{"width":1,"height":1,"tilewidth":8,"tileheight":8,
+        "tilesets":[{"firstgid":1,"tilecount":2,"columns":0,"tilewidth":32,"tileheight":24,
+            "objectalignment":"center","tiles":[
+                {"id":0,"image":"tree.png","imagewidth":32,"imageheight":24},
+                {"id":1,"image":"sign.png","imagewidth":12,"imageheight":8}]}],
+        "layers":[{"type":"objectgroup","objects":[
+            {"gid":2,"x":40,"y":30},
+            {"gid":2147483650,"x":40,"y":30,"width":20}]}]}"#,
+    )
+    .unwrap();
+    let rects: Vec<_> = map
+        .objects
+        .iter()
+        .map(|o| [o.x, o.y, o.width, o.height])
+        .collect();
+    assert_eq!(rects, [[34., 26., 12., 8.], [30., 26., 20., 8.]]);
+}
+
+#[test]
 fn tile_objects_fill_missing_dimensions_before_alignment() {
     let map = parse(
         br#"{"width":1,"height":1,"tilewidth":8,"tileheight":8,
