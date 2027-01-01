@@ -206,7 +206,10 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
         return view.valueWhileBusy(value, of: element, loading: LoomPlatformView.busyLoadingText)?.native
     }
     override func accessibilitySubrole() -> NSAccessibility.Subrole? {
-        if direct != nil, info?.role == .textField, spokenItem?.secret == true { return .secureTextField }
+        if direct != nil, info?.role == .textField, let item = spokenItem {
+            if item.secret { return .secureTextField }
+            if item.search { return .searchField }
+        }
         return element?.kind == .searchField ? .searchField : super.accessibilitySubrole()
     }
     override func accessibilityHelp() -> String? { info?.help }

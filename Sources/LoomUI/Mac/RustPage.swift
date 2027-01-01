@@ -76,7 +76,7 @@ struct LoomSpokenSegment {
 struct LoomSpokenItem {
     let page: UInt64, identity: UInt64, revision: UInt64, instance: UInt32
     let frame: CGRect?, clip: CGRect?
-    let focused: Bool, shown: Bool, sensitive: Bool, secret: Bool, rights: LoomSpokenRights, commands: [(kind: UInt8, name: String)]
+    let focused: Bool, shown: Bool, sensitive: Bool, secret: Bool, search: Bool, rights: LoomSpokenRights, commands: [(kind: UInt8, name: String)]
     var sized: Bool { frame.map { $0.width > 0 && $0.height > 0 } == true }
 
     func rect(clipped: Bool, in bounds: CGRect, part: CGRect? = nil) -> CGRect? {
@@ -143,7 +143,7 @@ struct LoomSpokenItem {
                 tabs.append(.init(title: title, frame: frame, present: true, hit: state & 1 != 0, selected: state & 2 != 0, press: state & 4 != 0, menu: state & 8 != 0))
             } else { return nil }
         }
-        return (node, parent, info, .init(page: page, identity: identity, revision: revision, instance: UInt32(index), frame: frame, clip: clip, focused: focused != 0, shown: kinds & 4 != 0, sensitive: sensitive, secret: kinds & 32 != 0, rights: rights, commands: commands), tabs, links)
+        return (node, parent, info, .init(page: page, identity: identity, revision: revision, instance: UInt32(index), frame: frame, clip: clip, focused: focused != 0, shown: kinds & 4 != 0, sensitive: sensitive, secret: kinds & 32 != 0, search: kinds & 64 != 0, rights: rights, commands: commands), tabs, links)
     }
 }
 

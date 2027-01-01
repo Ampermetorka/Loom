@@ -42,6 +42,27 @@ final class AccessibilityLabelTests: XCTestCase {
         XCTAssertNil(host.menu(for: click))
     }
 
+    func testDirectPageNamesASearchField() throws {
+        let document = try LoomCompiler.compile("""
+            state query = ""
+            VStack {
+                SearchField("Find", text: $query).frame(width: 200, height: 30)
+                TextField("Name", text: $query).frame(width: 200, height: 30)
+            }
+            """)
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.platform.directPage = "fields"
+        let app = LoomApplicationPage(id: "fields", document: document, context: context, initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 260, height: 120), trust: .app)
+        defer { app.page?.close() }
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView)
+        app.startSources()
+        host.updateNow()
+        let rows = try XCTUnwrap(host.accessibilityChildren() as? [LoomAccessibilityElement])
+        XCTAssertEqual(rows.map { $0.accessibilityRole() }, [.textField, .textField])
+        XCTAssertEqual(rows.map { $0.accessibilitySubrole() }, [.searchField, nil])
+    }
+
     func testDirectPageLinksPerformTheirOwnActionAndExpireWithTheText() throws {
         let document = try LoomCompiler.compile("""
             state message = "[One](first) or [Two](second)"
