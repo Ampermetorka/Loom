@@ -9,6 +9,7 @@ const SELECTED: u8 = 2;
 
 const SELECTS: u8 = 1;
 const NAMES_LINK: u8 = 2;
+const HOLDS_SELECTION: u8 = 4;
 
 fn span(value: Input<'_>) -> Option<Range<usize>> {
     let &[start, length] = list(value)? else { return None };
@@ -22,6 +23,19 @@ pub(super) fn answer(request: &[Input<'_>]) -> Option<Option<Vec<u8>>> {
         [Input::Text("textDrag"), args @ ..] => Some(drag(args)),
         _ => None,
     }
+}
+
+pub(super) fn held(range: &Range<usize>, selected: &str, link: Option<&str>) -> Option<Vec<u8>> {
+    let mut w = Writer(Vec::new());
+    for _ in 0..2 {
+        w.count(2)?;
+        w.count(range.start)?;
+        w.count(range.len())?;
+    }
+    w.byte(HOLDS_SELECTION | if link.is_some() { NAMES_LINK } else { 0 })?;
+    w.string(selected)?;
+    w.string(link.unwrap_or_default())?;
+    Some(w.0)
 }
 
 pub(super) fn menu(args: &[Input<'_>]) -> Option<Vec<u8>> {

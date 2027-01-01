@@ -378,3 +378,288 @@ fn a_double_click_takes_one_word_of_a_text_without_spaces() {
     assert_eq!(copied(page, 240, CONTROL).as_deref(), Some("我们"));
     assert!(loom_bridge_free(page));
 }
+
+struct Shown<'a> {
+    source: &'a str,
+    text: &'a str,
+    is_right_to_left: bool,
+    covered: &'a [[i64; 2]],
+}
+
+const fn plain(text: &str) -> Shown<'_> {
+    Shown { source: text, text, is_right_to_left: false, covered: &[] }
+}
+
+fn measured(texts: &[Shown<'_>]) {
+    MEASUREMENTS.set(texts.iter().flat_map(|shown| {
+        let count = shown.text.encode_utf16().count() as i64;
+        let places: Vec<_> = (0..=count).map(|at| int(if shown.is_right_to_left { count - at } else { at } * 8)).collect();
+        let row = list(&[int(0), int(2), int(16), list(&places)]);
+        let covered: Vec<_> = shown.covered.iter().map(|range| list(&range.map(int))).collect();
+        let answers = [
+            (0, packed(&[int(count * 8), int(16)])),
+            (28, packed(&[row])),
+            (30, packed(&[vec![1], wire(&Value::String(shown.text)), list(&[]), list(&covered)])),
+        ];
+        answers.map(|(kind, answer)| Measurement { kind, key: shown.source.as_bytes().to_vec(), answer })
+    }).collect());
+}
+
+struct Direct {
+    page: u64,
+    surface: Vec<u8>,
+}
+
+impl Direct {
+    fn open(source: &str, texts: &[Shown<'_>]) -> Self {
+        measured(texts);
+        let surface = Self::surface(240, 1);
+        let direct = Self { page: open(source, surface.clone()), surface };
+        direct.render();
+        direct
+    }
+
+    fn surface(width: i64, resources: i64) -> Vec<u8> {
+        list(&[width, 80, 0, 1, 1, 1 << 25, 1, resources].map(int))
+    }
+
+    fn ask(&self, command: &[Vec<u8>]) -> crate::LoomBridgeAnswer {
+        crate::page::step(self.page, Some(&[b"LPS1LPI1".to_vec(), list(command)].concat()), crate::page::Output::Advance)
+    }
+
+    fn render(&self) {
+        assert_eq!(self.ask(&[wire(&Value::String("render")), self.surface.clone(), list(&[])]).state, DONE);
+    }
+
+    fn set(&self, slot: i64, value: Value) {
+        let change = list(&[int(0), int(slot), wire(&value)]);
+        assert_eq!(self.ask(&[wire(&Value::String("send")), int(0), change]).state, DONE);
+        self.render();
+    }
+
+    fn pointer(&self, command: &str, [x, y]: [i64; 2], flags: u32, event: &[Vec<u8>]) {
+        let event = [&[event[0].clone(), int(x), int(y)], &event[1..]].concat();
+        let command = [wire(&Value::String(command)), list(&event), int(x), int(y), int(flags.into()), int(1), vec![2], int(3), int(0)];
+        assert_eq!(self.ask(&command).state, DONE);
+        self.render();
+    }
+
+    fn press(&self, at: [i64; 2], clicks: i64, flags: u32) {
+        self.pointer("pointerDown", at, flags, &[int(0), int(clicks)]);
+    }
+
+    fn drag(&self, from: [i64; 2], to: [i64; 2]) {
+        self.press(from, 1, 0);
+        self.pointer("pointer", to, 0, &[int(6), int(2)]);
+        self.release(to);
+    }
+
+    fn release(&self, at: [i64; 2]) {
+        self.pointer("pointer", at, 0, &[int(1), vec![0], vec![1]]);
+    }
+
+    fn query(&self, question: &[Value]) -> Option<Vec<u8>> {
+        let question: Vec<_> = question.iter().map(wire).collect();
+        let reply = crate::page::observe(self.page, Some(&packed(&question)));
+        (reply.state == DONE).then(|| read(reply))
+    }
+
+    fn keys(&self, names: &str) -> Vec<bool> {
+        names.chars().map(|name| {
+            let taken = self.query(&[Value::String("selectionKey"), Value::Bool(name == '>')]).is_some();
+            self.render();
+            taken
+        }).collect()
+    }
+
+    fn copy(&self) -> Option<String> {
+        self.query(&[Value::String("selectionCopy")]).map(|reply| text(&mut &reply[..]).to_owned())
+    }
+
+    fn pieces(&self) -> Vec<[usize; 4]> {
+        let reply = self.query(&[Value::String("selectionCopy")]).unwrap_or_default();
+        let mut rest = &reply[..];
+        if rest.is_empty() { return Vec::new() }
+        text(&mut rest);
+        (0..integer(&mut rest)).map(|_| {
+            let piece = [integer(&mut rest), integer(&mut rest), integer(&mut rest)];
+            let breaks = rest.split_off_first().unwrap();
+            [piece[0], piece[1], piece[2], usize::from(*breaks)]
+        }).collect()
+    }
+
+    fn marks(&self) -> Vec<(u32, u32, usize)> {
+        crate::with_page_snapshot(self.page, |s| {
+            (0..s.session.instances().len()).filter_map(|at| {
+                let element = s.layout.element(at)?;
+                let mark = s.layout.marked_text(element)?;
+                Some((mark.from, mark.to, s.layout.marked_rects(element).len()))
+            }).collect()
+        }).unwrap()
+    }
+}
+
+impl Drop for Direct {
+    fn drop(&mut self) {
+        assert!(loom_bridge_free(self.page));
+    }
+}
+
+const TWO: &str = r#"VStack(alignment: .leading, spacing: 0) {
+    Text("one two").selectable("page").frame(height: 20)
+    Text("between").frame(height: 20)
+    Text("three four").selectable("page").frame(height: 20)
+    Spacer()
+}.fillWidth().fillHeight()"#;
+const WORDS: [Shown<'static>; 3] = [plain("one two"), plain("between"), plain("three four")];
+
+#[test]
+fn a_drag_selects_over_the_texts_that_join_the_page() {
+    let page = Direct::open(TWO, &WORDS);
+    page.drag([33, 10], [41, 50]);
+    assert_eq!(page.copy().as_deref(), Some("two\nthree"));
+    assert_eq!(page.pieces().iter().map(|piece| [piece[1], piece[2], piece[3]]).collect::<Vec<_>>(), [[4, 3, 0], [0, 5, 1]]);
+    assert_eq!(page.marks(), [(4, 7, 1), (0, 5, 1)]);
+    page.drag([41, 50], [33, 10]);
+    assert_eq!(page.copy().as_deref(), Some("two\nthree"));
+    page.press([57, 50], 1, SHIFT);
+    assert_eq!(page.copy().as_deref(), Some(" f"), "the end that was pressed first stays");
+    page.release([57, 50]);
+    page.press([200, 75], 1, 0);
+    assert_eq!((page.copy(), page.marks()), (None, vec![]));
+}
+
+#[test]
+fn shift_and_an_arrow_take_one_letter_across_the_texts() {
+    let page = Direct::open(TWO, &WORDS);
+    page.press([41, 10], 2, 0);
+    page.release([41, 10]);
+    assert_eq!(page.copy().as_deref(), Some("two"));
+    assert_eq!(page.keys(">"), [true]);
+    assert_eq!(page.copy().as_deref(), Some("two\nt"));
+    assert_eq!(page.keys(">"), [true]);
+    assert_eq!(page.copy().as_deref(), Some("two\nth"));
+    page.keys("<<");
+    assert_eq!((page.copy().as_deref(), page.marks()), (Some("two"), vec![(4, 7, 1)]));
+    page.keys("<<<");
+    assert_eq!(page.copy(), None);
+    assert_eq!(page.keys("<<"), [true; 2]);
+    assert_eq!(page.copy().as_deref(), Some("e "));
+    assert_eq!(page.keys("<<<<<"), [true; 5]);
+    assert_eq!(page.copy().as_deref(), Some("one "));
+    page.drag([41, 50], [57, 50]);
+    page.keys("<<<");
+    assert_eq!(page.copy().as_deref(), Some("e"), "past the first letter the other side grows");
+    page.keys("<<<<<<");
+    assert_eq!(page.copy().as_deref(), Some("wo\nthree"));
+    page.press([9, 10], 1, 0);
+    page.release([9, 10]);
+    assert_eq!(page.keys(">"), [false], "a click alone selects nothing to extend");
+}
+
+#[test]
+fn an_arrow_follows_the_direction_of_the_line() {
+    let shown = Shown { source: "שלום", text: "שלום", is_right_to_left: true, covered: &[] };
+    let page = Direct::open(r#"VStack(alignment: .leading, spacing: 0) {
+        Text("שלום").selectable("page").frame(height: 20)
+        Text("after").selectable("page").frame(height: 20)
+        Spacer()
+    }.fillWidth().fillHeight()"#, &[shown, plain("after")]);
+    page.drag([31, 10], [17, 10]);
+    assert_eq!(page.copy().as_deref(), Some("של"));
+    page.keys("<");
+    assert_eq!(page.copy().as_deref(), Some("שלו"));
+    page.keys(">>");
+    assert_eq!(page.copy().as_deref(), Some("ש"));
+    page.keys("<<<<");
+    assert_eq!(page.copy().as_deref(), Some("שלום\na"));
+}
+
+#[test]
+fn texts_that_do_not_join_the_page_keep_their_own_selection() {
+    let page = Direct::open(&TWO.replace(r#"selectable("page")"#, "selectable()"), &WORDS);
+    page.drag([33, 10], [41, 50]);
+    assert_eq!(page.copy().as_deref(), Some("t"));
+    assert_eq!(page.keys("><"), [false; 2]);
+    assert_eq!(page.copy().as_deref(), Some("t"));
+}
+
+#[test]
+fn letters_under_a_closed_spoiler_are_never_copied() {
+    for way in ["page", ""] {
+        let source = format!(r#"Text("a ||secret|| b").selectable({}).frame(height: 20)"#, if way.is_empty() { String::new() } else { format!("{way:?}") });
+        let page = Direct::open(&source, &[Shown { source: "a ||secret|| b", text: "a secret b", is_right_to_left: false, covered: &[[2, 6]] }]);
+        page.press([1, 10], 3, 0);
+        page.release([1, 10]);
+        assert_eq!(page.copy().as_deref(), Some("a  b"), "{way}");
+        assert_eq!(page.pieces().iter().map(|piece| [piece[1], piece[2], piece[3]]).collect::<Vec<_>>(), [[0, 2, 0], [8, 2, 0]]);
+        let node = crate::with_page_snapshot(page.page, |s| s.session.instances()[0].node.0).unwrap();
+        let uncovered = list(&[list(&[list(&[int(node.into()), int(0), vec![0]]), int(0)])]);
+        assert_eq!(crate::page::observe(page.page, Some(&packed(&[wire(&Value::String("uncover")), uncovered]))).state, DONE);
+        page.render();
+        assert_eq!(page.copy().as_deref(), Some("a secret b"), "{way}");
+    }
+}
+
+#[test]
+fn a_joined_selection_stays_while_its_letters_do() {
+    let source = r#"state first = "one two"
+        state last = "three four"
+        VStack(alignment: .leading, spacing: 0) {
+            Text(first).selectable("page").frame(height: 20)
+            Text(last).selectable("page").frame(height: 20)
+            Spacer()
+        }.fillWidth().fillHeight()"#;
+    let texts = [plain("one two"), plain("eleven two"), plain("three four"), plain("three fours"), plain("tomato")];
+    let mut page = Direct::open(source, &texts);
+    page.drag([33, 10], [41, 30]);
+    assert_eq!(page.copy().as_deref(), Some("two\nthree"));
+    page.set(0, Value::String("eleven two"));
+    assert_eq!((page.copy().as_deref(), page.marks()), (Some("two\nthree"), vec![(7, 10, 1), (0, 5, 1)]));
+    page.set(1, Value::String("three fours"));
+    assert_eq!(page.copy().as_deref(), Some("two\nthree"));
+    page.keys("><<");
+    assert_eq!(page.copy().as_deref(), Some("two\nthre"));
+    for (width, resources) in [(200, 1), (200, 2), (240, 3)] {
+        page.surface = Direct::surface(width, resources);
+        page.render();
+        assert_eq!((page.copy().as_deref(), page.marks().len()), (Some("two\nthre"), 2), "{width} {resources}");
+    }
+    page.set(1, Value::String("tomato"));
+    assert_eq!((page.copy(), page.marks()), (None, vec![]));
+}
+
+#[test]
+fn a_protected_text_offers_nothing_to_copy() {
+    for source in [
+        TWO.replacen(r#"selectable("page")"#, "selectable(false)", 1),
+        TWO.replacen(r#"selectable("page")"#, r#"selectable("page").preventsCapture()"#, 1),
+    ] {
+        let page = Direct::open(&source, &WORDS);
+        page.drag([1, 10], [49, 10]);
+        page.press([41, 10], 2, 0);
+        page.release([41, 10]);
+        assert_eq!((page.copy(), page.marks()), (None, vec![]), "{source}");
+        assert!(page.query(&[Value::String("selectionMenu")]).is_none());
+        assert!(page.query(&[Value::String("textMenuAt"), Value::Double(41.), Value::Double(10.)]).is_none());
+        assert_eq!(page.keys("<>"), [false; 2]);
+        page.drag([41, 50], [1, 5]);
+        page.keys("<<<<<<<<");
+        assert_eq!(page.copy().as_deref(), Some("three"), "the selection of the next text doesn't reach it");
+    }
+}
+
+#[test]
+fn the_menu_of_a_joined_selection_takes_all_its_texts() {
+    let page = Direct::open(TWO, &WORDS);
+    page.drag([33, 10], [41, 50]);
+    for (at, instance_start, length) in [([41., 10.], 4, 3), ([9., 50.], 0, 5)] {
+        let reply = page.query(&[Value::String("textMenuAt"), Value::Double(at[0]), Value::Double(at[1])]).unwrap();
+        let mut rest = &reply[4..];
+        assert_eq!(rest.split_off_first(), Some(&0));
+        assert_eq!(text(&mut rest), "");
+        for _ in 0..2 { assert_eq!([integer(&mut rest), integer(&mut rest), integer(&mut rest)], [2, instance_start, length]); }
+        assert_eq!(rest.split_off_first(), Some(&4));
+        assert_eq!(text(&mut rest), "two\nthree");
+    }
+}

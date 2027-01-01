@@ -50,6 +50,10 @@ Tags that aren't four ASCII letters or digits are ignored, and a list with no va
 
 `selectable()` lets the user select the text (drag, double click for a word, triple click for a paragraph) and copy it with Cmd+C; `selectable("all")` selects the whole text on a double click.
 
+`selectable("page")` joins the text to one selection of the page: a drag runs over every text of the page that says so, in reading order, and Shift with the left or right arrow moves the end of the selection by one letter, also into the next text. The copy has a line break between two texts. The selection stays when a text, the width or the theme changes, as long as the selected letters and all letters on one side of them are the same; otherwise it is cleared. Texts with `preventsCapture()` are left out.
+
+Letters under a closed spoiler are never copied, in any selectable text.
+
 ### lineBreak
 
 `lineBreak(.middle)` (`truncation`) puts the ellipsis in the middle of the last line (a file name keeps its ending); `.head` puts it first, `.tail` is the default. `lineBreak(.balance)` never truncates and wraps lines to even widths.

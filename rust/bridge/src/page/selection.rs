@@ -1,14 +1,14 @@
 use super::{LivePage, Measurements, frame::Writer, input::*, interaction::{scalar, shown_word}};
 use crate::find_text;
 use loom_runtime::{
-    controls::{Point, batch::{Input as Control, TimedInput}, keyboard::{COMMAND, CONTROL, SHIFT}, shown_text},
+    controls::{Point, batch::{Input as Control, TimedInput}, keyboard::{COMMAND, CONTROL, OPTION, SHIFT}, shown_text},
     identity::InstanceId,
     layout::page::TextSpot,
     model::{Frame, Value},
     page::Snapshot,
     session::Input,
 };
-use std::ops::Range;
+use std::{cmp::Ordering, ops::Range};
 
 const GLYPHS: u32 = 10;
 const SELECTABLE: u16 = 56;
@@ -155,25 +155,80 @@ pub(super) struct Selection {
     range: Range<usize>,
     press: Option<Point>,
     dragged: bool,
+    joins: bool,
+    head: Option<usize>,
+    others: Vec<Selection>,
 }
 
-fn selectable(s: &Snapshot<'_, '_>, instance: u32) -> Option<(InstanceId, bool)> {
+#[derive(Clone, Copy, PartialEq)]
+enum Way {
+    Parts,
+    Whole,
+    Joined,
+}
+
+fn selectable(s: &Snapshot<'_, '_>, instance: u32) -> Option<(InstanceId, Way)> {
     let item = s.session.instances().get(instance as usize)?;
     let props = item.properties.slice(s.session.properties())?;
     let value = props.iter().rev().find(|p| p.key == SELECTABLE && p.action.is_none())?.value;
     let values = s.session.values();
-    values.truth(value).ok()?.then(|| (item.identity, matches!(value, Value::String(id) if values.string(id).ok() == Some("all"))))
+    let way = match value {
+        Value::String(id) => match values.string(id).ok()? {
+            "all" => Way::Whole,
+            "page" => Way::Joined,
+            _ => Way::Parts,
+        },
+        _ => Way::Parts,
+    };
+    values.truth(value).ok()?.then_some((item.identity, way))
+}
+
+struct Piece {
+    instance: u32,
+    start: usize,
+    length: usize,
+    breaks: bool,
+}
+
+fn joined_texts(snap: &Snapshot<'_, '_>) -> Vec<u32> {
+    (0..snap.session.instances().len() as u32).filter(|&at| {
+        selectable(snap, at).is_some_and(|(_, way)| way == Way::Joined)
+            && snap.layout.element(at as usize).is_some_and(|element| !snap.layout.is_hidden(element))
+            && !loom_runtime::controls::field_capture::protected_ancestor(snap.session, at as usize)
+    }).collect()
+}
+
+fn moved(old: &str, new: &str, range: &Range<usize>) -> Option<Range<usize>> {
+    if new.starts_with(old.get(..range.end)?) { return Some(range.clone()) }
+    let start = new.len().checked_sub(old.len() - range.start)?;
+    new.ends_with(old.get(range.start..)?).then(|| start..start + range.len())
+}
+
+fn without(range: Range<usize>, covered: &[Range<usize>]) -> Vec<Range<usize>> {
+    let mut shown = vec![range];
+    for hidden in covered {
+        shown = shown.into_iter().flat_map(|part| {
+            [part.start..hidden.start.clamp(part.start, part.end), hidden.end.clamp(part.start, part.end)..part.end]
+        }).filter(|part| !part.is_empty()).collect();
+    }
+    shown
+}
+
+fn utf16(text: &str, at: usize) -> Option<usize> {
+    Some(text.get(..at)?.encode_utf16().count())
 }
 
 impl Selection {
     fn new(mut spot: TextSpot, unit: u8, direct: bool, snap: &Snapshot<'_, '_>, metrics: &Measurements) -> Option<Self> {
         let identity = snap.session.instances().get(spot.instance as usize)?.identity;
+        let joins = selectable(snap, spot.instance).is_some_and(|(_, way)| way == Way::Joined);
+        if joins && loom_runtime::controls::field_capture::protected_ancestor(snap.session, spot.instance as usize) { return None }
         let (source, mut links) = (spot.text.clone(), Vec::new());
-        if direct && let Some((text, ranges)) = shown_words(snap, metrics, spot.instance) {
-            (spot.text, links) = (text, ranges);
+        if direct && let Some(words) = shown_words(snap, metrics, spot.instance) {
+            (spot.text, links) = (words.text, words.links);
         }
         Some(Self {
-            spot, direct, source, links, identity, resources: snap.resources, cached: Vec::new(), lines: Vec::new(), glyphs: Vec::new(),
+            joins, head: None, others: Vec::new(), spot, direct, source, links, identity, resources: snap.resources, cached: Vec::new(), lines: Vec::new(), glyphs: Vec::new(),
             headers: Vec::new(), tie: Tie::Recorded, unit, anchor: 0..0, range: 0..0, press: None, dragged: false,
         })
     }
@@ -289,16 +344,41 @@ impl Selection {
     }
 
     fn refresh(&mut self, snap: &Snapshot<'_, '_>, metrics: &Measurements) -> Option<()> {
+        self.refresh_text(snap, metrics)?;
+        self.others.iter_mut().try_for_each(|other| other.refresh_text(snap, metrics))
+    }
+
+    fn change_text(&mut self, source: String, snap: &Snapshot<'_, '_>, metrics: &Measurements) -> Option<()> {
+        let text = if self.direct { shown_words(snap, metrics, self.spot.instance)?.text } else { source.clone() };
+        let range = moved(&self.spot.text, &text, &self.range)?;
+        let place = |at: usize| (at >= self.range.start && at <= self.range.end).then(|| range.start + at - self.range.start);
+        self.anchor = place(self.anchor.start)?..place(self.anchor.end)?;
+        self.head = match self.head {
+            Some(head) => Some(place(head)?),
+            None => None,
+        };
+        self.range = range;
+        (self.source, self.spot.text) = (source, text);
+        self.cached.clear();
+        Some(())
+    }
+
+    fn refresh_text(&mut self, snap: &Snapshot<'_, '_>, metrics: &Measurements) -> Option<()> {
         let instance = snap.layout.mounted_instance(self.identity)?;
         selectable(snap, instance)?;
         if self.direct && loom_runtime::controls::field_capture::protected_ancestor(snap.session, instance as usize) { return None }
         if !self.direct && snap.layout.is_hidden(snap.layout.element(instance as usize)?) { return None }
         if self.tie == Tie::Passed { return Some(()) }
         let mut spot = snap.layout.text_spot(snap.session, instance, Point::default()).ok()??;
-        if spot.text != self.source { return None }
+        let changes = spot.text != self.source;
+        if changes {
+            if !self.joins { return None }
+            self.spot.instance = instance;
+            self.change_text(std::mem::take(&mut spot.text), snap, metrics)?;
+        }
         spot.text.clone_from(&self.spot.text);
         if instance != self.spot.instance { self.cached.clear(); }
-        if spot.inner != self.spot.inner || spot.layout != self.spot.layout || snap.resources != self.resources {
+        if changes || spot.inner != self.spot.inner || spot.layout != self.spot.layout || snap.resources != self.resources {
             self.spot = spot;
             self.resources = snap.resources;
             self.place(snap, metrics)?;
@@ -324,6 +404,45 @@ impl Selection {
         }
     }
 
+    fn reached(&self, p: Point) -> Option<Range<usize>> {
+        Some(self.span(self.offset(self.line(p)?, p.x, self.unit != CHARACTER)))
+    }
+
+    fn set(&mut self, range: Range<usize>) {
+        if self.range != range {
+            self.range = range;
+            self.cached.clear();
+        }
+    }
+
+    fn parts(&self) -> impl Iterator<Item = &Selection> {
+        let first = self.others.iter().take_while(|other| other.spot.instance < self.spot.instance).count();
+        self.others[..first].iter().chain(std::iter::once(self)).chain(&self.others[first..])
+    }
+
+    fn is_empty(&self) -> bool {
+        self.parts().all(|part| part.range.is_empty())
+    }
+
+    fn runs_backwards(&self, at: usize) -> bool {
+        let line = self.lines.iter().rev().find(|line| line.start <= at).or(self.lines.first());
+        line.is_some_and(|line| !line.glyphs.is_empty() && line.end_x * 2. < line.width)
+    }
+
+    fn shown(&self, snap: &Snapshot<'_, '_>, metrics: &Measurements) -> Option<Vec<Range<usize>>> {
+        let element = snap.layout.element(self.spot.instance as usize)?;
+        if snap.layout.is_uncovered(element) { return Some(vec![self.range.clone()]) }
+        let words = if self.direct { shown_words(snap, metrics, self.spot.instance) } else { None };
+        let covered = match words {
+            Some(words) => (words.text == self.spot.text).then_some(words.covered)?,
+            None => {
+                let units = snap.layout.searched_text(snap.session, self.spot.instance).ok()??.covered;
+                units.iter().map(|units| byte(&self.spot.text, units.start as usize)..byte(&self.spot.text, units.end as usize)).collect()
+            }
+        };
+        Some(without(self.range.clone(), &covered))
+    }
+
     fn extend(&mut self, p: Point, shift: bool) {
         let Some(line) = self.line(p) else { return };
         let (anchor, reached) = if shift {
@@ -333,11 +452,7 @@ impl Selection {
         } else {
             (&self.anchor, self.span(self.offset(line, p.x, self.unit != CHARACTER)))
         };
-        let range = union(anchor.clone(), reached);
-        if self.range != range {
-            self.range = range;
-            self.cached.clear();
-        }
+        self.set(union(anchor.clone(), reached));
     }
 
     fn encode(&self) -> Option<Vec<u8>> {
@@ -405,17 +520,26 @@ fn asked_by_swift(direct: bool, metrics: &Measurements) -> bool {
     !direct && super::library::page_spots().is_some() && metrics.hosted.as_ref().is_some_and(|host| host.own_spots().is_none())
 }
 
-fn shown_words(snap: &Snapshot<'_, '_>, metrics: &Measurements, instance: u32) -> Option<(String, Vec<Range<usize>>)> {
+struct Words {
+    text: String,
+    links: Vec<Range<usize>>,
+    covered: Vec<Range<usize>>,
+}
+
+fn byte(text: &str, unit: usize) -> usize {
+    let mut units = 0;
+    text.char_indices().find(|(_, c)| { units += c.len_utf16(); units > unit }).map_or(text.len(), |(at, _)| at)
+}
+
+fn shown_words(snap: &Snapshot<'_, '_>, metrics: &Measurements, instance: u32) -> Option<Words> {
     if loom_runtime::controls::field_capture::protected_ancestor(snap.session, instance as usize) { return None }
     let mut request = Vec::new();
     super::host::append_text_measure(snap.session, instance, &mut request)?;
-    let (_, text, links) = metrics.hosted.as_ref()?.asker.ask_with(super::host::SHOWN_TEXT, &mut request, |reply| packet(reply, |value| super::shown_text(list(value)?)))?;
-    let byte = |unit: usize| {
-        let mut units = 0;
-        text.char_indices().find(|(_, c)| { units += c.len_utf16(); units > unit }).map_or(text.len(), |(at, _)| at)
-    };
-    let links = links.iter().map(|(units, _)| byte(units.start)..byte(units.end)).collect();
-    Some((text, links))
+    let shown = metrics.hosted.as_ref()?.asker.ask_with(super::host::SHOWN_TEXT, &mut request, |reply| packet(reply, |value| super::shown_text(list(value)?)))?;
+    let bytes = |units: &Range<usize>| byte(&shown.text, units.start)..byte(&shown.text, units.end);
+    let links = shown.links.iter().map(|(units, _)| bytes(units)).collect();
+    let covered = shown.covered.iter().map(bytes).collect();
+    Some(Words { links, covered, text: shown.text })
 }
 
 pub(super) fn check(selection: &mut Option<Selection>, snap: &Snapshot<'_, '_>, metrics: &Measurements) {
@@ -490,15 +614,22 @@ impl LivePage {
         let units = |range: &Range<usize>| -> Option<[Input<'static>; 2]> {
             Some([text.get(..range.start)?, text.get(range.clone())?].map(|part| Input::Int(part.encode_utf16().count() as i64)))
         };
-        let held = self.selected().filter(|(held, _)| held.identity == identity).and_then(|(held, _)| units(&held.range));
+        let held = self.selected().and_then(|(held, _)| {
+            let part = held.parts().find(|part| part.identity == identity && !part.range.is_empty())?;
+            Some(utf16(&text, part.range.start)?..utf16(&text, part.range.end)?)
+        });
         if !is_anywhere && target.is_none() && held.is_none() { return None }
         let [chosen, linked] = [&word, &link].map(|range| range.as_ref().and_then(units));
         fn list<'a>(range: &'a Option<[Input<'static>; 2]>) -> Input<'a> { range.as_ref().map_or(Input::Null, |range| Input::List(range)) }
         let parts = [list(&linked), Input::Null];
-        let reply = super::text_menu::menu(&[
-            Input::Text(&text), Input::Bool(is_anywhere), list(&held), if target.is_some() { Input::List(&parts) } else { Input::Null }, list(&chosen),
-            Input::Bool(false), Input::Bool(false), Input::Bool(false), Input::Bool(is_selectable),
-        ])?;
+        let reply = if let Some(held) = &held {
+            super::text_menu::held(held, &self.selected_string()?, link.clone().and_then(|link| text.get(link)))?
+        } else {
+            super::text_menu::menu(&[
+                Input::Text(&text), Input::Bool(is_anywhere), Input::Null, if target.is_some() { Input::List(&parts) } else { Input::Null }, list(&chosen),
+                Input::Bool(false), Input::Bool(false), Input::Bool(false), Input::Bool(is_selectable),
+            ])?
+        };
         if is_selectable && held.is_none() && let Some(range) = if target.is_some() { link } else { word } {
             (place.anchor, place.range) = (range.clone(), range);
             self.selection = Some(place);
@@ -520,6 +651,12 @@ impl LivePage {
         } else {
             self.metrics.presses.get_mut(index).and_then(Option::take)
         };
+        if shift && self.selection.as_ref().is_some_and(|selection| selection.joins && !selection.is_empty()) {
+            self.reach_point(point);
+            let selection = self.selection.as_mut()?;
+            selection.press = None;
+            return self.selection.take();
+        }
         if shift && let Some(mut selection) = self.selection.take()
             && (!selection.range.is_empty() || spot.as_ref().is_some_and(|h| h.instance == selection.spot.instance))
         {
@@ -531,8 +668,8 @@ impl LivePage {
         }
         let spot = spot?;
         let snap = self.page.snapshot().ok()?;
-        let (_, whole) = selectable(&snap, spot.instance)?;
-        let unit = find_text::unit(clicks as isize, whole);
+        let (_, way) = selectable(&snap, spot.instance)?;
+        let unit = find_text::unit(clicks as isize, way == Way::Whole);
         let p = spot.point;
         let mut selection = Selection { press: Some(point), ..Selection::new(spot, unit, self.display_link, &snap, &self.metrics)? };
         let (top, height) = selection.place(&snap, &self.metrics)?;
@@ -565,7 +702,7 @@ impl LivePage {
         let unit = match mode {
             LOOK => WORD,
             GROW => CHARACTER,
-            clicks => find_text::unit(clicks as isize, whole == Some(true)),
+            clicks => find_text::unit(clicks as isize, whole == Some(Way::Whole)),
         };
         let spot = snap.layout.text_spot(snap.session, instance, point).ok()??;
         let mut s = Selection::new(spot, unit, false, &snap, &self.metrics)?;
@@ -604,12 +741,15 @@ impl LivePage {
     pub(super) fn mark_selection(&mut self) -> Option<()> {
         use loom_runtime::layout::page::MarkedText;
         check(&mut self.selection, &self.page.snapshot().ok()?, &self.metrics);
-        let s = self.selection.as_ref().filter(|s| !s.range.is_empty())?;
-        let from = s.spot.text[..s.range.start].encode_utf16().count() as u32;
-        let to = from + s.spot.text[s.range.clone()].encode_utf16().count() as u32;
-        let rects = s.rects().into_iter().map(|[x, y, width, height]| Frame { x, y, width, height }).collect();
+        let s = self.selection.as_ref().filter(|s| !s.is_empty())?;
         let color = if self.surface.behind { BEHIND } else { 0 };
-        self.page.mark_text(Some((s.identity, MarkedText { from, to, color, stamp: 0 })), rects);
+        let marks = s.parts().filter(|part| !part.range.is_empty()).map(|part| {
+            let from = utf16(&part.spot.text, part.range.start)? as u32;
+            let to = utf16(&part.spot.text, part.range.end)? as u32;
+            let rects = part.rects().into_iter().map(|[x, y, width, height]| Frame { x, y, width, height }).collect();
+            Some((part.identity, MarkedText { from, to, color, stamp: 0 }, rects))
+        }).collect::<Option<Vec<_>>>()?;
+        self.page.mark_texts(marks);
         Some(())
     }
 
@@ -617,18 +757,164 @@ impl LivePage {
         self.selection.as_ref()?;
         let snap = self.page.snapshot().ok()?;
         check(&mut self.selection, &snap, &self.metrics);
-        Some((self.selection.as_ref().filter(|s| !s.range.is_empty())?, snap))
+        Some((self.selection.as_ref().filter(|s| !s.is_empty())?, snap))
+    }
+
+    fn selected_pieces(&mut self) -> Option<(String, Vec<Piece>)> {
+        self.selected()?;
+        let snap = self.page.snapshot().ok()?;
+        let (mut text, mut pieces) = (String::new(), Vec::new());
+        for part in self.selection.as_ref()?.parts() {
+            let mut breaks = !text.is_empty();
+            for range in part.shown(&snap, &self.metrics)? {
+                let shown = part.spot.text.get(range.clone())?;
+                if shown.is_empty() { continue }
+                if breaks { text.push('\n'); }
+                text.push_str(shown);
+                let length = shown.encode_utf16().count();
+                pieces.push(Piece { instance: part.spot.instance, start: utf16(&part.spot.text, range.start)?, length, breaks });
+                breaks = false;
+            }
+        }
+        (!pieces.is_empty()).then_some((text, pieces))
     }
 
     pub(super) fn selected_string(&mut self) -> Option<String> {
-        let (selection, _) = self.selected()?;
-        selection.spot.text.get(selection.range.clone()).map(str::to_owned)
+        self.selected_pieces().map(|(text, _)| text)
+    }
+
+    fn reach_point(&mut self, point: Point) -> Option<()> {
+        let texts = joined_texts(&self.page.snapshot().ok()?);
+        let mut nearest = None;
+        for instance in texts {
+            let Some(local) = self.page.text_point(point, instance) else { continue };
+            let snap = self.page.snapshot().ok()?;
+            let Some(area) = snap.layout.text_spot(snap.session, instance, Point::default()).ok().flatten().map(|spot| spot.inner) else { continue };
+            let outside = |at: f64, start: f64, length: f64| (start - at).max(at - start - length).max(0.);
+            let distance = [outside(local.y, area.y, area.height), outside(local.x, area.x, area.width)];
+            if nearest.is_none_or(|(_, _, least)| distance < least) { nearest = Some((instance, local, distance)); }
+        }
+        let (instance, local, _) = nearest?;
+        let reached = self.part(instance)?.reached(local)?;
+        self.reach(instance, reached)
+    }
+
+    fn part(&mut self, instance: u32) -> Option<&mut Selection> {
+        let snap = self.page.snapshot().ok()?;
+        let home = self.selection.as_mut()?;
+        if home.spot.instance == instance { return Some(home) }
+        let identity = snap.session.instances().get(instance as usize)?.identity;
+        let found = home.others.iter().position(|other| other.identity == identity);
+        let at = match found {
+            Some(at) => at,
+            None => {
+                let spot = snap.layout.text_spot(snap.session, instance, Point::default()).ok()??;
+                let mut part = Selection::new(spot, home.unit, home.direct, &snap, &self.metrics)?;
+                part.place(&snap, &self.metrics)?;
+                home.others.push(part);
+                home.others.len() - 1
+            }
+        };
+        let part = &mut home.others[at];
+        part.unit = home.unit;
+        Some(part)
+    }
+
+    fn reach(&mut self, head: u32, reached: Range<usize>) -> Option<()> {
+        let texts = joined_texts(&self.page.snapshot().ok()?);
+        let home = self.selection.as_mut()?;
+        let at = |instance| texts.iter().position(|&text| text == instance);
+        let (from, to) = (at(home.spot.instance)?, at(head)?);
+        let (anchor, length) = (home.anchor.clone(), home.spot.text.len());
+        home.head = None;
+        match from.cmp(&to) {
+            Ordering::Equal => {
+                home.head = Some(if reached.start < anchor.start { reached.start } else { reached.end });
+                home.set(union(anchor, reached.clone()));
+            }
+            Ordering::Less => home.set(anchor.start..length),
+            Ordering::Greater => home.set(0..anchor.end),
+        }
+        let between = if from < to { &texts[from + 1..=to] } else { &texts[to..from] };
+        for &instance in between {
+            let part = self.part(instance)?;
+            let length = part.spot.text.len();
+            let (range, place) = if instance != head {
+                (0..length, None)
+            } else if from < to {
+                (0..reached.end, Some(reached.end))
+            } else {
+                (reached.start..length, Some(reached.start))
+            };
+            part.set(range.clone());
+            (part.anchor, part.head) = (range, place);
+        }
+        let home = self.selection.as_mut()?;
+        home.others.retain(|other| between.contains(&other.spot.instance));
+        home.others.sort_by_key(|other| other.spot.instance);
+        Some(())
+    }
+
+    pub(super) fn step_selection(&mut self, right: bool) -> Option<()> {
+        check(&mut self.selection, &self.page.snapshot().ok()?, &self.metrics);
+        let texts = joined_texts(&self.page.snapshot().ok()?);
+        let place = |instance| texts.iter().position(|&text| text == instance);
+        let home = self.selection.as_mut().filter(|home| home.joins)?;
+        if home.parts().all(|part| part.head.is_none()) {
+            if home.range.is_empty() { return None }
+            home.head = Some(home.range.end);
+        }
+        home.unit = CHARACTER;
+        let part = home.parts().find(|part| part.head.is_some())?;
+        let mut offset = part.head?;
+        let forward = right != part.runs_backwards(offset);
+        let (from, mut at) = (place(home.spot.instance)?, place(part.spot.instance)?);
+        let is_ahead = at > from || at == from && offset > home.anchor.start;
+        let anchor = if is_ahead { home.anchor.start } else { home.anchor.end };
+        home.anchor = anchor..anchor;
+        loop {
+            let text = &self.part(texts[at])?.spot.text;
+            let next = if forward {
+                loom_strings::characters(&text[offset..]).next().map(|letter| offset + letter.len())
+            } else {
+                loom_strings::characters(&text[..offset]).last().map(|letter| offset - letter.len())
+            };
+            if let Some(next) = next {
+                offset = next;
+                break;
+            }
+            let last = if forward { texts.len() - 1 } else { 0 };
+            if at == last { break }
+            at = if forward { at + 1 } else { at - 1 };
+            offset = if forward { 0 } else { self.part(texts[at])?.spot.text.len() };
+        }
+        while at > from && offset == 0 {
+            at -= 1;
+            offset = self.part(texts[at])?.spot.text.len();
+        }
+        while at < from && offset == self.part(texts[at])?.spot.text.len() {
+            at += 1;
+            offset = 0;
+        }
+        self.reach(texts[at], offset..offset)
     }
 
     pub(super) fn selection_copy(&mut self, args: &[Input<'_>]) -> Option<Vec<u8>> {
-        let (s, snap) = self.selected()?;
         let mut w = Writer(Vec::new());
-        if !args.is_empty() {
+        if args.is_empty() {
+            let (text, pieces) = self.selected_pieces()?;
+            w.string(&text)?;
+            w.count(pieces.len())?;
+            for piece in pieces {
+                w.u32(piece.instance)?;
+                w.count(piece.start)?;
+                w.count(piece.length)?;
+                w.byte(piece.breaks.into())?;
+            }
+            return Some(w.0);
+        }
+        let (s, snap) = self.selected()?;
+        {
             let at = s.spot.instance;
             let name = snap.layout.id(snap.session, snap.layout.element(at as usize)?);
             if name.is_empty() || snap.layout.unique_instance(snap.session, &name, None).ok()? != [Some(at), None] { return None }
@@ -646,10 +932,6 @@ impl LivePage {
             }
         }
         w.string(s.spot.text.get(s.range.clone())?)?;
-        if args.is_empty() {
-            w.u32(s.spot.instance)?;
-            w.count(s.spot.text.get(..s.range.start)?.encode_utf16().count())?;
-        }
         Some(w.0)
     }
 
@@ -665,17 +947,24 @@ impl LivePage {
                 Control::MovePress { point, .. } => {
                     if let Some(s) = &mut self.selection && let Some(start) = s.press
                         && (s.dragged || (point.x - start.x).hypot(point.y - start.y) > 2.)
-                        && let Some(local) = self.page.text_point(point, s.spot.instance)
                     {
-                        s.dragged = true;
-                        s.extend(local, false);
+                        if s.joins {
+                            s.dragged = true;
+                            self.reach_point(point);
+                        } else if let Some(local) = self.page.text_point(point, s.spot.instance) {
+                            s.dragged = true;
+                            s.extend(local, false);
+                        }
                     }
                 }
                 Control::Release { .. } | Control::CancelPress => {
                     if let Some(s) = &mut self.selection { s.press = None; }
                 }
                 Control::Key("c") if modifiers & (CONTROL | COMMAND) != 0 => {
-                    if let Some(s) = &self.selection { copy = s.spot.text.get(s.range.clone())?.to_owned(); }
+                    copy = self.selected_string().unwrap_or_default();
+                }
+                Control::Key(name @ ("left" | "right")) if modifiers & (SHIFT | CONTROL | OPTION | COMMAND) == SHIFT => {
+                    self.step_selection(name == "right");
                 }
                 _ => {}
             }
@@ -717,7 +1006,7 @@ fn selection_copy_scopes_utf16_and_clear_to_the_owning_text() {
         let identity = selectable(&snap, at).unwrap().0;
         live.selection = Some(Selection {
             source: spot.text.clone(), links: Vec::new(), spot, identity, resources: snap.resources, direct: true, headers: Vec::new(), tie: Tie::Recorded, cached: Vec::new(), lines: Vec::new(), glyphs: Vec::new(),
-            unit: 1, anchor: 5..9, range: 5..9, press: None, dragged: false,
+            unit: 1, anchor: 5..9, range: 5..9, press: None, dragged: false, joins: false, head: None, others: Vec::new(),
         });
     });
     let copy = Text("selectionCopy");

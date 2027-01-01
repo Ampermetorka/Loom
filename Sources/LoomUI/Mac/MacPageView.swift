@@ -1237,6 +1237,16 @@ package final class LoomMacPageView: LoomTextInputView, LoomRuntimeDelegate, Loo
         guard let leaf = reader.readLeaf(into: &style) else { return nil }
         return text.box(style, font: leaf.font, foreground: leaf.foreground, maxWidth: .greatestFiniteMagnitude)
     }
+    private func styledText(_ pieces: [LoomCopiedPiece]) -> NSAttributedString? {
+        let whole = NSMutableAttributedString()
+        for piece in pieces {
+            guard let shown = shownText(piece.instance),
+                  let part = session.resolvingLinks(shown.attributed(piece.range), spans: shown.key.spans) else { return nil }
+            if piece.startsLine { whole.append(NSAttributedString(string: "\n")) }
+            whole.append(part)
+        }
+        return whole
+    }
     private func opensTextMenu(_ event: NSEvent) -> Bool {
         let point = convert(event.locationInWindow, from: nil)
         guard let textMenu, var menu = session.handle?.observe([.string("textMenuAt"), .double(point.x), .double(point.y)]),
@@ -1244,7 +1254,9 @@ package final class LoomMacPageView: LoomTextInputView, LoomRuntimeDelegate, Loo
               let flags = menu.byte(), let part = menu.text(), let name = menu.text(), let shown = shownText(instance) else { return false }
         func range(_ ends: [Int]) -> NSRange? { ends.count == 2 ? NSRange(location: ends[0], length: ends[1]) : nil }
         if flags & 1 != 0 { needsLayout = true }
-        textMenu(self, LoomTextMenu(event: event, text: part, link: linked == 0 ? nil : target, attributedText: session.resolvingLinks(range(styled).flatMap(shown.attributed), spans: shown.key.spans),
+        let attributed = flags & 4 != 0 ? pageSelection().flatMap { styledText($0.pieces) }
+            : session.resolvingLinks(range(styled).flatMap(shown.attributed), spans: shown.key.spans)
+        textMenu(self, LoomTextMenu(event: event, text: part, link: linked == 0 ? nil : target, attributedText: attributed,
                                     linkValue: linked == 0 ? nil : session.linkValue(target, spans: shown.key.spans),
                                     linkText: flags & 2 != 0 ? name : nil, selectionRange: range(copied)))
         return true
@@ -1656,6 +1668,10 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextCon
             return
         } else if event.keyCode == 48 {
             traverse(forward: !event.modifierFlags.contains(.shift))
+        } else if event.eventModifiers.intersection([.shift, .control, .option, .command]) == .shift, [123, 124].contains(event.keyCode),
+                  session.handle?.observe([.string("selectionKey"), .bool(event.keyCode == 124)])?.firstFlag == true {
+            needsLayout = true
+            return
         } else if let name = event.shortcutName, send([.int(4), .string(name), .bool(event.isARepeat)]) {
             return
         } else if event.keyCode == 53, send([.int(16), .null]) {
@@ -1673,9 +1689,8 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextCon
         if selector == #selector(copy(_:)), editing == nil, let hostedTextSelection { hostedTextSelection.copy(); return true }
         return command(NSStringFromSelector(selector)) { LoomHostPasteboard.text }
     }
-    package func copySelection(_ text: String, of instance: Int, from start: Int) {
-        if let copyAttributedText, let shown = shownText(instance),
-           let part = session.resolvingLinks(shown.attributed(NSRange(location: start, length: text.utf16.count)), spans: shown.key.spans), copyAttributedText(part) { return }
+    package func copySelection(_ text: String, _ pieces: [LoomCopiedPiece]) {
+        if let copyAttributedText, let styled = styledText(pieces), copyAttributedText(styled) { return }
         if copyText?(text) != true { putText(text) }
     }
 

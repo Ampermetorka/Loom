@@ -29,13 +29,17 @@ package protocol LoomPageHolder: LoomPlatformView {
     var secretInputs: [String: (field: LoomSecretField, input: LoomFieldSecretInput)] { get }
     var composition: LoomApp.Value? { get set }
     func putText(_ text: String)
-    func copySelection(_ text: String, of instance: Int, from start: Int)
+    func copySelection(_ text: String, _ pieces: [LoomCopiedPiece])
     func traverse(forward: Bool) -> Bool
     func substitute(after typed: String)
     func beep()
     var slots: LoomPageSlots { get }
     var placed: [UInt64: (stamp: LoomHostedStamp, style: Style?, frame: CGRect, clips: [ObjectIdentifier])] { get set }
     var reusableMedia: [String: [LoomNativeControl]] { get set }
+}
+
+package struct LoomCopiedPiece {
+    let instance: Int, range: NSRange, startsLine: Bool
 }
 
 package extension LoomPageHolder {
@@ -131,9 +135,8 @@ package extension LoomPageHolder {
 
     @discardableResult func command(_ name: String, pasting: () -> String?) -> Bool {
         guard let edit = editing else {
-            guard name == "copy:", var reply = session.handle?.observe([.string("selectionCopy")]),
-                  let text = reply.text(), let instance = reply.count(), let start = reply.count() else { return false }
-            copySelection(text, of: instance, from: start)
+            guard name == "copy:", let (text, pieces) = pageSelection() else { return false }
+            copySelection(text, pieces)
             return true
         }
         switch name {
@@ -144,6 +147,16 @@ package extension LoomPageHolder {
         default:
             return send([.int(11), .string(""), .string(name), .int(0)], editor: edit.id)
         }
+    }
+
+    func pageSelection() -> (text: String, pieces: [LoomCopiedPiece])? {
+        guard var reply = session.handle?.observe([.string("selectionCopy")]), let text = reply.text(), let count = reply.count() else { return nil }
+        var pieces: [LoomCopiedPiece] = []
+        for _ in 0..<count {
+            guard let instance = reply.count(), let start = reply.count(), let length = reply.count(), let breaks = reply.byte() else { return nil }
+            pieces.append(LoomCopiedPiece(instance: instance, range: NSRange(location: start, length: length), startsLine: breaks != 0))
+        }
+        return (text, pieces)
     }
 
     func edit(_ raw: Any, _ range: NSRange, marking selected: NSRange? = nil) {

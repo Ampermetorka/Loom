@@ -1,6 +1,7 @@
 import AppKit
 import XCTest
 import LoomApp
+import LoomCompiler
 import LoomCore
 @testable import LoomUI
 
@@ -150,6 +151,91 @@ final class MacPageServicesTests: XCTestCase {
                 XCTAssertNil(host.validRequestor(forSendType: nil, returnType: .string), fields)
                 XCTAssertFalse(host.writeSelection(to: pasteboard, types: [.string]), fields)
                 XCTAssertEqual(drags, 0, fields)
+            }
+        }
+    }
+
+    private func showTexts(_ modifiers: String, _ body: (LoomMacPageView, NSWindow, _ copied: () -> NSAttributedString?, _ menus: () -> [LoomTextMenu]) throws -> Void) throws {
+        var copied: NSAttributedString?, menus: [LoomTextMenu] = []
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.platform.directPage = "texts"
+        context.copyAttributedText = { copied = $0; return true }
+        context.copyText = { _ in XCTFail("a copy without its style"); return true }
+        context.textMenu = { menus.append($1) }
+        let document = try LoomCompiler.compile("""
+            VStack(alignment: .leading, spacing: 0) {
+                Text(spans: [["text": "alpha "], ["text": "beta", "weight": "bold"]])\(modifiers).id("one").frame(height: 30)
+                Text(spans: [["text": "gamma "], ["text": "secret", "spoiler": true], ["text": " delta"]])\(modifiers).id("two").frame(height: 30)
+                Spacer()
+            }.fillWidth().fillHeight()
+            """)
+        let app = LoomApplicationPage(id: "texts", document: document, context: context, initialState: [:], frame: CGRect(x: 0, y: 0, width: 260, height: 100), trust: .app)
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView)
+        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { app.page?.close(); window.close() }
+        host.beginTextDrag = { [unowned self] _, _ in drags += 1 }
+        app.startSources()
+        host.updateNow()
+        XCTAssertTrue(window.makeFirstResponder(host))
+        try body(host, window, { copied }, { menus })
+    }
+
+    private func dragOverTheTexts(_ host: LoomMacPageView, _ window: NSWindow) throws {
+        let (first, last) = (try XCTUnwrap(host.pageRect(id: "one")), try XCTUnwrap(host.pageRect(id: "two")))
+        let ends = [CGPoint(x: first.minX + 1, y: first.midY), CGPoint(x: last.maxX - 1, y: last.midY)].map { host.convert($0, to: nil) }
+        host.mouseDown(with: try mouse(.leftMouseDown, ends[0], window))
+        host.updateNow()
+        host.mouseDragged(with: try mouse(.leftMouseDragged, ends[1], window))
+        host.mouseUp(with: try mouse(.leftMouseUp, ends[1], window))
+        host.updateNow()
+    }
+
+    private func arrow(_ name: NSEvent.ModifierFlags, _ code: UInt16, _ window: NSWindow) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [name, .numericPad, .function], timestamp: 1, windowNumber: window.windowNumber,
+                                       context: nil, characters: "\u{F702}", charactersIgnoringModifiers: "\u{F702}", isARepeat: false, keyCode: code))
+    }
+
+    func testASelectionOverTwoTextsKeepsTheStyleAndLeavesOutAClosedSpoiler() throws {
+        try showTexts(".selectable(\"page\")") { host, window, copied, menus in
+            try dragOverTheTexts(host, window)
+            XCTAssertTrue(host.tryToPerform(#selector(NSText.copy(_:)), with: nil))
+            let text = try XCTUnwrap(copied())
+            XCTAssertEqual(text.string, "alpha beta\ngamma  delta")
+            let fonts = [0, 7].map { text.attribute(.font, at: $0, effectiveRange: nil) as? NSFont }
+            XCTAssertNotEqual(fonts[0], fonts[1])
+            host.keyDown(with: try arrow(.shift, 123, window))
+            host.updateNow()
+            XCTAssertTrue(host.tryToPerform(#selector(NSText.copy(_:)), with: nil))
+            XCTAssertEqual(copied()?.string, "alpha beta\ngamma  delt")
+            let place = host.convert(CGPoint(x: 8, y: try XCTUnwrap(host.pageRect(id: "one")).midY), to: nil)
+            host.rightMouseDown(with: try mouse(.rightMouseDown, place, window))
+            XCTAssertEqual(menus().map(\.text), ["alpha beta\ngamma  delt"])
+            XCTAssertEqual(menus().first?.attributedText?.string, "alpha beta\ngamma  delt")
+        }
+    }
+
+    func testAProtectedTextIsNotCopiedByAMenuAShortcutAServiceOrADrag() throws {
+        for modifiers in [".selectable(false)", ".selectable(\"page\").preventsCapture()"] {
+            drags = 0
+            try showTexts(modifiers) { host, window, copied, menus in
+                try dragOverTheTexts(host, window)
+                let copy = NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+                XCTAssertFalse(host.validateUserInterfaceItem(copy), modifiers)
+                host.copy(nil)
+                host.keyDown(with: try arrow(.shift, 124, window))
+                XCTAssertNil(host.selectedPageText, modifiers)
+                let place = host.convert(CGPoint(x: 8, y: try XCTUnwrap(host.pageRect(id: "one")).midY), to: nil)
+                host.rightMouseDown(with: try mouse(.rightMouseDown, place, window))
+                XCTAssertEqual(menus().count, 0, modifiers)
+                XCTAssertNil(host.validRequestor(forSendType: .string, returnType: nil), modifiers)
+                XCTAssertFalse(host.writeSelection(to: pasteboard, types: [.string]), modifiers)
+                XCTAssertNil(pasteboard.string(forType: .string), modifiers)
+                host.mouseDown(with: try mouse(.leftMouseDown, place, window))
+                host.mouseDragged(with: try mouse(.leftMouseDragged, CGPoint(x: -40, y: -40), window))
+                XCTAssertEqual(drags, 0, modifiers)
+                XCTAssertNil(copied(), modifiers)
             }
         }
     }

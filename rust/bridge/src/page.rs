@@ -3274,7 +3274,7 @@ pub(crate) fn recited_tree(id:u64,sensitive:bool,surface:SpokenSurface,x:f64,y:f
             out.byte(u8::from(node.focused))?;
             let lists_tabs = instance.kind == loom_runtime::layout::tree::Kind::Segments as u8;
             let is_link = node.link.is_some() || match live.hosted_texts.get(&node.instance) {
-                Some((true, text, links)) => loom_runtime::access::is_shown_link(snapshot.session, node.instance, text, links).ok()?,
+                Some(ShownText { acts: true, text, links, .. }) => loom_runtime::access::is_shown_link(snapshot.session, node.instance, text, links).ok()?,
                 _ => false,
             };
             let (placed, shown) = boxes[row];
@@ -3335,7 +3335,7 @@ pub(crate) fn recited_tree(id:u64,sensitive:bool,surface:SpokenSurface,x:f64,y:f
                 && matches!(role, Role::Group | Role::StaticText | Role::Button)
             {
                 let links = match live.hosted_texts.get(&node.instance) {
-                    Some((_, text, links)) => loom_runtime::access::shown_rows(snapshot.session, node.instance, text, links).ok()?,
+                    Some(ShownText { text, links, .. }) => loom_runtime::access::shown_rows(snapshot.session, node.instance, text, links).ok()?,
                     None => loom_runtime::access::text_links(snapshot.session, snapshot.layout, node).ok()?
                         .into_iter().map(|link| (link.text, link.target, link.range)).collect::<Vec<_>>(),
                 };
@@ -3364,7 +3364,14 @@ pub(crate) fn accessibility(id: u64) -> LoomBridgeAnswer {
     })
 }
 
-type ShownText = (bool, String, Vec<(std::ops::Range<usize>, String)>);
+#[derive(Clone)]
+struct ShownText {
+    acts: bool,
+    text: String,
+    links: Vec<(std::ops::Range<usize>, String)>,
+    covered: Vec<std::ops::Range<usize>>,
+}
+
 type ShownTexts = HashMap<u32, ShownText>;
 
 struct Spoken<'a>(bool, Option<&'a host::Asker>, Option<(u64, &'a [u32])>, Option<&'a ShownTexts>);
@@ -3381,8 +3388,8 @@ fn app_texts(live: &mut LivePage, nodes: &[loom_runtime::access::AccessNode]) ->
         if host::append_text_measure(session, node.instance, &mut request).is_none() { continue }
         let Some(host) = live.metrics.hosted.as_ref() else { break };
         let Some(mut shown) = host.asker.ask_with(host::SHOWN_TEXT, &mut request, |reply| packet(reply, |value| shown_text(list(value)?))) else { continue };
-        shown.0 = shown.0 && live.page.text_action_handler(identity).ok()?.is_some();
-        if !shown.0 && shown.2.is_empty() { continue }
+        shown.acts = shown.acts && live.page.text_action_handler(identity).ok()?.is_some();
+        if !shown.acts && shown.links.is_empty() { continue }
         texts.insert(node.instance, shown);
     }
     Some(texts)
@@ -3396,13 +3403,20 @@ fn shown_texts(value: Input<'_>) -> Option<ShownTexts> {
 }
 
 fn shown_text(item: &[Input<'_>]) -> Option<ShownText> {
-    let &[Input::Bool(acts), shown, links] = item else { return None };
+    let &[Input::Bool(acts), shown, links, ref covered @ ..] = item else { return None };
+    let covered = covered.first().map_or(Some(Vec::new()), |&covered| {
+        list(covered)?.iter().map(|&range| {
+            let &[start, length] = list(range)? else { return None };
+            let start: usize = integer(start)?;
+            Some(start..start.checked_add(integer(length)?)?)
+        }).collect()
+    })?;
     let links = list(links)?.iter().map(|&link| {
         let &[start, length, target] = list(link)? else { return None };
         let start: usize = integer(start)?;
         Some((start..start.checked_add(integer(length)?)?, text(target)?.to_owned()))
     }).collect::<Option<_>>()?;
-    Some((acts, text(shown)?.to_owned(), links))
+    Some(ShownText { acts, text: text(shown)?.to_owned(), links, covered })
 }
 
 fn spoken_label(node: &loom_runtime::access::AccessNode) -> String {
@@ -3468,11 +3482,11 @@ impl AccessHost for Spoken<'_> {
     }
 
     fn offers_text_actions(&self, instance: u32) -> bool {
-        self.3.and_then(|shown| shown.get(&instance)).is_some_and(|text| text.0)
+        self.3.and_then(|shown| shown.get(&instance)).is_some_and(|text| text.acts)
     }
 
     fn shown_text(&self, instance: u32) -> Option<(&str, &[(std::ops::Range<usize>, String)])> {
-        self.3.and_then(|shown| shown.get(&instance)).map(|(_, text, links)| (text.as_str(), links.as_slice()))
+        self.3.and_then(|shown| shown.get(&instance)).map(|shown| (shown.text.as_str(), shown.links.as_slice()))
     }
 
     fn reads_sensitive(&self) -> bool {
