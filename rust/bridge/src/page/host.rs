@@ -475,7 +475,7 @@ impl Asker {
         request: &mut Vec<u8>,
         parse: impl FnOnce(&[u8]) -> Option<R>,
     ) -> Option<R> {
-        if DISPLAY_TICK.get() && kind != TEXT { return None; }
+        if DISPLAY_TICK.get() && kind == MEDIA { return None; }
         let (id, len) = FAST_ASKS.with(|cell| {
             let mut state = cell.borrow_mut();
             state.seq = state.seq.wrapping_add(1) & !FAST_ASK_BIT;
@@ -517,7 +517,6 @@ impl Asker {
 
     pub(crate) fn ask_into(&self, kind: u32, request: &mut Vec<u8>, buf: &mut Vec<u8>) -> bool {
         buf.clear();
-        if DISPLAY_TICK.get() { return false; }
         let (id, len) = FAST_ASKS.with(|cell| {
             let mut state = cell.borrow_mut();
             state.seq = state.seq.wrapping_add(1) & !FAST_ASK_BIT;
