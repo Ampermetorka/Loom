@@ -12,7 +12,7 @@ extension NSMenu {
 final class TextKitEditorMenuTests: XCTestCase {
     private let font = NSFont.systemFont(ofSize: 13)
 
-    private func makeEditor() -> (editor: LoomTextKitEditor, view: LoomView, window: NSWindow) {
+    private func makeEditor() -> (editor: LoomTextKitEditor, view: LoomMacPageView, window: NSWindow) {
         let made = textKitEditor(CGSize(width: 300, height: 100), font: font)
         made.editor.setAttributedText(NSAttributedString(string: "hello world here", attributes: [.font: font]))
         return made

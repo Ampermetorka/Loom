@@ -14,8 +14,8 @@ final class TextEditorSharedHostTests: XCTestCase {
             caretBlinkInterval = 0
         }
 
-        override func didAttach(to _: LoomView) { events.append("attach") }
-        override func didDetach(from _: LoomView) { events.append("detach") }
+        override func didAttach(to _: any LoomPageView) { events.append("attach") }
+        override func didDetach(from _: any LoomPageView) { events.append("detach") }
         override func display(_ base: [TextEditorPaint]?, caret _: [TextEditorPaint], invalidating area: CGRect?) {
             if base != nil { invalidations.append(area) }
         }

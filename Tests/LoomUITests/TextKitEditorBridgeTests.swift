@@ -4,7 +4,7 @@ import LoomUI
 import XCTest
 
 final class TextKitEditorBridgeTests: XCTestCase {
-    private func makeEditor() -> (editor: LoomTextKitEditor, view: LoomView, window: NSWindow) { textKitEditor(CGSize(width: 300, height: 120)) }
+    private func makeEditor() -> (editor: LoomTextKitEditor, view: LoomMacPageView, window: NSWindow) { textKitEditor(CGSize(width: 300, height: 120)) }
 
     func testEditMenuActionsReachTheEditorThroughTheResponderChain() throws {
         let (editor, view, _) = makeEditor()
@@ -51,20 +51,21 @@ final class TextKitEditorBridgeTests: XCTestCase {
     func testDetachedViewDoesNotClaimEditorActions() {
         let (editor, view, _) = makeEditor()
         editor.detach()
-        XCTAssertFalse(view.responds(to: NSSelectorFromString("delete:")))
         XCTAssertFalse(view.responds(to: NSSelectorFromString("toggleContinuousSpellChecking:")))
-        XCTAssertFalse(view.responds(to: NSSelectorFromString("paste:")))
+        for name in ["delete:", "paste:", "cut:", "undo:"] {
+            XCTAssertFalse(view.validateUserInterfaceItem(NSMenuItem(title: "", action: NSSelectorFromString(name), keyEquivalent: "")), name)
+        }
     }
 
     func testOtherDocumentInputsOnlyClaimTheActionsTheyAnswer() {
-        let view = LoomView(document: Document(nodes: [Node(kind: .spacer)]), trust: .app, usesContextInk: true)
+        let view = editorPage(.zero)
         let input = MinimalInput()
         view.documentTextInput = input
         XCTAssertTrue(view.responds(to: NSSelectorFromString("paste:")))
         for name in ["delete:", "pasteAsPlainText:", "toggleContinuousSpellChecking:", "checkSpelling:", "changeSpelling:"] {
             XCTAssertFalse(view.responds(to: NSSelectorFromString(name)), name)
         }
-        XCTAssertNil(view.validRequestor(forSendType: .string, returnType: nil) as? LoomView)
+        XCTAssertNil(view.validRequestor(forSendType: .string, returnType: nil) as? LoomMacPageView)
         withExtendedLifetime(input) {}
     }
 

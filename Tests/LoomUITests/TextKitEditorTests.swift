@@ -7,9 +7,9 @@ final class TextKitEditorTests: XCTestCase {
     private let font = NSFont.systemFont(ofSize: 13)
     private let notFound = NSRange(location: NSNotFound, length: 0)
 
-    private func makeEditor(width: CGFloat = 300) -> (editor: LoomTextKitEditor, view: LoomView, window: NSWindow) { textKitEditor(CGSize(width: width, height: 200), font: font, inset: CGSize(width: 6, height: 4)) }
+    private func makeEditor(width: CGFloat = 300) -> (editor: LoomTextKitEditor, view: LoomMacPageView, window: NSWindow) { textKitEditor(CGSize(width: width, height: 200), font: font, inset: CGSize(width: 6, height: 4)) }
 
-    private func screenRect(_ rect: NSRect, in view: LoomView, window: NSWindow) -> NSRect {
+    private func screenRect(_ rect: NSRect, in view: LoomMacPageView, window: NSWindow) -> NSRect {
         window.convertToScreen(view.convert(rect, to: nil))
     }
 

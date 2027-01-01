@@ -642,10 +642,17 @@ extension XCTestCase {
     }
 }
 
-func textKitEditor(_ size: CGSize, font: NSFont = .systemFont(ofSize: 15), container: NSTextContainer? = nil, inset: CGSize? = nil) -> (editor: LoomTextKitEditor, view: LoomView, window: NSWindow) {
+func editorPage(_ frame: NSRect) -> LoomMacPageView {
+    let app = LoomApplicationPage(id: nil, document: Document(nodes: [Node(kind: .spacer)]), context: LoomUIContext(theme: .light, localize: { $0 }), initialState: [:], frame: frame, trust: .app)
+    guard let view = app.platformView as? LoomMacPageView else { preconditionFailure("The editor needs a direct page") }
+    view.backgroundToken = "clear"
+    view.onWindowWillChange = { _ in withExtendedLifetime(app) {} }
+    return view
+}
+
+func textKitEditor(_ size: CGSize, font: NSFont = .systemFont(ofSize: 15), container: NSTextContainer? = nil, inset: CGSize? = nil) -> (editor: LoomTextKitEditor, view: LoomMacPageView, window: NSWindow) {
     let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: 120, y: 140), size: size), styleMask: [.borderless], backing: .buffered, defer: true)
-    let view = LoomView(document: Document(nodes: [Node(kind: .spacer)]), trust: .app, usesContextInk: true)
-    view.frame = NSRect(origin: .zero, size: size)
+    let view = editorPage(NSRect(origin: .zero, size: size))
     window.contentView?.addSubview(view)
     let editor = LoomTextKitEditor(attributes: [.font: font, .foregroundColor: NSColor.black], textContainer: container)
     editor.caretBlinkInterval = 0

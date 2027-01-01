@@ -4,7 +4,7 @@ import LoomUI
 import XCTest
 
 final class TextKitEditorBidiTests: XCTestCase {
-    private func makeEditor(width: CGFloat = 300) -> (editor: LoomTextKitEditor, view: LoomView, window: NSWindow) { textKitEditor(CGSize(width: width, height: 160), inset: CGSize(width: 6, height: 4)) }
+    private func makeEditor(width: CGFloat = 300) -> (editor: LoomTextKitEditor, view: LoomMacPageView, window: NSWindow) { textKitEditor(CGSize(width: width, height: 160), inset: CGSize(width: 6, height: 4)) }
 
     private func set(_ text: String, in editor: LoomTextKitEditor) {
         editor.setAttributedText(NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 15), .foregroundColor: NSColor.black]))

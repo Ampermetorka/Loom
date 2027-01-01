@@ -4,7 +4,7 @@ import LoomCore
 import XCTest
 
 final class TextKitEditorDragTests: XCTestCase {
-    private func makeEditor(height: CGFloat = 120) -> (editor: LoomTextKitEditor, view: LoomView, window: NSWindow) {
+    private func makeEditor(height: CGFloat = 120) -> (editor: LoomTextKitEditor, view: LoomMacPageView, window: NSWindow) {
         let (editor, view, window) = textKitEditor(CGSize(width: 300, height: 120))
         view.frame.size.height = height
         return (editor, view, window)

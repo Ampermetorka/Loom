@@ -6,7 +6,7 @@ import XCTest
 final class TextKitEditorCheckingTests: XCTestCase {
     private let notFound = NSRange(location: NSNotFound, length: 0)
 
-    private func makeEditor() -> (editor: LoomTextKitEditor, view: LoomView, window: NSWindow) { textKitEditor(CGSize(width: 300, height: 120), inset: CGSize(width: 6, height: 4)) }
+    private func makeEditor() -> (editor: LoomTextKitEditor, view: LoomMacPageView, window: NSWindow) { textKitEditor(CGSize(width: 300, height: 120), inset: CGSize(width: 6, height: 4)) }
 
     private func fakeChecker(misspelled: Set<String> = [], corrections: [String: String] = [:], quotes: [String: String] = [:], dashes: Bool = false)
         -> (String, NSRange, NSTextCheckingTypes, Int) -> [NSTextCheckingResult] {
@@ -36,7 +36,7 @@ final class TextKitEditorCheckingTests: XCTestCase {
         }
     }
 
-    private func type(_ text: String, into view: LoomView) {
+    private func type(_ text: String, into view: LoomMacPageView) {
         for character in text { view.insertText(String(character), replacementRange: notFound) }
     }
 
@@ -89,7 +89,7 @@ final class TextKitEditorCheckingTests: XCTestCase {
         XCTAssertGreaterThan(after, 3)
     }
 
-    private func reddish(in view: LoomView, rect: CGRect) throws -> Int {
+    private func reddish(in view: LoomMacPageView, rect: CGRect) throws -> Int {
         let image = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         view.cacheDisplay(in: view.bounds, to: image)
         let scale = CGFloat(image.pixelsWide) / view.bounds.width

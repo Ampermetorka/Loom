@@ -34,37 +34,82 @@ public extension LoomDocumentTextInput {
     func acceptsFirstMouse(_ event: NSEvent?) -> Bool? { nil }
 }
 
-extension LoomView: NSServicesMenuRequestor {
+public class LoomTextInputView: NSView, NSServicesMenuRequestor, NSTextInputClient, NSUserInterfaceValidations {
+    public weak var documentTextInput: LoomDocumentTextInput? {
+        didSet {
+            if let types = documentTextInput?.draggedTypes, !types.isEmpty { registerForDraggedTypes(types) }
+        }
+    }
+    public var onKeyboardFocus: ((Bool) -> Void)?, firstMouse: ((NSEvent?) -> Bool)?
+    public override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        firstMouse?(event) ?? documentTextInput?.acceptsFirstMouse(event) ?? true
+    }
+    @objc public dynamic var isEditable: Bool { (documentTextInput as? LoomTextEditor)?.isEditable == true }
+
+    private(set) var contextPaintCount = 0
+    private var contextualPaint: LoomContextPaint? { didSet { contextPaintCount += 1 } }
+
+    public func setContextualPaint(_ paint: LoomContextPaint?) {
+        contextualPaint = paint
+        needsDisplay = true
+    }
+
+    public func setContextualPaint(_ paint: LoomContextPaint?, invalidating rect: CGRect) {
+        contextualPaint = paint
+        if !rect.isNull, !rect.isEmpty { setNeedsDisplay(rect) }
+    }
+
+    public override func draw(_ dirtyRect: NSRect) {
+        guard let contextualPaint, let context = NSGraphicsContext.current?.cgContext else { return }
+        contextualPaint.draw(in: context, dirtyRect: dirtyRect)
+    }
+
+    public override func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        if accepted { onKeyboardFocus?(true) }
+        return accepted
+    }
+
+    public override func resignFirstResponder() -> Bool {
+        documentTextInput?.unmark()
+        let resigned = super.resignFirstResponder()
+        if resigned { onKeyboardFocus?(false) }
+        return resigned
+    }
+
+    public override func keyDown(with event: NSEvent) {
+        if let documentTextInput, !hasMarkedText(), documentTextInput.handleKey(event) { return }
+        if documentTextInput == nil || inputContext?.handleEvent(event) != true { super.keyDown(with: event) }
+    }
+
+    public override func responds(to aSelector: Selector!) -> Bool {
+        if let aSelector, Self.documentTextInputActions.contains(aSelector) { return documentTextInput != nil }
+        if let aSelector, Self.documentTextInputOptionalActions.contains(aSelector) { return documentTextInput?.allowsCommand(aSelector) != nil }
+        return super.responds(to: aSelector)
+    }
+
     public override func validRequestor(forSendType sendType: NSPasteboard.PasteboardType?, returnType: NSPasteboard.PasteboardType?) -> Any? {
         if let documentTextInput, documentTextInput.acceptsService(sendType: sendType, returnType: returnType) { return self }
         return super.validRequestor(forSendType: sendType, returnType: returnType)
     }
 
-    public func writeSelection(to pboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
+    public dynamic func writeSelection(to pboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
         documentTextInput?.writeSelection(to: pboard, types: types) ?? false
     }
 
-    public func readSelection(from pboard: NSPasteboard) -> Bool { documentTextInput?.readSelection(from: pboard) ?? false }
-}
-
-extension LoomView: NSTextInputClient, NSUserInterfaceValidations {
-    public override var inputContext: NSTextInputContext? {
-        guard documentTextInput != nil else { return nil }
-        if documentInputContext == nil { documentInputContext = NSTextInputContext(client: self) }
-        return documentInputContext
-    }
+    public dynamic func readSelection(from pboard: NSPasteboard) -> Bool { documentTextInput?.readSelection(from: pboard) ?? false }
 
     public override var canBecomeKeyView: Bool { documentTextInput == nil ? super.canBecomeKeyView : acceptsFirstResponder }
     public override var undoManager: UndoManager? { documentTextInput?.undoManager ?? super.undoManager }
 
     public override func menu(for event: NSEvent) -> NSMenu? { documentTextInput?.menu(for: event) ?? super.menu(for: event) }
 
-    public func insertText(_ string: Any, replacementRange: NSRange) {
+    public dynamic func insertText(_ string: Any, replacementRange: NSRange) {
         guard let text = Self.inputText(string) else { return }
         documentTextInput?.insert(text, replacing: replacementRange)
     }
 
-    public func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+    public dynamic func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
         guard let text = Self.inputText(string) else { return }
         documentTextInput?.mark(text, selecting: selectedRange, replacing: replacementRange)
     }
@@ -73,92 +118,98 @@ extension LoomView: NSTextInputClient, NSUserInterfaceValidations {
         (raw as? String) ?? (raw as? NSAttributedString)?.string
     }
 
-    public func unmarkText() { documentTextInput?.unmark() }
+    public dynamic func unmarkText() { documentTextInput?.unmark() }
     public func hasMarkedText() -> Bool { markedRange().location != NSNotFound }
-    public func markedRange() -> NSRange { documentTextInput?.markedRange ?? NSRange(location: NSNotFound, length: 0) }
-    public func selectedRange() -> NSRange { documentTextInput?.selection ?? NSRange(location: NSNotFound, length: 0) }
+    public dynamic func markedRange() -> NSRange { documentTextInput?.markedRange ?? NSRange(location: NSNotFound, length: 0) }
+    public dynamic func selectedRange() -> NSRange { documentTextInput?.selection ?? NSRange(location: NSNotFound, length: 0) }
     public func validAttributesForMarkedText() -> [NSAttributedString.Key] { documentTextInput?.markedAttributes ?? [] }
 
-    public func attributedSubstring(forProposedRange range: NSRange, actualRange: NSRangePointer?) -> NSAttributedString? {
+    public dynamic func attributedSubstring(forProposedRange range: NSRange, actualRange: NSRangePointer?) -> NSAttributedString? {
         guard let result = documentTextInput?.substring(in: range) else { return nil }
         actualRange?.pointee = result.range
         return result.text
     }
 
-    public func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect {
+    public dynamic func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect {
         guard let result = documentTextInput?.rect(for: range) else { return .zero }
         actualRange?.pointee = result.range
         return editorScreenRect(result.rect)
     }
 
-    public func characterIndex(for screenPoint: NSPoint) -> Int {
+    public dynamic func characterIndex(for screenPoint: NSPoint) -> Int {
         guard let documentTextInput else { return NSNotFound }
         guard let window else { return documentTextInput.selection.location }
         return documentTextInput.index(at: convert(window.convertPoint(fromScreen: screenPoint), from: nil))
     }
 
     public override func doCommand(by selector: Selector) {
-        if documentTextInput?.performCommand(selector, sender: nil) == true { return }
-        super.doCommand(by: selector)
+        if !runCommand(selector, sender: nil) { super.doCommand(by: selector) }
     }
 
     public override func tryToPerform(_ action: Selector, with object: Any?) -> Bool {
-        documentTextInput?.performCommand(action, sender: object) == true || super.tryToPerform(action, with: object)
+        runCommand(action, sender: object) || super.tryToPerform(action, with: object)
     }
 
-    public func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+    @discardableResult @objc dynamic func runCommand(_ action: Selector, sender: Any?) -> Bool { documentTextInput?.performCommand(action, sender: sender) == true }
+
+    public dynamic func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
         guard let action = item.action else { return false }
         guard let documentTextInput else { return true }
         return LoomDocumentTextInputPolicy.validationResult(documentTextInput.validateItem(item), allows: documentTextInput.allowsCommand(action))
     }
 
-    @objc public func cut(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(cut(_:)), sender: sender) }
-    @objc public func paste(_ sender: Any?) { _ = documentTextInput?.performCommand(NSSelectorFromString("paste:"), sender: sender) }
-    @objc public func undo(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(undo(_:)), sender: sender) }
-    @objc public func redo(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(redo(_:)), sender: sender) }
+    @objc public func cut(_ sender: Any?) { runCommand(#selector(cut(_:)), sender: sender) }
+    @objc public func paste(_ sender: Any?) { runCommand(NSSelectorFromString("paste:"), sender: sender) }
+    @objc public func undo(_ sender: Any?) { runCommand(#selector(undo(_:)), sender: sender) }
+    @objc public func redo(_ sender: Any?) { runCommand(#selector(redo(_:)), sender: sender) }
 
     static let documentTextInputActions = Set(LoomDocumentTextInputPolicy.requiredActionNames.map(NSSelectorFromString))
 
     static let documentTextInputOptionalActions = Set(LoomDocumentTextInputPolicy.optionalActionNames.map(NSSelectorFromString))
 
-    @objc(delete:) public func deleteSelection(_ sender: Any?) { _ = documentTextInput?.performCommand(NSSelectorFromString("delete:"), sender: sender) }
-    @objc public func pasteAsPlainText(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(pasteAsPlainText(_:)), sender: sender) }
-    @objc public func toggleContinuousSpellChecking(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(toggleContinuousSpellChecking(_:)), sender: sender) }
-    @objc public func toggleGrammarChecking(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(toggleGrammarChecking(_:)), sender: sender) }
-    @objc public func toggleAutomaticSpellingCorrection(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(toggleAutomaticSpellingCorrection(_:)), sender: sender) }
-    @objc public func toggleAutomaticQuoteSubstitution(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(toggleAutomaticQuoteSubstitution(_:)), sender: sender) }
-    @objc public func toggleAutomaticDashSubstitution(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(toggleAutomaticDashSubstitution(_:)), sender: sender) }
-    @objc public func toggleAutomaticTextReplacement(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(toggleAutomaticTextReplacement(_:)), sender: sender) }
-    @objc public func checkSpelling(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(checkSpelling(_:)), sender: sender) }
-    @objc public func showGuessPanel(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(showGuessPanel(_:)), sender: sender) }
-    @objc public func ignoreSpelling(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(ignoreSpelling(_:)), sender: sender) }
-    @objc public func changeSpelling(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(changeSpelling(_:)), sender: sender) }
-    @objc public func toggleSmartInsertDelete(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(toggleSmartInsertDelete(_:)), sender: sender) }
-    @objc public func toggleAutomaticLinkDetection(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(toggleAutomaticLinkDetection(_:)), sender: sender) }
-    @objc public func toggleAutomaticDataDetection(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(toggleAutomaticDataDetection(_:)), sender: sender) }
-    @objc public func replaceQuotesInSelection(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(replaceQuotesInSelection(_:)), sender: sender) }
-    @objc public func replaceDashesInSelection(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(replaceDashesInSelection(_:)), sender: sender) }
-    @objc public func replaceTextInSelection(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(replaceTextInSelection(_:)), sender: sender) }
-    @objc public func orderFrontSubstitutionsPanel(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(orderFrontSubstitutionsPanel(_:)), sender: sender) }
-    @objc public func startSpeaking(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(startSpeaking(_:)), sender: sender) }
-    @objc public func stopSpeaking(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(stopSpeaking(_:)), sender: sender) }
+    @objc(delete:) public func deleteSelection(_ sender: Any?) { runCommand(NSSelectorFromString("delete:"), sender: sender) }
+    @objc public func pasteAsPlainText(_ sender: Any?) { runCommand(#selector(pasteAsPlainText(_:)), sender: sender) }
+    @objc public func toggleContinuousSpellChecking(_ sender: Any?) { runCommand(#selector(toggleContinuousSpellChecking(_:)), sender: sender) }
+    @objc public func toggleGrammarChecking(_ sender: Any?) { runCommand(#selector(toggleGrammarChecking(_:)), sender: sender) }
+    @objc public func toggleAutomaticSpellingCorrection(_ sender: Any?) { runCommand(#selector(toggleAutomaticSpellingCorrection(_:)), sender: sender) }
+    @objc public func toggleAutomaticQuoteSubstitution(_ sender: Any?) { runCommand(#selector(toggleAutomaticQuoteSubstitution(_:)), sender: sender) }
+    @objc public func toggleAutomaticDashSubstitution(_ sender: Any?) { runCommand(#selector(toggleAutomaticDashSubstitution(_:)), sender: sender) }
+    @objc public func toggleAutomaticTextReplacement(_ sender: Any?) { runCommand(#selector(toggleAutomaticTextReplacement(_:)), sender: sender) }
+    @objc public func checkSpelling(_ sender: Any?) { runCommand(#selector(checkSpelling(_:)), sender: sender) }
+    @objc public func showGuessPanel(_ sender: Any?) { runCommand(#selector(showGuessPanel(_:)), sender: sender) }
+    @objc public func ignoreSpelling(_ sender: Any?) { runCommand(#selector(ignoreSpelling(_:)), sender: sender) }
+    @objc public func changeSpelling(_ sender: Any?) { runCommand(#selector(changeSpelling(_:)), sender: sender) }
+    @objc public func toggleSmartInsertDelete(_ sender: Any?) { runCommand(#selector(toggleSmartInsertDelete(_:)), sender: sender) }
+    @objc public func toggleAutomaticLinkDetection(_ sender: Any?) { runCommand(#selector(toggleAutomaticLinkDetection(_:)), sender: sender) }
+    @objc public func toggleAutomaticDataDetection(_ sender: Any?) { runCommand(#selector(toggleAutomaticDataDetection(_:)), sender: sender) }
+    @objc public func replaceQuotesInSelection(_ sender: Any?) { runCommand(#selector(replaceQuotesInSelection(_:)), sender: sender) }
+    @objc public func replaceDashesInSelection(_ sender: Any?) { runCommand(#selector(replaceDashesInSelection(_:)), sender: sender) }
+    @objc public func replaceTextInSelection(_ sender: Any?) { runCommand(#selector(replaceTextInSelection(_:)), sender: sender) }
+    @objc public func orderFrontSubstitutionsPanel(_ sender: Any?) { runCommand(#selector(orderFrontSubstitutionsPanel(_:)), sender: sender) }
+    @objc public func startSpeaking(_ sender: Any?) { runCommand(#selector(startSpeaking(_:)), sender: sender) }
+    @objc public func stopSpeaking(_ sender: Any?) { runCommand(#selector(stopSpeaking(_:)), sender: sender) }
     public override func uppercaseWord(_ sender: Any?) { sendEditingCommand(#selector(uppercaseWord(_:)), sender: sender) }
     public override func lowercaseWord(_ sender: Any?) { sendEditingCommand(#selector(lowercaseWord(_:)), sender: sender) }
     public override func capitalizeWord(_ sender: Any?) { sendEditingCommand(#selector(capitalizeWord(_:)), sender: sender) }
-    @objc public func toggleBoldface(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(toggleBoldface(_:)), sender: sender) }
-    @objc public func toggleItalics(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(toggleItalics(_:)), sender: sender) }
-    @objc public func toggleUnderline(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(toggleUnderline(_:)), sender: sender) }
+    @objc public func toggleBoldface(_ sender: Any?) { runCommand(#selector(toggleBoldface(_:)), sender: sender) }
+    @objc public func toggleItalics(_ sender: Any?) { runCommand(#selector(toggleItalics(_:)), sender: sender) }
+    @objc public func toggleUnderline(_ sender: Any?) { runCommand(#selector(toggleUnderline(_:)), sender: sender) }
 
     private func sendEditingCommand(_ action: Selector, sender: Any?) {
-        guard documentTextInput?.performCommand(action, sender: sender) != true else { return }
-        _ = nextResponder?.tryToPerform(action, with: sender)
+        if !runCommand(action, sender: sender) { _ = nextResponder?.tryToPerform(action, with: sender) }
     }
 
-    public override func selectAll(_ sender: Any?) {
-        prepareInput()
-        sendEditingCommand(#selector(selectAll(_:)), sender: sender)
-    }
+    public override func selectAll(_ sender: Any?) { sendEditingCommand(#selector(selectAll(_:)), sender: sender) }
 
+    public override var accessibilityFocusedUIElement: Any? {
+        documentTextInput != nil && window?.firstResponder === self ? self : super.accessibilityFocusedUIElement
+    }
+    public override func isAccessibilityElement() -> Bool { documentTextInput != nil || super.isAccessibilityElement() }
+    public override func accessibilityRole() -> NSAccessibility.Role? { documentTextInput == nil ? super.accessibilityRole() : .textArea }
+    public override func accessibilityParent() -> Any? {
+        guard documentTextInput != nil else { return super.accessibilityParent() }
+        return window == nil ? nil : superview.flatMap { NSAccessibility.unignoredAncestor(of: $0) }
+    }
     public override func accessibilityIsIgnored() -> Bool { documentTextInput == nil ? super.accessibilityIsIgnored() : false }
     public override func accessibilityLabel() -> String? { documentTextInput?.accessibility.label ?? super.accessibilityLabel() }
 
@@ -230,6 +281,15 @@ extension LoomView: NSTextInputClient, NSUserInterfaceValidations {
     private func editorScreenRect(_ rect: NSRect) -> NSRect {
         guard let window else { return rect }
         return window.convertToScreen(convert(rect, to: nil))
+    }
+}
+
+extension LoomView {
+    public override var inputContext: NSTextInputContext? { documentTextInput == nil ? nil : super.inputContext }
+
+    public override func selectAll(_ sender: Any?) {
+        prepareInput()
+        super.selectAll(sender)
     }
 }
 

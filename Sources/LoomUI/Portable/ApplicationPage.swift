@@ -145,6 +145,10 @@ public extension LoomView {
     }
 }
 
+extension Document {
+    var isBlank: Bool { nodes.allSatisfy { $0.kind == .spacer } }
+}
+
 public protocol LoomPageView: LoomDocumentHost, LoomSplitPane, LoomHostFramedControl, LoomThemeReader, LoomFrameDriver where Self: LoomPlatformView {
     var images: LoomImageSource? { get set }
     var media: LoomNativeControlFactory? { get set }
@@ -201,6 +205,10 @@ public protocol LoomPageView: LoomDocumentHost, LoomSplitPane, LoomHostFramedCon
     var onHostScrollWheel: ((LoomPlatformEvent) -> Bool)? { get set }
     var onUnconsumedScrollWheel: ((LoomPlatformEvent) -> Bool)? { get set }
     var onWindowWillChange: ((LoomPlatformWindow?) -> Void)? { get set }
+    var documentTextInput: LoomDocumentTextInput? { get set }
+    var onKeyboardFocus: ((Bool) -> Void)? { get set }
+    func setContextualPaint(_ paint: LoomContextPaint?)
+    func setContextualPaint(_ paint: LoomContextPaint?, invalidating rect: CGRect)
     func measurePage(in size: CGSize) -> CGSize
     func revealWhenReady(id: String, flash: Bool)
     var windowAttachment: UInt64 { get }
@@ -270,7 +278,7 @@ public final class LoomApplicationPage: PageEvents {
         }
         #endif
         connect(LoomView(document: document, context: context, initialState: initialState, frame: frame, images: images,
-                         media: media, layers: layers, trust: trust, startsSources: false, rendersInitially: false, hostTextRegistry: hostTextRegistry))
+                         media: media, layers: layers, trust: trust, startsSources: false, rendersInitially: false, hostTextRegistry: hostTextRegistry, usesContextInk: document.isBlank))
         if let mediaMeasure { view.mediaMeasure = mediaMeasure }
     }
 

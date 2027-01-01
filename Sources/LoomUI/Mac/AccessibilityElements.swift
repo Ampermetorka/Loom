@@ -75,14 +75,15 @@ extension LoomMacPageView {
         return true
     }
 
-    package override func accessibilityChildren() -> [Any]? { spoken(at: nil) }
+    package override func accessibilityChildren() -> [Any]? { documentTextInput == nil ? spoken(at: nil) : super.accessibilityChildren() }
     package override func accessibilityHitTest(_ point: NSPoint) -> Any? {
+        guard documentTextInput == nil else { return super.accessibilityHitTest(point) }
         guard let window, let node = spoken(at: convert(window.convertPoint(fromScreen: point), from: nil)).first as? LoomAccessibilityElement else { return nil }
         if let item = node.rustItem, let view = hostedView(item) { return view.accessibilityHitTest(point) }
         return (node.groupChildren as? [LoomAccessibilityElement])?.first { $0.link != nil && $0.hitTestFrame().contains(point) } ?? node
     }
     package override var accessibilityFocusedUIElement: Any? {
-        guard window?.firstResponder === self else { return super.accessibilityFocusedUIElement }
+        guard documentTextInput == nil, window?.firstResponder === self else { return super.accessibilityFocusedUIElement }
         refreshSpoken()
         return spokenParts.values.first { $0.spokenLink == nil && $0.rustItem?.focused == true } ?? super.accessibilityFocusedUIElement
     }
@@ -518,14 +519,13 @@ extension LoomView {
         if let list = activeHostedAccessibilityList { return list.rows() + NSAccessibility.unignoredChildren(from: list.supplementaryViews()) }
         return spokenChildren()
     }
-    public override func accessibilityRole() -> NSAccessibility.Role? { documentTextInput != nil ? .textArea : (activeHostedAccessibilityList == nil ? super.accessibilityRole() : .list) }
+    public override func accessibilityRole() -> NSAccessibility.Role? { documentTextInput != nil || activeHostedAccessibilityList == nil ? super.accessibilityRole() : .list }
     public override func accessibilityRows() -> [Any]? { activeHostedAccessibilityList.map { $0.rows().compactMap { $0 as? NSAccessibilityRow } } ?? super.accessibilityRows() }
     public override func accessibilityVisibleRows() -> [Any]? { activeHostedAccessibilityList == nil ? super.accessibilityVisibleRows() : accessibilityRows() }
     public override func accessibilitySelectedRows() -> [Any]? { activeHostedAccessibilityList == nil ? super.accessibilitySelectedRows() : [] }
     public override func accessibilityParent() -> Any? { if let hostAccessibilityParent { return hostAccessibilityParent(defaultAccessibilityParent) }; return defaultAccessibilityParent() }
     private func defaultAccessibilityParent() -> Any? {
-        if documentTextInput != nil { return window != nil ? superview.flatMap { NSAccessibility.unignoredAncestor(of: $0) } : nil }
-        return hostedListHidesAccessibilityParent ? nil : super.accessibilityParent()
+        documentTextInput == nil && hostedListHidesAccessibilityParent ? nil : super.accessibilityParent()
     }
     private var currentAccessibilityGroupContext: LoomAccessibilityGroupContext {
         let slide = rustPage?.scrollSlide
@@ -665,8 +665,7 @@ extension LoomView {
     public override func isAccessibilitySelectorAllowed(_ selector: Selector) -> Bool { hostAccessibilityActions[selector] != nil || super.isAccessibilitySelectorAllowed(selector) }
 
     public override var accessibilityFocusedUIElement: Any? {
-        if documentTextInput != nil, window?.firstResponder === self { return self }
-        guard let f = focused else { return super.accessibilityFocusedUIElement }
+        guard documentTextInput == nil, let f = focused else { return super.accessibilityFocusedUIElement }
         if let native = nativeView(for: f) { return native }
         if !usesAppKitAccessibility, activeHostedAccessibilityList == nil { refreshAccessibilityGroupsIfNeeded() }
         let spoken = accessibilityElements.values.first { $0.spokenFocus }
@@ -674,7 +673,7 @@ extension LoomView {
         return spoken ?? super.accessibilityFocusedUIElement
     }
 
-    public override func isAccessibilityElement() -> Bool { hostAccessibilityIsElement?() ?? (documentTextInput != nil || activeHostedAccessibilityList != nil) }
+    public override func isAccessibilityElement() -> Bool { hostAccessibilityIsElement?() ?? (super.isAccessibilityElement() || activeHostedAccessibilityList != nil) }
 }
 
 extension LoomBusyHost {

@@ -2,11 +2,13 @@
 
 `LoomTextKitEditor` is the stock `LoomDocumentTextInput`. It runs on macOS 10.13 and later on `NSTextStorage`, `NSLayoutManager` and `NSTextContainer`. A host that has its own TextKit 2 editor picks it with `if #available(macOS 12, *)` and falls back to this one.
 ```swift
-let view = LoomView(document: Document(nodes: [Node(kind: .spacer)]), trust: .app, usesContextInk: true)
+let page = LoomApplicationPage(id: nil, document: Document(nodes: [Node(kind: .spacer)]), context: context, initialState: [:], frame: .zero, trust: .app)
+guard let view = page.platformView else { return }
 let editor = LoomTextKitEditor(attributes: [.font: font, .foregroundColor: color])
 editor.textInset = CGSize(width: 8, height: 6)
 editor.attach(to: view)
 ```
+The view is the page of a document that holds only a `.spacer`, or a `LoomView` with `usesContextInk: true`. The host keeps the page and the editor alive.
 - **Attach** sets `documentTextInput`, `onHostPrimaryPointer`, `onKeyboardFocus` and `onHostLayout`; the text container follows the view width. `detach()` clears them.
 - **Pointer.** Click, double-click word, triple-click paragraph, shift-click and drag-select with autoscroll. A press inside the selection drags the text: within the editor it moves as one undo step, elsewhere it copies, and on the Trash it deletes.
 - **Text.** `attributedText`, `string`, `plainString(in:)`, `setAttributedText(_:undoable:)`, `replace(_:with:)`, `select(_:)`, `selection`, `contentSize` (size the view from `onTextChange`), `caretRect(at:)`, `caretIsUpstream`.

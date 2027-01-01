@@ -7,7 +7,7 @@ final class TextKitEditorWritingDirectionTests: XCTestCase {
     private let notFound = NSRange(location: NSNotFound, length: 0)
     private let font = NSFont.systemFont(ofSize: 13)
 
-    private func makeEditor(width: CGFloat = 320) -> (editor: LoomTextKitEditor, view: LoomView, window: NSWindow) { textKitEditor(CGSize(width: width, height: 120), font: font) }
+    private func makeEditor(width: CGFloat = 320) -> (editor: LoomTextKitEditor, view: LoomMacPageView, window: NSWindow) { textKitEditor(CGSize(width: width, height: 120), font: font) }
 
     private func alignment(_ editor: LoomTextKitEditor, at index: Int) -> NSTextAlignment {
         (editor.textStorage.attribute(.paragraphStyle, at: index, effectiveRange: nil) as? NSParagraphStyle)?.alignment ?? .natural

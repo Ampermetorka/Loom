@@ -57,7 +57,8 @@ public final class LoomTypesetEditor: LoomTextEditor, LoomDocumentTextInput {
         ([page] + below + above + carets).forEach { $0.removeFromSuperview() }
     }
 
-    override func didAttach(to view: LoomView) {
+    override func didAttach(to host: any LoomPageView) {
+        guard let view = host as? LoomView else { return }
         view.onKeyboardFocus = { [weak self] focused in
             if !focused { self?.cancelTextDrag() }
             self?.followKeyWindow(focused)
@@ -71,7 +72,8 @@ public final class LoomTypesetEditor: LoomTextEditor, LoomDocumentTextInput {
         if stopAsking != nil { askSpellerAgain() }
     }
 
-    override func didDetach(from view: LoomView) {
+    override func didDetach(from host: any LoomPageView) {
+        guard let view = host as? LoomView else { return }
         view.secrecyChanged = nil
         cancelTextDrag(in: view)
         followKeyWindow(false)
@@ -87,7 +89,7 @@ public final class LoomTypesetEditor: LoomTextEditor, LoomDocumentTextInput {
 
     private func followKeyWindow(_ follows: Bool) {
         keyWindow.stopAll()
-        guard follows, let view, let window = view.window else { return isInKeyWindow = !follows }
+        guard follows, let view = view as? LoomView, let window = view.window else { return isInKeyWindow = !follows }
         let update: () -> Void = { [weak self, weak view, weak window] in
             self?.isInKeyWindow = window?.isKeyWindow != false && view?.windowIsVisible(ignoringOcclusion: false) != false && LoomPortableInput.shared.isActive
         }
@@ -181,7 +183,7 @@ public final class LoomTypesetEditor: LoomTextEditor, LoomDocumentTextInput {
 
     override func pastedText(rich _: Bool) -> NSAttributedString? { Self.pastesText().map { NSAttributedString(string: $0, attributes: typingAttributes) } }
     override func startDrag(_ range: NSRange, event _: LoomInputEvent) { Self.dragsText(exportedText(in: range).string) }
-    override func writeCopy(_ text: NSAttributedString) -> Bool { view?.copyAttributedText?(text) == true || Self.copiesText(text.string) }
+    override func writeCopy(_ text: NSAttributedString) -> Bool { (view as? LoomView)?.copyAttributedText?(text) == true || Self.copiesText(text.string) }
 
     override func announceTextChange() { requestReading() }
     override func announceSelectionChange() { requestReading() }
@@ -235,7 +237,7 @@ public final class LoomTypesetEditor: LoomTextEditor, LoomDocumentTextInput {
     }
 
     override func display(_ base: [TextEditorPaint]?, caret: [TextEditorPaint], invalidating area: CGRect?) {
-        guard let view else { return }
+        guard let view = view as? LoomView else { return }
         if let base {
             let split = base.firstIndex { if case .text = $0 { return true } else { return false } } ?? base.count
             below = show(base[..<split].flatMap(shapes), in: below, .below)

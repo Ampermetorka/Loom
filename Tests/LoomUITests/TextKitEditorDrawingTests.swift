@@ -56,7 +56,7 @@ final class TextKitEditorDrawingTests: XCTestCase {
         window.contentView?.addSubview(reference)
 
         let container = NSTextContainer(size: CGSize(width: size.width, height: 100_000))
-        let view = LoomView(document: Document(nodes: [Node(kind: .spacer)]), trust: .app, usesContextInk: true)
+        let view = editorPage(.zero)
         view.frame = NSRect(origin: CGPoint(x: size.width, y: 0), size: size)
         window.contentView?.addSubview(view)
         let editor = LoomTextKitEditor(attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.black], textContainer: container)
@@ -111,7 +111,7 @@ final class TextKitEditorDrawingTests: XCTestCase {
     }
 
     func testTheBackgroundColourIsMirroredInTheLayer() {
-        let view = LoomView(document: Document(nodes: [Node(kind: .spacer)]), trust: .app, usesContextInk: true)
+        let view = editorPage(.zero)
         view.wantsLayer = true
         let editor = LoomTextKitEditor()
         editor.backgroundColor = NSColor.red.withAlphaComponent(0.01)

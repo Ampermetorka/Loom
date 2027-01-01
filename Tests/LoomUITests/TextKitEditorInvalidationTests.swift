@@ -10,7 +10,9 @@ final class TextKitEditorInvalidationTests: XCTestCase {
         view.insertText("hello", replacementRange: NSRange(location: NSNotFound, length: 0))
         editor.caretBlinkInterval = 0.5
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
-        let root = try XCTUnwrap(view.layer), passes = view.renderPasses
+        let root = try XCTUnwrap(view.layer)
+        var passes = 0
+        view.onUpdate = { _ in passes += 1 }
         let redraws = RedrawCounter(root), paints = view.contextPaintCount
         let end = Date().addingTimeInterval(3)
         while Date() < end {
@@ -18,7 +20,7 @@ final class TextKitEditorInvalidationTests: XCTestCase {
             redraws.sample(root)
         }
         XCTAssertEqual(redraws.count + view.contextPaintCount - paints, 0)
-        XCTAssertEqual(view.renderPasses, passes)
+        XCTAssertEqual(passes, 0)
         let caret = try XCTUnwrap(root.sublayers?.first { $0.animation(forKey: "blink") != nil })
         XCTAssertEqual(caret.frame, editor.caretRect(at: 5))
         let blink = try XCTUnwrap(caret.animation(forKey: "blink") as? CAKeyframeAnimation)

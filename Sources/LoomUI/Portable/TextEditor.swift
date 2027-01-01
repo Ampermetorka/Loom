@@ -25,7 +25,7 @@ public class LoomTextEditor: NSObject {
         case grammar = 2
     }
 
-    public private(set) weak var view: LoomView?
+    public private(set) weak var view: (any LoomPageView)?
     public var keyHandler: ((LoomPlatformEvent) -> Bool)?
     public var typingAttributes: [NSAttributedString.Key: Any] { didSet { typeLines() } }
     public var defaultAttributes: [NSAttributedString.Key: Any] { didSet { typeLines() } }
@@ -128,7 +128,7 @@ public class LoomTextEditor: NSObject {
 
     public func handleKey(_ event: LoomPlatformEvent) -> Bool { keyHandler?(event) ?? false }
 
-    public func attach(to view: LoomView) {
+    public func attach(to view: any LoomPageView) {
         self.view = view
         if let input = self as? LoomDocumentTextInput { view.documentTextInput = input }
         view.onHostPrimaryPointer = { [weak self] event, point in self?.routePointer(event, at: point) ?? false }
@@ -167,8 +167,8 @@ public class LoomTextEditor: NSObject {
     var viewport: CGSize? { view?.bounds.size }
     var isSpeaking: Bool { false }
     var canPaste: Bool { false }
-    func didAttach(to _: LoomView) {}
-    func didDetach(from _: LoomView) {}
+    func didAttach(to _: any LoomPageView) {}
+    func didDetach(from _: any LoomPageView) {}
     func visibilityChanged() {
         restartBlink()
         publishPaint()

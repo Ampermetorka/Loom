@@ -12,7 +12,7 @@ final class TextKitEditorViewportTests: XCTestCase {
         override func scrollWheel(with event: NSEvent) { wheels += 1 }
     }
 
-    private func makeEditor(height: CGFloat = 40) -> (editor: LoomTextKitEditor, view: LoomView, sink: WheelSink, window: NSWindow) {
+    private func makeEditor(height: CGFloat = 40) -> (editor: LoomTextKitEditor, view: LoomMacPageView, sink: WheelSink, window: NSWindow) {
         let (editor, view, window) = textKitEditor(CGSize(width: 200, height: 200), font: font)
         let sink = WheelSink(frame: view.frame)
         window.contentView?.addSubview(sink)
@@ -35,7 +35,7 @@ final class TextKitEditorViewportTests: XCTestCase {
         return try XCTUnwrap(NSEvent(cgEvent: event))
     }
 
-    private func type(lines: Int, into view: LoomView) {
+    private func type(lines: Int, into view: LoomMacPageView) {
         for line in 0..<lines {
             if line > 0 { view.doCommand(by: #selector(NSResponder.insertNewline(_:))) }
             view.insertText("line \(line)", replacementRange: notFound)

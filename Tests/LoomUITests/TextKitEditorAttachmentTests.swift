@@ -6,7 +6,7 @@ import XCTest
 final class TextKitEditorAttachmentTests: XCTestCase {
     private let notFound = NSRange(location: NSNotFound, length: 0)
 
-    private func makeEditor(width: CGFloat = 300) -> (editor: LoomTextKitEditor, view: LoomView, window: NSWindow) { textKitEditor(CGSize(width: width, height: 120), inset: CGSize(width: 6, height: 4)) }
+    private func makeEditor(width: CGFloat = 300) -> (editor: LoomTextKitEditor, view: LoomMacPageView, window: NSWindow) { textKitEditor(CGSize(width: width, height: 120), inset: CGSize(width: 6, height: 4)) }
 
     func testInlineAttachmentTakesItsSizeAndReportsItsFrame() throws {
         let (editor, view, _) = makeEditor()

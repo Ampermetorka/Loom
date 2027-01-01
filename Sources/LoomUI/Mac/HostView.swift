@@ -10,9 +10,7 @@ public protocol WindowTextEditor: AnyObject {
 
 extension NSTextView: WindowTextEditor {}
 
-extension LoomView: WindowTextEditor {
-    public var isEditable: Bool { (documentTextInput as? LoomTextEditor)?.isEditable == true }
-}
+extension LoomTextInputView: WindowTextEditor {}
 
 public extension NSWindow {
     var bounds: NSRect { NSRect(origin: .zero, size: frame.size) }

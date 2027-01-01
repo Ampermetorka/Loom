@@ -11,7 +11,7 @@ public struct LoomRenderCounters: Equatable {
 extension LoomView: LoomHitWalkHost {}
 extension LoomView: LoomScaledDocument {}
 
-public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, LoomHorizontalScrollConsumer {
+public final class LoomView: LoomTextInputView, LoomRuntimeDelegate, NSTextFieldDelegate, LoomHorizontalScrollConsumer {
     public private(set) var runtime: LoomRustSession {
         didSet {
             LoomAccessibilityDisplay.adopt(runtime)
@@ -340,19 +340,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
     #endif
     var contextInk: LoomContextInk.DisplayList?
-    private(set) var contextPaintCount = 0
-    private var contextualPaint: LoomContextPaint? { didSet { contextPaintCount += 1 } }
-
-    public func setContextualPaint(_ paint: LoomContextPaint?) {
-        guard contextInk != nil else { return }
-        contextualPaint = paint
-        needsDisplay = true
-    }
-
-    public func setContextualPaint(_ paint: LoomContextPaint?, invalidating rect: CGRect) {
-        guard contextInk != nil else { return }
-        contextualPaint = paint
-        if !rect.isNull, !rect.isEmpty { setNeedsDisplay(rect) }
+    public override func setContextualPaint(_ paint: LoomContextPaint?) { if contextInk != nil { super.setContextualPaint(paint) } }
+    public override func setContextualPaint(_ paint: LoomContextPaint?, invalidating rect: CGRect) {
+        if contextInk != nil { super.setContextualPaint(paint, invalidating: rect) }
     }
 
     public var renderPasses: Int { contextInk?.renders ?? renderer.renders }
@@ -463,8 +453,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if !spriteViews.isEmpty { syncSprites() }
     }
 
-    public convenience init(document: Document, context: LoomUIContext, initialState: [String: Value] = [:], frame: NSRect = .zero, images: LoomImageSource? = nil, models: LoomModelAssetSource? = nil, media: LoomNativeControlFactory? = nil, layers: LoomHostedLayerFactory? = nil, trust: LoomTrust = .untrusted, startsSources: Bool = true, rendersInitially: Bool = true, hostTextRegistry: LoomHostText? = nil) {
-        self.init(document: document, theme: context.theme, environment: ContextEnvironment(context), initialState: initialState, frame: frame, native: context, images: images, models: models, media: media, layers: layers, trust: trust, startsSources: startsSources, rendersInitially: rendersInitially, hostTextRegistry: hostTextRegistry)
+    public convenience init(document: Document, context: LoomUIContext, initialState: [String: Value] = [:], frame: NSRect = .zero, images: LoomImageSource? = nil, models: LoomModelAssetSource? = nil, media: LoomNativeControlFactory? = nil, layers: LoomHostedLayerFactory? = nil, trust: LoomTrust = .untrusted, startsSources: Bool = true, rendersInitially: Bool = true, hostTextRegistry: LoomHostText? = nil, usesContextInk: Bool = false) {
+        self.init(document: document, theme: context.theme, environment: ContextEnvironment(context), initialState: initialState, frame: frame, native: context, images: images, models: models, media: media, layers: layers, trust: trust, startsSources: startsSources, rendersInitially: rendersInitially, hostTextRegistry: hostTextRegistry, usesContextInk: usesContextInk)
     }
 
     public let models: LoomModelAssetSource?
@@ -943,7 +933,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public override func draw(_ dirtyRect: NSRect) {
         guard let contextInk, let context = NSGraphicsContext.current?.cgContext else { return }
         contextInk.draw(in: context, dirtyRect: dirtyRect)
-        contextualPaint?.draw(in: context, dirtyRect: dirtyRect)
+        super.draw(dirtyRect)
     }
 
     public var onWindowWillChange: ((NSWindow?) -> Void)?, onWindowChange: ((LoomWindowChange) -> Void)?
@@ -2865,11 +2855,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public override func keyDown(with event: NSEvent) {
         guard allowsKeys else { return }
         if event.keyCode == 53, rustPress { return cancelPressForReorder() }
-        if let documentTextInput {
-            if !hasMarkedText(), documentTextInput.handleKey(event) { return }
-            if inputContext?.handleEvent(event) != true { super.keyDown(with: event) }
-            return
-        }
+        if documentTextInput != nil { return super.keyDown(with: event) }
         if event.keyCode == 53 { releasePointerLock() }
         if pluginOrSceneKey(event, down: true) { return }
         if rustDeferredLayout, focused != nil || event.keyCode == 48 { updateIfPending(); _ = rustPage?.tabRing() }
@@ -3211,14 +3197,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         frameClock?.refresh()
     }
 
-    public weak var documentTextInput: LoomDocumentTextInput? {
-        didSet {
-            if let types = documentTextInput?.draggedTypes, !types.isEmpty { registerForDraggedTypes(types) }
-            guard documentTextInput == nil else { return }
-            documentInputContext = nil
-        }
-    }
-    var documentInputContext: NSTextInputContext?
     public var acceptsFocus = true
     public var preservesPointerFocus: ((CGPoint) -> Bool)?
     public var requiresTopmostPressTarget: ((Element) -> Bool)?
@@ -3259,7 +3237,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         window?.makeFirstResponder(self)
     }
 
-    public var firstMouse: ((NSEvent?) -> Bool)?
     public override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
         if let event, event.window == nil || event.window === window {
             let point = convert(event.locationInWindow, from: nil)
@@ -3267,7 +3244,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if timePicker(at: point) != nil || codeField(at: point) != nil || keyEntry(at: point) != nil { return true }
             if lineField(at: point) != nil { return false }
         }
-        return firstMouse?(event) ?? documentTextInput?.acceptsFirstMouse(event) ?? true
+        return super.acceptsFirstMouse(for: event)
     }
 
     public func hasControl(at point: CGPoint) -> Bool {
@@ -3289,23 +3266,15 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public var horizontalScrollClaim: ((NSPoint) -> Bool)?
     public func consumesHorizontalScroll(atWindowPoint windowPoint: NSPoint) -> Bool { horizontalScrollClaim?(windowPoint) == true }
-    public var onKeyboardFocus: ((Bool) -> Void)?, hostedTextSelection: LoomHostedTextSelection?
-
-    public override func becomeFirstResponder() -> Bool {
-        let accepted = super.becomeFirstResponder()
-        if accepted { onKeyboardFocus?(true) }
-        return accepted
-    }
+    public var hostedTextSelection: LoomHostedTextSelection?
 
     public override func resignFirstResponder() -> Bool {
-        documentTextInput?.unmark()
         hostedTextSelection?.clear()
         clearTextSelection()
         let resigned = super.resignFirstResponder()
         if resigned {
             releasePointerLock()
             hideInputCaptureHint()
-            onKeyboardFocus?(false)
         }
         return resigned
     }
@@ -3391,8 +3360,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public override func responds(to aSelector: Selector!) -> Bool {
-        if let aSelector, LoomView.documentTextInputActions.contains(aSelector) { return documentTextInput != nil }
-        if let aSelector, LoomView.documentTextInputOptionalActions.contains(aSelector) { return documentTextInput?.allowsCommand(aSelector) != nil }
         if aSelector == #selector(copy(_:)) { return documentTextInput != nil || (textSelectionPermitted && (hostedTextSelection != nil || selectedText != nil)) }
         return super.responds(to: aSelector)
     }

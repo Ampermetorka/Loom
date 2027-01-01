@@ -61,7 +61,7 @@ public final class LoomTextKitEditor: LoomTextEditor, LoomDocumentTextInput {
         if let spellDocumentTag { NSSpellChecker.shared.closeSpellDocument(withTag: spellDocumentTag) }
     }
 
-    override func didAttach(to _: LoomView) {
+    override func didAttach(to _: any LoomPageView) {
         Self.registerServiceTypes()
         applyBackground()
     }
@@ -72,7 +72,7 @@ public final class LoomTextKitEditor: LoomTextEditor, LoomDocumentTextInput {
         view.layer?.backgroundColor = backgroundColor?.cgColor
     }
 
-    override func didDetach(from view: LoomView) {
+    override func didDetach(from view: any LoomPageView) {
         insertionPoint.removeFromSuperlayer()
         view.setContextualPaint(nil)
         if backgroundColor != nil { view.layer?.backgroundColor = nil }

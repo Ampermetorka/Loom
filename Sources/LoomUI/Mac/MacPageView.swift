@@ -8,7 +8,7 @@ import LoomCore
 import LoomCoreAnimationCA
 import LoomNavigation
 
-package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage, LoomChildHost, LoomRowPinSource, LoomPageHolder {
+package final class LoomMacPageView: LoomTextInputView, LoomRuntimeDelegate, LoomFlightPage, LoomChildHost, LoomRowPinSource, LoomPageHolder {
     package weak var page: Page?
     package var session: LoomRustSession
     package var windowAttachment: UInt64 = 0, windowOverlays: [LoomWindowOverlay] = []
@@ -382,7 +382,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     deinit { releaseSlots(); releaseReusableMedia(); releaseShaders(); holdSecureEntry(false) }
 
     package override var isFlipped: Bool { true }
-    package override func makeBackingLayer() -> CALayer { LoomRootLayer() }
+    package override func makeBackingLayer() -> CALayer { session.document.isBlank ? super.makeBackingLayer() : LoomRootLayer() }
     package var allowsHitTest: ((CGPoint) -> Bool)?, claimsHitBeforeSubviews: ((CGPoint) -> Bool)?, claimsUnhandledHit: ((CGPoint) -> Bool)?
     package var hitTestRegions: [CGRect]?, passesThroughNonInteractive = false, passesThroughUnpainted = false
     package override func hitTest(_ point: CGPoint) -> LoomPlatformView? { hostHitTest.map { $0(point) { routedHit(point) } } ?? routedHit(point) }
@@ -419,8 +419,9 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         guard let window else { return super.mouseDownCanMoveWindow }
         return !hitsControl(at: convert(window.mouseLocationOutsideOfEventStream, from: nil)) && super.mouseDownCanMoveWindow
     }
-    package var firstMouse: ((LoomPlatformEvent?) -> Bool)?
-    package override func acceptsFirstMouse(for event: NSEvent?) -> Bool { firstMouse?(event) ?? true }
+    package override weak var documentTextInput: LoomDocumentTextInput? {
+        didSet { layerContentsRedrawPolicy = documentTextInput == nil ? .never : .duringViewResize }
+    }
     package var loomCallOrigin: AnyObject { self }
     package func loomRuntime(_ runtime: LoomRustSession, emitted name: String, args: [LoomApp.Value]) { page?.emit(name, args) }
     package func loomRuntimeNeedsFlush(_ runtime: LoomRustSession) {
@@ -1274,7 +1275,10 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         spellingRevision += 1
         checkSpelling()
     }
-    @objc private func ignoreSpelling(_ item: NSMenuItem) { keep(item) { NSSpellChecker.shared.ignoreWord($0, inSpellDocumentWithTag: Self.spellDocument) } }
+    package override func ignoreSpelling(_ sender: Any?) {
+        guard documentTextInput == nil, let item = sender as? NSMenuItem else { return super.ignoreSpelling(sender) }
+        keep(item) { NSSpellChecker.shared.ignoreWord($0, inSpellDocumentWithTag: Self.spellDocument) }
+    }
     @objc private func learnSpelling(_ item: NSMenuItem) { keep(item) { NSSpellChecker.shared.learnWord($0) } }
     private func switchItems() -> [NSMenuItem] {
         guard shownText(around: NSRange(location: 0, length: 0)) != nil, let switches = LoomPageChecking.app?.read() else { return [] }
@@ -1296,6 +1300,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         return menu.text()
     }
     package override func menu(for event: NSEvent) -> NSMenu? {
+        guard documentTextInput == nil else { return super.menu(for: event) }
         guard var reply = session.handle?.observe([.string("selectionMenu")]), let count = reply.count(), count > 0 else { return nil }
         let menu = NSMenu()
         (spellingItems(at: event) + switchItems()).forEach(menu.addItem)
@@ -1408,11 +1413,19 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     }
     package override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
     package override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if let operation = documentTextInput?.dragOperation(sender, at: convert(sender.draggingLocation, from: nil)) { return operation }
         if sender.draggingSource as AnyObject? === self { return takeBack(sender, landing: false) }
         return drop(sender, "over") ? .copy : []
     }
-    package override func draggingExited(_ sender: NSDraggingInfo?) { if let sender { _ = drop(sender, "leave") } }
+    package override func draggingExited(_ sender: NSDraggingInfo?) {
+        documentTextInput?.endDrag()
+        if let sender { _ = drop(sender, "leave") }
+    }
     package override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        if let input = documentTextInput, let handled = input.performDrop(sender, at: convert(sender.draggingLocation, from: nil)) {
+            input.endDrag()
+            return handled
+        }
         guard sender.draggingSource as AnyObject? === self else { return drop(sender, "land") }
         _ = takeBack(sender, landing: true)
         draggedText = nil
@@ -1420,17 +1433,20 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     }
 }
 
-extension LoomMacPageView: NSServicesMenuRequestor, NSDraggingSource {
+extension LoomMacPageView: NSDraggingSource {
     package override func validRequestor(forSendType sendType: NSPasteboard.PasteboardType?, returnType: NSPasteboard.PasteboardType?) -> Any? {
+        guard documentTextInput == nil else { return super.validRequestor(forSendType: sendType, returnType: returnType) }
         let takes = LoomTextKitEditor.serviceTypes.contains
         if let text = selectedText, LoomTextService.isAccepted(sends: sendType.map(takes), returns: returnType.map(takes), hasSelection: !text.isEmpty, isEditable: true) { return self }
         return super.validRequestor(forSendType: sendType, returnType: returnType)
     }
-    package func writeSelection(to pboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
+    package override func writeSelection(to pboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
+        guard documentTextInput == nil else { return super.writeSelection(to: pboard, types: types) }
         guard let text = selectedText, !text.isEmpty else { return false }
         return LoomTextKitEditor.writeService(NSAttributedString(string: text), to: pboard, types: types)
     }
-    package func readSelection(from pboard: NSPasteboard) -> Bool {
+    package override func readSelection(from pboard: NSPasteboard) -> Bool {
+        guard documentTextInput == nil else { return super.readSelection(from: pboard) }
         guard selectedText != nil, let text = pboard.string(forType: .string) else { return false }
         insertText(text, replacementRange: selectedRange())
         return true
@@ -1451,7 +1467,7 @@ extension LoomMacPageView: LoomHitRoutingHost, LoomOverlayEffectHost, LoomBusyHo
     }
 }
 
-extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextInputClient, NSTextContent, WindowTextEditor, NSUserInterfaceValidations {
+extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextContent {
     package var selectedPageText: (id: String, range: NSRange, text: String)? {
         guard var reply = session.handle?.observe([.string("selectionCopy"), .bool(true)]),
               let id = reply.text(), let start = reply.count(), let text = reply.text() else { return nil }
@@ -1460,7 +1476,7 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextInp
     package func clearTextSelection(inID id: String) {
         if session.handle?.observe([.string("selectionCopy"), .string(id), .bool(true)])?.firstFlag == true { needsLayout = true }
     }
-    package var isEditable: Bool { editing != nil }
+    package override var isEditable: Bool { super.isEditable || editing != nil }
     private var firstEditor: UInt64? {
         guard page?.closed == false, NodeKind.pageEditors.contains(where: session.document.has),
               var reply = session.handle?.observe([.string("firstEditor")]) else { return nil }
@@ -1578,6 +1594,7 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextInp
 
     package override func keyDown(with event: NSEvent) {
         guard allowsKeys else { return }
+        if documentTextInput != nil { return super.keyDown(with: event) }
         updateNow()
         if let edit = editing {
             if !hasMarkedText() {
@@ -1612,9 +1629,15 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextInp
         if copyText?(text) != true { putText(text) }
     }
 
-    package override func doCommand(by selector: Selector) { if !command(selector) { super.doCommand(by: selector) } }
-    package override func tryToPerform(_ action: Selector, with object: Any?) -> Bool { command(action) || super.tryToPerform(action, with: object) }
-    package func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+    private static let ownActions = Set(["cut:", "paste:", "undo:", "redo:", "delete:", "ignoreSpelling:"].map(NSSelectorFromString))
+    package override func responds(to action: Selector!) -> Bool {
+        documentTextInput == nil && action.map(Self.ownActions.contains) == true || super.responds(to: action)
+    }
+    @discardableResult override func runCommand(_ action: Selector, sender: Any?) -> Bool {
+        documentTextInput == nil ? command(action) : super.runCommand(action, sender: sender)
+    }
+    package override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        guard documentTextInput == nil else { return super.validateUserInterfaceItem(item) }
         guard let selector = item.action else { return false }
         guard let id = editing?.id else {
             return selector == #selector(copy(_:)) && (hostedTextSelection?.hasSelection() ?? (session.handle?.observe([.string("selectionMenu")]) != nil))
@@ -1622,38 +1645,39 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextInp
         var reply = session.handle?.observe([.string("editing"), id, .string(NSStringFromSelector(selector))])
         return reply?.byte() == 1
     }
-    @objc func cut(_ sender: Any?) { command(#selector(cut(_:))) }
-    @objc func copy(_ sender: Any?) { command(#selector(copy(_:))) }
-    @objc func paste(_ sender: Any?) { command(#selector(NSText.paste(_:))) }
-    @objc func undo(_ sender: Any?) { command(#selector(undo(_:))) }
-    @objc func redo(_ sender: Any?) { command(#selector(redo(_:))) }
-    @objc(delete:) func deleteSelection(_ sender: Any?) { command(#selector(deleteSelection(_:))) }
-    package override func selectAll(_ sender: Any?) { command(#selector(selectAll(_:))) }
+    @objc func copy(_ sender: Any?) { runCommand(#selector(copy(_:)), sender: sender) }
 
-    package func insertText(_ string: Any, replacementRange: NSRange) { edit(string, replacementRange) }
-    package func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) { edit(string, replacementRange, marking: selectedRange) }
-    package func unmarkText() {
+    package override func insertText(_ string: Any, replacementRange: NSRange) {
+        guard documentTextInput == nil else { return super.insertText(string, replacementRange: replacementRange) }
+        edit(string, replacementRange)
+    }
+    package override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        guard documentTextInput == nil else { return super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange) }
+        edit(string, replacementRange, marking: selectedRange)
+    }
+    package override func unmarkText() {
+        super.unmarkText()
         if let composition { send([.int(15)], editor: composition) }
         composition = nil
     }
-    package func validAttributesForMarkedText() -> [NSAttributedString.Key] { [] }
     private var ranges: (selected: NSRange, marked: NSRange)? {
         guard var reply = editing?.body, reply.text() != nil, reply.count() != nil,
               let anchor = reply.count(), let caret = reply.count(), let from = reply.count(), let to = reply.count(), to >= from else { return nil }
         return (NSRange(location: min(anchor, caret), length: abs(caret - anchor)),
                 NSRange(location: from == UInt32.max ? NSNotFound : from, length: to - from))
     }
-    package func hasMarkedText() -> Bool { markedRange().location != NSNotFound }
-    package func markedRange() -> NSRange { ranges?.marked ?? NSRange(location: NSNotFound, length: 0) }
-    package func selectedRange() -> NSRange { ranges?.selected ?? NSRange(location: NSNotFound, length: 0) }
-    package func attributedSubstring(forProposedRange range: NSRange, actualRange: NSRangePointer?) -> NSAttributedString? {
+    package override func markedRange() -> NSRange { ranges?.marked ?? super.markedRange() }
+    package override func selectedRange() -> NSRange { ranges?.selected ?? super.selectedRange() }
+    package override func attributedSubstring(forProposedRange range: NSRange, actualRange: NSRangePointer?) -> NSAttributedString? {
+        guard documentTextInput == nil else { return super.attributedSubstring(forProposedRange: range, actualRange: actualRange) }
         guard let id = editing?.id, let span = Range(range),
               var reply = session.handle?.observe([.string("editing"), id, .string("substring"), .int(span.lowerBound), .int(span.upperBound)]),
               let location = reply.count(), let length = reply.count(), let text = reply.text() else { return nil }
         actualRange?.pointee = NSRange(location: location, length: length)
         return NSAttributedString(string: text)
     }
-    package func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect {
+    package override func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect {
+        guard documentTextInput == nil else { return super.firstRect(forCharacterRange: range, actualRange: actualRange) }
         guard let window, let span = Range(range), let id = editing?.id, let handle = session.handle else { return .zero }
         var reply = handle.observe([.string("editing"), id, .int(span.lowerBound), .int(span.upperBound)])
         if reply == nil { reply = handle.observe([.string("editing"), id, .string("bounds")]) }
@@ -1663,7 +1687,8 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextInp
         } else { actualRange?.pointee = range }
         return window.convertToScreen(convert(box, to: nil))
     }
-    package func characterIndex(for screenPoint: NSPoint) -> Int {
+    package override func characterIndex(for screenPoint: NSPoint) -> Int {
+        guard documentTextInput == nil else { return super.characterIndex(for: screenPoint) }
         guard let window, let id = editing?.id else { return NSNotFound }
         let p = convert(window.convertPoint(fromScreen: screenPoint), from: nil)
         var reply = session.handle?.observe([.string("editing"), id, .double(p.x), .double(p.y), .null])

@@ -7,7 +7,7 @@ final class TextKitEditorHostingTests: XCTestCase {
     private let notFound = NSRange(location: NSNotFound, length: 0)
     private let font = NSFont.systemFont(ofSize: 13)
 
-    private func makeEditor(width: CGFloat = 300, height: CGFloat = 200, container: NSTextContainer? = nil) -> (editor: LoomTextKitEditor, view: LoomView, window: NSWindow) { textKitEditor(CGSize(width: width, height: height), font: font, container: container) }
+    private func makeEditor(width: CGFloat = 300, height: CGFloat = 200, container: NSTextContainer? = nil) -> (editor: LoomTextKitEditor, view: LoomMacPageView, window: NSWindow) { textKitEditor(CGSize(width: width, height: height), font: font, container: container) }
 
     private func press(_ view: NSView, at point: CGPoint, in window: NSWindow) throws -> NSEvent {
         try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: view.convert(point, to: nil), modifierFlags: [], timestamp: 0,

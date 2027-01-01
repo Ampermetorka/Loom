@@ -6,7 +6,7 @@ import XCTest
 final class TextKitEditorHostHookTests: XCTestCase {
     private let notFound = NSRange(location: NSNotFound, length: 0)
 
-    private func makeEditor(container: NSTextContainer? = nil) -> (editor: LoomTextKitEditor, view: LoomView, window: NSWindow) { textKitEditor(CGSize(width: 300, height: 200), font: NSFont.systemFont(ofSize: 13), container: container) }
+    private func makeEditor(container: NSTextContainer? = nil) -> (editor: LoomTextKitEditor, view: LoomMacPageView, window: NSWindow) { textKitEditor(CGSize(width: 300, height: 200), font: NSFont.systemFont(ofSize: 13), container: container) }
 
     func testAHostTextContainerShapesTheLinesAndSeesStorageEdits() {
         let container = NSTextContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
