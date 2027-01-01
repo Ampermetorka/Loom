@@ -667,7 +667,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     package var backgroundToken: String { didSet { paintBackground() } }
     private func paintBackground() { display.backgroundColor = text.theme.colorOrNil(.token(backgroundToken)) }
 
-    private let themeListeners = LoomThemeListeners()
+    let themeListeners = LoomThemeListeners()
     package var loomBackingScale: LoomApp.Value { .double(text.scale) }
     package func notifyThemeListeners() { themeListeners.notify() }
     package weak var scaleController: LoomWindowScale?
