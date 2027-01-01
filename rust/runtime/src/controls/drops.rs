@@ -360,6 +360,10 @@ impl DropTargets {
             self.pause();
             return;
         };
+        if target.control.busy {
+            self.rest();
+            return;
+        }
         let Some(scroll) = target.scroll else {
             self.pause();
             return;

@@ -4821,7 +4821,10 @@ impl<'doc> Page<'doc> {
             else {
                 return Ok(());
             };
-            let moved = if let Some(e) = page.layout.live(pending.list).filter(|&e| !page.layout.is_hidden(e)) {
+            let moved = if let Some(e) = page.layout.live(pending.list).filter(|&e| !page.layout.is_hidden(e))
+                && let Some(instance) = page.layout.instance(e)
+                && !access::waits(&page.session, instance)?
+            {
                 page.layout.cancel_scroll(e);
                 page.slides.stop(pending.list);
                 let moved = page.layout.follow_scroll(e, pending.step);

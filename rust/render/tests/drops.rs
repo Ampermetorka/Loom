@@ -593,3 +593,58 @@ fn an_app_drag_is_followed_over_the_whole_list_but_taken_only_where_it_lands() {
     assert!(drop_at(&mut p, 50., 50., &app_drag()));
     assert_eq!(seen(&p), "in drop token out");
 }
+
+#[test]
+fn a_busy_scroll_view_stops_a_pending_file_drag_autoscroll() {
+    let offset = |p: &Page<'_>| {
+        let s = p.snapshot().unwrap();
+        let at = (0..s.session.instances().len()).find(|&i| s.layout.instance_has_id(s.session, i as u32, "list").unwrap()).unwrap();
+        s.layout.layout.tree.offset(s.layout.element(at).unwrap()).y
+    };
+    for (inner, outer, sibling, stops) in [(".busy(wait)", "", "", true), ("", ".busy(wait)", "", true), ("", "", "Rect().frame(width: 1, height: 1).busy(wait)", false)] {
+        for notified in [false, true] {
+            let source = format!(r#"state seen = ""
+                state wait = false
+                ZStack(alignment: .topLeading) {{
+                    {sibling}
+                    ZStack(alignment: .topLeading) {{
+                        ScrollView {{
+                            VStack(spacing: 0) {{
+                                for i in range(12) key i {{
+                                    Rect().frame(width: 100, height: 40).onDrop {{ seen = "drop" }}
+                                }}
+                            }}
+                        }}.frame(width: 100, height: 100).id("list"){inner}
+                    }}{outer}
+                }}.frame(width: 400, height: 300)"#);
+            let mut p = page(&source, Trust::App);
+            let files = files();
+            assert_eq!(offset(&p), 0.);
+            assert!(over(&mut p, 50., 95., &files));
+            p.step(&[Event::Set(SlotId(SWITCH), Input::Bool(true))], &[], Surface { now: 0.1, ..surface() }, &mut Room).unwrap();
+            let scenario = format!("{inner}/{outer}/{sibling} notified={notified}");
+            if notified {
+                assert_eq!(p.drag_over(Point { x: 50., y: 95. }, &files, Surface { now: 0.2, ..surface() }, &mut Room).unwrap(), !stops, "{scenario}");
+                if stops {
+                    assert_eq!(p.own_deadline(), None, "busy list no pending wake: {scenario}");
+                }
+            }
+            p.step(&[], &[], Surface { now: 0.4, ..surface() }, &mut Room).unwrap();
+            p.step(&[], &[], Surface { now: 0.5, ..surface() }, &mut Room).unwrap();
+            let ended = offset(&p);
+            if stops {
+                assert_eq!(ended, 0., "busy list must not scroll: {scenario}");
+                assert_eq!(p.own_deadline(), None, "busy list no pending wake: {scenario}");
+                assert!(!p.drag_over(Point { x: 50., y: 95. }, &files, Surface { now: 0.55, ..surface() }, &mut Room).unwrap(), "busy rejects drops: {scenario}");
+                assert_eq!(p.own_deadline(), None);
+            } else {
+                assert!(ended > 0., "unrelated busy must not cancel scrolling: {scenario}");
+            }
+            p.drag_left(&files, Surface { now: 0.6, ..surface() }, &mut Room).unwrap();
+            p.step(&[Event::Set(SlotId(SWITCH), Input::Bool(false))], &[], Surface { now: 0.7, ..surface() }, &mut Room).unwrap();
+            assert!(p.drag_over(Point { x: 50., y: 95. }, &files, Surface { now: 1., ..surface() }, &mut Room).unwrap());
+            p.step(&[], &[], Surface { now: 1.4, ..surface() }, &mut Room).unwrap();
+            assert!(offset(&p) > ended, "new drag must scroll: {scenario}");
+        }
+    }
+}
