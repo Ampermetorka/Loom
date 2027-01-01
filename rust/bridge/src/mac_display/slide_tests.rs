@@ -219,7 +219,7 @@ fn a_slide_goes_on_from_where_a_scrolled_frame_left_the_rows() {
     for raised in [false, true] {
         let id = open().id;
         scroll_on(page, scroll, true);
-        assert!(super::present_raised(id, page, 2., raised, 1, keep_layers).is_some());
+        assert!(super::present_raised(id, page, 2., raised, 3, keep_layers).is_some());
         let mut kept = 0;
         for by in [7_i64, 9, -12, 15, -4, -10, 6] {
             let mut packet = motion_tests::packet(None, Some(scroll));
@@ -227,15 +227,15 @@ fn a_slide_goes_on_from_where_a_scrolled_frame_left_the_rows() {
             packet[end..].copy_from_slice(&by.to_le_bytes());
             packet[60] = 16;
             assert_eq!(step(page, Some(&packet), Output::Host).state, crate::DONE);
-            assert!(super::present_raised(id, page, 2., raised, 1, keep_layers).is_some());
+            assert!(super::present_raised(id, page, 2., raised, 3, keep_layers).is_some());
             let state = crate::find::<Mutex<Presenter>>(id).unwrap();
             kept += usize::from(state.lock().unwrap().slide.as_ref().is_some_and(|plan| plan.slid.is_some()));
             let other = open().id;
-            assert!(super::present_raised(other, page, 2., raised, 2, keep_layers).is_some());
-            let drawn = layers_on_page(other, 2);
+            assert!(super::present_raised(other, page, 2., raised, 4, keep_layers).is_some());
+            let drawn = layers_on_page(other, 4);
             for distance in [3., -2., 0.] {
-                if slide::slide(id, page, scroll, distance, 2., 1, keep_layers) != Some(true) { continue }
-                for (key, frame) in layers_on_page(id, 1).iter().filter(|(_, frame)| matches!(frame[2], 40. | 116.)) {
+                if slide::slide(id, page, scroll, distance, 2., 3, keep_layers) != Some(true) { continue }
+                for (key, frame) in layers_on_page(id, 3).iter().filter(|(_, frame)| matches!(frame[2], 40. | 116.)) {
                     if let Some(new) = drawn.get(key) {
                         assert_eq!(frame[1], new[1] - distance, "raised {raised}, {by}, {distance}");
                     }
