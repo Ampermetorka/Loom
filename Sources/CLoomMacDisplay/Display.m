@@ -3647,7 +3647,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
 - (BOOL)advanceTo:(CFTimeInterval)time {
     uint32_t result = loom_ca_present(_handle,_presentingPage,_backing,(uintptr_t)(__bridge void *)self,apply,time);
     if ((result & 3) == 1 && _afterPresent) _afterPresent();
-    if (result & 4) return NO;
+    if (result & 4) return (result & 8) != 0;
     if (result == 2) _fallbackReason = @"Cannot advance the Mac page";
     if (_wantsFrames) _wantsFrames(NO);
     return (result & 8) != 0;

@@ -223,6 +223,45 @@ fn what_a_display_tick_writes_reaches_the_host_with_the_next_render() {
 }
 
 #[test]
+fn a_picture_brought_by_a_tick_of_a_running_clock_asks_for_one_render() {
+    use crate::mac_display::{Sink, open_with_controls};
+    static SENT: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
+    extern "C" fn pictures(_: usize, event: u32, _: u64, _: u64, _: u32, style: &crate::mac_display::Style, _: *const u8, _: usize, _: *const u64, _: usize) -> bool {
+        use crate::mac_display::slide_tests::{flags, kind};
+        if event == 2 && kind(style) == 10 { SENT.lock().unwrap().push(flags(style) >> 31) }
+        true
+    }
+    let document = motion_tests::test_document(r#"import time
+        state ms = 0 from time.frame(0, 0, true, true)
+        VStack { if ms > 200 { Image("never").frame(width: 40, height: 40) } if ms > 2000 { Image("later").frame(width: 40, height: 40) } }"#);
+    let page = host::tests::hosted_document(&document, 1);
+    let display = open_with_controls(true).id;
+    let sink: Sink = pictures;
+    let show = |now| crate::border::loom_ca_present(display, page, 2., 0, Some(sink), now);
+    let surface = list(&[300, 300, 0, 1, 2, 1 << 25, 0, 1].map(int));
+    ask(page, &[text("render"), surface, list(&[])]).unwrap();
+    assert_eq!(show(0.) & 12, 4);
+    assert_eq!(show(0.1) & 12, 4);
+    assert_eq!(show(0.5) & 12, 12);
+    assert_eq!(show(0.55) & 12, 12);
+    assert_eq!(show(0.) & 12, 4);
+    let mut asked = 0;
+    for at in 0..180 {
+        let told = show(0.6 + f64::from(at) / 60.) & 12;
+        if told == 12 {
+            assert_eq!(show(0.) & 12, 4);
+            asked += 1;
+        } else {
+            assert_eq!(told, 4);
+        }
+    }
+    assert_eq!(asked, 1);
+    assert_eq!(*SENT.lock().unwrap(), [1, 0, 1, 0]);
+    assert!(crate::free(page));
+    assert!(crate::free(display));
+}
+
+#[test]
 fn flat_tabs_do_not_enable_the_switch_lens() {
     for (flags, raised) in [(0, false), (2048, false), (1048576, true), (1048576 | 2048, true)] {
         let settings = [200, 100, 0, 1, 1, flags, 0, 0].map(Input::Int);
