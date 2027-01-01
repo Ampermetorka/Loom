@@ -79,10 +79,9 @@ typedef struct {
 } LoomTextGlyph;
 bool loom_ink_begin(void);
 void loom_ink_end(void);
-void loom_text_begin(void);
-void loom_text_span(const char *_Nonnull text, const char *_Nonnull family, float size, float weight, uint32_t flags, uint32_t color, float gap, float kern);
-void loom_text_attachment(const char *_Nonnull text, float size, float width, float gap);
-void loom_text_base(const char *_Nonnull family, float size, float weight, uint32_t flags, uint32_t color);
+typedef struct { bool present; float width; } LoomAttachmentWidth;
+void loom_text_begin(const char *_Nullable family, float size, float weight, uint32_t flags, uint32_t color, uint32_t ellipsis);
+void loom_text_span(const char *_Nonnull text, const char *_Nonnull family, float size, float weight, uint32_t flags, uint32_t color, float gap, float kern, LoomAttachmentWidth attachment);
 typedef struct {
     uint32_t start, end, head, tail;
     float width;

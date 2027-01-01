@@ -46,8 +46,8 @@ final class PicturePixels: LoomEditorPictureBackend, LoomInkBackend, LoomContext
             }
             let span = piece.span, face = span.face, borrowed = loom_ink_begin()
             defer { if borrowed { loom_ink_end() } }
-            loom_text_begin()
-            loom_text_span(span.text, face.family, Float(face.size), Float(face.weight), span.flags | face.flags, (piece.ink ?? ink).packed, 0, Float(span.kern))
+            loom_text_begin(nil, 0, 0, 0, 0, .max)
+            loom_text_span(span.text, face.family, Float(face.size), Float(face.weight), span.flags | face.flags, (piece.ink ?? ink).packed, 0, Float(span.kern), LoomAttachmentWidth())
             var row = LoomTextRow()
             row.end = UInt32(span.text.utf8.count)
             let block = loom_text_end_rows(&row, 1)

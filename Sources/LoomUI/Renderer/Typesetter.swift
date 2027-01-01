@@ -69,7 +69,7 @@ final class TextLayout {
         var placed = [LoomLaidQuote](repeating: LoomLaidQuote(), count: quotes.count)
         var answer: LoomLaidText
         repeat {
-            TextBlock.push(key, face: face, ink: Ink(0, 0, 0))
+            TextBlock.push(key, face: face)
             answer = loom_text_lay_lines(ask, quotes, quotes.count, &rows, rows.count, &placed)
             guard Int(answer.lines) > rows.count else { break }
             rows = [LoomLaidLine](repeating: LoomLaidLine(), count: Int(answer.lines))
@@ -126,15 +126,7 @@ public final class TextBlock {
         quotes = layout.boxes.map { QuoteBox(frame: $0.frame, quote: key.quotes[$0.quote].quote, title: titles[$0.quote]) }
         let borrowed = loom_ink_begin()
         defer { if borrowed { loom_ink_end() } }
-        var ink = key.spans.first?.ink ?? Ink(0, 0, 0)
-        if let ellipsisAt = layout.ellipsisAt {
-            var end = 0
-            for span in key.spans {
-                end += span.text.utf16.count
-                if ellipsisAt < end { ink = span.ink; break }
-            }
-        }
-        Self.push(key, face: layout.face, ink: ink)
+        Self.push(key, face: layout.face, ellipsis: layout.ellipsisAt)
         var rows = layout.ranges
         let id = loom_text_end_rows(&rows, rows.count)
         self.id = borrowed ? 0 : id
@@ -142,18 +134,15 @@ public final class TextBlock {
         widths = rows.map { Double($0.width) }
     }
 
-    fileprivate static func push(_ key: Typesetter.Key, face: Face, ink: Ink) {
-        loom_text_begin()
+    fileprivate static func push(_ key: Typesetter.Key, face: Face, ellipsis: Int? = nil) {
+        let ink = key.spans.first?.ink ?? Ink(0, 0, 0)
+        loom_text_begin(face.family, Float(face.size), Float(face.weight), face.flags, ink.packed, ellipsis.map(UInt32.init) ?? .max)
         for span in key.spans {
-            if let width = span.attachment {
-                loom_text_attachment(HostTextShaper.plain(span.text), Float(span.face.size), Float(width), Float(span.gap))
-            } else {
-                let flags = span.legacyStrike ? span.flags & ~4 : span.flags
-                loom_text_span(HostTextShaper.plain(span.text), span.face.family, Float(span.face.size), Float(span.face.weight), flags | span.face.flags,
-                               span.ink.packed, Float(span.gap), Float(span.kern))
-            }
+            let flags = span.legacyStrike ? span.flags & ~4 : span.flags
+            let attachment = LoomAttachmentWidth(present: span.attachment != nil, width: Float(span.attachment ?? 0))
+            loom_text_span(HostTextShaper.plain(span.text), span.face.family, Float(span.face.size), Float(span.face.weight), flags | span.face.flags,
+                           span.ink.packed, Float(span.gap), Float(span.kern), attachment)
         }
-        loom_text_base(face.family, Float(face.size), Float(face.weight), face.flags, ink.packed)
     }
 
     deinit {

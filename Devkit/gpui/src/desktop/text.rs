@@ -464,6 +464,7 @@ pub(in crate::desktop) struct State {
     text: String,
     spans: Vec<Span>,
     base: Option<Style>,
+    ellipsis: Option<usize>,
     rows: Vec<Row>,
     pub(in crate::desktop) clusters: Vec<LoomTextCluster>,
     parts: Vec<LoomTextLevel>,
@@ -2553,13 +2554,32 @@ fn emoji_spot(origin: Point<Pixels>, device: f32) -> Point<Pixels> {
     origin.map(|edge| super::stage::settled_edge(edge, device))
 }
 
-#[ffi_export]
+impl State {
+    fn begin_text(&mut self, base: Option<Style>, ellipsis: Option<usize>) {
+        self.text.clear();
+        self.spans.clear();
+        self.rows.clear();
+        self.base = base;
+        self.ellipsis = ellipsis;
+    }
+}
+
 pub fn loom_text_begin() {
+    STATE.with_borrow_mut(|s| s.begin_text(None, None));
+}
+
+#[ffi_export(rename = "loom_text_begin")]
+pub fn begin_text(
+    family: Option<char_p::Ref<'_>>,
+    size: f32,
+    weight: f32,
+    flags: u32,
+    color: u32,
+    ellipsis: u32,
+) {
+    let base = family.map(|name| text_style(name.to_str(), size, weight, flags, color, 0., 0.));
     STATE.with_borrow_mut(|s| {
-        s.text.clear();
-        s.spans.clear();
-        s.rows.clear();
-        s.base = None;
+        s.begin_text(base, (ellipsis != u32::MAX).then_some(ellipsis as usize))
     });
 }
 
@@ -2592,9 +2612,17 @@ fn is_missing_emoji(c: char) -> bool {
     MISSING.get().or_else(|| system().map(|system| MISSING.get_or_init(|| find(system)))).is_some_and(|missing| missing.binary_search(&c).is_ok())
 }
 
-fn push(text: &str, mut style: Style) {
+fn push(text: &str, mut style: Style, ink: u32) {
     add_fallbacks(&mut style.font, text);
     STATE.with_borrow_mut(|s| {
+        if let Some(at) = s.ellipsis {
+            s.ellipsis = at.checked_sub(text.encode_utf16().count());
+            if s.ellipsis.is_none()
+                && let Some(base) = &mut s.base
+            {
+                base.color = rgba(ink).into();
+            }
+        }
         if text.is_empty() || s.text.len() + text.len() > MAX_TEXT {
             return;
         }
@@ -2708,7 +2736,6 @@ pub(super) fn text_font(family: SharedString, weight: f32, flags: u32, kern: f32
     })
 }
 
-#[ffi_export]
 pub fn loom_text_span(
     text: char_p::Ref<'_>,
     family: char_p::Ref<'_>,
@@ -2719,10 +2746,14 @@ pub fn loom_text_span(
     gap: f32,
     kern: f32,
 ) {
-    push(text.to_str(), text_style(family.to_str(), size, weight, flags, color, gap, kern));
+    push(
+        text.to_str(),
+        text_style(family.to_str(), size, weight, flags, color, gap, kern),
+        color,
+    );
 }
 
-#[ffi_export]
+#[cfg(test)]
 pub fn loom_text_base(family: char_p::Ref<'_>, size: f32, weight: f32, flags: u32, color: u32) {
     let style = text_style(family.to_str(), size, weight, flags, color, 0., 0.);
     STATE.with_borrow_mut(|s| s.base = Some(style));
@@ -2745,15 +2776,23 @@ pub fn loom_text_line(start: u32, end: u32, truncated: bool, head: u32, tail: u3
     });
 }
 
-#[ffi_export]
-pub fn loom_text_attachment(text: char_p::Ref<'_>, size: f32, width: f32, gap: f32) {
-    push_attachment(text.to_str(), size, width, gap);
-}
-
-fn push_attachment(text: &str, size: f32, width: f32, gap: f32) {
-    push(
-        text,
-        Style {
+#[ffi_export(rename = "loom_text_span")]
+pub fn add_span(
+    text: char_p::Ref<'_>,
+    family: char_p::Ref<'_>,
+    size: f32,
+    weight: f32,
+    flags: u32,
+    color: u32,
+    gap: f32,
+    kern: f32,
+    attachment: repr_c::TaggedOption<f32>,
+) {
+    let style = match attachment {
+        repr_c::TaggedOption::None => {
+            text_style(family.to_str(), size, weight, flags, color, gap, kern)
+        }
+        repr_c::TaggedOption::Some(width) => Style {
             font: font(".SystemUIFont"),
             size: finite(size).clamp(1., 400.),
             color: rgba(0).into(),
@@ -2765,7 +2804,8 @@ fn push_attachment(text: &str, size: f32, width: f32, gap: f32) {
             raw_flags: 0,
             asked: Default::default(),
         },
-    );
+    };
+    push(text.to_str(), style, color);
 }
 
 fn finish_block(s: &mut State, system: Rc<WindowTextSystem>, base: Style, known_miss: Option<u64>) -> u32 {
@@ -4485,6 +4525,103 @@ pub mod tests {
     }
 
     #[test]
+    fn the_cut_uses_the_ink_at_its_utf16_position_even_on_an_attachment() {
+        install_bundled();
+        let family = c".SystemUIFont";
+        let red = 0xff0000ff;
+        let green = 0x00ff00ff;
+        let blue = 0x0000ffff;
+        for (index, expected) in [
+            (0, red),
+            (1, red),
+            (2, green),
+            (3, blue),
+            (4, blue),
+            (5, red),
+            (u32::MAX, red),
+        ] {
+            begin_text(Some(family.into()), 18., 700., 0, red, index);
+            add_span(
+                c"🙂".into(),
+                family.into(),
+                14.,
+                400.,
+                0,
+                red,
+                0.,
+                0.,
+                None.into(),
+            );
+            add_span(
+                c"*".into(),
+                family.into(),
+                14.,
+                400.,
+                7,
+                green,
+                2.,
+                3.,
+                Some(21.).into(),
+            );
+            add_span(
+                c"e\u{301}".into(),
+                family.into(),
+                14.,
+                400.,
+                0,
+                blue,
+                0.,
+                0.,
+                None.into(),
+            );
+            let mut rows = [LoomTextRow {
+                end: 8,
+                head: 5,
+                tail: 8,
+                cut: true,
+                ..Default::default()
+            }];
+            let id = end_rows(rows.as_mut_slice().into());
+            let kept = block(id).unwrap();
+            let source = kept.source.as_ref().unwrap();
+            assert_eq!(source.base.color, Hsla::from(rgba(expected)));
+            assert_eq!(source.base.size, 18.);
+            assert_eq!(source.base.asked.1, 700.);
+            assert_eq!(source.spans[1].range, 4..5);
+            let attached = &source.spans[1].style;
+            assert_eq!(attached.attachment, Some(21.));
+            assert_eq!(attached.gap, 2.);
+            assert_eq!(attached.kern, 0.);
+            assert_eq!(attached.color, Hsla::from(rgba(0)));
+            assert!(!attached.strike && !attached.underline);
+            assert_eq!(rows[0].width, kept.lines[0].width);
+            loom_text_free(id);
+        }
+        begin_text(None, 0., 0., 0, 0, u32::MAX);
+        add_span(
+            c"p".into(),
+            family.into(),
+            15.,
+            500.,
+            2,
+            blue,
+            0.,
+            1.,
+            None.into(),
+        );
+        let mut rows = [LoomTextRow {
+            end: 1,
+            ..Default::default()
+        }];
+        let id = end_rows(rows.as_mut_slice().into());
+        let picture = block(id).unwrap();
+        let source = picture.source.as_ref().unwrap();
+        assert!(source.base == source.spans[0].style);
+        loom_text_free(id);
+        reset();
+    }
+
+    #[test]
     fn submitted_rows_report_every_visual_interval_in_one_answer() {
         install_bundled();
         let sample = c"one שלום two\nend   ";
@@ -5103,7 +5240,7 @@ pub mod tests {
     fn laid_out(parts: &[(&str, Style)], base: &Style, rows: &[Row]) -> u32 {
         loom_text_begin();
         for (part, style) in parts {
-            push(part, style.clone());
+            push(part, style.clone(), 0);
         }
         STATE.with_borrow_mut(|s| (s.base, s.rows) = (Some(base.clone()), rows.to_vec()));
         loom_text_end()
