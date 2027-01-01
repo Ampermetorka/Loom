@@ -623,7 +623,7 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
 
     func didBindLazyRowResources() { syncLazyRowHostTextPolicy() }
 
-    public func reload(context: LoomUIContext, document: Document, bindLazyRowResources: ((LoomView) -> Void)? = nil) {
+    public func reload(context: LoomUIContext, document: Document, bindLazyRowResources: ((LoomView) -> Void)?) {
         guard runtime.document != document else {
             if Self.isReplacingAppearance { update(theme: context); applyPendingTheme(); updateNow() }
             return
