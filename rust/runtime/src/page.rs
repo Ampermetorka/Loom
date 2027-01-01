@@ -5970,7 +5970,6 @@ impl<'doc> Page<'doc> {
                 && let Some(node) = self.session.instances().get(instance as usize)
                 && matches!(Kind::from_code(node.kind), Some(Kind::TextField | Kind::SearchField | Kind::TokenField))
                 && let Some(props) = node.properties.slice(self.session.properties())
-                && !props.iter().any(|p| p.key == crate::controls::field_label::SECRET_FIELD)
             {
                 let text = self.layout.content(&self.session, instance)?.0;
                 let (multiline, secure, limit) = typing_lines(&self.session, node.kind, props);

@@ -440,6 +440,37 @@ final class MacPagePrivateInputTests: XCTestCase, PageEvents {
         }
     }
 
+    func testTabTakesTheKeysToTheNextPrivateField() throws {
+        try open("""
+            state pin = ""
+            state name = ""
+            VStack {
+                TextField("Password", text: $pin).secure().frame(width: 200, height: 30).id("masked")
+                TextField("Named").secretField("auth.pin").frame(width: 200, height: 30).id("named")
+                CodeField(count: 5).secretField("auth.code").frame(width: 200, height: 40).id("code")
+                TextField("Name", text: $name).frame(width: 200, height: 30).id("name")
+            }
+            """) { host, _, _ in
+            let named = host.secretField("auth.pin"), code = host.secretField("auth.code")
+            func texts() -> [String] { [host.session.value(of: "pin")?.asString ?? "", named.text, code.text, host.session.value(of: "name")?.asString ?? ""] }
+            XCTAssertTrue(host.focusField(id: "masked", selectAll: false))
+            type("12", host)
+            for (command, text, all) in [
+                (#selector(NSResponder.insertTab(_:)), "34", ["12", "34", "", ""]),
+                (#selector(NSResponder.insertTab(_:)), "56", ["12", "34", "56", ""]),
+                (#selector(NSResponder.insertTab(_:)), "78", ["12", "34", "56", "78"]),
+                (#selector(NSResponder.insertBacktab(_:)), "9", ["12", "34", "569", "78"]),
+                (#selector(NSResponder.insertBacktab(_:)), "0", ["12", "0", "569", "78"]),
+                (#selector(NSResponder.insertBacktab(_:)), "1", ["1", "0", "569", "78"]),
+            ] {
+                host.doCommand(by: command)
+                type(text, host)
+                XCTAssertEqual(texts(), all)
+            }
+            XCTAssertFalse(everything(host).contains("569"))
+        }
+    }
+
     func testAFreedViewGivesTheKeyboardBack() throws {
         weak var gone: LoomMacPageView?
         try autoreleasepool {
