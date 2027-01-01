@@ -138,7 +138,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     private var focusWatch: NSKeyValueObservation?
     private let releasedNatives = NSHashTable<Element>.weakObjects()
     private var tracking: [NSTrackingArea] = [], hovers = false
-    private var owesAppearance = false
+    private var owesAppearance = true
     package override var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
         didSet {
             guard userInterfaceLayoutDirection != oldValue else { return }
@@ -166,11 +166,13 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     var busyAnnouncement = LoomBusyAnnouncement(), busyAnnouncer: ((String) -> Void)?
     var hasBusyElement: Bool { session.handle?.motion.map { $0.flags & 2 != 0 } == true }
 
+    private let usesContextInk: Bool
     init(page: Page, document: Document, context: LoomUIContext, values: [String: LoomApp.Value], frame: CGRect, images: LoomImageSource?,
-         media: LoomNativeControlFactory? = nil, mediaMeasure: LoomNativeControlMeasure? = nil, layers: LoomHostedLayerFactory? = nil, source: LoomImageSource? = nil, models: LoomModelAssetSource? = nil, trust: LoomTrust = .app, texts: LoomHostText? = nil) {
+         media: LoomNativeControlFactory? = nil, mediaMeasure: LoomNativeControlMeasure? = nil, layers: LoomHostedLayerFactory? = nil, source: LoomImageSource? = nil, models: LoomModelAssetSource? = nil, trust: LoomTrust = .app, texts: LoomHostText? = nil, usesContextInk: Bool = false) {
         self.page = page
         (imageSource, deliveredImages) = (source, images)
         self.models = models
+        self.usesContextInk = usesContextInk || document.isBlank
         layerFactory = layers
         hostMedia = media
         mediaFactory = document.has(.media) ? media ?? context.makeNativeControl : nil
@@ -554,7 +556,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     }
 
     package override var isFlipped: Bool { true }
-    package override func makeBackingLayer() -> CALayer { session.document.isBlank ? super.makeBackingLayer() : LoomRootLayer() }
+    package override func makeBackingLayer() -> CALayer { usesContextInk ? super.makeBackingLayer() : LoomRootLayer() }
     package var allowsHitTest: ((CGPoint) -> Bool)?, claimsHitBeforeSubviews: ((CGPoint) -> Bool)?, claimsUnhandledHit: ((CGPoint) -> Bool)?
     package var hitTestRegions: [CGRect]?, passesThroughNonInteractive = false, passesThroughUnpainted = false
     package override func hitTest(_ point: CGPoint) -> LoomPlatformView? { hostHitTest.map { $0(point) { routedHit(point) } } ?? routedHit(point) }
@@ -631,7 +633,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     package func reload(context: LoomUIContext, document: Document) {
         guard let next = try? Page("reload", Destination { [self] page, _, values, _ in
             try replace(document, on: page, context: context, values: values, images: deliveredImages); try page.attach(session)
-        }, LoomReloadState.slots(of: session), .init(), LoomStandalonePageEvents.shared) else { return }
+        }, LoomReloadState.slots(of: session), .init(), nil) else { return }
         ownedPage?.close(); ownedPage = next
         if trust == .app || playbackActive { session.activateSources() }
         updateNow()
@@ -659,7 +661,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     package func notifyThemeListeners() { themeListeners.notify() }
     package weak var scaleController: LoomWindowScale?
     package var isRescaling: Bool { get { renderer.rescaling } set { renderer.rescaling = newValue } }
-    package var renderMargins: (create: CGFloat, keep: CGFloat) = (0, 0)
+    package var renderMargins: (create: CGFloat, keep: CGFloat) { get { renderer.renderMargins } set { renderer.renderMargins = newValue } }
     package private(set) var renderPasses = 0
     package var isCommitted: Bool { renderPasses > 0 }
     package var hostedAccessibilityList: LoomHostedAccessibilityList?
@@ -740,6 +742,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         session.stepFollower?.willStep()
         watchFocus()
         windowAttachment &+= 1; onWindowChange?(.attachment(window))
+        observeVisibleRect()
     }
     private func watchFocus() {
         focusWatch = makeHostField == nil ? nil : window?.observe(\.firstResponder) { [weak self] _, _ in
@@ -1014,11 +1017,6 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     }
 
     package var traceFrame: ((LoomMacPageView) -> Void)?
-
-    package func snapshotImage(scale: CGFloat) -> LoomPixelImage? {
-        updateNow()
-        return layer.flatMap { LoomLayerSnapshot.image(of: $0.sublayers ?? [], in: bounds, relativeTo: $0, scale: scale) }
-    }
 
     package func artworkImage(source: String, scale: CGFloat) -> LoomPixelImage? {
         updateNow()

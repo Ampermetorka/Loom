@@ -13,9 +13,9 @@ extension LoomHostView {
     }
 }
 
-extension LoomView {
-    func capture(scale: CGFloat) -> LoomPixelImage? { LoomViewPicture.image(of: self, in: bounds, scale: scale) }
+extension LoomPageView { func capture(scale: CGFloat) -> LoomPixelImage? { LoomViewPicture.image(of: self, in: bounds, scale: scale) } }
 
+extension LoomView {
     fileprivate func isDrawnAlone(_ element: Element) -> Bool { element.kind == .image && !element.hasChildren && !hostsContent(of: element) }
 
     func interactionPicture(of element: Element) -> LoomInteractionPicture<LoomPixelImage> {

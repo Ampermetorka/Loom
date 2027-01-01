@@ -180,9 +180,9 @@ open class LoomLayerSlot {
 private final class LoomSlotMask: CAGradientLayer {}
 
 public enum LoomSlotSurface {
-    public static func apply(_ element: Element, to view: LoomHost) {
+    public static func apply(_ style: ElementStyle, to view: LoomHost) {
         guard let view = view.appKitView, let layer = view.layer else { return }
-        let plan = LoomSlotSurfacePlan(element.style)
+        let plan = LoomSlotSurfacePlan(style)
         let selected = plan.corners.map { CACornerMask(rawValue: $0.mask) } ?? LoomCornerRadii.all
         if layer.maskedCorners != selected { layer.maskedCorners = selected }
         if layer.cornerRadius != plan.cornerRadius { layer.cornerRadius = plan.cornerRadius }
