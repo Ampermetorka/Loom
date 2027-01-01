@@ -3177,7 +3177,7 @@ impl Presenter {
                     let frame = snap_frame(frame);
                     style.kind = 4;
                     style.rect(frame);
-                    let glass = !sample.disc && labels.as_ref().is_some_and(|h| h.glass_waves());
+                    let glass = !sample.disc && labels.as_deref_mut().is_some_and(|h| h.glass_waves());
                     let rim = glass.then_some(if s.layout.theme.dark { 0.135 } else { 0.3 });
                     let (children, count) = wave::layers(sample, frame, node.identity, node.instance, rim, &mut tree, &mut reserve)?;
                     node.children = children;

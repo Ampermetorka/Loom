@@ -271,3 +271,24 @@ fn only_a_moving_bar_is_glass_and_only_when_the_host_allows_it() {
     assert_eq!(drawn(17, false, "disc: 60"), (3, false, false, None));
     assert_eq!(drawn(17, false, "flat: true"), (0, false, false, None));
 }
+
+#[test]
+fn a_wave_keeps_its_glass_in_a_frame_of_the_display_link() {
+    use super::Presenter;
+    use crate::page::{Output, host, motion_tests, step, with_display};
+
+    let id = host::tests::hosted_document(
+        &motion_tests::test_document("VStack { GlassWave(level: 0.5, seed: 5, rest: 32).frame(width: 200, height: 120) }"),
+        17,
+    );
+    assert_ne!(step(id, Some(&motion_tests::packet(None, None)), Output::Host).state, crate::FAILED);
+    let mut presenter = Presenter::default();
+    presenter.direct_controls = true;
+    for tick in [false, true] {
+        host::DISPLAY_TICK.set(tick);
+        let tree = with_display(id, |s, labels| presenter.collect_frame(s, 2., &mut None, Some(labels))).flatten();
+        host::DISPLAY_TICK.set(false);
+        assert!(tree.unwrap().nodes.iter().any(|(_, n)| n.name == "multiplyBlendMode"), "tick {tick}");
+    }
+    assert!(crate::free(id));
+}

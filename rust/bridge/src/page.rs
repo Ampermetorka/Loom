@@ -697,6 +697,7 @@ fn bytes_hash(line_limit: i64, bytes: &[u8]) -> u64 {
 pub struct Hosted {
     asker: host::Asker,
     library: Option<std::sync::Arc<library::Library>>,
+    glass_waves: bool,
     raw_inputs: bool,
     context: Option<(u64, Grid, bool, bool, FieldHost)>,
     bytes: usize,
@@ -723,6 +724,7 @@ impl Hosted {
         Self {
             asker,
             library: None,
+            glass_waves: false,
             raw_inputs,
             context: None,
             bytes: 0,
@@ -2046,9 +2048,10 @@ impl ControlResources<'_> {
         self.next = 0;
     }
 
-    pub(crate) fn glass_waves(&self) -> bool {
-        self.hosted.as_ref().is_some_and(|host| {
-            host.asker.ask_with(host::GLASS_WAVES, &mut Vec::new(), |bytes| Some(bytes == [1])).unwrap_or(false)
+    pub(crate) fn glass_waves(&mut self) -> bool {
+        self.hosted.as_mut().is_some_and(|host| {
+            if let Some(allowed) = host.asker.ask_with(host::GLASS_WAVES, &mut Vec::new(), |bytes| Some(bytes == [1])) { host.glass_waves = allowed; }
+            host.glass_waves
         })
     }
 
