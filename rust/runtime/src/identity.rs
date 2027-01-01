@@ -142,24 +142,33 @@ fn encode(
 }
 
 struct Known {
-    parent: Option<(u32, InstanceId)>,
+    parent: InstanceId,
+    parent_index: u32,
     node: NodeId,
-    row: Option<(u32, u32)>,
+    row: std::ops::Range<u32>,
     identity: InstanceId,
     origin: u32,
     next_same: u32,
 }
 
 impl Known {
+    fn parent(&self) -> Option<InstanceId> {
+        (self.parent_index != u32::MAX).then_some(self.parent)
+    }
+
+    fn row<'a>(&self, keys: &'a [u8]) -> Option<&'a [u8]> {
+        (!self.row.is_empty()).then(|| &keys[self.row.start as usize..self.row.end as usize])
+    }
+
     fn matches(&self, parent: Option<InstanceId>, node: NodeId, row: Option<&[u8]>, keys: &[u8]) -> bool {
-        self.parent.map(|p| p.1) == parent
+        self.parent() == parent
             && self.node == node
-            && self.row.map(|(start, end)| &keys[start as usize..end as usize]) == row
+            && self.row(keys) == row
     }
 }
 
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(size_of::<Known>() <= 56 && size_of::<MovedEntry>() <= 16);
+const _: () = assert!(size_of::<Known>() <= 40 && size_of::<MovedEntry>() <= 16);
 
 struct WaitingEntry {
     start: u32,
@@ -256,6 +265,31 @@ impl Identities {
         Some(self)
     }
 
+    fn remember(
+        &mut self,
+        item: &Instance,
+        origin: u32,
+        parent: Option<(u32, InstanceId)>,
+        values: Values<'_>,
+        left: &mut usize,
+    ) -> Result<()> {
+        let start = self.keys.len() as u32;
+        if let Some(key) = item.row_key {
+            encode(values, key, &mut self.keys, left, 0)?;
+        }
+        let (parent_index, parent) = parent.unwrap_or((u32::MAX, InstanceId::default()));
+        self.known.push(Known {
+            parent,
+            parent_index,
+            node: item.node,
+            row: start..self.keys.len() as u32,
+            identity: item.identity,
+            origin,
+            next_same: u32::MAX,
+        });
+        Ok(())
+    }
+
     pub(crate) fn resume(
         next: u64,
         prior: &[Instance],
@@ -267,22 +301,8 @@ impl Identities {
         ids.known.reserve(prior.len());
         let mut left = STATE_BYTES;
         for (origin, i) in prior.iter().enumerate() {
-            let row = match i.row_key {
-                Some(key) => {
-                    let start = ids.keys.len() as u32;
-                    encode(values, key, &mut ids.keys, &mut left, 0)?;
-                    Some((start, ids.keys.len() as u32))
-                }
-                None => None,
-            };
-            ids.known.push(Known {
-                parent: i.parent.map(|p| (p, prior[p as usize].identity)),
-                node: i.node,
-                row,
-                identity: i.identity,
-                origin: origin as u32,
-                next_same: u32::MAX,
-            });
+            let parent = i.parent.map(|p| (p, prior[p as usize].identity));
+            ids.remember(i, origin as u32, parent, values, &mut left)?;
         }
         Ok(ids)
     }
@@ -302,25 +322,11 @@ impl Identities {
         for range in ranges {
             let first = ids.known.len() as u32;
             for (off, i) in prior[range.start as usize..range.end as usize].iter().enumerate() {
-                let row = match i.row_key {
-                    Some(key) => {
-                        let start = ids.keys.len() as u32;
-                        encode(values, key, &mut ids.keys, &mut left, 0)?;
-                        Some((start, ids.keys.len() as u32))
-                    }
-                    None => None,
-                };
-                ids.known.push(Known {
-                    parent: i.parent.map(|p| {
-                        let at = p.checked_sub(range.start).map_or(0, |inside| first + inside);
-                        (at, prior[p as usize].identity)
-                    }),
-                    node: i.node,
-                    row,
-                    identity: i.identity,
-                    origin: range.start + off as u32,
-                    next_same: u32::MAX,
+                let parent = i.parent.map(|p| {
+                    let at = p.checked_sub(range.start).map_or(0, |inside| first + inside);
+                    (at, prior[p as usize].identity)
                 });
+                ids.remember(i, range.start + off as u32, parent, values, &mut left)?;
             }
         }
         Ok(ids)
@@ -334,21 +340,15 @@ impl Identities {
         self.next = next;
     }
 
-    fn row(&self, known: &Known) -> Option<&[u8]> {
-        known
-            .row
-            .map(|(start, end)| &self.keys[start as usize..end as usize])
-    }
-
     fn build_moved(&mut self) {
         let rest = self.known.len() - self.matched;
         self.moved_buckets.reserve(rest);
         self.moved_entries.reserve(rest);
         'items: for at in self.matched..self.known.len() {
             let known = &self.known[at];
-            let parent = known.parent.map(|p| p.1);
+            let parent = known.parent();
             let node = known.node;
-            let row = known.row.map(|(s, e)| &self.keys[s as usize..e as usize]);
+            let row = known.row(&self.keys);
             let hash = hash_address(&self.moved_hasher, parent, node, row);
             let head = self.moved_buckets.entry(hash).or_insert(u32::MAX);
             let pos = at as u32;
@@ -400,16 +400,14 @@ impl Identities {
             && self.known[list].identity == parent
         {
             for known in &self.known[self.matched..] {
-                match known.parent {
-                    Some((at, _)) if at as usize >= list => {
-                        if at as usize == list
-                            && known.node == node
-                            && let Some(row) = self.row(known)
-                        {
-                            waiting.insert_bytes(row, 1);
-                        }
-                    }
-                    _ => break,
+                if known.parent_index == u32::MAX || (known.parent_index as usize) < list {
+                    break;
+                }
+                if known.parent_index as usize == list
+                    && known.node == node
+                    && let Some(row) = known.row(&self.keys)
+                {
+                    waiting.insert_bytes(row, 1);
                 }
             }
         }
@@ -450,9 +448,7 @@ impl Identities {
             }
             let found = if !self.indexed
                 && let Some(known) = self.known.get(self.matched)
-                && known.node == i.node
-                && known.parent.map(|p| p.1) == parent
-                && self.row(known) == i.row_key.map(|_| &self.keys[start..])
+                && known.matches(parent, i.node, i.row_key.map(|_| &self.keys[start..]), &self.keys)
             {
                 self.matched += 1;
                 Some(self.matched as u32 - 1)
@@ -589,6 +585,36 @@ mod tests {
             path.push(id);
         }
         all
+    }
+
+    #[test]
+    fn a_missing_key_is_distinct_from_null_and_empty_text_under_an_external_parent() {
+        let mut arena = Arena::default();
+        let empty = arena.push_text("").unwrap();
+        let values = Values { constants: &Constants::default(), arena: &arena };
+        let node = NodeId(3);
+        let item = |id, parent, row_key| Instance {
+            identity: InstanceId(id),
+            row_key,
+            row_index: None,
+            node,
+            kind: 0,
+            parent,
+            properties: Default::default(),
+            locals: Default::default(),
+        };
+        let old = [
+            item(0, None, None),
+            item(1, Some(0), None),
+            item(2, Some(0), Some(Value::Null)),
+            item(3, Some(0), Some(empty)),
+        ];
+        let mut ids = Identities::resume_ranges(4, &old, &[1..4], values, None).unwrap();
+        assert_eq!(ids.assign_under(&old[0], None, values).unwrap(), InstanceId(4));
+        for at in [3, 1, 2] {
+            assert_eq!(ids.assign(&old, at, values).unwrap(), old[at].identity);
+            assert_eq!(ids.found_origin(), Some(at));
+        }
     }
 
     #[test]
