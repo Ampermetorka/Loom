@@ -61,6 +61,21 @@ fn response(request: &Value) -> Option<Value> {
         }
         "image" => mockups::image_path(&folder()?, name?)
             .map_or(Value::Null, |path| Value::string(&path.to_string_lossy())),
+        "state" => match folder()?.state(name?) {
+            Ok(record) => Value::Record(record),
+            Err(error) => Value::string(&error.to_string()),
+        },
+        "stamps" => {
+            let folder = folder()?;
+            let mut record = Record::empty();
+            for (file, modified) in folder.stamps() {
+                let seconds = modified
+                    .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map_or(0.0, |duration| duration.as_secs_f64());
+                record.set(&file, Value::Double(seconds));
+            }
+            Value::Record(record)
+        }
         "changed" => {
             let changed = mockups::changed_entries(
                 &stamps(request.field("old"))?,
