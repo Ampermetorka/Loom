@@ -816,6 +816,19 @@ impl Codegen<'_> {
                 else {
                     return Err(error(usage, Some(m.loc)));
                 };
+                if let Ast::Literal(value) = watched {
+                    let shown = match value {
+                        Value::String(text) => Some(format!("the fixed text \"{text}\"")),
+                        Value::Int(number) => Some(number.to_string()),
+                        Value::Double(number) => Some(number.to_string()),
+                        Value::Bool(flag) => Some(flag.to_string()),
+                        _ => None,
+                    };
+                    if let Some(shown) = shown {
+                        let message = format!("onChange watches {shown}, which never changes, so its block never runs; name a state or a value without quotes");
+                        self.push_input(message, m.loc, scope, false, Some("bad-constant"));
+                    }
+                }
                 props.push(Prop::new(PropKey::ChangeOf, PropValue::Expr(self.expr_ref(watched, scope)?)));
                 let action_scope = self.action_scope(PropKey::OnChangeOf, scope);
                 if self.enriches_locals() {
