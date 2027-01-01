@@ -533,7 +533,7 @@ public final class LoomContextInk {
             }
         }
         if style.borderWidth > 0 {
-            guard element.kind == .rect, style.borderSides == .null, !style.hasDash,
+            guard element.kind == .rect, !style.hasBorderSides, !style.hasDash,
                   let stroke = border(frame, style: style, theme: theme) else { return nil }
             operations.append(stroke)
         }

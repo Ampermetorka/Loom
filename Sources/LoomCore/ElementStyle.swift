@@ -147,7 +147,7 @@ public struct ElementStyle {
     public var fillRule: String { element.storedStyle.fillRule }
     public var aboveNatives: Bool { element.storedStyle.aboveNatives }
     public var scrollIndicators: Bool { element.storedStyle.scrollIndicators }
-    public var rowPin: Value { element.storedStyle.rowPin }
+    package var hasRowPin: Bool { element.storedStyle.hasRowPin }
     public var scrollPath: Value { element.storedStyle.scrollPath }
     public var yieldsToControls: Bool { element.storedStyle.yieldsToControls }
     public var declinesFocus: Bool { element.storedStyle.declinesFocus }
@@ -178,12 +178,7 @@ public struct ElementStyle {
         (r["bottomLeading"], r["bottomTrailing"]) = (r["bottomTrailing"], r["bottomLeading"])
         return .record(r)
     }
-    public var borderSides: Value {
-        let sides = element.storedStyle.borderSides
-        guard element.storedDirection & Element.directionRTL != 0, !flipsForRightToLeft, case var .record(r) = sides else { return sides }
-        (r["leading"], r["trailing"]) = (r["trailing"], r["leading"])
-        return .record(r)
-    }
+    package var hasBorderSides: Bool { element.storedStyle.hasBorderSides }
     public var pager: Bool { element.storedStyle.pager }
     package var inelastic: Bool { element.storedStyle.inelastic }
     public var lineWidth: CGFloat? { element.storedStyle.lineWidth }

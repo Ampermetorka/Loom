@@ -311,7 +311,7 @@ struct Rare: StylePart {
     var onAppear: Int32? = nil
     var onDisappear: Int32? = nil
     var flightTargetId: String? = nil
-    var rowPin: Value = .null
+    var hasRowPin: Bool = false
     var scrollPath: Value = .null
     var embedState: Value = .null
     var symbol: Value = .null
@@ -499,7 +499,7 @@ struct RareLayout: StylePart {
     var aspect: CGFloat? = nil
     var minHeight: CGFloat? = nil
     var corners: Value = .null
-    var borderSides: Value = .null
+    var hasBorderSides: Bool = false
     var alignSelf: Value = .null
     var contentInsets: Value = .null
     var scrollerInsets: Value = .null
@@ -628,7 +628,7 @@ struct RareLayout: StylePart {
     public static let rightToLeftDirection: UInt8 = 2
     private var hasBoxShape: Bool {
         guard let b = rare else { return false }
-        if let l = b.v.layout, l.v.corners != .null || l.v.borderSides != .null { return true }
+        if let l = b.v.layout, l.v.corners != .null || l.v.hasBorderSides { return true }
         guard b.v.borderWidth > 0, let f = b.v.fx else { return false }
         return f.v.flags & 256 != 0 && f.v.pathData.isEmpty
     }
@@ -647,7 +647,7 @@ struct RareLayout: StylePart {
     public var needsLayer: Bool {
         if background != nil || opacity < 1 || clip { return true }
         guard let b = rare else { return false }
-        if b.v.flightTargetId != nil || b.v.rowPin != .null || b.v.scrollPath != .null { return true }
+        if b.v.flightTargetId != nil || b.v.hasRowPin || b.v.scrollPath != .null { return true }
         if b.v.borderWidth > 0 || b.v.shadow > 0 || b.v.scale != 1 || b.v.scaleX != 1 || b.v.scaleY != 1 || b.v.rotation != 0 || b.v.offsetX != 0 || b.v.offsetY != 0 || b.v.animation > 0 { return true }
         if let i = b.v.interact, i.v.pressColor != nil || i.v.hoverColor != nil || i.v.ripple != nil || i.v.pressScale != 1 { return true }
         if let m = b.v.motion, m.v.layerFlags != 0 || (!m.v.transition.isEmpty && m.v.transition != "none") || m.v.keyframes != nil || m.v.zIndex != 0 { return true }
@@ -926,7 +926,7 @@ struct RareLayout: StylePart {
         case .menuPoint: self.menuPoint = v.isTruthy
         case .tapPoint: self.tapPoint = v.isTruthy
         case .corners: self.corners = v
-        case .borderSides: self.borderSides = v
+        case .borderSides: self.hasBorderSides = v != .null
         case .contentInsets: self.contentInsets = v
         case .scrollerInsets: self.scrollerInsets = v
         case .alignSelf: self.alignSelf = v
@@ -997,7 +997,7 @@ struct RareLayout: StylePart {
         case .flightTarget:
             let id: String? = switch v { case let .string(name): name; case let .record(fields): fields["id"]?.asString; default: nil }
             self.flightTargetId = id?.isEmpty == false ? id : nil
-        case .rowPin: self.rowPin = v
+        case .rowPin: self.hasRowPin = v != .null
         case .scrollPath: self.scrollPath = v
         case .embedState: self.embedState = v
         case .symbol: self.symbol = v

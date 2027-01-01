@@ -1425,7 +1425,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
     }
 
     func pinnedLayer(of element: Element) -> CALayer? {
-        guard element.style.rowPin != .null else { return nil }
+        guard element.style.hasRowPin else { return nil }
         if let pair = view.rowPins?.layers.first(where: { view.runtime.projectedElement(instance: $0.key) === element }) { return pair.value }
         if !element.style.id.isEmpty, var reply = observe([.string("namedLayer"), .string(element.style.id)]),
            let id = reply.integer(8), let node = reply.integer(4), let ordinal = reply.integer(4) {

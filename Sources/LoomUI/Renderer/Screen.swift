@@ -998,7 +998,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             guard let element = runtime.projectedElement(instance: id), element.node == Int32(truncatingIfNeeded: node) else { continue }
             let local = CGPoint(x: x, y: y)
             if element.kind == .media, !hostInHitShape(element, local) { continue }
-            if painter.rowPins?.awaitingPlacement == true, Self.chain(element).contains(where: { $0.style.rowPin != .null }) { continue }
+            if painter.rowPins?.awaitingPlacement == true, Self.chain(element).contains(where: { $0.style.hasRowPin }) { continue }
             if match(element, local) { return (element, local) }
         }
         return nil
