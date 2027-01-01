@@ -486,4 +486,83 @@ mod toggle_drag_tests {
             Release::Ignore
         );
     }
+
+    fn dragged(shown: bool, dx: f64, unit: f64, mirrored: bool) -> ToggleDrag {
+        let mut drag = ToggleDrag::new(Point::default(), shown, shown);
+        drag.move_to(Point { x: dx, y: 0. }, unit, mirrored);
+        drag
+    }
+
+    #[test]
+    fn a_press_that_hardly_moves_is_not_a_drag() {
+        let mut drag = ToggleDrag::new(Point { x: 100., y: 50. }, false, false);
+        assert!(!drag.move_to(Point { x: 102., y: 52. }, 1., false));
+        assert!(!drag.dragged);
+        assert_eq!(drag.offset, 0.);
+        assert!(drag.move_to(Point { x: 100., y: 53. }, 1., false));
+        assert!(!drag.side);
+        assert_eq!(drag.offset, 0.);
+        assert!(drag.move_to(Point { x: 101., y: 50. }, 1., false));
+    }
+
+    #[test]
+    fn the_side_changes_past_the_middle_of_the_travel() {
+        for shown in [false, true] {
+            for (dx, unit, turned) in [
+                (6.9, 1., false),
+                (7., 1., false),
+                (7.1, 1., true),
+                (13.9, 2., false),
+                (14.1, 2., true),
+                (-40., 1., false),
+            ] {
+                let drag = dragged(shown, if shown { -dx } else { dx }, unit, false);
+                assert_eq!(drag.side, shown != turned, "{shown} {dx} {unit}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_mirrored_switch_turns_on_towards_its_left() {
+        let mut drag = dragged(false, -10., 1., true);
+        assert!(drag.side);
+        drag.move_to(Point { x: 10., y: 0. }, 1., true);
+        assert!(!drag.side);
+        assert!(drag.offset < 0.);
+    }
+
+    #[test]
+    fn the_knob_gives_way_but_stays_close_to_its_side() {
+        let mut last = 0.;
+        for dx in [3., 4., 5., 6., 7.] {
+            let offset = dragged(false, dx, 1., false).offset;
+            assert!((offset - 3. * dx / (dx + 3.)).abs() < 1e-9);
+            assert!(offset > last);
+            last = offset;
+        }
+        assert!(dragged(false, 14., 1., false).offset.abs() < 1e-9);
+        assert!(dragged(false, 9999., 1., false).offset < 3.);
+        assert!(dragged(false, -9999., 2., false).offset > -6.);
+    }
+
+    #[test]
+    fn a_switch_without_a_size_still_follows_the_direction() {
+        let drag = dragged(false, 4., 0., false);
+        assert!(drag.dragged && drag.side);
+        assert_eq!(drag.offset, 0.);
+    }
+
+    #[test]
+    fn a_shown_side_the_host_has_not_answered_is_the_one_to_leave() {
+        let mut drag = ToggleDrag::new(Point::default(), true, false);
+        let release = |drag: ToggleDrag| {
+            drag.release(toggle(true, false, false), false, None, false, true, true)
+        };
+        drag.move_to(Point { x: -14., y: 0. }, 1., false);
+        assert!(!drag.side);
+        assert_eq!(release(drag), Release::Turn(false));
+        drag.move_to(Point { x: 1., y: 0. }, 1., false);
+        assert!(drag.side);
+        assert_eq!(release(drag), Release::Ignore);
+    }
 }

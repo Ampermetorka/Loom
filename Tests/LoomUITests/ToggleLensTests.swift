@@ -117,13 +117,10 @@ final class ToggleLensTests: LoomUITestCase {
             show(view, at: start + 1)
             let held = try XCTUnwrap(shown.knobFrame)
             if glassy { assertOver(shown.lensFrame, held, "held") }
-            let from = view.rect(of: toggle)
-            var drag = LoomToggleDrag.Session(element: toggle, at: CGPoint(x: from.midX, y: from.midY), shown: false, value: false)
-            XCTAssertTrue(drag.move(to: CGPoint(x: from.midX + 6, y: from.midY), unit: shown.unit, mirrored: false))
-            XCTAssertNotEqual(drag.motion.offset, 0)
+            let offset = 18 * shown.unit / (6 + 3 * shown.unit)
             view.mouseDragged(with: mouse(.leftMouseDragged, at: toggle, dx: 6, in: view))
             let dragged = try XCTUnwrap(shown.knobFrame)
-            XCTAssertEqual(dragged.midX - held.midX, drag.motion.offset, accuracy: 1e-6)
+            XCTAssertEqual(dragged.midX - held.midX, offset, accuracy: 1e-6)
             XCTAssertEqual(dragged.size, held.size)
             if glassy {
                 assertOver(shown.lensFrame, dragged, "dragged")
@@ -420,7 +417,10 @@ struct MountedSwitch {
     }
     var knobFrame: CGRect? { frame(knob) }
     var trackFrame: CGRect? { frame(track) }
-    var unit: CGFloat { LoomToggleDrag.unit(view.rect(of: toggle).size) }
+    var unit: CGFloat {
+        let size = view.rect(of: toggle).size
+        return min(size.width / 44, size.height / 24)
+    }
     var isLifted: Bool { (knobFrame?.width ?? 0) > 26 * unit + 0.5 }
     var isOn: Bool {
         guard let knob = knobFrame, let track = trackFrame else { return false }
