@@ -312,6 +312,21 @@ fn hosted_editor(kind: u8) -> bool {
     Kind::from_code(kind).is_some_and(Kind::is_input)
 }
 
+fn recited_words(items: &[Input<'_>]) -> Option<Vec<u32>> {
+    match items {
+        [] => Some(Vec::new()),
+        [Input::Text(nonce), rest @ ..] => {
+            let nonce: u64 = nonce.parse().ok()?;
+            let mut words = Vec::with_capacity(rest.len() + 2);
+            words.push((nonce >> 32) as u32);
+            words.push(nonce as u32);
+            for &item in rest { words.push(integer(item)?); }
+            Some(words)
+        }
+        _ => items.iter().map(|&item| integer(item)).collect(),
+    }
+}
+
 #[cfg(test)]
 pub(crate) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
     let handle = find::<PageHandle>(id)?;
@@ -481,6 +496,23 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.string(&asked.text)?;
         }
         return Some(w.0);
+    }
+    if let [Input::Text("accessIn"), Input::Bool(sensitive), x, y, width, height, Input::List(recited)] = *request {
+        let area = Frame { x: number(x)?, y: number(y)?, width: number(width)?, height: number(height)? };
+        let words = recited_words(recited)?;
+        return super::accessibility_in_live(live, sensitive, area, &words);
+    }
+    if let [Input::Text("accessTree"), Input::Bool(sensitive), bx, by, bw, bh, shown_slide, slide, px, py, focus, Input::List(recited), shown] = *request {
+        let surface = super::SpokenSurface {
+            bounds: crate::scroll::ControlRect { x: number(bx)?, y: number(by)?, width: number(bw)?, height: number(bh)? },
+            shown: number(shown_slide)?,
+            slide: match slide { Input::Null => u32::MAX, _ => integer(slide)? },
+        };
+        let coord = |v| match v { Input::Null => Some(f64::NAN), _ => number(v) };
+        let focus = match focus { Input::Null => u64::MAX, Input::Int(raw) => raw as u64, _ => return None };
+        let words = recited_words(recited)?;
+        let texts = super::shown_texts(shown)?;
+        return super::recited_tree_live(live, sensitive, surface, coord(px)?, coord(py)?, focus, &words, texts);
     }
     if matches!(request.first(), Some(Input::Text("hitIDs" | "hitRows" | "hitTargets" | "hitDrag" | "hitStrip" | "hitPager" | "hitPress" | "hitPressOrTap" | "control" | "takesClick" | "tap" | "menu" | "menuText" | "inlineAction" | "concealed" | "fieldAt" | "fieldTakesPress" | "textDrop" | "tokenAt" | "wheelTargets" | "hostTargets" | "horizontalSwipe" | "cursor" | "pointer" | "text"))) {
         live.page.follow_session(live.surface, &mut live.metrics).ok()?;
@@ -7265,4 +7297,93 @@ fn segment_spell_audio_and_model_pixels_round_trip_through_observe() {
     assert_eq!(pixels.length, 240 * 240 * 4);
     assert!(crate::free(pixels.id));
     assert!(crate::free(scene));
+}
+
+#[test]
+fn access_in_and_access_tree_round_trip_through_observe() {
+    let doc = super::motion_tests::test_document(r#"
+        VStack(spacing: 0) {
+            Text("Public").frame(width: 100, height: 30)
+            Text("Private").accessibility(role: "sensitive").id("private").frame(width: 100, height: 30)
+            Text("").secretText("code").id("secret").frame(width: 100, height: 30)
+        }"#);
+    let id = super::host::tests::hosted_document(&doc, 1);
+    let secret_index = crate::with_page_snapshot(id, |s| {
+        s.layout.unique_instance(s.session, "secret", None).ok()?[0]
+    }).flatten().unwrap() as i64;
+    let frame_bytes = query(id, &[Input::Text("frame"), Input::Text("private")]).unwrap();
+    let f = |i: usize| f64::from_le_bytes(frame_bytes[i * 8..(i + 1) * 8].try_into().unwrap());
+    let hit_point = (f(0) + f(2) / 2., f(1) + f(3) / 2.);
+
+    let plain_in = query(id, &[
+        Input::Text("accessIn"), Input::Bool(false), Input::Double(0.), Input::Double(0.), Input::Double(320.), Input::Double(480.), Input::List(&[]),
+    ]).unwrap();
+    assert!(plain_in.windows(6).any(|w| w == b"Public"));
+    assert!(!plain_in.windows(7).any(|w| w == b"Private"));
+
+    let nonce = "1234567890123456789";
+    let recited = [Input::Text(nonce), Input::Int(secret_index)];
+    let sensitive_in = query(id, &[
+        Input::Text("accessIn"), Input::Bool(true), Input::Double(0.), Input::Double(0.), Input::Double(320.), Input::Double(480.), Input::List(&recited),
+    ]).unwrap();
+    assert!(sensitive_in.windows(7).any(|w| w == b"Private"));
+    let marker = format!("\u{e000}{nonce}.{secret_index}\u{e001}");
+    assert!(sensitive_in.windows(marker.len()).any(|w| w == marker.as_bytes()));
+    assert_eq!(query(id, &[
+        Input::Text("accessIn"), Input::Bool(false), Input::Double(0.), Input::Double(0.), Input::Double(320.), Input::Double(480.), Input::List(&[Input::Text("bad")]),
+    ]), None);
+    assert_eq!(query(id, &[
+        Input::Text("accessIn"), Input::Bool(false), Input::Double(0.), Input::Double(0.), Input::Double(320.), Input::Double(480.), Input::List(&[Input::Int(1)]),
+    ]), None);
+
+    let plain_tree = query(id, &[
+        Input::Text("accessTree"), Input::Bool(false),
+        Input::Double(0.), Input::Double(0.), Input::Double(320.), Input::Double(480.),
+        Input::Double(0.), Input::Null, Input::Null, Input::Null, Input::Null,
+        Input::List(&[]), Input::List(&[]),
+    ]).unwrap();
+    assert!(plain_tree.windows(6).any(|w| w == b"Public"));
+    assert!(!plain_tree.windows(7).any(|w| w == b"Private"));
+    assert_eq!(u32::from_le_bytes(plain_tree[4..8].try_into().unwrap()), u32::MAX);
+
+    let hit_tree = query(id, &[
+        Input::Text("accessTree"), Input::Bool(true),
+        Input::Double(0.), Input::Double(0.), Input::Double(320.), Input::Double(480.),
+        Input::Double(0.), Input::Null, Input::Double(hit_point.0), Input::Double(hit_point.1), Input::Null,
+        Input::List(&recited), Input::List(&[]),
+    ]).unwrap();
+    assert!(hit_tree.windows(7).any(|w| w == b"Private"));
+    assert!(hit_tree.windows(marker.len()).any(|w| w == marker.as_bytes()));
+    assert_ne!(u32::from_le_bytes(hit_tree[4..8].try_into().unwrap()), u32::MAX);
+    let raw_surface = super::SpokenSurface {
+        bounds: crate::scroll::ControlRect { x: 0., y: 0., width: 320., height: 480. },
+        shown: 0.,
+        slide: u32::MAX,
+    };
+    let nonce_value: u64 = nonce.parse().unwrap();
+    let raw_words = [(nonce_value >> 32) as u32, nonce_value as u32, secret_index as u32];
+    let direct_tree = super::recited_tree(id, true, raw_surface, hit_point.0, hit_point.1, u64::MAX, &raw_words, &[]);
+    let mut direct_bytes = vec![0; direct_tree.length];
+    assert!(crate::loom_bridge_read(direct_tree.id, direct_bytes.as_mut_ptr(), direct_bytes.len()));
+    assert!(crate::loom_bridge_free(direct_tree.id));
+    assert_eq!(hit_tree, direct_bytes);
+    let direct_in = super::accessibility_in(id, true, Frame { x: 0., y: 0., width: 320., height: 480. }, &raw_words);
+    let mut direct_in_bytes = vec![0; direct_in.length];
+    assert!(crate::loom_bridge_read(direct_in.id, direct_in_bytes.as_mut_ptr(), direct_in_bytes.len()));
+    assert!(crate::loom_bridge_free(direct_in.id));
+    assert_eq!(sensitive_in, direct_in_bytes);
+
+    assert_eq!(query(id, &[
+        Input::Text("accessTree"), Input::Bool(false),
+        Input::Double(0.), Input::Double(0.), Input::Double(200.), Input::Double(120.),
+        Input::Double(0.), Input::Null, Input::Null, Input::Null, Input::Text("bad"),
+        Input::List(&[]), Input::List(&[]),
+    ]), None);
+    assert_eq!(query(id, &[
+        Input::Text("accessTree"), Input::Bool(false),
+        Input::Double(0.), Input::Double(0.), Input::Double(200.), Input::Double(120.),
+        Input::Double(0.), Input::Null, Input::Null, Input::Null, Input::Null,
+        Input::List(&[]), Input::Text("bad"),
+    ]), None);
+    assert!(crate::free(id));
 }

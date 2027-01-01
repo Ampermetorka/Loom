@@ -1,5 +1,4 @@
 import AppKit
-import CLoomBridge
 import LoomBridge
 import LoomCore
 
@@ -17,15 +16,13 @@ private extension LoomSpokenItem {
 }
 
 extension LoomMacPageView {
-    fileprivate var spokenSurface: LoomSpokenSurface { .init(bounds: .init(visibleRect), shown: 0, slide: .max) }
-
     private func hostedView(_ item: LoomSpokenItem) -> NSView? { (slots.mounts[item.identity]?.element.renderObject as? LoomNativeControl)?.view }
 
     private func spoken(at point: CGPoint?) -> [Any] {
-        guard !isHiddenOrHasHiddenAncestor, let page = session.handle?.id else { return [] }
-        let told = LoomRustPacket(.list([])).bytes, sensitive = Self.readsSensitive()
-        guard let data = try? loom_access_tree(page, sensitive, spokenSurface, Double(point?.x ?? .nan), Double(point?.y ?? .nan), .max, [], 0, told, told.count).bytes() else { return [] }
-        var reader = LoomRustReader(data)
+        guard !isHiddenOrHasHiddenAncestor, let handle = session.handle else { return [] }
+        let page = handle.id, sensitive = Self.readsSensitive(), box = visibleRect
+        guard var reader = handle.observe([.string("accessTree"), .bool(sensitive), .double(box.minX), .double(box.minY), .double(box.width), .double(box.height),
+                                           .double(0), .null, point.map { .double($0.x) } ?? .null, point.map { .double($0.y) } ?? .null, .null, .list([]), .list([])]) else { return [] }
         guard let count = reader.count(), let hit = reader.count(), let revision = reader.integer(8) else { return [] }
         let recital = LoomRecital()
         var nodes: [LoomAccessibilityElement] = [], roots: [Any] = [], held: [LoomSpokenPart: LoomAccessibilityElement] = [:], hitTab: LoomAccessibilityElement?

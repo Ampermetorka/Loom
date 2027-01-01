@@ -1,6 +1,5 @@
 {
   "exports": [
-    "loom_access_tree",
     "loom_asset_answer",
     "loom_asset_values_check",
     "loom_asset_values_json",
@@ -132,7 +131,6 @@
     "loom_page_scene_clock",
     "loom_page_scene_fixed",
     "loom_page_scene_pointer",
-    "loom_page_told",
     "loom_paging_handle",
     "loom_paragraphs_close",
     "loom_paragraphs_open",
@@ -224,7 +222,6 @@
     "app_turn"
   ],
   "declarations": [
-    "loom_access_tree",
     "loom_asset_answer",
     "loom_asset_values_check",
     "loom_asset_values_json",
@@ -322,7 +319,6 @@
     "loom_page_motion",
     "loom_page_observe",
     "loom_page_open_hosted",
-    "loom_page_told",
     "loom_paging_handle",
     "loom_path_data",
     "loom_path_run",

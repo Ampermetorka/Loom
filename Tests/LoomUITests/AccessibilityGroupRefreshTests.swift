@@ -175,6 +175,7 @@ final class AccessibilityGroupRefreshTests: XCTestCase {
         var calls: Set<String> = []
         LoomAccessibilityRole.crossing = { call, text in
             calls.insert("\(call)")
+            if text.contains("accessTree") { calls.insert("accessTree") }
             XCTAssertFalse(text.contains("ζωρ"), "a secret crossed in \(call)")
         }
         addTeardownBlock { LoomAccessibilityRole.crossing = nil }
@@ -194,7 +195,7 @@ final class AccessibilityGroupRefreshTests: XCTestCase {
         }
         walk(view.accessibilityChildren() ?? [])
         XCTAssertTrue(heard)
-        XCTAssertTrue(calls.isSuperset(of: ["loom_access_tree", "loom_page_observe"]), "\(calls)")
+        XCTAssertTrue(calls.isSuperset(of: ["accessTree", "loom_page_observe"]), "\(calls)")
     }
 
     func testAnElementHeldAfterItsPageBecameUnreadableReadsNothing() throws {
@@ -374,7 +375,7 @@ final class AccessibilityGroupRefreshTests: XCTestCase {
             rows.map { "\($0.2.role) \($0.2.label) \($0.4.map(\.title)) \($0.5.map(\.text))" }
         }
         func read(at point: CGPoint?, without dropped: UInt32?) throws -> (rows: [LoomRustPage.SpokenRow], hit: Int) {
-            try XCTUnwrap(view.spokenRows(of: page, .init(bounds: .init(view.visibleRect), shown: 0, slide: .max), false, at: point, focus: nil) { _, index, _ in
+            try XCTUnwrap(view.spokenRows(of: page, false, at: point, focus: nil) { _, index, _ in
                 UInt32(index) == dropped ? nil : elements[UInt32(index)]
             })
         }
@@ -430,6 +431,7 @@ final class AccessibilityGroupRefreshTests: XCTestCase {
         var calls: Set<String> = []
         LoomAccessibilityRole.crossing = { call, text in
             calls.insert("\(call)")
+            if text.contains("accessTree") { calls.insert("accessTree") }
             XCTAssertFalse(text.unicodeScalars.contains { (0x370...0x3FF).contains($0.value) }, "a secret crossed in \(call)")
         }
         addTeardownBlock { LoomAccessibilityRole.crossing = nil }
@@ -443,7 +445,7 @@ final class AccessibilityGroupRefreshTests: XCTestCase {
                         "blankRow": ["Phrase", ""], "row": ["Phrase", "ζωρ"], "chevronRow": ["Phrase", "ψιτ ›"], "arrowRow": ["Phrase", "›"],
                         "markedRow": ["Phrase", marked], "two": ["ζωρ", "ψιτ"]]
         for (id, words) in expected { XCTAssertEqual(try heard(id, sensitive: true), words, id) }
-        XCTAssertTrue(calls.contains("loom_access_tree"), "\(calls)")
+        XCTAssertTrue(calls.contains("accessTree"), "\(calls)")
         for id in expected.keys { XCTAssertFalse(try heard(id, sensitive: false).joined().unicodeScalars.contains { (0x370...0x3FF).contains($0.value) }, id) }
     }
 

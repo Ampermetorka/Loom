@@ -1138,15 +1138,6 @@ fn loom_page_accessibility(id: u64) -> LoomBridgeAnswer {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn loom_page_told(id: u64, sensitive: bool, x: f64, y: f64, width: f64, height: f64, recited: *const u32, count: usize) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        lend(recited, count, |recited| {
-            crate::page::accessibility_in(id, sensitive, loom_runtime::model::Frame { x, y, width, height }, recited.unwrap_or_default())
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn loom_page_input(id: u64, commands: *const u8, length: usize) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || {
         lend(commands, length, |data| {
@@ -2375,11 +2366,18 @@ mod page_tests {
                 Spacer()
             }"#);
         let id = crate::page::host::tests::hosted_document(&doc, 1);
-        let exposes = |sensitive| read(loom_page_told(id, sensitive, 0., 0., 200., 100., std::ptr::null(), 0)).windows(7).any(|s| s == b"private");
+        let access_in = |sensitive, height| {
+            let mut name = vec![5];
+            name.extend_from_slice(&8u32.to_le_bytes());
+            name.extend_from_slice(b"accessIn");
+            let query = packed(&[name, vec![1 + u8::from(sensitive)], int(0), int(0), int(200), int(height), list(&[])]);
+            read(loom_page_observe(id, query.as_ptr(), query.len()))
+        };
+        let exposes = |sensitive| access_in(sensitive, 100).windows(7).any(|s| s == b"private");
         assert!(exposes(true));
         assert!(!exposes(false));
         let rows = || {
-            let data = read(loom_page_told(id, false, 0., 0., 200., 54., std::ptr::null(), 0));
+            let data = access_in(false, 54);
             let revision = u64::from_le_bytes(data[..8].try_into().unwrap());
             let items = page(&data[12..], |packet| {
                 let Input::List(rows) = packet else { panic!() };
@@ -4450,11 +4448,6 @@ use loom_motion::menu as placement;
 
 control_calls! {
     fn loom_menu_place(place:placement::Place) -> placement::Placed = placement::Placed::default(), place.placed();
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_access_tree(id: u64, sensitive: bool, surface: crate::page::SpokenSurface, x: f64, y: f64, focus: u64, recited: *const u32, count: usize, shown: *const u8, length: usize) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || lend(recited, count, |recited| lend(shown, length, |shown| crate::page::recited_tree(id, sensitive, surface, x, y, focus, recited.unwrap_or_default(), shown.unwrap_or_default()))))
 }
 
 control_calls! {

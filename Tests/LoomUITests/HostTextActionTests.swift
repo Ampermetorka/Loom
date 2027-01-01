@@ -57,7 +57,7 @@ final class HostTextActionTests: OneWindowTestCase {
     func testTheDrawnWordsOfALabelledRowWithOnlyActionsStayInSwift() throws {
         let (view, _) = try makeView(textModifiers: ".accessibilityLabel(\"Named\")", tappable: false)
         var requests: [String] = []
-        LoomAccessibilityRole.crossing = { call, sent in if "\(call)" == "loom_access_tree" { requests.append(sent) } }
+        LoomAccessibilityRole.crossing = { call, sent in if "\(call)" == "loom_page_observe", sent.contains("accessTree") { requests.append(sent) } }
         defer { LoomAccessibilityRole.crossing = nil }
         for calls in [2, 1] {
             requests = []

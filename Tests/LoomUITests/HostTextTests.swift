@@ -972,7 +972,7 @@ final class HostTextTests: HostTextTestCase {
 
     private func asked(_ view: LoomView, sensitive: Bool = false) throws -> (requests: [String], rows: [LoomRustPage.SpokenRow]) {
         var requests: [String] = []
-        LoomAccessibilityRole.crossing = { call, text in if "\(call)" == "loom_access_tree" { requests.append(text) } }
+        LoomAccessibilityRole.crossing = { call, text in if "\(call)" == "loom_page_observe", text.contains("accessTree") { requests.append(text) } }
         defer { LoomAccessibilityRole.crossing = nil }
         let tree = try XCTUnwrap(view.spokenTree(at: nil, sensitive: sensitive))
         return (requests, tree.rows)

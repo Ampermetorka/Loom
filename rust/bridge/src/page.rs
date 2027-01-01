@@ -3105,9 +3105,8 @@ pub(crate) fn observe(id: u64, request: Option<&[u8]>) -> LoomBridgeAnswer {
     })
 }
 
-#[repr(C)]
 #[derive(Clone, Copy)]
-pub struct SpokenSurface {
+pub(crate) struct SpokenSurface {
     pub(crate) bounds: crate::scroll::ControlRect,
     pub(crate) shown: f64,
     pub(crate) slide: u32,
@@ -3207,15 +3206,22 @@ fn recital(listed: &[u32]) -> Option<Option<(u64, &[u32])>> {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn recited_tree(id:u64,sensitive:bool,surface:SpokenSurface,x:f64,y:f64,focus:u64,recited:&[u32],shown:&[u8])->LoomBridgeAnswer {
     bytes(||{
-        let recited=recital(recited)?;
         let handle=find::<PageHandle>(id)?;
         let mut guard=handle.try_lock().ok()?;
         let live=guard.as_mut()?;
+        let texts = if shown.is_empty() { ShownTexts::new() } else { packet(shown, shown_texts)? };
+        recited_tree_live(live, sensitive, surface, x, y, focus, recited, texts)
+    })
+}
+
+fn recited_tree_live(live:&mut LivePage,sensitive:bool,surface:SpokenSurface,x:f64,y:f64,focus:u64,recited:&[u32],shown:ShownTexts)->Option<Vec<u8>> {
+        let recited=recital(recited)?;
         live.page.snapshot().ok()?;
         live.page.follow_host_focus((focus != u64::MAX).then_some(loom_runtime::identity::InstanceId(focus)));
-        live.hosted_texts = if shown.is_empty() { ShownTexts::new() } else { packet(shown, shown_texts)? };
+        live.hosted_texts = shown;
         let host = Spoken(sensitive, None, recited, Some(&live.hosted_texts));
         let mut nodes=live.page.spoken_nodes(&host).ok()?;
         if live.display_link && live.hosted_texts.is_empty() {
@@ -3370,7 +3376,6 @@ pub(crate) fn recited_tree(id:u64,sensitive:bool,surface:SpokenSurface,x:f64,y:f
             }
         }
         Some(out.0)
-    })
 }
 
 pub(crate) fn accessibility(id: u64) -> LoomBridgeAnswer {
@@ -3527,10 +3532,16 @@ pub(crate) fn told(id: u64, reads_sensitive: bool, area: loom_runtime::model::Fr
     read_access(id, reads_sensitive, area, false, &[])
 }
 
+#[cfg(test)]
 pub(crate) fn accessibility_in(id: u64, reads_sensitive: bool, area: loom_runtime::model::Frame, recited: &[u32]) -> LoomBridgeAnswer {
     read_access(id, reads_sensitive, area, true, recited)
 }
 
+fn accessibility_in_live(live: &mut LivePage, reads_sensitive: bool, area: loom_runtime::model::Frame, recited: &[u32]) -> Option<Vec<u8>> {
+    read_nodes(live, reads_sensitive, area, recited, |rows, nodes, snapshot, runs| frame::told(rows, nodes, snapshot, true, runs))
+}
+
+#[cfg(test)]
 fn read_access(id: u64, reads_sensitive: bool, area: loom_runtime::model::Frame, scoped: bool, recited: &[u32]) -> LoomBridgeAnswer {
     reply(id, |guard, _| {
         let live = guard.as_mut()?;

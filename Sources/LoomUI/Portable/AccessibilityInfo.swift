@@ -4,7 +4,7 @@ import LoomCore
 struct LoomRecital {
     let nonce = UInt64.random(in: .min ... .max)
     var secrets: [UInt32: String] = [:]
-    var listed: [UInt32] { secrets.isEmpty ? [] : [UInt32(truncatingIfNeeded: nonce >> 32), UInt32(truncatingIfNeeded: nonce)] + Array(secrets.keys) }
+    var listed: [Value] { secrets.isEmpty ? [] : [.string(String(nonce))] + secrets.keys.map { .int(Int($0)) } }
 
     func said(_ text: String) -> String {
         secrets.isEmpty ? text : LoomSpokenContent.recite(text, nonce, secrets)

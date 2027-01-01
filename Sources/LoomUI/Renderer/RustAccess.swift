@@ -1,6 +1,5 @@
 import Foundation
 import LoomCore
-import CLoomBridge
 
 extension Screen {
     private func isReadable(_ sensitive: Bool) -> Bool { !(isOutsideAccess && !hidesHostedViews || isWithheld(sensitive)) }
@@ -25,9 +24,9 @@ extension Screen {
             }
         }
         let nonce = UInt64.random(in: .min ... .max)
-        let listed: [UInt32] = secrets.isEmpty ? [] : [UInt32(truncatingIfNeeded: nonce >> 32), UInt32(truncatingIfNeeded: nonce)] + Array(secrets.keys)
-        guard var reader = protected ? owner.observe([.string("protectedAccess"), .double(inside.minX), .double(inside.minY), .double(inside.width), .double(inside.height)])
-                : try? LoomRustReader(loom_page_told(page, readsSensitive, inside.minX, inside.minY, inside.width, inside.height, listed, listed.count).bytes()), let revision = reader.integer(8),
+        let listed: [Value] = secrets.isEmpty ? [] : [.string(String(nonce))] + secrets.keys.map { .int(Int($0)) }
+        guard var reader = owner.observe(protected ? [.string("protectedAccess"), .double(inside.minX), .double(inside.minY), .double(inside.width), .double(inside.height)]
+                : [.string("accessIn"), .bool(readsSensitive), .double(inside.minX), .double(inside.minY), .double(inside.width), .double(inside.height), .list(listed)]), let revision = reader.integer(8),
               let length = reader.count(), var table = reader.slice(length), table.integer(5) == 0x063149504c, let rows = table.values(), table.isAtEnd else { return [] }
         var nodes: [Access.Node] = []
         let policy = !protected && hostingView?.trust == .app ? hostingView?.accessibilityRowProxyPolicy?() : nil

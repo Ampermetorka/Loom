@@ -2567,7 +2567,7 @@ fn selecting_either_side_of_a_soft_wrap_is_read_back_on_that_line() {
             capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
         }).unwrap();
 
-        let bytes = read_answer(loom_bridge::loom_page_told(page.id, false, 0., 0., size[0], size[1], std::ptr::null(), 0));
+        let bytes = page.observe(&[text("accessIn"), flag(false), num(0.), num(0.), num(size[0]), num(size[1]), list(&[])]);
         let mut told = Reader(&bytes);
         let revision = told.whole().unwrap() as u64;
         let count = told.count().unwrap();

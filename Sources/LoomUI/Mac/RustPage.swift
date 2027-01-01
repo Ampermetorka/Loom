@@ -1806,7 +1806,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
         }
     }
 
-    private var spokenSurface: LoomSpokenSurface { .init(bounds: .init(view.visibleRect), shown: shown, slide: slid.map(UInt32.init) ?? .max) }
     func ownsSpoken(_ item: LoomSpokenItem) -> Bool { isLive && view.ownsSpoken(item) }
     func spokenRect(_ item: LoomSpokenItem, clipped: Bool, part: CGRect? = nil) -> CGRect? {
         guard ownsSpoken(item), view.isCurrent(item) else { return nil }
@@ -1839,7 +1838,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
         flushPendingSync()
         guard isLive, let page else { return nil }
         var lent: [UInt64: Element] = [:]
-        let tree = view.spokenRows(of: page, spokenSurface, sensitive, at: point, focus: tabFocus) { node, index, identity in
+        let tree = view.spokenRows(of: page, shown: shown, slide: slid, sensitive, at: point, focus: tabFocus) { node, index, identity in
             let placed = media.mounts[identity]?.element ?? drawn[identity << 8 | UInt64(LoomMacResource.media.rawValue)]?.elements.first ?? fieldOwner(identity) ?? places.first { $0.instance == index }?.element
             guard let item = placed ?? inputTarget(node: node, index: index, identity: identity, keeping: spokenItems[identity]) else { return nil }
             let needsBox = item.kind == .text && (item.style.onTextAction != nil || view.usesAccessibilityLinkFrames || LoomHostText.id(item.style.spans) != nil)
@@ -2901,7 +2900,7 @@ extension LoomView {
         runtime.root.forEachInSubtree { all.append($0) }
         var focus: UInt64?
         for handle in runtime.handles(all, observe: page.observe) { held[handle.index] = handle.element; if handle.element === focused { focus = UInt64(truncatingIfNeeded: handle.id) } }
-        return spokenRows(of: page, .init(bounds: .init(visibleRect), shown: 0, slide: .max), sensitive, at: point, focus: focus) { node, index, identity in
+        return spokenRows(of: page, sensitive, at: point, focus: focus) { node, index, identity in
             held[index] ?? page.observe([.string("inputTarget"), .int(index), .int(Int(truncatingIfNeeded: identity))]).flatMap { found in
                 var reply = found
                 return readTarget(&reply, node: node)
@@ -2909,7 +2908,7 @@ extension LoomView {
         }
     }
 
-    func spokenRows(of page: LoomRustHandle, _ surface: LoomSpokenSurface, _ sensitive: Bool, at point: CGPoint?, focus: UInt64?, sending known: [Int: Value]? = nil,
+    func spokenRows(of page: LoomRustHandle, shown: CGFloat = 0, slide: Int? = nil, _ sensitive: Bool, at point: CGPoint?, focus: UInt64?, sending known: [Int: Value]? = nil,
                     element resolve: (_ node: Int, _ index: Int, _ identity: UInt64) -> Element?) -> (rows: [LoomRustPage.SpokenRow], hit: Int)? {
         var recital = LoomRecital(), found: [Element] = [], hosted: [Element] = []
         let readsSecrets = sensitive && textSystem.holdsSecrets && (rustPage?.isLive != true || natives.keys.contains(where: { controlElements[$0]?.kind != .media }))
@@ -2932,14 +2931,11 @@ extension LoomView {
                 sent[row.index] = shownText(element, at: row.index)
             }
         }
-        let shown = LoomRustPacket(.list(Array(sent.values))).bytes
-        let listed = recital.listed
-        #if DEBUG
-        LoomAccessibilityRole.crossing?("loom_access_tree", String(decoding: listed.dropFirst(2).flatMap { word in (0..<4).map { UInt8(truncatingIfNeeded: word >> ($0 * 8)) } }, as: UTF8.self)
-            + String(String.UnicodeScalarView(listed.dropFirst(2).compactMap(Unicode.Scalar.init))) + String(decoding: shown, as: UTF8.self))
-        #endif
-        guard let data = try? loom_access_tree(page.id, sensitive, surface, Double(point?.x ?? .nan), Double(point?.y ?? .nan), focus ?? .max, listed, listed.count, shown, shown.count).bytes() else { return nil }
-        var reader = LoomRustReader(data), rows: [LoomRustPage.SpokenRow] = [], kept: [Int] = []
+        let box = visibleRect
+        guard var reader = page.observe([.string("accessTree"), .bool(sensitive), .double(box.minX), .double(box.minY), .double(box.width), .double(box.height),
+                                         .double(shown), slide.map { .int($0) } ?? .null, point.map { .double($0.x) } ?? .null, point.map { .double($0.y) } ?? .null,
+                                         focus.map { .int(Int(truncatingIfNeeded: $0)) } ?? .null, .list(recital.listed), .list(Array(sent.values))]) else { return nil }
+        var rows: [LoomRustPage.SpokenRow] = [], kept: [Int] = []
         guard let count = reader.count(), let hit = reader.count(), let revision = reader.integer(8) else { return nil }
         let moved = recalledAt.map { $0 != revision } ?? false
         var answered: [Int: Value] = [:], answeredRows: [(node: Int, index: Int, identity: UInt64)] = []
@@ -2960,7 +2956,7 @@ extension LoomView {
         if known == nil, misremembered || answered.keys.contains(where: { sent[$0] == nil }) {
             var next: [Int: Value] = recalledAt == nil ? sent : [:]
             next.merge(answered) { $1 }
-            return spokenRows(of: page, surface, sensitive, at: point, focus: focus, sending: next, element: resolve)
+            return spokenRows(of: page, shown: shown, slide: slide, sensitive, at: point, focus: focus, sending: next, element: resolve)
         }
         if remembers { spokenHosted = (page: page.id, revision: revision, sensitive: sensitive, rows: answeredRows) }
         return (rows, kept.indices.contains(hit) ? kept[hit] : -1)
