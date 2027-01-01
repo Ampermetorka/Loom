@@ -617,12 +617,12 @@ pub(super) fn keep_scene_subtree(
     }
     into.commands.extend_from_slice(&last.commands[seen.cmd_first as usize..seen.cmd_end as usize]);
     let reindex = cmd_base != seen.cmd_first
-        || grad_base != seen.grad_first
-        || dash_base != seen.dash_first
-        || path_base != seen.path_first
-        || mask_base != seen.mask_first;
+        || grad_base != seen.grad_first && seen.grad_first != seen.grad_end
+        || dash_base != seen.dash_first && seen.dash_first != seen.dash_end
+        || path_base != seen.path_first && seen.path_first != seen.path_end
+        || mask_base != seen.mask_first && seen.mask_first != seen.mask_end;
     let renumbered = into.renumbered;
-    if moves || reindex || renumbered {
+    if moves || reindex {
         for command in &mut into.commands[cmd_base as usize..] {
             if renumbered {
                 command.instance = page.instance_of(command.element);
@@ -691,6 +691,10 @@ pub(super) fn keep_scene_subtree(
                 }
                 _ => {}
             }
+        }
+    } else if renumbered {
+        for command in &mut into.commands[cmd_base as usize..] {
+            command.instance = page.instance_of(command.element);
         }
     }
     let (loop_base, turn_base, swap_base) = (into.loops.len(), into.turn_origins.len(), into.swaps.table.len());
