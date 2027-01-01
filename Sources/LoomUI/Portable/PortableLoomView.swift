@@ -1646,6 +1646,10 @@ private extension LoomView {
     }
 }
 
+extension LoomView {
+    static func pose(_ e: Element) -> CGAffineTransform? { LoomStillPoses.pose(e) }
+}
+
 struct LoomStillPoses: LoomHitWalkHost {
     let surface: LoomViewSurface
 
