@@ -1,29 +1,20 @@
-use super::{Canvas, FLAT_AREA_PER_FRAME, Group, Held, Layer, MAX_TURNED_SIDE, STILL_AREA, TURNING_AREA, bitmap, blended, edges, projected, rounded, seen, skia_transform};
+use super::{Canvas, FLAT_AREA_PER_FRAME, Group, Held, Layer, MAX_TURNED_SIDE, STILL_AREA, TURNING_AREA, apply_alpha_mask, bitmap, edges, intersect_rounded_clips, projected, seen, stretch};
 use crate::desktop::{
     media,
     stage::{Fill, Item, Shape, Stage, Stop, layer::{drawn, is_on_grid, touches, whole_pixels}, part::Part, rect},
-    turn::Placement,
+    turn::{Flat, Placement},
 };
 use gpui::{Bounds, CornerCurve, Corners, Edges, Hsla, Pixels, RenderImage, px};
+use loom_render::pixels::AlphaMask;
 use std::{mem::replace, ops::Range, sync::Arc};
-use tiny_skia::{FillRule, FilterQuality, Mask, Paint, PathBuilder, Pattern, Pixmap, Rect, SpreadMode, Transform};
+use tiny_skia::Pixmap;
 
 const MAX_PIECES: usize = 64;
 
 pub(super) type RoundedArea = (Bounds<Pixels>, [f32; 4]);
 
-fn cut_mask(size: [u32; 2], clips: &[RoundedArea], view: Transform) -> Option<Mask> {
-    let mut mask: Option<Mask> = None;
-    for (clip, radii) in clips {
-        let mut path = PathBuilder::new();
-        rounded(&mut path, edges(clip), *radii);
-        let path = path.finish()?;
-        match &mut mask {
-            Some(mask) => mask.intersect_path(&path, FillRule::Winding, true, view),
-            None => mask.insert(Mask::new(size[0], size[1])?).fill_path(&path, FillRule::Winding, true, view),
-        }
-    }
-    mask
+fn cut_mask(size: [u32; 2], clips: &[RoundedArea], view: Flat) -> Option<AlphaMask> {
+    intersect_rounded_clips(size, None, clips, view)
 }
 
 fn output_size(place: &Bounds<Pixels>, resolution: f32) -> [u32; 2] {
@@ -97,11 +88,11 @@ pub(super) fn picture(s: &mut Stage, group: &mut Group, place: Bounds<Pixels>, t
         false => group.draw_sized(size, scale, &s.layers.drawn, &mut s.layers.sources, &mut s.layers.glyphs, true),
     });
     let image = map.and_then(|mut map| {
-        let view = Transform::from_row(resolution, 0., 0., resolution, -left * resolution, -top * resolution);
+        let view = Flat::from_row(resolution, 0., 0., resolution, -left * resolution, -top * resolution);
         let mask = if clips.is_empty() { None } else { Some(cut_mask([width, height], clips, view)?) };
         let Some(t) = turn else {
             if let Some(mask) = &mask {
-                map.apply_mask(mask);
+                apply_alpha_mask(&mut map, mask.data());
             }
             return bitmap(map.width(), map.height(), map.take());
         };
@@ -109,14 +100,20 @@ pub(super) fn picture(s: &mut Stage, group: &mut Group, place: Bounds<Pixels>, t
         let t = t.on_grid(x, y, scale);
         let turned = if t.is_flat() {
             let mut turned = Pixmap::new(width, height)?;
-            let paint = Paint { shader: Pattern::new(map.as_ref(), SpreadMode::Pad, FilterQuality::Bilinear, 1., blended(t.flat)), anti_alias: true, ..Paint::default() };
-            let path = PathBuilder::from_rect(Rect::from_xywh(0., 0., map.width() as f32, map.height() as f32)?).transform(skia_transform(t.flat))?;
-            turned.fill_path(&path, &paint, FillRule::Winding, view, mask.as_ref());
+            stretch::stamp_transformed(
+                turned.data_mut().as_chunks_mut::<4>().0,
+                [width as usize, height as usize],
+                map.data().as_chunks::<4>().0,
+                [map.width() as usize, map.height() as usize],
+                t.flat.post_concat(view),
+                1.,
+                mask.as_ref().map(AlphaMask::data),
+            );
             turned
         } else {
             let (mut turned, _) = projected(&t, map.as_ref(), &place, [left, top], [resolution; 2], [width, height])?;
             if let Some(mask) = &mask {
-                turned.apply_mask(mask);
+                apply_alpha_mask(&mut turned, mask.data());
             }
             turned
         };

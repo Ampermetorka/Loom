@@ -116,7 +116,7 @@ impl Hasher for FastHash {
 type FastMap<K, V> = HashMap<K, V, BuildHasherDefault<FastHash>>;
 use loom_render::pixels::{AlphaMask, Area, Element, Place as PixelPlace, Round, Runs, path_coverage, round_coverage, stroke_coverage};
 use tiny_skia::{
-    Color, FillRule, FilterQuality, IntSize, LineCap, LineJoin, Mask, Paint, PathBuilder, Pattern, Pixmap, PixmapPaint, PixmapRef, Rect, SpreadMode, Stroke, StrokeDash, Transform,
+    Color, FillRule, IntSize, LineCap, LineJoin, PathBuilder, Pixmap, PixmapRef, Stroke, StrokeDash, Transform,
 };
 
 const CELLS_PER_SIGMA: f32 = 4.;
@@ -127,9 +127,8 @@ const MIN_SIGMA: f32 = 0.25;
 const MAX_PARTS: usize = 4096;
 const TAPS: [[f32; 2]; 4] = [[0.125, 0.375], [-0.125, -0.375], [0.375, -0.125], [-0.375, 0.125]];
 const STRETCHED_AREA: usize = 1 << 20;
-const WHOLE_FLOATS: f32 = 12_582_912.;
-const LEVEL: f32 = 1. / 255.;
-const NOT_ONE: f32 = 1.000_001;
+pub(super) const WHOLE_FLOATS: f32 = 12_582_912.;
+pub(super) const LEVEL: f32 = 1. / 255.;
 const MAX_TURNED_AREA: f32 = 8_388_608.;
 const PARALLEL_AREA: u32 = 65_536;
 const BOUNDLESS: f32 = 65_536.;
@@ -542,17 +541,8 @@ struct Group {
     bounds: Bounds<Pixels>,
 }
 
-fn skia_transform(f: Flat) -> Transform {
-    Transform::from_row(f.sx, f.ky, f.kx, f.sy, f.tx, f.ty)
-}
-
 fn clone_crop(page: &Pixmap, crop: panel::Crop) -> Option<Pixmap> {
     page.clone_rect(tiny_skia::IntRect::from_xywh(crop.x, crop.y, crop.width, crop.height)?)
-}
-
-fn blended(t: Flat) -> Transform {
-    let is_moved = t.sx > 0. && t.sx == t.sy && t.kx == 0. && t.ky == 0.;
-    skia_transform(if is_moved { t.pre_scale(NOT_ONE, NOT_ONE) } else { t })
 }
 
 fn grid(v: f32) -> u32 {
@@ -920,7 +910,6 @@ impl Group {
         let areas: Vec<_> = cells.iter().map(|[l, t, r, b]| rect(left + (l - EDGE_CELLS) as f32 / sx, top + (t - EDGE_CELLS) as f32 / sy, (r - l + 2 * EDGE_CELLS) as f32 / sx, (b - t + 2 * EDGE_CELLS) as f32 / sy)).collect();
         let is_far = |area: &Bounds<Pixels>| near.is_some_and(|near| !near.intersects(area)) || !cells.is_empty() && !areas.iter().any(|near| near.intersects(area));
         let mut mask: Option<(Bounds<Pixels>, AlphaMask)> = None;
-        let mut skia_mask: Option<(Bounds<Pixels>, Mask)> = None;
         let mut kept: Vec<Pixmap> = Vec::new();
         let is_sharp = self.is_sharp && resolution > 0.;
         let place = |bounds: &Bounds<Pixels>| if is_sharp { as_painted(*bounds, resolution) } else { *bounds };
@@ -1058,10 +1047,9 @@ impl Group {
                             }
                         })
                     } else {
-                        let legacy = legacy_mask(&mut skia_mask, clip, mask_slice, size);
                         sources.shadow([area[2] - area[0], area[3] - area[1]], sides(radii), *sigma, *color, resolution, |map_of_shadow| {
                             for strip in &strip_areas[..strip_count] {
-                                stamp(&mut map, map_of_shadow, place_rect, *strip, [0.; 4], 1., view, legacy, cells);
+                                stamp(&mut map, map_of_shadow, place_rect, *strip, [0.; 4], 1., view, mask_slice, cells);
                             }
                         })
                     };
@@ -1081,8 +1069,7 @@ impl Group {
                         continue;
                     }
                     let source = source(sources, data, most)?;
-                    let legacy = legacy_mask(&mut skia_mask, clip, mask_slice, size);
-                    stamp(&mut map, source, img_edges, area, rad, *opacity, view, legacy, cells);
+                    stamp(&mut map, source, img_edges, area, rad, *opacity, view, mask_slice, cells);
                 }
                 Part::Blend(blend, bounds, radii, ink) => {
                     let [l, t, r, b] = edges(bounds);
@@ -1107,30 +1094,27 @@ impl Group {
                 }
                 Part::Turned(turned) => {
                     let (EffectContents::Pixels(pixels), [width, height]) = (&turned.picture.contents, turned.picture.texture.size) else { return None };
-                    let legacy = legacy_mask(&mut skia_mask, clip, mask_slice, size);
-                    let mut rounds: Option<Mask> = None;
-                    for (clip, radii) in &turned.clips {
-                        let mut path = PathBuilder::new();
-                        rounded(&mut path, edges(clip), *radii);
-                        let path = path.finish()?;
-                        if let Some(mask) = &mut rounds {
-                            mask.intersect_path(&path, FillRule::Winding, true, view);
-                        } else if let Some(mask) = legacy {
-                            rounds.insert(mask.clone()).intersect_path(&path, FillRule::Winding, true, view);
-                        } else {
-                            rounds.insert(Mask::new(size[0], size[1])?).fill_path(&path, FillRule::Winding, true, view);
-                        }
-                    }
-                    let source = PixmapRef::from_bytes(pixels, width, height)?;
-                    if turned.place.is_flat() {
-                        let shader = Pattern::new(source, SpreadMode::Pad, FilterQuality::Bilinear, turned.opacity, blended(turned.place.flat));
-                        let paint = Paint { shader, anti_alias: true, ..Paint::default() };
-                        let path = PathBuilder::from_rect(Rect::from_xywh(0., 0., width as f32, height as f32)?).transform(skia_transform(turned.place.flat))?;
-                        map.fill_path(&path, &paint, FillRule::Winding, view, rounds.as_ref().or(legacy));
+                    let view_flat = Flat::from_row(view.sx, view.ky, view.kx, view.sy, view.tx, view.ty);
+                    let rounds = if turned.clips.is_empty() {
+                        None
                     } else {
-                        let Some((sheet, [x, y])) = projected(&turned.place, source, &turned.bounds().intersect(&self.bounds).intersect(clip), [left + x as f32 / sx, top + y as f32 / sy], [sx, sy], size) else { continue };
-                        let paint = PixmapPaint { opacity: turned.opacity, ..PixmapPaint::default() };
-                        map.draw_pixmap(x, y, sheet.as_ref(), &paint, Transform::identity(), rounds.as_ref().or(legacy));
+                        Some(intersect_rounded_clips(size, mask_slice, &turned.clips, view_flat)?)
+                    };
+                    let active_mask = rounds.as_ref().map(AlphaMask::data).or(mask_slice);
+                    if turned.place.is_flat() {
+                        stretch::stamp_transformed(
+                            map.data_mut().as_chunks_mut::<4>().0,
+                            [size[0] as usize, size[1] as usize],
+                            pixels.as_chunks::<4>().0,
+                            [width as usize, height as usize],
+                            turned.place.flat.post_concat(view_flat),
+                            turned.opacity,
+                            active_mask,
+                        );
+                    } else {
+                        let source = PixmapRef::from_bytes(pixels, width, height)?;
+                        let Some((sheet, [dx, dy])) = projected(&turned.place, source, &turned.bounds().intersect(&self.bounds).intersect(clip), [left + x as f32 / sx, top + y as f32 / sy], [sx, sy], size) else { continue };
+                        overlay(&mut map, [dx, dy], sheet.width() as i32, sheet.data(), turned.opacity, active_mask, None);
                     }
                 }
                 Part::Glyph { origin, params, color, .. } => {
@@ -1285,15 +1269,11 @@ fn emoji(params: &RenderGlyphParams) -> Option<(Bounds<DevicePixels>, Vec<u8>)> 
     Some((place, pixels))
 }
 
-fn stamp(map: &mut Pixmap, picture: &Pixmap, [l, t, r, b]: [f32; 4], area: [f32; 4], radii: [f32; 4], opacity: f32, view: Transform, mask: Option<&Mask>, cells: &[[i32; 4]]) {
-    let (across, down) = ((r - l) / picture.width() as f32, (b - t) / picture.height() as f32);
-    let mut path = PathBuilder::new();
-    rounded(&mut path, area, radii);
-    let Some(path) = path.finish().and_then(|path| path.transform(view)) else { return };
-    let place = Transform::from_row(across, 0., 0., down, l, t).post_concat(view);
-    let (path, rule) = stretch::stretch(map, picture, place, opacity, mask, &path, radii, view, cells).map_or((path, FillRule::Winding), |rim| (rim, FillRule::EvenOdd));
-    let shader = Pattern::new(picture.as_ref(), SpreadMode::Pad, FilterQuality::Bilinear, opacity, place);
-    map.fill_path(&path, &Paint { shader, anti_alias: true, ..Paint::default() }, rule, Transform::identity(), mask);
+fn stamp(map: &mut Pixmap, picture: &Pixmap, place: [f32; 4], area: [f32; 4], radii: [f32; 4], opacity: f32, view: Transform, mask: Option<&[u8]>, cells: &[[i32; 4]]) {
+    let [dw, dh] = [map.width() as usize, map.height() as usize];
+    let [sw, sh] = [picture.width() as usize, picture.height() as usize];
+    let view = Flat::from_row(view.sx, view.ky, view.kx, view.sy, view.tx, view.ty);
+    stretch::stamp_rect(map.data_mut().as_chunks_mut::<4>().0, [dw, dh], picture.data().as_chunks::<4>().0, [sw, sh], place, area, radii, opacity, view, mask, cells);
 }
 
 fn stamp_opaque_cached(map: &mut Pixmap, sources: &mut Sources, data: &Arc<RenderImage>, most: u32, img: [f32; 4], area: [f32; 4], view: Transform, cells: &[[i32; 4]]) -> bool {
@@ -1583,7 +1563,7 @@ fn fill_opaque_rect(map: &mut Pixmap, [l, t, r, b]: [f32; 4], color: Hsla, view:
     true
 }
 
-const BYTE_PART: [f32; 256] = {
+pub(super) const BYTE_PART: [f32; 256] = {
     let mut table = [0.0f32; 256];
     let mut i = 0;
     while i < 256 {
@@ -1593,13 +1573,224 @@ const BYTE_PART: [f32; 256] = {
     table
 };
 
-fn legacy_mask<'a>(cache: &'a mut Option<(Bounds<Pixels>, Mask)>, clip: &Bounds<Pixels>, bytes: Option<&[u8]>, size: [u32; 2]) -> Option<&'a Mask> {
-    let bytes = bytes?;
-    if cache.as_ref().is_none_or(|(known, _)| known != clip) {
-        let made = Mask::from_vec(bytes.to_vec(), IntSize::from_wh(size[0], size[1])?)?;
-        *cache = Some((*clip, made));
+fn intersect_quadrant_runs(mask: &mut AlphaMask, runs: &Runs, [x0, y0, x1, y1]: [usize; 4]) {
+    let width = mask.width();
+    let data = mask.data_mut();
+    for y in y0..y1 {
+        let dst_row = &mut data[y * width..][..width];
+        let row_runs = runs.row(y as i64);
+        if row_runs.is_empty() {
+            dst_row[x0..x1].fill(0);
+            continue;
+        }
+        let mut next = x0;
+        for run in row_runs {
+            let start = run.start.clamp(x0 as i64, x1 as i64) as usize;
+            let end = run.end.clamp(x0 as i64, x1 as i64) as usize;
+            if start >= end {
+                continue;
+            }
+            if start > next {
+                dst_row[next..start].fill(0);
+            }
+            match round_channel((run.value.clamp(0., 1.) * 255.).min(255.)) {
+                0 => dst_row[start..end].fill(0),
+                255 => {}
+                cov => {
+                    let c = u16::from(cov);
+                    for dst in &mut dst_row[start..end] {
+                        if *dst != 0 {
+                            *dst = ((u16::from(*dst) * c + 127) / 255) as u8;
+                        }
+                    }
+                }
+            }
+            next = next.max(end);
+        }
+        if next < x1 {
+            dst_row[next..x1].fill(0);
+        }
     }
-    cache.as_ref().map(|(_, m)| m)
+}
+
+fn apply_rounded_clip_band(
+    mask: &mut AlphaMask,
+    [l, t, r, b]: [f32; 4],
+    radii: [f32; 4],
+    view: Flat,
+    [x0, y0, x1, y1]: [usize; 4],
+    first_blank: bool,
+) {
+    if x0 >= x1 || y0 >= y1 {
+        return;
+    }
+    let dl = f64::from(l) * f64::from(view.sx) + f64::from(view.tx);
+    let dt = f64::from(t) * f64::from(view.sy) + f64::from(view.ty);
+    let dr = f64::from(r) * f64::from(view.sx) + f64::from(view.tx);
+    let db = f64::from(b) * f64::from(view.sy) + f64::from(view.ty);
+    let isotropic = (view.sx - view.sy).abs() <= 1e-2 * view.sx.max(view.sy);
+    if !isotropic {
+        let place = PixelPlace { a: f64::from(view.sx), b: 0., c: 0., d: f64::from(view.sy), tx: f64::from(view.tx), ty: f64::from(view.ty) };
+        let area = Area { columns: x0 as i64..x1 as i64, rows: y0 as i64..y1 as i64 };
+        let runs = path_coverage(&rounded_elements([l, t, r, b], radii), false, &place, f64::from(view.sx.max(view.sy)), &area);
+        if first_blank {
+            mask.fill_runs(&runs);
+        } else {
+            intersect_quadrant_runs(mask, &runs, [x0, y0, x1, y1]);
+        }
+        return;
+    }
+    let scale = f64::from((view.sx + view.sy) * 0.5);
+    let middle = [(dl + dr) * 0.5, (dt + db) * 0.5];
+    let outer_size = [dr - dl, db - dt];
+    let identity = PixelPlace { a: 1., b: 0., c: 0., d: 1., tx: 0., ty: 0. };
+    let dev_radii = radii.map(|v| f64::from(v) * scale);
+    if dev_radii == [dev_radii[0]; 4] {
+        let area = Area { columns: x0 as i64..x1 as i64, rows: y0 as i64..y1 as i64 };
+        let outer = Round { middle, size: outer_size, radius: dev_radii[0], corners: [dev_radii[0] > 0.; 4], unit: 1., continuous: false };
+        let runs = round_coverage(&area, &identity, &outer, None);
+        if first_blank {
+            mask.fill_runs(&runs);
+        } else {
+            intersect_quadrant_runs(mask, &runs, [x0, y0, x1, y1]);
+        }
+        return;
+    }
+    let mx = ((middle[0] - 0.5).ceil() as usize).clamp(x0, x1);
+    let my = ((middle[1] - 0.5).ceil() as usize).clamp(y0, y1);
+    for (ql, qr, qt, qb, corner) in [(x0, mx, y0, my, 0), (mx, x1, y0, my, 1), (x0, mx, my, y1, 3), (mx, x1, my, y1, 2)] {
+        if ql >= qr || qt >= qb {
+            continue;
+        }
+        let area = Area { columns: ql as i64..qr as i64, rows: qt as i64..qb as i64 };
+        let radius = dev_radii[corner];
+        let outer = Round { middle, size: outer_size, radius, corners: [radius > 0.; 4], unit: 1., continuous: false };
+        let runs = round_coverage(&area, &identity, &outer, None);
+        if first_blank {
+            mask.fill_runs(&runs);
+        } else {
+            intersect_quadrant_runs(mask, &runs, [ql, qt, qr, qb]);
+        }
+    }
+}
+
+pub(super) fn intersect_rounded_clips(
+    [width, height]: [u32; 2],
+    base: Option<&[u8]>,
+    clips: &[(Bounds<Pixels>, [f32; 4])],
+    view: Flat,
+) -> Option<AlphaMask> {
+    let (w, h) = (width as usize, height as usize);
+    let mut mask = match base {
+        Some(bytes) => {
+            let mut m = AlphaMask::new(w, h)?;
+            if bytes.len() != m.data().len() {
+                return None;
+            }
+            m.data_mut().copy_from_slice(bytes);
+            m
+        }
+        None => AlphaMask::new(w, h)?,
+    };
+    let mut first_blank = base.is_none();
+    for &(clip, raw_radii) in clips {
+        let [l, t, r, b] = edges(&clip);
+        if !(l < r && t < b) {
+            mask.data_mut().fill(0);
+            first_blank = false;
+            continue;
+        }
+        let most = ((r - l).min(b - t) / 2.).max(0.);
+        let radii = raw_radii.map(|v| v.clamp(0., most));
+        if view.kx == 0. && view.ky == 0. && view.sx > 0. && view.sy > 0. {
+            let [dl, dt, dr, db] = [l * view.sx + view.tx, t * view.sy + view.ty, r * view.sx + view.tx, b * view.sy + view.ty];
+            if radii == [0.; 4] {
+                if first_blank {
+                    mask.data_mut().fill(255);
+                    first_blank = false;
+                }
+                mask.intersect_rect(dl, dt, dr, db);
+                continue;
+            }
+            let x0 = (dl.floor() as i32).clamp(0, w as i32) as usize;
+            let y0 = (dt.floor() as i32).clamp(0, h as i32) as usize;
+            let x1 = (dr.ceil() as i32).clamp(0, w as i32) as usize;
+            let y1 = (db.ceil() as i32).clamp(0, h as i32) as usize;
+            if x0 >= x1 || y0 >= y1 {
+                mask.data_mut().fill(0);
+                first_blank = false;
+                continue;
+            }
+            if !first_blank {
+                let data = mask.data_mut();
+                data[..y0 * w].fill(0);
+                data[y1 * w..].fill(0);
+                for y in y0..y1 {
+                    let row = &mut data[y * w..][..w];
+                    row[..x0].fill(0);
+                    row[x1..].fill(0);
+                }
+            }
+            let top_cut = (((t + radii[0].max(radii[1])) * view.sy + view.ty).ceil() as i32).clamp(y0 as i32, y1 as i32) as usize;
+            let bot_cut = (((b - radii[2].max(radii[3])) * view.sy + view.ty).floor() as i32).clamp(top_cut as i32, y1 as i32) as usize;
+            if y0 < top_cut {
+                apply_rounded_clip_band(&mut mask, [l, t, r, b], radii, view, [x0, y0, x1, top_cut], first_blank);
+            }
+            if top_cut < bot_cut {
+                let data = mask.data_mut();
+                let left = dl.clamp(0., w as f32);
+                let right = dr.clamp(0., w as f32);
+                if x0 + 1 == x1 {
+                    let cov = round_channel((((x0 + 1) as f32).min(right) - (x0 as f32).max(left)).clamp(0., 1.) * 255.);
+                    for y in top_cut..bot_cut {
+                        let dst = &mut data[y * w + x0];
+                        *dst = if first_blank { cov } else { ((u16::from(*dst) * u16::from(cov) + 127) / 255) as u8 };
+                    }
+                } else {
+                    let cov_l = round_channel(((x0 + 1) as f32 - left).clamp(0., 1.) * 255.);
+                    let cov_r = round_channel((right - (x1 - 1) as f32).clamp(0., 1.) * 255.);
+                    for y in top_cut..bot_cut {
+                        let row = &mut data[y * w..][..w];
+                        if first_blank {
+                            row[x0] = cov_l;
+                            row[x0 + 1..x1 - 1].fill(255);
+                            row[x1 - 1] = cov_r;
+                        } else {
+                            if cov_l < 255 {
+                                row[x0] = ((u16::from(row[x0]) * u16::from(cov_l) + 127) / 255) as u8;
+                            }
+                            if cov_r < 255 {
+                                row[x1 - 1] = ((u16::from(row[x1 - 1]) * u16::from(cov_r) + 127) / 255) as u8;
+                            }
+                        }
+                    }
+                }
+            }
+            if bot_cut < y1 {
+                apply_rounded_clip_band(&mut mask, [l, t, r, b], radii, view, [x0, bot_cut, x1, y1], first_blank);
+            }
+            first_blank = false;
+            continue;
+        }
+        let place = PixelPlace {
+            a: f64::from(view.sx),
+            b: f64::from(view.ky),
+            c: f64::from(view.kx),
+            d: f64::from(view.sy),
+            tx: f64::from(view.tx),
+            ty: f64::from(view.ty),
+        };
+        let unit = f64::from(view.sx.hypot(view.ky).max(view.kx.hypot(view.sy)));
+        let area = Area { columns: 0..w as i64, rows: 0..h as i64 };
+        let runs = path_coverage(&rounded_elements([l, t, r, b], radii), false, &place, unit, &area);
+        if first_blank {
+            mask.fill_runs(&runs);
+            first_blank = false;
+        } else {
+            mask.intersect_runs(&runs);
+        }
+    }
+    Some(mask)
 }
 
 fn fill_rect_alpha_rows(mask: &mut AlphaMask, x0: f32, y0: f32, x1: f32, y1: f32, rows: &[[i32; 4]]) {
@@ -1644,7 +1835,7 @@ fn fill_rect_alpha_rows(mask: &mut AlphaMask, x0: f32, y0: f32, x1: f32, y1: f32
     }
 }
 
-fn apply_alpha_mask(map: &mut Pixmap, mask: &[u8]) {
+pub(super) fn apply_alpha_mask(map: &mut Pixmap, mask: &[u8]) {
     let pixels = map.data_mut().as_chunks_mut::<4>().0;
     let len = pixels.len().min(mask.len());
     let mut i = 0;
@@ -3259,8 +3450,21 @@ pub(super) fn boundless() -> Bounds<Pixels> {
 
 fn seen(t: Flat, clip: &Bounds<Pixels>) -> Option<Bounds<Pixels>> {
     let ([l, t, r, b], back) = (edges(clip), t.invert()?);
-    let area = Rect::from_ltrb(l, t, r, b)?.transform(skia_transform(back))?;
-    Some(rect(area.x(), area.y(), area.width(), area.height()))
+    if !(l < r && t < b) {
+        return None;
+    }
+    let corners = [[l, t], [r, t], [r, b], [l, b]].map(|[x, y]| [back.sx * x + back.kx * y + back.tx, back.ky * x + back.sy * y + back.ty]);
+    let (mut min_x, mut min_y, mut max_x, mut max_y) = (f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
+    for [x, y] in corners {
+        if !x.is_finite() || !y.is_finite() {
+            return None;
+        }
+        min_x = min_x.min(x);
+        min_y = min_y.min(y);
+        max_x = max_x.max(x);
+        max_y = max_y.max(y);
+    }
+    (min_x < max_x && min_y < max_y).then(|| rect(min_x, min_y, max_x - min_x, max_y - min_y))
 }
 
 fn shade(s: &mut super::Stage, start: usize, offset: [f32; 2], sigma: f32, color: Hsla) -> Option<media::Draw> {
