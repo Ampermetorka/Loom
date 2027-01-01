@@ -1012,7 +1012,7 @@ fn await_frame(window: &mut Window, cx: &App) {
         } else if follows {
             show_due(window, cx);
         } else {
-            await_turn(window, cx);
+            await_turn(window, cx, next_turn);
         }
     });
     #[cfg(feature = "capture")]
@@ -1090,6 +1090,41 @@ fn follow(window: &mut Window, cx: &App) {
     await_frame(window, cx);
 }
 
+#[derive(Debug, PartialEq)]
+enum AfterFrame {
+    Turn,
+    Follow,
+    Wait(Option<f64>),
+}
+
+fn after_frame(time: f64, tracks_frame: bool, look: Option<f64>, next: impl FnOnce() -> Option<f64>) -> AfterFrame {
+    if look.is_some_and(|due| due <= time) {
+        return AfterFrame::Turn;
+    }
+    let turn = next();
+    if turn.is_some_and(|due| due <= time) {
+        AfterFrame::Turn
+    } else if tracks_frame || look.is_some() {
+        AfterFrame::Follow
+    } else {
+        AfterFrame::Wait(turn)
+    }
+}
+
+#[test]
+fn a_frame_asks_for_a_turn_only_if_the_display_clock_leaves_it_open() {
+    use AfterFrame::*;
+    for tracks in [true, false] {
+        assert_eq!(after_frame(3., tracks, Some(3.), || panic!()), Turn);
+        assert_eq!(after_frame(3., tracks, Some(4.), || Some(2.)), Turn);
+        assert_eq!(after_frame(3., tracks, Some(4.), || None), Follow);
+        assert_eq!(after_frame(3., tracks, None, || Some(3.)), Turn);
+    }
+    assert_eq!(after_frame(3., true, None, || Some(4.)), Follow);
+    assert_eq!(after_frame(3., false, None, || Some(4.)), Wait(Some(4.)));
+    assert_eq!(after_frame(3., false, None, || None), Wait(None));
+}
+
 fn show_due(window: &mut Window, cx: &mut App) {
     let time = frame_time(cx);
     let frame = PACED.get().into_iter().chain(LINKED.get()).reduce(f64::min);
@@ -1101,17 +1136,17 @@ fn show_due(window: &mut Window, cx: &mut App) {
     }
     let look = next_look();
     let tracks_frame = PACED.get().is_some() || LINKED.get().is_some_and(|due| due <= time + REFRESH.get() || LINK_TASK.with_borrow(|task| task.as_ref().is_none_or(Task::is_ready)));
-    if look.into_iter().chain(next_turn()).any(|due| due <= time) {
-        if surface::request_redraw() {
-            turn_scene(window, cx);
-            if tracks_frame {
-                follow(window, cx);
+    match after_frame(time, tracks_frame, look, next_turn) {
+        AfterFrame::Turn => {
+            if surface::request_redraw() {
+                turn_scene(window, cx);
+                if tracks_frame {
+                    follow(window, cx);
+                }
             }
         }
-    } else if tracks_frame || look.is_some() {
-        follow(window, cx);
-    } else {
-        await_turn(window, cx);
+        AfterFrame::Follow => follow(window, cx),
+        AfterFrame::Wait(turn) => await_turn(window, cx, || turn),
     }
 }
 
@@ -1390,8 +1425,8 @@ fn turn_scene(window: &mut Window, cx: &mut App) {
     NEXT.set(Some(Shown { scene, steps, paint, ..shown }));
 }
 
-fn await_turn(window: &mut Window, cx: &mut App) {
-    let Some(at) = AWAITED.get().is_none().then(next_turn).flatten() else {
+fn await_turn(window: &mut Window, cx: &mut App, next: impl FnOnce() -> Option<f64>) {
+    let Some(at) = AWAITED.get().is_none().then(next).flatten() else {
         TURN_AT.set(None);
         TURN_TASK.take();
         return;
@@ -1709,7 +1744,7 @@ pub fn settle(window: &mut Window, cx: &mut App) {
     } else if let Some(due) = linked {
         rest_until(due, window, cx);
     }
-    await_turn(window, cx);
+    await_turn(window, cx, next_turn);
     let Some(delay) = delay else { return };
     if delay <= 0.02 {
         WAKE_AT.set(None);
