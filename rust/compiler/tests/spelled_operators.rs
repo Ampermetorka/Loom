@@ -2,7 +2,7 @@
 
 use loom_compiler::{Options, Trust, check, libraries::Libraries};
 
-fn refusal(source: &str) -> String {
+fn diagnostic(source: &str) -> Option<loom_compiler::CompileError> {
     let libraries = Libraries::standard();
     let options = Options {
         trust: Trust::App,
@@ -13,7 +13,11 @@ fn refusal(source: &str) -> String {
         lints: true,
         pixels: false,
     };
-    check(source, &options, &mut || {}).err().map(|refused| refused.message).unwrap_or_default()
+    check(source, &options, &mut || {}).err()
+}
+
+fn refusal(source: &str) -> String {
+    diagnostic(source).map(|refused| refused.message).unwrap_or_default()
 }
 
 fn page(body: &str) -> String {
@@ -31,6 +35,15 @@ fn a_word_operator_names_its_sign() {
         ("Text(\"x\").onTap { a = a or b }", "write || instead of or"),
     ] {
         assert_eq!(refusal(&page(body)), expected, "{body}");
+    }
+}
+
+#[test]
+fn the_fix_points_at_the_word_to_replace() {
+    for (condition, word) in [("not a && b", "not"), ("a and b", "and"), ("a or b", "or")] {
+        let body = format!("if {condition} {{ Text(\"Add\") }}");
+        let error = diagnostic(&page(&body)).unwrap();
+        assert_eq!((error.line, error.column), (4, body.find(word).unwrap() as u32 + 1), "{condition}");
     }
 }
 

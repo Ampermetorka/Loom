@@ -216,3 +216,106 @@ fn a_list_type_of_another_language_names_the_loom_type() {
     }
     accept(&["state n: [string] = []\nText(\"a\")", "state n: [string: int] = [:]\nText(\"a\")"]);
 }
+
+#[test]
+fn a_comment_with_dashes_names_the_comment_sign() {
+    expect(&[
+        ("-- the title\nText(\"a\")", "1:1: a comment starts with //, not --"),
+        ("state n = 1\nButton(\"b\") {\n    n = 2\n    n--\n}", "4:6: there is no --: write -= 1"),
+    ]);
+    accept(&["// the title\nText(\"a\")"]);
+}
+
+#[test]
+fn a_loop_of_another_language_names_the_loom_loop() {
+    let loops = |head: &str| format!("state rows = [1]\nstate n = 3\nVStack {{ {head} {{ Text(\"a\") }} }}");
+    for (head, message) in [
+        ("for row of rows", "3:18: write for row in rows instead of for row of rows"),
+        ("for row of range(n) key row", "3:18: write for row in range(n) instead of for row of range(n)"),
+        ("for row of rows id row.id", "3:18: write for row in rows instead of for row of rows"),
+        ("for i in 0..<5", "3:20: write range(5) instead of 0..<5"),
+        ("for i in 0..n", "3:20: write range(n) instead of 0..n"),
+        ("for i in 1...5", "3:20: write range(1, 6) instead of 1...5"),
+        ("for i in 0..=rows.count", "3:20: write range(rows.count + 1) instead of 0..=rows.count"),
+        ("for i in n..<count(rows) key i", "3:20: write range(n, count(rows)) instead of n..<count(rows)"),
+    ] {
+        assert_eq!(refusal(&loops(head)).as_deref(), Some(message), "{head}");
+    }
+    accept(&[
+        &loops("for row in rows key row"),
+        &loops("for i in range(5) key i"),
+        &loops("for i in range(1, 6) key i"),
+        &loops("for i in range(n, count(rows)) key i"),
+        &loops("for i in range(count(rows) + 1) key i"),
+    ]);
+}
+
+#[test]
+fn a_function_result_after_a_colon_names_the_arrow() {
+    expect(&[
+        ("func two(): int { return 2 }\nText(\"a\")", "1:11: write -> int instead of : int"),
+        ("func two(n: int): String[] { return [] }\nText(\"a\")", "1:17: write -> [string] instead of : String[]"),
+        ("func two(): Void { }\nText(\"a\")", "1:11: expected '='"),
+    ]);
+    accept(&["func two() -> int = 2\nText(\"a\")"]);
+}
+
+#[test]
+fn a_type_declaration_of_another_language_names_the_loom_declaration() {
+    let comma = "a type has a comma between its fields: write";
+    for (declared, message) in [
+        ("type Row { id: string; title: string }", format!("1:24: {comma} , instead of ;")),
+        ("type Row {\n    id: string\n    title: string\n}", format!("3:5: {comma} , before title")),
+        ("type Row {\n    id: string;\n    title: string;\n}", format!("3:5: {comma} , instead of ;")),
+        ("type Row = { id: string }", "1:10: a type takes no =: write type Row { ... }".into()),
+        ("type Row { id?: string }", "1:14: write id: string? instead of id?: string".into()),
+        ("type Row { n: int, tags?: String[] }", "1:24: write tags: [string]? instead of tags?: String[]".into()),
+    ] {
+        assert_eq!(refusal(&format!("{declared}\nText(\"a\")")), Some(message), "{declared}");
+    }
+    expect(&[("enum Mode { a b }\nText(\"a\")", "1:15: expected ',' or '}'")]);
+    accept(&["type Row {\n    id: string,\n    tags: [string]?,\n}\nText(\"a\")"]);
+}
+
+#[test]
+fn a_record_in_braces_names_the_square_brackets() {
+    let page = |value: &str| {
+        format!("type Row {{ id: string, n: int }}\nstate rows: [Row] = []\nButton(\"b\") {{ rows.append({value}) }}")
+    };
+    let message = "a record has square brackets: write";
+    for (value, end) in [
+        ("{ id: \"a\", n: 1 }", "[id: ...] instead of { id: ... }"),
+        ("{ \"n\": 1, \"id\": \"a\" }", "[\"n\": ...] instead of { \"n\": ... }"),
+    ] {
+        assert_eq!(refusal(&page(value)), Some(format!("3:27: {message} {end}")), "{value}");
+    }
+    accept(&[&page("[id: \"a\", n: 1]"), &page("[\"n\": 1, \"id\": \"a\"]")]);
+}
+
+#[test]
+fn an_argument_with_an_equals_sign_names_the_colon() {
+    let message = "an argument has a colon after its name: write";
+    for (source, found) in [
+        ("Text(\"a\").frame(width = 10)", format!("1:23: {message} width: instead of width =")),
+        ("VStack(spacing = 8) { Text(\"a\") }", format!("1:16: {message} spacing: instead of spacing =")),
+    ] {
+        assert_eq!(refusal(source), Some(found), "{source}");
+    }
+    expect(&[
+        ("state on = 1\nText(\"a\").opacity(on = 1)", "2:22: expected ',' or ')'"),
+        ("Text(max(a = 1, 2))", "1:12: expected ',' or ')'"),
+    ]);
+    accept(&["Text(\"a\").frame(width: 10)", "VStack(spacing: 8) { Text(\"a\") }"]);
+}
+
+#[test]
+fn a_first_value_after_a_colon_names_the_equals_sign() {
+    let message = "a type follows : and a value follows =: write";
+    for (source, found) in [
+        ("state n: 1\nText(\"a\")", format!("1:10: {message} state n = 1")),
+        ("let name: \"Ann\"\nText(name)", format!("1:11: {message} let name = \"Ann\"")),
+    ] {
+        assert_eq!(refusal(source), Some(found), "{source}");
+    }
+    accept(&["state n = 1\nText(\"a\")", "state n: int = 1\nText(\"a\")"]);
+}

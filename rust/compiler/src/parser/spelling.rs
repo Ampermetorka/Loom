@@ -2,6 +2,7 @@ use crate::CompileError;
 use crate::lexer::{Lexer, Token, TokenKind};
 
 struct Page<'a> {
+    previous: &'a str,
     line: &'a str,
     tokens: Vec<Token>,
     at: usize,
@@ -96,16 +97,7 @@ impl Page<'_> {
         if self.sign(self.at) != Some(",") || unfinished {
             return None;
         }
-        let mut depth = 0usize;
-        let open = (0..self.at).rev().find(|&i| {
-            match self.sign(i) {
-                Some(")" | "]" | "}") => depth += 1,
-                Some("(" | "[" | "{") if depth > 0 => depth -= 1,
-                Some("(" | "[" | "{") => return true,
-                _ => {}
-            }
-            false
-        })?;
+        let open = self.opening()?;
         let declared = open.checked_sub(2).and_then(|i| self.word(i)).is_some_and(|word| matches!(word, "type" | "enum"));
         (self.sign(open) == Some("{") && open < last && !declared)
             .then(|| "a block takes no comma between its lines: remove this comma".into())
@@ -187,6 +179,138 @@ impl Page<'_> {
             format!("write {written} instead of {foreign}")
         })
     }
+
+    fn opening(&self) -> Option<usize> {
+        let mut depth = 0usize;
+        (0..self.at).rev().find(|&i| {
+            match self.sign(i) {
+                Some(")" | "]" | "}") => depth += 1,
+                Some("(" | "[" | "{") if depth > 0 => depth -= 1,
+                Some("(" | "[" | "{") => return true,
+                _ => {}
+            }
+            false
+        })
+    }
+
+    fn comment(&self) -> Option<String> {
+        let at = self.at;
+        let starts = at.checked_sub(1).is_none_or(|before| !self.on_line(before));
+        let dashes = self.sign(at) == Some("-") && self.sign(at + 1) == Some("-") && self.touches(at);
+        (starts && dashes && !self.touches(at + 1)).then(|| "a comment starts with //, not --".into())
+    }
+
+    fn looped(&self, message: &str) -> Option<String> {
+        let at = self.at;
+        let body = (at..self.tokens.len()).find(|&i| match self.word(i) {
+            Some("key" | "id") => self.sign(i - 1) != Some("."),
+            _ => self.sign(i) == Some("{"),
+        })?;
+        let last = body.checked_sub(1).filter(|&last| last > at && self.on_line(last))?;
+        let before = |name: &str| (0..at).rev().take_while(|&i| self.on_line(i)).find(|&i| self.word(i) == Some(name));
+        if message == "expected 'in'" && self.word(at) == Some("of") {
+            let (item, rows) = (self.text(before("for")?, at - 1), self.text(at + 1, last));
+            return Some(format!("write {item} in {rows} instead of {item} of {rows}"));
+        }
+        if message != "expected '{'" {
+            return None;
+        }
+        let first = before("in").filter(|&i| i + 1 < at)? + 1;
+        before("for").filter(|&i| i < first)?;
+        let (end, closed) = match (self.sign(at)?, self.sign(at + 1), self.sign(at + 2)) {
+            ("...", ..) => (at + 1, true),
+            (".", Some("."), Some("<")) => (at + 3, false),
+            (".", Some("."), Some("=")) => (at + 3, true),
+            (".", Some("."), _) => (at + 2, false),
+            _ => return None,
+        };
+        if end > last {
+            return None;
+        }
+        let (low, mut high) = (self.text(first, at - 1), self.text(end, last));
+        if closed {
+            high = match high.parse::<u32>().ok().and_then(|high| high.checked_add(1)) {
+                Some(next) => next.to_string(),
+                None => format!("{high} + 1"),
+            };
+        }
+        let range = if low == "0" { format!("range({high})") } else { format!("range({low}, {high})") };
+        Some(format!("write {range} instead of {}", self.text(first, last)))
+    }
+
+    fn result_type(&self) -> Option<String> {
+        let at = self.at;
+        if self.sign(at) != Some(":") || self.sign(at.checked_sub(1)?) != Some(")") {
+            return None;
+        }
+        let (written, end) = self.loom_type(at + 1, 0)?;
+        let named = self.on_line(end - 1) && !written.eq_ignore_ascii_case("void");
+        named.then(|| format!("write -> {written} instead of {}", self.text(at, end - 1)))
+    }
+
+    fn type_field(&self, message: &str) -> Option<String> {
+        let at = self.at;
+        let before = at.checked_sub(1)?;
+        if message == "expected '{'" {
+            let named = self.sign(at) == Some("=") && self.sign(at + 1) == Some("{");
+            let name = self.word(before).filter(|_| named && before > 0 && self.word(before - 1) == Some("type"))?;
+            return Some(format!("a type takes no =: write type {name} {{ ... }}"));
+        }
+        let open = self.opening().filter(|&open| self.sign(open) == Some("{"))?;
+        if open.checked_sub(2).and_then(|i| self.word(i)) != Some("type") {
+            return None;
+        }
+        if message == "expected ',' or '}'" {
+            let name = self.word(at)?;
+            let gap = self.line.chars().take(self.tokens[at].loc.column as usize - 1).collect::<String>();
+            let gap = if gap.trim().is_empty() { self.previous } else { &gap };
+            let change = if gap.trim_end().ends_with(';') { "instead of ;".into() } else { format!("before {name}") };
+            return Some(format!("a type has a comma between its fields: write , {change}"));
+        }
+        let optional = self.sign(at) == Some("?") && self.sign(at + 1) == Some(":");
+        let name = self.word(before).filter(|_| message == "expected ':'" && optional)?;
+        let (written, end) = self.loom_type(at + 2, 0)?;
+        let written = written.trim_end_matches('?');
+        let field = self.on_line(end - 1).then(|| self.text(before, end - 1))?;
+        Some(format!("write {name}: {written}? instead of {field}"))
+    }
+
+    fn record(&self) -> Option<String> {
+        let key = self.at + 1;
+        let named = matches!(self.tokens.get(key)?.kind, TokenKind::Ident(_) | TokenKind::String(_));
+        if self.sign(self.at) != Some("{") || !named || self.sign(key + 1) != Some(":") || !self.on_line(key + 1) {
+            return None;
+        }
+        let key = self.text(key, key);
+        Some(format!("a record has square brackets: write [{key}: ...] instead of {{ {key}: ... }}"))
+    }
+
+    fn label(&self) -> Option<String> {
+        let at = self.at;
+        let before = at.checked_sub(1)?;
+        let name = self.word(before).filter(|_| self.sign(at) == Some("=") && self.on_line(before))?;
+        let open = self.opening().filter(|&open| self.sign(open) == Some("("))?;
+        let callee = open.checked_sub(1).filter(|&callee| self.touches(callee))?;
+        let owner = callee.checked_sub(1);
+        let modifier = owner.is_some_and(|i| self.sign(i) == Some("."));
+        let declared = owner.is_some_and(|i| matches!(self.word(i), Some("component" | "func" | "action")));
+        let view = self.word(callee)?.starts_with(char::is_uppercase);
+        let value = (1..self.tokens.len())
+            .any(|i| self.word(i) == Some(name) && matches!(self.word(i - 1), Some("state" | "let" | "var" | "for")));
+        if !matches!(self.sign(before.checked_sub(1)?), Some("(" | ",")) || !(modifier || view) || declared || value {
+            return None;
+        }
+        Some(format!("an argument has a colon after its name: write {name}: instead of {name} ="))
+    }
+
+    fn first_value(&self) -> Option<String> {
+        let at = self.at;
+        let literal = matches!(self.tokens.get(at)?.kind, TokenKind::Number(..) | TokenKind::String(_));
+        let keyword = at.checked_sub(3).filter(|&i| literal && self.on_line(i) && self.sign(at - 1) == Some(":"))?;
+        let word = self.word(keyword).filter(|word| matches!(*word, "state" | "let"))?;
+        let (name, value) = (self.word(at - 2)?, self.text(at, at));
+        Some(format!("a type follows : and a value follows =: write {word} {name} = {value}"))
+    }
 }
 
 pub(super) fn foreign(source: &str, error: &CompileError) -> Option<String> {
@@ -195,9 +319,16 @@ pub(super) fn foreign(source: &str, error: &CompileError) -> Option<String> {
     }
     let tokens = Lexer::new(source, 0, 1).read_tokens(true).ok()?;
     let at = tokens.iter().position(|t| (t.loc.line, t.loc.column) == (error.line, error.column))?;
-    let line = source.lines().nth((error.line as usize).checked_sub(1)?)?;
-    let page = Page { line, tokens, at };
-    page.assignment()
-        .or_else(|| (error.message == "expected identifier").then(|| page.comma()).flatten())
-        .or_else(|| page.declared_type())
+    let mut lines = source.lines().skip((error.line as usize).checked_sub(2).unwrap_or_default());
+    let previous = if error.line > 1 { lines.next()? } else { "" };
+    let page = Page { previous, line: lines.next()?, tokens, at };
+    let message = error.message.as_str();
+    let named = match message {
+        "expected identifier" => page.comma().or_else(|| page.first_value()),
+        "expected an expression" => page.record(),
+        "expected '='" => page.result_type(),
+        "expected ',' or ')'" => page.label(),
+        _ => page.looped(message).or_else(|| page.type_field(message)),
+    };
+    page.comment().or_else(|| page.assignment()).or(named).or_else(|| page.declared_type())
 }

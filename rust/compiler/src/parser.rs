@@ -501,7 +501,7 @@ impl Parser {
         self.tokens[end].loc
     }
 
-    fn spelled_operator(&self, at: usize) -> Option<(&'static str, &'static str)> {
+    fn spelled_operator(&self, at: usize) -> Option<(Location, &'static str, &'static str)> {
         let word = |index: usize| match &self.tokens.get(index)?.kind {
             TokenKind::Ident(kept) if !kept.is_empty() => Some(kept.as_str()),
             _ => self.spelled.iter().find(|(taken, _)| *taken == index).map(|(_, word)| *word),
@@ -509,7 +509,7 @@ impl Parser {
         let line = |index: usize| self.tokens.get(index).map(|token| token.loc.line);
         let previous = at.checked_sub(1)?;
         if word(previous) == Some("not") && line(previous) == line(at) {
-            return Some(("not", "!"));
+            return Some((self.tokens[previous].loc, "not", "!"));
         }
         [at, previous].into_iter().find_map(|index| {
             let before = self.tokens.get(index.checked_sub(1)?)?;
@@ -518,8 +518,8 @@ impl Parser {
                 TokenKind::Ident(_) | TokenKind::Number(..) | TokenKind::String(_) | TokenKind::Symbol(")" | "]")
             ) && Some(before.loc.line) == line(index);
             match word(index)? {
-                "and" if after_value => Some(("and", "&&")),
-                "or" if after_value => Some(("or", "||")),
+                "and" if after_value => Some((self.tokens[index].loc, "and", "&&")),
+                "or" if after_value => Some((self.tokens[index].loc, "or", "||")),
                 _ => None,
             }
         })
@@ -538,8 +538,10 @@ impl Parser {
         }
         if (error.message.starts_with("expected ") || error.message.starts_with("unknown keyword or "))
             && let Some(at) = equals
-            && let Some((word, sign)) = self.spelled_operator(at)
+            && let Some((loc, word, sign)) = self.spelled_operator(at)
         {
+            error.line = loc.line;
+            error.column = loc.column;
             error.message = format!("write {sign} instead of {word}");
         }
         if error.message == "expected identifier"
