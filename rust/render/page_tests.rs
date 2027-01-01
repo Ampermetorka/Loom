@@ -7457,7 +7457,7 @@ fn load_frames(players: &mut resources::MediaPlayers, element: u64, name: &str, 
     let (kind, request, _) = taken_ask();
     assert_eq!(kind, 2);
     let mut pixels = vec![255; 16 * sent];
-    pixels[16] = 0;
+    if key != b"equal" { pixels[16] = 0; }
     assert!(loom_frames_deliver(media::frame_pictures::LoomFrameAsk { kind: 2, request, ..Default::default() }, 8, pixels.as_slice().into()));
 }
 
@@ -7468,7 +7468,7 @@ fn a_moving_picture_out_of_view_lets_the_page_settle_and_plays_again_in_view() {
     let name = "frames:away:loop";
     load_frames(&mut players, 7, name, b"away", 5, 4);
     assert_eq!(played_frames(&mut players, &[(7, name, true)], false), (false, false, 1));
-    assert_eq!(played_frames(&mut players, &[(7, name, true)], true), (true, false, 0));
+    assert_eq!(played_frames(&mut players, &[(7, name, true)], true), (true, false, 1));
     assert_eq!(taken_ask().0, 0);
     for emits in [false, true] {
         assert_eq!(played_frames(&mut players, &[(7, name, false)], emits), (false, true, 0));
@@ -7480,7 +7480,23 @@ fn a_moving_picture_out_of_view_lets_the_page_settle_and_plays_again_in_view() {
     assert_eq!(taken_ask().0, 0);
     assert_eq!(played_frames(&mut players, &[(7, name, true)], false), (false, false, 1));
     assert_eq!(taken_ask().0, 2);
-    assert_eq!(played_frames(&mut players, &[(7, name, true)], true), (true, false, 0));
+    assert_eq!(played_frames(&mut players, &[(7, name, true)], true), (true, false, 1));
+    crate::desktop::window::set_test_time(None);
+}
+
+#[test]
+fn a_picture_that_reports_wakes_its_page_for_every_picture_only_while_the_window_cannot_play_it() {
+    let _guard = media::tests::exclusive();
+    crate::desktop::window::set_test_time(Some(10.));
+    for (name, key, frames, waits) in [("frames:equal:loop", b"equal".as_slice(), 4, [4.; 3]), ("frames:told:loop", b"told", 5, [5., 1., 1.])] {
+        let mut players = resources::MediaPlayers::default();
+        load_frames(&mut players, 7, name, key, frames, 4);
+        played_frames(&mut players, &[(7, name, true)], true);
+        for ((is_staged, plays), next) in [(true, true), (true, false), (false, false)].into_iter().zip(waits) {
+            players.retain_loops(|_| is_staged, |_, _, _| plays);
+            assert!(players.next_frame().is_some_and(|wait| (wait - next).abs() < 1e-6) && !players.moves(), "{name} {is_staged} {plays}");
+        }
+    }
     crate::desktop::window::set_test_time(None);
 }
 

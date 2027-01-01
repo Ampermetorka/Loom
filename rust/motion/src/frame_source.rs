@@ -48,10 +48,11 @@ pub struct FramePixels {
     pub bytes: Vec<u8>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct FrameShown {
     pub index: Option<usize>,
     pub moves: bool,
+    pub next_event: Option<f64>,
     pub identical_frames: bool,
     pub tintable: bool,
     pub events: Vec<MediaEvent>,
@@ -267,7 +268,7 @@ impl<P> FrameStore<P> {
     }
 
     pub fn show(&mut self, owner: u64, element: u64, name: &str, width: u32, height: u32, is_shown: bool) -> FrameShown {
-        let mut shown = FrameShown { index: None, moves: false, identical_frames: false, tintable: false, events: Vec::new() };
+        let mut shown = FrameShown { index: None, moves: false, next_event: None, identical_frames: false, tintable: false, events: Vec::new() };
         let Some(source) = MediaSource::read(name) else { return shown };
         let Some(key) = frame_key(name).filter(|key| key.len() <= MAX_KEY_BYTES) else {
             let turn = self.turns.get(&owner).copied().unwrap_or(0);
@@ -347,6 +348,10 @@ impl<P> FrameStore<P> {
                 let retained = clock.clip.is_some_and(|clip| clip.retained);
                 clock.clip = (media.moves && !holds).then_some(clip);
                 if retained { kept = clock.clip; }
+                shown.next_event = clock.clip.map(|_| {
+                    let next = clock.clock.next_event(&source, range, every, pictures.failed) as f64 - 1e-9;
+                    next / f64::from(info.rate) - clock.clock.elapsed(now)
+                });
                 shown.events = media.events;
                 shown.events.retain(|event| !matches!(event, MediaEvent::Loaded { .. }));
                 let is_done = is_over(&source, range, info.rate, clock.clock.elapsed(now)) || source.resting(range).is_some();
@@ -876,6 +881,9 @@ impl<P> FrameStore<P> {
         let Some((index, wait)) = self.next_picture(item, now, false) else {
             return self.pixels(owner, element).map(|picture| (picture, f64::INFINITY, false));
         };
+        if let Some(clock) = self.clocks.get_mut(&item.clock).filter(|clock| clock.at != now) {
+            (clock.at, clock.shown) = (now, None);
+        }
         if item.index == Some(index) {
             return Some((self.picture(&item.frame, index)?, wait, false));
         }
@@ -1574,6 +1582,76 @@ mod tests {
                 let row = frame.width as usize * 4;
                 store.deliver(request, row, &vec![0; row * frame.height as usize * count]);
             }
+        }
+    }
+
+    #[test]
+    fn a_page_built_only_for_events_hears_what_one_built_for_every_picture_does() {
+        let hear = |names: &[(u32, &str, &str)], answers: u32, for_every_picture: bool| {
+            let mut store: FrameStore = FrameStore::default();
+            pass(&mut store, 0., &[(0, names[0].1, 8)]);
+            store.opened("a", FrameInfo { width: 8, height: 8, frames: 10, rate: 30, tintable: false });
+            let (mut due, mut turn, mut moves, mut pages, mut heard) = (0., f64::INFINITY, false, 0, Vec::new());
+            for tick in 0..360 {
+                let now = f64::from(tick) / 90. + 0.002;
+                let &(since, name, state) = names.iter().rfind(|step| step.0 <= tick).unwrap();
+                let look = |store: &mut FrameStore| match state {
+                    "hidden" => f64::INFINITY,
+                    _ => store.stream_frame(0, 0, now).map_or(f64::INFINITY, |shown| now + shown.1),
+                };
+                if now >= turn && since != tick {
+                    turn = look(&mut store);
+                    if for_every_picture && moves { due = now; }
+                }
+                if now >= due || since == tick {
+                    store.begin(0, now, state != "asleep", false);
+                    let shown = (!name.is_empty()).then(|| store.show(0, 0, name, 8, 8, state != "hidden"));
+                    store.end(0);
+                    pages += 1;
+                    turn = look(&mut store);
+                    moves = shown.as_ref().is_some_and(|shown| shown.moves);
+                    due = shown.as_ref().map_or(f64::INFINITY, |shown| match shown.next_event {
+                        _ if shown.index.is_none() => now,
+                        Some(wait) if moves => now + wait,
+                        _ => f64::INFINITY,
+                    });
+                    heard.extend(shown.into_iter().flat_map(|shown| shown.events).map(|event| (tick, event)));
+                }
+                store.opened("b", FrameInfo { width: 8, height: 8, frames: 7, rate: 30, tintable: false });
+                if state == "broken" && let Some(FrameAsk::Frames { request, .. }) = store.take_ask() {
+                    store.frames_failed(request);
+                    due = now;
+                }
+                if tick % answers == 0 { answer(&mut store); }
+            }
+            (heard, pages)
+        };
+        for (names, answers, events, pages) in [
+            (&[(0, "frames:a:loop", "")][..], 1, 12, 13),
+            (&[(0, "frames:a:loop:at=4", "")], 1, 24, 25),
+            (&[(0, "frames:a:loop:at=0,9", "")], 1, 36, 25),
+            (&[(0, "frames:a:loop:rate=15:at=3", "")], 1, 24, 25),
+            (&[(0, "frames:a:loop:rate=15:at=9", "")], 1, 23, 13),
+            (&[(0, "frames:a:loop:from=2:to=7:at=1,5", "")], 1, 40, 41),
+            (&[(0, "frames:a:once", "")], 1, 2, 3),
+            (&[(0, "frames:a:once:end=first:from=3:at=5", "")], 1, 3, 4),
+            (&[(0, "frames:a:once:count=3:at=0,4", "")], 1, 10, 8),
+            (&[(0, "frames:a:still", "")], 1, 1, 2),
+            (&[(0, "frames:a:loop:paused", "")], 1, 1, 2),
+            (&[(0, "frames:a:loop:at=4", "")], 25, 24, 25),
+            (&[(0, "frames:a:once", "")], 25, 2, 3),
+            (&[(0, "frames:a:loop:at=4", ""), (100, "", ""), (140, "frames:a:loop:at=4", "")], 1, 23, 25),
+            (&[(0, "frames:a:loop:at=4", ""), (30, "frames:a:loop:at=4", "hidden"), (54, "", ""), (90, "frames:a:loop:at=4", "")], 1, 21, 24),
+            (&[(0, "frames:a:loop:at=4", ""), (100, "frames:a:loop:at=4", "asleep"), (140, "frames:a:loop:at=4", "")], 1, 22, 25),
+            (&[(0, "frames:a:loop:at=4", ""), (100, "frames:a:loop:at=4:paused", "")], 1, 7, 9),
+            (&[(0, "frames:a:loop:at=4", ""), (100, "frames:b:loop:at=4", "")], 1, 32, 35),
+            (&[(0, "frames:a:once:at=4", ""), (20, "frames:b:once:at=4", "")], 1, 5, 8),
+            (&[(0, "frames:a:loop:at=3", ""), (2, "frames:a:loop:at=3", "broken")], 1, 3, 6),
+            (&[(0, "frames:a:once:at=3,6:end=first", ""), (2, "frames:a:once:at=3,6:end=first", "broken")], 1, 3, 6),
+        ] {
+            let (heard, built) = hear(names, answers, false);
+            assert_eq!(heard, hear(names, answers, true).0, "{names:?} {answers}");
+            assert_eq!((heard.len(), built), (events, pages), "{names:?} {answers}: {heard:?}");
         }
     }
 

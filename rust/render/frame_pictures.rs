@@ -151,8 +151,8 @@ pub(crate) struct ResidentLoop {
 }
 
 impl ResidentLoop {
-    pub fn new(owner: u64, element: u64) -> Self {
-        Self { owner, element, start: picture_time(), outline: Default::default(), notified: false, reduced: false, restages: false, ahead: false, opens: false, reports: false, arrival: None }
+    pub fn new(owner: u64, element: u64, reports: bool) -> Self {
+        Self { owner, element, start: picture_time(), outline: Default::default(), notified: false, reduced: false, restages: false, ahead: false, opens: false, reports, arrival: None }
     }
 
     pub fn silhouette(self) -> Option<std::sync::Arc<gpui::RenderImage>> {
@@ -363,11 +363,12 @@ pub fn answer_frames(frames: u32, rate: u32) {
         let mut key = [0u8; 16];
         let ask = loom_frames_take_ask(key.as_mut_slice().into());
         match ask.kind {
-            1 => loom_frames_opened(key[..ask.key_length as usize].into(), 16, 16, frames, rate, false),
+            1 => loom_frames_opened(key[..ask.key_length as usize].into(), 16, 16, frames, rate, key.starts_with(b"ink")),
             2 => {
                 let mut pixels = Vec::new();
                 for at in 0..ask.count {
-                    let colour = if (ask.first + at * ask.step) % 2 == 0 { [0, 255, 0, 255] } else { [255, 0, 0, 255] };
+                    let odd = if key.starts_with(b"ink") { [0; 4] } else { [255, 0, 0, 255] };
+                    let colour = if (ask.first + at * ask.step) % 2 == 0 { [0, 255, 0, 255] } else { odd };
                     pixels.extend(colour.repeat(ask.width as usize * ask.height as usize));
                 }
                 assert!(loom_frames_deliver(ask, ask.width * 4, pixels.as_slice().into()));

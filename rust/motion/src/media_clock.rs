@@ -208,6 +208,15 @@ impl MediaClock {
         MediaShown { frame, moves: plays && !ended, events }
     }
 
+    pub(crate) fn next_event(&self, source: &MediaSource<'_>, (first, last): (usize, usize), every: usize, for_every_picture: bool) -> usize {
+        let count = last - first + 1;
+        let reached = self.seen.saturating_sub(1);
+        let at = reached % count;
+        let mut triggers = source.triggers.iter().map(|frame| frame.saturating_sub(first));
+        let next = if for_every_picture { Some(at + 1) } else { triggers.find(|&frame| frame > at) };
+        reached - at + next.map_or(count, |frame| frame.next_multiple_of(every).min(count))
+    }
+
     pub fn leave_sight(&mut self, now: f64) {
         if self.run.as_ref().is_some_and(|run| run.repeats) {
             self.hold(now);

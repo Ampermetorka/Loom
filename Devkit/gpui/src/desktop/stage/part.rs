@@ -1225,7 +1225,7 @@ impl Scene {
         for part in self.parts.iter_mut() {
             let Draw::Loop(cycle, _) = &mut part.draw else { continue };
             if !watching.contains(&cycle.address()) { continue; }
-            if !outline && cycle.restages { return None; }
+            if !outline && (cycle.restages || cycle.reports && !delivered) { return None; }
             if !outline { cycle.notified = true; }
             seen.insert(cycle.address());
             if watching.len() > 1 {

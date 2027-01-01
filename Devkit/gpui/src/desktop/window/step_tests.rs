@@ -3460,10 +3460,10 @@ extern "C" fn draw_hosted(_: f32, _: f32, scale: f32, time: f64) {
 }
 
 fn play_hosted(list: &str, check: impl FnOnce(&mut Stand)) {
-    play_hosted_at(list, 10, check);
+    play_hosted_at(list, 2, 10, check);
 }
 
-fn play_hosted_at(list: &str, rate: u32, check: impl FnOnce(&mut Stand)) {
+fn play_hosted_at(list: &str, frames: u32, rate: u32, check: impl FnOnce(&mut Stand)) {
     let _guard = exclusive();
     let pages = [r#"Media("list").frame(width: 200, height: 100)"#, list].map(|source| {
         use loom_compiler::{Options, Trust, libraries::Libraries};
@@ -3479,7 +3479,7 @@ fn play_hosted_at(list: &str, rate: u32, check: impl FnOnce(&mut Stand)) {
     let mut stand = Stand::of(draw_hosted, 1.);
     for _ in 0..4 {
         stand.repaint();
-        media::frame_pictures::answer_frames(2, rate);
+        media::frame_pictures::answer_frames(frames, rate);
     }
     check(&mut stand);
     drop(stand);
@@ -3610,27 +3610,86 @@ fn guarded_parts_go_when_a_lock_screen_replaces_the_page() {
     });
 }
 
+fn hear_hosted(at: f64) -> String {
+    use loom_bridge::Input::{Bool, Double, Int, List, Text};
+    let page = HOSTED.get()[1];
+    loom_bridge::command_page(page, &[Text("send"), Double(at), List(&[Int(14)]), Bool(false)]).unwrap();
+    let state = loom_bridge::command_page(page, &[Text("read"), Int(0)]).unwrap();
+    String::from_utf8_lossy(&state).split_once('|').unwrap().1.to_owned()
+}
+
 #[test]
-fn a_picture_that_reports_its_loops_builds_its_page_once_for_every_picture() {
-    play_hosted(r##"ScrollView { VStack(spacing: 0, alignment: .leading) {
-        Media("frames:k:loop").frame(width: 16, height: 16).onChange { }
-        Rect().fill("#3390ec").frame(width: 60, height: 400)
-    } }.fillWidth().fillHeight()"##, |stand| {
-        let (start, mut last, mut changes) = (stand.painted().0, stand.pixels(), 0);
-        for tick in 1..=90 {
-            play_tick(stand, 10. + f64::from(tick) / 90.);
-            let pixels = stand.pixels();
-            changes += u32::from(pixels != last);
-            last = pixels;
-        }
-        let staged = stand.painted().0 - start;
-        assert!(changes >= 9 && staged <= 11, "{changes} pictures, {staged} pages");
-    });
+fn a_picture_that_reports_plays_in_the_window_and_wakes_its_page_only_for_an_event() {
+    let play = |pictures: &str, handler: &str| {
+        let (mut looks, mut told) = (Vec::new(), Vec::new());
+        play_hosted(&format!(r##"
+            state heard = "|"
+            ScrollView {{ VStack(spacing: 0, alignment: .leading) {{
+                {}
+                Rect().fill("#3390ec").frame(width: 60, height: 400)
+            }} }}.fillWidth().fillHeight()"##, pictures.replace("HANDLER", handler)), |stand| {
+            let mut heard = hear_hosted(10.);
+            told.push((0, 0, heard.clone()));
+            for tick in 1..=90 {
+                let built = stand.painted().0;
+                let at = 10.002 + f64::from(tick) / 90.;
+                play_tick(stand, at);
+                looks.push(stand.pixels());
+                let (pages, now) = (stand.painted().0 - built, hear_hosted(at));
+                if (pages, &now) != (0, &heard) { told.push((tick, pages, now[heard.len()..].to_owned())); }
+                heard = now;
+            }
+        });
+        (looks, told)
+    };
+    let picture = |name: &str| format!(r#"Media("frames:k:{name}").frame(width: 16, height: 16)HANDLER"#);
+    let every = |ticks: u32, words: [&str; 2]| (1..=90 / ticks).map(|n| (n * ticks, 1, words[n as usize % 2].to_owned())).collect::<Vec<_>>();
+    let start = |words: &str, rest| [vec![(0, 0, words.to_owned())], rest].concat();
+    let moves = |looks: &[Vec<u8>]| looks.windows(2).filter(|pair| pair[0] != pair[1]).count();
+    let handler = r#".onChange { heard = "\(heard)\(newValue.event) " }"#;
+    let copies = [picture("loop"), picture("loop").replace("HANDLER", "")].concat();
+    for (pictures, changes, pages, events) in [
+        (picture("loop"), 10, vec![], every(18, ["loop "; 2])),
+        (picture("loop:at=1"), 10, vec![], every(9, ["loop ", "frame "])),
+        (picture("once:count=3"), 5, vec![], vec![(18, 1, "loop ".to_owned()), (36, 1, "loop ".to_owned()), (54, 1, "end ".to_owned())]),
+        (picture("still"), 0, vec![], vec![]),
+        (copies, 10, vec![], every(18, ["loop "; 2])),
+        (format!("{}.opacity(0.5)", picture("loop")), 10, every(9, [""; 2]), every(9, ["loop ", ""])),
+    ] {
+        let (alone, quiet) = play(&pictures, "");
+        let (looks, told) = play(&pictures, handler);
+        assert!(alone == looks, "{pictures}");
+        assert!(moves(&looks).abs_diff(changes) <= 1, "{pictures}");
+        assert_eq!((quiet, told), (start("", pages), start("load ", events)), "{pictures}");
+    }
+    let tinted = r##"Media("frames:ink:loop:tint").frame(width: 16, height: 16).foreground("#ff8800")HANDLER"##;
+    let (looks, told) = play(tinted, handler);
+    assert_eq!((moves(&looks), told), (10, start("load ", every(9, ["loop ", ""]))));
+}
+
+#[test]
+fn a_page_hears_that_the_rest_of_its_playing_picture_failed() {
+    for (handler, pages, words) in [("", 0, ""), (r#".onChange { heard = "\(heard)\(newValue.event) " }"#, 3, "load failed ")] {
+        let list = format!(r#"state heard = "|" Media("frames:k:loop").frame(width: 16, height: 16){handler}"#);
+        play_hosted_at(&list, 90, 30, |stand| {
+            let start = stand.painted().0;
+            let mut key = [0u8; 16];
+            let failed = (1..=60).find(|&tick| {
+                play_tick(stand, 10.002 + f64::from(tick) / 90.);
+                let ask = media::frame_pictures::loom_frames_take_ask(key.as_mut_slice().into());
+                if ask.kind == 2 { media::frame_pictures::loom_frames_failed(ask.request); }
+                ask.kind == 2
+            }).expect("the window asks for more pictures");
+            stand.cx.update_window(stand.window, |_, window, cx| settle(window, cx)).unwrap();
+            for tick in failed + 1..=failed + 600 { play_tick(stand, 10.002 + f64::from(tick) / 90.); }
+            assert_eq!((stand.painted().0 - start, next_turn().is_none(), hear_hosted(17.)), (pages, pages != 0, words.to_owned()), "{handler}");
+        });
+    }
 }
 
 const SECRET: &str = r##"ZStack(alignment: .topLeading) {
     Rect().fill("#3390ec").frame(width: 16, height: 16)
-    Media("frames:k:loop").frame(width: 16, height: 16)
+    Media("frames:k:loop").frame(width: 16, height: 16) HANDLER
     ScrollView { VStack(spacing: 0, alignment: .leading) {
         Spacer().frame(height: 60)
         TextField("word").background("#00ff40").frame(width: 60, height: 12).margin(leading: AT) HIDDEN
@@ -3646,9 +3705,9 @@ fn shows_secret(stand: &mut Stand) -> [bool; 3] {
 
 #[test]
 fn a_loop_beside_or_below_a_secret_plays_alone_and_no_kept_part_holds_the_secret() {
-    for at in [0, 8, 40] {
+    for (at, handler, built) in [(0, "", 0), (8, "", 0), (40, "", 0), (0, ".onChange { }", 5), (40, ".onChange { }", 5)] {
         for hidden in ["", r#".secretField("word")"#, ".preventsCapture()"] {
-            play_hosted(&SECRET.replace("AT", &at.to_string()).replace("HIDDEN", hidden), |stand| {
+            play_hosted(&SECRET.replace("AT", &at.to_string()).replace("HIDDEN", hidden).replace("HANDLER", handler), |stand| {
                 let (mut tick, mut seen) = (1, 0);
                 for distance in [0, 20, 20, 16, 4, 40, -40, -60] {
                     scroll_hosted(stand, distance);
@@ -3666,7 +3725,7 @@ fn a_loop_beside_or_below_a_secret_plays_alone_and_no_kept_part_holds_the_secret
                     match hidden {
                         "" => {}
                         ".preventsCapture()" => assert_eq!(parts, 0, "{at} after {distance}"),
-                        _ => assert_eq!((pages - start.0, paints - start.1, parts), (0, 10, 1), "{at} after {distance}"),
+                        _ => assert_eq!((pages - start.0, paints - start.1, parts), (built, 10, 1), "{at}{handler} after {distance}"),
                     }
                 }
                 assert_eq!(super::super::shield::tests::is_wanted(), hidden == ".preventsCapture()");
@@ -3677,7 +3736,7 @@ fn a_loop_beside_or_below_a_secret_plays_alone_and_no_kept_part_holds_the_secret
 }
 
 fn plays_beside_a_secret(check: impl FnOnce(&mut Stand)) {
-    play_hosted(&SECRET.replace("AT", "0").replace("HIDDEN", r#".secretField("word")"#), |stand| {
+    play_hosted(&SECRET.replace("AT", "0").replace("HIDDEN", r#".secretField("word")"#).replace("HANDLER", ""), |stand| {
         scroll_hosted(stand, 60);
         paints_in_a_second(stand, 1);
         assert!(kept_parts() == 1 && keeps_filtered());
@@ -3765,7 +3824,7 @@ fn a_hosted_list_with_still_pictures_asks_for_nothing_for_thirty_seconds() {
 
 #[test]
 fn a_late_sample_of_the_same_picture_sleeps_until_the_next_change() {
-    play_hosted_at(r#"Media("frames:k:loop").frame(width: 16, height: 16)"#, 30, |stand| {
+    play_hosted_at(r#"Media("frames:k:loop").frame(width: 16, height: 16)"#, 2, 30, |stand| {
         let before = stand.painted();
         let frame = stand.pixels();
         play_tick(stand, 10. + 6. / 90.);
