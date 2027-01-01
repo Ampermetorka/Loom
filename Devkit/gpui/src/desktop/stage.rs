@@ -365,7 +365,7 @@ pub struct Stage {
     layers: soft::Layers,
     scale: f32,
     frame: Frame,
-    spares: Vec<Frame>,
+    spares: Vec<Rc<Frame>>,
     speck_pool: Vec<Vec<LoomSpeck>>,
     oversized_cap: usize,
     low_frames: u8,
@@ -417,9 +417,8 @@ impl PartialEq for Scene {
 
 impl Drop for Scene {
     fn drop(&mut self) {
-        let Some(rc) = self.frame.take() else { return };
-        let Ok(frame) = Rc::try_unwrap(rc) else { return };
-        if frame.items.capacity() == 0 && frame.stops.capacity() == 0 {
+        let Some(frame) = self.frame.take() else { return };
+        if Rc::strong_count(&frame) != 1 || (frame.items.capacity() == 0 && frame.stops.capacity() == 0) {
             return;
         }
         let mut frame = Some(frame);
@@ -492,7 +491,7 @@ pub fn begin(viewport: Bounds<Pixels>, scale: f32) {
                 .max_by_key(|(_, spare)| spare.items.capacity())
                 .map(|(index, _)| index)
         {
-            s.frame = s.spares.swap_remove(best);
+            s.frame = Rc::into_inner(s.spares.swap_remove(best)).unwrap_or_default();
         }
         s.frame.scale = scale;
         s.frame.viewport = viewport;
@@ -550,7 +549,7 @@ pub fn end() -> Scene {
                     if oversized_stops(s.frame.stops.capacity()) && stops_used <= s.frame.stops.capacity() / 4 {
                         s.frame.stops.shrink_to(stops_used.max(MIN_SHRUNK_ITEMS));
                     }
-                    for spare in &mut s.spares {
+                    for spare in s.spares.iter_mut().filter_map(Rc::get_mut) {
                         if oversized_items(spare.items.capacity()) {
                             spare.items.shrink_to(MIN_SHRUNK_ITEMS);
                         }
@@ -576,7 +575,7 @@ pub fn end() -> Scene {
         frame_log::staged(used + s.frame.packed, s.frame.replayed, s.frame.placed);
         let frame = (!s.frame.items.is_empty()).then(|| Rc::new(take(&mut s.frame)));
         s.layers.forget(0);
-        if let Some(old) = s.replay.keep(frame.clone(), &parts).and_then(|old| Rc::try_unwrap(old).ok()) {
+        if let Some(old) = s.replay.keep(frame.clone(), &parts) {
             s.recycle(old);
         }
         (Scene { frame, cursor: pointer::show(s.cursor), time: staged_at(), parts: parts.into(), scroll: None, navigation: None, overlays: None }, s.layers.asks_again(), next)
@@ -848,7 +847,8 @@ impl Stage {
         }
     }
 
-    fn recycle(&mut self, mut frame: Frame) {
+    fn recycle(&mut self, mut storage: Rc<Frame>) {
+        let Some(frame) = Rc::get_mut(&mut storage) else { return };
         self.drain_specks(&mut frame.items);
         frame.clear();
         if self.low_frames >= SHRINK_LOW_FRAMES {
@@ -862,18 +862,18 @@ impl Stage {
             self.oversized_cap = self.oversized_cap.max(frame.items.capacity());
         }
         if self.frame.items.capacity() == 0 && self.frame.stops.capacity() == 0 {
-            self.frame = frame;
+            self.frame = take(frame);
             return;
         }
         if self.frame.items.is_empty() && frame.items.capacity() > self.frame.items.capacity() {
-            std::mem::swap(&mut self.frame, &mut frame);
+            std::mem::swap(&mut self.frame, frame);
         }
         if self.spares.len() < SPARE_ITEM_BUFFERS {
-            self.spares.push(frame);
+            self.spares.push(storage);
         } else if let Some(smallest) = self.spares.iter_mut().min_by_key(|spare| spare.items.capacity())
             && frame.items.capacity() > smallest.items.capacity()
         {
-            *smallest = frame;
+            *smallest = storage;
         }
     }
 
