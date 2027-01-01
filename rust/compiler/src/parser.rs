@@ -125,6 +125,7 @@ pub struct Parser {
     pub(crate) found_unclosed_brace: bool,
     stray_modifier: Option<usize>,
     spelled: Vec<(usize, &'static str)>,
+    view_assignment: Option<(usize, String)>,
     misspelled: Vec<(usize, &'static str)>,
     rare_words: BTreeMap<usize, String>,
     collect_warnings: bool,
@@ -203,6 +204,7 @@ impl Parser {
             found_unclosed_brace: false,
             stray_modifier: None,
             spelled: Vec::new(),
+            view_assignment: None,
             misspelled: Vec::new(),
             collect_warnings: false,
             warnings: Vec::new(),
@@ -432,6 +434,14 @@ impl Parser {
             && let Some((word, sign)) = self.spelled_operator(at)
         {
             error.message = format!("write {sign} instead of {word}");
+        }
+        if error.message == "expected identifier"
+            && let Some((at, name)) = &self.view_assignment
+            && equals == Some(at + 1)
+        {
+            error.message = format!(
+                "a view block lists views: change {name} in an action such as .onTap {{ ... }}, or write let for a local value"
+            );
         }
         if error.message == "expected '{'"
             && let Some(at) = equals
@@ -1130,6 +1140,7 @@ impl Parser {
             self.check_block_continues()?;
             let (start, depth) = (self.p, self.depth);
             self.note_stray_modifier();
+            self.note_view_assignment();
             match self.view() {
                 Ok(view) => out.push(view),
                 Err(error) => self.recover(error, start, depth)?,
@@ -1142,6 +1153,14 @@ impl Parser {
     fn note_stray_modifier(&mut self) {
         if self.is_symbol(".") && self.peek_ident(1).is_some() && !self.has_surplus_brace() {
             self.stray_modifier = Some(self.p);
+        }
+    }
+
+    fn note_view_assignment(&mut self) {
+        if let Some(name) = self.current_ident()
+            && ["=", "+=", "-=", "*="].iter().any(|op| self.is_symbol_at(op, 1))
+        {
+            self.view_assignment = Some((self.p, name.to_owned()));
         }
     }
 
