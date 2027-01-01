@@ -1,6 +1,6 @@
 use super::{super::{field, window}, Input, Note, Page, running};
 use field::{Edit, LoomHostRect, REPEATED_TEXT};
-use loom_bridge::{Point, PressTravel, commands::{self, control, typing}, with_page};
+use loom_bridge::{Point, Pointer, PressTravel, Step, commands::{self, control, typing}, with_page};
 use std::cell::{Cell, RefCell};
 
 const NONE: u32 = u32::MAX;
@@ -204,6 +204,9 @@ impl Page {
     }
 
     pub(super) fn type_row(&self, row: &[Input<'_>]) {
+        if self.0.is_inner {
+            return;
+        }
         self.give([0.; 2], 0, None, &[Input::List(row)]);
         self.publish();
     }
@@ -219,6 +222,9 @@ impl Page {
     }
 
     fn show_field(&self, is_drawn: bool) {
+        if self.0.is_inner {
+            return;
+        }
         let hands = &self.0.hands;
         let answer = self.ask(&[Input::Text("editing")]).unwrap_or_default();
         let next = self.shown_field(&mut Reader(&answer), is_drawn);
@@ -392,6 +398,58 @@ impl Page {
             hands.pointer.set(Some(at));
             return self.point_at_menu(kind, at);
         }
+        if self.0.inner.borrow().is_empty() {
+            return self.own_pointer(kind, at, button, clicks, modifiers);
+        }
+        let pointer = match (kind, button) {
+            (0, 0) if !self.is_right_dragged() => Pointer::Move { held: false },
+            (0, 1) => Pointer::Move { held: true },
+            (1, 0) => Pointer::Press,
+            (1, 1) if self.0.holder.borrow().under().is_some() => return,
+            (1, _) => {
+                self.0.holder.borrow_mut().take_keys();
+                return self.own_pointer(kind, at, button, clicks, modifiers);
+            }
+            (2, 0) => Pointer::Release,
+            (3, _) => Pointer::Leave,
+            (4, _) => Pointer::Cancel,
+            _ => return self.own_pointer(kind, at, button, clicks, modifiers),
+        };
+        let [x, y] = at;
+        let steps = self.0.holder.borrow_mut().pointer(pointer, Point { x, y }, |slot| self.held_in(slot));
+        if pointer == Pointer::Press && self.0.holder.borrow().keys().is_none() {
+            self.edit(&[Input::Int(typing::UNMARK)]);
+            self.end_typing();
+        }
+        self.give_steps(steps, clicks, modifiers);
+    }
+
+    pub(super) fn give_steps(&self, steps: Vec<Step>, clicks: u32, modifiers: u32) {
+        for step in steps {
+            let Some(page) = self.held(step.page) else { continue };
+            page.move_clock(self.0.view.get().now);
+            let at = step.at.map(|at| [at.x, at.y]);
+            match (step.pointer, at) {
+                (Pointer::Leave, at) => page.leave(at),
+                (Pointer::Cancel, _) => page.own_pointer(4, [0.; 2], 0, 0, modifiers),
+                (Pointer::Move { held }, Some(at)) => page.own_pointer(0, at, held.into(), 0, modifiers),
+                (Pointer::Press, Some(at)) => page.own_pointer(1, at, 0, clicks, modifiers),
+                (Pointer::Release, Some(at)) => page.own_pointer(2, at, 0, clicks, modifiers),
+                _ => (),
+            }
+        }
+    }
+
+    fn leave(&self, at: Option<[f64; 2]>) {
+        self.0.hands.pointer.set(None);
+        let from = at.map(point);
+        let exit = [Input::Int(control::HOVER), Input::Null];
+        let exit = from.map_or_else(|| exit.to_vec(), |from| [&exit[..], &from].concat());
+        self.give([0.; 2], 0, None, &[Input::List(&[Input::Int(control::HOVER)]), Input::List(&exit)]);
+    }
+
+    fn own_pointer(&self, kind: u32, at: [f64; 2], button: u32, clicks: u32, modifiers: u32) {
+        let hands = &self.0.hands;
         let [x, y] = point(at);
         let is_shifted = modifiers & SHIFT != 0;
         match (kind, button) {
@@ -428,10 +486,7 @@ impl Page {
                 self.touch(at, modifiers, &[Input::Int(control::RELEASE), x, y, Input::Null, Input::Bool(false), Input::Int(clicks.into())]);
                 self.publish();
             }
-            (3, _) => {
-                hands.pointer.set(None);
-                self.give([0.; 2], 0, None, &[Input::List(&[Input::Int(control::HOVER)]), Input::List(&[Input::Int(control::HOVER), Input::Null])]);
-            }
+            (3, _) => self.leave(None),
             (4, _) => {
                 if let Some(at) = hands.pointer.get().filter(|_| self.is_right_dragged()) {
                     self.drag_right(control::DRAG_END, at, modifiers);
@@ -503,6 +558,9 @@ impl Page {
         if self.shows_menu() {
             return self.press_menu_key(name);
         }
+        if self.0.holder.borrow().keys().is_none() {
+            return;
+        }
         let letter = if name.len() == 1 { Input::Text(name) } else { Input::Null };
         let keys = MODIFIERS.iter().filter(|(mask, _)| modifiers & mask != 0).fold(0, |keys, (_, flag)| keys | i64::from(*flag));
         let editor = self.0.hands.editor.get();
@@ -561,6 +619,9 @@ impl Page {
         }
         if self.shows_menu() {
             return self.type_in_menu(edit.text);
+        }
+        if self.0.holder.borrow().keys().is_none() {
+            return;
         }
         let text = Input::Text(edit.text);
         let place = |range: Option<std::ops::Range<usize>>| range.map(|range| [range.start, range.end].map(|unit| Input::Int(unit as i64)));

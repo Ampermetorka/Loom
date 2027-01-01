@@ -10,7 +10,7 @@ mod steps;
 mod tests;
 
 use super::{field, media::named_pictures::set_own, pinch, stage, window};
-use loom_bridge::{CallKind, Opening, PageCall, View, commands::{self, typing}, Sign, Theme};
+use loom_bridge::{CallKind, Held, Holder, Opening, PageCall, Step, View, commands::{self, typing}, Sign, Theme};
 pub use super::place::LoomWindowPlace as Place;
 pub use loom_bridge::{open_sounds, Environment, FunctionKind, Input, NamedBinding, Snapshot, Trust};
 pub use loom_render::text::{NamedPicture, PictureSource, TextStyles};
@@ -48,6 +48,15 @@ pub struct Document<'a> {
     pub fonts: Option<TextStyles>,
     pub menu: Option<MenuPage>,
     pub checks_words: bool,
+}
+
+pub struct Within<'a> {
+    pub bytes: &'a [u8],
+    pub trust: Trust,
+    pub state: &'a [(&'a str, Input<'a>)],
+    pub functions: &'a [NamedBinding<'a, 'static>],
+    pub environment: Environment<'static>,
+    pub passes_through: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -135,9 +144,12 @@ struct Running {
     answers: RefCell<VecDeque<MenuAnswer<'static>>>,
     program: RefCell<Box<dyn Program>>,
     hands: input::Hands,
+    inner: RefCell<Vec<(String, bool, Page)>>,
+    holder: RefCell<Holder>,
     described: RefCell<access::Described>,
     menu: Option<MenuPage>,
     popup: RefCell<Option<popup::Popup>>,
+    is_inner: bool,
 }
 
 struct Own {
@@ -145,6 +157,7 @@ struct Own {
     panels: Panels,
     menu: Option<MenuPage>,
     program: Box<dyn Program>,
+    is_inner: bool,
 }
 
 impl Drop for Running {
@@ -204,11 +217,11 @@ impl Page {
         };
         let fonts = fonts.map(|fonts| stage::runtime_render::page_styles(&fonts)).unwrap_or_default();
         let sounds = (!is_capturing).then_some(sounds);
-        let own = Own { background: background.map(str::to_owned), panels, menu, program };
+        let own = Own { background: background.map(str::to_owned), panels, menu, program, is_inner: false };
         Self::begin(Opening { bytes, trust, state, functions, environment, view, sounds, fonts: &fonts }, own)
     }
 
-    fn begin(opening: Opening<'_>, Own { background, panels, menu, program }: Own) -> Result<Self, String> {
+    fn begin(opening: Opening<'_>, Own { background, panels, menu, program, is_inner }: Own) -> Result<Self, String> {
         let view = opening.view;
         let (id, slots) = loom_bridge::open_page(opening)?;
         let page = Self(Rc::new(Running {
@@ -229,14 +242,61 @@ impl Page {
             answers: RefCell::default(),
             program: RefCell::new(program),
             hands: input::Hands::default(),
+            inner: RefCell::default(),
+            holder: RefCell::new(Holder::new(id)),
             described: RefCell::default(),
             menu,
             popup: RefCell::default(),
+            is_inner,
         }));
         page.tick();
         page.command(&[Input::Text("projectChanges"), Input::List(&[])]);
         page.command(&[Input::Text("resume")]);
         Ok(page)
+    }
+
+    pub fn embed(&self, slot: &str, document: Within<'_>, program: impl Program + 'static) -> Result<Self, String> {
+        let Within { bytes, trust, state, functions, environment, passes_through } = document;
+        let view = self.0.view.get();
+        let sounds = (!view.is_capturing).then_some(None);
+        let own = Own { background: None, panels: self.0.panels, menu: None, program: Box::new(program), is_inner: true };
+        let page = Self::begin(Opening { bytes, trust, state, functions, environment, view, sounds, fonts: &[] }, own)?;
+        let mut inner = self.0.inner.borrow_mut();
+        inner.retain(|(name, ..)| name != slot);
+        inner.push((slot.to_owned(), passes_through, page.clone()));
+        window::loom_host_redraw();
+        Ok(page)
+    }
+
+    fn held(&self, handle: u64) -> Option<Self> {
+        if handle == self.0.id {
+            return Some(self.clone());
+        }
+        self.0.inner.borrow().iter().find(|(.., page)| page.0.id == handle).map(|(.., page)| page.clone())
+    }
+
+    fn held_in(&self, slot: &str) -> Option<Held> {
+        let inner = self.0.inner.borrow();
+        inner.iter().find(|(name, ..)| name == slot).map(|&(_, passes_through, ref page)| Held { page: page.0.id, passes_through })
+    }
+
+    fn render_inner(&self) -> Vec<(String, Self)> {
+        if self.0.inner.borrow().is_empty() {
+            return Vec::new();
+        }
+        let view = self.0.view.get();
+        let mut shown = Vec::new();
+        for slot in loom_bridge::inner_slots(self.0.id) {
+            let Some(page) = self.held_in(&slot.name).and_then(|held| self.held(held.page)) else { continue };
+            page.0.view.set(View { size: slot.size, now: page.0.view.get().now, ..view });
+            page.run_timers(view.now);
+            page.move_clock(view.now);
+            page.render();
+            shown.push((slot.name, page));
+        }
+        let steps = self.0.holder.borrow_mut().settle(|slot| self.held_in(slot));
+        self.give_steps(steps, 0, 0);
+        shown
     }
 
     fn command(&self, command: &[Input<'_>]) -> bool {
@@ -480,12 +540,18 @@ impl Page {
         self.move_clock(now);
         self.run_menu();
         self.render();
+        let inner = self.render_inner();
         self.follow();
+        let under = self.0.holder.borrow().under().and_then(|handle| self.held(handle));
+        if let Some(page) = &under {
+            page.follow();
+        }
         self.check_spelling();
         if let Ok(mut program) = self.0.program.try_borrow_mut() {
             program.drawn(self);
         }
-        self.0.is_secret.set(loom_bridge::with_page(self.0.id, |page| page.holds_secret_input()).unwrap_or(true));
+        let is_secret = |page: &Self| loom_bridge::with_page(page.0.id, |page| page.holds_secret_input()).unwrap_or(true);
+        self.0.is_secret.set(is_secret(self) || inner.iter().any(|(_, page)| is_secret(page)));
         window::loom_host_shield(self.0.is_secret.get());
         if view.is_capturing && self.0.is_secret.get() {
             return;
@@ -495,12 +561,20 @@ impl Page {
         let now = self.0.view.get().now;
         window::loom_host_page_begin_at(now, false, false, 0, true, false);
         let menu = self.menu_under();
-        let hands = &menu.as_ref().unwrap_or(self).0.hands;
+        let hands = &menu.as_ref().or(under.as_ref()).unwrap_or(self).0.hands;
         stage::loom_cursor(if self.has_popup() && menu.is_none() { 0 } else { hands.cursor() }, hands.is_pressed.get());
+        for (name, page) in &inner {
+            if let Some(name) = field::sanitized_c_box(name) {
+                window::loom_host_page_child(name.as_ref(), page.0.id, 0, false);
+            }
+        }
         window::loom_host_page_place(
             self.0.id, size[0], size[1], scale, 0., 0., 1., 1., false, background, c"".into(), 0., 0., 0, 0, 0,
         );
-        let soonest = self.0.timers.borrow().iter().map(|timer| timer.at).fold(self.deadline().min(self.hold()).min(self.show_popup()).min(self.describe()), f64::min);
+        let within = inner.iter().flat_map(|(_, page)| {
+            page.0.timers.borrow().iter().map(|timer| timer.at).chain([page.deadline(), page.hold()]).collect::<Vec<_>>()
+        });
+        let soonest = self.0.timers.borrow().iter().map(|timer| timer.at).chain(within).fold(self.deadline().min(self.hold()).min(self.show_popup()).min(self.describe()), f64::min);
         if !view.is_capturing {
             window::loom_host_wake((soonest - now).max(0.));
         }

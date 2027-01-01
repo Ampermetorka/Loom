@@ -140,7 +140,7 @@ impl Page {
             let state = [("items", items), ("room", Input::Double(room)), ("dark", Input::Bool(view.is_dark))];
             made = environment(view.is_dark).and_then(|environment| {
                 let opening = Opening { bytes: &bytes, trust: Trust::App, state: &state, functions: &[], environment, view, sounds: None, fonts: &[] };
-                Page::begin(opening, Own { background: None, panels: self.0.panels, menu: None, program })
+                Page::begin(opening, Own { background: None, panels: self.0.panels, menu: None, program, is_inner: false })
             });
         });
         let page = made?;

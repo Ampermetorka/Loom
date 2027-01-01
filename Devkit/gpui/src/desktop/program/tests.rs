@@ -1078,3 +1078,108 @@ fn profile_gift_checks_the_window_on_release() {
     });
     assert_eq!(heard, ["gift"]);
 }
+
+struct Inner(Heard, &'static str);
+
+impl Program for Inner {
+    fn event(&mut self, _: &Page, name: &str, args: &[Input<'_>]) {
+        self.0.borrow_mut().push(format!("{} {name}{}", self.1, shown(args)));
+    }
+
+    fn call(&mut self, _: &Page, _: Call, _: &str, _: &[Input<'_>]) {}
+}
+
+#[test]
+fn a_page_gives_its_pointer_to_the_inner_page_under_it() {
+    let source = r##"
+        ZStack {
+            VStack(spacing: 0) {
+                Rect().frame(width: 100, height: 20).onHover { emit("outer", hovering) }
+                Media("inner").frame(width: 100, height: 80)
+            }
+        }.frame(width: 100, height: 100)
+    "##;
+    let inner = r##"
+        state hot = false
+        Rect().fill(hot ? "#00ff00" : "#ff0000").fillWidth().fillHeight()
+            .onHover { hot = hovering; emit("hover", hovering, x, y) }
+            .onTap { emit("tap") }
+    "##;
+    let bytes = loom_compiler::compile(inner, &Options {
+        trust: loom_compiler::Trust::App, prelude: None, libraries: &Libraries::standard(), resolver: None, source_id: None, lints: false, pixels: false,
+    }).unwrap().document.encoded().unwrap();
+    let mut inside = None;
+    let (heard, picture) = film(source, [100., 100.], |index, page| {
+        match index {
+            0 => {
+                let environment = Environment::new(&[], &[]).unwrap();
+                let document = Within { bytes: &bytes, trust: Trust::App, state: &[], functions: &[], environment, passes_through: false };
+                let heard = Heard::default();
+                page.embed("inner", document, Inner(heard.clone(), "inner")).unwrap();
+                inside = Some(heard);
+            }
+            1 => mouse_at(page, 10., 10., false),
+            2 => mouse_at(page, 30., 50., false),
+            3 => click(page, 30., 50.),
+            _ => return false,
+        }
+        true
+    });
+    assert_eq!(heard, ["outer Bool(true)", "outer Bool(false)"]);
+    assert_eq!(inside.unwrap().take(), ["inner hover Bool(true) Double(30.0) Double(30.0)", "inner tap"]);
+    assert_eq!(picture.get_pixel(50, 60).0, [0, 255, 0, 255]);
+}
+
+#[test]
+fn nothing_typed_after_a_press_on_an_inner_page_reaches_the_outer_one() {
+    let source = r##"
+        state text = ""
+        state shown = true
+        on key(name) { emit("key", name) }
+        VStack(spacing: 0) {
+            TextField("Name", text: $text).frame(width: 200, height: 40).onChange { emit("typed", newValue) }
+            if shown { Media("inner").frame(width: 200, height: 40) }
+        }.frame(width: 200, height: 80, alignment: .top)
+    "##;
+    let inner = r#"
+        state text = ""
+        TextField("Secret", text: $text).frame(width: 200, height: 40).onChange { emit("typed", newValue) }
+    "#;
+    let bytes = loom_compiler::compile(inner, &Options {
+        trust: loom_compiler::Trust::App, prelude: None, libraries: &Libraries::standard(), resolver: None, source_id: None, lints: false, pixels: false,
+    }).unwrap().document.encoded().unwrap();
+    for is_taken_away in [false, true] {
+        let mut inside = None;
+        let (heard, _) = film(source, [200., 80.], |index, page| {
+            match index {
+                0 => {
+                    let environment = Environment::new(&[], &[]).unwrap();
+                    let document = Within { bytes: &bytes, trust: Trust::App, state: &[], functions: &[], environment, passes_through: false };
+                    let heard = Heard::default();
+                    page.embed("inner", document, Inner(heard.clone(), "inner")).unwrap();
+                    inside = Some(heard);
+                }
+                1 => click(page, 20., 60.),
+                2 => ["a", "down"].into_iter().for_each(|key| press(page, key)),
+                3 => click(page, 20., 20.),
+                4 => press(page, "b"),
+                5 => click(page, 20., 60.),
+                6 => {
+                    if is_taken_away {
+                        page.set("shown", Input::Bool(false));
+                    }
+                }
+                7 => {
+                    press(page, "c");
+                    page.type_character("d");
+                }
+                8 => click(page, 20., 20.),
+                9 => press(page, "e"),
+                _ => return false,
+            }
+            true
+        });
+        assert_eq!(heard, [r#"typed Text("b")"#, r#"typed Text("be")"#], "{is_taken_away}");
+        assert_eq!(inside.unwrap().take(), Vec::<String>::new(), "{is_taken_away}");
+    }
+}

@@ -61,6 +61,7 @@ mod raised;
 mod find;
 mod pins;
 mod pointer;
+pub(crate) mod holder;
 pub(crate) mod pointer_lock;
 mod popovers;
 mod row_ways;
@@ -351,6 +352,7 @@ pub fn media_played(id: u64, instance: u32, event: loom_motion::MediaEvent) {
 }
 
 pub use pointer::{window_finger, window_pointer, window_scroll};
+pub use holder::{Held, Holder, Pointer, Slot, Step, inner_slots};
 
 type PageHandle = Mutex<Option<Box<LivePage>>>;
 

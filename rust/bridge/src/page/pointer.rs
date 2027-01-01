@@ -91,30 +91,37 @@ pub fn window_pointer(
     let page = &mut live.page;
     if live.presented? != page.snapshot().ok()?.revision { return None; }
     let hits = targets(page, point, None, &[])?;
-    let mut nested = None;
-    if hits.bar.is_none() && !hits.children.is_empty() {
-        let snapshot = page.snapshot().ok()?;
-        let paint = loom_render::page_paint::PagePaint::new(snapshot.session);
-        for slot in hits.children {
-            if slot.busy { return None; }
-            let (_, media) = paint.presented_media(snapshot.layout, snapshot.display)
-                .filter_map(Result::ok).find(|(layer, _)| layer.instance == slot.hit.instance)?;
-            let Some((next, part)) = child(&media.source) else {
-                if slot.blocks { return None; }
-                continue;
-            };
+    let nested = match hits.bar {
+        None => inner_at(page, hits.children, |source, slot, _| {
+            let Some((next, part)) = child(source) else { return (!slot.blocks).then_some(None) };
             let p = slot.hit.point;
-            if part != 0 && !takes_pointer(next, p.x, p.y, part)? { continue; }
-            nested = Some((next, p));
-            break;
-        }
-    }
+            Some((part == 0 || takes_pointer(next, p.x, p.y, part)?).then_some(next))
+        })?.map(|(next, slot)| (next, slot.hit.point)),
+        Some(_) => None,
+    };
     let (look, tip) = page.pointer_look(point).ok()?;
     let changed = look.held || look.changed || !tip.is_empty() || page.hovered_text_action().is_some()
         || page.needs_platform_pointer(point, false).ok()? || page.hears_pointer(point)
         || !scrolls && nested.is_none() && live.surface.app_pointer;
     let cursor = page.cursor_kind_at(point, false).ok()?.unwrap_or(0);
     Some((cursor, changed, nested))
+}
+
+pub(super) fn inner_at(
+    page: &mut Page<'_>, children: Vec<Child>, mut ask: impl FnMut(&str, &Child, Point) -> Option<Option<u64>>,
+) -> Option<Option<(u64, Child)>> {
+    if children.is_empty() { return Some(None); }
+    let snapshot = page.snapshot().ok()?;
+    let paint = loom_render::page_paint::PagePaint::new(snapshot.session);
+    for slot in children {
+        if slot.busy { return None; }
+        let (layer, media) = paint.presented_media(snapshot.layout, snapshot.display)
+            .filter_map(Result::ok).find(|(layer, _)| layer.instance == slot.hit.instance)?;
+        let inset = snapshot.layout.insets(layer.element);
+        let local = Point { x: slot.hit.point.x - inset.leading, y: slot.hit.point.y - inset.top };
+        if let Some(next) = ask(&media.source, &slot, local)? { return Some(Some((next, slot))); }
+    }
+    Some(None)
 }
 
 pub(super) fn takes_pointer(id: u64, x: f64, y: f64, part: u32) -> Option<bool> {
