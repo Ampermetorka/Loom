@@ -154,26 +154,15 @@ public struct LoomPlacement {
 }
 
 public extension LoomView {
-    typealias DisplayedPart = (identity: UInt64, frame: CGRect, visible: CGRect, movable: Bool)
     #if os(macOS) && !LOOM_PORTABLE
     var showsRustRows: Bool { LoomRustPage.isOn && rustPage?.isLive == true }
     func attachmentLayers(id: String) -> [LoomPlatformLayer] { rustPage?.layers(id: id) ?? [] }
-    private func part(_ query: String, _ id: String) -> LoomRustReader? { rustPage?.answer([.string(query), .string(id)], geometry: true, allowsPending: true, awake: true) }
+    fileprivate func part(_ query: String, _ id: String) -> LoomRustReader? { rustPage?.answer([.string(query), .string(id)], geometry: true, allowsPending: true, awake: true) }
     #else
     var showsRustRows: Bool { presentedPage != nil }
     func attachmentLayers(id: String) -> [LoomPlatformLayer] { attachmentLayer(id: id).map { [$0] } ?? [] }
-    private func part(_ query: String, _ id: String) -> LoomRustReader? { presentedPage?.observe([.string(query), .string(id)]) }
+    fileprivate func part(_ query: String, _ id: String) -> LoomRustReader? { presentedPage?.observe([.string(query), .string(id)]) }
     #endif
-    func displayedPart(id: String) -> DisplayedPart? {
-        guard var r = part("surface", id), let key = r.integer(8), let frame = r.rect(), let visible = r.rect(), let movable = r.byte() else { return nil }
-        return (key, viewRect(fromProjection: frame), viewRect(fromProjection: visible), movable != 0)
-    }
-    func namedParts(in id: String) -> [String] {
-        guard var r = part("namedParts", id) else { return [] }
-        var ids: [String] = []
-        while !r.isAtEnd, let name = r.text() { ids.append(name) }
-        return ids
-    }
     internal func readPressHit(_ r: inout LoomRustReader) -> (UInt64, Element)? {
         guard let identity = r.integer(8), let node = r.count(), r.double() != nil, r.double() != nil, let frame = r.rect(),
               let element = readTarget(&r, node: node) else { return nil }
@@ -323,6 +312,26 @@ public extension LoomView {
 }
 
 public extension LoomPageView {
+    typealias DisplayedPart = (identity: UInt64, frame: CGRect, visible: CGRect, movable: Bool)
+    private func shownPart(_ query: String, _ id: String) -> LoomRustReader? { (self as? LoomView).map { $0.part(query, id) } ?? rowSession?.handle?.observe([.string(query), .string(id)]) }
+    func displayedPart(id: String) -> DisplayedPart? {
+        guard var r = shownPart("surface", id), let key = r.integer(8), let frame = r.rect(), let visible = r.rect(), let movable = r.byte() else { return nil }
+        let view = self as? LoomView, place = { view?.viewRect(fromProjection: $0) ?? $0 }
+        return (key, place(frame), place(visible), movable != 0)
+    }
+    func namedParts(in id: String) -> [String] {
+        guard var r = shownPart("namedParts", id) else { return [] }
+        var ids: [String] = []
+        while !r.isAtEnd, let name = r.text() { ids.append(name) }
+        return ids
+    }
+    func cancelPress() {
+        #if os(macOS) && !LOOM_PORTABLE
+        (self as? LoomMacPageView)?.dropPress()
+        (self as? LoomView)?.cancelPressForReorder()
+        #endif
+    }
+    func keepSpokenRow(_ id: String) { _ = rowSession?.handle?.observe([.string("keepSpokenRow"), .string(id)]) }
     internal var rowSession: LoomRustSession? {
         #if os(macOS) && !LOOM_PORTABLE
         if let direct = self as? LoomMacPageView { return direct.session }

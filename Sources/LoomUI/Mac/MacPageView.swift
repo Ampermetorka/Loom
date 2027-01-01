@@ -19,6 +19,9 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     package var acceptsFocus: Bool
     package var textFieldInset: CGFloat = 8 { didSet { if textFieldInset != oldValue { needsLayout = true } } }
     package var structuralAnimation = 0.0 { didSet { if opened { session.setStructuralAnimation(structuralAnimation) } } }
+    package var rigidListRows = false { didSet { if rigidListRows != oldValue { configureRowMoves() } } }
+    package var listMoveBackdrop: String? { didSet { if listMoveBackdrop != oldValue { configureRowMoves() } } }
+    private func configureRowMoves() { _ = session.request([.string("rowMoves"), .int(rigidListRows ? 4 : 0), listMoveBackdrop.map { .string($0) } ?? .null]) }
     private var opened = false, presenting = false, asked = false
     package override var needsLayout: Bool {
         get { super.needsLayout }
@@ -591,6 +594,10 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
               let element = slots.mounts[key]?.element, let input = element.renderObject as? LoomNativeTextInput else { return nil }
         return (element, input)
     }
+    package func pulseFocus(id: String, since: TimeInterval) {
+        updateNow()
+        for layer in attachmentLayers(id: id) { LoomRevealMotion.pulse(layer, since: since) }
+    }
     private var awaited: (id: String, flash: Bool)?
     package func revealWhenReady(id: String, flash: Bool) {
         awaited = (id, flash)
@@ -791,7 +798,11 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
             notePinnedRowsRendered()
             followFades()
         }
-        if mounted, !opened, window != nil { opened = true; session.setStructuralAnimation(structuralAnimation) }
+        if mounted, !opened, window != nil {
+            opened = true
+            session.setStructuralAnimation(structuralAnimation)
+            if rigidListRows || listMoveBackdrop != nil { configureRowMoves() }
+        }
         thumbLenses.drop(all: false)
         if mounted {
             finishPresentedShaders()
@@ -1059,6 +1070,13 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     package var dragThreshold = LoomPressTravel.dragThreshold
     package func consumesHorizontalScroll(atWindowPoint point: CGPoint) -> Bool { horizontalScrollClaim?(point) == true }
     private func hostTakes(_ event: NSEvent) -> Bool { onHostPrimaryPointer?(event, convert(event.locationInWindow, from: nil)) == true }
+    package var preservesPointerFocus: ((CGPoint) -> Bool)?
+    private var pressDropped = false
+    func dropPress() {
+        held?.work.cancel()
+        (held, windowPress, pressDropped) = (nil, nil, true)
+        if session.pointer([.int(7)], window: .zero, flags: 0, time: Date().timeIntervalSince1970)?.changed == true { needsLayout = true }
+    }
     package var tracksPointerInActiveApp = false { didSet { if tracksPointerInActiveApp != oldValue { updateTrackingAreas() } } }
     package var tracksPointerDuringDrag = false { didSet { if tracksPointerDuringDrag != oldValue { updateTrackingAreas() } } }
     package var pointerTrackingRects: [CGRect]? { didSet { if pointerTrackingRects != oldValue { updateTrackingAreas() } } }
@@ -1113,6 +1131,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     package func tickReveal() { LoomSystemHapticPerformer().perform(.alignment, timing: .now) }
 
     package override func mouseDown(with event: NSEvent) {
+        pressDropped = false
         if hostTakes(event) { return }
         guard event.modifierFlags.contains(.control), !goesToField(event) else { pointer(0, event, [.int(event.clickCount)]); return }
         pointer(7, event, [])
@@ -1258,13 +1277,13 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         return visibleRect.contains(convert(cursor, from: nil)) && content.hitTest(content.superview?.convert(cursor, from: nil) ?? cursor) === self
     }
     package override func mouseUp(with event: NSEvent) {
-        if hostTakes(event) { return }
+        if hostTakes(event) || pressDropped { return }
         if windowPress != nil, event.modifierFlags.contains(.control) || !pressReachesWindow(event.locationInWindow) { pointer(7, event, []) }
         else { pointer(1, event, [.null, .bool(false)]) }
         windowPress = nil
     }
     package override func mouseDragged(with event: NSEvent) {
-        if hostTakes(event) { return }
+        if hostTakes(event) || pressDropped { return }
         pointer(6, event, [.double(dragThreshold)])
         let point = convert(event.locationInWindow, from: nil)
         if pressesEntry { send([.int(21), .double(point.x), .double(point.y), .bool(event.modifierFlags.contains(.shift))]); return }

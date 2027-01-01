@@ -2462,6 +2462,98 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
+
+    func testAHostTakesAHeldPressAndAFocusFromBothPagesAndFindsTheirParts() throws {
+        let document = try LoomCompiler.compile("""
+            state taps = 0
+            state holds = 0
+            LazyVStack {
+                for row in range(40) key row {
+                    HStack(spacing: 0) {
+                        Rect().fill(.accent).frame(width: 40, height: 40).id("face-" + row)
+                        Rect().fill(.accent).frame(width: 40, height: 40).id("mark-" + row)
+                    }.id("row-" + row).onTap { taps += 1 }.onLongPress { holds += 1 }
+                }
+            }.frame(width: 80, height: 80)
+            """)
+        let hold = LoomView.scheduleLongPressWork
+        defer { LoomView.scheduleLongPressWork = hold }
+        for choice in ["off", "parts"] {
+            var held: DispatchWorkItem?
+            LoomView.scheduleLongPressWork = { held = $1 }
+            let app = LoomApplicationPage(id: "parts", document: document, context: context(.light, choice), initialState: [:], frame: CGRect(x: 0, y: 0, width: 80, height: 80), trust: .app)
+            let host = try XCTUnwrap(app.platformView), window = self.window(host.frame, host)
+            XCTAssertEqual(app.view == nil, choice != "off")
+            defer { app.page?.close(); window.close() }
+            app.startSources()
+            host.updateNow()
+            XCTAssertEqual(host.displayedPart(id: "face-1")?.frame, CGRect(x: 0, y: 40, width: 40, height: 40), choice)
+            XCTAssertEqual(host.displayedPart(id: "face-1")?.movable, false, choice)
+            XCTAssertEqual(Set(host.namedParts(in: "row-1")).intersection(["face-1", "mark-1", "mark-2"]), ["face-1", "mark-1"], choice)
+            func send(_ kind: NSEvent.EventType) throws {
+                let event = try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: CGPoint(x: 20, y: 60), modifierFlags: [], timestamp: 1,
+                                                             windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+                kind == .leftMouseDown ? host.mouseDown(with: event) : host.mouseUp(with: event)
+                host.updateNow()
+            }
+            host.preservesPointerFocus = { $0.x < 40 }
+            try send(.leftMouseDown)
+            XCTAssertFalse(window.firstResponder === host, choice)
+            host.cancelPress()
+            held?.perform()
+            try send(.leftMouseUp)
+            XCTAssertEqual([app.value(of: "taps"), app.value(of: "holds")], [.int(0), .int(0)], choice)
+            host.preservesPointerFocus = nil
+            try send(.leftMouseDown)
+            try send(.leftMouseUp)
+            XCTAssertTrue(window.firstResponder === host, choice)
+            XCTAssertEqual(app.value(of: "taps"), .int(1), choice)
+        }
+    }
+
+    func testAHostMovesRowsOnACardPulsesAnElementAndKeepsASpokenRowOnBothPages() throws {
+        let document = try LoomCompiler.compile("""
+            state rows = []
+            ScrollView {
+                List(spacing: 0) {
+                    for r in rows key r { Rect().fill(.accent).frame(width: 80, height: 20).id("r" + str(r)).label("row " + str(r)) }.rowHeight(20)
+                }
+            }.id("list").frame(width: 80, height: 100)
+            """)
+        func all(_ layer: CALayer) -> [CALayer] { [layer] + (layer.sublayers ?? []).flatMap(all) }
+        var motions: [[String]] = []
+        for choice in ["off", "moves"] {
+            let app = LoomApplicationPage(id: "moves", document: document, context: context(.light, choice), initialState: ["rows": .list((0..<200).map(Value.int))],
+                                          frame: CGRect(x: 0, y: 0, width: 80, height: 100), trust: .app)
+            let host = try XCTUnwrap(app.platformView), window = self.window(host.frame, host)
+            XCTAssertEqual(app.view == nil, choice != "off")
+            defer { app.page?.close(); window.close() }
+            (host.structuralAnimation, host.listMoveBackdrop, host.rigidListRows) = (0.4, "card", true)
+            app.startSources()
+            host.updateNow()
+            host.pulseFocus(id: "r2", since: CACurrentMediaTime())
+            XCTAssertEqual(host.attachmentLayers(id: "r2").first?.animationKeys()?.isEmpty, false, choice)
+            func spoken(_ children: [Any]?) -> [String] {
+                (children ?? []).compactMap { $0 as? NSAccessibilityElement }.flatMap { [$0.accessibilityLabel() ?? ""] + spoken($0.accessibilityChildren()) }
+            }
+            host.keepSpokenRow("r0")
+            host.scrollPage(to: 1000, animated: false)
+            host.updateNow()
+            let read = spoken(host.accessibilityChildren())
+            XCTAssertTrue(read.contains("row 0") && read.contains("row 50") && !read.contains("row 20"), choice)
+            host.scrollPage(to: 0, animated: false)
+            host.updateNow()
+            var rows = (0..<200).map(Value.int)
+            rows.insert(rows.remove(at: 40), at: 1)
+            app.set(["rows": .list(rows)])
+            host.updateNow()
+            let root = try XCTUnwrap(host.layer)
+            motions.append(all(root).flatMap { $0.animationKeys() ?? [] }.sorted())
+        }
+        XCTAssertEqual(Set(motions[0]), ["opacity", "transform.translation.y"])
+        XCTAssertEqual(Set(motions[1]), Set(motions[0]))
+    }
+
     func testDirectPageAnswersThemeSourcesDrawsBadgesAndReportsUpdatesWithoutAWindow() throws {
         let document = try LoomCompiler.compile("""
             import theme

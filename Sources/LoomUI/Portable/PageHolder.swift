@@ -19,6 +19,7 @@ package protocol LoomPageHolder: LoomPlatformView {
     var rowIconSerial: Int { get set }
     var reveal: (flags: UInt8, id: String)? { get set }
     func pressReachesWindow(_ cursor: CGPoint?) -> Bool
+    var preservesPointerFocus: ((CGPoint) -> Bool)? { get }
     func takeFocus()
     func guardTyping(focused: Bool?)
     func showCursor(_ name: String, at point: CGPoint)
@@ -65,7 +66,7 @@ package extension LoomPageHolder {
                 pressesEntry = kind == 0 && session.document.has(.keyEntry)
                 send([.int(16), .null, .double(p.x), .double(p.y), kind == 0 ? extra.first ?? .int(1) : .int(1), .bool(LoomModifierFlags(rawValue: flags).contains(.shift))])
             }
-            takeFocus()
+            if preservesPointerFocus?(p) == true { guardTyping(focused: nil) } else { takeFocus() }
         }
         if reveal != nil || (kind == 3 && extra.first != .double(0) && answer.changed) { noteReveal() }
         showCursor(answer.cursor, at: p)

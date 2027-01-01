@@ -166,6 +166,10 @@ public protocol LoomPageView: LoomDocumentHost, LoomSplitPane, LoomHostFramedCon
     var liftsContentOverMedia: Bool { get set }
     var pagerBlocksSwipeBack: Bool { get }
     var tracksPointerInActiveApp: Bool { get set }
+    var preservesPointerFocus: ((CGPoint) -> Bool)? { get set }
+    var rigidListRows: Bool { get set }
+    var listMoveBackdrop: String? { get set }
+    func pulseFocus(id: String, since: TimeInterval)
     var tracksPointerDuringDrag: Bool { get set }
     var pointerTrackingRects: [CGRect]? { get set }
     var pausesWhenInactive: Bool { get set }
