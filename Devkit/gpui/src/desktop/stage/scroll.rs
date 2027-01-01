@@ -4,6 +4,20 @@ use gpui::{App, Bounds, ContentMask, CornerCurve, ImageId, Pixels, Point, Window
 use loom_render::presentation::{Motion, Sample};
 use std::{ops::{Range, RangeInclusive}, rc::Rc, sync::Arc};
 
+pub(super) struct List {
+    items: Range<usize>,
+    viewport: Bounds<Pixels>,
+    scroll: [f64; 2],
+}
+
+impl List {
+    pub(super) fn placed(&self, first: usize, by: Point<Pixels>, outer: &Bounds<Pixels>) -> Option<Self> {
+        let viewport = self.viewport + by;
+        viewport.is_contained_within(outer)
+            .then(|| Self { items: first + self.items.start..first + self.items.end, viewport, scroll: self.scroll })
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct Strip {
     pub items: Range<usize>,
@@ -27,6 +41,13 @@ impl super::Stage {
         self.viewport_images.clear();
         self.preparing = Some((viewport, full));
         Some(Strip { items: self.frame.items.len()..0, viewport, above, below, clips: Vec::new(), pins: Vec::new(), viewport_images: Vec::new() })
+    }
+
+    pub(super) fn put_list(&mut self, first: usize, scroll: [f64; 2]) {
+        let items = first..self.frame.items.len();
+        if let Some(&viewport) = self.clips.last() && !items.is_empty() && !self.is_layered() {
+            self.frame.lists.push(List { items, viewport, scroll });
+        }
     }
 
     pub(super) fn begin_pin(&mut self) -> Option<usize> {
@@ -149,6 +170,7 @@ pub(super) struct Scroll {
     pub(super) thumb: Option<Arc<TimedQuad>>,
     tail: usize,
     held: Option<(f64, f64)>,
+    is_refilled: bool,
 }
 
 impl super::Item {
@@ -174,7 +196,7 @@ impl Scroll {
 
     pub(super) fn translation(&self, scale: f32) -> Point<Pixels> {
         let scale = f64::from(scale);
-        let offset = |y: f64| if self.thumb.is_some() { (y * scale).round() / scale } else { y };
+        let offset = |y: f64| if self.thumb.is_some() || self.held.is_none() { (y * scale).round() / scale } else { y };
         point(px(0.), px((offset(self.band.origin) - offset(self.sample.position)) as f32))
     }
 
@@ -252,6 +274,7 @@ impl Scene {
         })?;
         self.release(band)?;
         self.scroll.as_mut()?.held = Some(held);
+        self.refilled();
         Some(())
     }
 
@@ -263,15 +286,58 @@ impl Scene {
     pub(in crate::desktop) fn strip(&self, at: Point<Pixels>, generation: u64, launch: impl FnOnce(f64) -> Option<Motion>) -> Option<ScrollBand> {
         if let Some(scroll) = &self.scroll {
             let old = &scroll.band;
-            if !old.viewport.contains(&at) || scroll.thumb.is_none() { return None; }
+            if !old.viewport.contains(&at) || self.scroll_at(at).is_none() { return None; }
             return Some(ScrollBand {
                 generation, items: old.items.clone(), viewport: old.viewport, prepared: old.prepared.clone(),
                 origin: old.origin, motion: launch(scroll.sample.position)?,
             });
         }
-        let part = self.indicator()?;
-        self.rows(at, generation, part.items.start, part.scroll_offset()?, launch)
+        let (end, [origin, _]) = self.resting_at(at)?;
+        self.rows(at, generation, end, origin, launch)
     }
+
+    fn list_at(&self, at: Point<Pixels>) -> Option<&List> {
+        self.frame.as_ref()?.lists.iter().filter(|list| list.viewport.contains(&at)).max_by_key(|list| list.items.start)
+    }
+
+    pub(in crate::desktop) fn scroll_at(&self, at: Point<Pixels>) -> Option<[f64; 2]> {
+        if let Some(scroll) = &self.scroll {
+            return Some([scroll.sample.position, self.limit(scroll)?]);
+        }
+        Some(self.resting_at(at)?.1)
+    }
+
+    fn resting_at(&self, at: Point<Pixels>) -> Option<(usize, [f64; 2])> {
+        let bar = self.indicator().and_then(|part| Some((part.items.start, [part.scroll_offset()?, part.scroll_limit()?])));
+        let Some(list) = self.list_at(at) else { return bar };
+        let own = (list.items.end, list.scroll);
+        bar.filter(|bar| bar.0 == own.0 || bar.1 == own.1).or(Some(own))
+    }
+
+    fn limit(&self, scroll: &Scroll) -> Option<f64> {
+        if let Some(thumb) = &scroll.thumb { return thumb.scroll_limit(); }
+        self.frame.as_ref()?.lists.iter().find(|list| list.items.end == scroll.band.items.end).map(|list| list.scroll[1])
+    }
+
+    pub(in crate::desktop) fn goes_on(&self, at: Point<Pixels>) -> bool {
+        self.scroll_limit().is_some()
+            || self.scroll.as_ref().is_none_or(|scroll| scroll.is_refilled) && self.scroll_at(at).is_some()
+    }
+
+    pub(in crate::desktop) fn refilled(&mut self) {
+        if let Some(scroll) = &mut self.scroll { scroll.is_refilled = true; }
+    }
+
+    pub(in crate::desktop) fn takes_wheel(&self, at: Point<Pixels>, position: f64, dy: f64) -> bool {
+        let end = self.resting_at(at).map(|(end, _)| end);
+        if self.scroll.is_some() || self.indicator().is_some_and(|bar| Some(bar.items.start) == end) { return true; }
+        #[cfg(feature = "desktop")]
+        return self.target(at).and_then(|(page, point, ..)| loom_bridge::window_scroll(page, point, dy))
+            .is_some_and(|(offset, _)| offset == position);
+        #[cfg(not(feature = "desktop"))]
+        { let _ = (position, dy); false }
+    }
+
 
     #[cfg(feature = "desktop")]
     pub(in crate::desktop) fn start_wheel(&self, at: Point<Pixels>, time: f64, dy: f64) -> Option<ScrollBand> {
@@ -352,10 +418,10 @@ impl Scene {
             if sample.finished || band.prepared.contains(&band.motion.target()) || y == band.origin { return None; }
             sample.velocity * interval * 2.
         };
-        let Some(thumb) = &scroll.thumb else { return Some(time) };
+        if scroll.thumb.is_none() && !scroll.is_refilled { return Some(time); }
         let left = if stride > 0. {
             let end = *band.prepared.end();
-            if end >= thumb.scroll_limit()? { return None; }
+            if end >= self.limit(scroll)? { return None; }
             end - y
         } else {
             let start = *band.prepared.start();
@@ -425,7 +491,8 @@ impl Scene {
             _ if tail == band.items.end + 1 => thumb.as_ref().and_then(|_| self.list_layer(&band)).map(Rc::new),
             _ => None,
         };
-        self.scroll = Some(Scroll { band: Arc::new(band), sample, thumb, panels, tail, held: None, layer });
+        let is_refilled = self.scroll.as_ref().is_some_and(|old| old.is_refilled);
+        self.scroll = Some(Scroll { band: Arc::new(band), sample, thumb, panels, tail, held: None, is_refilled, layer });
         Some(())
     }
 

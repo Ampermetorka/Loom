@@ -32,7 +32,7 @@ pub(super) struct Route {
 pub(super) fn begin(at: Point<Pixels>, vertical: bool) {
     ROUTE.set(vertical.then(|| Route {
         at, started: super::staged_at(),
-        initial: SHOWN.with_borrow(|shown| shown.as_ref()?.scene.indicator_offset()),
+        initial: SHOWN.with_borrow(|shown| Some(shown.as_ref()?.scene.scroll_at(at)?[0])),
     }));
 }
 
@@ -106,7 +106,7 @@ pub(super) fn covered(window: &Window) -> bool {
     let Some(change) = HELD.get().filter(|h| h.dy != 0.) else { return false };
     let target = if NEXT.with_borrow(Option::is_some) { &NEXT } else { &SHOWN };
     if !target.with_borrow(|s| s.as_ref().is_some_and(|s| {
-        eligible(s, window) && s.scene.scroll_sample(0).is_some() && s.scene.scroll_limit().is_some()
+        eligible(s, window) && s.scene.scroll_sample(0).is_some() && s.scene.goes_on(change.at)
     })) { return false; }
     HELD.set(Some(Change { pending: false, ..change }));
     true
@@ -264,9 +264,9 @@ pub(super) fn prepare(window: &mut Window, cx: &App) {
             } else {
                 place(window, cx);
             }
-            if held.is_some()
+            if let Some(held) = held
                 && !NEXT.with_borrow(|next| SHOWN.with_borrow(|shown| {
-                    next.as_ref().or(shown.as_ref()).is_some_and(|s| eligible(s, window) && s.scene.indicator_offset().is_some())
+                    next.as_ref().or(shown.as_ref()).is_some_and(|s| eligible(s, window) && s.scene.goes_on(held.at))
                 }))
             {
                 flush();
@@ -298,6 +298,7 @@ pub(super) fn shift(at: Point<Pixels>, dx: f32, dy: f32, source: Source, window:
         let band = band.or_else(|| matches!(source, Source::Wheel | Source::Fling).then(|| shown.scene.start_wheel(at, time, f64::from(dy))).flatten());
         let Some(band) = band else { return false };
         if matches!(source, Source::Drag | Source::Glide) && !follows(at, &band) || shown.scene.hold(band, time).is_none() { return false; }
+        if previous.is_some() { shown.scene.refilled(); }
         shown.steps = Some(Rc::new(stage::Steps::new(&shown.scene, shown.scale, cx)));
     }
     if source == Source::Wheel && previous.is_none() {
@@ -761,7 +762,7 @@ fn a_slot_that_shows_nothing_yet_lets_new_rows_enter_without_hosting_the_page_ag
 
 #[cfg(all(test, feature = "capture", feature = "desktop"))]
 #[derive(Clone, Copy, PartialEq)]
-enum RowBinding { Plain, Linked, Reserved, Vacant, Photo, Resized, Hosted, Icon, Vector, Button, Ring, Sparks, Frames(bool), Cold, Redraw { night: bool, refresh: bool } }
+enum RowBinding { Plain, Linked, Reserved, Vacant, Photo, Resized, Hosted, Icon, Vector, Button, Ring, Sparks, Frames(bool), Cold, Bare, Beside(bool), Redraw { night: bool, refresh: bool } }
 
 #[cfg(all(test, feature = "capture", feature = "desktop"))]
 #[test]
@@ -831,6 +832,31 @@ fn vectors_buttons_progress_rings_and_particles_enter_a_child_list_in_the_refill
 
 #[cfg(all(test, feature = "capture", feature = "desktop"))]
 #[test]
+fn a_list_without_a_scroll_bar_flies_like_one_with_a_bar() {
+    for source in [Source::Drag, Source::Fling] {
+        let [barred, bare] = [RowBinding::Plain, RowBinding::Bare].map(|binding| scroll_rows(source, false, false, false, false, binding));
+        assert!(!bare.is_empty() && bare.len() == barred.len());
+        for (bare, barred) in bare.iter().zip(&barred) {
+            let width = bare.len() / 1600;
+            for (bare, barred) in bare.chunks_exact(width).zip(barred.chunks_exact(width)) {
+                assert!(bare[..width * 340 / 360] == barred[..width * 340 / 360]);
+            }
+        }
+    }
+}
+
+#[cfg(all(test, feature = "capture", feature = "desktop"))]
+#[test]
+fn a_list_beside_another_list_that_shows_its_bar_flies() {
+    for source in [Source::Drag, Source::Fling] {
+        for bare in [false, true] {
+            assert!(!scroll_rows(source, false, false, false, false, RowBinding::Beside(bare)).is_empty());
+        }
+    }
+}
+
+#[cfg(all(test, feature = "capture", feature = "desktop"))]
+#[test]
 fn a_page_with_a_bound_child_can_place_the_row_containing_it() {
     let expected = scroll_rows(Source::Drag, false, false, true, false, RowBinding::Hosted);
     let actual = scroll_rows(Source::Drag, false, false, false, false, RowBinding::Hosted);
@@ -865,6 +891,7 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
         static FULL: Cell<bool> = const { Cell::new(false) };
         static BUSY: Cell<bool> = const { Cell::new(false) };
         static CHILD: Cell<u64> = const { Cell::new(0) };
+        static SIDE: Cell<u64> = const { Cell::new(0) };
         static BADGE: Cell<u32> = const { Cell::new(0) };
         static LOOKUPS: Cell<usize> = const { Cell::new(0) };
         static RESERVED: Cell<bool> = const { Cell::new(false) };
@@ -930,6 +957,9 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
             assert!(super::loom_host_page_child(c"reserved".into(), 0, 0, false));
         }
         loom_host_page_place(ROOT.get(), w, h, scale, 0., 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0);
+        if SIDE.get() != 0 {
+            loom_host_page_place(SIDE.get(), 60., 90., scale, 220., 30., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0);
+        }
         if PHOTO.get() != 0 {
             let (x, y, side) = (200. + INSET.get(), 3. + INSET.get(), 24. - 2. * INSET.get());
             media::loom_image_paint(PHOTO.get(), 0., x, y, side, side, x, y, side, side, 12., 12., 12., 12., 0, 1., 1., None);
@@ -983,6 +1013,8 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
             r##"if i == 22 { Particles(birthRate: 60, lifetime: 2, velocity: 0, scale: 4, color: "#076d42", colors: ["#076d42", "#076d42"]).frame(width: 24, height: 24) }"##)
     } else if binding == RowBinding::Hosted {
         source_text.replace(r##"Rect().fill("#0000ff").frame(width: 40, height: 24)"##, r#"if i == 22 { Media("card").frame(width: 24, height: 24) }"#)
+    } else if matches!(binding, RowBinding::Bare | RowBinding::Beside(true)) {
+        source_text.replace("} }.frame(width: 360, height: 800)", "} }.scrollIndicators(visible: false).frame(width: 360, height: 800)")
     } else if matches!(binding, RowBinding::Redraw { night: true, .. }) {
         source_text.replace("#ffffff", "#121921").replace("#eeeeee", "#192634")
     } else { source_text.to_owned() };
@@ -1003,6 +1035,17 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
         assert_eq!(child.state, 0);
         assert_eq!(loom_bridge::loom_page_advance(child.id, config.as_ptr(), config.len()).state, 0);
         CHILD.set(child.id);
+    }
+    if matches!(binding, RowBinding::Beside(_)) {
+        let doc = loom_compiler::compile(r##"ScrollView { Rect().fill("#335577").frame(width: 60, height: 900) }.frame(width: 60, height: 90)"##, &options).unwrap().document.encoded().unwrap();
+        let config = packet(0., 60., 90., false);
+        let side = loom_bridge::loom_page_open(doc.as_ptr(), doc.len(), 2, config.as_ptr(), config.len());
+        assert_eq!(side.state, 0);
+        assert_eq!(loom_bridge::loom_page_advance(side.id, config.as_ptr(), config.len()).state, 0);
+        PAGE.set(side.id);
+        let moved = packet(-40., 60., 90., false);
+        assert_eq!(loom_bridge::loom_page_advance(side.id, moved.as_ptr(), moved.len()).state, 0);
+        SIDE.set(side.id);
     }
     RESERVED.set(binding == RowBinding::Reserved);
     FULL.set(full);
@@ -1058,6 +1101,7 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
         false
     }
     let at = point(px(160.), px(400.));
+    let bare = matches!(binding, RowBinding::Bare | RowBinding::Beside(_));
     let dragging = source != Source::Wheel;
     let redraw = matches!(binding, RowBinding::Redraw { refresh: true, .. });
     let compare = matches!(binding, RowBinding::Redraw { .. });
@@ -1103,7 +1147,7 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
                 pictures.push(window.render_to_image().unwrap().into_bytes());
             }
             if dragging && n == 1 { return; }
-            let offset = SHOWN.with_borrow(|s| s.as_ref()?.scene.indicator_offset());
+            let offset = SHOWN.with_borrow(|s| { let scene = &s.as_ref()?.scene; if bare { Some(scene.scroll_at(at)?[0]) } else { scene.indicator_offset() } });
             assert_eq!(offset, Some(f64::from(n) * 8.), "event {n}, {} moves, sum {}, calls {}", WHEELS.get(), SUM.get(), CALLS.get());
             assert_eq!(CALLS.get(), usize::from(refresh), "synchronous calls on frame {n}");
         }).unwrap();
@@ -1188,7 +1232,7 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
                     pictures.push(window.render_to_image().unwrap().into_bytes());
                 }
                 let expected = motion.position_at(time);
-                let shown = SHOWN.with_borrow(|s| s.as_ref()?.scene.indicator_offset());
+                let shown = SHOWN.with_borrow(|s| Some(s.as_ref()?.scene.scroll_at(at)?[0]));
                 assert_eq!(shown, Some(expected), "fling frame {painted}");
                 assert_eq!(CALLS.get(), usize::from(redraw && painted == 101), "synchronous calls on fling frame {painted}");
             }).unwrap();
@@ -1199,7 +1243,9 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
                 assert!(NEXT.with_borrow(Option::is_none));
                 split += 1;
             }
-            if !trackpad && painted == 100 {
+            if bare && !trackpad && painted == 100 {
+                assert!((7..=12).contains(&frame_log::total(frame_log::Work::Refill)));
+            } else if !trackpad && painted == 100 {
                 assert!(split > 0);
                 use frame_log::{Work, total};
                 assert_eq!(total(Work::Presented), 100);
@@ -1241,6 +1287,7 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
     }
     crate::desktop::idle::observe(ignored);
     assert!(loom_bridge::loom_bridge_free(page.id) && loom_bridge::loom_bridge_free(root.id));
+    if SIDE.get() != 0 { assert!(loom_bridge::loom_bridge_free(SIDE.take())); }
     if CHILD.get() != 0 { assert!(loom_bridge::loom_bridge_free(CHILD.take())); }
     if picture { media::loom_image_close(PHOTO.take()); }
     if photo || binding == RowBinding::Vacant {

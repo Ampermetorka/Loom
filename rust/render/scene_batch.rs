@@ -2779,6 +2779,11 @@ impl Painter<'_> {
                 let mut descend = |batch: &mut Batch<'_>| {
                     let (outer, viewport) = (batch.scroll_snap, batch.viewport);
                     let mut strip = None;
+                    let list = self.layout.map(|layout| &layout.layout.tree)
+                        .filter(|tree| tree.nodes.get(command.element as usize).is_some_and(|node| node.kind == Kind::Scroll))
+                        .filter(|_| bend.is_none() && even(canvas.t) && canvas.alpha == 1. && !canvas.mixing && batch.depth == 0 && batch.blend.is_none())
+                        .map(|tree| [tree.offset(command.element).y, tree.max_offset(command.element)]);
+                    let first = stage(|s| s.frame.items.len());
                     let mut canvas = Canvas { shifted: false, ..canvas };
                     if let Some(layout) = self.layout
                         && layout.layout.tree.nodes.get(command.element as usize)
@@ -2806,6 +2811,7 @@ impl Painter<'_> {
                         None => draw(self, batch),
                     };
                     if let Some(strip) = strip { stage(|s| s.end_strip(strip)); }
+                    if let Some(scroll) = list { stage(|s| s.put_list(first, scroll)); }
                     (batch.scroll_snap, batch.viewport) = (outer, viewport);
                     result
                 };

@@ -286,6 +286,7 @@ struct Frame {
     scale: f32,
     pictures: std::cell::OnceCell<std::collections::HashMap<gpui::ImageId, Option<usize>>>,
     strip: Option<scroll::Strip>,
+    lists: Vec<scroll::List>,
     software_reads: Vec<scroll::SoftwareRead>,
     #[cfg(feature = "desktop")]
     pages: Vec<WindowPage>,
@@ -315,6 +316,7 @@ impl Frame {
         #[cfg(feature = "desktop")]
         self.pages.clear();
         self.strip = None;
+        self.lists.clear();
         self.software_reads.clear();
         self.pictures.take();
         #[cfg(test)]

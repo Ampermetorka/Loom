@@ -48,14 +48,14 @@ pub(super) fn launch(at: Point<Pixels>, speed: f64, dy: f32, time: f64, curve: F
     let generation = GLIDE_GENERATION.get().wrapping_add(1).max(1);
     let mut shown = NEXT.with_borrow(Option::clone).or_else(|| SHOWN.with_borrow(Option::clone))
         .filter(|s| s.paint == super::super::PaintState::Current && s.is_open())?;
-    let limit = shown.scene.scroll_limit()?;
+    let [_, limit] = shown.scene.scroll_at(at)?;
     let mut position = 0.;
     let band = shown.scene.strip(at, generation, |start| {
         position = start - f64::from(dy);
         Motion::fling(time, position, speed, edges(limit, shown.viewport), f64::from(shown.scale), curve)
     })?;
     if (curve == FlingCurve::Android && !follows(at, &band)) || position <= 0. || position >= limit
-        || curve == FlingCurve::Loom && (band.motion.target() <= 0. || band.motion.target() >= limit) { return None; }
+        || curve == FlingCurve::Loom && (band.motion.target() <= 0. || band.motion.target() >= limit || !shown.scene.takes_wheel(at, band.origin, -speed)) { return None; }
     let motion = band.motion;
     shown.scene.carry(band, time)?;
     Some((Flight { at, generation, position, motion, placing: None, curve, pending: false }, shown.scene, dy))
@@ -133,7 +133,7 @@ pub(super) fn present(flight: Flight, scene: stage::Scene) {
     let target = if queued { &NEXT } else { &SHOWN };
     target.with_borrow_mut(|slot| {
         if let Some(shown) = slot {
-            if !queued && shown.scene.indicator_offset() != scene.indicator_offset() {
+            if !queued && shown.scene.scroll_at(flight.at).map(|s| s[0]) != scene.scroll_at(flight.at).map(|s| s[0]) {
                 shown.paint = super::super::PaintState::Required;
             }
             shown.steps = None;
@@ -154,20 +154,22 @@ pub(in super::super) fn covered(time: f64, window: &Window) -> bool {
 
 pub(in super::super) fn attach(scene: &mut stage::Scene, time: f64, covered: bool) -> bool {
     let Some(mut flight) = FLIGHT.get() else { return true };
-    if let Some(limit) = scene.scroll_limit().filter(|limit| *limit > flight.position)
+    let scroll = scene.scroll_at(flight.at);
+    if let Some([_, limit]) = scroll.filter(|[_, limit]| *limit > flight.position)
         && let Some((viewport, scale)) = SHOWN.with_borrow(|s| s.as_ref().map(|s| (s.viewport, f64::from(s.scale))))
         && let Some(motion) = flight.motion.within(edges(limit, viewport), scale)
     {
         flight.motion = motion;
         FLIGHT.set(Some(flight));
     }
-    if scene.scroll_limit().is_some_and(|limit| limit < flight.motion.target() || limit <= flight.position)
-        || scene.indicator_offset().is_some_and(|position| (position - flight.position).abs() > 0.5)
+    if scroll.is_some_and(|[position, limit]| limit < flight.motion.target() || limit <= flight.position || (position - flight.position).abs() > 0.5)
         || scene.strip(flight.at, flight.generation, |_| Some(flight.motion))
             .and_then(|band| scene.carry(band, time)).is_none()
     {
         if covered { return false; }
         end(flight);
+    } else {
+        scene.refilled();
     }
     true
 }

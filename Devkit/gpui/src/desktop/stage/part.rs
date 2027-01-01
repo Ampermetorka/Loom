@@ -207,6 +207,9 @@ impl Stage {
                 self.frame.strip = Some(strip.placed(first, by));
             }
         }
+        if let Some(frame) = scene.frame.as_ref().filter(|_| opacity == 1.) {
+            self.frame.lists.extend(frame.lists.iter().filter_map(|list| list.placed(first, by, &outer)));
+        }
         for part in scene.parts.iter() {
             let clip = (part.clip + by).intersect(&outer);
             if clip.is_empty() { continue; }
