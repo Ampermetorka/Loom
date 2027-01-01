@@ -862,3 +862,22 @@ fn viewless_module_diagnostics_are_kept_by_check() {
     assert_eq!(checked.code, Some(0));
     assert!(issues(&json::parse(&checked.stdout).unwrap()).is_empty());
 }
+
+#[test]
+fn a_mistyped_repository_is_named() {
+    let folder = Folder::new();
+    write(&folder, "screens/parts/row.loom", "component Row() {\n    Text(\"a\")\n}\n");
+    write(&folder, "screens/page.loom", "import \"./parts/row.loom\"\n\nRow()\n");
+    for args in [
+        &["check", "screens/page.loom", "--repo", "mistyped"][..],
+        &["graph", "Row", "--repo", "mistyped"],
+        &["find", "a", "--repo", "mistyped"],
+    ] {
+        let answer = loomc(&folder, args);
+        assert_eq!(answer.code, Some(1), "{args:?} {}{}", answer.stdout, answer.stderr);
+        let text = answer.stdout + &answer.stderr;
+        assert!(text.contains("mistyped: --repo is not a directory"), "{args:?} {text}");
+    }
+    let answer = loomc(&folder, &["check", "screens/page.loom", "--repo", "."]);
+    assert_eq!(answer.code, Some(0), "{}{}", answer.stdout, answer.stderr);
+}

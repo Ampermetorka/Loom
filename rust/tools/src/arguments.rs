@@ -235,6 +235,7 @@ impl<'a> Arguments<'a> {
         }
     }
     pub fn runtime_environment(&self) -> Result<Configured, String> {
+        self.named_repository()?;
         self.runtime_environment_with(|_, _| {})
     }
     pub(crate) fn runtime_environment_with(
@@ -267,7 +268,16 @@ impl<'a> Arguments<'a> {
         Ok(configured)
     }
     pub fn environment(&self) -> Result<Configured, String> {
+        self.named_repository()?;
         self.environment_with(|_, _| {})
+    }
+    fn named_repository(&self) -> Result<(), String> {
+        match self.values.get("--repo").map(Path::new) {
+            Some(dir) if !dir.is_dir() => {
+                Err(format!("{}: --repo is not a directory", dir.display()))
+            }
+            _ => Ok(()),
+        }
     }
     pub(crate) fn environment_with(
         &self,
