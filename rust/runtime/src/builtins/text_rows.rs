@@ -423,6 +423,7 @@ fn clusters(
     let mut found = Vec::new();
     let (mut index, mut at) = (0, 0);
     let mut paragraph_rtl = None;
+    let mut after_arabic = false;
     for (line, &row) in rows.iter().take(limit).enumerate() {
         let base_rtl = *paragraph_rtl.get_or_insert_with(|| paragraph_direction(rows, line));
         let is_cut = line + 1 == limit && limit < rows.len();
@@ -453,7 +454,7 @@ fn clusters(
             });
         }
         let has_rtl = base_rtl || super::text::contains_right_to_left(row);
-        let (order, levels) = visual_order(&pieces, base_rtl, has_rtl);
+        let (order, levels) = visual_order(&pieces, base_rtl, has_rtl, &mut after_arabic);
         let mut x = 0.;
         for (glyph, &pos) in order.iter().enumerate() {
             let piece = &pieces[pos];
@@ -478,6 +479,7 @@ fn clusters(
         }
         if ends_paragraph(row) {
             paragraph_rtl = None;
+            after_arabic = false;
         }
     }
     found
@@ -495,6 +497,7 @@ enum Bidi {
     L,
     R,
     En,
+    Et,
     An,
     Ws,
     Other,
@@ -527,6 +530,14 @@ fn bidi_class(text: &str) -> Bidi {
         if c.is_ascii_digit() || ('\u{06f0}'..='\u{06f9}').contains(&c) {
             return Bidi::En;
         }
+        if matches!(c as u32,
+            0x23..=0x25 | 0xa2..=0xa5 | 0xb0..=0xb1 | 0x58f | 0x609..=0x60a | 0x66a |
+            0x9f2..=0x9f3 | 0x9fb | 0xaf1 | 0xbf9 | 0xe3f | 0x17db | 0x2030..=0x2034 |
+            0x20a0..=0x20c0 | 0x212e | 0x2213 | 0xa838..=0xa839 | 0xfe5f | 0xfe69..=0xfe6a |
+            0xff03..=0xff05 | 0xffe0..=0xffe1 | 0xffe5..=0xffe6 | 0x11fdd..=0x11fe0 | 0x1e2ff
+        ) {
+            return Bidi::Et;
+        }
         if matches!(c, '\u{0660}'..='\u{0669}' | '\u{066b}' | '\u{066c}') {
             return Bidi::An;
         }
@@ -551,9 +562,36 @@ fn is_common_separator(text: &str) -> bool {
     )
 }
 
-fn visual_order(pieces: &[Piece<'_>], base_rtl: bool, has_rtl: bool) -> (Vec<usize>, Vec<u8>) {
+fn resolve_terminators(pieces: &[Piece<'_>], classes: &mut [Bidi], after_arabic: &mut bool) {
+    let mut i = 0;
+    while i < classes.len() {
+        match classes[i] {
+            Bidi::L => *after_arabic = false,
+            Bidi::R => {
+                *after_arabic = pieces[i].text.chars().next().is_some_and(|c| matches!(c as u32,
+                    0x600..=0x7bf | 0x860..=0x8ff | 0xfb50..=0xfdff | 0xfe70..=0xfefc |
+                    0x10d00..=0x10d3f | 0x10f30..=0x10f6f | 0x1ee00..=0x1eeff
+                ));
+            }
+            Bidi::Et if !*after_arabic => {
+                let start = i;
+                while classes.get(i) == Some(&Bidi::Et) {
+                    i += 1;
+                }
+                if (start > 0 && classes[start - 1] == Bidi::En) || classes.get(i) == Some(&Bidi::En) {
+                    classes[start..i].fill(Bidi::En);
+                }
+                continue;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+}
+
+fn visual_order(pieces: &[Piece<'_>], base_rtl: bool, has_rtl: bool, after_arabic: &mut bool) -> (Vec<usize>, Vec<u8>) {
     let n = pieces.len();
-    if !has_rtl || n == 0 {
+    if (!has_rtl && !*after_arabic) || n == 0 {
         return ((0..n).collect(), vec![0; n]);
     }
     let base_dir = if base_rtl { Bidi::R } else { Bidi::L };
@@ -570,6 +608,7 @@ fn visual_order(pieces: &[Piece<'_>], base_rtl: bool, has_rtl: bool) -> (Vec<usi
             classes[i] = Bidi::An;
         }
     }
+    resolve_terminators(pieces, &mut classes, after_arabic);
     let mut prev_strong = base_dir;
     for class in &mut classes {
         match *class {
@@ -670,6 +709,29 @@ mod tests {
         assert_eq!(rounded(-3., -9., 7., 10., 1.), [-5., -11., 12., 15.]);
         assert_eq!(rounded(-3., -9., 7., 10., 2.), [-4., -10., 9.5, 12.5]);
         assert_eq!(rounded(-2.125, 1.875, 4.125, 6.625, 2.), [-3.5, 0.5, 7., 9.5]);
+    }
+
+    #[test]
+    fn hebrew_prices_keep_the_currency_sign_with_the_digits() {
+        for price in ["$12.50", "€25", "120₪", "$$10"] {
+            let items = run(&[&format!("מחיר {price}.")], 1, f64::INFINITY);
+            let shown: String = items.iter().map(|c| c.text.as_str()).collect();
+            assert_eq!(shown, format!(".{price} ריחמ"));
+            assert!(items[1..=price.chars().count()].iter().all(|c| !c.is_backwards));
+        }
+        for (rows, expected) in [
+            (["מחיר ", "$12"], "$12"),
+            (["بيت ", "$12"], "12$"),
+            (["מחיר ", "$١٢"], "١٢$"),
+            (["מחיר ", "$ 12"], "12 $"),
+        ] {
+            let shown: String = run(&rows, 2, f64::INFINITY)
+                .iter()
+                .filter(|c| c.line == 1)
+                .map(|c| c.text.as_str())
+                .collect();
+            assert_eq!(shown, expected);
+        }
     }
 
     #[test]
