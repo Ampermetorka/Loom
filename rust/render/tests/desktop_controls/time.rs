@@ -642,3 +642,31 @@ fn unmodified_navigation_and_shift_tab_still_move_time_fields() {
     assert!(!screen.edits());
     assert!(screen.times().is_empty());
 }
+
+#[test]
+fn an_unavailable_spoken_time_field_does_not_take_the_keyboard() {
+    for (modifiers, parent) in [(".disabled(on)", ""), (".hidden(on)", ""), ("", ".hidden(on)"), (".busy(on)", ""), ("", ".busy(on)"), (".opacity(on ? 0 : 1)", "")] {
+        let source = format!(r#"state time = {NINE}
+            state on = false
+            VStack(spacing: 0, alignment: .leading) {{
+                VStack(spacing: 0) {{ TimePicker(time: time).frame(width: 120, height: 30){modifiers}.onChange {{ {REPORT}; time = newValue }} }}{parent}
+                TextField("Name").frame(width: 120, height: 30).id("name")
+            }}"#);
+        let mut screen = show(&source);
+        let picker = screen.picker();
+        let old_field = screen.fields()[0].part;
+        screen.tap(60., 45.);
+        let name = screen.page.focused_identity().unwrap();
+        assert_ne!(name, picker);
+        screen.turn_on(true);
+        let accepted = screen.page.focus_spoken(picker, old_field, screen.surface, &mut Host).unwrap();
+        assert_eq!((accepted, screen.page.focused_identity()), (false, Some(name)), "{modifiers}/{parent}");
+        screen.write("3");
+        assert_eq!(screen.name(), "3", "{modifiers}");
+        assert!(screen.times().is_empty(), "{modifiers}");
+        screen.turn_on(false);
+        assert!(screen.page.focus_spoken(picker, old_field, screen.surface, &mut Host).unwrap(), "{modifiers}");
+        screen.write("7");
+        assert_eq!(screen.times(), ["7:5"], "{modifiers}");
+    }
+}

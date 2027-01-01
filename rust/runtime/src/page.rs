@@ -5275,6 +5275,11 @@ impl<'doc> Page<'doc> {
             let count = if page.is_code(at) {
                 page.layout.element(at as usize).map_or(0, |e| u32::from(page.layout.layout.tree.style(e).columns.max(1)))
             } else if page.is_time(at) {
+                if !access::can_adjust(&page.session, at)?
+                    || page.interaction.as_ref().is_none_or(|state| !state.view.is_visible_instance(at))
+                {
+                    return Ok(false);
+                }
                 access::shown_time(&page.session, at)?.fields().len() as u32
             } else {
                 return Ok(true);
