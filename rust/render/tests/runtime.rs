@@ -15339,11 +15339,13 @@ fn only_a_field_the_app_gives_a_view_loses_the_page_text() {
 fn a_field_takes_its_inset_and_its_side_from_the_app() {
     use loom_runtime::{controls::{field_label::FieldLabel, field_style::FieldHost}, display::Op, layout::{style::Align, tree::Kind}, page::{Page, Surface}};
     let (latin, hebrew) = ("abc", "\u{5d0}\u{5d1}");
-    for (text, limit, by_text) in [(latin, 1, Align::Start), (hebrew, 1, Align::End), ("", 1, Align::Start), (hebrew, 3, Align::Start)] {
-        let bytes = compiled(&format!("state text = \"{text}\"\nTextField(\"\u{5d2}\", text: $text).lineLimit({limit}).frame(width: 200, height: 60)"));
+    let sides = [(latin, Align::Start), (hebrew, Align::End), ("", Align::Start)];
+    let cases = sides.iter().flat_map(|&(text, side)| [1, 3].into_iter().flat_map(move |limit| ["", ".layoutDirection(.rightToLeft)"].map(|turn| (text, side, limit, turn))));
+    for (text, by_text, limit, turn) in cases {
+        let bytes = compiled(&format!("state text = \"{text}\"\nTextField(\"\u{5d2}\", text: $text).lineLimit({limit}).frame(width: 200, height: 60){turn}"));
         let base = Surface { viewport: Size { width: 200., height: 60. }, grid: loom_runtime::display::Grid { factor: 1., backing: 1. }, ..Surface::default() };
         let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], base, &mut Room).unwrap();
-        for (inset, follows) in [(8., false), (-2., false), (0., false), (3., true), (8., false)] {
+        for (inset, follows) in [(8., false), (-2., true), (-2., false), (0., false), (3., true), (8., false)] {
             let fields = FieldHost { text_field_inset: inset, aligns_by_writing_direction: follows, ..FieldHost::PLAIN };
             page.step(&[], &[], Surface { fields, ..base }, &mut Room).unwrap();
             let view = page.snapshot().unwrap();
@@ -15357,7 +15359,9 @@ fn a_field_takes_its_inset_and_its_side_from_the_app() {
             };
             assert_eq!((label.frame.x, label.frame.width), (start, 200. - start - end), "{text} {limit} {inset}");
             assert!(matches!(label.text_op(), Op::Text { frame, .. } if (frame.y, frame.height) == (margin, 60. - 2. * margin)), "{text} {limit} {inset}");
-            assert_eq!(label.align, if follows { by_text } else { Align::Start }, "{text} {limit} {inset}");
+            if follows || turn.is_empty() {
+                assert_eq!(label.align, if follows { by_text } else { Align::Start }, "{text} {limit} {inset} {turn}");
+            }
         }
         assert!(page.step(&[], &[], Surface { fields: FieldHost { text_field_inset: f64::NAN, ..FieldHost::PLAIN }, ..base }, &mut Room).is_err());
     }

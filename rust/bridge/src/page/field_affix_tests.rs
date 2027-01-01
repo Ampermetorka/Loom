@@ -151,14 +151,7 @@ fn the_affixes_of_a_right_to_left_text_start_at_the_right() {
         ".prefix(\"@\").suffix(\"!\").layoutDirection(.rightToLeft)",
         "שלום",
     );
-    {
-        let handle = find::<PageHandle>(id).unwrap();
-        let mut guard = handle.lock().unwrap();
-        let live = guard.as_mut().unwrap();
-        live.surface.fields.aligns_by_writing_direction = true;
-        let surface = live.surface;
-        perform(live, surface, &[], &[], Output::Advance).unwrap();
-    }
+    crate::page::motion_tests::use_app_fields(id, true, false);
     let shown = label(id);
     assert_eq!(shown.text, "@שלום!");
     assert_eq!(shown.align, loom_runtime::layout::style::Align::End);

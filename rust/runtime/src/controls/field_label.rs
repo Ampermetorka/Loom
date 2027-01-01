@@ -408,8 +408,11 @@ impl FieldLabel {
             },
             layout.fields,
         );
-        let follows_text = (search || plain && layout.fields.aligns_by_writing_direction) && !hint && limit <= 1;
-        let mut align = if !follows_text {
+        let has_app_side = plain && layout.fields.aligns_by_writing_direction;
+        let follows_text = !hint && (search && limit <= 1 || has_app_side && paint.align == Align::Start);
+        let mut align = if has_app_side && !follows_text {
+            paint.align
+        } else if !follows_text {
             field_alignment(paint.align, paint.natural, rtl, limit > 1)
         } else if active.map_or_else(
             || starts_right_to_left(&bound),

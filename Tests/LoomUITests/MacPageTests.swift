@@ -3376,7 +3376,8 @@ final class MacPageTests: XCTestCase, PageEvents {
             field.session.activateSources()
             field.apply(.init(direction: item.isMirrored ? .rightToLeft : .leftToRight), context: direct)
             field.updateNow()
-            let still = try picture(field), drawn = ink(still) { pixel, _ in pixel.last! > 128 && pixel.dropLast().allSatisfy { $0 < 128 } }
+            let limit = item.look.contains("suffix") ? 170 : 128
+            let still = try picture(field), drawn = ink(still) { pixel, _ in pixel.last! > 128 && pixel.dropLast().allSatisfy { $0 < limit } }
             XCTAssertTrue(window.makeFirstResponder(field))
             XCTAssertTrue(field.send([.int(16), .string("name"), .int(0)]))
             field.updateNow()

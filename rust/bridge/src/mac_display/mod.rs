@@ -2866,7 +2866,7 @@ impl Presenter {
                             if s.layout.is_uncovered(cmd.element) {
                                 style.flags |= 1 << 8;
                             }
-                            let frame = text_frame(frame);
+                            let mut frame = text_frame(frame);
                             if let Some(label) = field.as_mut() {
                                 style.rect(frame);
                                 node.name = std::mem::take(&mut label.text);
@@ -2907,6 +2907,8 @@ impl Presenter {
                             let single_line = simple && values.integer(limit) == Some(1) && !node.name.contains(['\r', '\n']);
                             let suffix = field.as_ref().and_then(|label| Some((label.align, label.suffix?)));
                             let is_field = field.is_some();
+                            let hint_turns = s.layout.fields.aligns_by_writing_direction && s.layout.layout.tree.n(cmd.element).has(loom_runtime::layout::tree::bit::RTL)
+                                && field.as_ref().is_some_and(|label| label.hint && label.align == loom_runtime::layout::style::Align::Start);
                             let field_lines = field.and_then(|label| label.lines);
                             style.args[2] = f64::from(field_lines.map_or(single_line, |lines| lines.single_line()));
                             let name = |v| if let Value::String(i) = v { values.string(i).unwrap_or("") } else { "" };
@@ -2936,6 +2938,11 @@ impl Presenter {
                                     digits if name(digits) == "digits" => FIXED_DIGITS,
                                     _ => 0,
                                 };
+                            }
+                            if hint_turns && let Some(text) = labels.as_deref_mut()?.measure(&node.name, style.args[0] as f32, None, None) {
+                                let shift = (frame.width - 9. - text.width.ceil()).max(0.);
+                                (frame.x, frame.width) = (frame.x + shift, frame.width - shift);
+                                style.rect(text_frame(frame));
                             }
                             if let Some(lines) = field_lines.filter(|lines| !lines.wraps())
                                 && let Some(line) = labels.as_deref_mut()?.measure("A", style.args[0] as f32, None, None)
@@ -4777,7 +4784,7 @@ fn a_direct_field_keeps_letters_or_digits_of_one_width() {
 fn the_hint_of_an_app_field_leaves_room_for_the_caret_and_typed_text_does_not_move() {
     use crate::page::{Output, host::tests::hosted_surface, motion_tests, step};
 
-    for (value, moved) in [("", 1.), ("Anna", 0.)] {
+    for (value, turned, moved) in [("", false, [1., 1., -1.]), ("", true, [371., 1., -371.]), ("Anna", false, [0.; 3]), ("Anna", true, [0.; 3])] {
         let doc = motion_tests::test_document(&format!(r#"
             state name = "{value}"
             TextField("First", text: $name).frame(width: 240, height: 16)
@@ -4785,7 +4792,7 @@ fn the_hint_of_an_app_field_leaves_room_for_the_caret_and_typed_text_does_not_mo
         let page = motion_tests::hosted(hosted_surface(&doc, 1, 0));
         assert_eq!(step(page, Some(&motion_tests::packet(None, None)), Output::Advance).state, crate::DONE);
         let mut frames = [false, true].map(|app| {
-            motion_tests::use_app_fields(page, app);
+            motion_tests::use_app_fields(page, app, turned);
             let mut presenter = Presenter::default();
             presenter.direct_controls = true;
             let tree = crate::page::with_display(page, |s, labels| {
@@ -4795,10 +4802,8 @@ fn the_hint_of_an_app_field_leaves_room_for_the_caret_and_typed_text_does_not_mo
             let frame = tree.nodes.iter().find(|(_, n)| n.style.kind == 9).unwrap().1.style.frame;
             frame
         });
-        frames[0][0] += moved;
-        frames[0][1] += moved;
-        frames[0][2] -= moved;
-        assert_eq!(frames[0], frames[1], "{value}");
+        for (edge, by) in frames[0].iter_mut().zip(moved) { *edge += by; }
+        assert_eq!(frames[0], frames[1], "{value} {turned}");
         assert!(crate::free(page));
     }
 }

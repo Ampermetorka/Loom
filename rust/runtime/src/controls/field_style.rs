@@ -33,6 +33,10 @@ impl FieldHost {
         empty_secret_host: false,
         aligns_by_writing_direction: false,
     };
+
+    pub(super) fn stands_for_app_fields(self) -> bool {
+        self.text_field_inset <= -2.0
+    }
 }
 
 impl Default for FieldHost {
@@ -57,7 +61,7 @@ impl FieldStyle {
     }
 
     pub fn plain_area(self, size: Size, host: FieldHost) -> Frame {
-        let bare = self.multiline() && host.text_field_inset <= -2.0;
+        let bare = self.multiline() && host.stands_for_app_fields();
         let hosted = bare || self.kind == Kind::TextField && host.hosts_text_fields;
         let margin = if bare { 5.0 } else { 0.0 };
         let edge = if self.kind == Kind::TextField && !self.multiline() {
@@ -68,7 +72,13 @@ impl FieldStyle {
         let leading = super::swift_max(if hosted { 0.0 } else { edge }, self.leading_padding);
         let trailing = if hosted { 8.0 } else { edge };
         Frame {
-            x: if self.rtl { trailing } else { leading },
+            x: if !self.rtl {
+                leading
+            } else if bare {
+                0.0
+            } else {
+                trailing
+            },
             y: -margin,
             width: super::swift_max(0.0, size.width - leading - trailing),
             height: size.height + 2.0 * margin,
