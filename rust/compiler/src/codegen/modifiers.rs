@@ -314,7 +314,7 @@ fn similar_modifiers(name: &str) -> String {
                     | "maskContent"
             )
         })
-        .chain(["frame", "fillWidth", "fillHeight", "fill", "lineBreak", "size", "color"])
+        .chain(["frame", "fillWidth", "fillHeight", "fill", "lineBreak", "size", "color", "weight"])
         .filter(|s| {
             let other = s.to_lowercase();
             other.starts_with(&lower)
