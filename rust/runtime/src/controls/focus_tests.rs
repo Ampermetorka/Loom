@@ -132,6 +132,7 @@ impl Fixture {
             scale: 1.,
             focus_order: &[],
             focus_left_out: &[],
+            token_scrolls: &mut [],
             root: 0,
             tree: HitTree {
                 pin_offset: 0.,
@@ -1394,6 +1395,7 @@ fn field_near_skips_hidden_and_unselected_fields() {
         scale: 1.,
         focus_order: &[],
         focus_left_out: &[],
+        token_scrolls: &mut [],
         root: 0,
         tree: HitTree {
             pin_offset: 0.,
@@ -1497,6 +1499,7 @@ fn pager_wheel_respects_blocks_paging_blockers_disabled_and_swallows_scroll() {
             scale: 1.,
             focus_order: &[],
             focus_left_out: &[],
+            token_scrolls: &mut [],
             root: 0,
             tree: HitTree {
                 pin_offset: 0.,
@@ -1557,6 +1560,7 @@ fn pager_wheel_respects_blocks_paging_blockers_disabled_and_swallows_scroll() {
         scale: 1.,
         focus_order: &[],
         focus_left_out: &[],
+        token_scrolls: &mut [],
         root: 0,
         tree: HitTree {
             pin_offset: 0.,

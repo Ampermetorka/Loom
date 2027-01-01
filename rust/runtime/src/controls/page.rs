@@ -49,7 +49,7 @@ impl Scene<'_> {
         let mut cover = super::hit::NativeCover::new(true);
         super::hit::HitWalk::default().first(&self.tree, self.root, point, |hit| {
             if missed.contains(&self.targets[hit.instance as usize].identity) { return false }
-            bar.take(self.targets, hit);
+            bar.take(self, hit);
             if !cover.hides(self.tree.nodes, self.targets, hit.instance, |_| true) {
                 visit(hit, &self.targets[hit.instance as usize]);
             }
@@ -184,6 +184,7 @@ pub struct ControlPage {
     content_poses: Vec<super::hit::Affine>,
     revision: u64,
     targets: Vec<Target>,
+    token_scrolls: Vec<ScrollPosition>,
     cursors: Vec<String>,
     tooltips: Vec<String>,
     allows: Vec<String>,
@@ -532,10 +533,20 @@ fn prepare_control_table<T>(table: &mut Vec<T>, count: usize) {
     }
 }
 
-fn read_scroll(tree: &Tree, e: u32, node: &mut HitNode, target: &mut Target) {
+fn read_scroll(
+    tree: &Tree,
+    e: u32,
+    node: &mut HitNode,
+    target: &mut Target,
+    token_scrolls: &mut Vec<ScrollPosition>,
+) {
     let (position, offset, insets) = scroll_position(tree, e);
     if tree.n(e).kind == Element::TokenField {
-        target.tokens = Some(position).filter(|s| s.furthest > 0. && !target.control.disabled);
+        target.token_scroll = (position.furthest > 0. && !target.control.disabled).then(|| {
+            let index = token_scrolls.len() as u32;
+            token_scrolls.push(position);
+            index
+        });
         return;
     }
     node.scroll_offset = Some(offset);
@@ -1517,6 +1528,7 @@ impl ControlPage {
         self.sliders.clear();
         self.choices.clear();
         self.scrolls.clear();
+        self.token_scrolls.clear();
         self.lists.clear();
         let count = instances.len();
         prepare_control_table(&mut self.nodes, count);
@@ -1664,7 +1676,7 @@ impl ControlPage {
                         target.scroll_policy.pager = tree.is_pager(e);
                         target.scroll_policy.elastic_start = !horizontal;
                         target.scroll_policy.elastic_end = !horizontal;
-                        read_scroll(tree, e, &mut node, &mut target);
+                        read_scroll(tree, e, &mut node, &mut target, &mut self.token_scrolls);
                         if target.scroll_policy.pager {
                             let count = if tree.n(e).has(bit::LAID) {
                                 tree.n(e).laid.len() as u32
@@ -1735,7 +1747,7 @@ impl ControlPage {
                         }
                     }
                     if n.kind == Element::TokenField {
-                        read_scroll(tree, e, &mut node, &mut target);
+                        read_scroll(tree, e, &mut node, &mut target, &mut self.token_scrolls);
                         self.scrolls.push(Scrolled { instance: index as u32, element: e, page: attached(tree, e) });
                     }
                     target.is_shut_field = target.control.disabled
@@ -2127,7 +2139,7 @@ impl ControlPage {
     pub(crate) fn written(&self) -> String {
         let tree = (&self.nodes, &self.poses, &self.edges, &self.by_element);
         let focus = (&self.focus, &self.logical, self.order.items());
-        let read = (&self.targets, &self.cursors, &self.tooltips, &self.allows, &self.embed_states, &self.sliders, &self.choices, &self.z);
+        let read = (&self.targets, &self.token_scrolls, &self.cursors, &self.tooltips, &self.allows, &self.embed_states, &self.sliders, &self.choices, &self.z);
         format!("{:?}", (self.revision, tree, focus, read))
     }
 
@@ -2152,11 +2164,12 @@ impl ControlPage {
     }
 
     fn follow_scrolls(&mut self, tree: &Tree) -> bool {
+        self.token_scrolls.clear();
         self.scrolls.iter().all(|scroll| {
             let at = scroll.instance as usize;
             let (node, target) = (&mut self.nodes[at], &mut self.targets[at]);
             let insets = target.insets;
-            read_scroll(tree, scroll.element, node, target);
+            read_scroll(tree, scroll.element, node, target, &mut self.token_scrolls);
             (self.indicator.is_none() || insets == target.insets) && scroll.page == attached(tree, scroll.element)
         })
     }
@@ -2541,6 +2554,7 @@ impl ControlPage {
                 content_poses: &self.content_poses,
             },
             targets: &mut self.targets,
+            token_scrolls: &mut self.token_scrolls,
             sliders: &mut self.sliders,
             choices: &self.choices,
             scale: self.scale.max(1.),
@@ -3829,13 +3843,49 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn wheel_search_can_rule_out_token_fields_only_for_the_current_document() {
-        let hex = include_str!("../../tests/fixtures/token-wheel.txt").lines().next().unwrap();
-        let tokens: Vec<_> = (0..hex.len())
+    fn token_fixture(line: usize) -> Vec<u8> {
+        let hex = include_str!("../../tests/fixtures/token-wheel.txt").lines().nth(line).unwrap();
+        (0..hex.len())
             .step_by(2)
             .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
-            .collect();
+            .collect()
+    }
+
+    #[test]
+    fn token_positions_follow_only_enabled_overflowing_fields() {
+        let plain = swipe_fixture();
+        let tokens = token_fixture(0);
+        let disabled = token_fixture(2);
+        let mut view = ControlPage::default();
+        for (bytes, enabled) in [(&plain, false), (&tokens, true), (&disabled, false), (&tokens, true), (&plain, false)] {
+            let mut session = Session::open(decode(bytes, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+            let mut page = PageLayout::default();
+            session.show(&mut page, &mut Measure, Size { width: 300., height: 200. }).unwrap();
+            let field = session.instances().iter().position(|item| item.kind == Element::TokenField as u8)
+                .and_then(|i| page.element(i));
+            for overflow in [52., 0., 76., 14.] {
+                if let Some(e) = field {
+                    let tree = &mut page.layout.tree;
+                    tree.own_scroll(e).content.height = tree.n(e).frame.height + overflow;
+                }
+                view.sync(&session, &mut page).unwrap();
+                let scene = view.scene().unwrap();
+                let count = usize::from(enabled && overflow > 0.);
+                assert_eq!(scene.token_scrolls.len(), count);
+                let fields = scene.targets.iter().filter(|t| t.token_scroll.is_some());
+                assert_eq!(fields.clone().count(), count);
+                for field in fields {
+                    assert!(!field.control.disabled);
+                    assert!(field.scroll.is_none());
+                    assert_eq!(scene.token_position(field).unwrap().furthest, overflow);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn wheel_search_can_rule_out_token_fields_only_for_the_current_document() {
+        let tokens = token_fixture(0);
         let plain = swipe_fixture();
         let mut view = ControlPage::default();
         for (bytes, expected) in [(&plain, false), (&tokens, true), (&plain, false)] {
