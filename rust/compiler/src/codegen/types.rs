@@ -320,9 +320,9 @@ impl Codegen<'_> {
             }
             (LoomType::List(_), Ast::Binary(BinaryOp::Coalesce, left, right)) => {
                 let left_type = self.type_of(left, scope, 0);
-                if matches!(**left, Ast::Binary(BinaryOp::Coalesce, ..)) {
+                if matches!(**left, Ast::Binary(BinaryOp::Coalesce, ..)) || matches!(left_type, LoomType::Optional(_)) {
                     self.require_type(left, &LoomType::Optional(expected.clone().into()), scope, loc, depth + 1)?;
-                } else if left_type != LoomType::Null && !matches!(left_type, LoomType::Optional(_)) {
+                } else if left_type != LoomType::Null {
                     self.require_type(left, expected, scope, loc, depth + 1)?;
                 }
                 return self.require_type(right, expected, scope, loc, depth + 1);

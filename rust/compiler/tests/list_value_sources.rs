@@ -38,6 +38,15 @@ fn a_typed_list_from_coalesce_is_checked() {
 }
 
 #[test]
+fn a_known_optional_list_must_match_the_coalesced_target() {
+    let source = "state names: [string]? = [\"x\"]\nstate numbers: [int] = []\n";
+    for change in ["numbers = names ?? [1]", "numbers = names ?? []", "numbers = nil ?? names ?? [1]"] {
+        let error = compile_page(&format!("{source}Button(\"go\") {{ {change} }}")).unwrap_err();
+        assert!(error.ends_with("expected [int]?, got [string]?"), "{change}: {error}");
+    }
+}
+
+#[test]
 fn a_typed_list_from_map_is_checked() {
     for (change, message) in [
         (r#"out = map(rows, r => ["id": "a"])"#, "missing field n on P"),
