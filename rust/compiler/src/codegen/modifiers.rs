@@ -1139,6 +1139,7 @@ impl Codegen<'_> {
             exclusive = b;
             m.to_mut().args.remove(idx);
         }
+        let mut sets = Vec::new();
         for (i, a) in m.args.iter().enumerate() {
             let loc = a.loc.unwrap_or(m.loc);
             let e = match &a.value {
@@ -1242,6 +1243,7 @@ impl Codegen<'_> {
                     Some(loc),
                 ));
             };
+            self.lint_repeated(format_args!(".{}", m.name), &mut sets, k, a.label.as_deref(), scope, loc);
             if k == PropKey::Binding {
                 let value = self.binding_slot(e, loc, Some(scope), None)?;
                 props.push(Prop::new(PropKey::Binding, value));

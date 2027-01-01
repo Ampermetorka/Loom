@@ -335,6 +335,25 @@ impl Codegen<'_> {
         }
     }
 
+    pub(super) fn lint_repeated<'a>(
+        &mut self,
+        call: impl std::fmt::Display,
+        sets: &mut Vec<(PropKey, Option<&'a str>)>,
+        key: PropKey,
+        label: Option<&'a str>,
+        scope: &Scope,
+        loc: Location,
+    ) {
+        let earlier = sets.iter().find(|(set, _)| *set == key).map(|&(_, earlier)| earlier);
+        if self.lints
+            && let Some(written) = earlier.and_then(|earlier| label.or(earlier))
+        {
+            let message = format!("{call} sets {written} twice, so only one of the two arguments takes effect");
+            self.report_input(message, loc, scope, true);
+        }
+        sets.push((key, label));
+    }
+
     pub(super) fn report_input(&mut self, message: String, loc: Location, scope: &Scope, strict: bool) {
         self.push_input(message, loc, scope, strict, None);
     }

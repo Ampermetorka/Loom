@@ -986,8 +986,13 @@ impl Codegen<'_> {
                 true,
             );
         }
+        let mut sets = Vec::new();
         for a in plain.iter() {
-            self.positional(kind, a, &mut props, &mut child_indices, scope, a.loc.unwrap_or(loc), button_exclusive)?;
+            let (before, loc) = (props.len(), a.loc.unwrap_or(loc));
+            self.positional(kind, a, &mut props, &mut child_indices, scope, loc, button_exclusive)?;
+            for prop in &props[before..] {
+                self.lint_repeated(name, &mut sets, prop.key, a.label.as_deref(), scope, loc);
+            }
         }
         if let Some(t) = trailing {
             let action = self.action(t, scope, button_exclusive)?;
