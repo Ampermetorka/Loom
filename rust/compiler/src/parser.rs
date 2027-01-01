@@ -815,6 +815,9 @@ impl Parser {
                 self.next();
                 annotations.insert(parameter, self.type_name()?);
             }
+            if self.is_symbol("=") {
+                return Err(self.error("a func parameter takes no default value; only a component's parameter does"));
+            }
             self.comma_or(")")?;
         }
         self.next();
