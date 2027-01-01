@@ -1779,6 +1779,10 @@ final class TextLayer: LoomLayer {
 }
 
 final class LiveTextLayer: LoomMotionLayer {
+    static func removeAll(from layer: CALayer) {
+        for case let ink as LiveTextLayer in layer.sublayers ?? [] { ink.removeFromSuperlayer() }
+    }
+
     struct Key: Hashable {
         var box: UInt64
         let ink: Int, color: CGColor, size: CGSize, scale: CGFloat, offset: CGPoint, space: CGColorSpace

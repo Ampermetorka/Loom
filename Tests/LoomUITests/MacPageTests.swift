@@ -2082,6 +2082,29 @@ final class MacPageTests: XCTestCase, PageEvents {
 
     private static let longList = "ScrollView { VStack(spacing: 0) { for r in range(0, 40) key r { Rect().fill(.accent).frame(height: 40).fillWidth() } } }.id(\"list\").fillWidth().fillHeight()"
 
+    func testATextThatLosesItsLayoutForAFrameLeavesNoPlainCopyBehind() throws {
+        for transition in ["", ".contentTransition(\"textMorph\")", ".contentTransition(\"stream\")"] {
+            try onBothPages("state message = []\nVStack { Text(spans: message).font(size: 11)\(transition) }.fillWidth().fillHeight()") { app, _, choice in
+                let word = "12:45 \(UUID().uuidString)", note = choice + transition
+                func give(_ id: String) throws {
+                    let runs = Value.list([.record(["text": .string(word), "color": .string("#cc0000")])])
+                    let text = LoomHostText.shared.publish(id, spans: runs, font: FontSpec(size: 11), theme: .light, maxWidth: 180)
+                    app.set(["message": try XCTUnwrap(text).spans])
+                }
+                defer { LoomHostText.shared.unregister(word + "/new") }
+                try give(word)
+                let right = try pixels(app)
+                LoomHostText.shared.unregister(word)
+                app.update(context: context(.dark, choice), themeOnly: true)
+                _ = try pixels(app)
+                app.update(context: context(.light, choice), themeOnly: true)
+                XCTAssertNotEqual(try pixels(app), right, note)
+                try give(word + "/new")
+                XCTAssertEqual(try pixels(app), right, note)
+            }
+        }
+    }
+
     func testBothPagesRunAHandlerNowAndDrawWithTheNextUpdate() throws {
         try onBothPages("""
             state tall = 20

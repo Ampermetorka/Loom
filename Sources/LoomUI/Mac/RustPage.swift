@@ -747,7 +747,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
             entry?.keep(box)
             guard TextRasterizer.tallBitmap(size: size, scale: scale, outset: box.outset) == nil else { return nil }
             let keepsText = s.keepsShownText, morphs = s.morphsText, slides = morphs && textFlags & 32 != 0, align = s.pageTextFlow.align, curve = s.motionCurve
-            func attached(_ paint: Any) -> Any {
+            func attached(_ paint: Any, isLive: Bool = false) -> Any {
                 let ink: Any
                 if textFlags & 16 != 0 {
                     let bounds = CGRect(origin: .zero, size: size)
@@ -758,6 +758,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
                 } else { ink = paint }
                 guard keepsText || !box.emojis.isEmpty || !box.spoilers.isEmpty && !revealed else { return ink }
                 return LoomMacTextMedia(ink, box.size, box.key.smooth && box.key.host == nil) { [weak renderer] layer, kept, origin in
+                    if !isLive { LiveTextLayer.removeAll(from: layer) }
                     var media = kept as? LoomInlineEmoji ?? (keepsText ? LoomMorphingText() : LoomInlineEmoji())
                     if keepsText != (media is LoomMorphingText) { media.removeAll(); media = keepsText ? LoomMorphingText() : LoomInlineEmoji() }
                     let plain = media.isEmpty
@@ -784,6 +785,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
                     let old = (kept as? (LiveTextLayer, TextBox))?.0
                     let spec = LiveTextLayer.spec(box, bounds: CGRect(origin: .zero, size: size), inset: Insets(), align: align, color: color, scale: scale, space: space)
                     if !nativeInk, let first = box.pageInk, first !== old, first.superlayer != nil, first.key == spec.key {
+                        LiveTextLayer.removeAll(from: layer)
                         if let hit = TextRasterizer.shared.hit(plan.key, box: box) { layer.contents = hit }
                         else { TextRasterizer.shared.draw(plan, box: box, color: color, scale: scale, async: false) { if case let .image(image) = $0 { layer.contents = image } } }
                         return box
@@ -795,7 +797,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
                     ink.contentsScale = scale; ink.align = align
                     if ink.install(box, spec) { renderer?.didDrawLiveText() }
                     return (ink, box)
-                })
+                }, isLive: true)
             }
             if keeps || grows {
                 return attached(LoomMacPaintGrown(scale, gravity, false) { [palette = theme.identity] layer, kept in
