@@ -6420,7 +6420,10 @@ impl<'doc> Page<'doc> {
                     .interaction
                     .as_ref()
                     .map(|state| state.controls.capture(&mut self.session));
-                self.present_with_field(surface, host, false, field, captured)?;
+                self.layout.tabs_backwards = matches!(pending, Some(Input::Traverse { forward: false }));
+                let presented = self.present_with_field(surface, host, false, field, captured);
+                self.layout.tabs_backwards = false;
+                presented?;
                 if matches!(inputs, [TimedInput { event: Input::ReportSteps, .. }]) {
                     self.sync_controls()?;
                     let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
