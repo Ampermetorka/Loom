@@ -323,9 +323,14 @@ pub(super) fn scaled(bytes: f64) -> (f64, usize) {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum FileSize {
+pub(super) struct FileSize {
+    units: FileUnits,
+    separators: NumberSeparators,
+}
+
+#[derive(Clone, Copy)]
+enum FileUnits {
     English,
-    EnglishRussia,
     Swedish,
     Italian,
     Dutch,
@@ -348,43 +353,30 @@ impl FileSize {
             .strip_suffix(".UTF-8")
             .or_else(|| name.strip_suffix(".utf8"))
             .unwrap_or(name);
-        match identifier {
-            "ru" | "ru_RU" | "ru-RU" => Some(Self::Russian),
-            "de" | "de_DE" | "de-DE" => Some(Self::German),
-            "fr" | "fr_FR" | "fr-FR" => Some(Self::French),
-            "fr_CA" | "fr-CA" => Some(Self::CanadianFrench),
-            "ja" | "ja_JP" | "ja-JP" => Some(Self::Japanese),
-            "hu" | "hu_HU" | "hu-HU" => Some(Self::Hungarian),
-            "ko" | "ko_KR" | "ko-KR" => Some(Self::Korean),
-            "zh" | "zh_CN" | "zh-CN" | "zh_Hans" | "zh-Hans" | "zh_Hans_CN"
-            | "zh-Hans-CN" => Some(Self::Chinese),
-            "sv" | "sv_SE" | "sv-SE" => Some(Self::Swedish),
-            "it" | "it_IT" | "it-IT" => Some(Self::Italian),
-            "nl" | "nl_NL" | "nl-NL" => Some(Self::Dutch),
-            "es" | "es_ES" | "es-ES" => Some(Self::Spanish),
-            "pt" | "pt_BR" | "pt-BR" => Some(Self::Portuguese),
-            "uk" | "uk_UA" | "uk-UA" => Some(Self::Ukrainian),
-            "en_CA" | "en-CA" => Some(Self::English),
-            _ => English::named(identifier).map(|english| match english {
-                English::Russia => Self::EnglishRussia,
-                _ => Self::English,
-            }),
-        }
+        let separators = NumberSeparators::named(identifier)?;
+        let units = match identifier.split(['_', '-']).next()? {
+            "en" => FileUnits::English,
+            "ru" => FileUnits::Russian,
+            "de" => FileUnits::German,
+            "fr" if matches!(identifier, "fr_CA" | "fr-CA") => FileUnits::CanadianFrench,
+            "fr" => FileUnits::French,
+            "ja" => FileUnits::Japanese,
+            "hu" => FileUnits::Hungarian,
+            "ko" => FileUnits::Korean,
+            "zh" => FileUnits::Chinese,
+            "sv" => FileUnits::Swedish,
+            "it" => FileUnits::Italian,
+            "nl" => FileUnits::Dutch,
+            "es" => FileUnits::Spanish,
+            "pt" => FileUnits::Portuguese,
+            "uk" => FileUnits::Ukrainian,
+            _ => return None,
+        };
+        Some(Self { units, separators })
     }
+}
 
-    fn separators(self) -> NumberSeparators {
-        match self {
-            Self::Russian | Self::CanadianFrench | Self::Swedish | Self::Ukrainian | Self::EnglishRussia => {
-                NumberSeparators::NONBREAKING_SPACE_GROUPING
-            }
-            Self::Hungarian => NumberSeparators::NONBREAKING_SPACE_GROUPING_FROM_FIVE,
-            Self::German | Self::Dutch | Self::Portuguese => NumberSeparators::DOT_GROUPING,
-            Self::Italian | Self::Spanish => NumberSeparators::DOT_GROUPING_FROM_FIVE,
-            Self::French => NumberSeparators::NARROW_NONBREAKING_SPACE_GROUPING,
-            Self::English | Self::Japanese | Self::Korean | Self::Chinese => NumberSeparators::ENGLISH,
-        }
-    }
-
+impl FileUnits {
     fn unit(self, exponent: usize, count: f64) -> &'static str {
         if exponent == 0 {
             let tenths = (count * 10.0).round_ties_even() as u32;
@@ -408,8 +400,8 @@ impl FileSize {
                 Self::Chinese => "字节",
                 Self::Swedish | Self::Italian | Self::Dutch => "byte",
                 Self::Portuguese if whole < 2 => "byte",
-                Self::English | Self::EnglishRussia | Self::Spanish if tenths == 10 => "byte",
-                Self::English | Self::EnglishRussia | Self::Spanish | Self::Portuguese => "bytes",
+                Self::English | Self::Spanish if tenths == 10 => "byte",
+                Self::English | Self::Spanish | Self::Portuguese => "bytes",
             };
         }
         match self {
@@ -423,21 +415,16 @@ impl FileSize {
 }
 
 pub(super) fn file_size(count: f64, exponent: usize, locale: FileSize) -> String {
-    let number = Decimal::from(count).write_separated(0, 1, "", "", locale.separators());
-    let separator = match (locale, exponent) {
-        (FileSize::French, 0) | (FileSize::CanadianFrench, _) => "\u{a0}",
-        (FileSize::French, _) => "\u{202f}",
-        (FileSize::German, 0) if number == "1" => "\u{a0}",
-        (FileSize::German, 3) => "\u{a0}",
-        (FileSize::Japanese | FileSize::Chinese, 0) | (FileSize::Korean, _) => "",
+    let number = Decimal::from(count).write_separated(0, 1, "", "", locale.separators);
+    let separator = match (locale.units, exponent) {
+        (FileUnits::French, 0) | (FileUnits::CanadianFrench, _) => "\u{a0}",
+        (FileUnits::French, _) => "\u{202f}",
+        (FileUnits::German, 0) if number == "1" => "\u{a0}",
+        (FileUnits::German, 3) => "\u{a0}",
+        (FileUnits::Japanese | FileUnits::Chinese, 0) | (FileUnits::Korean, _) => "",
         _ => " ",
     };
-    format!("{number}{separator}{}", locale.unit(exponent, count))
-}
-
-pub(super) fn plural(count: i64, unit: &str) -> String {
-    let number = Decimal::from(count).write(0, 0, "", "");
-    format!("{number} {unit}{}", if count == 1 { "" } else { "s" })
+    format!("{number}{separator}{}", locale.units.unit(exponent, count))
 }
 
 pub(super) fn short_duration(seconds: f64, locale: FullDuration) -> String {
@@ -454,18 +441,24 @@ pub(super) fn short_duration(seconds: f64, locale: FullDuration) -> String {
     }
     let mut rest = (total + smallest / 2) / smallest * smallest;
     let mut parts = Vec::new();
-    let units = locale.short_units(rest / 86_400);
+    let units = locale.units.short_units(rest / 86_400);
     for (length, unit) in [86_400, 3_600, 60, 1].into_iter().zip(units) {
         if rest >= length || length == 1 && parts.is_empty() {
-            parts.push(Decimal::from(rest / length).write(0, 0, "", unit));
+            parts.push(Decimal::from(rest / length).write_separated(0, 0, "", unit, locale.separators));
         }
         rest %= length;
     }
-    locale.join_short(parts)
+    locale.units.join_short(parts)
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum FullDuration {
+pub(super) struct FullDuration {
+    units: DurationUnits,
+    separators: NumberSeparators,
+}
+
+#[derive(Clone, Copy)]
+enum DurationUnits {
     English,
     Russian,
     Spanish,
@@ -490,30 +483,27 @@ impl FullDuration {
             .strip_suffix(".UTF-8")
             .or_else(|| name.strip_suffix(".utf8"))
             .unwrap_or(name);
-        if NumberSeparators::named(identifier).is_none() && English::named(identifier).is_none() {
-            return None;
-        }
-        let code = identifier.split(['_', '-']).next().unwrap_or(identifier);
-        match code {
-            "ru" => Some(Self::Russian),
-            "es" => Some(Self::Spanish),
-            "de" => Some(Self::German),
-            "fr" if matches!(identifier, "fr_CA" | "fr-CA") => Some(Self::CanadianFrench),
-            "fr" => Some(Self::French),
-            "ja" => Some(Self::Japanese),
-            "ko" => Some(Self::Korean),
-            "zh" => Some(Self::Chinese),
-            "hu" => Some(Self::Hungarian),
-            "it" => Some(Self::Italian),
-            "pt" => Some(Self::Portuguese),
-            "nl" => Some(Self::Dutch),
-            "uk" => Some(Self::Ukrainian),
-            "sv" => Some(Self::Swedish),
-            "en" if matches!(identifier, "en_CA" | "en-CA") => Some(Self::CanadianEnglish),
-            _ => English::named(identifier)
-                .filter(|&english| english != English::Russia)
-                .map(|_| Self::English),
-        }
+        let separators = NumberSeparators::named(identifier)?;
+        let units = match identifier.split(['_', '-']).next()? {
+            "ru" => DurationUnits::Russian,
+            "es" => DurationUnits::Spanish,
+            "de" => DurationUnits::German,
+            "fr" if matches!(identifier, "fr_CA" | "fr-CA") => DurationUnits::CanadianFrench,
+            "fr" => DurationUnits::French,
+            "ja" => DurationUnits::Japanese,
+            "ko" => DurationUnits::Korean,
+            "zh" => DurationUnits::Chinese,
+            "hu" => DurationUnits::Hungarian,
+            "it" => DurationUnits::Italian,
+            "pt" => DurationUnits::Portuguese,
+            "nl" => DurationUnits::Dutch,
+            "uk" => DurationUnits::Ukrainian,
+            "sv" => DurationUnits::Swedish,
+            "en" if matches!(identifier, "en_CA" | "en-CA") => DurationUnits::CanadianEnglish,
+            "en" => DurationUnits::English,
+            _ => return None,
+        };
+        Some(Self { units, separators })
     }
 
     pub(super) fn write(self, seconds: i64) -> String {
@@ -522,25 +512,22 @@ impl FullDuration {
         for (length, unit) in [(3_600, 0), (60, 1), (1, 2)] {
             if rest >= length || length == 1 && parts.is_empty() {
                 let count = rest / length;
-                parts.push(self.full_part(count, unit));
+                let number = Decimal::from(count).write_separated(0, 0, "", "", self.separators);
+                parts.push(self.units.full_part(count, unit, number));
             }
             rest %= length;
         }
-        self.join_full(parts)
+        self.units.join_full(parts)
     }
+}
 
-    fn full_part(self, count: i64, unit: usize) -> String {
-        let separators = match self {
-            Self::German | Self::Portuguese | Self::Dutch => NumberSeparators::DOT_GROUPING,
-            Self::Spanish | Self::Italian => NumberSeparators::DOT_GROUPING_FROM_FIVE,
-            Self::French => NumberSeparators::NARROW_NONBREAKING_SPACE_GROUPING,
-            Self::CanadianFrench | Self::Swedish => NumberSeparators::NONBREAKING_SPACE_GROUPING,
-            Self::Hungarian => NumberSeparators::NONBREAKING_SPACE_GROUPING_FROM_FIVE,
-            _ => NumberSeparators::ENGLISH,
-        };
-        let number = Decimal::from(count).write_separated(0, 0, "", "", separators);
+impl DurationUnits {
+    fn full_part(self, count: i64, unit: usize, number: String) -> String {
         match self {
-            Self::English | Self::CanadianEnglish => plural(count, ["hour", "minute", "second"][unit]),
+            Self::English | Self::CanadianEnglish => {
+                let names = ["hour", "minute", "second"];
+                format!("{number} {}{}", names[unit], if count == 1 { "" } else { "s" })
+            }
             Self::Russian => {
                 let names = [
                     ["час", "часа", "часов"],
@@ -553,13 +540,6 @@ impl FullDuration {
                     (_, 2..=4) => 1,
                     _ => 2,
                 };
-                let number = Decimal::from(count).write_separated(
-                    0,
-                    0,
-                    "",
-                    "",
-                    NumberSeparators::NONBREAKING_SPACE_GROUPING,
-                );
                 format!("{number} {}", names[unit][form])
             }
             Self::Spanish => {
@@ -623,13 +603,6 @@ impl FullDuration {
                     (_, 2..=4) => 1,
                     _ => 2,
                 };
-                let number = Decimal::from(count).write_separated(
-                    0,
-                    0,
-                    "",
-                    "",
-                    NumberSeparators::NONBREAKING_SPACE_GROUPING,
-                );
                 format!("{number} {}", names[unit][form])
             }
         }

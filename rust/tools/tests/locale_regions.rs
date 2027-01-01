@@ -288,6 +288,36 @@ VStack {
 }
 
 #[test]
+fn durations_group_hours_and_days_by_region() {
+    let page = r#"import format
+VStack {
+    Text(formatDuration(4442400, "full")).id("hours")
+    Text(formatDuration(106617600)).id("days")
+    Text(formatDuration(61, "full")).id("minute")
+}
+"#;
+    for (locale, hours, days, minute) in [
+        ("en_DE", "1.234 hours", "1.234d", "1 minute, 1 second"),
+        ("en-UA", "1\u{a0}234 hours", "1\u{a0}234d", "1 minute, 1 second"),
+        ("en_RU.UTF-8", "1\u{a0}234 hours", "1\u{a0}234d", "1 minute, 1 second"),
+        ("ru_US", "1,234 часа", "1,234 д.", "1 минута 1 секунда"),
+        ("fr_DE", "1.234\u{a0}heures", "1.234j", "1 minute et 1\u{a0}seconde"),
+        ("es_ES", "1234 horas", "1234 d", "1 minuto y 1 segundo"),
+    ] {
+        let test = format!(
+            r#"test "duration" {{
+    expect(element("hours").text == "{hours}")
+    expect(element("days").text == "{days}")
+    expect(element("minute").text == "{minute}")
+}}
+"#
+        );
+        let output = shown(&format!("regional-time-{locale}"), page, &test, &[("LOOM_LOCALE", locale)]);
+        assert_eq!(output.trim(), "1 passed, 0 failed", "{locale}: {output}");
+    }
+}
+
+#[test]
 fn file_sizes_use_the_byte_forms_and_decimal_separator_of_the_page() {
     let page = r#"import format
 VStack {
@@ -320,6 +350,35 @@ VStack {
 "#
         );
         let output = shown(&format!("size-{locale}"), page, &test, &[("LOOM_LOCALE", locale)]);
+        assert_eq!(output.trim(), "1 passed, 0 failed", "{locale}: {output}");
+    }
+}
+
+#[test]
+fn file_sizes_keep_the_language_of_the_unit_and_the_region_of_the_number() {
+    let page = r#"import format
+VStack {
+    Text(formatFileSize(2)).id("bytes")
+    Text(formatFileSize(2500000)).id("size")
+    Text(formatFileSize(12345500000000000000.0)).id("large")
+}
+"#;
+    for (locale, bytes, size, large) in [
+        ("en_DE", "2 bytes", "2,5 MB", "12.345,5 PB"),
+        ("en-UA", "2 bytes", "2,5 MB", "12\u{a0}345,5 PB"),
+        ("ru_US.UTF-8", "2 байта", "2.5 МБ", "12,345.5 ПБ"),
+        ("es_US", "2 bytes", "2.5 MB", "12,345.5 PB"),
+        ("fr_DE", "2\u{a0}octets", "2,5\u{202f}Mo", "12.345,5\u{202f}Po"),
+    ] {
+        let test = format!(
+            r#"test "size" {{
+    expect(element("bytes").text == "{bytes}")
+    expect(element("size").text == "{size}")
+    expect(element("large").text == "{large}")
+}}
+"#
+        );
+        let output = shown(&format!("regional-size-{locale}"), page, &test, &[("LOOM_LOCALE", locale)]);
         assert_eq!(output.trim(), "1 passed, 0 failed", "{locale}: {output}");
     }
 }
