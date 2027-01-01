@@ -135,6 +135,31 @@ fn follow_waits_for_the_new_target_and_starts_at_its_first_position() {
 }
 
 #[test]
+fn paused_fixed_camera_releases_the_old_clamp_when_zoom_changes() {
+    let mut camera = CameraState::default();
+    let size = [200., 100.];
+    let world = Some([600., 300.]);
+    for (zoom, center) in [(1., [100., 250.]), (2., [60., 270.]), (1., [100., 250.])] {
+        let options = CameraOptions {
+            fixed: true,
+            at: Some([60., 270.]),
+            zoom: Some(zoom),
+            ..Default::default()
+        };
+        camera.configure(Some(options), world, size, 1, true, None);
+        assert_eq!(camera.show(0., size, None, 1.).unwrap().center, center);
+    }
+    let expanded = CameraOptions {
+        fixed: true,
+        at: Some([60., 270.]),
+        bounds: Some([-100., 0., 700., 400.]),
+        ..Default::default()
+    };
+    camera.configure(Some(expanded), world, size, 1, true, None);
+    assert_eq!(camera.show(0., size, None, 1.).unwrap().center, [60., 270.]);
+}
+
+#[test]
 fn testCameraViewMapsPointsBothWays() {
     let view = CameraView {
         center: [100., 50.],

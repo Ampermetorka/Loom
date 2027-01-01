@@ -160,7 +160,10 @@ impl CameraState {
         }
         let c = Camera::new(options, world, &mut self.rig);
         self.rig.seed(seed);
-        let moved = self.camera.as_ref().and_then(|c| c.fixed) != c.fixed;
+        let moved = self.camera.as_ref().is_some_and(|old| {
+            old.fixed != c.fixed
+                || paused && c.fixed.is_some() && (old.zoom != c.zoom || old.bounds != c.bounds)
+        });
         self.camera = Some(c);
         if (restart || moved) && self.target(size, position).is_some() {
             self.shown = None;
