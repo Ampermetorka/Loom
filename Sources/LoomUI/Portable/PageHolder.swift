@@ -192,7 +192,7 @@ package extension LoomPageHolder {
         if hostsFields { flags |= 128 }
         if window?.isKeyWindow == false { flags |= 1 << 26 }
         var values: [LoomApp.Value] = [.double(bounds.width), .double(bounds.height), .double(Date().timeIntervalSince1970), .int(1),
-                                       .double(text.scale), .int(flags), .null, .int((text.theme.identity &+ resources) & Int.max)]
+                                       .double(text.scale), .int(flags), .double(1), .int((text.theme.identity &+ resources) & Int.max)]
         values += [insets.map { .double($0.top) } ?? .null, insets.map { .double($0.bottom) } ?? .null, .list([]),
                    .list([.double(showsFields ? -2 : fieldInset), .bool(showsFields)])]
         if let style = LoomScrollIndicator.pageStyle(dark: text.theme.isDark) { values += [.null, .null, style] }

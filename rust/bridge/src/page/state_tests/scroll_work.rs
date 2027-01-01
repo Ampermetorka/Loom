@@ -54,7 +54,7 @@ impl View {
 
     fn render(&mut self) {
         let bar = list(&[num(6.), vec![0], num(2.), num(3.), vec![0], vec![0], num(1.), num(0.3), vec![0]]);
-        let surface = list(&[int(SIZE[0]), int(SIZE[1]), num(self.now), int(1), int(2), int(FLAGS), vec![0], int(0), vec![0], vec![0], list(&[]), list(&[num(8.), vec![1]]), vec![0], vec![0], bar]);
+        let surface = list(&[int(SIZE[0]), int(SIZE[1]), num(self.now), int(1), int(2), int(FLAGS), num(1.), int(0), vec![0], vec![0], list(&[]), list(&[num(8.), vec![1]]), vec![0], vec![0], bar]);
         ask(self.page.0, &[text("render"), surface, list(&[])]).unwrap();
         self.slots();
         assert_ne!(loom_ca_present(self.display, self.page.0, 2., false, self.context, Some(keep_layers), 0.), crate::FAILED);
@@ -168,6 +168,19 @@ fn a_scroll_draws_the_scene_only_where_it_reaches_what_is_not_drawn() {
         }
         assert!(drawn <= 15, "{context}: {drawn} scenes in 60 frames");
     }
+}
+
+#[test]
+fn rows_behind_a_scroll_leave_together_and_not_one_in_each_frame() {
+    let source = "ScrollView { List(spacing: 0) { for i in range(400) key i { Text(\"row \\(i)\").frame(width: 260, height: 50) } } }.fillWidth().fillHeight()";
+    let mut view = View::open(source, 140);
+    for frame in 0..60 { view.wheel(-20., if frame == 0 { 1 } else { 4 }); }
+    let drawn: usize = (0..120).map(|frame| {
+        let [scenes, _] = view.wheel(-20., 4);
+        view.agrees(&format!("frame {frame}"));
+        scenes
+    }).sum();
+    assert!((48..=56).contains(&drawn), "{drawn} scenes in 120 frames");
 }
 
 #[test]
