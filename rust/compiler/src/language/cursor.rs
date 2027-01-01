@@ -116,6 +116,10 @@ pub fn string_start(units: &Units, cursor: usize) -> usize {
 const CALL_WINDOW: usize = 4096;
 
 pub fn signature_call(units: &Units, cursor: usize) -> Option<Call> {
+    scanned_call(units, cursor, false)
+}
+
+fn scanned_call(units: &Units, cursor: usize, through_list: bool) -> Option<Call> {
     let mut ignored = VecDeque::<Range<usize>>::new();
     let context = scan_context::<true>(units, cursor, |range| {
         while ignored.back().is_some_and(|last| last.start >= range.start) {
@@ -131,10 +135,15 @@ pub fn signature_call(units: &Units, cursor: usize) -> Option<Call> {
         Context::Text(start) => start,
         Context::Code => cursor,
     };
-    find_call(units, probe, false, Some(ignored.make_contiguous()))
+    find_call(units, probe, through_list, Some(ignored.make_contiguous()))
 }
 
 pub fn enclosing_call(units: &Units, cursor: usize, through_list: bool) -> Option<Call> {
+    let window = units.slice(cursor.saturating_sub(CALL_WINDOW)..cursor);
+    let slash = b'/' as u16;
+    if window.contains(&slash) && window.windows(2).any(|pair| pair == [slash, slash] || pair == [slash, b'*' as u16]) {
+        return scanned_call(units, cursor, through_list);
+    }
     find_call(units, cursor, through_list, None)
 }
 
@@ -245,7 +254,7 @@ pub fn receiver_call(units: &Units, closing: usize) -> Option<String> {
         let mut call = name.clone();
         while call != "Span" {
             let dot = skip(open - length(&call), &spaces);
-            let end = skip(dot.saturating_sub(1), &spaces);
+            let end = units.callee_end(dot.saturating_sub(1), Some(&ignored));
             if dot == 0 || !units.is(dot - 1, '.') || end == 0 || !units.is(end - 1, ')') {
                 return Some(name);
             }
@@ -260,11 +269,10 @@ pub fn receiver_call(units: &Units, closing: usize) -> Option<String> {
         return None;
     }
     let before = skip(opening(after, '{', '}').unwrap_or(0), &[' ', '\t', '\n']);
-    if before > 0 && units.is(before - 1, ')') {
-        return receiver_call(units, before - 1);
-    }
+    let ends_in_call = before > 0 && units.is(before - 1, ')');
+    let header_end = if ends_in_call { opening(before, '(', ')')? } else { before };
     let mut depth = 0;
-    let mut start = before;
+    let mut start = header_end;
     while start > 0 {
         let at = start - 1;
         if let Some(span) = ignored.iter().find(|span| span.contains(&at)) {
@@ -282,9 +290,12 @@ pub fn receiver_call(units: &Units, closing: usize) -> Option<String> {
         }
         start = at
     }
-    let header = units.text(start..before);
+    let header = units.text(start..header_end);
     if ["for ", "ForEach "].iter().any(|s| trim(&header).starts_with(s)) {
         return Some("for".into());
+    }
+    if ends_in_call {
+        return receiver_call(units, before - 1);
     }
     word(before)
 }
