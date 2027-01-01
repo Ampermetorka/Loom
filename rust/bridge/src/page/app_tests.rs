@@ -480,6 +480,26 @@ fn a_list_glides_only_while_its_momentum_runs() {
 }
 
 #[test]
+fn a_list_in_a_wrapper_beside_a_raised_header_glides() {
+    let mut app = App::open(r#"
+        state shown = true
+        ZStack(alignment: .topLeading) {
+            Rect().frame(width: 240, height: 20).zIndex(1)
+            if shown { if shown {
+                ScrollView { Rect().frame(width: 240, height: 2000) }.id("feed").fillWidth().fillHeight()
+            } }
+        }.fillWidth().fillHeight()
+    "#, LISTS, 0, 0);
+    app.draw(1.02);
+    let feed = app.named("feed");
+    assert!(!app.scroll(0., -40.));
+    app.lift();
+    assert!(app.glide(0., -20.));
+    assert!(app.glide(0., -10.));
+    assert_eq!((app.offsets(feed), app.glides()), (vec![0., 70.], app.identity(feed)));
+}
+
+#[test]
 fn a_strip_inside_a_page_keeps_its_own_offset() {
     let app = App::open(r#"
         ScrollView { VStack(spacing: 0) {

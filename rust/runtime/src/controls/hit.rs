@@ -329,6 +329,24 @@ fn placed(tree: &HitTree<'_>, node: &HitNode, p: Point) -> Option<(bool, Point)>
     Some(in_frame(node.frame, p))
 }
 
+fn edges_of<'a>(tree: &HitTree<'a>, node: &HitNode) -> Option<impl Iterator<Item = &'a HitEdge>> {
+    Some(node.pinned_children.slice(tree.edges)?.iter().chain(node.children.slice(tree.edges)?))
+}
+
+fn is_opened_in(tree: &HitTree<'_>, parent: &HitNode, wrapper: u32) -> bool {
+    let Some(node) = tree.nodes.get(wrapper as usize).filter(|node| node.transparent) else { return false };
+    edges_of(tree, node).into_iter().flatten().any(|inner| {
+        edges_of(tree, parent).into_iter().flatten().any(|edge| edge.child == inner.child) || is_opened_in(tree, parent, inner.child)
+    })
+}
+
+fn pinned_shift(tree: &HitTree<'_>, parent: &HitNode, child: u32) -> Option<Option<f64>> {
+    let Some(edge) = edges_of(tree, parent)?.find(|edge| edge.child == child) else {
+        return is_opened_in(tree, parent, child).then_some(None);
+    };
+    Some(edge.pinned_shift.map(|shift| shift.screen(tree.pin_offset)))
+}
+
 fn inside_foreground_clip(node: &HitNode, inside: bool, p: Point) -> bool {
     let frame = Frame { x: 0., y: 0., ..node.frame };
     let rounded = |f: Frame, r: f64| {
@@ -802,8 +820,7 @@ impl HitWalk {
             }
             let parent = node.parent.filter(|parent| *parent < id)?;
             let above = tree.nodes.get(parent as usize)?;
-            let edge = above.pinned_children.slice(tree.edges)?.iter().chain(above.children.slice(tree.edges)?.iter()).find(|e| e.child == id)?;
-            if let Some(shift) = edge.pinned_shift.map(|s| s.screen(tree.pin_offset)) {
+            if let Some(shift) = pinned_shift(tree, above, id)? {
                 place = place.then(Place::moved(0., shift));
             }
             id = parent;
@@ -853,13 +870,7 @@ impl HitWalk {
             let node = tree.nodes.get(i as usize)?;
             if i != root {
                 let parent = tree.nodes.get(node.parent? as usize)?;
-                let edge = parent
-                    .pinned_children
-                    .slice(tree.edges)?
-                    .iter()
-                    .chain(parent.children.slice(tree.edges)?.iter())
-                    .find(|e| e.child == i)?;
-                if let Some(shift) = edge.pinned_shift.map(|s| s.screen(tree.pin_offset)) {
+                if let Some(shift) = pinned_shift(tree, parent, i)? {
                     p.y -= shift;
                 }
             }

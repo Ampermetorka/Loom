@@ -3864,6 +3864,31 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
+    func testAFlingGoesOnInAWrapperBesideARaisedHeader() throws {
+        let document = try LoomCompiler.compile(#"""
+            state shown = true
+            ZStack(alignment: .topLeading) {
+                Rect().frame(width: 240, height: 20).zIndex(1)
+                if shown { ScrollView { Rect().frame(width: 240, height: 4000) }.id("feed").fillWidth().fillHeight() }
+            }.fillWidth().fillHeight()
+            """#)
+        let app = LoomApplicationPage(id: "fling", document: document, context: context(.light, "fling"), initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 240, height: 160), trust: .app)
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView), window = self.window(host.frame, host)
+        defer { app.page?.close(); window.close() }
+        app.startSources()
+        host.updateNow()
+        let place = host.convert(CGPoint(x: 100, y: 80), to: nil)
+        for (distance, phase, momentum) in [(Int32(0), Int64(1), Int64(0)), (-10, 2, 0), (-10, 2, 0), (-10, 2, 0), (0, 4, 0), (-10, 0, 1), (-10, 0, 2), (-10, 0, 2)] {
+            let event = try XCTUnwrap(wheel(dy: distance, phase: phase, momentum: momentum, at: ProcessInfo.processInfo.systemUptime).cgEvent)
+            event.location = CGPoint(x: place.x, y: CGDisplayBounds(CGMainDisplayID()).height - place.y)
+            host.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: event)))
+            host.updateNow()
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.016))
+        }
+        XCTAssertGreaterThan(try XCTUnwrap(host.shownScroll(in: "feed")).offset, 35)
+    }
+
     func testTheHostSetsTheInsetOfPlainFields() throws {
         let document = try LoomCompiler.compile("""
             state name = "language"
