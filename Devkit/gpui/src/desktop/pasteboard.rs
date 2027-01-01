@@ -157,7 +157,7 @@ pub fn loom_pasteboard_set(kind: char_p::Ref<'_>, has_data: bool, bytes: c_slice
     let Some(board) = host_board() else {
         return false;
     };
-    let data = has_data.then(|| bytes.as_slice().to_vec());
+    let data = has_data.then(|| bytes.as_slice().into());
     board.set_data(data, kind.to_str())
 }
 
@@ -168,7 +168,7 @@ pub fn loom_pasteboard_write(files: c_slice::Ref<'_, u8>, png: c_slice::Ref<'_, 
         return false;
     };
     let entries = unpack_files(files.as_slice());
-    let image = (!png.is_empty()).then(|| png.as_slice().to_vec());
+    let image = (!png.is_empty()).then(|| png.as_slice().into());
     board.write_files_and_png(entries, image)
 }
 

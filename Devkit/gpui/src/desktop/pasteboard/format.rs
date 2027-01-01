@@ -230,11 +230,12 @@ pub(super) fn link_formats<'a>(formats: &'a [String]) -> Vec<&'a str> {
     LINK_FORMATS.iter().filter_map(find).collect()
 }
 
-pub(super) fn contents(data: Option<&[u8]>, kind: &str) -> Contents {
-    let Some(data) = (if canonical(kind) == CONCEALED { Some(&b"secret"[..]) } else { data }) else {
-        return Vec::new();
+pub(super) fn contents(data: Option<Arc<[u8]>>, kind: &str) -> Contents {
+    let shared = match data {
+        _ if canonical(kind) == CONCEALED => Arc::from(&b"secret"[..]),
+        Some(bytes) => bytes,
+        None => return Vec::new(),
     };
-    let shared: Arc<[u8]> = Arc::from(data);
     match entry_of(kind) {
         Some(entry) => entry.written.iter().map(|&name| (name.into(), Arc::clone(&shared))).collect(),
         None => vec![(private_format(kind), shared)],
@@ -368,7 +369,7 @@ mod tests {
             out.push_str("links ");
             link_formats(&formats).iter().for_each(|format| write_hex(&mut out, format.as_bytes()));
             out.push_str("contents ");
-            for (format, bytes) in contents(Some(data), kind) {
+            for (format, bytes) in contents(Some(data.into()), kind) {
                 write_hex(&mut out, format.as_bytes());
                 write_hex(&mut out, &bytes);
             }
@@ -458,7 +459,7 @@ mod tests {
                     _ => format!("%{b:02X}"),
                 })
                 .collect::<String>();
-            let formats = contents(Some(b"payload"), name);
+            let formats = contents(Some(b"payload".as_slice().into()), name);
             assert_eq!(formats.len(), 1);
             assert_eq!(formats[0].0, format!("application/x-telegram-pasteboard.{expected}"));
             assert_eq!(pasteboard_type(&formats[0].0).as_deref(), Some(name));
