@@ -13,8 +13,7 @@ pub fn telegram(repo: &Path) -> HashMap<String, String> {
 pub fn load(path: &Path) -> Result<HashMap<String, String>, String> {
     let bytes = files::bytes(path, 16 << 20, false)
         .map_err(|e| format!("{}: {e}", path.display()))?;
-    decode(&bytes)
-        .ok_or_else(|| format!("{}: invalid strings", path.display()))
+    decode(&bytes).map_err(|line| format!("{}:{line}: invalid strings", path.display()))
 }
 
 pub(crate) fn load_nearby(screen: &Path, env: &mut Environment) -> Result<(), String> {
@@ -71,59 +70,70 @@ fn template<'t>(
     }
 }
 
-fn decode(bytes: &[u8]) -> Option<HashMap<String, String>> {
-    let text;
+fn decode(bytes: &[u8]) -> Result<HashMap<String, String>, usize> {
+    let line = |before: &str| before.matches('\n').count() + 1;
+    let mut text = String::new();
     let source = if bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]) {
         let le = bytes[0] == 0xff;
-        let (units, []) = bytes[2..].as_chunks::<2>() else {
-            return None;
-        };
-        text = char::decode_utf16(units.iter().map(|&b| {
+        let (units, rest) = bytes[2..].as_chunks::<2>();
+        for letter in char::decode_utf16(units.iter().map(|&b| {
             if le {
                 u16::from_le_bytes(b)
             } else {
                 u16::from_be_bytes(b)
             }
-        }))
-        .collect::<Result<String, _>>()
-        .ok()?;
+        })) {
+            text.push(letter.map_err(|_| line(&text))?);
+        }
+        if !rest.is_empty() {
+            return Err(line(&text));
+        }
         &text
     } else {
         std::str::from_utf8(bytes)
-            .ok()?
+            .map_err(|e| line(&String::from_utf8_lossy(&bytes[..e.valid_up_to()])))?
             .trim_start_matches('\u{feff}')
     };
     let mut rest = source;
+    table(&mut rest).ok_or_else(|| line(&source[..source.len() - rest.len()]))
+}
+
+fn table(rest: &mut &str) -> Option<HashMap<String, String>> {
     let mut strings = HashMap::new();
-    skip_space(&mut rest);
+    skip_space(rest);
     let braced = rest.starts_with('{');
     if braced {
-        rest = &rest[1..];
+        *rest = &rest[1..];
     }
     loop {
-        skip_space(&mut rest);
+        skip_space(rest);
         if braced && let Some(after) = rest.strip_prefix('}') {
-            rest = after;
-            skip_space(&mut rest);
+            *rest = after;
+            skip_space(rest);
             return rest.is_empty().then_some(strings);
         }
         if rest.is_empty() {
             return (!braced).then_some(strings);
         }
-        let key = word(&mut rest)?;
-        skip_space(&mut rest);
-        let value = if let Some(after) = rest.strip_prefix('=') {
-            rest = after;
-            skip_space(&mut rest);
-            let value = word(&mut rest)?;
-            skip_space(&mut rest);
-            value
-        } else {
-            key.clone()
-        };
-        rest = rest.strip_prefix(';')?;
+        let (key, value, after) = entry(rest)?;
+        *rest = after;
         strings.insert(key, value);
     }
+}
+
+fn entry(mut rest: &str) -> Option<(String, String, &str)> {
+    let key = word(&mut rest)?;
+    skip_space(&mut rest);
+    let value = if let Some(after) = rest.strip_prefix('=') {
+        rest = after;
+        skip_space(&mut rest);
+        let value = word(&mut rest)?;
+        skip_space(&mut rest);
+        value
+    } else {
+        key.clone()
+    };
+    Some((key, value, rest.strip_prefix(';')?))
 }
 
 fn skip_space(source: &mut &str) {
@@ -281,7 +291,7 @@ mod tests {
             r"\UD800\UDE0",
             r"\UD800\UZZZZ",
         ] {
-            assert!(decode(format!(r#""key" = "{value}";"#).as_bytes()).is_none());
+            assert!(decode(format!(r#""key" = "{value}";"#).as_bytes()).is_err());
         }
     }
 
@@ -308,7 +318,7 @@ mod tests {
         ] {
             assert_eq!(decode(&bytes).unwrap()["a"], "Привет\n\"🙂\"")
         }
-        assert!(decode(&[0xfe, 0xff, 0x20]).is_none());
+        assert!(decode(&[0xfe, 0xff, 0x20]).is_err());
     }
 
     #[test]
@@ -331,9 +341,9 @@ Shorthand;
         .map(|(key, value)| (key.into(), value.into()));
         assert_eq!(decode(text.as_bytes()).unwrap(), expected.into());
         assert_eq!(decode(b"Name = value; /* unfinished").unwrap()["Name"], "value");
-        assert!(decode(b"Name = value; Next = /* unfinished").is_none());
+        assert!(decode(b"Name = value; Next = /* unfinished").is_err());
         for broken in ["a = ;", "= \"1\";", "a b;", "a = \"1\"", "'a = 1;"] {
-            assert!(decode(broken.as_bytes()).is_none(), "{broken}");
+            assert!(decode(broken.as_bytes()).is_err(), "{broken}");
         }
     }
 
@@ -357,9 +367,39 @@ Shorthand;
             assert_eq!(load(&file).unwrap(), expected);
         }
         std::fs::write(&file, "\"a\" = \"1\";\n\"b\" = ").unwrap();
-        assert!(load(&file).unwrap_err().ends_with("invalid strings"));
+        let error = load(&file).unwrap_err();
+        assert!(
+            error.ends_with("Localizable.strings:2: invalid strings"),
+            "{error}"
+        );
         std::fs::remove_file(file).unwrap();
         std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn a_broken_table_names_the_line_where_the_broken_entry_starts() {
+        for broken in [
+            r#""Save" = "Save"
+"Cancel" = "Cancel";"#,
+            r#""Greeting" = "say "hi" now";
+"Cancel" = "Cancel";"#,
+            r#""Open" = "Open;
+"Cancel" = "Cancel";"#,
+            r#""Last" = "Last""#,
+        ] {
+            let text = format!("/* Main\n   page */\n\"Hello\" = \"Привет\";\n\n{broken}");
+            for text in [text.replace('\n', "\r\n"), text] {
+                let utf16 = format!("\u{feff}{text}");
+                let utf16: Vec<u8> = utf16.encode_utf16().flat_map(u16::to_be_bytes).collect();
+                assert_eq!(decode(text.as_bytes()), Err(5), "{text}");
+                assert_eq!(decode(&utf16), Err(5), "{text}");
+            }
+        }
+        assert_eq!(decode(b"{\n  a = b;\n"), Err(3));
+        assert_eq!(decode(b"{ a = b; }\n{}"), Err(2));
+        assert_eq!(decode(b"a = b;\nc = \"\xcf\xf0\";"), Err(2));
+        assert_eq!(decode(&[0xfe, 0xff, 0, b'\n', 0xd8, 0]), Err(2));
+        assert_eq!(decode(&[0xfe, 0xff, 0, b'\n', 0]), Err(2));
     }
 
     #[test]
@@ -376,7 +416,7 @@ Shorthand;
             "{a=b}",
             "{;}",
         ] {
-            assert!(decode(broken.as_bytes()).is_none(), "{broken}");
+            assert!(decode(broken.as_bytes()).is_err(), "{broken}");
         }
     }
 }

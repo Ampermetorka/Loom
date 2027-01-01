@@ -3489,7 +3489,7 @@ fn desktop_filters_before_loading_each_catalog() {
     let dir = document_cases(&[
         ("bad/page.loom", "Spacer()"),
         ("bad/page.test.loom", "test \"old\" { expect(true) }\ntest \"lost\" { expect(true) }"),
-        ("bad/Localizable.strings", "broken"),
+        ("bad/Localizable.strings", "\"Open\" = \"Open\";\n\n\"Save\" = \"Save\"\n\"Cancel\" = \"Cancel\";"),
         ("good/page.loom", "Spacer()"),
         ("good/page.test.loom", r#"test "inbox" { expect(true) }"#),
     ]);
@@ -3500,6 +3500,7 @@ fn desktop_filters_before_loading_each_catalog() {
     for name in ["old", "lost"] {
         assert!(all.contains(&format!(" {name}: ")), "{all}");
     }
+    assert_eq!(all.matches("Localizable.strings:3: invalid strings").count(), 2, "{all}");
 }
 
 #[test]
