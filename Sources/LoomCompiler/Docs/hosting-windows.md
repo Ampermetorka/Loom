@@ -41,7 +41,8 @@ try page.set(.section(duration: 0.24, shift: 100, curve: "easeOutCirc"))
 try page.set(.header(duration: 0.15, curve: "easeOut"))
 ```
 
-Durations are in seconds; a nil section shift selects the stack's usual depth. Pass a nil duration to clear that override; the section returns to the normal stack motion and the header to its standard timing. Settings do not carry over to another window. An ordinary content page or a closed page rejects the request; setting motion does not open a screen stack or migrate a legacy navigation controller.
+Durations are in seconds; a nil section shift selects the stack's usual depth. Pass a nil duration to clear that override; the section returns to the normal stack motion and the header to its standard timing.
+Settings do not carry over to another window. An ordinary content page or a closed page rejects the request; setting motion does not open a screen stack or migrate a legacy navigation controller.
 
 Use `LoomNavigationController(root:)` for a stack of screen objects. `push(_:)` promotes an existing instance without duplicating it, `pop()` keeps the last page, and `popToRoot()` returns the removed pages. The stage hosts the page and its backdrop. Build a `LoomTransitionPlan` with the stage geometry and page metrics, then run `stage.transition` for push or pop.
 
