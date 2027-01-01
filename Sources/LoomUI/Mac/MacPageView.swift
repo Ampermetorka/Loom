@@ -1151,7 +1151,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
 
     package func refreshInlinePlayback() {
         let visible = layer?.convert(visibleRect, to: content) ?? .null
-        let isShown = window != nil && !isHiddenOrHasHiddenAncestor, isCovered = coveredByModal, isForeground = window?.isForeground == true && !isCovered
+        let isVisible = loomIsVisible, isShown = window != nil && !isHiddenOrHasHiddenAncestor, isCovered = coveredByModal, isForeground = window?.isForeground == true && !isCovered
         var shown: Set<ObjectIdentifier> = []
         func play(_ player: AnyObject, inBackground: Bool, again: Bool = false, isSeen: Bool, _ set: (Bool) -> Void) {
             let id = ObjectIdentifier(player), plays = isShown && (isForeground || inBackground) && isSeen
@@ -1163,12 +1163,12 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
                 play(control, inBackground: control.playsInBackgroundWindow, isSeen: LoomHostedPlayback.shows(element, in: bounds) { $0.frame }, control.setPlayable)
             } else if let hosted = element.renderObject as? LoomHostedLayer, hosted.playsMedia {
                 let layer = hosted.layer, followsAncestor = hosted.playbackVisibleAncestorID != nil
-                let isSeen = loomIsVisible && layer.superlayer != nil && FlatLevels.overlaps(layer.convert(layer.bounds, to: content), visible)
+                let isSeen = isVisible && layer.superlayer != nil && FlatLevels.overlaps(layer.convert(layer.bounds, to: content), visible)
                 play(hosted, inBackground: hosted.playsInBackgroundWindow || followsAncestor && !isCovered, again: followsAncestor, isSeen: isSeen, hosted.setPlayable)
             }
         }
         playing = shown
-        if renderer.hasPlayableMedia { renderer.updateInlinePlayback(visible: isShown && isForeground && loomIsVisible ? visible : nil) }
+        if renderer.hasPlayableMedia { renderer.updateInlinePlayback(visible: isShown && isForeground && isVisible ? visible : nil) }
     }
 
     private func playPictures() { if session.document.has(.media) || renderer.hasPlayableMedia { refreshInlinePlayback() } }

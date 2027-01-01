@@ -285,7 +285,7 @@ impl PageLayout {
         if std::mem::replace(&mut self.load_more.seen, stamp) == stamp {
             return Ok(());
         }
-        let shape = Some(self.shape());
+        let shape = Some([self.serial(), self.look, self.layout.tree.shape()]);
         let source = |index: usize| {
             let properties = session.instances()[index].properties.slice(session.properties()).unwrap_or_default();
             properties.iter().rev().find(|p| p.key == LOAD_MORE).map(|p| p.value)

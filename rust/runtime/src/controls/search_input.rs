@@ -24,7 +24,7 @@ struct Parts {
 #[derive(Default)]
 pub(crate) struct SearchInput {
     parts: HashMap<InstanceId, Parts>,
-    pub measured: Option<[u64; 5]>,
+    pub measured: Option<[u64; 4]>,
 }
 
 pub struct SearchState<'a> {
@@ -39,8 +39,7 @@ impl PageLayout {
         if !self.native_loops || !session.document().facts().has_search_fields {
             return Ok(());
         }
-        let [serial, revision, tree] = self.shape();
-        let measured = Some([session.revision(), resources, serial, revision, tree]);
+        let measured = Some([resources, self.serial(), self.look, self.layout.tree.shape()]);
         if self.searches.measured == measured {
             return Ok(());
         }
