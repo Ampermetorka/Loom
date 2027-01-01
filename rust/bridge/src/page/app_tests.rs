@@ -988,7 +988,7 @@ fn over_media(app: &App) -> Vec<String> {
             let frame = crate::mac_display::frame_on_page(&s.layout.layout.tree, s.layout.element(at)?);
             let pose = |key| s.session.instances()[at].properties.slice(s.session.properties()).unwrap().iter()
                 .find(|p| p.key == key).and_then(|p| s.session.values().double(p.value)).unwrap_or(0.);
-            name.starts_with("pill").then(|| (at as u32, name.to_string(), [frame.x + pose(44) + 5., frame.y + pose(45) + 5.]))
+            name.starts_with("pill").then(|| (at as u32, name.to_string(), [frame.x + pose(44) + frame.width / 2., frame.y + pose(45) + frame.height / 2.]))
         }).collect::<Vec<_>>()
     }).unwrap();
     pills.into_iter().filter_map(|(at, name, [x, y])| {
