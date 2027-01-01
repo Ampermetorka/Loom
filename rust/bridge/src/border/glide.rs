@@ -1,4 +1,3 @@
-use super::{loom_scroll_decision, loom_scroll_install};
 use loom_runtime::controls::native_scroll::advanced_frame;
 
 #[test]
@@ -12,9 +11,10 @@ fn a_late_frame_target_steps_past_now_by_whole_periods() {
 fn an_instant_scroll_ends_the_running_one_and_only_a_move_with_time_left_flies() {
     use crate::page::{
         motion_tests::{packet, test_document},
-        navigation::Order,
+        navigation::{test_decide, test_install},
         open,
     };
+    use loom_runtime::layout::navigation::Order;
     let bytes = test_document("ScrollView { Rect().frame(height: 2000) }");
     let page = open(Some(&bytes), 2, Some(&packet(None, None))).id;
     let order = Order {
@@ -27,12 +27,12 @@ fn an_instant_scroll_ends_the_running_one_and_only_a_move_with_time_left_flies()
         duration: 0.35,
         ..Default::default()
     };
-    let decide = |order| loom_scroll_decision(order, [].as_ptr(), 0);
+    let decide = |order| test_decide(order, None);
     for (animated, duration, cancels) in
         [(true, 0.35, false), (false, 0.35, true), (true, 0., true)]
     {
         let start = decide(order);
-        assert!(loom_scroll_install(start.ticket, 0., 12., 500., 1., 0.).active);
+        assert!(test_install(start.ticket, 0., 12., 500., 1., 0.).active);
         let next = decide(Order {
             animated,
             duration,
@@ -52,7 +52,7 @@ fn an_instant_scroll_ends_the_running_one_and_only_a_move_with_time_left_flies()
             ..order
         });
         assert_eq!(
-            loom_scroll_install(start.ticket, 0., target, 500., 1., 0.).active,
+            test_install(start.ticket, 0., target, 500., 1., 0.).active,
             flies
         );
     }

@@ -26,17 +26,6 @@ typedef struct { double x, y, width, height; } LoomControlRect;
 
 typedef struct { uint8_t target, momentum, delivery, phase, inertia; bool resolved, claims, needsHit; } LoomWheelRoute;
 LoomWheelRoute loom_route_wheel(uint64_t phase, uint64_t momentum, bool target, bool resolved, bool coasting, bool claims, int8_t hit);
-typedef struct {
-    uint64_t page, owner;
-    double old, presented, target, viewport, limit, over, rowOffset, duration, x1, y1, x2, y2;
-    bool timed, animated, reduced, relative, layer;
-} LoomScrollOrder;
-typedef struct { uint64_t page, owner, number; } LoomScrollTicket;
-typedef struct { LoomScrollTicket ticket, replaced; double target, moveBy; bool ignore, join, accepted, bottom; } LoomScrollDecision;
-typedef struct { double offset, goal, displacement, end, delay; bool active, landed, apply, bottom; } LoomScrollFrame;
-LoomScrollDecision loom_scroll_decision(LoomScrollOrder order, const uint8_t *_Nonnull key, size_t count);
-LoomScrollFrame loom_scroll_install(LoomScrollTicket ticket, double before, double placed, double limit, double scale, double now);
-LoomScrollFrame loom_scroll_jump_displacement(LoomScrollTicket ticket, double current, double limit);
 typedef struct { double distance; uint32_t instance; } LoomPageSlide;
 uint64_t loom_swipe_target(uint64_t page, double x, double y, bool row, LoomPageSlide slide);
 typedef struct { double offset, recovery; bool handled, stop; } LoomEditorScroll;

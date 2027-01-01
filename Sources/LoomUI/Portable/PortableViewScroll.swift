@@ -1,5 +1,4 @@
 #if LOOM_PORTABLE
-import CLoomBridge
 import Foundation
 import LoomCore
 import LoomNavigation
@@ -51,8 +50,8 @@ public extension LoomView {
             return
         }
         layOutScrolled()
-        let frame = loom_scroll_install(ticket, old, element.scrollOffset.y, element.maxScrollOffset,
-                                        Double(window?.backingScaleFactor ?? LoomRevealRuntimePlan.defaultRasterScale), scrollJumpTime ?? runtime.pageTime)
+        let frame = runtime.scrollInstall(ticket, before: old, placed: element.scrollOffset.y, limit: element.maxScrollOffset,
+                                          scale: Double(window?.backingScaleFactor ?? LoomRevealRuntimePlan.defaultRasterScale), now: scrollJumpTime ?? runtime.pageTime)
         if frame.apply { show(element, at: frame.offset, bottom: frame.bottom) }
         if frame.active {
             if replies.entries.isEmpty { scrolling.jumpClockOffset = frame.end > duration ? frame.end - duration - LoomHostMotion.now() : nil }
@@ -71,7 +70,7 @@ public extension LoomView {
             if let scroll = entry.scroll, let flight = runtime.scrollFlight(scroll) {
                 let ends = runtime.pageTime + flight.remaining
                 if flight.remaining > 0, ends > end + 0.001 { return landLater(entry, at: ends, by: LoomHostMotion.now() + flight.remaining + 0.05) }
-                _ = loom_scroll_install(entry.ticket, flight.shown, flight.shown, scroll.maxScrollOffset, 1, -end)
+                runtime.scrollInstall(entry.ticket, before: flight.shown, placed: flight.shown, limit: scroll.maxScrollOffset, scale: 1, now: -end)
                 runtime.dirty = true
             }
             updateNow()

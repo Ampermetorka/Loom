@@ -688,7 +688,7 @@ mod navigation_live {
     fn the_next_jump_begins_at_the_visible_position() {
         let jump_displacement =
             |old, presented, target, viewport, limit, replacing, settled, scale| {
-                let order = crate::page::navigation::Order {
+                let order = loom_runtime::layout::navigation::Order {
                     old,
                     presented,
                     target,

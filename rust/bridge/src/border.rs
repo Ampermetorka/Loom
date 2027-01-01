@@ -4005,7 +4005,7 @@ mod press_rules;
 #[cfg(test)]
 mod scroller;
 
-use crate::{page::navigation, scroll::ControlRect};
+use crate::scroll::ControlRect;
 
 use crate::menu;
 mod text_checking {
@@ -4470,8 +4470,6 @@ extern "C" fn loom_access_tree(id: u64, sensitive: bool, surface: crate::page::S
 
 control_calls! {
     fn loom_route_wheel(p:u64,m:u64,t:bool,r:bool,coasting:bool,c:bool,hit:i8) -> scroll::WheelRoute = scroll::WheelRoute::default(), scroll::route(p,m,t,r,coasting,c,hit);
-    fn loom_scroll_decision(order:navigation::Order,key:*const u8,count:usize) -> navigation::Decision = navigation::Decision::default(), lend(key,count,|bytes| bytes.map(|key| navigation::decide(order,key)).unwrap_or_default());
-    fn loom_scroll_install(ticket:navigation::Ticket,before:f64,placed:f64,limit:f64,scale:f64,now:f64) -> navigation::Frame = navigation::Frame::default(), navigation::install(ticket,before,placed,limit,scale,now);
 }
 
 control_calls! {
@@ -4529,10 +4527,6 @@ extern "C" fn loom_follow_samples(times:*const f64,offsets:*const f64,count:usiz
 
 control_calls! {
     fn loom_course_time(id:u64,from:f64,v:f64,top:f64,bottom:f64,height:f64,now:f64) -> f64 = f64::INFINITY, scroll::course(id,from,v,top,bottom,height,now);
-}
-
-control_calls! {
-    fn loom_scroll_jump_displacement(ticket:navigation::Ticket,current:f64,limit:f64) -> navigation::Frame = navigation::Frame::default(), navigation::displacement(ticket,current,limit);
 }
 
 numbers!(scroll::PathFrame);

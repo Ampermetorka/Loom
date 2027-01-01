@@ -412,6 +412,9 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         }
         return Some(w.0);
     }
+    if let [Input::Text("scrollJump"), args @ ..] = request {
+        return super::navigation::query(id, &mut live.page, args);
+    }
     if let [Input::Text("scope"), args @ ..] = request {
         let snapshot = live.page.snapshot().ok()?;
         let revision = snapshot.revision;

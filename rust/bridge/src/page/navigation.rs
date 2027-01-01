@@ -1,56 +1,224 @@
-use super::{PageHandle, find, packet};
-pub(crate) use loom_runtime::layout::navigation::{Decision, Frame, Order, Ticket};
-use loom_runtime::page::Page;
+use super::{frame::Writer, input::number};
+use loom_runtime::{
+    layout::navigation::{Order, Ticket},
+    page::Page,
+    session::Input,
+};
 
-fn on_page<T: Default>(page: u64, body: impl FnOnce(&mut Page<'_>) -> T) -> T {
-    let Some(handle) = find::<PageHandle>(page) else {
-        return T::default();
-    };
-    let Ok(mut guard) = handle.try_lock() else {
-        return T::default();
-    };
-    let Some(live) = guard.as_mut() else {
-        return T::default();
-    };
-    body(&mut live.page)
-}
-
-pub(crate) fn decide(order: Order, key: &[u8]) -> Decision {
-    on_page(order.page, |page| {
-        if key.is_empty() {
-            return page.request_navigation(order, None);
+pub(super) fn query(id: u64, page: &mut Page<'_>, request: &[Input<'_>]) -> Option<Vec<u8>> {
+    let mut w = Writer(Vec::new());
+    match *request {
+        [
+            Input::Int(owner),
+            old,
+            presented,
+            target,
+            viewport,
+            limit,
+            over,
+            duration,
+            Input::Bool(animated),
+            Input::Bool(reduced),
+            Input::Bool(relative),
+            Input::Bool(layer),
+            timing,
+            row,
+        ] => {
+            let (timed, points) = match timing {
+                Input::Null => (false, [0.; 4]),
+                Input::List([x1, y1, x2, y2]) => {
+                    (true, [number(*x1)?, number(*y1)?, number(*x2)?, number(*y2)?])
+                }
+                _ => return None,
+            };
+            let (row_offset, key) = match row {
+                Input::Null => (0., None),
+                Input::List([key, offset]) => (number(*offset)?, Some(*key)),
+                _ => return None,
+            };
+            let order = Order {
+                page: id,
+                owner: owner as u64,
+                old: number(old)?,
+                presented: number(presented)?,
+                target: number(target)?,
+                viewport: number(viewport)?,
+                limit: number(limit)?,
+                over: number(over)?,
+                row_offset,
+                duration: number(duration)?,
+                points,
+                timed,
+                animated,
+                reduced,
+                relative,
+                layer,
+            };
+            let d = page.request_navigation(order, key);
+            w.u64(d.ticket.number)?;
+            w.u64(d.replaced.number)?;
+            w.floats(&[d.target, d.move_by])?;
+            let bits = u8::from(d.accepted)
+                | u8::from(d.ignore) << 1
+                | u8::from(d.join) << 2
+                | u8::from(d.bottom) << 3;
+            w.byte(bits)?;
         }
-        packet(key, |key| Some(page.request_navigation(order, Some(key)))).unwrap_or_default()
-    })
+        [Input::Int(owner), Input::Int(num), before, placed, limit, scale, now] => {
+            let ticket = Ticket { page: id, owner: owner as u64, number: num as u64 };
+            let f = page.place_navigation(
+                ticket,
+                number(before)?,
+                number(placed)?,
+                number(limit)?,
+                number(scale)?,
+                number(now)?,
+            );
+            w.floats(&[f.offset, f.goal, f.displacement, f.end, f.delay])?;
+            let bits = u8::from(f.active)
+                | u8::from(f.landed) << 1
+                | u8::from(f.apply) << 2
+                | u8::from(f.bottom) << 3;
+            w.byte(bits)?;
+        }
+        [Input::Int(owner), Input::Int(num), current, limit] => {
+            let ticket = Ticket { page: id, owner: owner as u64, number: num as u64 };
+            let f = page.advance_navigation(ticket, number(current)?, number(limit)?);
+            w.byte(u8::from(f.landed))?;
+        }
+        _ => return None,
+    }
+    Some(w.0)
 }
 
-pub(crate) fn install(
+#[cfg(test)]
+pub(crate) fn test_decide(
+    order: Order,
+    key: Option<Input<'_>>,
+) -> loom_runtime::layout::navigation::Decision {
+    use loom_runtime::layout::navigation::Decision;
+    let pts = order.points.map(Input::Double);
+    let timing = if order.timed { Input::List(&pts) } else { Input::Null };
+    let row_items = [key.unwrap_or(Input::Null), Input::Double(order.row_offset)];
+    let row = if key.is_some() { Input::List(&row_items) } else { Input::Null };
+    let Some(bytes) = super::queries::query(
+        order.page,
+        &[
+            Input::Text("scrollJump"),
+            Input::Int(order.owner as i64),
+            Input::Double(order.old),
+            Input::Double(order.presented),
+            Input::Double(order.target),
+            Input::Double(order.viewport),
+            Input::Double(order.limit),
+            Input::Double(order.over),
+            Input::Double(order.duration),
+            Input::Bool(order.animated),
+            Input::Bool(order.reduced),
+            Input::Bool(order.relative),
+            Input::Bool(order.layer),
+            timing,
+            row,
+        ],
+    ) else {
+        return Decision::default();
+    };
+    let u64_at = |i| u64::from_le_bytes(bytes[i..i + 8].try_into().unwrap());
+    let f64_at = |i| f64::from_le_bytes(bytes[i..i + 8].try_into().unwrap());
+    let (num, rep, bits) = (u64_at(0), u64_at(8), bytes[32]);
+    let ticket = |n| {
+        if n == 0 {
+            Ticket::default()
+        } else {
+            Ticket { page: order.page, owner: order.owner, number: n }
+        }
+    };
+    Decision {
+        ticket: ticket(num),
+        replaced: ticket(rep),
+        target: f64_at(16),
+        move_by: f64_at(24),
+        accepted: bits & 1 != 0,
+        ignore: bits & 2 != 0,
+        join: bits & 4 != 0,
+        bottom: bits & 8 != 0,
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn test_install(
     ticket: Ticket,
     before: f64,
     placed: f64,
     limit: f64,
     scale: f64,
     now: f64,
-) -> Frame {
-    on_page(ticket.page, |page| {
-        page.place_navigation(ticket, before, placed, limit, scale, now)
-    })
+) -> loom_runtime::layout::navigation::Frame {
+    use loom_runtime::layout::navigation::Frame;
+    let Some(bytes) = super::queries::query(
+        ticket.page,
+        &[
+            Input::Text("scrollJump"),
+            Input::Int(ticket.owner as i64),
+            Input::Int(ticket.number as i64),
+            Input::Double(before),
+            Input::Double(placed),
+            Input::Double(limit),
+            Input::Double(scale),
+            Input::Double(now),
+        ],
+    ) else {
+        return Frame::default();
+    };
+    let f64_at = |i| f64::from_le_bytes(bytes[i..i + 8].try_into().unwrap());
+    let bits = bytes[40];
+    Frame {
+        offset: f64_at(0),
+        goal: f64_at(8),
+        displacement: f64_at(16),
+        end: f64_at(24),
+        delay: f64_at(32),
+        active: bits & 1 != 0,
+        landed: bits & 2 != 0,
+        apply: bits & 4 != 0,
+        bottom: bits & 8 != 0,
+    }
 }
 
-pub(crate) fn displacement(ticket: Ticket, current: f64, limit: f64) -> Frame {
-    on_page(ticket.page, |page| {
-        page.advance_navigation(ticket, current, limit)
-    })
+#[cfg(test)]
+fn test_landed(ticket: Ticket, current: f64, limit: f64) -> bool {
+    super::queries::query(
+        ticket.page,
+        &[
+            Input::Text("scrollJump"),
+            Input::Int(ticket.owner as i64),
+            Input::Int(ticket.number as i64),
+            Input::Double(current),
+            Input::Double(limit),
+        ],
+    )
+    .is_some_and(|b| b.first().copied() == Some(1))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::page::stage::{Reply, Stage, near, numbers, packet as packed};
-    use loom_runtime::session::Input;
+    use loom_runtime::layout::navigation::Decision;
 
     fn decide(order: Order) -> Decision {
-        super::decide(order, &[])
+        super::test_decide(order, None)
+    }
+
+    fn install(
+        ticket: Ticket,
+        before: f64,
+        placed: f64,
+        limit: f64,
+        scale: f64,
+        now: f64,
+    ) -> loom_runtime::layout::navigation::Frame {
+        super::test_install(ticket, before, placed, limit, scale, now)
     }
 
     fn list() -> (Stage, Order) {
@@ -206,8 +374,8 @@ mod tests {
         flags & 1 != 0
     }
 
-    fn fly(stage: &Stage, order: Order, key: &[u8], now: f64) -> u64 {
-        let answer = super::decide(order, key);
+    fn fly(stage: &Stage, order: Order, key: Option<Input<'_>>, now: f64) -> u64 {
+        let answer = super::test_decide(order, key);
         assert!(answer.accepted && !answer.ignore);
         if !answer.join {
             let placed = answer.target;
@@ -278,8 +446,7 @@ mod tests {
         let first = decide(order);
         assert!(install(first.ticket, 100., 300., 1040., 2., 1.).active);
         assert!(crate::free(order.page));
-        let end = displacement(first.ticket, 100., 1040.);
-        assert!(!end.active && !end.landed && !end.apply);
+        assert!(!test_landed(first.ticket, 100., 1040.));
         assert!(!install(first.ticket, 100., 300., 1040., 2., 2.).active);
         assert!(!decide(order).accepted);
         assert!(!crate::free(stage.id));
@@ -326,9 +493,14 @@ mod tests {
         let ticket = decide(order).ticket;
         assert!(install(ticket, 100., 300., 1040., 2., 1.).active);
         let grab = |keyed| {
-            on_page(order.page, |page| {
-                page.interrupt_scroll(loom_runtime::identity::InstanceId(order.owner), keyed)
-            })
+            crate::page::queries::query(
+                order.page,
+                &[
+                    Input::Text("scrollFlight"),
+                    Input::Int(order.owner as i64),
+                    Input::Bool(keyed),
+                ],
+            )
         };
         assert!(grab(true).is_some());
         assert_eq!(frame(&mut stage, 1.5), []);
@@ -343,7 +515,7 @@ mod tests {
     fn the_smallest_wheel_step_or_a_move_by_the_app_stops_a_jump_where_it_is_shown() {
         for step in [-0.2, 0.2, -30.] {
             let (mut stage, order) = list();
-            let number = fly(&stage, order, &[], 1.);
+            let number = fly(&stage, order, None, 1.);
             frame(&mut stage, 1.5);
             wheel(&stage, step);
             let stopped = stage.offset("list");
@@ -354,7 +526,7 @@ mod tests {
             assert!(crate::free(stage.id));
         }
         let (mut stage, order) = list();
-        let number = fly(&stage, order, &[], 1.);
+        let number = fly(&stage, order, None, 1.);
         frame(&mut stage, 1.5);
         assert_eq!(place(&mut stage, 1.5, None), []);
         assert_eq!(place(&mut stage, 1.6, Some(193.)), [(number, false)]);
@@ -385,7 +557,7 @@ mod tests {
                             ..order(&stage, 0.2)
                         };
                         texts += 1;
-                        asked.push(fly(&stage, order, &[], now));
+                        asked.push(fly(&stage, order, None, now));
                     } else if since < 0. && since + gap >= 0.05 && since + gap < 0.05 + 1. / rate {
                         let extra = f64::from(texts) * 9.4;
                         stage.set("extra", Input::Double(extra));
@@ -421,16 +593,11 @@ mod tests {
             let mut stage = rows("ScrollView");
             stage.scroll("list", 400.);
             stage.draw(1., &[]);
-            let key = key.map_or(Vec::new(), |row| {
-                let mut key = crate::page::frame::Writer(b"LPI1".to_vec());
-                crate::page::library::input(&mut key, Input::Int(row)).unwrap();
-                key.0
-            });
             let order = Order {
                 target,
                 ..order(&stage, 1.)
             };
-            let number = fly(&stage, order, &key, 1.);
+            let number = fly(&stage, order, key.map(Input::Int), 1.);
             assert!(asks_for_a_frame(&stage));
             assert_eq!(frame(&mut stage, 1.5), []);
             stage.set("rows", Input::List(&numbers(rows_then)));
@@ -469,7 +636,7 @@ mod tests {
                             timed: false,
                             ..order(&stage, 0.2)
                         };
-                        let number = fly(&stage, order, &[], 1.);
+                        let number = fly(&stage, order, None, 1.);
                         let mut heard = Vec::new();
                         for tick in 1..=frames + 2 {
                             if tick == changed {
@@ -500,7 +667,7 @@ mod tests {
     fn a_wheel_or_key_leaves_a_reply_for_the_next_host_step() {
         for key in [false, true] {
             let (mut stage, order) = list();
-            let ticket = fly(&stage, order, &[], 1.);
+            let ticket = fly(&stage, order, None, 1.);
             assert_eq!(frame(&mut stage, 1.5), []);
             if key {
                 input(&stage, &[Input::Int(4), Input::Text("down")]);
@@ -521,7 +688,7 @@ mod tests {
     #[test]
     fn drawing_an_older_frame_after_arrangement_cannot_rewind_a_jump() {
         let (mut stage, order) = list();
-        let ticket = fly(&stage, order, &[], 1.);
+        let ticket = fly(&stage, order, None, 1.);
         assert_eq!(frame(&mut stage, 1.5), []);
         near(stage.offset("list"), 200.);
         assert_eq!(frame(&mut stage, 1.25), []);
@@ -534,7 +701,7 @@ mod tests {
     #[test]
     fn a_near_jump_covers_its_whole_way() {
         let (mut stage, order) = list();
-        let number = fly(&stage, order, &[], 1.);
+        let number = fly(&stage, order, None, 1.);
         for (now, shown) in [(1., 100.), (1.25, 150.), (1.5, 200.)] {
             assert_eq!(frame(&mut stage, now), []);
             near(stage.offset("list"), shown);
@@ -548,7 +715,7 @@ mod tests {
     fn the_start_the_page_gave_the_app_is_not_a_move_by_the_app() {
         for told in [100., 150.] {
             let (mut stage, order) = list();
-            let number = fly(&stage, order, &[], 1.);
+            let number = fly(&stage, order, None, 1.);
             assert_eq!(frame(&mut stage, 1.25), []);
             assert_eq!(place(&mut stage, 1.25, Some(told)), []);
             near(stage.offset("list"), 150.);
@@ -561,7 +728,7 @@ mod tests {
     fn a_window_that_repeats_the_place_of_the_list_does_not_stop_the_jump() {
         for (last, step, lands) in [(33.3, 66.7, true), (0.1, 99.9, true), (100., 0.25, false)] {
             let (mut stage, order) = list();
-            let number = fly(&stage, order, &[], 1.);
+            let number = fly(&stage, order, None, 1.);
             let instance = Input::Int(stage.instance("list").into());
             let told = [instance, Input::Double(step), Input::Double(last)];
             let heard = moved(&mut stage, 1.25, &[Input::List(&told)]);
@@ -582,7 +749,7 @@ mod tests {
     #[test]
     fn a_jump_asked_before_the_first_frame_starts_with_that_frame() {
         let (mut stage, order) = list();
-        let number = fly(&stage, order, &[], 0.);
+        let number = fly(&stage, order, None, 0.);
         assert_eq!(place(&mut stage, 0., None), []);
         for (now, offset) in [(40., 100.), (40.25, 150.), (40.75, 250.)] {
             assert_eq!(frame(&mut stage, now), []);
@@ -611,8 +778,8 @@ mod tests {
                 duration: 0.3,
                 ..order
             };
-            let first = fly(&stage, order, &[], time);
-            let second = fly(&stage, other, &[], time);
+            let first = fly(&stage, order, None, time);
+            let second = fly(&stage, other, None, time);
             let shown = ["list", "other"].map(|name| stage.offset(name));
             let ticket = Ticket {
                 page: stage.id,
@@ -648,7 +815,7 @@ mod tests {
     fn a_window_that_repeats_an_older_place_does_not_stop_the_jump() {
         for (place, end) in [(100., 300.), (130., 130.)] {
             let (mut stage, order) = list();
-            let number = fly(&stage, order, &[], 1.);
+            let number = fly(&stage, order, None, 1.);
             assert_eq!(frame(&mut stage, 1.25), []);
             near(stage.offset("list"), 150.);
             let instance = Input::Int(stage.instance("list").into());
@@ -670,7 +837,7 @@ mod tests {
             target: 480.,
             ..order(&stage, 1.)
         };
-        let number = fly(&stage, order, &[], 1.);
+        let number = fly(&stage, order, None, 1.);
         assert_eq!(frame(&mut stage, 1.5), []);
         let more: Vec<_> = (100..103).chain(0..30).collect();
         stage.set("rows", Input::List(&numbers(more)));
@@ -697,7 +864,7 @@ mod tests {
                 target: 480.,
                 ..order(&stage, 1.)
             };
-            let number = fly(&stage, order, &[], 1.);
+            let number = fly(&stage, order, None, 1.);
             assert_eq!(frame(&mut stage, 1.5), []);
             near(stage.offset("list"), 440.);
             near(top(&stage, "row12"), 40.);
@@ -731,7 +898,7 @@ mod tests {
                 target,
                 ..order(&stage, 1.)
             };
-            let number = fly(&stage, order, &[], 1.);
+            let number = fly(&stage, order, None, 1.);
             assert_eq!(frame(&mut stage, 1.5), []);
             assert!(stage.offset("list") > end);
             stage.set("rows", Input::List(&numbers(0..left)));
@@ -748,7 +915,7 @@ mod tests {
                 limit: limit(&stage),
                 ..order
             };
-            assert_eq!(fly(&stage, again, &[], 3.), 0);
+            assert_eq!(fly(&stage, again, None, 3.), 0);
             assert!(!asks_for_a_frame(&stage));
             assert!(crate::free(stage.id));
         }
@@ -798,7 +965,7 @@ mod tests {
                 ..order(&stage, 0.35)
             };
             let mut before = built(&stage);
-            let number = fly(&stage, order, &[], 1.);
+            let number = fly(&stage, order, None, 1.);
             let (mut heard, mut shown, mut rows) =
                 (Vec::new(), Vec::new(), std::collections::HashSet::new());
             for tick in 1..25 {
@@ -839,7 +1006,7 @@ mod tests {
                 timed: false,
                 ..order(&stage, 0.35)
             },
-            &[],
+            None,
             1.,
         );
         let (mut heard, mut shown) = (Vec::new(), Vec::new());
@@ -857,7 +1024,7 @@ mod tests {
     #[test]
     fn a_page_nobody_draws_lands_once_the_time_is_over() {
         let (mut stage, order) = list();
-        let number = fly(&stage, order, &[], 1.);
+        let number = fly(&stage, order, None, 1.);
         assert_eq!(place(&mut stage, 1.4, None), []);
         assert_eq!(stage.offset("list"), 100.);
         assert_eq!(place(&mut stage, 2.05, None), [(number, true)]);
@@ -905,5 +1072,23 @@ mod tests {
             assert_eq!(goal(), expected);
         }
         assert!(crate::free(page));
+    }
+
+    #[test]
+    fn scroll_jump_query_validates_inputs_and_handles_landing() {
+        let (stage, order) = list();
+        let bad = crate::page::queries::query(stage.id, &[Input::Text("scrollJump")]);
+        assert_eq!(bad, None);
+        let decided = super::test_decide(Order { layer: true, ..order }, None);
+        assert!(decided.accepted && decided.ticket.number != 0);
+        let installed = install(decided.ticket, 100., 300., 1040., 2., 0.);
+        assert!(installed.active && !installed.apply && installed.displacement == 200.);
+        assert!(!test_landed(decided.ticket, f64::NAN, 1040.));
+        let second = super::test_decide(Order { layer: true, ..order }, None);
+        assert!(install(second.ticket, 100., 300., 1040., 2., 0.).active);
+        assert!(test_landed(second.ticket, 300., 1040.));
+        assert!(!test_landed(second.ticket, 300., 1040.));
+        assert!(!super::test_decide(order, Some(Input::Null)).accepted);
+        assert!(crate::free(stage.id));
     }
 }
