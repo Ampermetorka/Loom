@@ -929,7 +929,7 @@ extension Screen {
         guard let hostedPage, let handle = hostedPage.handle, let known = hostedPage.surface else { return (false, false) }
         let finishesPagers = hostedPage.holdsPagerChain && events.count == 1 && (events[0].first == .int(22) || events[0].first == .int(27))
         let surface = known.values(finishesPagers ? clock.now : rustPageNow)
-        let report = finishesPagers || document.uses(.vertical) || runtime.hasGeometryBindings || hostedPage.usesSwipes || runtime.hasHandler(Self.liveScrollHandler)
+        let report = finishesPagers || document.uses(.vertical) || runtime.hasGeometryBindings || runtime.scrollHandlers || hostedPage.usesSwipes || runtime.hasHandler(Self.liveScrollHandler)
         let at: [Value] = [.double(Double(p.x)), .double(Double(p.y)), .int(Int(scrollModifiers))] + (report ? [.bool(true)] : [])
         let packet = LoomRustPacket(.list([.list(surface), .list([]), .list(at), .list(events.map { .list($0) })])).bytes
         guard var data = try? loom_page_input(handle, packet, packet.count).bytes(), !report || runtime.acceptInput(&data, events: events), data.count >= 9 else { return (false, false) }

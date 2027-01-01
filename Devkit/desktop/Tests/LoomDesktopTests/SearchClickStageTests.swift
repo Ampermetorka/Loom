@@ -1,6 +1,7 @@
 @testable import LoomDesktop
 @_spi(LoomDesktop) @testable import LoomRenderer
 import LoomCompiler
+import LoomCore
 @testable import LoomUI
 import XCTest
 
@@ -46,6 +47,60 @@ final class SearchClickStageTests: FieldClickStageTestCase {
             XCTAssertEqual(view.runtime.value(of: "query"), .string(query))
             XCTAssertEqual(view.runtime.value(of: "log"), .string(log))
         }
+    }
+
+    func testAPressOnAViewThatStopsWhileHeldDoesNothing() throws {
+        let (view, _) = try showFields(#"""
+        state query = "cat"
+        state sent = 0
+        state held = 0
+        state locked = false
+        state waiting = false
+        VStack(spacing: 0) {
+            SearchField("Search", text: $query).frame(width: 200, height: 40).disabled(locked).busy(waiting)
+            Button("Send") { sent = sent + 1 }.onLongPress { held = held + 1 }.frame(width: 200, height: 40).disabled(locked).busy(waiting)
+            Spacer()
+        }
+        """#)
+        for stops in ["locked", "waiting", nil] {
+            for (y, frames) in [(20.0, 1), (60, 1), (60, 3)] {
+                for name in ["locked", "waiting"] { view.runtime.set(name, .bool(false)) }
+                view.runtime.set("query", .string("cat"))
+                view.runtime.set("sent", .int(0))
+                view.runtime.set("held", .int(0))
+                stageFrames(size, 2, step: 0.5)
+                let point = CGPoint(x: y == 20 ? 183 : 100, y: y)
+                stage.screen.down(point, button: 0, clicks: 1, modifiers: 0)
+                if let stops { view.runtime.set(stops, .bool(true)) }
+                stageFrames(size, frames, step: frames == 1 ? 0.05 : 0.5)
+                stage.screen.up(point, button: 0, clicks: 1, modifiers: 0)
+                stageFrames(size, 2, step: 0.5)
+                let told = ["query", "sent", "held"].map { view.runtime.value(of: $0) }
+                let sent = y == 60 && frames == 1 ? 1 : 0, held = y == 60 && frames == 3 ? 1 : 0
+                let expected: [Value?] = stops == nil ? [.string(y == 20 ? "" : "cat"), .int(sent), .int(held)] : [.string("cat"), .int(0), .int(0)]
+                XCTAssertEqual(told, expected, "\(stops ?? "ready") at \(y), \(frames) frames")
+            }
+        }
+    }
+
+    func testAReleasedPressLooksRestedWithoutAnotherEvent() throws {
+        let (view, page) = try showFields(#"""
+        Rect().fill("#c02020").frame(width: 100, height: 40).pressScale(0.5).onTap {}.id("key")
+        """#)
+        let point = CGPoint(x: 50, y: 20)
+        func drawn() -> [UInt8]? { page.picture(of: view.runtime.root, scale: 1)?.pixels }
+        let rest = drawn(), host = TestRenderWindow(), shown = RenderWindows.current
+        XCTAssertEqual(rest?.contains { $0 != 0 }, true)
+        RenderWindows.current = host
+        defer { RenderWindows.current = shown }
+        stage.screen.down(point, button: 0, clicks: 1, modifiers: 0)
+        stageFrames(size, 4, step: 0.5)
+        XCTAssertNotEqual(drawn(), rest)
+        host.redraws = 0
+        stage.screen.up(point, button: 0, clicks: 1, modifiers: 0)
+        XCTAssertGreaterThan(host.redraws, 0, "the release asks for a frame by itself")
+        stageFrames(size, 4, step: 0.5)
+        XCTAssertEqual(drawn(), rest)
     }
 
     func testTheClearButtonOfASearchInsideAHeaderEmptiesIt() throws {

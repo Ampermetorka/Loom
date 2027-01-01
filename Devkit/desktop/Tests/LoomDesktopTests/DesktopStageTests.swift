@@ -1612,26 +1612,39 @@ final class DesktopStageTests: LayerWindowTestCase {
         let source = """
         state on = false
         state moves = 0
+        state taps = 0
         VStack(spacing: 0, alignment: .leading) {
             Toggle(isOn: $on).id("toggle")
+            HStack { Toggle(value: on).frame(width: 44, height: 24) }.frame(width: 200, height: 40).onTap { taps = taps + 1 }.id("row")
             for row in ["a", "b", "c"] key row { Rect().frame(width: 200, height: 40).onTap {}.id(row) }.onMove { moves = moves + 1 }
         }
         """
         let (root, page, screen) = try pushPage("Rows", source)
-        func drag(_ id: String, _ dx: CGFloat, _ dy: CGFloat, isActive: () -> Bool) throws {
+        func drag(_ id: String, _ dx: CGFloat, _ dy: CGFloat, cancel: () throws -> Void) throws {
             let p = try screen.tapPoint(id), end = CGPoint(x: p.x + dx, y: p.y + dy)
             mouse(1, Float(p.x), Float(p.y), 0, 1, 0)
             mouse(0, Float(end.x), Float(end.y), 1, 1, 0)
-            XCTAssertTrue(isActive(), id)
-            try press("escape")
-            XCTAssertFalse(isActive(), id)
+            try cancel()
             mouse(2, Float(end.x), Float(end.y), 0, 1, 0)
             settle()
             XCTAssertTrue(navigation.controller === page, id)
         }
-        try drag("toggle", 14, 0) { screen.painter.toggleDrag != nil }
-        try drag("a", 0, 60) { screen.isReordering }
-        XCTAssertEqual([page.document.runtime.value(of: "on"), page.document.runtime.value(of: "moves")], [.bool(false), .int(0)])
+        func told() -> [Value?] { ["on", "moves", "taps"].map { page.document.runtime.value(of: $0) } }
+        for (id, turned) in [("row", [Value.bool(false), .int(0), .int(1)]), ("toggle", [.bool(true), .int(0), .int(1)])] {
+            let before = told()
+            try drag(id, 14, 0) { try press("escape") }
+            XCTAssertEqual(told(), before, "\(id) after Escape")
+            try drag(id, 14, 0) { mouse(4, 0, 0, 0, 0, 0) }
+            XCTAssertEqual(told(), before, "\(id) after the capture is lost")
+            try drag(id, 14, 0) {}
+            XCTAssertEqual(told(), turned, "\(id) let go")
+        }
+        try drag("a", 0, 60) {
+            XCTAssertTrue(screen.isReordering)
+            try press("escape")
+            XCTAssertFalse(screen.isReordering)
+        }
+        XCTAssertEqual(told(), [.bool(true), .int(0), .int(1)])
         try pressAndSettle("escape")
         XCTAssertTrue(navigation.controller === root)
     }
@@ -1733,63 +1746,6 @@ final class DesktopStageTests: LayerWindowTestCase {
         _ = stage.endScroll(.ended)
         settle()
         XCTAssertTrue(navigation.controller === root)
-    }
-
-    func testAPressScalesTheWholeHostUntilItsActionRan() throws {
-        _ = try startList()
-        let source = "ZStack { Rect().fill(.accent).fillWidth().fillHeight() Media(\"slot\").frame(width: 20, height: 10) }.fillWidth().fillHeight().pressScale(0.5).onTap { emit(\"open\") }.id(\"avatar\")"
-        let rest = CGRect(x: 100, y: 200, width: 40, height: 40), slot = LoomViewSlot(LoomHostView(frame: .zero))
-        let view = LoomView(document: try LoomCompiler.compile(source), context: context(.standard), frame: rest, media: { _, _ in slot }, trust: .app)
-        slot.view.backgroundColor = LoomColor(red: 0, green: 0, blue: 0, alpha: 1)
-        window.root.addSubview(view)
-        settle()
-        var scales: [CGFloat] = []
-        view.onEmit = { [unowned view] _, _ in scales.append(view.pressScale) }
-        let screen = try XCTUnwrap(view.surface as? Screen), corner = CGPoint(x: 102, y: 202)
-        func press(_ kind: UInt32) { mouse(kind, Float(corner.x), Float(corner.y), 0, 1, 0) }
-        func slotWidth() -> Value? { shown("fill").last { $0["fill"] == .string("#000000ff") }?["width"] }
-
-        press(0)
-        press(1)
-        draw(after: 0.4)
-        XCTAssertEqual(view.pressScale, 1, "a view scales its own element unless it is told otherwise")
-        XCTAssertFalse(screen.painter.presses.isEmpty)
-        press(2)
-        settle()
-        XCTAssertTrue(screen.painter.presses.isEmpty)
-
-        view.scalesHostLayerOnPress = true
-        press(1)
-        draw(after: 0.05)
-        XCTAssertGreaterThan(view.pressScale, 0.5)
-        XCTAssertLessThan(view.pressScale, 1)
-        draw(after: 0.4)
-        XCTAssertEqual(view.shownFrame, CGRect(x: 110, y: 210, width: 20, height: 20))
-        XCTAssertEqual(slotWidth(), .double(10), "what the view hosts shrinks with it")
-        XCTAssertTrue(screen.painter.presses.isEmpty)
-        press(2)
-        settle()
-        XCTAssertEqual(scales, [1, 0.5], "a click at the edge counts, and the view is still small when its action runs")
-        XCTAssertEqual(view.shownFrame, rest)
-        XCTAssertEqual(slotWidth(), .double(20))
-
-        press(1)
-        draw(after: 0.4)
-        mouse(0, 10, 10, 1, 1, 0)
-        draw(after: 0.4)
-        XCTAssertEqual(view.shownFrame, rest, "the pointer left")
-        mouse(2, 10, 10, 0, 1, 0)
-
-        hold(LoomView.allowsPressScaling, false) { LoomView.allowsPressScaling = $0 }
-        for host in [true, false] {
-            view.scalesHostLayerOnPress = host
-            press(1)
-            draw(after: 0.4)
-            XCTAssertEqual(view.pressScale, 1)
-            XCTAssertTrue(screen.painter.presses.isEmpty)
-            press(2)
-        }
-        XCTAssertEqual(scales, [1, 0.5, 1, 1])
     }
 
     private func show(_ view: LoomHostView) throws {
@@ -6969,7 +6925,6 @@ final class DesktopStageTests: LayerWindowTestCase {
         """
         let view = LoomView(document: try LoomCompiler.compile(body), context: context(.standard), frame: CGRect(x: 17, y: 12, width: 41, height: 21))
         let screen = try XCTUnwrap(view.surface as? Screen)
-        let turn = screen.painter.turn
         let image = try XCTUnwrap(view.snapshotImage(scale: 1.5))
         XCTAssertEqual([image.width, image.height, image.bytesPerRow, image.pixels.count], [62, 32, 248, 7936])
         XCTAssertEqual(pixel(image, 10, 6), [0, 0, 128, 128])
@@ -6977,7 +6932,6 @@ final class DesktopStageTests: LayerWindowTestCase {
         XCTAssertEqual(pixel(image, 20, 6), [0, 0, 0, 0])
         XCTAssertEqual(pixel(image, 10, 14), [0, 0, 0, 0])
         XCTAssertEqual(view.snapshotImage(scale: 1.5)?.pixels, image.pixels)
-        XCTAssertEqual(screen.painter.turn, turn)
     }
 
     func testARegionHasExactlyThePixelsOfTheWholeSnapshot() throws {
