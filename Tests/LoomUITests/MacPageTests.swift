@@ -4312,6 +4312,37 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(moves, [false])
     }
 
+    func testAMovingPictureOfADirectPagePlaysAndTellsItsPageAsOnTheOriginalPage() throws {
+        let old = (LoomFrames.source, LoomFrameClock.assumeVisible, LoomFramesLayer.reducesMotion), source = Frames()
+        defer { (LoomFrames.source, LoomFrameClock.assumeVisible, LoomFramesLayer.reducesMotion) = old }
+        (LoomFrames.source, LoomFrameClock.assumeVisible, LoomFramesLayer.reducesMotion) = (source, true, { false })
+        let document = try LoomCompiler.compile("""
+            state told = []
+            VStack(spacing: 400) {
+                Media("frames:seen:once").frame(width: 20, height: 20).onChange { told = told + ["seen " + newValue.event] }.id("seen")
+                Media("frames:below:once").frame(width: 20, height: 20).onChange { told = told + ["below " + newValue.event] }.id("below")
+            }.frame(width: 80, height: 440, alignment: .topLeading)
+            """, trust: .app)
+        var heard: [[String]] = []
+        for original in [true, false] {
+            let app = LoomApplicationPage(id: "frames", document: document, context: context(.light, original ? "off" : nil), initialState: [:],
+                                          frame: CGRect(x: 0, y: 0, width: 80, height: 80), trust: .app)
+            let window = window(CGRect(x: 0, y: 0, width: 80, height: 80), app.platformView)
+            defer { app.page?.close(); window.close() }
+            XCTAssertEqual(app.platformView is LoomMacPageView, !original)
+            app.startSources()
+            app.platformView.updateNow()
+            var told: [String] { app.platformView.value(of: "told")?.asList?.compactMap(\.asString) ?? [] }
+            let limit = Date(timeIntervalSinceNow: 5)
+            while !told.contains("seen end"), Date() < limit {
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
+                app.platformView.updateNow()
+            }
+            heard.append(told.filter { $0.hasPrefix("seen") || $0 == "below end" })
+        }
+        XCTAssertEqual(heard, [["seen load", "seen end"], ["seen load", "seen end"]])
+    }
+
     func testADirectPageNeverCutsWhatStandsOutsideItsFrame() throws {
         let app = LoomApplicationPage(id: "outside", document: try LoomCompiler.compile("Rect().fill(.accent).fillWidth().fillHeight()"), context: context(.light, "outside"),
                                       initialState: [:], frame: CGRect(x: 40, y: 40, width: 60, height: 60), trust: .app)
@@ -4326,6 +4357,14 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertFalse(host.clipsToBounds)
         XCTAssertEqual(host.layer?.masksToBounds, false)
     }
+}
+
+private final class Frames: LoomFrameSource {
+    func open(_ key: String, reply: @escaping @Sendable (LoomFrameInfo?) -> Void) { reply(LoomFrameInfo(width: 8, height: 8, frames: 4, rate: 30)) }
+    func frames(_ key: String, first: Int, count: Int, step: Int, width: Int, height: Int, reply: @escaping @Sendable (LoomFrameBytes?) -> Void) {
+        reply(LoomFrameBytes(rowBytes: width * 4, data: [UInt8](repeating: 255, count: width * 4 * height * count)))
+    }
+    func close(_ key: String) {}
 }
 
 private final class HostField: LoomNativeTextInput {

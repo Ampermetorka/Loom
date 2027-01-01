@@ -155,6 +155,7 @@ package final class LoomMacPageView: LoomTextInputView, LoomRuntimeDelegate, Loo
             self?.thumbLenses.drop(all: false)
             self?.finishPresentedShaders()
             self?.reportScroll()
+            self?.playPictures()
             self?.tooltips?.wait()
         }
         display.wantsFrames = { [weak self] in self?.setFrames($0) }
@@ -254,6 +255,11 @@ package final class LoomMacPageView: LoomTextInputView, LoomRuntimeDelegate, Loo
                     if previous == nil {
                         element.renderObject = hosted
                         hosted.mount(in: self)
+                    }
+                    (hosted as? LoomHostedPlaybackLayer)?.onPlaybackEvent = { [weak self] event in
+                        guard let self, self.page?.closed == false else { return }
+                        session.pageSession?.send([.int(3), .int(Int(instance)), .int(36), .list([event])])
+                        needsLayout = true
                     }
                     LoomHostedLayersPlan.syncLayer(hosted, element: element, bounds: CGRect(origin: .zero, size: frame.size),
                         previousSize: previous?.layer.bounds.size, scale: text.scale, space: LoomRasterSpace.of(window), theme: text.theme)
@@ -830,6 +836,7 @@ package final class LoomMacPageView: LoomTextInputView, LoomRuntimeDelegate, Loo
         if mounted {
             finishPresentedShaders()
             reportScroll()
+            playPictures()
             if reveal != nil { noteReveal() }
             tooltips?.wait()
             session.retirePageRows()
@@ -1057,6 +1064,17 @@ package final class LoomMacPageView: LoomTextInputView, LoomRuntimeDelegate, Loo
             if plays != wasPlaying { control.setPlayable(plays) }
         }
         playing = shown
+        playPictures()
+    }
+    private func playPictures() {
+        guard let layer, session.document.has(.media) else { return }
+        let isActive = window?.isForeground == true && !isHiddenOrHasHiddenAncestor, visible = isActive ? layer.convert(visibleRect, to: content) : .null
+        func sync(_ element: Element) {
+            guard let hosted = element.renderObject as? LoomHostedLayer, hosted.playsMedia else { return }
+            hosted.setPlayable(FlatLevels.overlaps(hosted.layer.convert(hosted.layer.bounds, to: content), visible))
+        }
+        for mount in slots.mounts.values { sync(mount.element) }
+        for element in artworks.values { sync(element) }
     }
 
     private func mountSlots(again: Bool = false) -> Bool {

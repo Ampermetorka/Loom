@@ -216,6 +216,13 @@ package extension LoomPageHolder {
                     LoomNativeControlChange.submit(text, of: element, in: session, field: secretInputs[element.style.secretField]?.field)
                 }
             }
+            if existing == nil, let player = control as? LoomMediaPlaybackControl {
+                player.onPlaybackEvent = { [weak self, weak player] event in
+                    guard let self, let player, page?.closed == false, let element = slots.mounts.values.first(where: { $0.element.renderObject === player })?.element,
+                          let change = element.style.onChange else { return }
+                    session.perform(action: change, on: element, arguments: [event])
+                }
+            }
             made = control
             element.renderObject = control
             let place = element.frame, last = existing == nil ? nil : shown.removeValue(forKey: id)
