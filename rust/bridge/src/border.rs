@@ -4112,10 +4112,6 @@ control_calls! {
     fn loom_paging_handle(id:u64,copy:bool,phase:u64,momentum:u64,dx:f64,dy:f64,time:f64,inverted:bool,answer:u8,frame:scroll::PagingFrame) -> scroll::PagingStep = Default::default(), scroll::paging_handle(id,copy,phase,momentum,dx,dy,time,inverted,answer,frame);
 }
 
-control_calls! {
-    fn loom_swipe_target(page:u64,x:f64,y:f64,row:bool,slide:crate::page::Slide) -> u64 = u64::MAX, crate::page::swipe_target(page,x,y,row,slide).unwrap_or(u64::MAX);
-}
-
 numbers!(find_text::Line);
 
 #[unsafe(no_mangle)]

@@ -1290,7 +1290,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
             return .list([.int(Int(key >> 8)), .string(name)])
         }
         var visible = Set<ObjectIdentifier>()
-        guard !players.isEmpty, !rect.isEmpty, var answer = observe([.string("visiblePlayback"), .list(players), .double(rect.minX), .double(rect.minY), .double(rect.width), .double(rect.height), .int(Int(slide.instance)), .double(slide.distance)]) else { return visible }
+        guard !players.isEmpty, !rect.isEmpty, var answer = observe([.string("visiblePlayback"), .list(players), .double(rect.minX), .double(rect.minY), .double(rect.width), .double(rect.height)] + slideArgs) else { return visible }
         while let key = answer.integer(8), let slot = drawn[key << 8 | UInt64(LoomMacResource.media.rawValue)] { visible.insert(ObjectIdentifier(slot.layer)) }
         return visible
     }
@@ -1462,7 +1462,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
     }
 
     private var jumps: [ObjectIdentifier: (animation: CABasicAnimation, layers: [CALayer])] = [:]
-    private var slide: LoomPageSlide { slid.map { .init(distance: shown, instance: UInt32($0)) } ?? .init() }
     private var slideArgs: [Value] { slid.flatMap { shown != 0 && shown.isFinite ? [.int($0), .double(shown)] : nil } ?? [.null, .double(0)] }
     func blocksWheel(_ p: CGPoint, paging: Bool) -> Bool { page?.observe([.string("wheelBlocked"), .double(p.x), .double(p.y), .bool(paging)] + slideArgs)?.firstFlag == true }
     var heldSegmentEvents: [NSEvent] = []
@@ -1502,15 +1501,13 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
     private var lentRows: [UInt64: LentRow] = [:], recentRows: [Element] = [], sweepAt = 32
     func target(of input: LoomPageInput, at p: CGPoint) -> Element? {
         guard let page else { return nil }
-        let point = view.projectedPoint(fromView: p), query: [Value]? = switch input {
+        let point = view.projectedPoint(fromView: p), query: [Value] = switch input {
         case .scroll: [.string("wheelHandler"), .double(point.x), .double(point.y)] + slideArgs
-        case .swipe, .reveal: nil
+        case .swipe: [.string("swipeHandler"), .double(point.x), .double(point.y)] + slideArgs
         case .magnify, .rotate: [.string("pinchHandler"), .double(point.x), .double(point.y), .bool(input == .rotate)] + slideArgs
         }
-        var reply = query.flatMap { page.observe($0) }
-        let target = query == nil ? loom_swipe_target(page.id, point.x, point.y, input == .reveal, slide) : reply?.integer(8) ?? .max
-        guard target != .max else { return nil }
-        if input != .reveal, let own = namedElement(target) { return own }
+        guard var reply = page.observe(query), let target = reply.integer(8) else { return nil }
+        if let own = namedElement(target) { return own }
         return lendRow([.int(Int(target >> 32)), .int(Int(UInt32(truncatingIfNeeded: target)))])
     }
     func lentIdentity(_ e: Element) -> UInt64? { lentRows.first { $0.value.row === e }?.key }

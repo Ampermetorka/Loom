@@ -2232,13 +2232,14 @@ pub(crate) fn element_into(id: u64, instance: u32, dst: &mut [u8]) -> LoomBridge
 #[cfg(test)]
 pub use loom_runtime::controls::segments_wheel::SegmentStep;
 
+#[cfg(test)]
 #[derive(Clone, Copy, Default)]
-#[repr(C)]
 pub struct Slide {
     distance: f64,
     instance: u32,
 }
 
+#[cfg(test)]
 impl Slide {
     pub(crate) fn scroll(self) -> Option<loom_runtime::page::Scroll> {
         (self.distance != 0. && self.distance.is_finite())
@@ -2276,26 +2277,28 @@ pub(crate) fn turn_segments(
         .ok()
 }
 
-pub(crate) fn swipe_target(id: u64, x: f64, y: f64, row: bool, slide: Slide) -> Option<u64> {
-    wheel_target(id, x, y, Some(row), slide)
+#[cfg(test)]
+fn handler(id: u64, question: &str, x: f64, y: f64, slide: Slide) -> Option<u64> {
+    let (scroll, distance) = slide.query_args();
+    let bytes = queries::query(id, &[Input::Text(question), Input::Double(x), Input::Double(y), scroll, Input::Double(distance)])?;
+    Some(u64::from_le_bytes(bytes.try_into().ok()?))
 }
 
-fn wheel_target(id: u64, x: f64, y: f64, swipe: Option<bool>, slide: Slide) -> Option<u64> {
-    #[cfg(test)]
-    if swipe.is_none() {
-        let (scroll, distance) = slide.query_args();
-        let bytes = queries::query(id, &[Input::Text("wheelHandler"), Input::Double(x), Input::Double(y), scroll, Input::Double(distance)])?;
-        return Some(u64::from_le_bytes(bytes.try_into().ok()?));
-    }
+#[cfg(test)]
+fn swipe_target(id: u64, x: f64, y: f64, slide: Slide) -> Option<u64> {
+    handler(id, "swipeHandler", x, y, slide)
+}
+
+#[cfg(test)]
+fn wheel_target(id: u64, x: f64, y: f64, slide: Slide) -> Option<u64> {
+    handler(id, "wheelHandler", x, y, slide)
+}
+
+#[cfg(test)]
+fn strip_target(id: u64, x: f64, y: f64) -> Option<u32> {
     let handle = find::<PageHandle>(id)?;
     let mut guard = handle.try_lock().ok()?;
-    let page = &mut guard.as_mut()?.page;
-    let point = loom_runtime::controls::Point { x, y };
-    let index = match swipe {
-        Some(row) => page.swipe_target(point, row, slide.scroll()),
-        None => page.wheel_handler(point, slide.scroll()),
-    }.ok()??;
-    element_name(page, index)
+    guard.as_mut()?.page.swipe_target(loom_runtime::controls::Point { x, y }, true, None).ok()?
 }
 
 #[cfg(test)]
@@ -2331,11 +2334,11 @@ VStack(spacing: 0) {
     Rect().frame(width: 80, height: 40).onSwipe { n += direction }
     Rect().frame(width: 80, height: 40).onSwipe { n += direction }.disabled(true)
 }"##);
-    assert!(swipe_target(id, 210., 640., true, Slide::default()).is_some());
-    assert!(swipe_target(id, 210., 640., false, Slide::default()).is_none());
-    assert!(swipe_target(id, 210., 680., false, Slide::default()).is_some());
-    assert!(swipe_target(id, 210., 680., true, Slide::default()).is_none());
-    assert!(swipe_target(id, 210., 720., false, Slide::default()).is_none());
+    assert!(strip_target(id, 210., 640.).is_some());
+    assert!(swipe_target(id, 210., 640., Slide::default()).is_none());
+    assert!(swipe_target(id, 210., 680., Slide::default()).is_some());
+    assert!(strip_target(id, 210., 680.).is_none());
+    assert!(swipe_target(id, 210., 720., Slide::default()).is_none());
     assert!(crate::free(id));
 }
 
@@ -2373,9 +2376,9 @@ ScrollView {
         let shown = |found: &dyn Fn(f64) -> bool| (0..12).map(|row| f64::from(row) * 40. + 10.).filter(|&y| found(y)).collect::<Vec<_>>();
         [
             shown(&|y| hit(y, slide) == inner),
-            shown(&|y| swipe_target(id, 80., y, false, slide).is_some()),
+            shown(&|y| swipe_target(id, 80., y, slide).is_some()),
             shown(&|y| segment_hit(id, 80., y, slide).is_some()),
-            shown(&|y| wheel_target(id, 80., y, None, slide).is_some()),
+            shown(&|y| wheel_target(id, 80., y, slide).is_some()),
             shown(&|y| wheel_blocked(id, 80., y, false, slide).unwrap()),
         ]
     };
@@ -5056,7 +5059,7 @@ ScrollView { List(spacing: 0) {
     let next = found(30., 60., false).unwrap();
     assert_eq!(next >> 32, first >> 32);
     assert_ne!(next, first);
-    assert_eq!(swipe_target(id, 120., 20., false, Slide::default()), None);
+    assert_eq!(swipe_target(id, 120., 20., Slide::default()), None);
     assert!(crate::free(id));
     let plain = motion_tests::test_page("Rect().frame(width: 60, height: 40)");
     assert_eq!(pinch_handler(plain, 30., 20., false, Slide::default()), None);
@@ -5070,9 +5073,9 @@ VStack(spacing: 0) {
     Rect().frame(width: 80, height: 40).onScroll { n += 1 }
     Rect().frame(width: 80, height: 40).onScroll { n += 1 }.disabled(true)
 }"#);
-    assert!(wheel_target(id, 210., 660., None, Slide::default()).is_some());
-    assert!(wheel_target(id, 210., 700., None, Slide::default()).is_none());
-    assert!(wheel_target(id, 210., 660., Some(false), Slide::default()).is_none());
+    assert!(wheel_target(id, 210., 660., Slide::default()).is_some());
+    assert!(wheel_target(id, 210., 700., Slide::default()).is_none());
+    assert!(swipe_target(id, 210., 660., Slide::default()).is_none());
     assert!(crate::free(id));
 }
 

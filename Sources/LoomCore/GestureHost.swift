@@ -47,7 +47,7 @@ package struct LoomGestureState {
 }
 
 package enum LoomPageGesture: Int { case pinch = 16, dragBegin, dragMove, dragEnd }
-package enum LoomPageInput { case scroll, swipe, reveal, magnify, rotate }
+package enum LoomPageInput { case scroll, swipe, magnify, rotate }
 
 package protocol LoomInputPage: AnyObject {
     var monitorsPinches: Bool { get }

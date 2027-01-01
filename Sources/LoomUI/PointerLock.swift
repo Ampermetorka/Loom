@@ -204,8 +204,8 @@ extension LoomView {
             hasScrollAtPoint: scrollHandler(at: p) != nil,
             hasSwipeAtPoint: swipeTarget(at: p) != nil,
             hasPinchHandlers: hearsPinches,
-            hasMagnifyAtPoint: pinchTarget(.magnify, at: p) != nil,
-            hasRotateAtPoint: pinchTarget(.rotate, at: p) != nil
+            hasMagnifyAtPoint: type == .magnify && pinchTarget(.magnify, at: p) != nil,
+            hasRotateAtPoint: type == .rotate && pinchTarget(.rotate, at: p) != nil
         ) != 0
     }
 
