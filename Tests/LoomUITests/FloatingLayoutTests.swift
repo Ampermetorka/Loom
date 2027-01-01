@@ -171,9 +171,9 @@ final class FloatingLayoutTests: XCTestCase {
         frame.set(["shown": .bool(false)])
         XCTAssertNil(container())
         XCTAssertTrue(host.superview === page)
+        XCTAssertTrue(host.element === original)
         frame.set(["shown": .bool(true)])
         let replacement = try XCTUnwrap(container())
-        XCTAssertFalse(replacement === original)
         XCTAssertTrue(host.element === original)
 
         frame.isMorphing = false

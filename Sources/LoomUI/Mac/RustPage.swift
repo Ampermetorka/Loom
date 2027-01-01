@@ -2548,7 +2548,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
         return Self.adoptFrame(view.runtime.root, &reader) && reader.isAtEnd
     }
 
-    func frame(of id: String) -> CGRect? { id.isEmpty ? nil : openingFrame(id) ?? page?.pageRect(id, false, true) }
+    func frame(of id: String) -> CGRect? { flushPendingSync(); return id.isEmpty ? nil : openingFrame(id) ?? page?.pageRect(id, false, true) }
     func rect(of id: String, skipHidden: Bool) -> CGRect? {
         guard isLive, !isWorking, !id.isEmpty else { return nil }
         return openingFrame(id) ?? page?.pageRect(id, skipHidden, false, slide: liveSlide())
