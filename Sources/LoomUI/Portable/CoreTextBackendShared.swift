@@ -511,9 +511,9 @@ public final class LoomCoreTextBackend {
 
 extension LoomCoreTextBackend.Label: LoomParagraphText {
     public func layParagraph(ask: LoomLabelAsk, options: LoomBlockOptions, blocks: [LoomLayoutBlock],
-                             wants: [LoomLabelWant], mark: (_ at: Int) -> LoomShapedLine) -> LoomParagraphFlow? {
+                             mark: (_ at: Int) -> LoomShapedLine) -> LoomParagraphFlow? {
         #if LOOM_PORTABLE && !canImport(CoreText)
-        return paragraphText.layParagraph(ask: ask, options: options, blocks: blocks, wants: wants, mark: mark)
+        return paragraphText.layParagraph(ask: ask, options: options, blocks: blocks, mark: mark)
         #else
         guard let laid = LoomTypesetter.Breaker(storage, offset: 100).lay(ask, options: [options], blocks: blocks,
                                                                           makeMark: { at, _ in mark(at) }) else { return nil }

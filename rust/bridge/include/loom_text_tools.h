@@ -109,24 +109,18 @@ CFArrayRef _Nullable loom_label_stacked(CFAttributedStringRef _Nonnull text, CFT
                                         LoomStacked *_Nonnull found) CF_RETURNS_RETAINED;
 #endif
 #endif
-typedef struct { double primary, secondary; } LoomLabelCaret;
-typedef struct { double min, max; bool found; } LoomLabelExtent;
-typedef struct { LoomLabelCaret from, to; LoomLabelExtent extent; } LoomLabelSpot;
-typedef struct { intptr_t location, length; bool ink; } LoomLabelWant;
-typedef struct { size_t line, want; LoomLabelSpot spot; } LoomWantedSpot;
 typedef struct {
     double width, turnedWidth, height, boxWidth;
-    size_t lines, glyphs, runs, boxes, spots;
+    size_t lines, glyphs, runs, boxes;
     intptr_t wantedStart, wantedLength, markAt;
     bool laid, truncated, wantsMark, markStyled, isShort, hasSource;
     LoomClusterWidths keeps;
 } LoomLabelLay;
 LoomLabelLay loom_label_lay(uint64_t text, LoomLabelAsk ask, LoomLabelMark mark, const LoomBlockOptions *_Nullable options, size_t described,
-                            const LoomLayoutBlock *_Nullable blocks, size_t total, const LoomLabelWant *_Nullable wants, size_t wantCount,
+                            const LoomLayoutBlock *_Nullable blocks, size_t total,
                             intptr_t wantedStart, intptr_t wantedLength, const LoomLabelLetter *_Nullable letters, size_t count,
                             LoomLabelRow *_Nullable rows, size_t rowRoom, LoomPlacedGlyph *_Nullable placed, size_t places,
-                            LoomLabelRun *_Nullable runs, size_t runRoom, LoomBlockBackdrop *_Nullable boxes, size_t boxRoom,
-                            LoomWantedSpot *_Nullable spots, size_t spotRoom);
+                            LoomLabelRun *_Nullable runs, size_t runRoom, LoomBlockBackdrop *_Nullable boxes, size_t boxRoom);
 
 #define LOOM_TEXT_SAVE 1u
 #define LOOM_TEXT_CONFIGURE 2u

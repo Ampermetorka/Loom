@@ -290,10 +290,9 @@ public final class LoomClusterBreaker {
         package let lines: [LoomClusterLine]
         package let source: LoomClusterLine?
         package let boxes: [LoomBlockBackdrop]
-        package let spots: [LoomWantedSpot]
     }
 
-    package func lay(_ ask: LoomLabelAsk, options: [LoomBlockOptions] = [], blocks: [LoomLayoutBlock] = [], wants: [LoomLabelWant] = [],
+    package func lay(_ ask: LoomLabelAsk, options: [LoomBlockOptions] = [], blocks: [LoomLayoutBlock] = [],
                      rows rowCount: Int, places: Int, initialMark: LoomClusterLine? = nil, keeping previous: Laid? = nil,
                      mark: (_ at: Int, _ styled: Bool) -> LoomClusterLine? = { _, _ in nil }) -> Laid? {
         var rows = [LoomLabelRow](repeating: LoomLabelRow(), count: ask.above + rowCount)
@@ -301,14 +300,13 @@ public final class LoomClusterBreaker {
         var placed = [LoomPlacedGlyph](repeating: LoomPlacedGlyph(), count: places)
         var runs = [LoomLabelRun](repeating: LoomLabelRun(), count: places)
         var boxes = [LoomBlockBackdrop](repeating: LoomBlockBackdrop(), count: blocks.count)
-        var spots = [LoomWantedSpot](repeating: LoomWantedSpot(), count: wants.count)
         var wanted = NSRange(), letters: [LoomLabelLetter] = []
         var marked = initialMark
         var answer = LoomLabelLay()
         while true {
             let held = LoomLabelMark(id: marked?.breaker.id ?? 0, start: marked?.characterRange.location ?? 0, length: marked?.characterRange.length ?? 0)
-            answer = call { loom_label_lay($0, ask, held, options, options.count, blocks, blocks.count, wants, wants.count, wanted.location, wanted.length, letters, letters.count,
-                                           &rows, rows.count, &placed, placed.count, &runs, runs.count, &boxes, boxes.count, &spots, spots.count) }
+            answer = call { loom_label_lay($0, ask, held, options, options.count, blocks, blocks.count, wanted.location, wanted.length, letters, letters.count,
+                                           &rows, rows.count, &placed, placed.count, &runs, runs.count, &boxes, boxes.count) }
             let next = NSRange(location: answer.wantedStart, length: answer.wantedLength)
             if next.length > 0, next != wanted {
                 wanted = next
@@ -319,12 +317,11 @@ public final class LoomClusterBreaker {
                 if rows.count < ask.above + answer.lines {
                     rows.append(contentsOf: repeatElement(LoomLabelRow(), count: ask.above + answer.lines - rows.count))
                 }
-                if places > 0 || !wants.isEmpty || marked != nil {
+                if places > 0 || marked != nil {
                     placed = [LoomPlacedGlyph](repeating: LoomPlacedGlyph(), count: answer.glyphs)
                     runs = [LoomLabelRun](repeating: LoomLabelRun(), count: answer.runs)
                 }
                 boxes = [LoomBlockBackdrop](repeating: LoomBlockBackdrop(), count: answer.boxes)
-                spots = [LoomWantedSpot](repeating: LoomWantedSpot(), count: answer.spots)
             } else {
                 break
             }
@@ -333,7 +330,7 @@ public final class LoomClusterBreaker {
         let styles = marked.map { text.styles + $0.styles } ?? text.styles
         var glyph = 0, run = 0
         let found = rows.prefix(ask.above + answer.lines)
-        let drawn = places == 0 && wants.isEmpty && marked == nil ? found.prefix(0) : found
+        let drawn = places == 0 && marked == nil ? found.prefix(0) : found
         var allLines = drawn.dropFirst(ask.above).map { row -> LoomClusterLine in
             defer { (glyph, run) = (glyph + row.glyphs, run + row.runs) }
             if row.isMark, let marked { return marked }
@@ -345,7 +342,7 @@ public final class LoomClusterBreaker {
         if let previous { allLines.insert(contentsOf: previous.lines.prefix(ask.above), at: 0) }
         let shownRows = answer.hasSource ? found.dropLast() : found
         return Laid(answer: answer, rows: shownRows, lines: allLines, source: sourceLine,
-                    boxes: Array(boxes.prefix(answer.boxes)), spots: Array(spots.prefix(answer.spots)))
+                    boxes: Array(boxes.prefix(answer.boxes)))
     }
 
     public func rest(at start: Int) -> LoomClusterLine { line(at: start, count: length - start) }
@@ -480,15 +477,15 @@ extension LoomClusterText: LoomParagraphText {
     public func ellipsis(font: LoomFont, color: LoomColor) -> LoomClusterLine { mark("…", font: font, color: color) }
 
     public func layParagraph(ask: LoomLabelAsk, options: LoomBlockOptions, blocks: [LoomLayoutBlock],
-                             wants: [LoomLabelWant], mark: (_ at: Int) -> LoomClusterLine) -> LoomParagraphFlow? {
+                             mark: (_ at: Int) -> LoomClusterLine) -> LoomParagraphFlow? {
         let rowCount = options.limit > 0 ? options.limit : max(1, min(length, 64))
-        guard let laid = breaker().lay(ask, options: [options], blocks: blocks, wants: wants, rows: rowCount, places: length + 8,
+        guard let laid = breaker().lay(ask, options: [options], blocks: blocks, rows: rowCount, places: length + 8,
                                        mark: { at, _ in mark(at) }) else { return nil }
         let rows = zip(laid.lines, laid.rows).map { line, row in
             LoomParagraphFlow.Row(line: line, location: row.location, length: row.length, x: CGFloat(row.x), y: CGFloat(row.y), boxed: row.boxed)
         }
         return LoomParagraphFlow(rows: rows, boxes: laid.boxes, width: CGFloat(laid.answer.width), turnedWidth: CGFloat(laid.answer.turnedWidth),
-                                 height: CGFloat(laid.answer.height), boxWidth: CGFloat(laid.answer.boxWidth), truncated: laid.answer.truncated, spots: laid.spots)
+                                 height: CGFloat(laid.answer.height), boxWidth: CGFloat(laid.answer.boxWidth), truncated: laid.answer.truncated)
     }
 
     public func foregroundColor(at location: Int, effectiveRange: inout NSRange) -> LoomColor? {

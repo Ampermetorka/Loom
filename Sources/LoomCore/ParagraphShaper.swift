@@ -35,7 +35,7 @@ struct LoomParagraphShaper {
         var ask = LoomLabelAsk()
         (ask.length, ask.width, ask.reserve) = (-1, Double(width), Double(options.cutouts.bottomTrailing?.width ?? 0))
         ask.truncation = options.truncation == .middle ? 1 : options.truncation == .start ? 2 : 0
-        if let laid = paragraph.shaped.layParagraph(ask: ask, options: config, blocks: paragraph.blocks.items, wants: [], mark: { at in
+        if let laid = paragraph.shaped.layParagraph(ask: ask, options: config, blocks: paragraph.blocks.items, mark: { at in
             paragraph.label.ellipsis(font: font, color: options.truncationColor ?? visibleColor(near: at))
         }) {
             result.truncated = laid.truncated

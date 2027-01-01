@@ -3,7 +3,7 @@
 use crate::find;
 use loom_render::text::{
     block_layout::{Backdrop, Block, Options},
-    label::{Ask, Label, Letter, Line, Mark, Missing, Row, Want, Wanted, WantedSpot},
+    label::{Ask, Label, Letter, Line, Mark, Missing, Row, Wanted},
     line_fit::Widths,
     line_geometry::{self, Placed, Run},
 };
@@ -19,7 +19,6 @@ pub struct Lay {
     pub glyphs: usize,
     pub runs: usize,
     pub boxes: usize,
-    pub spots: usize,
     pub wanted_start: isize,
     pub wanted_length: isize,
     pub mark_at: isize,
@@ -43,12 +42,6 @@ pub struct Marked {
 pub struct Blocks<'a> {
     pub options: Option<&'a Options>,
     pub items: &'a [Block],
-    pub wants: &'a [Want],
-}
-
-pub struct Found<'a> {
-    pub boxes: &'a mut [Backdrop],
-    pub spots: &'a mut [WantedSpot],
 }
 
 pub struct Buffers<'a> {
@@ -94,7 +87,7 @@ pub fn lay(
     blocks: Blocks,
     (wanted, letters): (Wanted, &[Letter]),
     mut buffers: Buffers,
-    out: Found,
+    boxes: &mut [Backdrop],
 ) -> Lay {
     let Some(label) = find::<Label>(id) else { return Lay::default() };
     if wanted.length > 0 {
@@ -108,17 +101,11 @@ pub fn lay(
         if buffers.rows.is_empty() {
             return Lay { laid: true, keeps, ..Default::default() };
         }
-        let draws = !buffers.placed.is_empty() || !blocks.wants.is_empty();
-        return match label.line(ask.start, ask.length, draws) {
+        return match label.line(ask.start, ask.length, !buffers.placed.is_empty()) {
             Ok(line) => {
                 let width = line.row.width;
-                let mut spots = Vec::new();
-                if !blocks.wants.is_empty() {
-                    line.spots(0, blocks.wants, &mut spots);
-                }
                 let (lines, glyphs, runs, short) = buffers.write(&[line]);
-                let short = !copied(&spots, out.spots) | short;
-                Lay { width, lines, glyphs, runs, spots: spots.len(), laid: true, short, keeps, ..Default::default() }
+                Lay { width, lines, glyphs, runs, laid: true, short, keeps, ..Default::default() }
             }
             Err(Missing::Letters(Wanted { start, length })) => {
                 Lay { wanted_start: start, wanted_length: length, ..Default::default() }
@@ -151,7 +138,7 @@ pub fn lay(
             .map(|(line, held)| Mark { line, looks: held.looks() })
             .ok_or(Missing::Mark { at, styled })
     };
-    let draws = mark.id != 0 || !buffers.placed.is_empty() || !buffers.runs.is_empty() || !blocks.wants.is_empty();
+    let draws = mark.id != 0 || !buffers.placed.is_empty() || !buffers.runs.is_empty();
     let stacked = match blocks.options {
         Some(options) => label.flow_lines(ask, options, blocks.items, draws, mark_at).map(Some),
         None => {
@@ -165,14 +152,7 @@ pub fn lay(
     match stacked {
         Ok(Some(stacked)) => {
             let (lines, glyphs, runs, short) = buffers.write(&stacked.lines);
-            let shown = stacked.lines.len().saturating_sub(usize::from(stacked.has_source));
-            let mut spots = Vec::new();
-            if !blocks.wants.is_empty() {
-                for (index, line) in stacked.lines[..shown].iter().enumerate() {
-                    line.spots(index, blocks.wants, &mut spots);
-                }
-            }
-            let short = !copied(&stacked.boxes, out.boxes) | !copied(&spots, out.spots) | short;
+            let short = !copied(&stacked.boxes, boxes) | short;
             Lay {
                 width: stacked.width,
                 turned_width: stacked.turned_width,
@@ -182,7 +162,6 @@ pub fn lay(
                 glyphs,
                 runs,
                 boxes: stacked.boxes.len(),
-                spots: spots.len(),
                 laid: true,
                 truncated: stacked.truncated,
                 has_source: stacked.has_source,

@@ -145,12 +145,11 @@ public struct LoomParagraphFlow {
     public let height: CGFloat
     public let boxWidth: CGFloat
     public let truncated: Bool
-    package let spots: [LoomWantedSpot]
 
     public init(rows: [Row], boxes: [LoomBlockBackdrop], width: CGFloat, turnedWidth: CGFloat, height: CGFloat,
-                boxWidth: CGFloat, truncated: Bool, spots: [LoomWantedSpot] = []) {
-        (self.rows, self.boxes, self.width, self.turnedWidth, self.height, self.boxWidth, self.truncated, self.spots) =
-            (rows, boxes, width, turnedWidth, height, boxWidth, truncated, spots)
+                boxWidth: CGFloat, truncated: Bool) {
+        (self.rows, self.boxes, self.width, self.turnedWidth, self.height, self.boxWidth, self.truncated) =
+            (rows, boxes, width, turnedWidth, height, boxWidth, truncated)
     }
 }
 
@@ -159,7 +158,7 @@ public protocol LoomParagraphText {
     var firstFont: LoomFont? { get }
     func ellipsis(font: LoomFont, color: LoomColor) -> LoomShapedLine
     func layParagraph(ask: LoomLabelAsk, options: LoomBlockOptions, blocks: [LoomLayoutBlock],
-                      wants: [LoomLabelWant], mark: (_ at: Int) -> LoomShapedLine) -> LoomParagraphFlow?
+                      mark: (_ at: Int) -> LoomShapedLine) -> LoomParagraphFlow?
     func foregroundColor(at location: Int, effectiveRange: inout NSRange) -> LoomColor?
     func forEachDecorationRun(in range: NSRange, _ body: (NSRange, LoomDecorationRun) -> Void)
 }

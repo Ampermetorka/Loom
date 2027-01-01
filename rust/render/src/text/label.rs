@@ -7,9 +7,7 @@ use super::{
 };
 use loom_text_tools::composed_starts;
 pub mod flow;
-mod rows;
 pub mod walk;
-pub use rows::{Spot, Want, WantedSpot};
 use std::{
     collections::HashMap,
     ops::Range,

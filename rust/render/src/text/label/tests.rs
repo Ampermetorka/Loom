@@ -267,21 +267,6 @@ fn a_label_that_keeps_its_widest_line_does_not_look_for_a_room_with_the_same_lin
 }
 
 #[test]
-fn wanted_ranges_come_back_for_each_line_that_shows_them() {
-    let text = held(&[4., 6., 5.], &[]);
-    let lines = [text.line(0, 2, true).unwrap(), text.line(2, 1, true).unwrap()];
-    let wants = [Want { location: 1, length: 2, ink: true }, Want { location: 0, length: 1, ink: false }, Want { location: 3, length: 1, ink: true }];
-    let mut found = Vec::new();
-    for (index, line) in lines.iter().enumerate() {
-        line.spots(index, &wants, &mut found);
-    }
-    let shown: Vec<_> = found.iter().map(|found| (found.line, found.want, found.spot.from.primary, found.spot.to.primary)).collect();
-    assert_eq!(shown, [(0, 0, 4., 10.), (0, 1, 0., 4.), (1, 0, 0., 5.)]);
-    assert_eq!((found[0].spot.extent.found, found[1].spot.extent.found), (true, false));
-    assert_eq!((lines[0].edge(), lines[1].edge()), (0, 2));
-}
-
-#[test]
 fn a_flow_goes_on_where_it_stopped_for_its_mark() {
     let label = held(&[10.; 6], &[]);
     let mark = held(&[2.], &[]).line(0, 1, true).unwrap();
