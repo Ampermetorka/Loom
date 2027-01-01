@@ -73,7 +73,7 @@ link(work.parent / "gpui", android.parent / "gpui")
 link(work.parent / "media", android.parent / "media")
 link(work / "src", android / "src")
 link(out / "rust", android.parents[1] / "rust")
-write(work / "Cargo.toml", '[workspace]\nmembers = ["host", "platform"]\nresolver = "3"\n')
+write(work / "Cargo.toml", (android / "Cargo.toml").read_text())
 lock = work / "Cargo.lock"
 if not lock.exists() or (android / "Cargo.lock").stat().st_mtime_ns > lock.stat().st_mtime_ns:
     shutil.copyfile(android / "Cargo.lock", lock)
