@@ -21,6 +21,7 @@ struct Player {
 
 #[derive(Default)]
 pub struct MediaPlayers {
+    pub(crate) playback: loom_bridge::PlaybackPace,
     session: u64,
     players: HashMap<u64, Player>,
     animated: Vec<AnimatedImage>,
@@ -54,6 +55,7 @@ impl Drop for MediaPlayers {
 impl MediaPlayers {
     pub fn prepare(&mut self, session: u64, images: &PageImages) {
         if self.session != session {
+            self.playback = Default::default();
             self.players.clear();
             self.timelines.clear();
             self.events.clear();
@@ -195,6 +197,7 @@ impl MediaPlayers {
     }
 
     pub fn finish_frames(&mut self) {
+        self.moves |= self.playback.held();
         if self.owner == 0 {
             frame_pictures::age();
             return;
@@ -206,6 +209,10 @@ impl MediaPlayers {
     }
 
     pub fn time(&mut self, element: u64, instance: u32, name: &str, image: u32, emits: bool) -> f64 {
+        self.time_when(element, instance, name, image, emits, |_| true)
+    }
+
+    pub fn time_when(&mut self, element: u64, instance: u32, name: &str, image: u32, emits: bool, admit: impl FnOnce(&mut loom_bridge::PlaybackPace) -> bool) -> f64 {
         let frames = loom_image_frame_count(image) as usize;
         let own = MediaSource::read(name).filter(MediaSource::controls_playback);
         let is_own = own.is_some();
@@ -224,7 +231,8 @@ impl MediaPlayers {
         if player.image == image && player.ticket != ticket {
             player.clock = MediaClock::default();
         }
-        let shown = player.clock.show(&source, timeline, self.now, self.is_active);
+        let play = !timeline.is_animated() || !source.can_advance(frames) || admit(&mut self.playback);
+        let shown = player.clock.show(&source, timeline, self.now, self.is_active && play);
         if is_own && emits {
             self.events.extend(shown.events.into_iter().map(|event| (instance, event)));
         }

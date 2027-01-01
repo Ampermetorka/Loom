@@ -17,7 +17,14 @@ pub struct MediaSlot<'a> {
     pub mode: std::borrow::Cow<'a, str>,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct ScrollClip {
+    pub edges: crate::geometry::Edges,
+    pub transform: crate::geometry::Affine,
+}
+
 pub struct PresentedMedia<'a> {
+    pub clip: Option<ScrollClip>,
     pub held: bool,
     pub layer: DisplayLayer,
     pub slot: MediaSlot<'a>,
@@ -374,19 +381,20 @@ impl<'a> PagePaint<'a> {
         drawing: &crate::drawing::Scene,
         include_held: bool,
         wanted: impl Fn(Kind) -> bool,
-        visit: impl FnMut(usize, Kind, DisplayLayer, crate::geometry::Affine, f64, bool, bool) -> Result<(), Error>,
+        mut visit: impl FnMut(usize, Kind, DisplayLayer, crate::geometry::Affine, f64, bool, bool) -> Result<(), Error>,
     ) -> Result<(), Error> {
-        self.walk_controls(layout, drawing, include_held, false, wanted, visit)
+        self.walk_controls(layout, drawing, include_held, false, wanted,
+            |index, kind, layer, transform, opacity, held, projected, _| visit(index, kind, layer, transform, opacity, held, projected))
     }
 
     pub fn visit_texts(
         &self,
         layout: &PageLayout,
         drawing: &crate::drawing::Scene,
-        mut visit: impl FnMut(DisplayLayer, crate::geometry::Affine, f64),
+        mut visit: impl FnMut(DisplayLayer, crate::geometry::Affine, f64, Option<ScrollClip>),
     ) -> Result<(), Error> {
-        self.walk_controls(layout, drawing, false, true, |kind| kind == Kind::Text, |_, _, layer, transform, opacity, _, _| {
-            visit(layer, transform, opacity);
+        self.walk_controls(layout, drawing, false, true, |kind| kind == Kind::Text, |_, _, layer, transform, opacity, _, _, clip| {
+            visit(layer, transform, opacity, clip);
             Ok(())
         })
     }
@@ -398,24 +406,26 @@ impl<'a> PagePaint<'a> {
         include_held: bool,
         texts: bool,
         wanted: impl Fn(Kind) -> bool,
-        mut visit: impl FnMut(usize, Kind, DisplayLayer, crate::geometry::Affine, f64, bool, bool) -> Result<(), Error>,
+        mut visit: impl FnMut(usize, Kind, DisplayLayer, crate::geometry::Affine, f64, bool, bool, Option<ScrollClip>) -> Result<(), Error>,
     ) -> Result<(), Error> {
         let mut transform = crate::geometry::Affine::IDENTITY;
         let mut opacity = 1.;
-        let mut stack: Vec<(usize, crate::geometry::Affine, f64)> = Vec::new();
+        let mut clip: Option<ScrollClip> = None;
+        let mut stack: Vec<(usize, crate::geometry::Affine, f64, Option<ScrollClip>)> = Vec::new();
         let mut hidden_until = 0;
         let mut projected_until = 0;
         for (index, command) in drawing.commands.iter().enumerate() {
             if !include_held && index < hidden_until {
                 continue;
             }
-            while let Some(&(end, saved_t, saved_a)) = stack.last() {
+            while let Some(&(end, saved_t, saved_a, saved_clip)) = stack.last() {
                 if end > index {
                     break;
                 }
                 stack.pop();
                 transform = saved_t;
                 opacity = saved_a;
+                clip = saved_clip;
             }
             let step = match command.step {
                 crate::drawing::Step::Content(crate::runtime::Op::Picture { frame, .. })
@@ -435,7 +445,7 @@ impl<'a> PagePaint<'a> {
                             projected_until = projected_until.max(end as usize);
                         }
                         let Some(t) = drawing.flat_turn(effect) else { continue };
-                        stack.push((end as usize, transform, opacity));
+                        stack.push((end as usize, transform, opacity, clip));
                         let next = crate::geometry::Affine {
                             a: t.a,
                             b: t.b,
@@ -450,10 +460,10 @@ impl<'a> PagePaint<'a> {
                         hidden_until = hidden_until.max(end as usize);
                     }
                     crate::drawing::Effect::Opacity(by) => {
-                        stack.push((end as usize, transform, opacity));
+                        stack.push((end as usize, transform, opacity, clip));
                         opacity *= by;
                     }
-                    crate::drawing::Effect::Clip(_) | crate::drawing::Effect::Viewport(_)
+                    crate::drawing::Effect::Clip(shell) | crate::drawing::Effect::Viewport(shell)
                         if layout
                             .layout
                             .tree
@@ -461,7 +471,9 @@ impl<'a> PagePaint<'a> {
                             .get(command.element as usize)
                             .is_some_and(|node| matches!(node.kind, Kind::Scroll | Kind::HScroll)) =>
                     {
-                        stack.push((end as usize, transform, opacity));
+                        stack.push((end as usize, transform, opacity, clip));
+                        let edges = crate::geometry::Edges::frame(transform.bounds(shell.frame));
+                        clip = Some(ScrollClip { edges: clip.map_or(edges, |outer| edges.intersect(outer.edges)), transform });
                         let offset = layout.layout.tree.offset(command.element);
                         let [x, y] = crate::clip::scroll_shift(
                             transform,
@@ -487,7 +499,7 @@ impl<'a> PagePaint<'a> {
                         ops: 0,
                     };
                     let held = index < hidden_until && !layout.prepares_entering_media();
-                    visit(index, kind, layer, transform, opacity, held, index < projected_until)?;
+                    visit(index, kind, layer, transform, opacity, held, index < projected_until, clip)?;
                 }
                 _ => {}
             }
@@ -503,9 +515,9 @@ impl<'a> PagePaint<'a> {
     ) -> Result<Vec<PresentedMedia<'a>>, Error> {
         let mut found = Vec::new();
         if let Some(drawing) = display.drawing() {
-            self.visit_controls(layout, drawing, include_held, |kind| kind == Kind::Media, |_, _, layer, transform, opacity, held, _| {
+            self.walk_controls(layout, drawing, include_held, false, |kind| kind == Kind::Media, |_, _, layer, transform, opacity, held, _, clip| {
                 if let Some(slot) = self.media_slot(&layer)? {
-                    found.push(PresentedMedia { held, layer, slot, transform, opacity });
+                    found.push(PresentedMedia { clip, held, layer, slot, transform, opacity });
                 }
                 Ok(())
             })?;
@@ -514,7 +526,7 @@ impl<'a> PagePaint<'a> {
                 let (element, instance) = (command.element, command.instance);
                 let layer = DisplayLayer { element, instance, frame, clip: frame, opacity: 0., ops: 0 };
                 if let Some(slot) = self.media_slot(&layer)? {
-                    found.push(PresentedMedia { held: false, layer, slot, transform: crate::geometry::Affine::IDENTITY, opacity: 0. });
+                    found.push(PresentedMedia { clip: None, held: false, layer, slot, transform: crate::geometry::Affine::IDENTITY, opacity: 0. });
                 }
             }
             return Ok(found);
@@ -522,6 +534,7 @@ impl<'a> PagePaint<'a> {
         for entry in self.presented_media(layout, display) {
             let (layer, slot) = entry?;
             found.push(PresentedMedia {
+                clip: Some(ScrollClip { edges: crate::geometry::Edges::frame(layer.clip), transform: crate::geometry::Affine::IDENTITY }),
                 held: false,
                 layer,
                 slot,

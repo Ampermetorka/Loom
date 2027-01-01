@@ -304,10 +304,10 @@ impl NativePage {
             };
             let emits = emits_media(snapshot, index);
             let keyed = slot.source.starts_with("frames:");
+            let admit = |pace: &mut loom_bridge::PlaybackPace| media.opacity > 0.
+                && pace.visible_playback(snapshot, element, layer.element, media.clip, media.transform.bounds(frame), &slot.source) == Some(true);
             let image = if keyed {
-                let place = media.transform.bounds(frame);
-                let in_view = media.opacity > 0. && place.x < snapshot.viewport.width && place.x + place.width > 0.
-                    && place.y < snapshot.viewport.height && place.y + place.height > 0.;
+                let in_view = admit(&mut players.playback);
                 let size = media_pixels(requested, scale);
                 let image = players.frame_picture(element, layer.instance, &slot.source, size, emits, in_view);
                 if image.id == 0 && !media.held {
@@ -328,7 +328,7 @@ impl NativePage {
             let time = if keyed || media.held || image.id == 0 {
                 0.
             } else {
-                players.time(element, layer.instance, &slot.source, image.id, emits)
+                players.time_when(element, layer.instance, &slot.source, image.id, emits, admit)
             };
             let placement = Placement::parse(mode).unwrap_or(Placement::Fit).undivided();
             let mut picture = None;
@@ -488,20 +488,18 @@ impl NativePage {
             players.finish_frames();
             return;
         }
-        let mut places = std::collections::HashMap::<u64, Vec<(loom_render::geometry::Affine, loom_render::Frame)>>::new();
+        use loom_render::{geometry::{Affine, Edges}, page_paint::ScrollClip, runtime::DisplayLayer};
+        let mut places = std::collections::HashMap::<u64, Vec<(u32, Affine, Option<ScrollClip>)>>::new();
+        let mut place = |layer: DisplayLayer, transform, opacity, clip| if opacity > 0. {
+            places.entry(snapshot.layout.identity(layer.element).0).or_default().push((layer.element, transform, clip));
+        };
         if let Some(drawing) = snapshot.display.drawing() {
-            let window = loom_render::Frame { x: 0., y: 0., width: snapshot.viewport.width, height: snapshot.viewport.height };
-            let painted = PagePaint::new(snapshot.session).visit_texts(snapshot.layout, drawing, |layer, transform, opacity| {
-                if opacity > 0. {
-                    places.entry(snapshot.layout.identity(layer.element).0).or_default().push((transform, window));
-                }
-            });
-            if painted.is_err() {
+            if PagePaint::new(snapshot.session).visit_texts(snapshot.layout, drawing, place).is_err() {
                 places.clear();
             }
         } else {
-            for layer in snapshot.display.layers.iter().filter(|layer| layer.opacity > 0.) {
-                places.entry(snapshot.layout.identity(layer.element).0).or_default().push((loom_render::geometry::Affine::IDENTITY, layer.clip));
+            for &layer in &snapshot.display.layers {
+                place(layer, Affine::IDENTITY, layer.opacity, Some(ScrollClip { edges: Edges::frame(layer.clip), transform: Affine::IDENTITY }));
             }
         }
         let mut counts = std::collections::HashMap::<u64, u64>::new();
@@ -510,18 +508,17 @@ impl NativePage {
             for reel in reels {
                 let count = counts.entry(identity).or_default();
                 *count += 1;
-                let visible = places.get(&identity).is_some_and(|places| places.iter().any(|&(transform, clip)| {
-                    let [x, y] = <[f64; 2]>::from(transform.apply(reel.frame.x, reel.frame.y));
-                    x < clip.x + clip.width && x + reel.frame.width > clip.x && y < clip.y + clip.height && y + reel.frame.height > clip.y
+                let element = identity.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ *count;
+                let play = places.get(&identity).and_then(|places| places.iter().find_map(|&(at, transform, clip)| {
+                    players.playback.visible_playback(snapshot, element, at, clip, transform.bounds(reel.frame), &reel.name)
                 }));
                 let mut handle = 0;
                 let mut tint = None;
-                if visible {
-                    let element = identity.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ *count;
+                if let Some(play) = play {
                     let pixels = |side: f64| (side * f64::from(scale)).round().max(1.) as u32;
                     let size = [pixels(reel.frame.width), pixels(reel.frame.height)];
-                    let image = players.frame_picture(element, 0, &reel.name, size, false, true);
-                    let image = if image.id == 0 { players.reserve_frame(element, &reel.name, size, scale, reel.ink, false, true) } else { image };
+                    let image = players.frame_picture(element, 0, &reel.name, size, false, play);
+                    let image = if image.id == 0 { players.reserve_frame(element, &reel.name, size, scale, reel.ink, false, play) } else { image };
                     handle = image.id;
                     let tinted = loom_render::motion::MediaSource::read(&reel.name).is_some_and(|source| source.has("tint"));
                     tint = (image.id != 0 && tinted && !image.is_inked()).then_some(reel.ink);
@@ -1100,6 +1097,7 @@ impl NativePage {
         if strict && let Some(name) = self.pictures.missing.first() {
             return Err((format!("picture {name}"), Error::Resource));
         }
+        self.players.playback.begin(self.tokens.time, snapshot, true);
         self.players.begin(self.tokens.time, active, snapshot.session.instances().iter().map(|i| i.identity.0));
         self.players.advance_images(&mut self.resources.images);
         Ok(())
@@ -4297,6 +4295,82 @@ mod tests {
         assert_eq!(symbols.each_ref().map(|frame| (frame.asks_again, frame.asked, frame.pictures.len())), [(false, 0, 2), (false, 2, 2), (false, 2, 2), (false, 2, 2)]);
         assert_eq!(pictures.each_ref().map(|frame| (frame.asks_again, frame.pictures.len())), [(true, 1), (false, 1)]);
         assert!(pictures[0].pictures == pictures[1].pictures && pictures[0].pictures.is_disjoint(&symbols[3].pictures));
+    }
+
+    #[cfg(feature = "capture")]
+    fn playback_scroll(source: &str, steps: &[(f64, f64)], arrival: Option<HostPicture>) -> Vec<(Vec<u8>, bool, f64)> {
+        use crate::desktop::media::{frame_pictures, runtime_samples};
+        use loom_render::runtime::{PageInput, Point, TimedInput, WheelPhase as Phase};
+        use loom_compiler::{Options, Trust, libraries::Libraries};
+        let options = Options { trust: Trust::App, prelude: None, libraries: &Libraries::standard(), resolver: None, source_id: None, lints: false, pixels: false };
+        let document = loom_compiler::compile(source, &options).unwrap().document.encoded().unwrap();
+        let mut rows = Rows::open(&document);
+        let samples = steps.iter().map(|&(now, dy)| {
+            crate::desktop::window::set_test_time(Some(now));
+            let event = PageInput::Wheel { point: Point { x: 50., y: 100. }, dx: 0., dy, phase: Phase::Changed,
+                momentum: Phase::None, precise: true, modifiers: 0, inverted: true };
+            let inputs = (dy != 0.).then_some(TimedInput { time: now, event });
+            let (snapshot, _) = rows.page.step_inputs(&[], inputs.as_slice(), PageSurface { now, ..window() }, &mut rows.host, |_, _, _| Default::default()).unwrap();
+            let native = &mut rows.native;
+            native.tokens.time = now;
+            if now == 1.01 && let Some(image) = arrival { READY.set(image); }
+            native.asks_at(Revision::from(&snapshot));
+            native.prepare_page(&snapshot, true, |name| now == 1. && name == "frames:scaled:loop").unwrap();
+            frame_pictures::answer_frames(2, 20);
+            let mut ids: Vec<_> = native.slots.iter().map(|(_, p)| p.handle).collect();
+            if let Some(drawing) = snapshot.display.drawing() {
+                PagePaint::new(snapshot.session).visit_texts(snapshot.layout, drawing, |layer, _, _, _| {
+                    ids.extend(native.resources.text.attachments(&layer).unwrap().iter().map(|p| p.handle));
+                }).unwrap();
+            }
+            let frames = ids.into_iter().filter(|&id| id != 0).filter_map(|id| {
+                let pixels = runtime_samples::copy(id, runtime_samples::dimensions(id))?;
+                Some(u8::from(pixels[1] == 0))
+            }).collect();
+            (frames, native.players.moves(), native.slots.iter().next().map_or(0., |(_, p)| p.time))
+        }).collect();
+        crate::desktop::window::set_test_time(None);
+        samples
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn playback_flick_holds_the_first_inline_reel_and_scaled_picture() {
+        let _guard = exclusive();
+        crate::desktop::text::tests::install_bundled();
+        for (page, gap, step) in [
+            (r#"ScrollView { List { for row in range(0, 100) key row {
+                if row == 50 { Text(spans: [["emoji": "frames:gap:loop", "text": "x"]]).font(size: 16).frame(height: 40) }
+                else { Text("plain").frame(height: 40) }
+            } } }"#, -1700., -240.),
+            (r#"ZStack { ScrollView { VStack(spacing: 0) {
+                Rect().frame(height: 180); Media("frames:scaled:loop").frame(width: 20, height: 10); Rect().frame(height: 200)
+            } }.frame(width: 50, height: 100).scale(2) }.fillWidth().fillHeight()"#, 0., -100.),
+        ] {
+            let p = playback_scroll(page, &[(1., 0.), (1.03, gap), (1.1, step), (1.101, 0.), (1.102, 0.), (1.185, 0.), (1.245, 0.), (1.26, 0.), (1.32, 0.)], None);
+            assert!(p[5].0 == [0] && p[6].0 == [0] && p[6].1 && p[8].0 == [1], "{page}: {p:?}");
+        }
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn playback_late_picture_keeps_playing_through_the_next_wheel() {
+        use crate::desktop::media;
+        let _guard = exclusive();
+        media::reset();
+        let path = safer_ffi::char_p::new(media::tests::fixture("sample.gif"));
+        let id = media::loom_image_open(path.as_ref());
+        media::tests::wait_until(|| media::loom_image_state(id) == 1);
+        READY.set(HostPicture { miss: 1, ..Default::default() });
+        loom_host_page_image_source(Some(answer));
+        let p = playback_scroll(r#"ScrollView { VStack(spacing: 0) {
+            Media("gif:late:loop").frame(width: 64, height: 48)
+            Rect().frame(height: 300)
+        } }"#, &[(1., 0.), (1.01, 0.), (1.08, -10.), (1.14, 0.)], Some(HostPicture { id, width: 64., height: 48., ..Default::default() }));
+        loom_host_page_image_source(None);
+        READY.take();
+        media::loom_image_close(id);
+        assert!(p[1].1 && p[3].2 >= 0.1, "{p:?}");
     }
 
     #[test]

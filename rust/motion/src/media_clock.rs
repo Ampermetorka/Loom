@@ -60,6 +60,10 @@ impl<'a> MediaSource<'a> {
         self.from.is_some() || self.to.is_some() || self.replay.is_some() || self.times.is_some()
     }
 
+    pub fn can_advance(&self, frames: usize) -> bool {
+        !self.has("paused") && self.range(frames).is_some_and(|range| range.0 < range.1 && self.resting(range).is_none())
+    }
+
     pub fn repeats(&self) -> bool {
         self.has("loop") || !(self.is_data || self.is_cut() || ["once", "last", "manual"].iter().any(|flag| self.has(flag)))
     }

@@ -1,6 +1,7 @@
 use super::{frame::Writer, host};
 use loom_motion::{Rect, Size, element_transition::{HostedSide, Moving}, modal::intersection, transforms::{Affine as Flat, Matrix}};
 use loom_runtime::{controls::field_capture::{is_protected_by_its_name_alone, protected_ancestor}, display::{Affine, Effect, LoopPart, MotionLimits, Step}, layout::{page::PageLayout, style::COORDINATE, tree::Kind}, identity::InstanceId, model::{ActionId, Frame, Value}, page::{Page, Scroll, ScrollMark, Snapshot}, session::{Input, Session}, values::Values};
+use loom_render::{geometry::{Affine as Shown, Edges}, page_paint::ScrollClip};
 use loom_vectors::{geometry, keyframe_mask};
 
 #[derive(Default)]
@@ -97,6 +98,123 @@ pub(super) fn is_hosted_field(page: &Snapshot<'_, '_>, at: usize) -> bool {
 }
 
 pub(super) fn is_slot(page: &Snapshot<'_, '_>, at: usize) -> bool { ancestry(page, at).is_some() }
+
+#[derive(Default)]
+pub struct PlaybackPace {
+    now: f64,
+    turn: u64,
+    budget: isize,
+    held: bool,
+    capable: Option<bool>,
+    shown: f64,
+    scrolls: loom_runtime::hashing::Map<u64, ScrollPace>,
+    players: loom_runtime::hashing::Map<u64, (u64, f64)>,
+}
+
+struct Paced {
+    element: u32,
+    rect: Edges,
+    view: Edges,
+    turn: Shown,
+    held: bool,
+    turned: bool,
+    mark: usize,
+}
+
+struct ScrollPace {
+    turn: u64,
+    offset: [f64; 2],
+    time: f64,
+    velocity: Option<[f64; 2]>,
+}
+
+impl PlaybackPace {
+    pub fn begin(&mut self, now: f64, page: &Snapshot<'_, '_>, desktop: bool) {
+        let doc = page.session.document();
+        let capable = self.capable.get_or_insert_with(|| doc.tree.properties.iter().any(|p| match (p.key, p.value) {
+            (29, loom_runtime::model::PropertyValue::Constant(Value::String(id))) => desktop || doc.constants.string(id).is_some_and(|s| s.starts_with("frames:")),
+            (29 | 170, _) => true,
+            (125, _) => desktop,
+            _ => false,
+        }));
+        if !*capable { return }
+        self.players.retain(|_, (turn, ..)| *turn == self.turn);
+        self.turn += 1;
+        if now != self.now { self.budget = 4; }
+        self.now = now;
+        self.held = false;
+        let layout = page.layout;
+        for &at in layout.scroll_elements() {
+            let p = layout.layout.tree.offset(at);
+            let next = [p.x, p.y];
+            let scroll = self.scrolls.entry(layout.identity(at).0).or_insert(ScrollPace {
+                turn: self.turn, offset: next, time: now, velocity: None,
+            });
+            scroll.turn = self.turn;
+            if scroll.offset != next {
+                let dt = now - scroll.time;
+                let old = scroll.velocity.unwrap_or_default();
+                scroll.velocity = Some(if dt < 0.15 {
+                    std::array::from_fn(|i| (old[i] + (next[i] - scroll.offset[i]) / dt.max(0.004)) / 2.)
+                } else { [0.; 2] });
+                (scroll.offset, scroll.time) = (next, now);
+            }
+        }
+        self.scrolls.retain(|_, s| s.turn == self.turn);
+    }
+
+    fn velocity(&self, layout: &PageLayout, element: u32, turn: Shown) -> Option<[f64; 2]> {
+        let parent = |at: &u32| Some(layout.layout.tree.n(*at).parent).filter(|&p| p != loom_runtime::layout::tree::NIL);
+        let [x, y] = std::iter::successors(parent(&element), parent).filter_map(|at| {
+            let scroll = self.scrolls.get(&layout.identity(at).0)?;
+            scroll.velocity.filter(|_| (0. ..0.15).contains(&(self.now - scroll.time)))
+        }).reduce(|[x, y], [a, b]| [x + a, y + b])?;
+        Some([turn.a * x + turn.c * y, turn.b * x + turn.d * y])
+    }
+
+    pub fn held(&self) -> bool { self.held }
+
+    pub(super) fn moved(&mut self, layout: &PageLayout) -> bool {
+        if self.scrolls.is_empty() { return false }
+        let shown = layout.scroll_elements().iter().map(|&at| layout.layout.tree.offset(at)).map(|p| p.x + p.y).sum();
+        std::mem::replace(&mut self.shown, shown) != shown
+    }
+
+    pub fn visible_playback(&mut self, page: &Snapshot<'_, '_>, id: u64, element: u32, clip: Option<ScrollClip>, frame: Frame, source: &str) -> Option<bool> {
+        self.decide(page.layout, id, &Self::paced(page, element, clip, frame), || is_still(source))
+    }
+
+    fn paced(page: &Snapshot<'_, '_>, element: u32, clip: Option<ScrollClip>, frame: Frame) -> Paced {
+        let window = Edges { left: 0., top: 0., right: page.viewport.width, bottom: page.viewport.height };
+        Paced {
+            element, rect: Edges::frame(frame), view: clip.map_or(window, |clip| window.intersect(clip.edges)), turn: clip.map_or(Shown::IDENTITY, |clip| clip.transform), held: false, turned: false, mark: 0,
+        }
+    }
+
+    fn decide(&mut self, layout: &PageLayout, id: u64, paced: &Paced, still: impl FnOnce() -> bool) -> Option<bool> {
+        let Paced { rect, view, .. } = *paced;
+        if !rect.intersect(view).positive() { return None }
+        if self.scrolls.is_empty() { return Some(true) }
+        let known = self.players.get_mut(&id);
+        let since = known.as_ref().map_or(0., |(_, since)| *since);
+        if let Some((turn, _)) = known && since == 0. { *turn = self.turn; return Some(true) }
+        let mut start = loom_render::text::paint::Start::default();
+        if let Some([x, y]) = self.velocity(layout, paced.element, paced.turn).filter(|_| !still()) {
+            let fast = x.hypot(y) * 0.28 > (view.right - view.left).max(view.bottom - view.top);
+            let leaves = rect.right - view.left < x * 0.25 || view.right - rect.left < -x * 0.25
+                || rect.bottom - view.top < y * 0.25 || view.bottom - rect.top < -y * 0.25;
+            start = loom_render::text::paint::start(false, true, fast || leaves, since, self.now, 0.08, self.budget);
+            self.budget = start.budget;
+        }
+        self.held |= start.held;
+        self.players.insert(id, (self.turn, if start.held { start.since } else { 0. }));
+        Some(!start.held)
+    }
+}
+
+fn is_still(source: &str) -> bool {
+    source.starts_with("frames:") && !loom_motion::MediaSource::read(source).is_some_and(|s| s.can_advance(usize::MAX))
+}
 
 pub(super) fn visible_playback(page: &mut Page<'_>, players: &[Input<'_>], viewport: Rect, slide: Option<Scroll>, w: &mut Writer) -> Option<()> {
     let mut wanted = std::collections::HashMap::new();
@@ -425,6 +543,7 @@ fn moving(page: &Snapshot<'_, '_>, now: f64) -> Option<Vec<(u32, Key)>> {
 
 #[derive(Default)]
 pub(super) struct Changes {
+    pub(super) playback: PlaybackPace,
     cursor: u64,
     records: std::collections::HashMap<u64, Vec<u8>>,
     reads: Reads,
@@ -435,10 +554,9 @@ pub(super) struct Changes {
     order: Vec<(u32, Spot)>,
 }
 
-#[derive(Clone)]
 enum Spot {
     Still,
-    Rides(Vec<usize>),
+    Rides(Vec<usize>, Option<Paced>),
     Changes,
 }
 
@@ -598,17 +716,27 @@ impl Changes {
         let asked = (kinds.iter().filter_map(|kind| if let Input::Int(kind) = kind { Some(*kind) } else { None }).collect(), still);
         let distance = self.mark.as_ref().filter(|_| !reset && follows && self.asked == asked).and_then(|mark| page.snapshot().ok()?.scrolled_since(mark));
         self.asked = asked;
-        let spots = std::mem::take(&mut self.order);
+        let mut spots = std::mem::take(&mut self.order);
         let order = if distance.is_some() { spots.iter().map(|(at, _)| (*at, Key::default())).collect() }
             else if apart { moving(&page.snapshot().ok()?, now)? }
             else { ordered(page, kinds, controls, shields)?.into_iter().map(|at| (at, Key::default())).collect() };
+        if distance.is_none() { spots.clear(); }
         let snapshot = page.snapshot().ok()?;
         self.mark = if follows { snapshot.scroll_mark() } else { None };
         let scroll = self.mark.as_ref().map(|mark| mark.scroll);
         let instances = snapshot.session.instances();
         let mut live = std::collections::HashSet::with_capacity(order.len());
-        for &(at, _) in &order {
-            if !live.insert(instances.get(at as usize)?.identity.0) { return None }
+        let mut ids = Vec::with_capacity(order.len());
+        for (rank, &(at, _)) in order.iter().enumerate() {
+            let id = instances.get(at as usize)?.identity.0;
+            if !live.insert(id) { return None }
+            ids.push(id);
+            if let Some(distance) = distance && let Some((_, Spot::Rides(_, Some(paced)))) = spots.get_mut(rank) {
+                paced.rect.top -= distance;
+                paced.rect.bottom -= distance;
+                let held = self.playback.decide(snapshot.layout, id, paced, || false).map_or(paced.held, |plays| !plays);
+                (paced.turned, paced.held) = (held != paced.held, held);
+            }
         }
         let mut removed = 0;
         w.put(&[0; 16])?;
@@ -621,34 +749,36 @@ impl Changes {
         let mut scratch = Writer(std::mem::take(&mut self.scratch));
         let (mut updated, mut keys) = (Vec::new(), Vec::new());
         let (mut total, mut ridden) = (0usize, 0u32);
-        for (rank, (at, key)) in order.into_iter().enumerate() {
-            let id = page.snapshot().ok()?.session.instances().get(at as usize)?.identity.0;
+        for ((rank, (at, key)), id) in order.into_iter().enumerate().zip(ids) {
             if apart && !reset && self.keys.get(&id) == Some(&key) { continue }
-            if let Some(distance) = distance && let Some((_, spot)) = spots.get(rank).filter(|(_, spot)| !matches!(spot, Spot::Changes)) {
-                if let Spot::Rides(sides) = spot && distance != 0. {
+            if let Some(distance) = distance && let Some((_, spot)) = spots.get_mut(rank).filter(|(_, spot)| !matches!(spot, Spot::Changes)) {
+                if let Spot::Rides(sides, paced) = &*spot && let turned = paced.as_ref().filter(|paced| paced.turned) && (turned.is_some() || distance != 0.) {
                     let record = self.records.get_mut(&id)?;
                     for &at in sides {
                         let side: &mut [u8; 8] = record.get_mut(at..at + 8)?.try_into().ok()?;
                         *side = (f64::from_le_bytes(*side) - distance).to_le_bytes();
                     }
-                    ride(record, sides, w)?;
+                    if let Some(paced) = turned {
+                        *record.get_mut(paced.mark)? = 1 + u8::from(paced.held);
+                        w.count(record.len())?;
+                        w.put(record)?;
+                    } else { ride(record, sides, w)?; }
                     ridden += 1;
-                    if let Some((views, _)) = &mut hosted_views {
+                    if distance != 0. && let Some((views, _)) = &mut hosted_views {
                         let layout = page.snapshot().ok()?.layout;
                         views.ride(id, distance, |index| layout.element(index as usize).zip(scroll).is_some_and(|(e, scroll)| layout.is_inside(e, scroll)));
                     }
                 }
-                self.order.push((at, spot.clone()));
                 continue;
             }
             #[cfg(test)]
             RECORDS.set(RECORDS.get() + 1);
             scratch.0.clear();
             scratch.count(rank)?;
-            let Placed { frame, spot } = record(page, now, at, controls, apart, self.asked.1.contains(&id), scroll, hosted_views.as_mut().map(|(all, source)| (&mut **all, *source, !self.records.contains_key(&id))), presented, &mut self.reads, &mut scratch)?;
+            let Placed { frame, spot } = record(page, now, at, controls, apart, self.asked.1.contains(&id), scroll, hosted_views.as_mut().map(|(all, source)| (&mut **all, *source, !self.records.contains_key(&id))), presented, &mut self.reads, Some(&mut self.playback), &mut scratch)?;
             let rode = self.records.get_mut(&id).filter(|_| !reset).and_then(|before| rode(before, &scratch.0, &spot, w));
             ridden += u32::from(rode.is_some());
-            if follows { self.order.push((at, spot)); }
+            if distance.is_some() { spots[rank] = (at, spot); } else if follows { spots.push((at, spot)); }
             if rode.is_some() { continue }
             if apart { keys.push((id, key)); }
             total = total.checked_add(scratch.0.len())?;
@@ -674,6 +804,7 @@ impl Changes {
             }
         }
         self.scratch = scratch.0;
+        self.order = spots;
         if let Some((hosted_views, _)) = hosted_views { hosted_views.seen = page.snapshot().ok()?.session.next_identity(); }
         self.keys.extend(keys);
         self.keys.retain(|id, _| live.contains(id));
@@ -710,7 +841,7 @@ fn ride(record: &[u8], sides: &[usize], w: &mut Writer) -> Option<()> {
 }
 
 fn rode(before: &mut [u8], now: &[u8], spot: &Spot, w: &mut Writer) -> Option<()> {
-    let Spot::Rides(sides) = spot else { return None };
+    let Spot::Rides(sides, _) = spot else { return None };
     if before.len() != now.len() || before == now { return None }
     let distance = side(now, sides[0])? - side(before, sides[0])?;
     let mut from = 4;
@@ -727,7 +858,7 @@ pub(super) fn write(page: &mut Page<'_>, now: f64, kinds: &[Input<'_>], w: &mut 
     let order = ordered(page, kinds, false, false)?;
     w.count(order.len())?;
     let mut reads = Reads::new();
-    for at in order { record(page, now, at, false, false, false, None, None, &[], &mut reads, w)?; }
+    for at in order { record(page, now, at, false, false, false, None, None, &[], &mut reads, None, w)?; }
     Some(())
 }
 
@@ -1019,7 +1150,7 @@ fn rounded(values: &Values<'_>, (corners, radius): (Value, f64), frame: &Frame) 
     (loom_render::border::fitted_corners(*frame, radii, 0., false), is_continuous)
 }
 
-fn record(page: &mut Page<'_>, now: f64, at: u32, controls: bool, apart: bool, still: bool, scroll: Option<u32>, mut hosted_views: Option<(&mut HostedViews, u64, bool)>, presented: &[Input<'_>], reads: &mut Reads, w: &mut Writer) -> Option<Placed> {
+fn record(page: &mut Page<'_>, now: f64, at: u32, controls: bool, apart: bool, still: bool, scroll: Option<u32>, mut hosted_views: Option<(&mut HostedViews, u64, bool)>, presented: &[Input<'_>], reads: &mut Reads, playback: Option<&mut PlaybackPace>, w: &mut Writer) -> Option<Placed> {
     let at = at as usize;
     let item = page.snapshot().ok()?.session.instances().get(at)?;
     let id = item.identity.0;
@@ -1108,6 +1239,7 @@ fn record(page: &mut Page<'_>, now: f64, at: u32, controls: bool, apart: bool, s
     frame.y += found.shift[1] + pad.top * scale;
     frame.width = (frame.width - pad.horizontal() * scale).max(0.);
     frame.height = (frame.height - pad.vertical() * scale).max(0.);
+    let shown_frame = frame;
     let mut layer_scale = if keeps_bounds || controls && scale > 0. { scale } else { 1. };
     if layer_scale != 1. {
         let (width, height) = if keeps_bounds {
@@ -1223,9 +1355,24 @@ fn record(page: &mut Page<'_>, now: f64, at: u32, controls: bool, apart: bool, s
         (rect, path)
     });
     let origin = clips.iter().zip(&found.clips).find(|(_, clip)| controls && clip.kind != 0).map_or(origin, |(rect, _)| [origin[0] + rect.x, origin[1] + rect.y]);
+    let snapshot = page.snapshot().ok()?;
+    let (session, layout) = (snapshot.session, snapshot.layout);
+    let mut paced = None;
+    if is_media && let Some(pace) = playback && !pace.scrolls.is_empty()
+        && let Some(name) = text(session, at, 29)
+        && !is_still(name) && (name.starts_with("frames:") || session.instances()[at].properties.slice(session.properties())?.iter().any(|p| p.key == 170 && p.value != Value::Null)) {
+        let clip = found.clips.iter().zip(&clips).filter(|(clip, _)| clip.kind != 0).fold(None::<ScrollClip>, |inner, (clip, rect)| {
+            let size = layout.element(clip.owner as usize).map_or(*rect, |at| layout.layout.tree.n(at).frame);
+            let (edges, transform) = (Edges::frame(*rect), Shown { a: rect.width / size.width, d: rect.height / size.height, ..Shown::IDENTITY });
+            Some(inner.map_or(ScrollClip { edges, transform }, |inner| ScrollClip { edges: edges.intersect(inner.edges), ..inner }))
+        });
+        let shown = PlaybackPace::paced(&snapshot, layout.element(at)?, clip, shown_frame);
+        let held = pace.decide(layout, id, &shown, || false) == Some(false);
+        handed_motion.held = Some(held);
+        paced = Some(Paced { held, ..shown });
+    }
     frame.x -= origin[0];
     frame.y -= origin[1];
-    let Snapshot { session, layout, .. } = page.snapshot().ok()?;
     let item = &session.instances()[at];
     w.u32(item.node.0)?;
     w.put(&pin(session, at).to_le_bytes())?;
@@ -1309,8 +1456,102 @@ fn record(page: &mut Page<'_>, now: f64, at: u32, controls: bool, apart: bool, s
         w.floats(&[bounds.x, bounds.y, bounds.width, bounds.height])?;
         w.value(session.values(), state, 0)?;
     }
-    let spot = if !is_plain { Spot::Changes } else if rides(at as u32) { Spot::Rides(sides) } else { Spot::Still };
+    if let Some(paced) = &mut paced { paced.mark = start + 7; }
+    let spot = if !is_plain || paced.is_some() && sides.len() > 1 { Spot::Changes } else if rides(at as u32) { Spot::Rides(sides, paced) } else { Spot::Still };
     Some(Placed { frame: placement, spot })
+}
+
+#[cfg(test)]
+fn playback_grid(mode: &str) -> super::stage::Stage {
+    super::stage::Stage::open(&format!(r#"ScrollView {{ VStack(spacing: 0) {{
+        for row in range(0, 200) key row {{ Media("frames:cell:{mode}").frame(width: 100, height: 10) }}
+    }} }}.scrollIndicators(false)"#))
+}
+
+#[cfg(test)]
+fn playback_pass(stage: &mut super::stage::Stage, now: f64, step: f64) -> Vec<u32> {
+    stage.time = now;
+    if step != 0. { stage.wheel([100., 100.], 0., -step); }
+    let mut surface = stage.surface();
+    surface[5] = Input::Int(16 | 512 | 4096 | (1 << 25));
+    stage.ask(&[Input::Text("render"), Input::List(&surface), Input::List(&[])]);
+    playback_held(stage)
+}
+
+#[cfg(test)]
+fn playback_held(stage: &super::stage::Stage) -> Vec<u32> {
+    let cursor = stage.page(|live| live.media.cursor);
+    slots(stage.id, cursor as i64, false);
+    stage.page(|live| {
+        let mut held: Vec<_> = live.media.records.values().filter(|row| row.windows(8).any(|leaf| leaf[0] == Kind::Media as u8 && leaf[5..] == [41, 0, 2]))
+            .map(|row| u32::from_le_bytes(row[..4].try_into().unwrap())).collect();
+        held.sort_unstable();
+        held
+    })
+}
+
+#[test]
+fn playback_dwell_and_budget() {
+    let mut grid = playback_grid("loop");
+    for (now, step, held) in [(1., 0., 0..0), (1.2, 60., 20..26), (1.24, 10., 20..27), (1.279, 0., 20..27), (1.28, 1., 24..28), (1.29, 0., 26..28), (1.361, 0., 0..0)] {
+        assert_eq!(playback_pass(&mut grid, now, step), held.collect::<Vec<_>>(), "{now}");
+    }
+    let mut still = playback_grid("paused");
+    playback_pass(&mut still, 1., 0.);
+    assert!(playback_pass(&mut still, 1.2, 60.).is_empty());
+}
+
+#[test]
+fn playback_flick_and_departure() {
+    let mut grid = playback_grid("loop");
+    for (now, step, held) in [(1., 0., 0..0), (1.05, 75., 20..28), (1.131, 0., 20..28), (1.201, 0., 0..0)] {
+        assert_eq!(playback_pass(&mut grid, now, step), held.collect::<Vec<_>>(), "{now}");
+    }
+    let mut grid = playback_grid("loop");
+    playback_pass(&mut grid, 1., 0.);
+    playback_pass(&mut grid, 1.2, 60.);
+    assert_eq!(playback_pass(&mut grid, 1.29, 100.), (20..36).collect::<Vec<_>>());
+    assert_eq!(playback_pass(&mut grid, 1.375, 0.), [20, 21, 22, 23, 24, 25, 26, 27, 28, 33, 34, 35]);
+}
+
+#[test]
+fn playback_first_picture_after_controls() {
+    let mut page = super::stage::Stage::open(r#"state name = "control"
+        ScrollView { VStack(spacing: 0) { Media(name).frame(width: 100, height: 600) } }.scrollIndicators(false)"#);
+    playback_pass(&mut page, 1., 0.);
+    playback_pass(&mut page, 1.04, 100.);
+    page.set("name", Input::Text("frames:first:loop"));
+    assert_eq!(playback_pass(&mut page, 1.06, 40.), [0]);
+    assert_eq!(playback_pass(&mut page, 1.15, 0.), [0]);
+    assert_eq!(super::page_wait(page.id, 1.15, false), Some(0.));
+    assert!(playback_pass(&mut page, 1.211, 0.).is_empty());
+    assert!(super::page_wait(page.id, 1.211, false).unwrap() > 0.);
+}
+
+#[test]
+fn playback_measures_a_scaled_list_as_it_is_shown() {
+    let mut page = super::stage::Stage::open(r#"ZStack { ScrollView { VStack(spacing: 0) {
+        Rect().frame(height: 180); Media("frames:scaled:loop").frame(width: 20, height: 10); Rect().frame(height: 200)
+    } }.scrollIndicators(false).frame(width: 50, height: 100).scale(2) }.fillWidth().fillHeight()"#);
+    for (now, step, held) in [(1., 0., 0), (1.1, 100., 1), (1.185, 0., 1), (1.26, 0., 0)] {
+        assert_eq!(playback_pass(&mut page, now, step).len(), held, "{now}");
+    }
+}
+
+#[test]
+fn playback_the_last_display_tick_asks_for_one_more_frame() {
+    let mut grid = playback_grid("loop");
+    playback_pass(&mut grid, 1., 0.);
+    let next = |grid: &super::stage::Stage| super::with_display(grid.id, |_, labels| labels.next_frame).unwrap();
+    assert!(!next(&grid));
+    grid.time = 1.05;
+    grid.wheel([100., 100.], 0., -60.);
+    assert_eq!(super::advance_display(grid.id, 1.051), Some(true));
+    assert!(next(&grid));
+    assert_eq!(playback_held(&grid), (20..26).collect::<Vec<_>>());
+    assert_eq!(super::advance_display(grid.id, 1.06), Some(false));
+    assert!(playback_pass(&mut grid, 1.21, 0.).is_empty());
+    assert!(!next(&grid));
 }
 
 #[test]

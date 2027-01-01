@@ -873,6 +873,7 @@ pub(super) struct HostedMotion {
 
 #[derive(Default)]
 pub(crate) struct HandedMotion {
+    pub held: Option<bool>,
     pub enter: Vec<Handed>,
     pub level: Option<f64>,
     pub exit: Option<[u64; 2]>,
@@ -1042,7 +1043,14 @@ fn append_rows(
                     w.u64(1)?;
                     count += 1;
                 }
+                let held = if let Rows::Target(Some((_, motion))) = &rows { motion.held } else { None };
+                if let Some(held) = held {
+                    count = 1;
+                    w.put(&41u16.to_le_bytes())?;
+                    w.value(page.values(), Value::Bool(held), 0)?;
+                }
                 for p in slice {
+                    if held.is_some() && p.key == 41 && p.value != Value::Bool(true) { continue; }
                     if counter && (matches!(p.key, 27 | 131..=134 | 145 | 216 | 271) || p.key == 28 && moved.is_some() || p.key == 53 && p.value != Value::Bool(true)) { continue; }
                     if let Rows::Label { wraps, every_line, .. } = rows && (matches!(p.key, ALIGN_KEY | DIRECTION_KEY) || wraps && p.key == LINE_LIMIT_KEY && (every_line || p.value == Value::Int(1))) { continue; }
                     if p.key == ITEMS_KEY && matches!(rows, Rows::Inspection { .. }) { continue; }

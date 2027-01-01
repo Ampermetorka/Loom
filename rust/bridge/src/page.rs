@@ -52,6 +52,7 @@ pub use library::{
 mod list_moves;
 mod measurements;
 mod media_slots;
+pub use media_slots::PlaybackPace;
 pub(crate) use media_slots::lifted;
 mod projection;
 mod queries;
@@ -249,7 +250,7 @@ impl LivePage {
 
     fn with_pins(&self, (moving, due): (bool, f64)) -> (bool, f64) {
         let (animating, rest) = self.pins.as_deref().map_or((false, f64::INFINITY), pins::Pins::schedule);
-        (moving || animating, due.min(rest))
+        (moving || animating || self.media.playback.held(), due.min(rest))
     }
 
     #[inline(never)]
@@ -2144,9 +2145,10 @@ pub(crate) fn with_display<T>(
     let handle = find::<PageHandle>(id)?;
     let mut guard = handle.try_lock().ok()?;
     let live = guard.as_mut()?;
+    let moved = live.display_link && live.media.playback.moved(live.page.snapshot().ok()?.layout);
     let next_frame = live.display_link && {
         let (moving, due) = live.with_pins(live.page.host_motion_schedule());
-        moving || due.is_finite() || crate::split::moves(live.split)
+        moving || moved || due.is_finite() || crate::split::moves(live.split)
     };
     let entries = &mut live.control_resources;
     let fonts = if live.display_link { Some(live.library.fonts.read().ok()?) } else { None };
@@ -3657,7 +3659,7 @@ pub(crate) fn advance_display(id: u64, now: f64) -> Option<bool> {
     live.page.frame_tick();
     let snap = live.page.snapshot().ok()?;
     if !live.display_link || !snap.layout.follows(snap.session) { return None }
-    if live.page.holds_effects() || snap.layout.asks_for_more() || live.page.owes_document_events(now) { return Some(false) }
+    if live.media.playback.held() || live.page.holds_effects() || snap.layout.asks_for_more() || live.page.owes_document_events(now) { return Some(false) }
     tick(live, now, Output::Advance)?;
     audio::follow(live);
     let owes = !live.page.session().effects().is_empty();

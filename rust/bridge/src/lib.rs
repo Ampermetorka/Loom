@@ -28,7 +28,7 @@ pub use loom_runtime::{
     identity::InstanceId,
 };
 pub use page::{
-    Hosted, PageFonts, PageStyle, PageText, PageTexts, TypingHost, effect_seen, letters_arrived,
+    Hosted, PageFonts, PageStyle, PageText, PageTexts, PlaybackPace, TypingHost, effect_seen, letters_arrived,
     letters_measured, media_played, page_fonts, page_presented, page_shown, page_wait, picture_shown, shows_edit_menu,
     PageLetter, PageLetters, PageLine, PageSpots, set_dictionary, set_page_spots, set_page_texts, set_text_queries, set_typing_host, wake_for_every_frame, window_finger, window_pointer, window_scroll,
     Held, Holder, Offer, Pointer, Roll, Slot, Step, inner_slots, scroll_places,

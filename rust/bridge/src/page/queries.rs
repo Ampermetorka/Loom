@@ -1056,6 +1056,9 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 _ => return None,
             };
             let (changes, hosted_views) = if mode == "movingMedia" { (&mut live.moving_media, None) } else { (&mut live.media, Some((&mut live.hosted_views, id))) };
+            if live.display_link && mode == "mediaSlots" && !controls {
+                changes.playback.begin(live.surface.now, &page.snapshot().ok()?, false);
+            }
             changes.write(page, live.surface.now, kinds, since as u64, controls, presented, shields, still, mode, hosted_views, &mut w)?
         }
         [Input::Text("hostedExit"), Input::Int(key), Input::Bool(entered)] => {

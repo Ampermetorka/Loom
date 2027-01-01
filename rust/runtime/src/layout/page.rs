@@ -1930,6 +1930,8 @@ impl PageLayout {
         })
     }
 
+    pub fn scroll_elements(&self) -> &[u32] { &self.scrolls }
+
     pub fn identity(&self, element: u32) -> InstanceId {
         self.bound[element as usize].identity
     }
