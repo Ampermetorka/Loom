@@ -72,6 +72,20 @@ pub(crate) const BLEND_MODES: &[&str] = &[
 pub(crate) const TRUNCATIONS: &[&str] = &["tail", "middle", "head", "balance", "clip"];
 pub(crate) const FONT_DESIGNS: &[&str] = &["default", "rounded", "serif", "monospaced", "app"];
 
+const CURVE_OPTIONS: &[&str] = &[
+    "value",
+    "duration",
+    "curve",
+    "delay",
+    "spring",
+    "response",
+    "bounce",
+    "mass",
+    "stiffness",
+    "damping",
+    "springDuration",
+];
+
 const TRANSITIONS: &[&str] = &[
     "fade",
     "pop",
@@ -330,6 +344,9 @@ impl Codegen<'_> {
             }
             _ => return,
         };
+        if matches!(usage, Usage::Curve) {
+            leaves(expr, &mut |leaf| self.lint_curve_options(leaf, scope, loc));
+        }
         self.lint_constant(usage, expr, format_args!(".{name}"), scope, loc);
     }
 
@@ -360,11 +377,27 @@ impl Codegen<'_> {
         if let Some(usage) = usage {
             self.lint_constant(usage, expr, subject, scope, loc);
         }
+        if matches!(key, PropKey::Animation | PropKey::ColorAnimation) {
+            leaves(expr, &mut |leaf| self.lint_curve_options(leaf, scope, loc));
+        }
         leaves(expr, &mut |leaf| {
             if let Some(problem) = value_problem(key, leaf, subject) {
                 self.report_input(problem, loc, scope, true);
             }
         });
+    }
+
+    fn lint_curve_options(&mut self, curve: &Expr, scope: &Scope, loc: Location) {
+        let Expr::Record(fields) = curve else { return };
+        let Some((_, Expr::Literal(crate::Value::String(case)))) = fields.iter().find(|(key, _)| key == "case") else {
+            return;
+        };
+        if !CURVES.contains(&&**case) {
+            return;
+        }
+        for (label, _) in fields.iter().filter(|(key, _)| key != "case" && !key.starts_with('_')) {
+            self.check_option(label, &format!(".{case}"), CURVE_OPTIONS, "animation", loc, scope);
+        }
     }
 
     pub(super) fn is_loose(&self, expr: &Expr, scope: &Scope) -> bool {
