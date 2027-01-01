@@ -23,7 +23,7 @@ enum LoomHostedPlace: Equatable {
     }
 }
 
-struct LoomHostedStamp: Equatable {
+package struct LoomHostedStamp: Equatable {
     let style: UInt32
     let theme: Int
     let size: CGSize

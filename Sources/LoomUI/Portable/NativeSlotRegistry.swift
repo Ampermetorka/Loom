@@ -205,7 +205,7 @@ public final class LoomNativeSlotRegistry {
     }
 }
 
-struct LoomPageSlots {
+package struct LoomPageSlots {
     struct CubeFace {
         let container: UInt64, index: Int, frame: CGRect, state: LoomCubeState
     }
@@ -213,7 +213,7 @@ struct LoomPageSlots {
         enum Kind: UInt8 { case bounds, strip, scroll, host, page, detached, own }
         let kind: Kind, outline: LoomRoundedClip, path: String?
     }
-    struct Mount {
+    package struct Mount {
         let rank: Int, element: Element, ancestors: [Element], scrolls: [(Element, ArraySlice<Int>)], clips: [Clip], opacity: Double
         let pin: UInt64, flags: UInt8, level: Float, pathOpacity: Double?, pose: LoomTransform3D?, slide: CGPoint?, cube: CubeFace?, tracks: [LoomSlotTrack]
         var isRaised: Bool { flags & 2 != 0 }
