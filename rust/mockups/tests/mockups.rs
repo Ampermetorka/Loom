@@ -164,3 +164,17 @@ fn watch_reports_a_changed_mockup_and_stops_on_drop() {
     assert_eq!(names, ["Alpha".to_string()].into_iter().collect());
     drop(watch);
 }
+
+#[test]
+fn source_follows_the_folder() {
+    let root = scratch("source");
+    let folder = MockupFolder::checkout(&root);
+    let dir = folder.directory().to_path_buf();
+    fs::write(dir.join("hello.loom"), "Text(\"Hello\")").unwrap();
+    fs::write(dir.join("broken.loom"), "Text(\"unterminated \"").unwrap();
+    assert_eq!(folder.source("hello").unwrap(), "Text(\"Hello\")");
+    assert_eq!(folder.source("broken").unwrap(), "Text(\"unterminated \"");
+    assert!(format!("{}", folder.source("missing").unwrap_err()).contains("No mockup named missing"));
+    fs::create_dir(dir.join("Gallery.loom")).unwrap();
+    assert!(format!("{}", folder.source("Gallery").unwrap_err()).contains("No mockup named Gallery"));
+}

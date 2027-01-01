@@ -101,7 +101,9 @@ public final class LoomMockupFolder {
 
     public func compile(_ name: String, prelude: String) throws -> Document {
         guard let mockup = mockup(named: name) else { throw LoomMockupError("No mockup named \(name).") }
-        let source = try String(contentsOf: mockup.source, encoding: .utf8)
+        guard let source = mockupQuery(String.self, "source", ["directory": directory.path, "name": name]) else {
+            throw LoomMockupError("Cannot read \(name).loom.")
+        }
         do {
             return try LoomCompiler.compile(source, prelude: prelude, libraries: LoomMockupLibrary.registry(), trust: .app,
                                             modules: LoomModules.fileResolver(root: directory), sourceID: mockup.source.path)

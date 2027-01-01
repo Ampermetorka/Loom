@@ -160,6 +160,14 @@ impl MockupFolder {
         }
     }
 
+    /// The text of `<name>.loom`, or the mockup error when it is missing or unreadable.
+    pub fn source(&self, name: &str) -> Result<String, MockupError> {
+        let mockup = self
+            .mockup(name)
+            .ok_or_else(|| MockupError::Message(format!("No mockup named {name}.")))?;
+        fs::read_to_string(&mockup.source).map_err(|error| MockupError::Unreadable(error.to_string()))
+    }
+
     pub fn stamps(&self) -> Stamps {
         self.files().into_iter().map(|(name, path)| (name, fs::metadata(path).and_then(|m| m.modified()).ok())).collect()
     }

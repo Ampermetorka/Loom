@@ -65,6 +65,7 @@ fn response(request: &Value) -> Option<Value> {
             Ok(record) => Value::Record(record),
             Err(error) => Value::string(&error.to_string()),
         },
+        "source" => folder()?.source(name?).ok().map_or(Value::Null, |text| Value::string(&text)),
         "stamps" => {
             let folder = folder()?;
             let mut record = Record::empty();
