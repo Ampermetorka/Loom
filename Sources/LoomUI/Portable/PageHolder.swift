@@ -237,10 +237,10 @@ package extension LoomPageHolder {
             element.renderObject = control
             let place = element.frame, last = existing == nil ? nil : shown.removeValue(forKey: id)
             let style = isField ? element.styleCopy : nil, stamp = LoomHostedStamp(style: isField ? 0 : element.styleStamp, theme: text.theme.identity, size: place.size)
+            if control.view.superview !== self { addSubview(control.view) }
             if last?.stamp != stamp || last?.style != style { control.update(element, theme: text.theme, animated: existing != nil && !isField) }
             guard page?.closed == false, element.renderObject === control else { return nil }
             let view = control.view, frame = control.frame(for: place)
-            if view.superview !== self { addSubview(view) }
             guard let (level, clips) = show(control, mount, frame, last?.frame) else { continue }
             placed[id] = (stamp, style, frame, clips)
             hosted.append((level << 32 + mount.rank, view))
