@@ -33,7 +33,6 @@ struct FastDecoder {
     data: Arc<[u8]>,
     frames: Vec<AnmfFrame>,
     index: usize,
-    has_alpha: bool,
     canvas: Vec<u8>,
     scratch: Vec<u8>,
     prev_dispose: Option<[usize; 4]>,
@@ -145,6 +144,16 @@ struct Film {
     spare: Vec<u8>,
 }
 
+fn rgba_canvas(data: &[u8]) -> Arc<[u8]> {
+    let mut owned = Arc::<[u8]>::from(data);
+    if data.get(12..16) == Some(b"VP8X")
+        && let Some(flags) = Arc::make_mut(&mut owned).get_mut(20)
+    {
+        *flags |= 0x10;
+    }
+    owned
+}
+
 impl Film {
     fn new(data: &[u8]) -> Option<Self> {
         let mut header = webp::WebPDecoder::new(Cursor::new(data)).ok()?;
@@ -153,7 +162,6 @@ impl Film {
         }
         let (width, height) = header.dimensions();
         let size = Size::new(width, height)?;
-        let has_alpha = header.color_type() == image::ColorType::Rgba8;
         let colors = Colors::of::<4>(&mut header);
         if let Some(frames) = parse_anmf(data, size) {
             let num_frames = frames.len();
@@ -161,10 +169,9 @@ impl Film {
                 size,
                 num_frames,
                 decoder: Decoder::Fast(FastDecoder {
-                    data: Arc::from(data),
+                    data: rgba_canvas(data),
                     frames,
                     index: 0,
-                    has_alpha,
                     canvas: vec![0; size.bytes],
                     scratch: Vec::new(),
                     prev_dispose: None,
@@ -173,7 +180,7 @@ impl Film {
                 spare: Vec::new(),
             });
         }
-        let mut decoder = WebPDecoder::new(Cursor::new(Arc::from(data))).ok()?;
+        let mut decoder = WebPDecoder::new(Cursor::new(rgba_canvas(data))).ok()?;
         decoder.set_background_color([0; 4]).ok()?;
         let num_frames = decoder.num_frames() as usize;
         Some(Self {
@@ -279,18 +286,7 @@ impl Film {
                 fast.index += 1;
                 let mut pixels = std::mem::take(&mut self.spare);
                 pixels.resize(self.size.bytes, 0);
-                if fast.has_alpha {
-                    pixels.copy_from_slice(&fast.canvas);
-                } else {
-                    for (dst, &[r, g, b, _]) in pixels
-                        .as_chunks_mut::<4>()
-                        .0
-                        .iter_mut()
-                        .zip(fast.canvas.as_chunks::<4>().0)
-                    {
-                        *dst = [r, g, b, 255];
-                    }
-                }
+                pixels.copy_from_slice(&fast.canvas);
                 if let Some(colors) = &self.colors {
                     colors.apply::<4>(&mut pixels);
                 }
@@ -593,7 +589,7 @@ mod tests {
     }
 
     fn read_at_once(data: &[u8]) -> Option<Media> {
-        let mut decoder = webp::WebPDecoder::new(Cursor::new(data)).ok()?;
+        let mut decoder = webp::WebPDecoder::new(Cursor::new(rgba_canvas(data))).ok()?;
         if !decoder.has_animation() {
             return None;
         }
@@ -636,6 +632,29 @@ mod tests {
             panic!("not cached")
         };
         (player.frames.len(), player.film.is_some())
+    }
+
+    fn check_opaque_patches(data: &[u8], left_after: u8) {
+        let media = Media::open(data).unwrap();
+        assert_eq!(media.starts, [0, 100_000]);
+        for (index, left, right) in [(0, 255, 0), (1, left_after, 255), (0, 255, 0)] {
+            let pixels = shown(&media, index);
+            for row in pixels.chunks_exact(8 * 4) {
+                for (x, pixel) in row.chunks_exact(4).enumerate() {
+                    assert_eq!(pixel[3], if x < 4 { left } else { right });
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn opaque_patches_leave_the_unpainted_canvas_clear() {
+        check_opaque_patches(include_bytes!("../fixtures/patches.webp"), 255);
+    }
+
+    #[test]
+    fn opaque_patches_leave_the_disposed_canvas_clear() {
+        check_opaque_patches(include_bytes!("../fixtures/patches-lossy.webp"), 0);
     }
 
     #[test]
