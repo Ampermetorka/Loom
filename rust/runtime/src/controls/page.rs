@@ -26,7 +26,7 @@ use crate::{
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PointerRoute {
     Platform,
-    Editor,
+    Editor(u32),
     Page,
     Drag,
 }
@@ -104,7 +104,7 @@ impl Scene<'_> {
                 if !press { return false; }
                 if platform_controls { return true; }
                 if super::batch::pressed(&mut super::hit::HitWalk::default(), self, point).is_some_and(|p| p.instance == hit.instance) {
-                    route = PointerRoute::Editor;
+                    route = PointerRoute::Editor(hit.instance);
                     return true;
                 }
                 return false;
@@ -132,7 +132,7 @@ impl Scene<'_> {
             false
         });
         if stop.is_some() {
-            return if route == PointerRoute::Editor { route } else { PointerRoute::Platform };
+            return if matches!(route, PointerRoute::Editor(_)) { route } else { PointerRoute::Platform };
         }
         if let Some((hit, t)) = text
             && t.is_text && !t.control.busy

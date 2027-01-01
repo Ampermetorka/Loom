@@ -3647,6 +3647,34 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_press_names_the_same_field_as_the_editor_for_every_kind_of_field() {
+        use Input::{Double, Int, Text};
+        for field in ["TextField(\"Name\")", "SearchField(\"Search\")", "TokenField(\"Find\", tokens: [])", "CodeField(count: 3)",
+            "KeyEntry(text: \"12\", selection: [0, 0])", "TimePicker(time: [\"hours\": 9, \"minutes\": 5])"] {
+            install_field_host();
+            let id = hosted(&format!(r#"
+                VStack(spacing: 0) {{
+                    ZStack {{
+                        {field}.id("used").frame(width: 180, height: 30)
+                        TextField("Off").disabled(true).frame(width: 180, height: 30)
+                    }}
+                    TextField("Other").frame(width: 180, height: 30)
+                    Rect().fillHeight()
+                }}
+            "#));
+            let handle = find::<PageHandle>(id).unwrap();
+            handle.lock().unwrap().as_mut().unwrap().metrics.hosted.as_mut().unwrap().raw_inputs = true;
+            send_to_field(id, &[Int(16), Text("used"), Int(0)]);
+            let [used, other, outside] = [15., 45., 75.]
+                .map(|y| super::super::queries::query(id, &[Text("fieldTakesPress"), Double(100.), Double(y)]).unwrap());
+            assert_eq!(used, token_editor(id)[12..20], "{field}");
+            assert!(other.len() == 8 && other != used, "{field}");
+            assert!(outside.is_empty(), "{field}");
+            assert!(crate::free(id));
+        }
+    }
+
+    #[test]
     fn token_release_reports_entry_focus_once() {
         use Input::{Bool, Int, List, Null, Text};
         let id = token_page(1, "", "", r#"

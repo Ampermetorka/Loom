@@ -874,7 +874,9 @@ final class MacPageTests: XCTestCase, PageEvents {
                 let body = LoomApp.Value.list([LoomHostText.span(id: "body", generation: registry.register("body", layout), text: words)])
                 let app = LoomApplicationPage(id: "host", document: document, context: context(theme, original ? "off" : nil), initialState: ["body": body],
                                               frame: CGRect(x: 0, y: 0, width: 300, height: 120), trust: .app, hostTextRegistry: registry)
-                let host = try XCTUnwrap(app.platformView), window = self.window(host.frame, host)
+                let host = try XCTUnwrap(app.platformView), root = MenuParent(frame: host.frame)
+                root.addSubview(host)
+                let window = self.window(host.frame, root)
                 defer { app.page?.close(); window.close() }
                 XCTAssertEqual(app.view != nil, original)
                 app.startSources()
@@ -894,6 +896,9 @@ final class MacPageTests: XCTestCase, PageEvents {
                 }
                 try click(NSRange(location: 0, length: 4))
                 try click(NSRange(location: 5, length: 5))
+                host.rightMouseDown(with: try mouse(.rightMouseDown, NSRange(location: 5, length: 5)))
+                host.updateNow()
+                XCTAssertEqual(root.clicks, 0, "\(original)")
                 try click(hidden)
                 XCTAssertEqual(shown, 1, "\(original)")
                 try click(NSRange(location: 11, length: 5), clicks: 2)
@@ -909,7 +914,7 @@ final class MacPageTests: XCTestCase, PageEvents {
                 app.set(["body": .list([LoomHostText.span(id: "body", generation: registry.register("body", next), text: "Another text")])])
                 later.append(try pixels(app))
             }
-            XCTAssertEqual(reports[0], [.string("ping"), .string("tapmention revealspoiler ")])
+            XCTAssertEqual(reports[0], [.string("ping"), .string("tapmention menumention revealspoiler ")])
             XCTAssertEqual(reports[0], reports[1])
             XCTAssertNotEqual(pictures[0], later[0])
             XCTAssertEqual(later[0], later[1])
@@ -2680,6 +2685,112 @@ final class MacPageTests: XCTestCase, PageEvents {
             XCTAssertEqual(host.focusedFieldId, id)
             XCTAssertEqual([app.value(of: "menus"), app.value(of: "taps")], [.int(menus), .int(0)], "\(y)")
         }
+    }
+
+    func testTheMenuOfAFieldOpensOnlyOverThatField() throws {
+        let document = try LoomCompiler.compile("""
+            state name = "alpha"
+            state menus = 0
+            VStack(spacing: 0) {
+                ZStack(alignment: .trailing) {
+                    TextField("Name", text: $name).id("name").frame(width: 200, height: 40)
+                    Rect().fill(.accent).frame(width: 40, height: 40).onTap { }
+                }.onMenu { menus += 1 }
+                Rect().fill(.accent).frame(width: 200, height: 40).onMenu { menus += 1 }
+                Rect().fill(.accent).frame(width: 200, height: 40)
+                TextField("Other", text: $name).frame(width: 200, height: 40)
+                ScrollView {
+                    VStack(spacing: 0) {
+                        Rect().frame(width: 200, height: 60)
+                        SearchField("Search", text: $name).id("search").frame(width: 200, height: 40)
+                    }
+                }.frame(width: 200, height: 40).onMenu { menus += 1 }
+            }
+            """)
+        let app = LoomApplicationPage(id: "menus", document: document, context: context(.light, "menus"), initialState: [:], frame: CGRect(x: 0, y: 0, width: 200, height: 200), trust: .app)
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView), window = self.window(host.frame, host)
+        defer { app.page?.close(); window.close() }
+        app.startSources()
+        XCTAssertTrue(host.reveal(id: "search", animated: false, flash: false))
+        for (id, places) in [("name", [(60.0, 180.0, true, false), (180, 180, false, true), (60, 140, false, true), (60, 100, false, false), (60, 60, false, false), (60, 20, false, true)]),
+                             ("search", [(60, 180, false, true), (60, 20, true, false)])] {
+            XCTAssertTrue(host.focusField(id: id, selectAll: false))
+            host.updateNow()
+            for (x, y, isField, isRow) in places {
+                let event = try XCTUnwrap(NSEvent.mouseEvent(with: .rightMouseDown, location: CGPoint(x: x, y: y), modifierFlags: [], timestamp: 1, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+                XCTAssertEqual(host.menu(for: event) != nil, isField, "\(id) \(x) \(y)")
+                XCTAssertEqual(host.opensMenu(event), isRow, "\(id) \(x) \(y)")
+            }
+        }
+        host.updateNow()
+        XCTAssertEqual(app.value(of: "menus"), .int(4))
+    }
+
+    @available(macOS 15.0, *)
+    func testTheKeyboardOpensTheMenuOfTheFieldInUseWhereverItIs() throws {
+        let document = try LoomCompiler.compile("""
+            state name = "alpha"
+            VStack(spacing: 0) {
+                ZStack {
+                    TextField("Name", text: $name).id("name").frame(width: 200, height: 40)
+                    Rect().fill(.accent).frame(width: 200, height: 40).onTap { }
+                }
+                Rect().fill(.accent).frame(width: 200, height: 160)
+            }
+            """)
+        let app = LoomApplicationPage(id: "keyboard", document: document, context: context(.light, "keyboard"), initialState: [:], frame: CGRect(x: 0, y: 0, width: 200, height: 200), trust: .app)
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView), window = self.window(host.frame, host)
+        defer { app.page?.close(); window.close() }
+        app.startSources()
+        let click = try XCTUnwrap(NSEvent.mouseEvent(with: .rightMouseDown, location: CGPoint(x: 100, y: 100), modifierFlags: [], timestamp: 1, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+        let method = try XCTUnwrap(class_getInstanceMethod(NSView.self, #selector(NSView.showContextMenuForSelection(_:)))), original = method_getImplementation(method)
+        var menus: [Bool] = []
+        let show: @convention(block) (NSView, Any?) -> Void = { view, _ in menus.append(view.menu(for: click) != nil) }
+        method_setImplementation(method, imp_implementationWithBlock(show))
+        defer { method_setImplementation(method, original) }
+        XCTAssertTrue(host.focusField(id: "name", selectAll: true))
+        host.updateNow()
+        host.showContextMenuForSelection(nil)
+        XCTAssertNil(host.menu(for: click))
+        host.keyDown(with: try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)))
+        host.updateNow()
+        host.showContextMenuForSelection(nil)
+        XCTAssertNil(host.menu(for: click))
+        XCTAssertEqual(menus, [true, false])
+    }
+
+    func testARightClickAfterAWheelStepMeetsTheRowThatCameUnderThePointer() throws {
+        let document = try LoomCompiler.compile("""
+            state name = "alpha"
+            state menus = 0
+            ScrollView {
+                VStack(spacing: 0) {
+                    Rect().fill(.accent).frame(width: 200, height: 40)
+                    TextField("Name", text: $name).id("name").frame(width: 200, height: 40).onMenu { menus += 1 }
+                    Rect().fill(.accent).frame(width: 200, height: 40).onMenu { menus += 1 }
+                    Rect().fill(.accent).frame(width: 200, height: 80)
+                }
+            }.fillWidth().fillHeight()
+            """)
+        let app = LoomApplicationPage(id: "menus", document: document, context: context(.light, "menus"), initialState: [:], frame: CGRect(x: 0, y: 0, width: 200, height: 120), trust: .app)
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView), window = self.window(host.frame, host)
+        defer { app.page?.close(); window.close() }
+        app.startSources()
+        XCTAssertTrue(host.focusField(id: "name", selectAll: false))
+        host.updateNow()
+        func menus(_ y: CGFloat) throws -> [Bool] {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: .rightMouseDown, location: CGPoint(x: 60, y: y), modifierFlags: [], timestamp: 1, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+            return [host.menu(for: event) != nil, host.opensMenu(event)]
+        }
+        XCTAssertEqual(try [100, 60, 20].map(menus), [[false, false], [true, false], [false, true]])
+        let wheel = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -40, wheel2: 0, wheel3: 0))
+        wheel.location = CGPoint(x: -500, y: -500)
+        host.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: wheel)))
+        for _ in 0 ..< 2 {
+            XCTAssertEqual(try [100, 60, 20].map(menus), [[true, false], [false, true], [false, false]])
+            host.updateNow()
+        }
+        XCTAssertEqual(app.value(of: "menus"), .int(3))
     }
 
     func testAControlClickBesideAKeyEntryDragsNoSelectionAndInsideItIsAPress() throws {

@@ -729,8 +729,9 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                     let selection = hit.as_ref().is_some_and(|h| h.selectable);
                     let shape = hit.as_ref().and_then(text_hit::TextHit::cursor).map(str::to_owned);
                     let menu = if matches!(event, Control::ContextMenu { .. }) { hit.as_ref().and_then(text_hit::TextHit::action) } else { None };
+                    let mut has_menu = false;
                     let (snapshot, changes) = if let Some(action) = menu {
-                        live.page.perform_text_action(action, "menu", &mut live.metrics).ok()?;
+                        has_menu = live.page.perform_text_action(action, "menu", &mut live.metrics).ok()?;
                         (live.page.snapshot().ok()?, &[][..])
                     } else {
                         live.metrics.pointer_hit = hit;
@@ -760,7 +761,7 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                             || live.display_link && matches!(change, Change::Scroll { .. } | Change::RowSwipe(_) | Change::SwipeDrag { .. } | Change::Wheel { .. })),
                         Control::Pinch { .. } => changes.iter().any(|change| matches!(change, Change::Pinch { .. } | Change::LeavePinch { .. })),
                         Control::DragMove { .. } | Control::DragEnd { .. } => changes.iter().any(|change| matches!(change, Change::Drag { .. } | Change::LeaveDragged(_))),
-                        Control::ContextMenu { .. } => changes.iter().any(|change| matches!(change, Change::Consumed | Change::ContextMenu { .. })),
+                        Control::ContextMenu { .. } => has_menu || changes.iter().any(|change| matches!(change, Change::Consumed | Change::ContextMenu { .. })),
                         Control::BarPress { .. } | Control::PagerWheel { .. } | Control::RightDragBegin { .. } => changes.iter().any(|change| matches!(change, Change::Consumed)),
                         _ => row_took_press,
                     };
@@ -803,7 +804,7 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                         | Control::Pinch { .. } | Control::DragBegin { .. } | Control::DragEnd { .. })
                         && live.page.monitors_pinches().ok()?;
                     let flags = u8::from(allows_focus) | u8::from(monitors) << 1 | u8::from(handled) << 2 | u8::from(selection) << 3
-                        | u8::from(live.page.checks_window()) << 4 | u8::from(route == PointerRoute::Editor) << 5
+                        | u8::from(live.page.checks_window()) << 4 | u8::from(matches!(route, PointerRoute::Editor(_))) << 5
                         | u8::from(held_thumb || live.page.holds_scroll_thumb()) << 7;
                     live.surface = surface;
                     let hold = match event {

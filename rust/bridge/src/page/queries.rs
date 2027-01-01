@@ -2243,7 +2243,9 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         }
         [Input::Text("fieldTakesPress"), x, y] => {
             let (route, _) = live.pointer_target(Point { x: number(x)?, y: number(y)? }, true, false)?;
-            w.byte((route == loom_runtime::controls::page::PointerRoute::Editor).into())?;
+            if let loom_runtime::controls::page::PointerRoute::Editor(field) = route {
+                w.u64(live.page.snapshot().ok()?.session.instances().get(field as usize)?.identity.0)?;
+            }
         }
         [Input::Text("wheelHandler"), x, y, slid, distance] => {
             let index = page.wheel_handler(Point { x: number(x)?, y: number(y)? }, slide(slid, distance)?).ok()??;

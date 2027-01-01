@@ -1120,6 +1120,7 @@ package final class LoomMacPageView: LoomTextInputView, LoomRuntimeDelegate, Loo
     }
 
     package private(set) var menuEvent: NSEvent?
+    private var menuFromKeyboard = false
     package var hostedTextSelection: LoomHostedTextSelection?
     package var onHostPointerMove: ((CGPoint?) -> Void)?
     package var pointerCursor: ((CGPoint) -> NSCursor?)?
@@ -1192,7 +1193,7 @@ package final class LoomMacPageView: LoomTextInputView, LoomRuntimeDelegate, Loo
     package override func mouseDown(with event: NSEvent) {
         pressDropped = false
         if hostTakes(event) { return }
-        guard event.modifierFlags.contains(.control), !goesToField(event) else { pointer(0, event, [.int(event.clickCount)]); return }
+        guard event.modifierFlags.contains(.control), fieldTaking(event) == nil else { pointer(0, event, [.int(event.clickCount)]); return }
         pointer(7, event, [])
         (windowPress, pressesEntry) = (nil, false)
         if event.clickCount == 1 { _ = opensMenu(event) }
@@ -1200,14 +1201,19 @@ package final class LoomMacPageView: LoomTextInputView, LoomRuntimeDelegate, Loo
     package override func rightMouseDown(with event: NSEvent) {
         if onHostSecondaryPointer?(event, convert(event.locationInWindow, from: nil)) != true, !opensMenu(event) { super.rightMouseDown(with: event) }
     }
-    private func opensMenu(_ event: NSEvent) -> Bool {
+    func opensMenu(_ event: NSEvent) -> Bool {
         menuEvent = event
         defer { menuEvent = nil }
-        return opensTextMenu(event) || pointer(15, event, [])
+        return opensTextMenu(event) || !isOverEditedField(event) && pointer(15, event, [])
     }
-    private func goesToField(_ event: NSEvent) -> Bool {
+    private func isOverEditedField(_ event: NSEvent) -> Bool {
+        guard let field = editing?.field else { return false }
+        return field == fieldTaking(event)
+    }
+    private func fieldTaking(_ event: NSEvent) -> UInt64? {
         let point = convert(event.locationInWindow, from: nil)
-        return session.handle?.observe([.string("fieldTakesPress"), .double(point.x), .double(point.y)])?.firstFlag == true
+        var reply = session.handle?.observe([.string("fieldTakesPress"), .double(point.x), .double(point.y)])
+        return reply?.integer(8)
     }
     package override func rightMouseDragged(with event: NSEvent) { if !rightDrag(18, event) { super.rightMouseDragged(with: event) } }
     package override func rightMouseUp(with event: NSEvent) { if !rightDrag(19, event) { super.rightMouseUp(with: event) } }
@@ -1321,8 +1327,15 @@ package final class LoomMacPageView: LoomTextInputView, LoomRuntimeDelegate, Loo
         guard var reply = session.handle?.observe([.string("textMenuAt"), .double(point.x), .double(point.y), .bool(true)]), let target = reply.text() else { return nil }
         return (target, CGRect(x: reply.double() ?? 0, y: reply.double() ?? 0, width: reply.double() ?? 0, height: reply.double() ?? 0))
     }
+    @available(macOS 15.0, *)
+    package override func showContextMenuForSelection(_ sender: Any?) {
+        menuFromKeyboard = true
+        defer { menuFromKeyboard = false }
+        super.showContextMenuForSelection(sender)
+    }
     package override func menu(for event: NSEvent) -> NSMenu? {
         guard documentTextInput == nil else { return super.menu(for: event) }
+        guard editing == nil || menuFromKeyboard || isOverEditedField(event) else { return nil }
         guard var reply = session.handle?.observe([.string("selectionMenu")]), let count = reply.count(), count > 0 else { return nil }
         let menu = NSMenu()
         (spellingItems(at: event) + switchItems()).forEach(menu.addItem)

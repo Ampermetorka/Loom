@@ -82,9 +82,13 @@ final class CodeEditorPageTests: XCTestCase {
         XCTAssertEqual(editor.text, "ab\n    \nc")
     }
 
-    private func mouse(_ kind: NSEvent.EventType, _ character: Double, _ line: Double) throws {
+    private func event(_ kind: NSEvent.EventType, _ character: Double, _ line: Double) throws -> NSEvent {
         let place = host.convert(NSPoint(x: 46 + character * LoomCodeEditorView.advance, y: 8 + (line - 0.5) * 19), to: nil)
-        let event = try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: place, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        return try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: place, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+    }
+
+    private func mouse(_ kind: NSEvent.EventType, _ character: Double, _ line: Double) throws {
+        let event = try event(kind, character, line)
         switch kind {
         case .leftMouseDown: host.mouseDown(with: event)
         case .leftMouseDragged: host.mouseDragged(with: event)
@@ -104,7 +108,18 @@ final class CodeEditorPageTests: XCTestCase {
         try mouse(.leftMouseUp, 1, 1)
         XCTAssertEqual(host.selectedRange(), NSRange(location: 1, length: 3))
         try mouse(.leftMouseDragged, 5, 2)
-        XCTAssertEqual(host.menu(for: NSEvent())?.items.compactMap(\.action).map(NSStringFromSelector), ["cut:", "copy:", "paste:", "selectAll:"])
+        XCTAssertEqual(try commands(5, 2), ["cut:", "copy:", "paste:", "selectAll:"])
+    }
+
+    private func commands(_ character: Double, _ line: Double) throws -> [String]? {
+        host.menu(for: try event(.rightMouseDown, character, line))?.items.compactMap(\.action).map(NSStringFromSelector)
+    }
+
+    func testTheMenuOpensAnywhereInTheEditor() throws {
+        open("one two\nthree four", at: 0)
+        for (character, line) in [(0.5, 1.0), (5, 2), (20, 1), (2, 5)] {
+            XCTAssertEqual(try commands(character, line), ["paste:", "selectAll:"], "\(character) \(line)")
+        }
     }
 
     func testVoiceOverReadsOneFocusedTextArea() throws {
