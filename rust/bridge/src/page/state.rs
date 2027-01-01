@@ -173,6 +173,7 @@ pub(super) fn outcome(live: &mut LivePage, before: u64, mut out: frame::Writer) 
         Some(effects) => out.put(&effects)?,
         None => frame::effects(&mut out, session, true)?,
     }
+    live.page.take_scroll_effects().ok()?;
     live.page.hold_effects(false);
     let landed = live.page.take_landed_scrolls();
     if !landed.is_empty() {

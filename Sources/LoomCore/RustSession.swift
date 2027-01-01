@@ -1233,7 +1233,7 @@ public final class LoomRustSession {
         default: return nil
         }
     }
-    package var dirty = true, changesFromRender = false
+    package var dirty = true, changesFromRender = false, pendingScroll = false
     private var chunks: [UInt8] = [], chunkShapes: [LoomShape] = [], rowsAhead: LoomRowsAhead?
     package static let initialSurface: Value = .list([.int(0), .int(0), .int(0), .int(1), .int(1), .int(0), .null, .int(0)])
 
@@ -1823,7 +1823,12 @@ public final class LoomRustSession {
                 let outer = self.directInput
                 self.directInput = tag >= 128
                 defer { self.directInput = outer }
-                if kind == 2, name.hasPrefix("p2d."), let runtime = self.runtime, !self.dirty {
+                if kind == 2, name.hasPrefix("scroll.") {
+                    self.pendingScroll = true
+                    self.dirty = true
+                    if let runtime = self.runtime { runtime.delegate?.loomRuntimeNeedsFlush(runtime) }
+                    else { self.page?.onNeedsFlush?() }
+                } else if kind == 2, name.hasPrefix("p2d."), let runtime = self.runtime, !self.dirty {
                     self.dirty = true
                     runtime.delegate?.loomRuntimeNeedsFlush(runtime)
                 }

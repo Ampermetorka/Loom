@@ -9,7 +9,7 @@ use loom_runtime::{
     binary::{DecodeProfile, StateSlot, read_state_table},
     controls::field_speech::FieldSpeech,
     environment::Environment,
-    layout::{page::ImageItem, request::ScrollRequest},
+    layout::page::ImageItem,
     host::{Effect, LibraryCall, LibraryHost},
     session::OpenError,
 };
@@ -231,14 +231,12 @@ pub(super) fn hear(live: &mut LivePage) {
     let session = live.page.session();
     let (values, document) = (session.values(), session.document());
     let function = |id: u32| document.constants.string(*document.functions.get(id as usize)?);
-    let mut scrolls = Vec::new();
     calls.extend(session.effects().iter().filter_map(|effect| {
         let (kind, name, args) = match effect {
             Effect::Emit { name, args, .. } => (CallKind::Event, values.string(*name).ok()?, args),
             Effect::Action { function: id, args, .. } => {
                 let name = function(*id)?;
                 if name.starts_with("scroll.") {
-                    scrolls.extend(ScrollRequest::read(values, name, args).ok()?);
                     return None;
                 }
                 (CallKind::Action, name, args)
@@ -255,9 +253,7 @@ pub(super) fn hear(live: &mut LivePage) {
         arguments.args(values, args)?;
         Some(PageCall { kind, name: name.to_owned(), arguments: arguments.0 })
     }));
-    for scroll in scrolls {
-        live.page.request_scroll_after(scroll, None);
-    }
+    let _ = live.page.take_scroll_effects();
 }
 
 pub fn page_calls(id: u64) -> Vec<PageCall> {
