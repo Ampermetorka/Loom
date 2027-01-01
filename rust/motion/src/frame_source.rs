@@ -438,7 +438,20 @@ impl<P> FrameStore<P> {
 
     pub fn age(&mut self, now: f64) {
         self.now = now;
-        self.sweep();
+        let mut expires = false;
+        for source in self.sources.values_mut() {
+            if source.visible {
+                source.used = now;
+            } else {
+                expires |= matches!(source.state, SourceState::Failed) || now - source.used > KEEP_SECONDS;
+            }
+        }
+        for pictures in self.pictures.values_mut().filter(|pictures| pictures.visible) {
+            pictures.used = now;
+        }
+        if expires || self.reels_changed {
+            self.sweep();
+        }
     }
 
     fn sweep(&mut self) {
@@ -1039,6 +1052,26 @@ mod tests {
             assert_eq!(host.see(3., &[(1, name)]), [Some(end)]);
             assert!(host.log().is_empty());
         }
+    }
+
+    #[test]
+    fn a_film_out_of_sight_closes_two_seconds_after_it_was_last_seen() {
+        let mut host = Host::started(4, 4, LOOP);
+        host.see(0., &[(1, LOOP)]);
+        assert!(host.answer());
+        host.see(0.5, &[(1, LOOP)]);
+        host.log();
+        host.store.age(5.);
+        host.store.begin(0, 5.5, true, false);
+        host.store.end(0);
+        for now in [6., 7.] {
+            host.store.age(now);
+            assert!(host.store.take_ask().is_none(), "{now}");
+            assert!(host.store.bytes() > 0);
+        }
+        host.store.age(7.1);
+        assert_eq!(host.store.take_ask(), Some(FrameAsk::Close { key: "a".into() }));
+        assert!(host.store.take_ask().is_none());
     }
 
     #[test]
