@@ -2118,7 +2118,9 @@ final class MacPageTests: XCTestCase, PageEvents {
     func testBothPagesLendAnElementAndHideItWhileItIsAway() throws {
         try onBothPages("""
             state wide = 40
-            VStack(spacing: 10) { Rect().fill(.accent).cornerRadius(20).frame(width: 40, height: 40).id("photo") Rect().fill(.separator).frame(width: wide, height: 20) }.fillWidth().fillHeight()
+            state present = true
+            state round = 20
+            VStack(spacing: 10) { if present { Rect().fill(.accent).cornerRadius(round).frame(width: 40, height: 40).id("photo") } Rect().fill(.separator).frame(width: wide, height: 20) }.fillWidth().fillHeight()
             """) { app, host, choice in
             let shown = try pixels(app), view = try XCTUnwrap(host.interactionView(id: "photo") as? LoomInteractionView, choice)
             XCTAssertNil(host.interactionView(id: "absent"), choice)
@@ -2143,6 +2145,17 @@ final class MacPageTests: XCTestCase, PageEvents {
             host.setInteractionHidden(false, id: "photo")
             XCTAssertEqual(try pixels(app), shown, choice)
             XCTAssertNil(view.superview, choice)
+            host.setInteractionHidden(true, id: "photo")
+            for isShown in [false, true] {
+                app.set(["present": .bool(isShown)])
+                host.updateNow()
+            }
+            XCTAssertEqual(try pixels(app), hidden, choice)
+            app.set(["round": 4])
+            XCTAssertEqual(try pixels(app), hidden, choice)
+            app.set(["round": 20])
+            host.setInteractionHidden(false, id: "photo")
+            XCTAssertEqual(try pixels(app), shown, choice)
         }
     }
 
