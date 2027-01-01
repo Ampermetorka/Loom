@@ -1116,6 +1116,15 @@ id LoomMacPaintImage(CGImageRef image, CGFloat scale, CALayerContentsGravity gra
     return p;
 }
 
+static NSFont *plainFont(const LayerStyle *s) {
+    CGFloat size = s->args[0], weight = s->args[1];
+    if (@available(macOS 10.15, *)) {
+        if (s->flags & (1 << 16)) return [NSFont monospacedSystemFontOfSize:size weight:weight];
+    }
+    if (s->flags & (3 << 16)) return [NSFont monospacedDigitSystemFontOfSize:size weight:weight];
+    return [NSFont systemFontOfSize:size weight:weight];
+}
+
 static id smoothedLine(NSString *text, CGSize size, const LayerStyle *s) {
     CGFloat scale = s->args[5], inset = s->args[3], limit = MAX(0, size.width - s->args[4]);
     CGFloat w = ceil(size.width * scale), h = ceil(size.height * scale);
@@ -3529,7 +3538,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 text.contentsScale = s->args[5];
                 text.allowsFontSubpixelQuantization = YES;
                 if (!content) {
-                    text.font = (__bridge CFTypeRef)[NSFont systemFontOfSize:s->args[0] weight:s->args[1]];
+                    text.font = (__bridge CFTypeRef)plainFont(s);
                     text.fontSize = s->args[0];
                     text.foregroundColor = srgb(s->color);
                     text.string = [[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding];

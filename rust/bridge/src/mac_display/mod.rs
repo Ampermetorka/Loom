@@ -858,6 +858,8 @@ const RESIZE_FROM_BOTTOM: u32 = 1 << 10;
 const BOTTOM_CONTENT: u32 = 1 << 12;
 const SHAPED_TEXT: u32 = 1 << 7;
 const ANIMATED_TEXT: u32 = 1 << 11;
+const FIXED_LETTERS: u32 = 1 << 16;
+const FIXED_DIGITS: u32 = 1 << 17;
 const TEXT_EDITS: u32 = 12;
 const LIFT_ROOT: u64 = u64::MAX - 130;
 const LOWER_ROOT: u64 = u64::MAX;
@@ -2904,6 +2906,7 @@ impl Presenter {
                             let [role, size, weight_name, limit] = font;
                             let single_line = simple && values.integer(limit) == Some(1) && !node.name.contains(['\r', '\n']);
                             let suffix = field.as_ref().and_then(|label| Some((label.align, label.suffix?)));
+                            let is_field = field.is_some();
                             let field_lines = field.and_then(|label| label.lines);
                             style.args[2] = f64::from(field_lines.map_or(single_line, |lines| lines.single_line()));
                             let name = |v| if let Value::String(i) = v { values.string(i).unwrap_or("") } else { "" };
@@ -2927,6 +2930,13 @@ impl Presenter {
                                 .unwrap_or(base)
                                 .clamp(1., 200.);
                             style.args[1] = font_weight(name(weight_name), weight);
+                            if is_field {
+                                style.flags |= match last(53) {
+                                    Value::Bool(true) => FIXED_LETTERS,
+                                    digits if name(digits) == "digits" => FIXED_DIGITS,
+                                    _ => 0,
+                                };
+                            }
                             if let Some(lines) = field_lines.filter(|lines| !lines.wraps())
                                 && let Some(line) = labels.as_deref_mut()?.measure("A", style.args[0] as f32, None, None)
                                 && line.height > 0. && line.height < frame.height
@@ -4742,6 +4752,25 @@ fn the_suffix_of_a_field_is_drawn_in_the_ink_of_a_hint() {
     let (typed, suffix) = leaf.split_once("@news").and_then(|(_, rest)| rest.rsplit_once("bot")).unwrap();
     assert!(!typed.contains("color") && suffix.contains("color"), "{leaf:?}");
     assert!(crate::free(page));
+}
+
+#[test]
+fn a_direct_field_keeps_letters_or_digits_of_one_width() {
+    use crate::page::{host::tests::hosted_document, motion_tests};
+
+    for (look, flags) in [("", 0), (".monospaced()", FIXED_LETTERS), (".monospaced(\"digits\")", FIXED_DIGITS)] {
+        let page = hosted_document(&motion_tests::test_document(&format!(r#"
+            state phone = "2025"
+            TextField("Phone", text: $phone){look}.frame(width: 240, height: 28)
+        "#)), 1);
+        let tree = crate::page::with_display(page, |s, labels| {
+            labels.direct = true;
+            Presenter::default().collect_frame(s, 2., &mut None, Some(labels))
+        }).flatten().unwrap();
+        let text = tree.nodes.iter().find(|(_, n)| n.style.kind == 9 && n.name == "2025").unwrap();
+        assert_eq!(text.1.style.flags & (FIXED_LETTERS | FIXED_DIGITS), flags, "{look}");
+        assert!(crate::free(page));
+    }
 }
 
 #[test]
