@@ -51,7 +51,6 @@
     "loom_frames_take_ask",
     "loom_gltf_read",
     "loom_host_keyframes",
-    "loom_host_page_borrowed_picture",
     "loom_host_page_image_child",
     "loom_host_page_image_relation",
     "loom_host_page_image_source",
