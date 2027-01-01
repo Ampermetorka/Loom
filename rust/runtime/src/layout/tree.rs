@@ -117,10 +117,15 @@ impl Span {
     }
 }
 
-#[derive(Default)]
 pub struct Lists {
     pub ids: Vec<u32>,
-    free: [Vec<u32>; 32],
+    free: [u32; 32],
+}
+
+impl Default for Lists {
+    fn default() -> Self {
+        Self { ids: Vec::new(), free: [NIL; 32] }
+    }
 }
 
 impl Lists {
@@ -140,11 +145,15 @@ impl Lists {
                 return;
             }
             let class = Self::class(count);
-            span.start = self.free[class].pop().unwrap_or_else(|| {
+            let head = self.free[class];
+            span.start = if head == NIL {
                 let start = self.ids.len();
                 self.ids.resize(start + (1 << class), NIL);
                 start as u32
-            });
+            } else {
+                self.free[class] = self.ids[head as usize];
+                head
+            };
         }
         span.count = count;
         self.ids[span.at(0)..span.at(span.len())].copy_from_slice(ids);
@@ -152,7 +161,8 @@ impl Lists {
 
     pub fn release(&mut self, span: &mut Span) {
         if span.count > 0 {
-            self.free[Self::class(span.count)].push(span.start);
+            let head = &mut self.free[Self::class(span.count)];
+            self.ids[span.start as usize] = std::mem::replace(head, span.start);
         }
         *span = Span::default();
     }
@@ -1482,6 +1492,30 @@ mod tests {
     }
 
     #[test]
+    fn released_child_lists_are_reused_in_reverse_order_within_their_size_class() {
+        let mut lists = super::Lists::default();
+        let mut spans = [super::Span::default(); 7];
+        for (i, n) in [1, 3, 5, 4, 1, 9, 8].into_iter().enumerate() {
+            lists.store(&mut spans[i], &vec![i as u32; n]);
+        }
+        let starts = spans.map(|s| s.start);
+        let used = lists.ids.len();
+        for i in [0, 1, 2, 3, 4, 6] {
+            lists.release(&mut spans[i]);
+            assert!(spans[i].is_empty());
+        }
+        for (i, n, old) in [(2, 7, 6), (0, 1, 4), (1, 3, 3), (6, 6, 2), (3, 4, 1), (4, 1, 0)] {
+            let ids = vec![10 + i as u32; n];
+            lists.store(&mut spans[i], &ids);
+            assert_eq!(spans[i].start, starts[old]);
+            assert_eq!(lists.slice(spans[i]), ids);
+        }
+        assert_eq!(lists.slice(spans[5]), &[5; 9]);
+        assert_eq!(lists.ids.len(), used);
+        assert_eq!(lists.free, [NIL; 32]);
+    }
+
+    #[test]
     fn replacing_and_retiring_children_returns_each_span_once() {
         let mut tree = Tree::default();
         let list = tree.create_default(Kind::List);
@@ -1493,8 +1527,10 @@ mod tests {
         assert_eq!(tree.laid(list).start, tree.n(list).kids.start);
         tree.remove(list);
         tree.recycle();
-        assert_eq!(tree.lists.free[0].len(), 1);
-        assert_eq!(tree.lists.free[1].len(), 1);
+        for head in &tree.lists.free[..2] {
+            assert_ne!(*head, NIL);
+            assert_eq!(tree.lists.ids[*head as usize], NIL);
+        }
         let mut spans = [super::Span::default(); 2];
         tree.lists.store(&mut spans[0], &[1, 2]);
         tree.lists.store(&mut spans[1], &[3, 4]);
