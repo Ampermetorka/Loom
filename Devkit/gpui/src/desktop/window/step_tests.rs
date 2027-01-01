@@ -5511,6 +5511,81 @@ fn moving_dust_of_words_and_photos_leaves_the_page_alone_and_sleeps_when_hidden(
     }
 }
 
+#[test]
+fn hidden_words_and_photos_move_over_the_kept_page() {
+    const BEHIND: usize = 300;
+    extern "C" fn frame(w: f32, h: f32, scale: f32, time: f64) {
+        for at in 0..BEHIND { block((at % 30) as f32 * 4., (at / 30) as f32 * 9., 3., 8., 0x3487a7aa); }
+        draw_page(w, h, scale, time);
+        block(70., 10., 40., 30., 0xffffff80);
+    }
+    let _guard = exclusive();
+    crate::desktop::text::tests::install_bundled();
+    for document in [HIDDEN_WORDS, HIDDEN_PHOTO] {
+        let page = Page { open: open_words, document, ..PAGE };
+        let open = || {
+            SPINS.set(Some(((page.open)(document, 2., 0), page)));
+            PageStand(Stand::of(frame, 2.))
+        };
+        let mut stand = open();
+        for tick in 1..=30 { emoji_tick(&mut stand, tick); }
+        let before = stand.0.painted();
+        let mut shown = Vec::new();
+        for tick in 31..=120 {
+            assert!(SHOWN.with_borrow(|shown| shown.as_ref().unwrap().scene.keeps_overlays()));
+            let (turns, items) = (stand.0.painted().1, stage::painted_items());
+            emoji_tick(&mut stand, tick);
+            let turns = (stand.0.painted().1 - turns) as usize;
+            assert!(turns <= 1 && stage::painted_items() - items <= turns * BEHIND / 2, "tick {tick}");
+            if turns == 1 && tick % 5 == 0 { shown.push((tick, stand.0.pixels())); }
+        }
+        let after = stand.0.painted();
+        assert_eq!(after.0, before.0);
+        assert!((29..=30).contains(&(after.1 - before.1)));
+        assert!(shown.len() > 3);
+        drop(stand);
+        REFUSES.set(true);
+        let mut whole = open();
+        for tick in 1..=120 {
+            emoji_tick(&mut whole, tick);
+            if let Some((_, pixels)) = shown.iter().find(|(at, _)| *at == tick) { assert!(*pixels == whole.0.pixels(), "tick {tick}"); }
+        }
+        REFUSES.set(false);
+    }
+}
+
+const PARTICLES_IN_A_MASK: [&str; 4] = [
+    r##"ZStack { Rect().fill("#20a040").frame(width: 100, height: 70) Rect().frame(width: 80, height: 60).particles(shape: "circle", mode: "surface", birthRate: 40, lifetime: 1.5, velocity: 12, size: 4, color: "#ff4040") }.frame(width: 110, height: 84).mask { Rect().frame(width: 110, height: 84).gradient(colors: ["#ffffff00", "#ffffff", "#ffffff", "#ffffff00"], angle: 90, stops: [0, 0.25, 0.75, 1]) }"##,
+    r##"ZStack { Rect().fill("#204060").frame(width: 100, height: 80).particles(style: "spoiler", revealed: false) Rect().fill("#ffffff").frame(width: 30, height: 30) }.frame(width: 110, height: 84).mask { Rect().frame(width: 110, height: 84).gradient(colors: ["#ffffff00", "#ffffff", "#ffffff", "#ffffff00"], angle: 90, stops: [0, 0.25, 0.75, 1]) }"##,
+    r##"VStack(spacing: 6) { Text(spans: [["text": "private", "spoiler": true]]).frame(width: 100, height: 20) Rect().fill("#20a040").frame(width: 90, height: 8) Rect().fill("#204060").frame(width: 100, height: 30).particles(style: "spoiler", revealed: false) }.frame(width: 110, height: 84).mask { Rect().frame(width: 110, height: 84).gradient(colors: ["#ffffff00", "#ffffff", "#ffffff", "#ffffff00"], angle: 90, stops: [0, 0.25, 0.75, 1]) }"##,
+    r##"ZStack { Rect().frame(width: 80, height: 60).particles(shape: "circle", mode: "surface", birthRate: 40, lifetime: 1.5, velocity: 12, size: 4, color: "#ff4040") Rect().fill("#204060").frame(width: 100, height: 20).particles(style: "spoiler", revealed: false) }.frame(width: 110, height: 84).mask { Circle().fill("#ffffff").frame(width: 70, height: 70) }"##,
+];
+
+#[test]
+fn particles_in_a_mask_move_without_the_page_and_match_full_frames() {
+    let _guard = exclusive();
+    crate::desktop::text::tests::install_bundled();
+    for document in PARTICLES_IN_A_MASK {
+        for (scale, at) in [(1., [7.5, 3., 1., 1.]), (2., [0., 0., 1., 1.])] {
+            let page = Page { open: open_words, document, at, ..PAGE };
+            let mut stand = PageStand::new(page, scale);
+            stand.0.pass(moment(1));
+            let before = (STAGED.get(), ADVANCED.get());
+            let steps = [2, 6, 11, 24, 39, 49, 80, 120];
+            let shown = steps.map(|step| {
+                stand.0.pass(moment(step));
+                stand.0.pixels()
+            });
+            assert!(shown.windows(2).all(|pair| pair[0] != pair[1]), "{document}");
+            assert_eq!((STAGED.get(), ADVANCED.get()), before, "{document}");
+            drop(stand);
+            for (step, image) in steps.into_iter().zip(&shown) {
+                assert!(page_without_turns(page, scale, moment(step)) == *image, "step {step}, scale {scale}, {document}");
+            }
+        }
+    }
+}
+
 const SHIMMERS: [&str; 5] = [
     r##"Rect().gradient(type: "shimmer", colors: ["#dddddd", "#ff0000"], band: 40).frame(width: 90, height: 40)"##,
     r##"VStack(spacing: 6) {
