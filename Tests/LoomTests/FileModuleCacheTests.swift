@@ -19,6 +19,10 @@ final class FileModuleCacheTests: XCTestCase {
         for compiled in [["gift.loom", "plain.loom", "shared.loom"], []] {
             let result = LoomScreenBuild.buildFolder(source: source, output: output, cache: root.appendingPathComponent("Cache"), identity: "test", prelude: { prelude }, libraries: { libraries }, log: { XCTFail($0) })
             XCTAssertEqual(result.compiled, compiled)
+            let screen = source.appendingPathComponent("gift.loom")
+            let built = try LoomScreenBuild.compile(file: screen, prelude: prelude, libraries: libraries)
+            XCTAssertEqual(built.inputs.map(\.path), [screen.resolvingSymlinksInPath().path])
+            XCTAssertEqual(built.binary, try Data(contentsOf: output.appendingPathComponent("gift.loomb")))
             let headers = try LoomScreenHeader.headers(manifest: Data(contentsOf: output.appendingPathComponent(LoomScreenHeader.manifestName)))
             XCTAssertEqual(headers, [LoomScreenHeader(id: "gift", requires: ["account", "peerId"], libraries: ["giftCards"]), LoomScreenHeader(id: "plain")])
         }

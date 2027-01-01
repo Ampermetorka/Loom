@@ -15,65 +15,37 @@ public enum LoomSVG {
     }
 
     static func compile(_ source: String, limits: VectorLimits, steps: inout Int) throws -> (vector: LoomVector, warnings: [String]) {
-        let bytes = Array(source.utf8)
+        let input = Array(source.utf8)
         let numbers = [limits.maxNodes, limits.maxPoints, limits.maxStops, limits.maxDepth, limits.maxGradients, limits.maxClips, limits.maxDash, limits.maxSourceBytes, limits.maxUseDepth].map { UInt64(clamping: $0) }
-        do {
-            var reply = Reply(try loom_svg_compile(bytes, bytes.count, numbers, numbers.count).bytes())
-            let drawn = try reply.byte() == 0
-            steps += try Int(clamping: reply.number())
-            guard drawn else { throw SVGError(message: try reply.text()) }
-            let (vector, end) = try reply.decode(limits)
-            guard end == reply.at else { throw LoomBridgeError.failed }
-            return (vector, try (0 ..< reply.number()).map { _ in try reply.text() })
-        } catch let error as SVGError {
-            throw error
-        } catch {
-            throw SVGError(message: "the picture could not be read")
-        }
-    }
+        let unreadable = SVGError(message: "the picture could not be read")
+        guard let bytes = try? loom_svg_compile(input, input.count, numbers, numbers.count).bytes() else { throw unreadable }
+        var reply = LoomRustReader(bytes)
+        guard let status = reply.byte(), let measured = reply.integer(8) else { throw unreadable }
+        steps += Int(clamping: measured)
 
-    private struct Reply {
-        let bytes: [UInt8]
-        var at = 0
-
-        init(_ bytes: [UInt8]) { self.bytes = bytes }
-
-        mutating func byte() throws -> UInt8 {
-            guard at < bytes.count else { throw LoomBridgeError.failed }
-            defer { at += 1 }
-            return bytes[at]
+        func text() throws -> String {
+            guard let length = reply.integer(8), let count = Int(exactly: length),
+                  let block = reply.take(count) else { throw unreadable }
+            return String(decoding: block, as: UTF8.self)
         }
 
-        mutating func number() throws -> UInt64 {
-            guard bytes.count - at >= 8 else { throw LoomBridgeError.failed }
-            defer { at += 8 }
-            return (0 ..< 8).reduce(0) { $0 | UInt64(bytes[at + $1]) << (8 * UInt64($1)) }
-        }
-
-        mutating func block() throws -> [UInt8] {
-            let length = try number()
-            guard length <= UInt64(bytes.count - at) else { throw LoomBridgeError.failed }
-            defer { at += Int(length) }
-            return Array(bytes[at ..< at + Int(length)])
-        }
-
-        mutating func text() throws -> String { String(decoding: try block(), as: UTF8.self) }
-
-        mutating func decode(_ limits: VectorLimits) throws -> (LoomVector, Int) {
-            let length = try number()
-            guard length <= UInt64(bytes.count - at) else { throw LoomBridgeError.failed }
-            defer { at += Int(length) }
+        guard status == 0 else { throw SVGError(message: try text()) }
+        var at = 1 + 8 + 8
+        func decode(_ limits: VectorLimits) throws -> (LoomVector, Int) {
+            guard let length = reply.integer(8), let count = Int(exactly: length),
+                  reply.slice(count) != nil else { throw unreadable }
+            defer { at += count }
             return try LoomVector.decode(bytes, from: at, limits: limits, checked: false)
         }
-    }
-
-    public static func isSafeResourceName(_ name: String) -> Bool {
-        !name.isEmpty && name.count <= 256 && !name.hasPrefix("/") && !name.contains("..") && !name.contains("\\") && !name.contains(":")
+        guard let (vector, end) = try? decode(limits), end == at,
+              let warnings = reply.integer(8) else { throw unreadable }
+        return (vector, try (0 ..< warnings).map { _ in try text() })
     }
 
     public static func fileResolver(base: URL) -> (String) -> String? {
         { name in
-            guard isSafeResourceName(name) else { return nil }
+            guard !name.isEmpty, name.count <= 256, !name.hasPrefix("/"),
+                  !name.contains(".."), !name.contains("\\"), !name.contains(":") else { return nil }
             return try? String(contentsOf: base.appendingPathComponent(name), encoding: .utf8)
         }
     }

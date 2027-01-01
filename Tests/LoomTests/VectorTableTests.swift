@@ -3,6 +3,29 @@ import XCTest
 @testable import LoomCore
 
 final class VectorTableTests: XCTestCase {
+    func testInvalidSkinIconNamesKeepTheWholeLastCharacter() {
+        for last in ["e\u{301}", "👍🏽"] {
+            let prefix = String(repeating: "a", count: 63) + last
+            let layer = LoomSkinIcons.Layer(id: "test", official: false, icons: [prefix + "!": "<svg/>"])
+            XCTAssertThrowsError(try LoomSkinIcons.compile([layer])) { error in
+                let expected = "Rename icon \(prefix) to an app icon name: letters, digits, _, - and . only."
+                XCTAssertEqual(Array(String(describing: error).utf8), Array(expected.utf8))
+            }
+        }
+    }
+
+    func testSkinIconsKeepTheLastGoodDrawingAndTheLatestFailure() throws {
+        let square = "<svg width='16' height='16'><rect width='16' height='16'/></svg>"
+        let wide = "<svg width='32' height='16'><rect width='32' height='16'/></svg>"
+        let icons = try LoomSkinIcons.compile([
+            .init(id: "base", official: true, icons: ["a": square, "b": square]),
+            .init(id: "middle", official: false, icons: ["a": "<svg", "b": "<svg"]),
+            .init(id: "child", official: false, icons: ["a": "\0", "b": wide]),
+        ])
+        XCTAssertEqual(icons.failures, ["icon.a": "Remove binary data from the SVG."])
+        XCTAssertEqual(icons.table, try LoomVectorTable.encode([("a", LoomSkinIcons.vector(square)), ("b", LoomSkinIcons.vector(wide))]))
+    }
+
     private func vector(_ body: String, size: Int = 20) throws -> LoomVector {
         try LoomSVG.compile("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"\(size)\" height=\"\(size)\" viewBox=\"0 0 \(size) \(size)\">\(body)</svg>").vector
     }

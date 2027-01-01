@@ -15,6 +15,10 @@ public enum LoomSkinIcons {
     public struct Layer {
         public var id: String, official: Bool, icons: [String: String]
 
+        fileprivate var limits: Limits {
+            official ? LoomSkinIcons.official : LoomSkinIcons.imported
+        }
+
         public init(id: String, official: Bool, icons: [String: String]) {
             (self.id, self.official, self.icons) = (id, official, icons)
         }
@@ -42,7 +46,7 @@ public enum LoomSkinIcons {
         var vectors: [String: LoomVector] = [:]
         var failures: [String: String] = [:]
         for layer in layers {
-            let limits = layer.official ? official : imported
+            let limits = layer.limits
             guard layer.icons.count <= limits.count else {
                 throw Failure("Use at most \(limits.count) icons in \(layer.id.prefix(64)).")
             }
@@ -52,12 +56,16 @@ public enum LoomSkinIcons {
             if let name = layer.icons.keys.first(where: { !LoomVectorTable.isValidName($0) }) {
                 throw Failure("Rename icon \(name.prefix(64)) to an app icon name: letters, digits, _, - and . only.")
             }
-            for (name, source) in layer.icons.sorted(by: { $0.key < $1.key }) {
+        }
+        for layer in layers.reversed() {
+            for (name, source) in layer.icons where vectors[name] == nil {
                 do {
-                    vectors[name] = try vector(source, limits: limits)
-                    failures[failurePrefix + name] = nil
+                    vectors[name] = try vector(source, limits: layer.limits)
                 } catch {
-                    failures[failurePrefix + name] = String(String(describing: error).prefix(512))
+                    let key = failurePrefix + name
+                    if failures[key] == nil {
+                        failures[key] = String(String(describing: error).prefix(512))
+                    }
                 }
             }
         }
@@ -74,7 +82,8 @@ public enum LoomSkinIcons {
             throw Failure("Keep each icon under \(limits.vector.maxSourceBytes >> 10) KiB of SVG.")
         }
         let vector = try LoomSVG.compile(source, limits: limits.vector).vector
-        guard limits.side.contains(vector.content.width), limits.side.contains(vector.content.height) else {
+        let size = vector.size
+        guard limits.side.contains(Float(size.width)), limits.side.contains(Float(size.height)) else {
             throw Failure("Give the icon a width and height of \(Int(limits.side.lowerBound)) to \(Int(limits.side.upperBound)) points.")
         }
         return vector

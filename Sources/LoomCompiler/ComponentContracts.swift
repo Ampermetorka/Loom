@@ -3,15 +3,11 @@ import LoomCore
 import LoomBridge
 
 public enum LoomComponentContracts {
-    public static let probeSteps = 1_000
-
-    public static func implementation(_ source: String, contract definition: String, base: String) throws -> String {
-        try CompilerReply.text(["operation": "implementation", "source": source, "definition": definition, "base": base])
-    }
-
     public static func probe(_ contract: LoomComponentContract) throws -> (String, [StateSlot]) {
         let reply = try CompilerReply.request(["operation": "probe", "name": contract.name, "source": contract.sample])
-        guard let source = reply.text, let names = reply.bindings else { throw failure("Invalid component probe") }
+        guard let source = reply.text, let names = reply.bindings else {
+            throw CompileError(message: "Invalid component probe", line: 1, column: 1)
+        }
         return (source, names.map { StateSlot(name: $0, initial: .string("")) })
     }
 
@@ -22,16 +18,13 @@ public enum LoomComponentContracts {
             let contract: LoomComponentContract
         }
         let data = try JSONEncoder().encode(Check(source: prelude.text, contract: contract))
+        let probeSteps = 1_000
         _ = try CompilerReply.request(data, spent: { steps in
             if steps >= probeSteps {
                 spent(probeSteps)
                 spent(steps - probeSteps)
             }
         })
-    }
-
-    static func failure(_ message: String) -> CompileError {
-        CompileError(message: message, line: 1, column: 1)
     }
 }
 

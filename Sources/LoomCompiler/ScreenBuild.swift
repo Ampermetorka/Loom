@@ -29,11 +29,6 @@ public enum LoomScreenBuild {
         return root
     }
 
-    public static func moduleFile(_ path: String, importedBy importer: String?, root: URL) -> URL {
-        let folder = importer.map { URL(fileURLWithPath: $0).standardizedFile.deletingLastPathComponent() } ?? root
-        return folder.appendingPathComponent(path).standardizedFile
-    }
-
     @_spi(LoomDesktop) public static func sourceFile(_ url: URL, followingLinks: Bool = true) -> URL { followingLinks ? url.resolvedFile : url.standardizedFile }
 
     public static func moduleFiles(root: URL) -> LoomModuleResolver {
@@ -44,8 +39,10 @@ public enum LoomScreenBuild {
             return path.count > components.count && path.starts(with: components)
         }
         return { path, importer in
-            if let importer, !contains(URL(fileURLWithPath: importer).standardizedFile) { throw Failure(description: "module importer leaves the source directory") }
-            let file = moduleFile(path, importedBy: importer, root: root).resolvedFile
+            let source = importer.map { URL(fileURLWithPath: $0).standardizedFile }
+            if let source, !contains(source) { throw Failure(description: "module importer leaves the source directory") }
+            let folder = source?.deletingLastPathComponent() ?? root
+            let file = folder.appendingPathComponent(path).resolvedFile
             guard contains(file) else { throw Failure(description: "module path leaves the source directory") }
             guard let info = try? file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]) else { throw Failure(description: "module file not found or unreadable") }
             guard info.isRegularFile == true, let size = info.fileSize, size <= 1_048_576 else {

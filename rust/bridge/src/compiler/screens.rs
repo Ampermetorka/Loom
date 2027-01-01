@@ -77,17 +77,10 @@ fn run(data: &[u8], ask: Ask<'_>) -> Result<Option<Vec<u8>>, String> {
     if let Some(file) = text("file") {
         let profile = prepare(ask, None)?;
         let screen = profile.compile_screen(Path::new(file), validate)?;
-        let mut response = encode([
-            (
-                "inputs",
-                Value::list(screen.inputs.iter().map(Input::value).collect()),
-            ),
-            ("families", strings(&screen.families)),
-            (
-                "header",
-                screen.header.as_ref().map_or(Value::Null, |h| h.value()),
-            ),
-        ])
+        let mut response = encode([(
+            "inputs",
+            Value::list(screen.inputs.iter().map(Input::value).collect()),
+        )])
         .ok_or("invalid build metadata")?;
         if let Some(bytes) = screen.binary {
             response.extend(bytes)
