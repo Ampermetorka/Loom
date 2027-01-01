@@ -181,6 +181,16 @@ enum LoomFlightStandIns {
 }
 
 extension LoomView {
+    public func motionLayers(for element: Element) -> [(CALayer, CGFloat)] {
+        let drawn = captureLayers(of: element) ?? LoomLayerOrder.topLayers(element)
+        var layers: [(CALayer, CGFloat)] = drawn.compactMap { $0.superlayer == nil ? nil : ($0, 1) }
+        for (id, control) in natives {
+            guard let owner = renderer.controls[id], owner === element || owner.isDescendant(of: element), let layer = control.view.layer else { continue }
+            layers.append((layer, control.view.superview?.isFlipped == true ? 1 : -1))
+        }
+        return layers
+    }
+
     var presentationRoutes: [ObjectIdentifier: LoomHostedPresentation] {
         get { renderer.presentations }
         set { renderer.presentations = newValue }
