@@ -187,7 +187,7 @@ impl Measurements {
 
 impl super::LivePage {
     pub(super) fn hosted_press(&mut self, events: &[TimedInput<'_>]) -> Option<TextHit> {
-        if self.metrics.hosted.as_ref()?.own_spots().is_some() {
+        if self.metrics.hosted.as_ref()?.own_spots(false).is_some() {
             return None;
         }
         let holds_text = self.page.holding_text();
