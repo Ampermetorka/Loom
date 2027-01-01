@@ -50,7 +50,6 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
     var controls: [ObjectIdentifier: Element] = [:]
     var nativeKinds: Set<NodeKind> = [.searchField, .tokenField]
 
-    var composer: LoomTransformComposer?
     var pluginsMoveGlass = false {
         didSet {
             guard pluginsMoveGlass != oldValue else { return }
@@ -59,8 +58,6 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
         }
     }
     var quietAppears = false
-    var textSystem: TextSystem?
-    var pagers = false
 
     var glassPool: [LoomGlassKey: [LoomGlass]] = [:]
     private(set) lazy var hostedGlassPool = LoomHostedGlassPool<LoomHostedGlassSlot>()

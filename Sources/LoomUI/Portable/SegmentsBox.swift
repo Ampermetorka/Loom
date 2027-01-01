@@ -5,12 +5,10 @@ final class SegmentsBox {
     typealias Key = LoomSegmentsLabels
 
     let key: Key
-    let boxes: [TextBox]
     let sizes: [CGSize]
 
     init(key: Key, boxes: [TextBox]) {
         self.key = key
-        self.boxes = boxes
         self.sizes = boxes.enumerated().map { index, box in
             LoomSegmentsGeometry.itemSize(text: box.size, iconCount: key.icons.indices.contains(index) ? key.icons[index].count : 0)
         }

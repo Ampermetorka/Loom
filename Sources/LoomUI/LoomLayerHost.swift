@@ -39,14 +39,12 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
         let theme = theme.applyingDocumentTokens(document.meta, state: tokens.value)
         appliedTheme = theme
         let pipeline = LoomPipeline(document: document, theme: theme, renderer: .init(theme: theme, root: content), trust: trust, images: images, hostedLayers: layers,
-                                    hostTextRegistry: hostTextRegistry, fractionalFrames: false, scale: scale ?? LoomMainScreen.scale ?? 2,
-                                    pagers: false)
+                                    hostTextRegistry: hostTextRegistry, fractionalFrames: false, scale: scale ?? LoomMainScreen.scale ?? 2)
         self.pipeline = pipeline
         runtime = LoomRustSession(document: document, environment: environment, initialState: LoomAccessibilityDisplay.seeded(initialState, for: document), lazy: false, libraries: libraries, trust: trust,
                               imageSizes: { [weak textSystem = pipeline.textSystem] name in textSystem?.naturalImageSize(name) },
                               text: pipeline.textSystem)
         let renderer = pipeline.renderer
-        renderer.pagers = runtime.hasPagers
         LoomAccessibilityDisplay.adopt(runtime)
         if let environment = environment as? ContextEnvironment { (environment.theme, environment.textSystem) = (theme, pipeline.textSystem) }
         _ = LoomScrollRequest.installed

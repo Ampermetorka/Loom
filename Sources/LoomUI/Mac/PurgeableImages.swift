@@ -19,7 +19,6 @@ final class LoomPurgeableImages {
     private static let sliceAlignment = 64
 
     let slices: [Slice]
-    let regionSize: Int
     private let storage: NSPurgeableData
     private let lock = NSLock()
     private var discarded = false
@@ -40,13 +39,6 @@ final class LoomPurgeableImages {
             return nil
         }
         return data
-    }
-
-    convenience init?(copying image: CGImage) {
-        guard let data = LoomPurgeableImages.pixelData(image) else {
-            return nil
-        }
-        self.init(copying: [(image, data)])
     }
 
     init?(copying images: [(CGImage, Data)]) {
@@ -71,7 +63,6 @@ final class LoomPurgeableImages {
             }
         }
         self.slices = slices
-        self.regionSize = storage.length
         self.storage = storage
         storage.endContentAccess()
     }

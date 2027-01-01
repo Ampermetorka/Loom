@@ -14,7 +14,7 @@ final class LoomPipeline {
     private let mediaDataObserver: NSObjectProtocol
 
     init(document: Document, theme: LoomTheme, renderer: LoomPipelineHost, trust: LoomTrust, images: LoomImageSource?, hostedLayers: LoomHostedLayerFactory?,
-         hostTextRegistry: LoomHostText?, fractionalFrames: Bool, scale: CGFloat?, pagers: Bool) {
+         hostTextRegistry: LoomHostText?, fractionalFrames: Bool, scale: CGFloat?) {
         LoomPipeline.prepareText(for: document)
         textSystem = TextSystem(theme: theme, hostTextRegistry: hostTextRegistry)
         (textSystem.hostTextTrust, textSystem.images) = (trust, images)
@@ -24,7 +24,7 @@ final class LoomPipeline {
         layoutEngine.fractionalFrames = renderer.fractionalFrames
         if let scale { renderer.scale = scale; layoutEngine.scale = scale }
         textSystem.scale = renderer.scale
-        (renderer.textSystem, renderer.pagers, renderer.trust) = (textSystem, pagers, trust)
+        renderer.trust = trust
         (renderer.images, renderer.hostedLayers) = (images, hostedLayers)
         mediaDataObserver = NotificationCenter.default.addObserver(forName: LoomMediaData.didChange, object: nil, queue: nil) { [weak renderer] notification in
             guard let renderer, let id = LoomPipelineMediaNotification.changedDataID(

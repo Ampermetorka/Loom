@@ -16,7 +16,6 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
         didSet {
             LoomAccessibilityDisplay.adopt(runtime)
             tokens.follow(runtime.document)
-            renderer.pagers = runtime.hasPagers
             layoutEngine.holdsHiddenPages = runtime.hasPagers && !runtime.hasGeometryBindings
             scrollIndex.reset()
             heldRows.lists.removeAll()
@@ -782,7 +781,7 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
         let usesScreenScale = (native != nil || images != nil) && (theme.images == nil || theme.imageScale != nil)
         let pipeline = LoomPipeline(document: document, theme: tokenTheme, renderer: .init(theme: tokenTheme, root: content), trust: trust, images: images, hostedLayers: layers,
                                     hostTextRegistry: hostTextRegistry, fractionalFrames: contextInk != nil,
-                                    scale: usesScreenScale ? NSScreen.main?.backingScaleFactor ?? 2 : nil, pagers: false)
+                                    scale: usesScreenScale ? NSScreen.main?.backingScaleFactor ?? 2 : nil)
         self.pipeline = pipeline
         (textSystem, layoutEngine, renderer) = (pipeline.textSystem, pipeline.layoutEngine, pipeline.renderer)
         let initialRuntime = LoomRustSession(document: document, environment: environment, initialState: LoomAccessibilityDisplay.seeded(initialState, for: document), lazy: native?.virtualizesLists ?? true, libraries: native?.libraries ?? .standard, trust: trust, maximumElements: native?.maximumElements ?? LoomRuntimeLimits.elements, imageSizes: { [weak textSystem = pipeline.textSystem] name in textSystem?.naturalImageSize(name) }, pageRules: native?.pageRules, mode: LoomRustPage.isOn ? .platform : .hosted)
@@ -794,7 +793,6 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
             environment.theme = tokenTheme
             environment.textSystem = pipeline.textSystem
         }
-        pipeline.renderer.pagers = initialRuntime.hasPagers
         pipeline.layoutEngine.holdsHiddenPages = initialRuntime.hasPagers && !initialRuntime.hasGeometryBindings
         super.init(frame: frame)
         LoomAccessibilityDisplay.adopt(initialRuntime)

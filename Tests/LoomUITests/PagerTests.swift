@@ -767,11 +767,9 @@ final class PagerTests: PagerSwipeTestCase {
         XCTAssertTrue(LoomRustSession(document: try LoomCompiler.compile(PagerTests.source), trust: .app).hasPagers)
         let plain = try make("HStack { ScrollView(.horizontal) { HStack { for i in range(20) { Text(\"t\\(i)\").frame(width: 60) } } }.id(\"strip\") }", native: false)
         XCTAssertFalse(plain.runtime.hasPagers)
-        XCTAssertFalse(plain.renderer.pagers)
         XCTAssertFalse(try element(plain, "strip").isPager)
         XCTAssertFalse(plain.pagerBlocksSwipeBack)
         plain.update(context: LoomUIContext(theme: .light, localize: { $0 }), document: try LoomCompiler.compile(PagerTests.source))
         XCTAssertTrue(plain.runtime.hasPagers)
-        XCTAssertTrue(plain.renderer.pagers)
     }
 }

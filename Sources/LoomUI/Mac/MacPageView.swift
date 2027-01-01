@@ -140,7 +140,6 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         session = .holding(document, context, LoomAccessibilityDisplay.seeded(values, for: document), text, trust)
         display = LoomMacDisplay(root: content, enabled: true)
         renderer = LoomPageLayers(theme: theme, root: content)
-        renderer.textSystem = text
         renderer.scale = text.scale
         renderer.trust = trust
         renderer.images = source

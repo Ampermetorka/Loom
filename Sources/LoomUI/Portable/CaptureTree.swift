@@ -14,12 +14,10 @@ protocol LoomCaptureLayer: AnyObject {
 }
 
 final class LoomCaptureLimit<Layer: LoomCaptureLayer> where Layer.Related == Layer {
-    let stop: Layer
     var state: LoomCaptureTraversal
     var copied: Int { state.copied }
 
     init(stop: Layer, skipped: Set<ObjectIdentifier>, clip: CGRect? = nil) {
-        self.stop = stop
         var up = stop.superlayer
         var chain = Set<ObjectIdentifier>()
         while let layer = up {
