@@ -2223,6 +2223,29 @@ fn the_direct_mac_host_hands_off_pinned_rows_and_commits_once_on_release() {
 }
 
 #[test]
+fn a_display_frame_leaves_a_request_for_more_rows_to_the_host() {
+    let page = PointerPage::at_size(r#"
+        on loadMore(id) { emit("needRows", id) }
+        ScrollView { Rect().frame(height: 1000).fillWidth() }
+            .loadMore(id: "bottom", threshold: 200, hasMore: true, token: 1)
+            .fillWidth().fillHeight()
+    "#, 0, [300, 320], 1., (1 << 24) | (1 << 25));
+    motion_tests::hosted(page.0);
+    let asks = || crate::with_page_snapshot(page.0, |s| s.layout.asks_for_more()).unwrap();
+    assert!(!asks());
+    assert_eq!(super::advance_display(page.0, 2.), Some(true));
+    let mut now = 2.1;
+    for phase in [1, 4, 4, 4] {
+        page.send_at(3, [150., 150.], &[int(0), num(-200.), int(phase), int(0), vec![2], int(0), vec![2]], now);
+        now += 0.01;
+        if asks() { break }
+    }
+    assert!(asks());
+    assert_eq!(super::advance_display(page.0, now), Some(false));
+    assert!(asks());
+}
+
+#[test]
 fn the_direct_mac_host_holds_one_row_and_plays_its_release_on_the_display() {
     let page = PointerPage::at_size(r#"
         state picked = ""
