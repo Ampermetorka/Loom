@@ -481,7 +481,7 @@ final class RustPageChangeTests: XCTestCase {
                 XCTAssertEqual(last, scroll.scrollPosition); XCTAssertEqual(view.runtime.value(of: "seen")?.asDouble, Double(scroll.scrollPosition))
             }
             send(0, phase: 4)
-            let plan = try XCTUnwrap(motion.glidePlan)
+            let plan = try XCTUnwrap(motion.freeGlide)
             for i in 0..<6 {
                 send(dy, momentum: i == 0 ? 1 : 2)
                 motion.tick(0); XCTAssertNotNil(motion.gliding)

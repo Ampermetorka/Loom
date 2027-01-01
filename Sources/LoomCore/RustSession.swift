@@ -3,6 +3,8 @@ import LoomGeometry
 import Foundation
 import LoomBridge
 
+package let loomRustControls = true
+
 package protocol LoomRustSessionHost: AnyObject {
     var reason: String? { get set }
     var leasedLists: [Int32] { get }

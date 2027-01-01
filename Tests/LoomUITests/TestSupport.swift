@@ -705,17 +705,27 @@ extension LoomView {
     }
 }
 
-extension LoomLayerScrollMotion {
-    var glidePlan: LoomGlidePlan? {
-        guard case let .glide(plan)? = course?.path else { return nil }
-        return plan
+struct FreeGlide {
+    let anchorTime, anchor, velocity, finish, rest: Double
+
+    func offset(at time: Double) -> CGFloat {
+        let travel = rest - anchor, flown = travel - copysign(1000 * pow(max(0, finish - time), 4), travel)
+        return CGFloat(anchor + copysign(abs(flown) < 0.125 ? 0 : (abs(flown) - 0.5).rounded(.up), travel))
     }
 
-    var releaseVelocity: Double? {
-        switch course?.path {
-        case let .drag(_, velocity): return Double(velocity)
-        case let .glide(plan): return plan.initialVelocity
-        case nil: return nil
-        }
+    func time(reaching offset: Double) -> Double {
+        max(anchorTime, finish - pow(abs(rest - offset) / 1000, 0.25))
     }
+}
+
+extension LoomLayerScrollMotion {
+    var isOnCourse: Bool { moving != nil && glideTime < (path.count == 3 ? path[2] : path.count == 12 ? path[3] : 0) }
+
+    var freeGlide: FreeGlide? {
+        guard isOnCourse, path.count == 12 else { return nil }
+        let glide = FreeGlide(anchorTime: path[0], anchor: path[1], velocity: path[2], finish: path[3], rest: path[4])
+        return abs(Double(glide.offset(at: path[0])) - path[1]) <= 1 ? glide : nil
+    }
+
+    var releaseVelocity: Double? { !isOnCourse ? nil : path[path.count == 3 ? 1 : 2] }
 }

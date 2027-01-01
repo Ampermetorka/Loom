@@ -1876,7 +1876,6 @@ protocol LoomImageLayerHost: LoomEffectHost {
     var distantImagesResize: Bool { get }
     func trackImagePriority(_ image: ImageLayer)
     func untrackImagePriority(_ image: ImageLayer)
-    func fliesPastImages(named name: String) -> Bool
     func noteShown(imageNamed name: String)
     func postpone(_ image: ImageLayer)
 }
@@ -2125,7 +2124,7 @@ final class ImageLayer: LoomLayer, LoomPostponableImage {
         case .loads: return false
         case .waits: break
         case .dependsOnHandoff:
-            guard renderer.distantImagesResize || renderer.fliesPastImages(named: k.name) && !ImageLayer.isReady(k, in: source) else { return false }
+            guard renderer.distantImagesResize else { return false }
         }
         if picture.wait(for: k) { renderer.postpone(self) }
         return true

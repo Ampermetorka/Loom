@@ -677,9 +677,12 @@ fn the_end_of_the_systems_momentum_freezes_only_from_70_points_a_second() {
             host.advance();
             host.momentum(delta, CHANGED);
         }
-        assert!(host.glide().is_some());
+        let values = host.glide().unwrap().to_vec();
+        host.now += FRAME / 2.;
         host.momentum(0., ENDED);
         assert_eq!(host.glide().is_none(), froze, "{delta}");
+        let held = plan(&values);
+        assert!((host.offset() - held.offset(host.now)).abs() <= 12.);
     }
 }
 

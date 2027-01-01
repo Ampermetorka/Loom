@@ -23,7 +23,7 @@ private struct GlideCorrection: EventReading {
 
     init(_ stage: EventStage) throws {
         let shown = try stage.element(.scroll).scrollOffset.y
-        distance = stage.view.layerScrollMotion.glidePlan.map { abs(shown - $0.offset(at: stage.clock)) } ?? 0
+        distance = stage.view.layerScrollMotion.freeGlide.map { abs(shown - $0.offset(at: stage.clock)) } ?? 0
     }
 
     func difference(from swift: GlideCorrection) -> String? { nil }

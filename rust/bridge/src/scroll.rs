@@ -1,7 +1,5 @@
 use crate::{LoomBridgeAnswer, REFUSED_ANSWER, find, keep, with};
-use loom_motion::{Edges, GlideFrames, GlidePlan};
-#[cfg(test)]
-use loom_motion::GlideSamples;
+use loom_motion::Edges;
 pub use loom_runtime::controls::native_scroll::EditorScroll;
 use loom_runtime::controls::{
     paging::{self, Paging},
@@ -26,99 +24,6 @@ impl From<ScrollEdges> for Edges {
         stretch::edges(e.limit, e.length, e.top, e.bottom, false, true)
     }
 }
-
-#[repr(C)]
-pub struct GlideResult {
-    plan: LoomBridgeAnswer,
-    anchor: f64,
-    velocity: f64,
-    finish: f64,
-    rest: f64,
-    bounce: f64,
-}
-
-impl GlideResult {
-    pub const MISSING: Self = Self {
-        plan: REFUSED_ANSWER,
-        anchor: 0.,
-        velocity: 0.,
-        finish: 0.,
-        rest: 0.,
-        bounce: f64::NAN,
-    };
-
-    pub fn new(plan: GlidePlan) -> Self {
-        Self {
-            plan: keep(|_| 0, || Some(plan)),
-            anchor: plan.anchor(),
-            velocity: plan.momentum().input().velocity,
-            finish: plan.finish(),
-            rest: plan.rest(),
-            bounce: plan.bounce_time().unwrap_or(f64::NAN),
-        }
-    }
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct LoomGlideSample {
-    pub offset: f64,
-    pub speed: f64,
-}
-
-pub fn sample(id: u64, time: f64) -> LoomGlideSample {
-    with::<GlidePlan, _>(id, |plan| LoomGlideSample {
-        offset: plan.offset(time),
-        speed: plan.speed(time),
-    })
-    .unwrap_or_default()
-}
-
-pub fn glide(
-    time: f64,
-    anchor: f64,
-    velocity: f64,
-    edges: ScrollEdges,
-    scale: f64,
-    phase: f64,
-    period: f64,
-) -> GlideResult {
-    GlideResult::new(GlidePlan::new(
-        time,
-        anchor,
-        velocity,
-        edges.into(),
-        scale,
-        Some(GlideFrames::new(phase, period)),
-    ))
-}
-
-#[cfg(test)]
-fn samples(id: u64, start: f64, limit: f64) -> LoomBridgeAnswer {
-    keep(
-        |s: &GlideSamples| s.times.len(),
-        || {
-            let plan = find::<GlidePlan>(id)?;
-            let end = plan.finish().min(limit).max(start);
-            let frames = plan.frames();
-            let last = if end == f64::INFINITY { start } else { end };
-            let count = (last - start) / frames.period();
-            if !start.is_finite()
-                || !count.is_finite()
-                || count > 65_536.
-                || !((start.abs() + frames.phase().abs()) / frames.period() < 1e15)
-            {
-                return None;
-            }
-            let mut result = GlideSamples::default();
-            plan.samples(start, Some(limit), &mut result);
-            Some(result)
-        },
-    )
-}
-
-#[cfg(test)]
-mod glide_tests;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -260,43 +165,6 @@ pub fn advance(id: u64, input: StretchTick) -> StretchStep {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::free;
-
-    const TRACK: ScrollEdges = ScrollEdges {
-        limit: 2000.,
-        length: 500.,
-        top: true,
-        bottom: true,
-    };
-    #[test]
-    fn a_glide_sample_track_ends_at_its_rest() {
-        let glide = glide(1.02, 120., 500., TRACK, 2., 1., 1. / 120.);
-        assert!(glide.finish > 1.02 && glide.rest > 120.);
-        let keys = samples(glide.plan.id, 1.02, glide.finish);
-        let frames = find::<GlideSamples>(keys.id).unwrap();
-        assert_eq!(frames.times.len(), keys.length);
-        assert_eq!(frames.offsets.last(), Some(&glide.rest));
-        assert!(free(keys.id) && free(glide.plan.id));
-    }
-
-    #[test]
-    fn invalid_sampling_cannot_spin_or_allocate_unbounded_tracks() {
-        let plan = glide(0., 120., 3000., TRACK, 2., 0., 1e-30);
-        for start in [0., f64::NAN, f64::MAX] {
-            assert_eq!(samples(plan.plan.id, start, plan.finish), REFUSED_ANSWER);
-        }
-        assert!(free(plan.plan.id));
-    }
-
-    #[test]
-    fn a_glide_without_an_end_keeps_its_start_and_its_rest() {
-        let plan = glide(f64::INFINITY, 500., 3000., TRACK, 2., 10., 1. / 120.);
-        let keys = samples(plan.plan.id, 10., plan.finish);
-        let frames = find::<GlideSamples>(keys.id).unwrap();
-        assert_eq!(frames.times, [10., f64::INFINITY]);
-        assert_eq!(frames.offsets.last(), Some(&plan.rest));
-        assert!(free(keys.id) && free(plan.plan.id));
-    }
 
     #[test]
     fn reveal_and_mirrored_scroll_are_relative_to_the_viewport() {
@@ -485,46 +353,6 @@ pub fn pin_survivor(positions: &[f64], grid: bool) -> isize {
     choice.map_or(-1, |(index, _)| index as isize)
 }
 
-pub fn stay(
-    plan: Option<&GlidePlan>,
-    from: f64,
-    velocity: f64,
-    top: f64,
-    bottom: f64,
-    height: f64,
-    now: f64,
-) -> f64 {
-    let forward = plan.map_or(velocity >= 0., |p| p.rest() >= p.anchor());
-    let time = |offset: f64| {
-        if let Some(plan) = plan {
-            return plan.time_reaching(offset).max(now);
-        }
-        let distance = if forward {
-            offset - from
-        } else {
-            from - offset
-        };
-        if distance <= 0. {
-            now
-        } else if velocity == 0. {
-            f64::INFINITY
-        } else {
-            now + distance / velocity.abs()
-        }
-    };
-    let above = top - height;
-    let (enters, leaves) = if forward {
-        (time(above), time(bottom))
-    } else {
-        (time(bottom), time(above))
-    };
-    if leaves.is_finite() {
-        leaves - enters
-    } else {
-        f64::INFINITY
-    }
-}
-
 pub(crate) fn crossed(times: &[f64], offsets: &[f64], origin: f64, kinks: &[f64]) -> Option<Vec<(f64, f64)>> {
     let count = times.len().min(offsets.len());
     if count > 1_048_576 || kinks.len() > 1_048_576 {
@@ -576,16 +404,6 @@ pub fn follow(times: &[f64], offsets: &[f64], origin: f64, kinks: &[f64]) -> Loo
         Some(bytes)
     })
 }
-pub fn course(id: u64, from: f64, v: f64, top: f64, bottom: f64, height: f64, now: f64) -> f64 {
-    if id == 0 {
-        return stay(None, from, v, top, bottom, height, now);
-    }
-    with::<GlidePlan, _>(id, |plan| {
-        stay(Some(plan), from, v, top, bottom, height, now)
-    })
-    .unwrap_or(f64::INFINITY)
-}
-
 #[cfg(test)]
 mod anchor_tests {
     use super::*;
@@ -600,7 +418,6 @@ mod anchor_tests {
         assert_eq!(pin_survivor(&[50., f64::NAN, 5., 8., 8.], false), 2);
         assert_eq!(pin_survivor(&[50., f64::NAN, 5., 8., 8.], true), 0);
         assert_eq!(pin_survivor(&[f64::NAN], false), -1);
-        assert_eq!(stay(None, 50., -10., 30., 55., 5., 0.), 2.5);
     }
 }
 

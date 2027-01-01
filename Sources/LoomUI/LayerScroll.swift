@@ -13,7 +13,6 @@ final class LoomLayerScrollMotion {
     private(set) weak var moving: Element?
     private(set) weak var gliding: Element?
     private(set) var path: [Double] = []
-    private var plan: LoomGlidePlan?
     private var due = Double.infinity, dueWork: DispatchWorkItem?, applied = 0.0
     var now: (() -> TimeInterval)?
     var scheduleLiveEndWork: (Double, DispatchWorkItem) -> Void = {
@@ -32,18 +31,6 @@ final class LoomLayerScrollMotion {
     var isMoving: Bool { stopFrames != nil }
     private var time: TimeInterval { now?() ?? LoomHostClock.now }
     var glideTime: TimeInterval { now?() ?? max(LoomHostClock.now, view?.frameClock?.frameTarget ?? 0) }
-
-    var course: (scroll: Element, path: LoomScrollCourse)? {
-        guard let e = moving else { return nil }
-        if path.count == 3 {
-            return glideTime < path[2] ? (e, .drag(from: CGFloat(path[0]), velocity: CGFloat(path[1]))) : nil
-        }
-        guard path.count == 12, glideTime < path[3] else { return nil }
-        let glide = plan ?? LoomGlidePlan(at: path[0], from: CGFloat(path[1]), velocity: CGFloat(path[2]), maxY: CGFloat(path[5]), clipHeight: CGFloat(path[6]),
-            bounceTop: path[7] != 0, bounceBottom: path[8] != 0, scale: CGFloat(path[9]), frames: (path[10], path[11]))
-        plan = glide
-        return (e, .glide(glide))
-    }
 
     func wheel(_ event: LoomInputEvent, at p: CGPoint, scrolling target: Element?) -> Bool {
         defer { refreshHover() }
@@ -142,10 +129,10 @@ final class LoomLayerScrollMotion {
         guard reader.slice(moves * 13) != nil else { return false }
         heard = true
         if flags & 6 == 0 {
-            (moving, gliding, plan) = (nil, nil, nil)
+            (moving, gliding) = (nil, nil)
             path.removeAll(keepingCapacity: true)
         } else if flags & 32 == 0, let instance = reader.integer(4) {
-            (moving, plan) = (rows.scrollElement(Int(instance)), nil)
+            moving = rows.scrollElement(Int(instance))
             gliding = flags & 4 != 0 ? moving : nil
             path.removeAll(keepingCapacity: true)
             while let value = reader.double() { path.append(value) }
@@ -223,7 +210,7 @@ final class LoomLayerScrollMotion {
     func release(_ e: Element) {
         guard moving === e else { return }
         heard = false
-        (moving, gliding, plan) = (nil, nil, nil)
+        (moving, gliding) = (nil, nil)
         LoomTraceClock.glideActive = false
     }
 

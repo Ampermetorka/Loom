@@ -1822,32 +1822,6 @@ mod tests {
     }
 
     #[test]
-    fn time_in_the_window_follows_the_glide_in_both_directions() {
-        let edges = loom_motion::Edges { furthest: 20_000., length: 400., bounces_at_start: false, bounces_at_end: false };
-        for velocity in [12_000., -12_000.] {
-            let plan = loom_motion::GlidePlan::new(50., 10_000., velocity, edges, 2., None);
-            let handle = crate::keep(|_| 0, || Some(plan));
-            let stay = |top, now| loom_course_time(handle.id, 0., 0., top, top + 100., 400., now);
-            let mut travel = 500.;
-            while travel < (plan.rest() - 10_000.).abs() - 500. {
-                let top = 10_000. + velocity.signum() * travel;
-                let (entry, exit) = if velocity > 0. { (top - 400., top + 100.) } else { (top + 100., top - 400.) };
-                let enters = plan.time_reaching(entry);
-                let leaves = plan.time_reaching(exit);
-                assert!((loom_glide_sample(handle.id, enters).offset - entry).abs() <= 2.);
-                assert!((loom_glide_sample(handle.id, leaves).offset - exit).abs() <= 2.);
-                assert!((stay(top, 50.) - (leaves - enters)).abs() <= 1e-9);
-                assert_eq!(stay(top, leaves + 0.01), 0.);
-                travel += 700.;
-            }
-            assert_eq!(loom_glide_sample(handle.id, plan.finish()).speed, 0.);
-            assert_eq!(stay(plan.rest(), 50.), f64::INFINITY);
-            assert_eq!(stay(plan.rest() + velocity.signum() * 2000., 50.), f64::INFINITY);
-            assert!(loom_bridge_free(handle.id));
-        }
-    }
-
-    #[test]
     fn a_call_writes_straight_into_a_buffer() {
         let double = |input: &[u16], output: &mut [f32]| {
             assert!(input != [0], "a panic on purpose");
@@ -3554,7 +3528,7 @@ extern "C" fn loom_model_summary(payload: *const u8, length: usize, numbers: *co
     })
 }
 
-use crate::scroll::{self, GlideResult, LoomGlideSample, ScrollEdges};
+use crate::scroll;
 
 macro_rules! control_calls {
     ($(fn $name:ident($($arg:ident:$ty:ty),*) -> $output:ty = $fallback:expr, $work:expr;)*) => {
@@ -3839,8 +3813,6 @@ control_calls! {
 
 control_calls! {
     fn loom_stretch_advance(id:u64,tick:scroll::StretchTick) -> scroll::StretchStep = scroll::StretchStep::EMPTY, scroll::advance(id,tick);
-    fn loom_glide_new(time:f64,anchor:f64,velocity:f64,edges:ScrollEdges,scale:f64,phase:f64,period:f64) -> GlideResult = GlideResult::MISSING, scroll::glide(time,anchor,velocity,edges,scale,phase,period);
-    fn loom_glide_sample(id:u64,time:f64) -> LoomGlideSample = LoomGlideSample::default(), scroll::sample(id,time);
 }
 
 #[cfg(test)]
@@ -4390,10 +4362,6 @@ extern "C" fn loom_follow_samples(times:*const f64,offsets:*const f64,count:usiz
             scroll::follow(t,y,origin,k)
         })))
     })
-}
-
-control_calls! {
-    fn loom_course_time(id:u64,from:f64,v:f64,top:f64,bottom:f64,height:f64,now:f64) -> f64 = f64::INFINITY, scroll::course(id,from,v,top,bottom,height,now);
 }
 
 numbers!(scroll::PathFrame);

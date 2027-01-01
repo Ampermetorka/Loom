@@ -352,14 +352,4 @@ final class PostponedImagesTests: XCTestCase {
         XCTAssertTrue(images.isEmpty)
         XCTAssertEqual(loaded, [])
     }
-
-    func testTheTimeInTheWindowFollowsTheFingers() {
-        let down = LoomScrollCourse.drag(from: 1000, velocity: 5000), up = LoomScrollCourse.drag(from: 1000, velocity: -5000)
-        XCTAssertEqual(down.stay(from: 1200, to: 1300, in: 400, at: 7), 0.06, accuracy: 1e-9)
-        XCTAssertEqual(down.stay(from: 2000, to: 2100, in: 400, at: 7), 0.1, accuracy: 1e-9)
-        XCTAssertEqual(down.stay(from: 100, to: 200, in: 400, at: 7), 0)
-        XCTAssertEqual(up.stay(from: 1200, to: 1300, in: 400, at: 7), 0.04, accuracy: 1e-9)
-        XCTAssertEqual(up.stay(from: 100, to: 200, in: 400, at: 7), 0.1, accuracy: 1e-9)
-        XCTAssertEqual(LoomScrollCourse.drag(from: 1000, velocity: 0).stay(from: 1200, to: 1300, in: 400, at: 7), .infinity)
-    }
 }

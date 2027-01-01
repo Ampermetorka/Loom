@@ -119,10 +119,7 @@ final class AppKitTrackpadPipelineTests: VisibleWindowTestCase {
         var dragError = 0.0
         var velocityError = 0.0
         var seedError = 0.0
-        var planError = 0.0
-        var glideError = 0.0
         var frameError = 0.0
-        var checkedSamples = 0
         for c in cases {
             let (view, _, scroll, layer) = try make(documentHeight: c.documentHeight, clipHeight: c.clipHeight)
             let motion = view.layerScrollMotion
@@ -171,25 +168,15 @@ final class AppKitTrackpadPipelineTests: VisibleWindowTestCase {
                 XCTAssertEqual(Double(scroll.scrollOffset.y), c.momentumDestination, c.id)
                 continue
             }
-            let plan = try XCTUnwrap(motion.glidePlan, c.id)
             XCTAssertTrue((motion.gliding != nil), c.id)
-            XCTAssertEqual(plan.anchorTime, releaseTime, c.id)
-            XCTAssertEqual(Double(plan.anchor), c.momentumOrigin, c.id)
-            seedError = max(seedError, abs(plan.initialVelocity - seed))
-            XCTAssertEqual(plan.initialVelocity, seed, accuracy: 0.01 + abs(seed) * 1e-5, c.id)
-            XCTAssertEqual(Double(plan.rest), c.momentumDestination, c.id)
-            XCTAssertEqual(plan.finish - plan.anchorTime, c.momentumDuration, accuracy: 1e-3, c.id)
-
-            let exact = LoomGlidePlan(at: releaseTime, from: CGFloat(c.momentumOrigin), velocity: CGFloat(seed), maxY: CGFloat(c.documentHeight - c.clipHeight), clipHeight: CGFloat(c.clipHeight), bounceTop: true, bounceBottom: true, scale: 2)
-            for (k, expected) in c.positionsPerMillisecond.enumerated() {
-                let t = releaseTime + Double(k) / 1000
-                planError = max(planError, abs(Double(exact.offset(at: t)) - expected))
-                XCTAssertEqual(Double(exact.offset(at: t)), expected, "\(c.id) plan from the recorded seed, ms \(k)")
-                glideError = max(glideError, abs(Double(plan.offset(at: t)) - expected))
-                XCTAssertEqual(Double(plan.offset(at: t)), expected, "\(c.id) live plan, ms \(k)")
-                checkedSamples += 1
-            }
-            XCTAssertEqual(Double(plan.offset(at: plan.finish)), c.momentumDestination, c.id)
+            XCTAssertEqual(motion.path.count, 12, c.id)
+            XCTAssertEqual(motion.path[0], releaseTime, c.id)
+            XCTAssertEqual(motion.path[1], c.momentumOrigin, c.id)
+            let velocity = try XCTUnwrap(motion.releaseVelocity, c.id)
+            seedError = max(seedError, abs(velocity - seed))
+            XCTAssertEqual(velocity, seed, accuracy: 0.01 + abs(seed) * 1e-5, c.id)
+            XCTAssertEqual(motion.path[4], c.momentumDestination, c.id)
+            XCTAssertEqual(motion.path[3] - releaseTime, c.momentumDuration, accuracy: 1e-3, c.id)
 
             var ticksDone = 0
             for k in 1..<c.positionsPerFrame.count {
@@ -208,6 +195,6 @@ final class AppKitTrackpadPipelineTests: VisibleWindowTestCase {
             XCTAssertEqual(Double(scroll.scrollOffset.y), c.momentumDestination, "\(c.id) rests on destinationOrigin")
             XCTAssertNil(layer.content.animation(forKey: LoomLayerScrolling.glideKey), c.id)
         }
-        print("appkit pipeline framePerEvent=\(framePerEvent): cases=\(cases.count) dragOriginMaxError=\(dragError) releaseVelocityMaxError=\(velocityError) seedMaxError=\(seedError) planFromSeedMaxError=\(planError) liveGlideMaxError=\(glideError) liveFrameMaxError=\(frameError) samples=\(checkedSamples)")
+        print("appkit pipeline framePerEvent=\(framePerEvent): cases=\(cases.count) dragOriginMaxError=\(dragError) releaseVelocityMaxError=\(velocityError) seedMaxError=\(seedError) liveFrameMaxError=\(frameError)")
     }
 }

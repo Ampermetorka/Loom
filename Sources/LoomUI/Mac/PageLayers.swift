@@ -250,16 +250,6 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
 
     func postpone(_ image: ImageLayer) { postponedImages.add(image) }
 
-    private var imageCourse: (scroll: ScrollLayer, path: LoomScrollCourse, now: TimeInterval)? {
-        guard let motion = (hostView as? LoomView)?.layerScroll, let (e, path) = motion.course, let scroll = e.renderObject as? ScrollLayer else { return nil }
-        return (scroll, path, motion.glideTime)
-    }
-
-    func fliesPastImages(named name: String) -> Bool {
-        guard !shownImages.contains(name), let (scroll, path, now) = imageCourse else { return false }
-        return path.speed(at: now) * LoomPostponedImages<ImageLayer>.glance >= scroll.bounds.height
-    }
-
     func hasShown(imageNamed name: String) -> Bool { shownImages.contains(name) }
 
     func noteShown(imageNamed name: String) {
@@ -278,20 +268,8 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
     func loadPostponedImages() {
         guard !postponedImages.isEmpty else { return }
         cachedScrollLayer = nil
-        let passes = imageCourse.map { scroll, path, now in
-            { (image: ImageLayer) -> Bool in
-                var cell: CALayer = image
-                while let outer = cell.superlayer, outer !== scroll.content {
-                    if cell.zPosition == 1 { return false }
-                    cell = outer
-                }
-                guard cell.superlayer != nil, cell.zPosition != 1 else { return false }
-                let frame = cell.frame
-                return path.stay(from: frame.minY, to: frame.maxY, in: scroll.bounds.height, at: now) < LoomPostponedImages<ImageLayer>.glance
-            }
-        }
         let touched = (hostView as? LoomView)?.layerScroll?.touchedScroll != nil
-        let wait = postponedImages.load(margin: createMargin, clock: imageResizeClock, passes: passes, touched: touched, isNear: { nearsViewport($0, margin: $1) }, load: { loadPostponed($0) })
+        let wait = postponedImages.load(margin: createMargin, clock: imageResizeClock, touched: touched, isNear: { nearsViewport($0, margin: $1) }, load: { loadPostponed($0) })
         cachedScrollLayer = nil
         if let wait { schedulePostponedImages(after: wait) }
     }

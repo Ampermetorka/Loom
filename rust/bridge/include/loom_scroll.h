@@ -12,13 +12,9 @@ LoomPagingStep loom_paging_handle(uint64_t id, bool copy, uint64_t phase, uint64
 
 LoomTurnStep loom_horizontal_turn(uint64_t id, LoomTurnInput event);
 
-typedef struct { LoomBridgeAnswer plan; double anchor, velocity, finish, rest, bounce; } LoomGlideResult;
-typedef struct { double offset, speed; } LoomGlideSample;
 typedef struct { LoomScrollEdges track; double offset, delta, scale, now, timestamp; uint64_t phase; uint8_t action; } LoomStretchTick;
 typedef struct { LoomBridgeAnswer state; double offset; bool settling; } LoomStretchStep;
 LoomStretchStep loom_stretch_advance(uint64_t id, LoomStretchTick tick);
-LoomGlideResult loom_glide_new(double time, double anchor, double velocity, LoomScrollEdges edges, double scale, double phase, double period);
-LoomGlideSample loom_glide_sample(uint64_t id, double time);
 
 typedef struct { double start, track, visible, content; } LoomScrollBar;
 
@@ -30,7 +26,6 @@ typedef struct { double distance; uint32_t instance; } LoomPageSlide;
 uint64_t loom_swipe_target(uint64_t page, double x, double y, bool row, LoomPageSlide slide);
 typedef struct { double offset, recovery; bool handled, stop; } LoomEditorScroll;
 LoomEditorScroll loom_editor_wheel(uint64_t id, double offset, double limit, double delta, uint64_t phase, uint64_t momentum, bool bouncing);
-double loom_course_time(uint64_t id, double from, double v, double top, double bottom, double height, double now);
 typedef struct { double time, x, y, scale, opacity; } LoomPathFrame;
 typedef struct { size_t count; bool scales, fades; } LoomPathRun;
 LoomPathRun loom_path_run(const double *_Nonnull stops, size_t length, double base, const double *_Nonnull times, const double *_Nonnull offsets, size_t count, LoomPathFrame *_Nonnull out);
