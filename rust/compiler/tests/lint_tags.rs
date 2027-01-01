@@ -165,3 +165,20 @@ fn a_smallest_or_largest_of_nothing_is_reported() {
         assert!(lints(&source, Trust::App).is_empty(), "{call}");
     }
 }
+
+#[test]
+fn arithmetic_on_a_true_or_false_value_is_reported() {
+    for change in ["flag += 1", "flag -= 1", "flag *= 2"] {
+        let source = format!("state flag: bool = false\nButton(\"go\") {{ {change} }}");
+        assert_eq!(lints(&source, Trust::App), ["bad-constant"], "{change}");
+    }
+    for source in [
+        "state flag = false\nButton(\"go\") { flag = 5; flag += 1 }",
+        "state flag: any = false\nButton(\"go\") { flag += 1 }",
+        "state flag = false\nButton(\"go\") { flag += \"x\" }",
+        "state n = 0\nButton(\"go\") { n += 1 }",
+        "state flag: bool = false\nButton(\"go\") { flag.toggle() }",
+    ] {
+        assert!(lints(source, Trust::App).is_empty(), "{source}");
+    }
+}

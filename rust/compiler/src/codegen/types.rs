@@ -466,6 +466,13 @@ impl Codegen<'_> {
         Some(self.type_of(expression, &origin, depth + 1))
     }
 
+    pub(super) fn state_start(&self, name: &str, scope: &Scope) -> Option<&Ast> {
+        if scope.module() != 0 || scope.lookup_local(name).is_some() || scope.lookup_param(name).is_some() {
+            return None;
+        }
+        self.slots.get(name).map(|slot| &self.file.state[*slot as usize].1)
+    }
+
     pub(super) fn state_type(&self, name: &str) -> Option<&LoomType> {
         let slot = *self.slots.get(name)? as usize;
         self.file.state_types.get(&self.file.state[slot].0)

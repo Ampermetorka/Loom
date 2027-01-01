@@ -310,6 +310,13 @@ impl Codegen<'_> {
                     }
                 }
                 Stmt::Compound(name, op, e, l) => {
+                    if self.state_start(name, &scope).is_some()
+                        && self.state_type(name).map(LoomType::unwrapped) == Some(&LoomType::Named("bool".into()))
+                        && matches!(e, Ast::Literal(Value::Int(_) | Value::Double(_)))
+                    {
+                        let message = format!("{name} is true or false and this makes it a number; write {name}.toggle() or {name} = true");
+                        self.push_input(message, *l, &scope, false, Some("bad-constant"));
+                    }
                     let combined = Ast::Binary(*op, Box::new(Ast::Ident(name.clone(), *l)), Box::new(e.clone()));
                     if let Some(local) = scope.lookup_mutable(name) {
                         ops.push(ActionOp::SetLocal { index: local, expr: self.expr_ref(&combined, &scope)? });
