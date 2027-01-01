@@ -13,7 +13,6 @@ typedef struct {
 LoomBridgeAnswer loom_picture_vector(size_t width, size_t height, uint32_t current, uint64_t tint, LoomVectorPlacement placement, const uint8_t *_Nonnull vector, size_t length);
 typedef struct { size_t width, height, stride; } LoomPictureRows;
 LoomBridgeAnswer loom_picture_png(LoomPictureRows rows, bool rgba, const uint8_t *_Nullable pixels, size_t length);
-bool loom_picture_read(uint64_t id, uint8_t *_Nonnull output, size_t length);
 
 typedef struct { double a, b, c, d, tx, ty; } LoomPictureTransform;
 typedef struct { LoomPictureRect frame; double radius; uint32_t bits; } LoomPictureCorners;

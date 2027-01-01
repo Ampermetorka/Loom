@@ -54,23 +54,23 @@ public final class LoomVectorTable {
     }
 
     public static func encode(_ entries: [Entry]) throws -> [UInt8] {
-        var input: [UInt8] = []
-        appendU32(&input, UInt32(min(entries.count, maxEntries + 1)))
-        if entries.count <= maxEntries {
-            for entry in entries {
-                let name = entry.name.utf8, body = entry.vector.encoded()
-                appendU32(&input, UInt32(name.count))
-                input.append(contentsOf: name)
-                input.append(entry.scaling.rawValue)
-                appendU32(&input, UInt32(body.count))
-                input.append(contentsOf: body)
-            }
+        let maxBytes = 64 << 20
+        guard entries.count <= maxEntries else { throw FormatError(description: "more than \(maxEntries) vectors") }
+        var out = Array("LVT2".utf8), last: String?
+        appendU32(&out, UInt32(entries.count))
+        for entry in entries.sorted(by: { $0.name.utf8.lexicographicallyPrecedes($1.name.utf8) }) {
+            guard isValidName(entry.name) else { throw FormatError(description: "bad vector name \(entry.name)") }
+            guard entry.name != last else { throw FormatError(description: "duplicate vector name \(entry.name)") }
+            last = entry.name
+            let name = entry.name.utf8, body = entry.vector.encoded()
+            guard 6 + name.count + body.count <= maxBytes - out.count else { throw FormatError(description: "table is larger than \(maxBytes) bytes") }
+            out.append(UInt8(name.count))
+            out.append(contentsOf: name)
+            out.append(entry.scaling.rawValue)
+            appendU32(&out, UInt32(body.count))
+            out.append(contentsOf: body)
         }
-        let answer = loom_vector_table_encode(input, input.count)
-        input = []
-        guard answer.state == LOOM_BRIDGE_DONE, let output = try? LoomBridgeAnswer(id: answer.id, length: answer.length, state: answer.state).bytes() else { throw FormatError(description: "cannot encode vector table") }
-        guard answer.reason == 0 else { throw FormatError(description: String(decoding: output, as: UTF8.self)) }
-        return output
+        return out
     }
 
     public init(bytes: [UInt8], limits: VectorLimits = .app) throws {

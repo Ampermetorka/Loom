@@ -19,11 +19,7 @@ fn checked(speller: u64, text: &str) -> Vec<u32> {
 }
 
 fn numbers(answer: LoomBridgeAnswer) -> Vec<u32> {
-    assert_eq!(answer.state, DONE);
-    let mut numbers = vec![0; answer.length / 4];
-    assert!(loom_bridge_read_numbers(answer.id, numbers.as_mut_ptr(), numbers.len()));
-    assert_eq!(loom_bridge_free(answer.id), answer.id != 0);
-    numbers
+    whole_words(&read(answer))
 }
 
 fn read(answer: LoomBridgeAnswer) -> Vec<u8> {

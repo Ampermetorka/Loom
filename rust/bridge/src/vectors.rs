@@ -2,7 +2,7 @@
 
 use crate::{DONE, FAILED, LoomBridgeAnswer, REFUSED_ANSWER, bytes};
 use loom_vectors::{
-    table::{self, Entry, MAX_ENTRIES, Scaling, TableIndex, scaling_of_svg},
+    table::{TableIndex, scaling_of_svg},
     text_path::{Cluster, TextPath},
     vector::{Clip, Floats, Gradient, Limits, Node, Paint, Picture, word_digest},
     vector_effect::{VectorEffect, VectorShadow},
@@ -88,62 +88,6 @@ pub(crate) fn table_open(input: Option<&[u8]>) -> LoomBridgeAnswer {
     };
     match TableIndex::open(input) {
         Ok(index) => LoomBridgeAnswer { length: index.len(), ..LoomBridgeAnswer::empty(DONE) },
-        Err(message) => error(message),
-    }
-}
-
-pub(crate) fn table_encode(input: Option<&[u8]>) -> LoomBridgeAnswer {
-    let Some(mut rest) = input else {
-        return REFUSED_ANSWER;
-    };
-    let Some((count, tail)) = rest.split_first_chunk::<4>() else {
-        return REFUSED_ANSWER;
-    };
-    rest = tail;
-    let count = u32::from_le_bytes(*count) as usize;
-    if count > MAX_ENTRIES {
-        return error(format!("more than {MAX_ENTRIES} vectors"));
-    }
-    let mut entries = Vec::with_capacity(count);
-    for _ in 0..count {
-        let Some((name_len, tail)) = rest.split_first_chunk::<4>() else {
-            return REFUSED_ANSWER;
-        };
-        let Some((name_bytes, tail)) =
-            tail.split_at_checked(u32::from_le_bytes(*name_len) as usize)
-        else {
-            return REFUSED_ANSWER;
-        };
-        let Ok(name) = std::str::from_utf8(name_bytes) else {
-            return REFUSED_ANSWER;
-        };
-        let Some((&scaling_byte, tail)) = tail.split_first() else {
-            return REFUSED_ANSWER;
-        };
-        let scaling = match scaling_byte {
-            0 => Scaling::Vector,
-            1 => Scaling::Raster,
-            _ => return REFUSED_ANSWER,
-        };
-        let Some((body_len, tail)) = tail.split_first_chunk::<4>() else {
-            return REFUSED_ANSWER;
-        };
-        let Some((picture, tail)) = tail.split_at_checked(u32::from_le_bytes(*body_len) as usize)
-        else {
-            return REFUSED_ANSWER;
-        };
-        entries.push(Entry {
-            name,
-            picture,
-            scaling,
-        });
-        rest = tail;
-    }
-    if !rest.is_empty() {
-        return REFUSED_ANSWER;
-    }
-    match table::encode(&entries) {
-        Ok(encoded) => bytes(|| Some(encoded)),
         Err(message) => error(message),
     }
 }
@@ -844,52 +788,25 @@ mod tests {
         data
     }
 
-    fn pack_encode_input(entries: &[(&str, u8, &[u8])]) -> Vec<u8> {
-        let mut out = Vec::new();
-        out.extend_from_slice(&(entries.len() as u32).to_le_bytes());
-        for &(name, scaling, body) in entries {
-            out.extend_from_slice(&(name.len() as u32).to_le_bytes());
-            out.extend_from_slice(name.as_bytes());
-            out.push(scaling);
-            out.extend_from_slice(&(body.len() as u32).to_le_bytes());
-            out.extend_from_slice(body);
-        }
-        out
-    }
-
     #[test]
     fn vector_table_bridge_round_trips_and_refuses_bad_inputs() {
+        use loom_vectors::table::{self, Entry, Scaling};
         let body_a = [1u8, 2, 3, 4];
         let body_b = [5u8, 6, 7];
-        let encoded_answer = table_encode(Some(&pack_encode_input(&[
-            ("z.icon", 1, &body_b),
-            ("K", 0, &body_a),
-        ])));
-        assert_eq!((encoded_answer.state, encoded_answer.reason), (DONE, 0));
-        let encoded = take_answer(encoded_answer);
+        let encoded = table::encode(&[
+            Entry { name: "z.icon", picture: &body_b, scaling: Scaling::Raster },
+            Entry { name: "K", picture: &body_a, scaling: Scaling::Vector },
+        ])
+        .unwrap();
 
         let opened = table_open(Some(&encoded));
         assert_eq!((opened.state, opened.reason, opened.id, opened.length), (DONE, 0, 0, 2));
 
-        let empty_encoded = take_answer(table_encode(Some(&pack_encode_input(&[]))));
+        let empty_encoded = table::encode(&[]).unwrap();
         let empty_open = table_open(Some(&empty_encoded));
         assert_eq!(
             (empty_open.state, empty_open.reason, empty_open.id, empty_open.length),
             (DONE, 0, 0, 0)
-        );
-
-        let dup = table_encode(Some(&pack_encode_input(&[
-            ("a", 0, &body_a),
-            ("a", 0, &body_a),
-        ])));
-        assert_eq!((dup.state, dup.reason), (DONE, 1));
-        assert_eq!(take_answer(dup), b"duplicate vector name a");
-
-        let too_many = table_encode(Some(&(MAX_ENTRIES as u32 + 1).to_le_bytes()));
-        assert_eq!((too_many.state, too_many.reason), (DONE, 1));
-        assert_eq!(
-            take_answer(too_many),
-            format!("more than {MAX_ENTRIES} vectors").into_bytes()
         );
 
         let bad_open = table_open(Some(b"LVT0\0\0\0\0"));
@@ -897,7 +814,5 @@ mod tests {
         assert_eq!(take_answer(bad_open), b"not a vector table");
 
         assert_eq!(table_open(None).state, crate::REFUSED);
-        assert_eq!(table_encode(None).state, crate::REFUSED);
-        assert_eq!(table_encode(Some(&[1, 0, 0])).state, crate::REFUSED);
     }
 }

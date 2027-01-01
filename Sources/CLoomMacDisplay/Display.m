@@ -26,7 +26,7 @@ extern Placement loom_ca_path_fit(double,double,double,double,double,double) __a
 
 typedef struct { size_t width, height; double center[4]; uint32_t sliced; } BitmapInfo;
 extern BitmapInfo loom_ca_bitmap_info(uint64_t,uint64_t,uint32_t,size_t,size_t) __attribute__((weak_import));
-extern bool loom_picture_read(uint64_t,uint8_t *,size_t) __attribute__((weak_import));
+extern bool loom_bridge_read(uint64_t,uint8_t *,size_t) __attribute__((weak_import));
 
 static CGColorSpaceRef srgbSpace(void) {
     static CGColorSpaceRef space;
@@ -121,11 +121,11 @@ static CALayer *imageLayer(CGImageRef image, BitmapInfo b, CGFloat assetScale) {
 }
 
 static CALayer *decodedLayer(uint64_t handle, uint64_t page, uint32_t element, CGFloat assetScale) {
-    if (!handle || !loom_ca_bitmap_info || !loom_picture_read) return nil;
+    if (!handle || !loom_ca_bitmap_info || !loom_bridge_read) return nil;
     BitmapInfo b = loom_ca_bitmap_info(handle,page,element,0,0);
     if (!b.width || !b.height || b.width > SIZE_MAX / 4 / b.height) return nil;
     NSMutableData *data = [NSMutableData dataWithLength:b.width * b.height * 4];
-    if (!loom_picture_read(handle,data.mutableBytes,data.length)) return nil;
+    if (!loom_bridge_read(handle,data.mutableBytes,data.length)) return nil;
     CGImageRef image = bgraImage(data,b.width,b.height);
     if (!image) return nil;
     CALayer *layer = imageLayer(image,b,assetScale);

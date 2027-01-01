@@ -25,7 +25,6 @@ LoomVectorPlan loom_vector_plan(LoomVectorTextPath path, const LoomVectorCluster
 typedef struct { double x, y; } LoomVectorPoint;
 
 LoomBridgeAnswer loom_vector_table_open(const uint8_t *_Nonnull bytes, size_t length);
-LoomBridgeAnswer loom_vector_table_encode(const uint8_t *_Nonnull input, size_t length);
 
 typedef struct { size_t max_nodes, max_points, max_stops, max_depth, max_gradients, max_clips, max_dash, max_source_bytes, max_use_depth; } LoomVectorLimits;
 typedef struct { size_t verbs, points, transforms, dashes, clip_nodes, nodes, gradients, clips, effects, words; float width, height, view_box[4]; uint8_t align; bool is_slice; } LoomVectorHead;

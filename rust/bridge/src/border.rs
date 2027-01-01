@@ -244,34 +244,14 @@ pub unsafe fn answer_into(
 #[unsafe(no_mangle)]
 pub extern "C" fn loom_bridge_read(id: u64, buffer: *mut u8, length: usize) -> bool {
     guard(false, || {
-        if crate::page::host::is_fast_id(id) {
-            return crate::page::host::with_fast_request(id, |bytes| {
-                bytes.len() == length
-                    && fill(bytes.as_ptr(), bytes.len(), buffer, length, read) == DONE
-            })
-            .unwrap_or(false);
-        }
-        crate::with::<Vec<u8>, _>(id, |bytes| {
+        let copy = |bytes: &[u8]| {
             bytes.len() == length && fill(bytes.as_ptr(), bytes.len(), buffer, length, read) == DONE
-        })
-        .unwrap_or(false)
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_bridge_read_numbers(id: u64, buffer: *mut u32, count: usize) -> bool {
-    guard(false, || {
-        crate::with::<Vec<u8>, _>(id, |bytes| {
-            bytes.len() / 4 == count
-                && fill(
-                    bytes.as_ptr(),
-                    bytes.len(),
-                    buffer,
-                    count,
-                    crate::read_numbers,
-                ) == DONE
-        })
-        .unwrap_or(false)
+        };
+        if crate::page::host::is_fast_id(id) {
+            return crate::page::host::with_fast_request(id, copy).unwrap_or(false);
+        }
+        crate::with::<Vec<u8>, _>(id, |bytes| copy(bytes))
+            .unwrap_or_else(|| crate::picture_layer::read(id, copy))
     })
 }
 
@@ -456,13 +436,6 @@ numbers!(Cluster Glyph Layout Pen);
 extern "C" fn loom_vector_table_open(bytes: *const u8, length: usize) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || {
         lend(bytes, length, crate::vectors::table_open)
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_vector_table_encode(input: *const u8, length: usize) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        lend(input, length, crate::vectors::table_encode)
     })
 }
 
@@ -2244,45 +2217,6 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_is_read_as_its_whole_little_endian_numbers() {
-        let pattern = [0xff, 0x00, 0x80, 0x01, 0x7f, 0xfe, 0x00];
-        for length in 0..=1025 {
-            let sent = (0..length)
-                .map(|at| pattern[at % 7] ^ (at / 7) as u8)
-                .collect::<Vec<u8>>();
-            let expected = (0..length / 4)
-                .map(|at| {
-                    (0..4).fold(0, |number, byte| {
-                        number | u32::from(sent[at * 4 + byte]) << (8 * byte)
-                    })
-                })
-                .collect::<Vec<u32>>();
-            let answer = bytes(|| Some(sent));
-            let count = expected.len();
-            let mut numbers = vec![7; count + 1];
-            let start = numbers.as_mut_ptr();
-            assert!(!loom_bridge_read_numbers(answer.id, null_mut(), count));
-            for other in [count + 1, count.wrapping_sub(1), usize::MAX] {
-                assert!(!loom_bridge_read_numbers(answer.id, start, other));
-            }
-            assert!(numbers.iter().all(|&number| number == 7));
-            assert!(loom_bridge_read_numbers(
-                answer.id,
-                numbers.as_mut_ptr(),
-                count
-            ));
-            assert_eq!(numbers[..count], expected);
-            assert_eq!(numbers[count], 7);
-            assert!(loom_bridge_free(answer.id));
-            assert!(!loom_bridge_read_numbers(
-                answer.id,
-                numbers.as_mut_ptr(),
-                count
-            ));
-        }
-    }
-
-    #[test]
     fn a_buffer_that_overlaps_the_answer_is_refused() {
         let answer = bytes(|| Some(vec![1, 2, 3, 4]));
         let kept = find::<Vec<u8>>(answer.id).unwrap();
@@ -3430,15 +3364,6 @@ fn readable_empty<T>(data: *const T, count: usize) -> *const T {
     }
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn loom_picture_read(id: u64, output: *mut u8, length: usize) -> bool {
-    guard(false, || {
-        crate::picture_layer::read(id, |pixels| {
-            pixels.len() == length && fill(pixels.as_ptr(), length, output, length, read) == DONE
-        })
-    })
-}
-
 #[cfg(test)]
 mod picture_tests {
     use super::*;
@@ -3532,7 +3457,7 @@ mod picture_tests {
         let image = crate::keep(length, || PictureBitmap::from_bgra(1, 2, 4, bytes).ok());
         assert_eq!((image.state, image.length), (DONE, 8));
         let mut packed = [0; 8];
-        assert!(loom_picture_read(
+        assert!(loom_bridge_read(
             image.id,
             packed.as_mut_ptr(),
             packed.len()
@@ -3547,18 +3472,18 @@ mod picture_tests {
         let blank = draw();
         assert_eq!(blank.state, DONE);
         assert!(loom_bridge_free(image.id));
-        assert!(!loom_picture_read(
+        assert!(!loom_bridge_read(
             image.id,
             packed.as_mut_ptr(),
             packed.len()
         ));
         assert_eq!(draw().state, REFUSED);
-        assert!(!loom_picture_read(
+        assert!(!loom_bridge_read(
             blank.id,
             packed.as_mut_ptr(),
             packed.len()
         ));
-        assert!(loom_picture_read(blank.id, packed.as_mut_ptr(), 4));
+        assert!(loom_bridge_read(blank.id, packed.as_mut_ptr(), 4));
         assert_eq!(&packed[..4], &[0, 0, 0, 255]);
         assert!(loom_bridge_free(blank.id));
         assert!(PictureBitmap::draw([8193, 1], false, &[], &[], None).is_err());
@@ -3995,14 +3920,6 @@ control_calls! {
 }
 
 use crate::code_editor as code;
-use loom_code_editor::sheet::{SheetCell, SheetGrid};
-
-numbers!(SheetCell);
-
-control_calls! {
-    fn loom_code_sheet(cells:*mut SheetCell,count:usize) -> SheetGrid = Default::default(),
-        lend_written(cells, count, |cells| cells.and_then(SheetGrid::layout).unwrap_or_default());
-}
 
 
 fn code_text<R>(text: *const u8, length: usize, failed: R, work: impl FnOnce(&str) -> R) -> R {

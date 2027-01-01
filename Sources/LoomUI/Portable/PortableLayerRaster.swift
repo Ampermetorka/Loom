@@ -69,7 +69,7 @@ struct LoomLayerCanvas {
     func image() -> LoomPixelImage? {
         let width = layout.width, height = layout.height
         var bytes = [UInt8](repeating: 0, count: width * height * 4)
-        guard layer.use({ loom_picture_read($0, &bytes, bytes.count) }) else { return nil }
+        guard layer.use({ loom_bridge_read($0, &bytes, bytes.count) }) else { return nil }
         return LoomBitmap.image(bytes, width: width, height: height, bytesPerRow: width * 4, space: LoomRasterSpace.sRGB)
     }
 }

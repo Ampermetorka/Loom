@@ -192,6 +192,7 @@ fn read(bytes: &[u8], buffer: &mut [u8]) -> bool {
     is_whole
 }
 
+#[cfg(test)]
 fn read_numbers(bytes: &[u8], buffer: &mut [u32]) -> bool {
     let (words, _) = bytes.as_chunks::<4>();
     let is_whole = buffer.len() == words.len();

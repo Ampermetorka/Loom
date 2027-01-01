@@ -37,9 +37,7 @@ extension LoomBridgeAnswer {
     }
 
     public func numbers() throws -> [UInt32] {
-        let kept = try LoomBridgeObject(self)
-        var numbers = [UInt32](repeating: 0, count: length / 4)
-        guard withExtendedLifetime(kept, { loom_bridge_read_numbers(kept.id, &numbers, numbers.count) }) else { throw LoomBridgeError.failed }
-        return numbers
+        let raw = try bytes()
+        return (0 ..< raw.count / 4).map { UInt32(raw[$0 * 4]) | UInt32(raw[$0 * 4 + 1]) << 8 | UInt32(raw[$0 * 4 + 2]) << 16 | UInt32(raw[$0 * 4 + 3]) << 24 }
     }
 }
