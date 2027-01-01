@@ -261,7 +261,7 @@ public final class LoomRustSession {
     package var pageSession: LoomRustSession? { handle == nil ? nil : self }
     package var rustOnly: Bool { LoomSwiftTrial.rustOnly && pageSession != nil }
     public var slots: [Value] { pageSession?.snapshot() ?? openingSlots }
-    package func slotValue(_ slot: Int) -> Value { pageSession?.read(slot) ?? openingSlots[slot] }
+    package func slotValue(_ slot: Int) -> Value { pageSession?.read(slot) ?? (openingSlots.indices.contains(slot) ? openingSlots[slot] : .null) }
     package var observedPageState: [Value]? {
         #if DEBUG || LOOM_DIAGNOSTICS
         if diagnostics?.onEntry != nil { return slots }
