@@ -197,7 +197,6 @@ impl MediaPlayers {
     }
 
     pub fn finish_frames(&mut self) {
-        self.moves |= self.playback.held();
         if self.owner == 0 {
             frame_pictures::age();
             return;
@@ -297,12 +296,20 @@ impl MediaPlayers {
         self.next_frame
     }
 
+    pub fn holds(&self) -> bool {
+        self.playback.held()
+    }
+
     pub fn moves(&self) -> bool {
+        self.runs() || self.holds()
+    }
+
+    pub fn runs(&self) -> bool {
         self.moves || !self.retained && self.loops.iter().any(|(_, cycle)| !cycle.restages && (cycle.arrival.is_some() || !self.reserved.contains_key(&cycle.address().1)))
     }
 
     pub fn waits(&self, is_active: bool) -> bool {
-        !self.moves && self.loops.is_empty()
+        !self.moves && !self.holds() && self.loops.is_empty()
             && (self.frames.is_empty() || self.arrived == frame_pictures::arrived() && self.is_active == is_active)
             && (self.players.is_empty() || self.is_active == is_active)
             && self.players.values().all(|p| {

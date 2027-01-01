@@ -647,7 +647,11 @@ impl NativePage {
     }
 
     pub(super) fn plays(&self) -> bool {
-        self.players.moves() || self.scenes.refining() || self.pictures.is_fading()
+        self.players.runs() || self.scenes.refining() || self.pictures.is_fading()
+    }
+
+    fn holds(&self) -> bool {
+        self.players.holds()
     }
 
     #[cfg(test)]
@@ -1774,6 +1778,10 @@ impl DesktopPages {
         self.last().is_some_and(DesktopPage::plays)
     }
 
+    pub(crate) fn holds(&self) -> bool {
+        self.last().is_some_and(DesktopPage::holds)
+    }
+
     pub(crate) fn next_frame(&self) -> Option<f64> {
         self.last().and_then(DesktopPage::next_frame)
     }
@@ -2415,6 +2423,11 @@ impl DesktopPage {
     pub(crate) fn plays(&self) -> bool {
         self.root.plays()
             || self.children.iter().enumerate().any(|(i, (_, _, page))| self.active_children.has(i) && page.plays())
+    }
+
+    fn holds(&self) -> bool {
+        self.root.holds()
+            || self.children.iter().enumerate().any(|(i, (_, _, page))| self.active_children.has(i) && page.holds())
     }
 
     pub(crate) fn next_frame(&self) -> Option<f64> {
@@ -4295,7 +4308,7 @@ mod tests {
     }
 
     #[cfg(feature = "capture")]
-    fn playback_scroll(source: &str, steps: &[(f64, f64)], arrival: Option<HostPicture>) -> Vec<(Vec<u8>, bool, f64)> {
+    fn playback_scroll(source: &str, steps: &[(f64, f64)], arrival: Option<HostPicture>) -> Vec<(Vec<u8>, bool, f64, [bool; 2])> {
         use crate::desktop::media::{frame_pictures, runtime_samples};
         use loom_render::runtime::{PageInput, Point, TimedInput, WheelPhase as Phase};
         use loom_compiler::{Options, Trust, libraries::Libraries};
@@ -4324,7 +4337,7 @@ mod tests {
                 let pixels = runtime_samples::copy(id, runtime_samples::dimensions(id))?;
                 Some(u8::from(pixels[1] == 0))
             }).collect();
-            (frames, native.players.moves(), native.slots.iter().next().map_or(0., |(_, p)| p.time))
+            (frames, native.players.moves(), native.slots.iter().next().map_or(0., |(_, p)| p.time), [native.plays(), native.holds()])
         }).collect();
         crate::desktop::window::set_test_time(None);
         samples
@@ -4346,6 +4359,7 @@ mod tests {
         ] {
             let p = playback_scroll(page, &[(1., 0.), (1.03, gap), (1.1, step), (1.101, 0.), (1.102, 0.), (1.185, 0.), (1.245, 0.), (1.26, 0.), (1.32, 0.)], None);
             assert!(p[5].0 == [0] && p[6].0 == [0] && p[6].1 && p[8].0 == [1], "{page}: {p:?}");
+            assert!(p[6].3 == [false, true] && p[8].3 == [true, false], "a held picture asks for no frame, a playing one does: {page}: {p:?}");
         }
     }
 

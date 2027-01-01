@@ -183,6 +183,8 @@ pub(super) fn gather() -> bool {
 
 fn report(flight: Flight) {
     if flight.pending { super::super::redraw_alone(); }
+    #[cfg(feature = "desktop")]
+    super::super::release_pictures();
     super::frame_log::rested();
 }
 

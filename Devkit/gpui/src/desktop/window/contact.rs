@@ -326,6 +326,8 @@ pub(in crate::desktop) fn finish() {
             step(held.at.x.into(), held.at.y.into(), 0., 0.);
             frame_log::rested();
         }
+        #[cfg(feature = "desktop")]
+        super::release_pictures();
     }
 }
 

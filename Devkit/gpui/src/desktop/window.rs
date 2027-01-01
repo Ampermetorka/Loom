@@ -753,6 +753,11 @@ pub(super) fn can_play_image(id: u32) -> bool {
 }
 
 #[cfg(feature = "desktop")]
+fn release_pictures() {
+    if RUST_PAGE.with(|page| page.try_borrow().is_ok_and(|page| page.holds())) { redraw_alone(); }
+}
+
+#[cfg(feature = "desktop")]
 fn show_rust_page(
     handle: u64,
     draw: impl FnOnce(&mut stage::runtime_render::DesktopPages) -> Result<bool, stage::runtime_render::Error>,
@@ -766,7 +771,7 @@ fn show_rust_page(
     let _child = crate::desktop::media::named_pictures::ChildImages::enter(0);
     page.confirm_shield(protected_surface());
     let shown = draw(&mut page).map_err(|error| page.failed(handle, error)).ok().map(|is_seen| {
-        let pace = if !is_seen { None } else if page.plays() { Some(1. / 60.) } else { page.next_frame().map(|wait| wait + EARLY) };
+        let pace = if !is_seen { None } else if page.plays() || page.holds() && !contact::moving() { Some(1. / 60.) } else { page.next_frame().map(|wait| wait + EARLY) };
         (page.is_guarded(), pace, if is_seen { page.wait(handle, STAGED_AT.get()) } else { f64::INFINITY })
     });
     RUST_PAGE.set(page);
