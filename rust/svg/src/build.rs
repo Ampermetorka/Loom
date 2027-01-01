@@ -186,6 +186,8 @@ impl<'a> Builder<'a> {
         }
         if has_styles {
             self.apply_style_sheets(root)?;
+        } else {
+            stylesheet::resolve_root_defaults(&mut self.tree, root);
         }
         let own = self.props(root);
         if let Some(size) = own

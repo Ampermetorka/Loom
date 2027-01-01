@@ -382,7 +382,9 @@ fn apply_cleaned<'s>(
         if key.is_empty() {
             continue;
         }
-        let lower = if key.bytes().any(|b| b.is_ascii_uppercase() || !b.is_ascii()) {
+        let lower = if !key.starts_with("--")
+            && key.bytes().any(|b| b.is_ascii_uppercase() || !b.is_ascii())
+        {
             Cow::Owned(text::lowercased(&key))
         } else {
             key
@@ -416,6 +418,15 @@ fn apply_cleaned<'s>(
             }
         }
     }
+    for name in [Name::Fill, Name::Stroke] {
+        if let Some(raw) = out.get(name)
+            && raw.starts_with("var(")
+            && let Some(value) = variable(raw, out)
+            && (value.eq_ignore_ascii_case("none") || color(value, Some(0)).is_some())
+        {
+            out.set(name, value.to_string());
+        }
+    }
 }
 
 pub(crate) fn apply_inline_style<'a>(
@@ -429,6 +440,115 @@ pub(crate) fn apply_inline_style<'a>(
             Cow::Owned(cleaned) => apply_owned(&cleaned, out, warnings),
         },
         Text::Shared(style) => apply_owned(&without_comments(style), out, warnings),
+    }
+}
+
+fn variable<'a>(mut value: &'a str, root: &'a Attributes) -> Option<&'a str> {
+    for _ in 0..MAXIMUM_NESTING {
+        if value.len() > 512 {
+            return None;
+        }
+        let Some(body) = value.strip_prefix("var(") else {
+            return Some(value);
+        };
+        let body = body.strip_suffix(')')?;
+        let (key, fallback) = body.split_once(',').map_or((body, None), |(key, rest)| {
+            (key, Some(rest.trim_ascii()))
+        });
+        let key = key.trim_ascii();
+        if !key.starts_with("--") || key.len() == 2 || !is_name(key) {
+            return None;
+        }
+        value = root.others.get(key).map(AsRef::as_ref).or(fallback)?;
+    }
+    None
+}
+
+fn mixed_paint(value: &str, root: &Attributes) -> Option<String> {
+    let body = value.strip_prefix("color-mix(")?.strip_suffix(')')?;
+    let (space, colors) = body.split_once(',')?;
+    if !space.trim_ascii().eq_ignore_ascii_case("in srgb") {
+        return None;
+    }
+    let (first, second) = colors.split_once(',')?;
+    let component = |raw: &str| {
+        let mut words = raw.split_ascii_whitespace();
+        let rgba = color(variable(words.next()?, root)?, None)?.to_be_bytes();
+        let weight = match words.next() {
+            Some(raw) => {
+                let percent = text::finite(raw.strip_suffix('%')?)?;
+                if !(0.0..=100.0).contains(&percent) {
+                    return None;
+                }
+                Some(percent / 100.0)
+            }
+            None => None,
+        };
+        words.next().is_none().then_some((rgba, weight))
+    };
+    let (a, x) = component(first)?;
+    let (b, y) = component(second)?;
+    let x = x.unwrap_or_else(|| 1.0 - y.unwrap_or(0.5));
+    let y = y.unwrap_or(1.0 - x);
+    let sum = x + y;
+    if sum == 0.0 {
+        return None;
+    }
+    let lhs = x * f64::from(a[3]);
+    let rhs = y * f64::from(b[3]);
+    let alpha = lhs + rhs;
+    if alpha == 0.0 {
+        return Some("transparent".into());
+    }
+    let channel = |i: usize| (lhs * f64::from(a[i]) + rhs * f64::from(b[i])) / alpha;
+    let rgba = crate::color::mixed(channel(0), channel(1), channel(2), alpha / sum.max(1.0) / 255.0);
+    Some(format!("#{rgba:08x}"))
+}
+
+fn resolved_value(raw: &str, root: &Attributes) -> Option<String> {
+    let value = variable(raw, root)?;
+    if value.starts_with("color-mix(") {
+        mixed_paint(value, root)
+    } else if let Some((function, relative)) = value.split_once("(from ")
+        && matches!(function, "hsl" | "hsla" | "rgb" | "rgba")
+        && relative.starts_with("var(")
+    {
+        let (origin, channels) = relative.split_once(' ')?;
+        let base = color(variable(origin, root)?, None)?;
+        Some(format!("{function}(from #{base:08x} {channels}"))
+    } else {
+        (!value.contains("var(")).then(|| value.to_string())
+    }
+}
+
+pub(crate) fn resolve_root_defaults(tree: &mut [Element], root: usize) {
+    let Some(style) = tree[root].attrs.text(Name::Style) else {
+        return;
+    };
+    if !style.contains("--") || tree.iter().enumerate().any(|(i, e)| {
+        i != root && e.attrs.get(Name::Style).is_some_and(|s| s.contains("--"))
+    }) {
+        return;
+    }
+    let mut defaults = Attributes::default();
+    apply_inline_style(style, &mut defaults, &mut Vec::new());
+    for element in tree {
+        for name in [
+            Name::Fill,
+            Name::Stroke,
+            Name::StrokeWidth,
+            Name::Filter,
+            Name::FontSize,
+        ] {
+            if let Some(raw) = element.attrs.get(name)
+                && (raw.starts_with("var(") || raw.starts_with("color-mix("))
+                && let Some(value) = resolved_value(raw, &defaults)
+                && is_valid(name.text(), &value)
+                && (!is_paint_property(name.text()) || is_paint(name.text(), &value))
+            {
+                Rc::make_mut(&mut element.attrs).set(name, value);
+            }
+        }
     }
 }
 

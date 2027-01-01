@@ -102,7 +102,101 @@ pub(crate) fn color(raw: &str, current: Option<u32>) -> Option<u32> {
         .map(|at| NAMED[at].1 << 8 | 0xff)
 }
 
+fn hsl_channels(base: [u8; 4]) -> [f64; 3] {
+    let [r, g, b, _] = base.map(|c| f64::from(c) / 255.0);
+    let high = r.max(g).max(b);
+    let low = r.min(g).min(b);
+    let lightness = (high + low) / 2.0;
+    let range = high - low;
+    if range == 0.0 {
+        return [0.0, 0.0, lightness * 100.0];
+    }
+    let hue = if high == r {
+        ((g - b) / range).rem_euclid(6.0)
+    } else if high == g {
+        (b - r) / range + 2.0
+    } else {
+        (r - g) / range + 4.0
+    };
+    let saturation = range / (1.0 - (2.0 * lightness - 1.0).abs());
+    [hue * 60.0, saturation * 100.0, lightness * 100.0]
+}
+
+fn relative_color(body: &str, polar: bool) -> Option<u32> {
+    let (origin, mut rest) = body
+        .trim_ascii_start()
+        .split_once(|c: char| c.is_ascii_whitespace())?;
+    if origin.contains('(') {
+        return None;
+    }
+    let base = color(origin, None)?.to_be_bytes();
+    let (names, channels) = if polar {
+        (["h", "s", "l"], hsl_channels(base))
+    } else {
+        (["r", "g", "b"], [base[0], base[1], base[2]].map(f64::from))
+    };
+    let channel = |name: &str| names.iter().position(|&n| n == name).map(|i| channels[i]);
+    let mut result = [0.0; 3];
+    for component in &mut result {
+        rest = rest.trim_ascii_start();
+        if let Some(after) = rest.strip_prefix("clamp(") {
+            let (args, tail) = after.split_once(')')?;
+            let (min, args) = args.split_once(',')?;
+            let (expression, max) = args.split_once(',')?;
+            let low = text::finite(min.trim_ascii())?;
+            let high = text::finite(max.trim_ascii())?;
+            let mut words = expression.split_ascii_whitespace();
+            let source = channel(words.next()?)?;
+            let op = words.next()?;
+            let delta = text::finite(words.next()?)?;
+            if words.next().is_some() {
+                return None;
+            }
+            let value = match op {
+                "+" => source + delta,
+                "-" => source - delta,
+                _ => return None,
+            };
+            *component = value.min(high).max(low);
+            rest = tail;
+        } else {
+            let (name, tail) = rest.split_at_checked(1)?;
+            *component = channel(name)?;
+            rest = tail;
+        }
+        if !rest.is_empty()
+            && !rest.starts_with('/')
+            && !rest.starts_with(|c: char| c.is_ascii_whitespace())
+        {
+            return None;
+        }
+    }
+    let alpha = rest.trim_ascii();
+    if !alpha.is_empty() && alpha.strip_prefix('/')?.trim_ascii() != "alpha" {
+        return None;
+    }
+    if polar {
+        let (r, g, b) = hsl(
+            result[0],
+            result[1].clamp(0.0, 100.0) / 100.0,
+            result[2].clamp(0.0, 100.0) / 100.0,
+        );
+        result = [r, g, b].map(|v| v * 255.0);
+    }
+    Some(rgba(
+        result[0],
+        result[1],
+        result[2],
+        f64::from(base[3]) / 255.0,
+    ))
+}
+
 fn function(name: &str, body: &str) -> Option<u32> {
+    if matches!(name, "rgb" | "rgba" | "hsl" | "hsla")
+        && let Some(relative) = body.trim_ascii_start().strip_prefix("from ")
+    {
+        return relative_color(relative, name.starts_with('h'));
+    }
     let mut items: [&str; 7] = [""; 7];
     let mut count = 0;
     let mut commas = false;
