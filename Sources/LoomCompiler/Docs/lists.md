@@ -156,16 +156,7 @@ For a lazy list, `for r in rows key r.id { Row(r) }.rowHeight(r.height)` gives t
   otherwise `This for loop builds every row at once and its collection has no compile-time bound`. A top-level `let` holding a list literal that no action assigns is bounded; one that an action changes needs the bound too.
 - **Host edits.** When a loop key reads the row position or document state, `applyListOps` resolves each key against the current context. An earlier move in the batch can change which row has a positional key. When several loops show the same list, the operations use the keys of the first one.
 - **Order.** Outside lazy lists a reorder also restacks the rows' layers, so overlapping views draw in list order.
-
-### inline for
-
-`inline for item in [ … ] { … }`, `inline for item, index in rows { … }`: the compiler repeats the block once per item of a list it sees when compiling, so each copy is code for one known item. The list is a literal, written in place or passed through component parameters, record fields and `slice` with literal numbers, of at most 256 items.
-A list known only at run time is an error: use `for`.
-
-- **Folding.** In a copy, `if` on a constant field keeps one branch and skips compiling the other, `item.field == nil` folds when the field is missing or holds a literal, and `any` or `all` over a literal list folds item by item. Fields that read state (`"on": prefs.badge`) stay live.
-- **Bindings.** A record field can hold a `$binding`: `["value": $flag]` passes the slot, and an action in the copy writes through it (`value = !value`).
-- **Types.** A component parameter typed with a `type` record (`rows: [PageRow]`) checks every item: an unknown or missing field is a compile error at the call.
-- **Cost.** None at run time: the copies are the bytecode the views written out would give. It takes no modifiers. The Telegram page kits (`SettingsPage`, `FormPage`) are built on it.
+- **Literal lists.** `inline for` repeats a block once per item while compiling (the `language` topic).
 
 ## Lazy lists and grids
 

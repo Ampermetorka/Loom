@@ -171,17 +171,23 @@ fn search_excerpts_and_chunks_are_the_same_with_crlf() {
 
 #[test]
 fn pages_stay_within_size_and_line_budgets() {
+    let mut over = Vec::new();
     for topic in topics() {
         let Some(text) = page(topic) else { continue };
-        assert!(text.len() <= 30_000, "{topic}: {}", text.len());
+        if text.len() > 30_000 {
+            over.push(format!("{topic}: {}", text.len()));
+        }
         for (at, line) in text.split('\n').enumerate() {
             let length = loom_strings::characters(line).count();
-            assert!(length <= 400, "{topic}:{} is {length} characters", at + 1);
+            if length > 400 {
+                over.push(format!("{topic}:{} is {length} characters", at + 1));
+            }
         }
         assert!(!text.contains("github.com/macosswift"), "{topic}");
         assert!(!text.contains("github.com/TelegramMessenger"), "{topic}");
         assert!(text.starts_with("# "), "{topic}");
     }
+    assert!(over.is_empty(), "{}", over.join("\n"));
 }
 
 #[test]

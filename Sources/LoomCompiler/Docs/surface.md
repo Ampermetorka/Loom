@@ -263,6 +263,10 @@ On macOS it is the system's glass, where the system has one; a host can give its
 - `look: "baked"` draws a static bitmap instead of live glass, for many small shapes (pills, badges).
 - The host draws the glass; without one (in tests and shots) it is drawn in software.
 
+`glass(…, pressedBy: ["mic"], carries: ["mic.icon"])` is for a glass and a control that are not inside each other, such as the panes of a `glassGroup` under the controls of another layer.
+A press on an element with one of the `pressedBy` ids, or on anything in it, drives the glass as its own press would; a glass that encloses the pressed view wins. The elements in `carries` take the same scale and movement, each around its own middle.
+Both lists may change while the page is shown. The old Mac view ignores them: they work where the page draws its own frames.
+
 ### glassGroup
 
 `glassGroup(spacing: 0)` hosts the `.glass` views inside one shared glass container, one backdrop pass for all of them. `spacing: 0` keeps the shapes separate; a positive spacing lets nearby shapes blend and merge.

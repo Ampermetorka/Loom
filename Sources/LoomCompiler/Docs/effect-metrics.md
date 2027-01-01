@@ -157,9 +157,6 @@ so every shimmer moves in step). Nothing runs on the main thread while it plays.
 `glass(…, interactive: true, ancestorPress: true)` lets the nearest tappable ancestor's press drive this glass when no interactive glass encloses the pressed view: a 64 pt `onTap` hit area around a 40 pt glass capsule springs and stretches the capsule (with everything inside it) from anywhere in the hit area. The ancestor gets no press dimming.
 Only direct children (through `if`/`for`) are considered; the first flagged one wins.
 
-`glass(…, pressedBy: ["mic"], carries: ["mic.icon"])` is for a glass and a control that are not inside each other, such as the panes of a `glassGroup` under the controls of another layer. A press on an element with one of the `pressedBy` ids, or on anything in it, drives the glass as its own press would; a glass that encloses the pressed view wins. The elements in `carries` take the same scale and movement, each around its own middle.
-Both lists may change while the page is shown. The old Mac view ignores them: they work where the page draws its own frames.
-
 ### Particle details
 
 - `particles(birthRate:, lifetime:, lifetimeRange:, velocity:, velocityRange:, direction: -90, emissionRange:, spin:, spinRange:, scale:, scaleRange:, scaleSpeed:, alphaSpeed:, alphaRange:, xAcceleration:, yAcceleration:, color:, colorRange:, image:, size: 8, x: 0.5, y: 0.5, width: 1, height: 1, shape: "point"/"line"/"rectangle"/"circle", mode:

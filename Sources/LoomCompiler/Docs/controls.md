@@ -2,7 +2,7 @@
 
 Buttons, switches, sliders, segments, progress, text fields and pickers: each with its forms, its action, its default size and an example. Read the entry of each control you use; exact metrics and the special slider styles are in the `metrics` topic.
 
-[Rules](#rules) · [A settings group](#a-settings-group) · [Buttons and switches](#buttons-and-switches) · [Values and progress](#values-and-progress) · [Text input](#text-input) · [Pickers](#pickers)
+[Rules](#rules) · [A settings group](#a-settings-group) · [Buttons and switches](#buttons-and-switches) · [Values and progress](#values-and-progress) · [Text input](#text-input) · [Pickers](#pickers) · [Hints](#hints)
 
 ## Rules
 
@@ -84,7 +84,8 @@ the action runs and the switch stays where it is until the source republishes, s
 
     HStack { Slider(value: $volume, min: 0, max: 100).accessibilityLabel("Volume"); Text("\(round(volume))%") }
 
-A continuous value. The arrow keys move a focused slider by `step` (default a twentieth of the range), Home and End move it to its ends. The plain-value form shows `v`, writes nothing and runs `onChange` with `newValue` on every change, so the action can quantise or refuse it. Seek bars, scrubbers and vertical volume sliders are styles of the same view (`lineWidth:`, `knob:`, `vertical:`, `.linear([…])`; the `metrics` topic).
+A continuous value. The arrow keys move a focused slider by `step` (default a twentieth of the range), Home and End move it to its ends. The plain-value form shows `v`, writes nothing and runs `onChange` with `newValue` on every change, so the action can quantise or refuse it.
+Seek bars, scrubbers and vertical volume sliders are styles of the same view (`lineWidth:`, `knob:`, `vertical:`, `.linear([…])`; the `metrics` topic).
 
 When a slider becomes disabled, arrow keys and any drag in progress stop changing its value.
 
@@ -241,3 +242,34 @@ Hours, minutes and, when `time.seconds` is set, seconds fields, 120x30 unless fr
 A hue and saturation plane with a brightness bar, as wide as offered and 122 pt tall unless framed. Changes to `color` update the picker. A press, a drag that changes the colour and a release each run `onChange` with `newValue` as `#rrggbb`.
 
 A disabled picker ignores presses. Disabling it or marking it or its parent busy ends a drag without a release callback. Start a new drag once the picker is available again.
+
+## Hints
+
+### tooltip
+
+`tooltip("Full name.pdf")` (alias `help`): the system help tag shown after the hover delay.
+
+A hint the page draws itself stands at its control with `tooltip(at:, place:)`. It goes on the hint, not on the control:
+
+```loom
+state hint = false
+state place = ["shown": false, "side": "above", "tail": 0, "x": 0, "y": 0]
+ZStack(alignment: .topLeading) {
+    Button("Record") { hint = true }.id("record").offset(x: 20, y: 90)
+    if hint {
+        Text("Hold to record").padding(h: 10, v: 6).background(.card).cornerRadius(8)
+            .tooltip(at: "record", side: .above, gap: 6, edge: 10, place: $place)
+            .offset(x: place.x, y: place.y)
+            .opacity(place.shown ? 1 : 0)
+            .onTap { hint = false }
+            .id("hint")
+    }
+}.fillWidth().fillHeight()
+```
+
+- `at:` is the control's id, or a rect `["x": x, "y": y, "width": w, "height": h]` in the page's points.
+- `side:` is `.above` (the default), `.below`, `.leading` or `.trailing`, or the same name as a string. When the hint doesn't fit there with its `gap:` and the other side has more room, it changes sides. `edge:` is the least space it keeps to the edges of the page.
+- `place:` is a slot that gets `["shown": bool, "side": name, "tail": n, "x": n, "y": n]` after every layout. `x` and `y` are for the hint's own `.offset`, also in a right-to-left interface.
+- `tail` is how far the control's middle lies from the hint's middle, to the right (or down for `.leading` and `.trailing`), so a tail still shows the control when the edge pushes the hint aside. `point:` names another point of the page than the control's middle, as the pointer's `rootX`.
+- The place follows the control when it moves, the page scrolls, the window changes its size or the hint gets a new text. `shown` is false when the control is gone, hidden or scrolled out of sight.
+- When it opens and closes is the page's own: an action sets a slot, `after(3) { hint = false }` gives it a time.

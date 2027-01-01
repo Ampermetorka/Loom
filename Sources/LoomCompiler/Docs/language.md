@@ -3,7 +3,7 @@
 The core language: file structure, components and slots, modules, typed records and enums, libraries, expressions, locals, functions, lambdas, and `await`. State, bindings, actions, handlers and timers are in the `state` topic; views, modifiers and the standard library have their own topics.
 
 [Rules](#rules) · [File structure](#file-structure) · [Components and slots](#components-and-slots) · [Document modules](#document-modules) · [Typed records and enums](#typed-records-and-enums) · [Libraries](#libraries) ·
-[Expressions](#expressions) · [Locals](#locals) · [Functions](#functions) · [Lambdas](#lambdas) · [Await](#await) · [Closures, generic functions, and enum payloads](#closures-generic-functions-and-enum-payloads)
+[Expressions](#expressions) · [Locals](#locals) · [Functions](#functions) · [Lambdas](#lambdas) · [inline for](#inline-for) · [Await](#await) · [Closures, generic functions, and enum payloads](#closures-generic-functions-and-enum-payloads)
 
 ## Rules
 
@@ -212,6 +212,16 @@ VStack(alignment: .leading) {
 - A string instead of a lambda reads that field: `map(people, "name")`, `filter(rows, "enabled")`, `sortBy(rows, "order")`, `sum(list, "field")`.
 - A record is iterated as `["key": k, "value": v]` items in key order.
 - A lambda reads state, locals and the enclosing `for` item and re-evaluates when they change. Every item counts against the step limit.
+
+## inline for
+
+`inline for item in [ … ] { … }`, `inline for item, index in rows { … }`: the compiler repeats the block once per item of a list it sees when compiling, so each copy is code for one known item. The list is a literal, written in place or passed through component parameters, record fields and `slice` with literal numbers, of at most 256 items.
+A list known only at run time is an error: use `for`.
+
+- **Folding.** In a copy, `if` on a constant field keeps one branch and skips compiling the other, `item.field == nil` folds when the field is missing or holds a literal, and `any` or `all` over a literal list folds item by item. Fields that read state (`"on": prefs.badge`) stay live.
+- **Bindings.** A record field can hold a `$binding`: `["value": $flag]` passes the slot, and an action in the copy writes through it (`value = !value`).
+- **Types.** A component parameter typed with a `type` record (`rows: [PageRow]`) checks every item: an unknown or missing field is a compile error at the call.
+- **Cost.** None at run time: the copies are the bytecode the views written out would give. It takes no modifiers. The Telegram page kits (`SettingsPage`, `FormPage`) are built on it.
 
 ## Await
 
