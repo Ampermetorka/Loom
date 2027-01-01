@@ -45,6 +45,7 @@ use loom_tools::theme_export;
 mod themes;
 pub(crate) mod clock;
 #[cfg(not(feature = "language-server"))]
+#[allow(dead_code)]
 #[path = "../../tools/src/runner/deliveries.rs"]
 mod deliveries;
 mod scenarios;

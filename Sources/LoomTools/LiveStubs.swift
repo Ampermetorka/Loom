@@ -1,6 +1,4 @@
 #if DEBUG
-import CLoomBridge
-import LoomBridge
 import Foundation
 import LoomCore
 import LoomUI
@@ -63,7 +61,7 @@ public final class LoomLiveStubs {
     private let lock = NSLock()
     private var built: (declarations: LoomLibraries, stubs: LoomLibraries)?
     private var mockCache: [String: Mocks?] = [:]
-    private let clock = try? LoomBridgeObject(loom_mock_open())
+    private var cursors: [String: Int] = [:], reports: Set<String> = []
     private var subscriptions: [Subscription] = []
     private var history: [Event] = []
     private var observers: [LoomLiveRevisions.Subscription] = []
@@ -102,7 +100,7 @@ public final class LoomLiveStubs {
     public func mocksChanged() {
         lock.lock()
         mockCache = [:]
-        if let clock { loom_mock_reset(clock.id, 1) }
+        cursors.removeAll(); reports.removeAll()
         subscriptions.removeAll { $0.cancelled }
         let live = subscriptions
         lock.unlock()
@@ -110,7 +108,7 @@ public final class LoomLiveStubs {
     }
 
     private func forgetReports() {
-        if let clock { lock.withLock { loom_mock_reset(clock.id, 0) } }
+        lock.withLock { reports.removeAll() }
     }
 
     private func makeStubs(_ declarations: LoomLibraries) -> LoomLibraries {
@@ -178,7 +176,7 @@ public final class LoomLiveStubs {
         lock.lock()
         if once {
             let key = [event.kind.name, event.screen ?? "", event.function, event.warning ?? ""].joined(separator: "\u{1}")
-            guard let clock, loom_mock_report(clock.id, key, key.utf8.count) != 0 else {
+            guard reports.insert(key).inserted else {
                 lock.unlock()
                 return
             }
@@ -195,7 +193,7 @@ public final class LoomLiveStubs {
         let event = Event(function: function.name, kind: function.kind, arguments: arguments, screen: found.screen, mock: found.mock, warning: warning)
         emitReport(event, call: call, once: warning != nil || function.kind == .pure || function.kind == .source)
         let key = (found.screen ?? "") + "\u{1}" + function.name
-        return found.script?.reply(key: key, clock: clock, repeatLast: true, advance: function.kind != .pure)
+        return lock.withLock { found.script?.reply(key: key, cursors: &cursors, repeatLast: true, advance: function.kind != .pure) }
     }
 
     private func action(_ function: LoomFunction, _ arguments: [Value], _ call: LoomCall) {

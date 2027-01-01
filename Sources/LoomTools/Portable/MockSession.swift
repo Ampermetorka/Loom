@@ -14,16 +14,15 @@ public final class LoomMockSession {
         var cancel: [() -> Void] = []
     }
 
+    private typealias Delivery = (due: Double, token: UInt64, interval: Double?, work: () -> Void)
+
     private(set) var calls: [Call] = []
     private(set) var errors: [String] = []
-    private lazy var clock = try? LoomBridgeObject(loom_mock_open())
-    private var pending: [UInt64: () -> Void] = [:]
+    private var cursors: [String: Int] = [:], queue: [Delivery] = [], nextToken: UInt64 = 0
     private(set) var time: Double = 0
     private let recordCalls: Bool
 
-    public init(recordCalls: Bool = true) {
-        self.recordCalls = recordCalls
-    }
+    public init(recordCalls: Bool = true) { self.recordCalls = recordCalls }
 
     @_spi(LoomDesktop) public func libraries(_ registry: LoomLibraries, document: Document, responses: [String: Value]) -> LoomLibraries {
         let libraries = LoomLibraries().merged(with: registry)
@@ -145,13 +144,15 @@ public final class LoomMockSession {
             return scripts
         }
 
-        func reply(key: String, clock: LoomBridgeObject?, repeatLast: Bool, advance: Bool = true, arguments: [Value] = []) -> Response? {
+        func reply(key: String, cursors: inout [String: Int], repeatLast: Bool, advance: Bool = true, arguments: [Value] = []) -> Response? {
             var reply = single
             if let sequence {
-                let next = advance ? clock.map { loom_mock_pick($0.id, key, key.utf8.count, sequence.count, repeatLast ? 1 : 0) } ?? 0 : 1
-                guard next > 0, next <= sequence.count, let values = raw[mock: "sequence"]?.asList, next <= values.count else { return nil }
-                reply = sequence[next - 1]
-                reply?.raw = values[next - 1]
+                let cursor = advance ? cursors[key, default: 0] : 0
+                let index = cursor < sequence.count ? cursor : (repeatLast ? sequence.count - 1 : -1)
+                if advance, cursor < sequence.count { cursors[key] = cursor + 1 }
+                guard index >= 0, let values = raw[mock: "sequence"]?.asList, index < values.count else { return nil }
+                reply = sequence[index]
+                reply?.raw = values[index]
             } else if let table {
                 let argument = arguments.first?.text ?? ""
                 reply = table[argument]
@@ -168,7 +169,7 @@ public final class LoomMockSession {
     }
 
     private func response(_ name: String, _ kind: LoomFunction.Kind, _ arguments: [Value], _ script: Script?) -> Response? {
-        let response = script?.reply(key: name, clock: clock, repeatLast: delivery != nil, arguments: arguments)
+        let response = script?.reply(key: name, cursors: &cursors, repeatLast: delivery != nil, arguments: arguments)
         if script == nil { missing?(name) }
         if response == nil, let replies = script?.sequence, delivery == nil {
             errors.append("\(name): mock responses exhausted at call \(replies.count + 1)")
@@ -180,45 +181,40 @@ public final class LoomMockSession {
     @discardableResult
     private func schedule(_ delay: Double, _ work: @escaping () -> Void) -> () -> Void {
         if let delivery { return delivery(delay, work) }
-        _ = enqueue(delay, repeats: false, work)
+        push(due: time + delay, work: work)
         return {}
     }
 
     func scheduleTimer(_ kind: LoomTimerKind, seconds: Double, fire: @escaping () -> Void) -> (() -> Void)? {
-        guard let token = enqueue((seconds * 1e9).rounded() / 1e6, repeats: kind == .every, fire) else { return {} }
-        return { [weak self] in
-            guard let self, self.pending.removeValue(forKey: token) != nil, let clock = self.clock else { return }
-            loom_mock_cancel(clock.id, token)
-        }
+        let delay = (seconds * 1e9).rounded() / 1e6
+        let token = push(due: time + delay, interval: kind == .every ? delay : nil, work: fire)
+        return { [weak self] in self?.queue.removeAll { $0.token == token } }
     }
 
-    private func enqueue(_ delay: Double, repeats: Bool, _ work: @escaping () -> Void) -> UInt64? {
-        guard let clock else { return nil }
-        let token = loom_mock_schedule(clock.id, time, delay, repeats)
-        guard token != 0 else { return nil }
-        pending[token] = work
-        return token
+    @discardableResult
+    private func push(due raw: Double, token: UInt64? = nil, interval: Double? = nil, work: @escaping () -> Void) -> UInt64 {
+        let due = raw > 0 ? raw : 0
+        let id = token ?? { nextToken += 1; return nextToken }()
+        var low = 0, high = queue.count
+        while low < high {
+            let mid = (low + high) / 2
+            if queue[mid].due > due { low = mid + 1 } else { high = mid }
+        }
+        queue.insert((due, id, interval, work), at: low)
+        return id
     }
 
     func advance(_ milliseconds: Double, settle: () -> Void) throws {
-        let start = time
+        let end = time + milliseconds
+        guard (0...3_600_000).contains(milliseconds), end.isFinite else { throw LoomToolError("advance requires milliseconds between 0 and 3600000") }
         var delivered = 0
-        guard let clock else { throw LoomBridgeError.failed }
-        while true {
-            let next = loom_mock_next(clock.id, start, milliseconds, delivered)
-            guard next.time.isFinite else { throw LoomToolError("advance requires milliseconds between 0 and 3600000") }
-            if next.token == 0 {
-                time = next.time
-                return
-            }
-            guard let run = next.repeats ? pending[next.token] : pending.removeValue(forKey: next.token) else {
-                throw LoomToolError("mock delivery limit exceeded: more than 10000 replies and timer firings in one advance; advance in smaller steps or slow the every(…) timer")
-            }
-            time = next.time
-            delivered += 1
-            run()
-            settle()
+        while let next = queue.last, next.due <= end {
+            guard delivered < 10_000 else { throw LoomToolError("mock delivery limit exceeded: more than 10000 replies and timer firings in one advance; advance in smaller steps or slow the every(…) timer") }
+            queue.removeLast()
+            if let interval = next.interval { push(due: next.due + interval, token: next.token, interval: interval, work: next.work) }
+            time = next.due; delivered += 1; next.work(); settle()
         }
+        time = end
     }
 }
 
