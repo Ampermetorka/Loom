@@ -80,7 +80,7 @@ final class FirstLineIndentTests: DesktopTextTestCase {
         parts.marks = placed.content.marks.map { mark in
             screen.type.rects(placed.block, mark) { CGPoint(x: placed.block.lead($0, width: placed.width, align: placed.align), y: 0) }
         }
-        parts.selection = placed.selectionRects(0..<placed.string.utf8.count)
+        parts.selection = placed.rects(0..<placed.string.utf8.count)
         parts.letters = placed.glyphs(revealed: true).map(\.rect)
         return parts
     }

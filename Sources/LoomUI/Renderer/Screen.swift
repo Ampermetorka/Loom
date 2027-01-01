@@ -1344,11 +1344,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if !held { cancelGlass() }
         if held { dragRustEntry(p, modifiers: modifiers) }
         if held, selectingText, let e = painter.selection?.element, let local = inside(p, of: e),
-           let selection = hostedPage?.select(e, at: local, TextSelection.drag)?.text {
+           let selection = hostedPage?.select(e, at: local, TextSelection.drag, on: p)?.text {
             painter.selection = selection
-            if !selection.range.isEmpty {
-                painter.pressed = nil
-            }
+            if !selection.isEmpty { painter.pressed = nil }
         }
         if held {
             pointerPress?.move(to: p, threshold: pressSlop)
@@ -1652,7 +1650,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         defer { selectionGrew = false }
         guard let offer = Self.offerSelection else { return }
         if selectingText || selectionGrew {
-            if offersSelected, let selection = painter.selection, !selection.range.isEmpty { offer(selection.selected) }
+            if offersSelected, let selected = ownSelectedText { offer(selected) }
         }
     }
 
@@ -1665,14 +1663,14 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func select(_ p: CGPoint, clicks: Int, extending: Bool) -> Bool {
-        if let selected = painter.selection, !selected.range.isEmpty, let text = selected.element, let pressed = hit(p, Self.interactive)?.element,
-           textHost?.keepsTextSelection(in: text, pressing: pressed) == true { return false }
+        if let selected = painter.selection, !selected.isEmpty, let text = selected.element, let pressed = hit(p, Self.interactive)?.element,
+           textHost?.keepsTextSelection(in: text, pressing: pressed) == true || hostedPage?.selection(pressed, [.int(TextSelection.keep)]) != nil { return false }
         let found = hit(p) { takesText($0) || Self.interactive($0) }.flatMap { $0.element.style.selectable && Self.enabledText($0.element) ? $0 : nil }
         let pressed = pressTarget(p, Self.outranksText) == nil ? found : nil
         if extending, maySelect?() != false, let selection = painter.selection, let e = selection.element, let local = inside(p, of: e) {
             let isOnText = pressed?.element === e
-            if isOnText || !selection.range.isEmpty {
-                if let grown = hostedPage?.select(e, at: local, TextSelection.grow, selection.range)?.text { painter.selection = grown }
+            if isOnText || !selection.isEmpty {
+                if let grown = hostedPage?.select(e, at: local, TextSelection.grow, selection.range, on: p)?.text { painter.selection = grown }
                 if isOnText { selectionGrew = true }
                 return isOnText
             }
@@ -1687,12 +1685,14 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     public var selectedText: String? {
-        if maySelect?() != false, let selection = painter.selection, !selection.range.isEmpty { return selection.selected }
+        if maySelect?() != false, let ownSelectedText { return ownSelectedText }
         return nested.values.lazy.compactMap(\.selectedText).first
     }
 
+    var ownSelectedText: String? { painter.selection?.isEmpty == false ? hostedPage?.selectedText : nil }
+
     private var copyingScreen: Screen? {
-        if textHost?.holdsHostedTextSelection == true || maySelect?() != false && painter.selection?.range.isEmpty == false { return self }
+        if textHost?.holdsHostedTextSelection == true || maySelect?() != false && painter.selection?.isEmpty == false { return self }
         return nested.values.lazy.compactMap(\.copyingScreen).first
     }
 
@@ -1744,8 +1744,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     func menu(_ p: CGPoint) -> Bool {
         if let hit = textActionHit(at: p) {
-            if let e = hit.element, let selection = painter.selection, selection.element === e, let local = inside(p, of: e),
-               type.selectable(e).selectionRects(selection.range).contains(where: { $0.contains(local) }), textHost?.opensTextMenu(e, at: local, anywhere: textMenuKind(e) == .anywhere) == true {
+            if let e = hit.element, painter.selection?.isEmpty == false, let local = inside(p, of: e), hostedPage?.isSelected(e, at: local) == true, textHost?.opensTextMenu(e, at: local, anywhere: textMenuKind(e) == .anywhere) == true {
                 hideTooltips()
                 return true
             }
@@ -1815,20 +1814,19 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         let link = marks.first { $0.link != nil }
         var range: Range<Int>?
-        if let selection = painter.selection, selection.element === e, !selection.range.isEmpty, selection.text == placed.text {
-            range = selection.range
-        } else if let link {
+        let held = painter.selection?.isEmpty == false && hostedPage?.selection(e) != nil ? ownSelectedText : nil
+        if held == nil, let link {
             range = placed.span(of: link)
-        } else if anywhere {
+        } else if held == nil, anywhere {
             let word = hostedPage?.select(e, at: local, TextSelection.look)
             range = word.flatMap { $0.isCovered && !$0.text.selected.allSatisfy(\.isWhitespace) ? $0.text.range : nil }
-        } else {
+        } else if held == nil {
             return false
         }
         hideTooltips()
-        if e.style.selectable, let range, !range.isEmpty { painter.selection = TextSelection(e, placed.text, range) }
+        if e.style.selectable, let range, !range.isEmpty { painter.selection = hostedPage?.select(e, at: local, TextSelection.set, range)?.text }
         let p = placement.apply(p)
-        showEditMenu(PageMenu(copied: link?.link ?? range.map { TextSelection(e, placed.text, $0).selected } ?? placed.text), at: p, link: link != nil)
+        showEditMenu(PageMenu(copied: link?.link ?? held ?? range.flatMap { LoomShownTextSelection.copy(in: placed.text, utf8: $0) } ?? placed.text), at: p, link: link != nil)
         requestHostFrame(236)
         return true
     }
@@ -2448,7 +2446,11 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             let flags = [(held.contains(.shift), 1 << 17), (held.contains(.control), 1 << 18), (held.contains(.option), 1 << 19), (held.contains(.command), 1 << 20)].reduce(0) { $1.0 ? $0 | $1.1 : $0 }
             return tellEditMenu([.int(11), .string(name), .null, .int(flags)])
         }
-        if name == "c", !editing, let screen = copyingScreen { return screen.copy(screen.painter.selection?.selected ?? "", ofSelection: true) }
+        if !editing, let screen = copyingScreen {
+            if name == "c" { return screen.copy(screen.ownSelectedText ?? "", ofSelection: true) }
+            if modifiers & 31 == 1, name == "left" || name == "right",
+               screen.hostedPage?.observe([.string("selectionKey"), .bool(name == "right")]) != nil { return }
+        }
         if name == "escape", closeSwipes() { return }
         if let child = keyboardChild { return child.key(name, modifiers: modifiers, window: window) }
         if asksRust, hostHasFocus || isRustTyping || name == "tab" && hostingView?.isReachable == true { return rustKey(name, modifiers: modifiers, window: window) }

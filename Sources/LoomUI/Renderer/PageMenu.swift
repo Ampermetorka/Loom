@@ -127,7 +127,7 @@ extension Screen {
     }
 
     func choose(_ choice: PageMenu.Choice, of menu: PageMenu) {
-        if let copied = menu.copied { return _ = copy(copied, ofSelection: painter.selection?.selected == copied) }
+        if let copied = menu.copied { return _ = copy(copied, ofSelection: ownSelectedText == copied) }
         guard let shown = typedMenuField(menu.typed) else { return }
         if shown.isSecret, choice.command == .cut || choice.command == .copy { return }
         #if LOOM_PORTABLE

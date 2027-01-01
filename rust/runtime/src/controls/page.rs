@@ -2218,13 +2218,10 @@ impl ControlPage {
                 let Some((at, selected)) = owner else { return false };
                 let saved = page.selection_press.take().filter(|p| p.0 == identity);
                 let matches = || {
-                    let item = session.instances().get(instance as usize).filter(|i| i.identity == identity)?;
-                    let props = item.properties.slice(session.properties())?;
-                    let Value::String(id) = props.iter().rev().find(|p| p.key == 297 && p.action.is_none())?.value else { return None };
-                    let name = session.values().string(id).ok()?;
+                    session.instances().get(instance as usize).filter(|i| i.identity == identity)?;
                     let current = |i: u32| session.instances().get(i as usize).is_some_and(|item| item.identity == selected);
                     let at = if current(at) { at } else { page.mounted_instance(selected).filter(|&i| current(i))? };
-                    Some(!name.is_empty() && crate::layout::flights::is_named(session, at as usize, name).ok()?)
+                    Some(crate::layout::flights::preserves_selection(session, instance, at))
                 };
                 if begin {
                     page.selection_press = Some((identity, matches() == Some(true)));

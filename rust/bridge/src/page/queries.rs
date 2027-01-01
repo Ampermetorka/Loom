@@ -334,6 +334,15 @@ pub(crate) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
     answer(id, guard.as_mut()?, request, &mut Reason::Invalid)
 }
 
+fn mark_boxes(boxes: &[Input<'_>]) -> Option<Vec<loom_runtime::model::Frame>> {
+    boxes.iter().map(|item| {
+        let &Input::List(&[x, y, width, height]) = item else { return None };
+        let (x, y, width, height) = (number(x)?, number(y)?, number(width)?, number(height)?);
+        ([x, y, width, height].into_iter().all(f64::is_finite) && width >= 0. && height >= 0.)
+            .then_some(loom_runtime::model::Frame { x, y, width, height })
+    }).collect()
+}
+
 pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason: &mut Reason) -> Option<Vec<u8>> {
     if live.display_link {
         match request {
@@ -348,8 +357,6 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 w.floats(&[part.x, part.y, part.width, part.height])?;
                 return Some(w.0);
             }
-            [Input::Text("selectionCopy"), args @ ..] => return live.selection_copy(args),
-            [Input::Text("selectionKey"), Input::Bool(right)] => return live.step_selection(*right).map(|()| vec![1]),
             [Input::Text("selectionMenu")] => return live.selection_menu(),
             [Input::Text("textMenuAt"), x, y, look @ ..] => return live.text_menu(Point { x: number(*x)?, y: number(*y)? }, !look.is_empty()),
             _ => {}
@@ -357,6 +364,31 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
     }
     if let [Input::Text("markText"), way, Input::List(ask)] = request {
         return live.select_at(*way, ask);
+    }
+    if let [Input::Text("textMenu"), args @ .., way @ Input::List(_)] = request {
+        return live.menu_on(*way, args);
+    }
+    match request {
+        [Input::Text("selectionCopy"), args @ ..] => return live.selection_copy(args),
+        [Input::Text("selectionKey"), Input::Bool(right)] => return live.step_selection(*right).map(|()| vec![1]),
+        [Input::Text("markText")] => {
+            live.clear_mark();
+            return Some(vec![1]);
+        }
+        [Input::Text("markText"), way, from, to, color, boxes @ ..] => {
+            let rects = match boxes {
+                [] => Vec::new(),
+                [Input::List(boxes)] if boxes.len() <= 4096 => mark_boxes(boxes)?,
+                _ => return None,
+            };
+            let mark = loom_runtime::layout::page::MarkedText { from: integer(*from)?, to: integer(*to)?, color: integer(*color)?, stamp: 0 };
+            match row_ways::rows(&live.page, &[*way])?.pop()? {
+                Some(id) => live.mark_asked(id, mark, rects)?,
+                None => live.clear_mark(),
+            }
+            return Some(vec![1]);
+        }
+        _ => {}
     }
     if let [Input::Text("editing"), args @ ..] = request {
         return super::interaction::editing(id, live, args, reason);
@@ -1861,33 +1893,6 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let snapshot = page.snapshot().ok()?;
             snapshot.layout.spelling_element(snapshot.session, id).ok()??;
             live.spelling.iter().find(|field| field.identity == id)?.describe(&mut w)?;
-        }
-        [Input::Text("markText"), way, from, to, color] => {
-            let text = loom_runtime::layout::page::MarkedText { from: integer(from)?, to: integer(to)?, color: integer(color)?, stamp: 0 };
-            let id = row_ways::rows(page, &[way])?.pop()?;
-            page.mark_text(id.map(|id| (id, text)), Vec::new());
-            w.byte(1)?;
-        }
-        [Input::Text("markText"), way, from, to, color, Input::List(boxes)] => {
-            if boxes.len() > 4096 { return None; }
-            let mut rects = Vec::with_capacity(boxes.len());
-            for item in boxes {
-                let &Input::List(&[x, y, width, height]) = item else { return None };
-                let (x, y, width, height) = (number(x)?, number(y)?, number(width)?, number(height)?);
-                if ![x, y, width, height].into_iter().all(f64::is_finite) || width < 0. || height < 0. {
-                    return None;
-                }
-                rects.push(loom_runtime::model::Frame { x, y, width, height });
-            }
-            let text = loom_runtime::layout::page::MarkedText { from: integer(from)?, to: integer(to)?, color: integer(color)?, stamp: 0 };
-            let id = row_ways::rows(page, &[way])?.pop()?;
-            let has_id = id.is_some();
-            page.mark_text(id.map(|id| (id, text)), if has_id { rects } else { Vec::new() });
-            w.byte(1)?;
-        }
-        [Input::Text("markText")] => {
-            page.mark_text(None, Vec::new());
-            w.byte(1)?;
         }
         [Input::Text("scrollPathPage"), ref offset @ ..] => {
             let offset = match offset {

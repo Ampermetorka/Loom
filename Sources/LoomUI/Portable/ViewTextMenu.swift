@@ -70,20 +70,21 @@ extension LoomView {
     func openTextMenu(_ e: Element, _ kind: LoomTextMenuKind, _ text: LoomCopiedText, link: (target: String, range: NSRange?, header: String?)?, event: LoomPlatformEvent,
                       word: (_ nativeSelection: Bool) -> NSRange?) -> Bool {
         guard let present = textMenu, textSelectionPermitted else { return false }
-        let selectionOnly = selectionOnlyTextMenu?(e) == true, isParagraph = nativeParagraphText != nil
+        let asked = selectionOnlyTextMenu?(e) == true, isParagraph = nativeParagraphText != nil
+        var known: [ObjectIdentifier: [Value]] = [:]
         func value(_ range: NSRange?) -> Value { range.map { .list([.int($0.location), .int($0.length)]) } ?? .null }
         guard var menu = runtime.pageSession?.handle?.observe([
             .string("textMenu"), .string(text.string as String), .bool(kind == .anywhere), value(hasTextSelection(in: e) ? selectedTextRange : nil),
-            link.map { .list([value($0.range), $0.header.map(Value.string) ?? .null]) } ?? .null, value(word(isParagraph || selectionOnly)),
-            .bool(selectionOnly), .bool(isParagraph), .bool(e.style.disabled), .bool(e.style.selectable),
-        ]), let copied = menu.counts(), let styled = menu.counts(), let flags = menu.byte(), let part = menu.text(), let name = menu.text() else { return false }
+            link.map { .list([value($0.range), $0.header.map(Value.string) ?? .null]) } ?? .null, value(word(isParagraph || asked)),
+            .bool(asked), .bool(isParagraph), .bool(e.style.disabled), .bool(e.style.selectable),
+        ] + (runtime.pagePath(to: e, &known).map { [.list($0)] } ?? [])), let copied = menu.counts(), let styled = menu.counts(), let flags = menu.byte(), let part = menu.text(), let name = menu.text() else { return false }
         func range(_ ends: [Int]) -> NSRange? { ends.count == 2 ? NSRange(location: ends[0], length: ends[1]) : nil }
         let selection = range(copied)
         if flags & 1 != 0, let selection { setTextSelection(e, selection) }
-        let attributed = range(styled).flatMap { attributedText(in: $0, of: e, text) }
+        let attributed = range(styled).flatMap { flags & 4 == 0 || LoomShownTextSelection.copy(in: text.string, utf16: $0) == part ? attributedText(in: $0, of: e, text) : nil }
         menuEvent = event; defer { menuEvent = nil }
         present(self, LoomTextMenu(event: event, text: part, link: link?.target, attributedText: attributed, linkValue: link.map { runtime.linkValue($0.target, spans: e.style.spans) },
-                                   linkText: flags & 2 != 0 ? name : nil, selectionRange: selection, selectionOnly: selectionOnly, spans: selection.flatMap(text.spans)))
+                                   linkText: flags & 2 != 0 ? name : nil, selectionRange: selection, selectionOnly: flags & 8 != 0, spans: selection.flatMap(text.spans)))
         return true
     }
 

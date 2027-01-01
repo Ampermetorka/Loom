@@ -22,15 +22,6 @@ public final class HostedText {
 
         var text: String { hosted.text }
         var area: CGRect { CGRect(origin: origin, size: hosted.size) }
-        private func local(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x - origin.x, y: p.y - origin.y) }
-        func covers(_ p: CGPoint) -> Bool { hosted.character(local(p)).isInside }
-        func extends(to p: CGPoint) -> Bool { area.contains(p) ? covers(p) : p.x < area.maxX }
-        func offset(_ p: CGPoint, under: Bool) -> Int {
-            let found = hosted.character(local(p))
-            return text.bytes(NSRange(location: 0, length: under ? found.under : found.nearest))?.upperBound ?? 0
-        }
-
-        func selectionRects(_ range: Range<Int>) -> [CGRect] { hosted.frames(text.units(range)).map { $0.offsetBy(dx: origin.x, dy: origin.y) } }
         func span(of link: Mark) -> Range<Int> { link.start..<link.end }
     }
 
@@ -55,7 +46,6 @@ public final class HostedText {
 
     let generation: UInt64
     let text: String
-    let character: (CGPoint) -> (nearest: Int, under: Int, isInside: Bool)
     var frames: (NSRange) -> [CGRect]
     let size: CGSize, baseline: CGFloat?, lines: Int
     let shapedLines: Zip2Sequence<[LoomShapedLine], [CGPoint]>
@@ -75,7 +65,7 @@ public final class HostedText {
         self.generation = generation
         editor = layout.editor
         let string = layout.string as String
-        (text, character, frames) = (string, layout.character, layout.frames)
+        (text, frames) = (string, layout.frames)
         (size, baseline, lines) = (layout.size, layout.origins.first?.y, layout.lines.count)
         (shapedLines, splitsLetters) = (zip(layout.lines, layout.origins), layout.splitsLetters)
         steps = layout.steps.flatMap { step -> [Step] in

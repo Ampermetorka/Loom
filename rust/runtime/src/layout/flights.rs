@@ -5,7 +5,7 @@ use super::style::flag;
 use super::tree::{EMPTY_REVEAL, Kind, NIL};
 use super::window::{built_row, furthest, position, split};
 use crate::identity::InstanceId;
-use crate::model::NodeId;
+use crate::model::{NodeId, Value};
 use crate::session::{Event, Session};
 use crate::values::Result;
 use loom_motion::{Curve, CurveKind, Flight, Jump, NavigationPlan, REVEAL_DURATION, clamped, slide_curve};
@@ -81,6 +81,15 @@ struct Mover<'a, 's, H> {
     moment: Moment,
     turns: Vec<Turn>,
     strips: Vec<InstanceId>,
+}
+
+pub fn preserves_selection(session: &Session<'_>, pressed: u32, selected: u32) -> bool {
+    let name = || {
+        let props = session.instances().get(pressed as usize)?.properties.slice(session.properties())?;
+        let Value::String(id) = props.iter().rev().find(|p| p.key == 297 && p.action.is_none())?.value else { return None };
+        session.values().string(id).ok()
+    };
+    name().is_some_and(|name| !name.is_empty() && is_named(session, selected as usize, name) == Ok(true))
 }
 
 pub(crate) fn is_named(session: &Session<'_>, at: usize, id: &str) -> Result<bool> {

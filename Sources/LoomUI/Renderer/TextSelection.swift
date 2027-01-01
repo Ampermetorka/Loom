@@ -2,14 +2,14 @@ import Foundation
 import LoomCore
 
 struct TextSelection {
-    static let look = 0, drag = -1, grow = -2
+    static let look = 0, drag = -1, grow = -2, keep = -3, set = -4
 
     public weak var element: Element?
     let text: String
     let range: Range<Int>
+    let others: Int
 
-    init(_ element: Element, _ text: String, _ range: Range<Int>) { (self.element, self.text, self.range) = (element, text, range) }
-
+    var isEmpty: Bool { range.isEmpty && others < 2 }
     var selected: String { LoomShownTextSelection.copy(in: text, utf8: range) ?? "" }
 }
 
@@ -25,7 +25,6 @@ protocol ScreenTextHost: AnyObject {
 protocol SelectableText {
     var text: String { get }
     var area: CGRect { get }
-    func selectionRects(_ range: Range<Int>) -> [CGRect]
     func span(of link: Mark) -> Range<Int>
 }
 
@@ -79,10 +78,6 @@ extension Typesetter {
                 let extent = block.extent(line, range.location..<NSMaxRange(range))
                 return (CGFloat(extent.left), CGFloat(extent.right), CGFloat(extent.gap))
             }
-        }
-
-        func selectionRects(_ range: Range<Int>) -> [CGRect] {
-            block.selectionRects(range, lineHeight: lineHeight) { CGPoint(x: Double(origin.x) + block.lead($0, width: width, align: align), y: Double(origin.y)) }
         }
 
         func rects(_ range: Range<Int>, for region: TextBlock.Region = .text) -> [CGRect] {

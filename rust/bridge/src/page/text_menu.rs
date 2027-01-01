@@ -40,6 +40,22 @@ pub(super) fn held(range: &Range<usize>, selected: &str, link: Option<&str>, sel
     Some(w.0)
 }
 
+fn linked(link: Input<'_>) -> Option<(Option<Range<usize>>, Option<&str>)> {
+    Some(match link {
+        Input::Null => (None, None),
+        Input::List(&[range, header]) => (
+            if matches!(range, Input::Null) { None } else { Some(span(range)?) },
+            if let Input::Text(header) = header { Some(header) } else { None },
+        ),
+        _ => return None,
+    })
+}
+
+pub(super) fn link_name<'a>(text: &'a str, link: Input<'a>) -> Option<Option<&'a str>> {
+    let (range, header) = linked(link)?;
+    Some(range.and_then(|range| shown_text::copy(text, range, true)).or(header))
+}
+
 pub(super) fn menu(args: &[Input<'_>]) -> Option<Vec<u8>> {
     let &[Input::Text(text), Input::Bool(anywhere), selected, link, word, Input::Bool(selection_only), Input::Bool(paragraph), Input::Bool(disabled), Input::Bool(selectable)] = args else {
         return None;
@@ -49,14 +65,7 @@ pub(super) fn menu(args: &[Input<'_>]) -> Option<Vec<u8>> {
     let length = text.encode_utf16().count();
     let held = |value| span(value).filter(|range| !range.is_empty() && range.end <= length);
     let copy = |range: &Range<usize>| shown_text::copy(text, range.clone(), true);
-    let (linked, header) = match link {
-        Input::Null => (None, None),
-        Input::List(&[range, header]) => (
-            if matches!(range, Input::Null) { None } else { Some(span(range)?) },
-            if let Input::Text(header) = header { Some(header) } else { None },
-        ),
-        _ => return None,
-    };
+    let (linked, header) = linked(link)?;
     let selected = held(selected);
     let selects = selectable && selected.is_none();
     let range = if selected.is_some() {

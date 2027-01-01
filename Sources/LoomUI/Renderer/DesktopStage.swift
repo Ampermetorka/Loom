@@ -391,9 +391,9 @@ extension Screen: LoomWordSurface {
         }
         set {
             painter.selection = newValue.flatMap { wanted in
-                let text = type.selectable(wanted.element).text
-                return text.bytes(wanted.range).map { TextSelection(wanted.element, text, $0) }
+                type.selectable(wanted.element).text.bytes(wanted.range).flatMap { hostedPage?.select(wanted.element, at: .zero, TextSelection.set, $0)?.text }
             }
+            if newValue == nil { _ = hostedPage?.observe([.string("markText")]) }
             requestHostFrame(158)
         }
     }

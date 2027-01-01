@@ -257,10 +257,10 @@ fn the_titles_of_segments_are_measured_where_they_are_drawn() {
     assert_eq!(asked_texts(), 0);
 }
 
-fn text_way(page: &Page) -> Vec<u8> {
+fn way_to(page: &Page, kind: loom_render::Kind, index: usize) -> Vec<u8> {
     loom_bridge::with_page_snapshot(page.id, |s| {
         let items = s.session.instances();
-        let mut at = items.iter().position(|item| item.kind == loom_render::Kind::Text as u8);
+        let mut at = (0..items.len()).filter(|&at| items[at].kind == kind as u8).nth(index);
         let mut steps = Vec::new();
         while let Some(index) = at {
             steps.push([int(items[index].node.0.into()), int(0), vec![0]]);
@@ -285,18 +285,44 @@ impl Taken {
     fn part(&self) -> &str { &self.text[self.range.clone()] }
 }
 
-fn select(page: &mut Page, at: [f64; 2], mode: i64, given: Option<std::ops::Range<usize>>, letters: Option<Vec<u8>>) -> Option<Taken> {
-    let [x, y, ..] = places(page)[0];
-    let given = given.map_or(vec![0], |range| list(&[int(range.start as i64), int(range.end as i64)]));
-    let ask = list(&[int(mode), num(at[0] - x), num(at[1] - y), given, letters.unwrap_or(vec![0])]);
-    let way = text_way(page);
-    let packet = [b"LPI1".to_vec(), list(&[text("markText"), way, ask])].concat();
+fn observed(page: &Page, request: &[Vec<u8>]) -> Option<Vec<u8>> {
+    let packet = [b"LPI1".to_vec(), list(request)].concat();
     let answer = loom_bridge::loom_page_observe(page.id, packet.as_ptr(), packet.len());
-    if answer.state != 0 { return None }
-    let reply = read(answer);
-    let mut reader = Reader(&reply);
+    (answer.state == 0).then(|| read(answer))
+}
+
+fn taken(reply: &[u8]) -> Taken {
+    let mut reader = Reader(reply);
     let (covered, start, end) = (reader.byte() == 1, reader.count(), reader.count());
-    Some(Taken { covered, range: start..end, text: reader.text() })
+    Taken { covered, range: start..end, text: reader.text() }
+}
+
+fn select(page: &mut Page, at: [f64; 2], mode: i64, given: Option<std::ops::Range<usize>>, letters: Option<Vec<u8>>) -> Option<Taken> {
+    select_in(page, 0, at, mode, given, letters)
+}
+
+fn select_in(page: &mut Page, index: usize, at: [f64; 2], mode: i64, given: Option<std::ops::Range<usize>>, letters: Option<Vec<u8>>) -> Option<Taken> {
+    let [x, y, ..] = places(page)[index];
+    let given = given.map_or(vec![0], |range| list(&[int(range.start as i64), int(range.end as i64)]));
+    let ask = list(&[int(mode), num(at[0] - x), num(at[1] - y), given, letters.unwrap_or(vec![0]), num(at[0]), num(at[1])]);
+    let way = way_to(page, loom_render::Kind::Text, index);
+    observed(page, &[text("markText"), way, ask]).map(|reply| taken(&reply))
+}
+
+fn copied(page: &Page) -> String {
+    observed(page, &[text("selectionCopy")]).map_or(String::new(), |reply| Reader(&reply).text())
+}
+
+fn inside(page: &mut Page, index: usize, part: f64) -> [f64; 2] {
+    let [x, y, width, height] = places(page)[index];
+    [x + width * part, y + height / 2.]
+}
+
+fn dragged_over(page: &mut Page, from: (usize, f64), to: (usize, f64)) -> String {
+    let (start, end) = (inside(page, from.0, from.1), inside(page, to.0, to.1));
+    select_in(page, from.0, start, 1, None, None).unwrap();
+    select_in(page, from.0, end, DRAG, None, None).unwrap();
+    copied(page)
 }
 
 pub(super) fn clicked(page: &mut Page, at: [f64; 2], clicks: i64) -> String {
@@ -334,6 +360,146 @@ fn a_drag_both_ways_from_the_middle_takes_the_whole_text() {
         let head = dragged(&mut page, from, [x - 50., y - 50.]);
         assert_eq!(head + &tail, shown, "{content}");
     }
+}
+
+const SEVERAL: &str = r#"Text("one").selectable("page")
+    Text("aside")
+    Text("two").selectable("page")
+    Text("own").selectable("never")
+    Text("three").selectable("page")"#;
+
+#[test]
+fn a_drag_takes_several_texts_of_the_page_in_their_order() {
+    let _guard = exclusive();
+    let (mut page, _) = words_page(SEVERAL);
+    assert_eq!(dragged_over(&mut page, (0, 0.01), (4, 0.99)), "one\ntwo\nthree");
+    assert_eq!(dragged_over(&mut page, (4, 0.99), (0, 0.01)), "one\ntwo\nthree");
+    assert_eq!(dragged_over(&mut page, (4, 0.99), (2, 0.01)), "two\nthree");
+    let at = inside(&mut page, 3, 0.5);
+    assert!(select_in(&mut page, 3, at, 2, None, None).is_none());
+    assert_eq!(copied(&page), "two\nthree");
+}
+
+#[test]
+fn a_frame_between_a_press_and_its_drag_keeps_the_press() {
+    let _guard = exclusive();
+    let (mut page, _) = words_page(SEVERAL);
+    let (start, end) = (inside(&mut page, 0, 0.01), inside(&mut page, 2, 0.99));
+    assert_eq!(select_in(&mut page, 0, start, 1, None, None).unwrap().part(), "");
+    let home = way_to(&page, loom_render::Kind::Text, 0);
+    let held = observed(&page, &[text("markText"), home, list(&[])]).unwrap();
+    assert_eq!(taken(&held).part(), "");
+    observed(&page, &[text("markText")]).unwrap();
+    select_in(&mut page, 0, end, DRAG, None, None).unwrap();
+    assert_eq!(copied(&page), "one\ntwo");
+    observed(&page, &[text("markText")]).unwrap();
+    assert_eq!(copied(&page), "");
+    assert!(select_in(&mut page, 0, end, DRAG, None, None).is_none());
+}
+
+#[test]
+fn a_shift_press_in_another_text_reaches_it() {
+    let _guard = exclusive();
+    let (mut page, _) = words_page(SEVERAL);
+    let at = inside(&mut page, 0, 0.5);
+    let word = select_in(&mut page, 0, at, 2, None, None).unwrap();
+    let at = inside(&mut page, 4, 0.99);
+    assert_eq!(select_in(&mut page, 0, at, GROW, Some(word.range), None).unwrap().part(), "one");
+    assert_eq!(copied(&page), "one\ntwo\nthree");
+}
+
+#[test]
+fn shift_with_an_arrow_moves_the_end_through_the_texts() {
+    let _guard = exclusive();
+    let (mut page, _) = words_page(SEVERAL);
+    let at = inside(&mut page, 0, 0.5);
+    select_in(&mut page, 0, at, 2, None, None).unwrap();
+    let key = |page: &Page, right: bool| {
+        observed(page, &[text("selectionKey"), vec![if right { 2 } else { 1 }]]).unwrap();
+        copied(page)
+    };
+    assert_eq!(key(&page, true), "one\nt");
+    assert_eq!(key(&page, true), "one\ntw");
+    assert_eq!(key(&page, false), "one\nt");
+    assert_eq!(key(&page, false), "one");
+    assert_eq!(key(&page, false), "on");
+}
+
+#[test]
+fn a_copy_leaves_out_the_letters_under_a_closed_spoiler() {
+    let _guard = exclusive();
+    for way in ["", "\"page\""] {
+        let source = format!(r#"Text(spans: [["text": "a "], ["text": "secret", "spoiler": true], ["text": " b"]]).selectable({way})"#);
+        let (mut page, _) = words_page(&source);
+        let at = inside(&mut page, 0, 0.01);
+        assert_eq!(select(&mut page, at, 3, None, None).unwrap().part(), "a secret b");
+        assert_eq!(copied(&page), "a  b");
+    }
+}
+
+#[test]
+fn a_mark_of_the_app_is_the_selection_of_the_page() {
+    let _guard = exclusive();
+    let (mut page, _) = words_page(SEVERAL);
+    let way = way_to(&page, loom_render::Kind::Text, 2);
+    let at = inside(&mut page, 2, 0.5);
+    assert_eq!(select_in(&mut page, 2, at, -4, Some(0..2), None).unwrap().part(), "tw");
+    assert_eq!(copied(&page), "tw");
+    assert!(select_in(&mut page, 2, at, -4, Some(0..40), None).is_none());
+    dragged_over(&mut page, (0, 0.01), (2, 0.99));
+    let home = way_to(&page, loom_render::Kind::Text, 0);
+    let mark = vec![text("markText"), home.clone(), int(0), int(3), int(7)];
+    assert_eq!(observed(&page, &mark), Some(vec![1]));
+    assert_eq!(copied(&page), "one\ntwo");
+    let held = observed(&page, &[text("markText"), home, list(&[])]).unwrap();
+    assert_eq!(taken(&held).part(), "one");
+    assert!(observed(&page, &[text("markText"), way.clone(), list(&[])]).is_some());
+    let [_, _, width, height] = places(&mut page)[2];
+    let under = |x| observed(&page, &[text("markText"), way.clone(), list(&[num(x), num(height / 2.)])]).is_some();
+    assert_eq!([under(width / 2.), under(width + 90.)], [true, false]);
+    observed(&page, &[text("markText")]).unwrap();
+    assert_eq!(copied(&page), "");
+}
+
+#[test]
+fn a_press_on_a_button_named_by_the_page_keeps_the_selection() {
+    let _guard = exclusive();
+    let (mut page, _) = words_page(
+        r#"Text("one").id("words").selectable()
+        Button { Text("keep") }.preservesTextSelectionOnPress("words")
+        Button { Text("drop") }.preservesTextSelectionOnPress("other")
+        Button { Text("plain") }"#,
+    );
+    let at = inside(&mut page, 0, 0.5);
+    select(&mut page, at, 2, None, None).unwrap();
+    let keeps = |page: &Page, index| observed(page, &[text("markText"), way_to(page, loom_render::Kind::Button, index), list(&[int(-3)])]).is_some();
+    assert_eq!([0, 1, 2].map(|index| keeps(&page, index)), [true, false, false]);
+}
+
+#[test]
+fn a_menu_copies_the_whole_selection_and_only_it_where_the_page_asks() {
+    let _guard = exclusive();
+    let (mut page, _) = words_page(
+        r#"Text("one").selectable("page")
+        Text("two").selectable("page").selectionOnlyTextMenu()"#,
+    );
+    let menu = |page: &Page, index, shown: &str| {
+        let (no, yes, none) = (vec![1], vec![2], vec![0]);
+        let way = way_to(page, loom_render::Kind::Text, index);
+        let reply = observed(page, &[
+            text("textMenu"), text(shown), no.clone(), none.clone(), list(&[none.clone(), none.clone()]), none, no.clone(), no.clone(), no, yes, way,
+        ]).unwrap();
+        let mut reader = Reader(&reply);
+        for _ in 0..2 {
+            for _ in 0..reader.count() { reader.count(); }
+        }
+        (reader.byte(), reader.text())
+    };
+    assert_eq!(menu(&page, 0, "one"), (0, "one".to_owned()));
+    assert_eq!(menu(&page, 1, "two"), (8, String::new()));
+    dragged_over(&mut page, (0, 0.01), (1, 0.99));
+    assert_eq!(menu(&page, 0, "one"), (4, "one\ntwo".to_owned()));
+    assert_eq!(menu(&page, 1, "two"), (12, "one\ntwo".to_owned()));
 }
 
 #[test]

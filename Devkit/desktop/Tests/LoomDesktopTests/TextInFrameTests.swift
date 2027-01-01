@@ -33,7 +33,7 @@ final class TextInFrameTests: XCTestCase {
             try shot("Text(\"one two three four five six\").selectable().id(\"text\")" + frame) { screen in
                 screen.frame(CGSize(width: 640, height: 240), scale: 2, time: 0)
                 guard let text = screen.element(withId: "text") else { return XCTFail() }
-                screen.painter.selection = TextSelection(text, "one two three four five six", 0..<27)
+                screen.painter.selection = screen.hostedPage?.select(text, at: .zero, TextSelection.set, 0..<27)?.text
             }
         }
         let picture = try selected(".frame(width: 60, height: 16)")

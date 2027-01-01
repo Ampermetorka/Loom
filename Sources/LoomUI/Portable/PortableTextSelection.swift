@@ -44,7 +44,11 @@ public extension LoomView {
 
     var holdsHostedTextSelection: Bool { textSelectionPermitted && window?.focusTarget === self && hostedTextSelection?.hasSelection() == true }
 
-    func takesCopy(_ text: String, ofSelection: Bool) -> Bool { ofSelection ? copySelectedText() : takesCopy(text, NSAttributedString(string: text)) }
+    func takesCopy(_ text: String, ofSelection: Bool) -> Bool {
+        guard ofSelection else { return takesCopy(text, NSAttributedString(string: text)) }
+        if text.isEmpty || hostedTextSelection != nil { return copySelectedText() }
+        return textSelectionPermitted && takesCopy(text, selectedText == text ? selectedAttributedText : nil)
+    }
 
     func keepsTextSelection(in selected: Element, pressing element: Element) -> Bool { preservesTextSelectionOnPress?(selected, element) == true }
 

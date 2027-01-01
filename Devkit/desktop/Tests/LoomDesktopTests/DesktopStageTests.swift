@@ -4883,7 +4883,7 @@ final class DesktopStageTests: LayerWindowTestCase {
         let text = screen.type.selectable(hosted), selection = try XCTUnwrap(screen.painter.selection)
         XCTAssertTrue(text is HostedText.Placed)
         XCTAssertEqual(view.selectedText, "we met דו")
-        XCTAssertEqual(text.selectionRects(selection.range), text.selectionRects(0..<7) + text.selectionRects(7..<11))
+        XCTAssertEqual(rects(of: text, selection.range), rects(of: text, 0..<7) + rects(of: text, 7..<11))
         view.clearTextSelection()
         for word in ["met", "ורות", "דוד"] {
             press(try self.word(word, of: hosted, in: view))
@@ -5996,9 +5996,14 @@ final class DesktopStageTests: LayerWindowTestCase {
         XCTAssertEqual((view.surface as? Screen)?.effectBudget, .plugin)
     }
 
+    private func rects(of text: SelectableText, _ range: Range<Int>) -> [CGRect] {
+        guard let hosted = text as? HostedText.Placed else { return (text as? Typesetter.Placed)?.rects(range) ?? [] }
+        return hosted.hosted.frames(hosted.text.units(range)).map { $0.offsetBy(dx: hosted.origin.x, dy: hosted.origin.y) }
+    }
+
     private func word(_ word: String, of element: Element, in view: LoomView) throws -> CGPoint {
         let screen = try XCTUnwrap(view.surface as? Screen), text = screen.type.selectable(element), range = try XCTUnwrap(text.text.bytes((text.text as NSString).range(of: word)))
-        let rect = try XCTUnwrap(text.selectionRects(range).first), origin = view.rect(of: element).origin
+        let rect = try XCTUnwrap(rects(of: text, range).first), origin = view.rect(of: element).origin
         return view.convert(CGPoint(x: origin.x + rect.midX, y: origin.y + rect.midY), to: nil)
     }
 

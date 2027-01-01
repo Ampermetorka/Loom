@@ -83,15 +83,19 @@ final class HostedTextMorphTests: DesktopStageTextTestCase {
         pass(1)
         XCTAssertEqual(asked, [])
         let words = try XCTUnwrap(screen.runtime.root)
-        screen.painter.selection = TextSelection(words, "hello world", 0..<5)
+        func select(_ range: Range<Int>) throws {
+            screen.painter.selection = try XCTUnwrap(screen.hostedPage?.select(words, at: .zero, TextSelection.set, range)?.text)
+            asked = []
+        }
+        try select(0..<5)
         (2...5).forEach { pass(Double($0)) }
         XCTAssertEqual(asked, [NSRange(location: 0, length: 5)])
-        screen.painter.selection = TextSelection(words, "hello world", 6..<11)
+        try select(6..<11)
         (6...7).forEach { pass(Double($0)) }
-        XCTAssertEqual(asked.dropFirst(), [NSRange(location: 6, length: 5)])
+        XCTAssertEqual(asked, [NSRange(location: 6, length: 5)])
         hosted = try laid()
         (8...9).forEach { pass(Double($0)) }
-        XCTAssertEqual(asked.dropFirst(2), [NSRange(location: 6, length: 5)])
+        XCTAssertEqual(asked.dropFirst(), [NSRange(location: 6, length: 5)])
     }
 
     #if os(Linux) || os(Windows)

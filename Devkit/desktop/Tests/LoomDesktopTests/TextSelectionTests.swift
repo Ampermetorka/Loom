@@ -140,8 +140,9 @@ final class TextSelectionTests: DesktopTextTestCase {
         XCTAssertGreaterThan(gap.r, 200)
         XCTAssertLessThan(gap.g, 40)
         XCTAssertLessThan(gap.b, 40)
-        let drawn = try XCTUnwrap(screen.type.placed(screen.runtime.root).selectionRects(try XCTUnwrap(screen.painter.selection).range).first)
-        let corner = decoded.rgb(Int(drawn.minX.rounded(.down)), Int(drawn.minY.rounded(.down)))
+        let isRed = { (x: Int, y: Int) in decoded.rgb(x, y).r > 200 && decoded.rgb(x, y).g < 40 }
+        let left = try XCTUnwrap((0..<240).first { x in (0..<80).contains { isRed(x, $0) } }), top = try XCTUnwrap((0..<80).first { y in (0..<240).contains { isRed($0, y) } })
+        let corner = decoded.rgb(left, top)
         XCTAssertGreaterThan(corner.g, 200)
         XCTAssertGreaterThan(corner.b, 200)
     }
@@ -156,19 +157,13 @@ final class TextSelectionTests: DesktopTextTestCase {
     }
 
     #if os(Linux)
-    func testASelectionIsAsHighAsInLoomUI() throws {
-        let type = try Typesetter(palette: Palette(file: nil, name: "Day"), images: Images(icons: nil, media: nil))
-        for (size, lineHeight, top, height) in [(13, nil, -14.08, 20), (14, nil, -15.84, 22), (16, nil, -17.6, 25), (28, nil, -31.68, 44), (14, 30, -26.4, 34)] as [(Double, Double?, CGFloat, CGFloat)] {
-            let spans = [Span(text: "some words here\n\nand more", face: Face(family: "IBM Plex Sans", size: size, weight: 400))]
-            let placed = Typesetter.Placed(content: Typesetter.Content(spans: spans, marks: [], lineHeight: lineHeight), block: type.block(Typesetter.Key(spans: spans, width: 400, lineHeight: lineHeight)), align: .start, width: 400, origin: .zero)
-            let rects = placed.selectionRects(0..<25)
-            XCTAssertEqual(rects.count, 3)
-            for (rect, baseline) in zip(rects, placed.block.baselines) {
-                XCTAssertEqual(rect.minY - placed.origin.y - CGFloat(baseline), top, accuracy: 0.001, "\(size)")
-                XCTAssertEqual(rect.height, height, "\(size)")
-            }
-            XCTAssertEqual(rects.map(\.minX), [0, 0, 0])
-            XCTAssertEqual(rects[1].width, 0)
+    func testASelectionKeepsTheHeightThatThePageDraws() throws {
+        for (style, height) in [("fontSize(13)", 20), ("fontSize(14)", 20), ("fontSize(16)", 23), ("fontSize(28)", 40), ("fontSize(14).lineHeight(points: 30)", 34)] {
+            let source = ##"Text("some").\##(style).selectable().frame(width: 120, height: 80).background("#ffffff")"##
+            let (screen, image) = try renderSelection(source, size: "120x80", selection: "10,40,10,40,2", colors: ##""text": "#ff0000", "selection": "#ff0000""##)
+            XCTAssertEqual(screen.selectedText, "some", style)
+            let decoded = try XCTUnwrap(TestPNG.decode(image))
+            XCTAssertEqual(Double((0..<80).filter { decoded.rgb(10, $0).g < 128 }.count), Double(height), accuracy: 1, style)
         }
     }
     #endif

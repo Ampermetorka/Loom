@@ -4,7 +4,7 @@ use loom_compiler::PropKey;
 use loom_runtime::{
     controls::{Point, batch::{Input as Control, TimedInput}, keyboard::{COMMAND, CONTROL, OPTION, SHIFT}, shown_text},
     identity::InstanceId,
-    layout::page::TextSpot,
+    layout::page::{MarkedText, TextSpot},
     model::{Frame, Value},
     page::Snapshot,
     session::Input,
@@ -21,6 +21,8 @@ const PARAGRAPH: u8 = 2;
 const LOOK: i64 = 0;
 const DRAG: i64 = -1;
 const GROW: i64 = -2;
+const KEEP: i64 = -3;
+const SET: i64 = -4;
 
 pub(crate) fn union<T: Ord>(a: Range<T>, b: Range<T>) -> Range<T> {
     a.start.min(b.start)..a.end.max(b.end)
@@ -200,9 +202,15 @@ struct Piece {
     breaks: bool,
 }
 
-fn joined_texts(snap: &Snapshot<'_, '_>) -> Vec<u32> {
+fn drawn_by_app(snap: &Snapshot<'_, '_>, instance: u32) -> bool {
+    snap.session.instances().get(instance as usize).and_then(|item| item.properties.slice(snap.session.properties()))
+        .is_some_and(|props| loom_runtime::layout::host_text::host_text_ref(props, snap.session.values()).is_some())
+}
+
+fn joined_texts(snap: &Snapshot<'_, '_>, direct: bool) -> Vec<u32> {
     (0..snap.session.instances().len() as u32).filter(|&at| {
         selectable(snap, at).is_some_and(|(_, way)| way == Way::Joined)
+            && (direct || !drawn_by_app(snap, at))
             && snap.layout.element(at as usize).is_some_and(|element| !snap.layout.is_hidden(element))
             && !loom_runtime::controls::field_capture::protected_ancestor(snap.session, at as usize)
     }).collect()
@@ -441,7 +449,7 @@ impl Selection {
 
     fn shown(&self, snap: &Snapshot<'_, '_>, metrics: &Measurements) -> Option<Vec<Range<usize>>> {
         let element = snap.layout.element(self.spot.instance as usize)?;
-        if snap.layout.is_uncovered(element) { return Some(vec![self.range.clone()]) }
+        if self.tie == Tie::Passed || snap.layout.is_uncovered(element) { return Some(vec![self.range.clone()]) }
         let words = if self.direct { shown_words(snap, metrics, self.spot.instance) } else { None };
         let covered = match words {
             Some(words) => (words.text == self.spot.text).then_some(words.covered)?,
@@ -522,12 +530,23 @@ impl Selection {
         w.count(self.range.start)?;
         w.count(self.range.end)?;
         w.string(&self.spot.text)?;
+        let reached: usize = self.others.iter().map(|other| other.range.len()).sum();
+        let backward = self.others.iter().any(|other| !other.range.is_empty() && other.spot.instance < self.spot.instance);
+        w.count(reached * 2 + usize::from(backward))?;
         Some(w.0)
     }
 }
 
 fn asked_by_swift(direct: bool, metrics: &Measurements) -> bool {
     !direct && super::library::page_spots().is_some() && metrics.hosted.as_ref().is_some_and(|host| host.own_spots().is_none())
+}
+
+fn only_selected(snap: &Snapshot<'_, '_>, instance: u32) -> bool {
+    property(snap, instance, PropKey::SelectionOnlyTextMenu).is_some_and(|v| v == Value::Null || snap.session.values().truth(v) == Ok(true))
+}
+
+fn keeps(snap: &Snapshot<'_, '_>, pressed: InstanceId, selected: u32) -> bool {
+    snap.layout.mounted_instance(pressed).is_some_and(|pressed| loom_runtime::layout::flights::preserves_selection(snap.session, pressed, selected))
 }
 
 struct Words {
@@ -553,8 +572,7 @@ fn shown_words(snap: &Snapshot<'_, '_>, metrics: &Measurements, instance: u32) -
 }
 
 pub(super) fn check(selection: &mut Option<Selection>, snap: &Snapshot<'_, '_>, metrics: &Measurements) {
-    if let Some(selected) = selection && !asked_by_swift(selected.direct, metrics)
-        && selected.refresh(snap, metrics).is_none() {
+    if let Some(selected) = selection && selected.refresh(snap, metrics).is_none() {
         *selection = None;
     }
 }
@@ -626,7 +644,7 @@ impl LivePage {
         let units = |range: &Range<usize>| -> Option<[Input<'static>; 2]> {
             Some([text.get(..range.start)?, text.get(range.clone())?].map(|part| Input::Int(part.encode_utf16().count() as i64)))
         };
-        let selection_only = property(&snap, hit.instance, PropKey::SelectionOnlyTextMenu).is_some_and(|v| v == Value::Null || snap.session.values().truth(v) == Ok(true));
+        let selection_only = only_selected(&snap, hit.instance);
         let held = self.selected().and_then(|(held, _)| {
             let part = held.parts().find(|part| part.identity == identity && !part.range.is_empty())?;
             Some(utf16(&text, part.range.start)?..utf16(&text, part.range.end)?)
@@ -697,24 +715,51 @@ impl LivePage {
     }
 
     pub(super) fn select_at(&mut self, way: Input<'_>, ask: &[Input<'_>]) -> Option<Vec<u8>> {
-        let &[Input::Int(mode), x, y, given, letters] = ask else { return None };
-        let point = Point { x: number(x)?, y: number(y)? };
         let id = super::row_ways::rows(&self.page, &[way])?.pop()??;
+        let asks = match *ask {
+            [] => Some(None),
+            [x, y] => Some(Some(Point { x: number(x)?, y: number(y)? })),
+            _ => None,
+        };
+        if let Some(under) = asks {
+            check(&mut self.selection, &self.page.snapshot().ok()?, &self.metrics);
+            let s = self.selection.as_ref()?;
+            let mut parts = s.parts().filter(|part| part.identity == id);
+            let holds = parts.any(|part| match under {
+                Some(p) => part.rects().iter().any(|&[x, y, width, height]| hit(p.x - x, p.y - y, width, height)),
+                None => part.identity == s.identity || !part.range.is_empty(),
+            });
+            return if holds { s.answer(true) } else { None };
+        }
+        if let [Input::Int(KEEP)] = ask {
+            let (s, snap) = self.selected()?;
+            return if keeps(&snap, id, s.spot.instance) { s.answer(true) } else { None };
+        }
+        let &[Input::Int(mode), x, y, given, letters, ref page @ ..] = ask else { return None };
+        let point = Point { x: number(x)?, y: number(y)? };
+        let page = match *page {
+            [x, y] => Some(Point { x: number(x)?, y: number(y)? }),
+            _ => None,
+        };
         let snap = self.page.snapshot().ok()?;
         if mode == DRAG {
             let s = self.selection.as_mut().filter(|s| s.identity == id)?;
             s.refresh(&snap, &self.metrics)?;
-            if !s.dragged && s.press.is_some_and(|from| (point.x - from.x).hypot(point.y - from.y) <= 2.) { return None }
+            let from = s.press?;
+            if !s.dragged && (point.x - from.x).hypot(point.y - from.y) <= 2. { return None }
             s.dragged = true;
-            s.extend(point, false);
-            return s.answer(true);
+            match page.filter(|_| s.joins) {
+                Some(page) => self.reach_point(page)?,
+                None => s.extend(point, false),
+            }
+            return self.selection.as_ref()?.answer(true);
         }
         let instance = snap.layout.mounted_instance(id)?;
         let whole = selectable(&snap, instance).map(|found| found.1);
         if mode != LOOK && whole.is_none() { return None }
         let unit = match mode {
             LOOK => WORD,
-            GROW => CHARACTER,
+            GROW | SET => CHARACTER,
             clicks => find_text::unit(clicks as isize, whole == Some(Way::Whole)),
         };
         let spot = snap.layout.text_spot(snap.session, instance, point).ok()??;
@@ -723,7 +768,7 @@ impl LivePage {
             s.place(&snap, &self.metrics)?
         } else {
             let found = host_letters(letters)?;
-            (s.spot.text, s.lines, s.glyphs, s.tie) = (found.text, found.lines, found.glyphs, Tie::Passed);
+            (s.spot.text, s.lines, s.glyphs, s.tie, s.joins) = (found.text, found.lines, found.glyphs, Tie::Passed, false);
             (0., 0.)
         };
         let given = match given {
@@ -735,10 +780,25 @@ impl LivePage {
                 Some(range)
             }
         };
+        if mode == SET {
+            s.range = given?;
+            s.anchor = s.range.clone();
+            let answer = s.answer(true);
+            self.selection = Some(s);
+            return answer;
+        }
         if mode == GROW {
             s.range = given?;
-            s.extend(point, true);
-            return s.answer(true);
+            let held = self.selection.as_mut().filter(|held| held.identity == id && held.range == s.range);
+            if s.joins && let Some(page) = page && let Some(held) = held {
+                held.press = None;
+                self.reach_point(page)?;
+            } else {
+                s.anchor = s.range.clone();
+                s.extend(point, true);
+                self.selection = Some(s);
+            }
+            return self.selection.as_ref()?.answer(true);
         }
         let covered = s.covers(point, top, height);
         if mode != LOOK && !covered { return None }
@@ -751,8 +811,42 @@ impl LivePage {
         answer
     }
 
+    pub(super) fn mark_asked(&mut self, id: InstanceId, mark: MarkedText, rects: Vec<Frame>) -> Option<()> {
+        let snap = self.page.snapshot().ok()?;
+        check(&mut self.selection, &snap, &self.metrics);
+        let others = self.selection.iter().filter(|s| s.identity == id).flat_map(|s| &s.others).filter(|other| !other.range.is_empty());
+        let others = others.map(|other| {
+            let (from, to) = (other.range.start as u32, other.range.end as u32);
+            (other.identity, MarkedText { from, to, ..mark }, Vec::new())
+        });
+        let marks = std::iter::once((id, mark, rects)).chain(others).collect();
+        self.page.mark_texts(marks);
+        Some(())
+    }
+
+    pub(super) fn clear_mark(&mut self) {
+        self.selection.take_if(|held| !held.is_empty());
+        self.page.mark_text(None, Vec::new());
+    }
+
+    pub(super) fn menu_on(&mut self, way: Input<'_>, args: &[Input<'_>]) -> Option<Vec<u8>> {
+        let id = super::row_ways::rows(&self.page, &[way])?.pop()??;
+        let snap = self.page.snapshot().ok()?;
+        let only = only_selected(&snap, snap.layout.mounted_instance(id)?);
+        let mut args = args.to_vec();
+        let &[Input::Text(text), _, _, link, _, Input::Bool(asked), Input::Bool(paragraph), Input::Bool(disabled), _] = &args[..] else { return None };
+        let only = only || asked;
+        args[5] = Input::Bool(only);
+        let held = self.selected().and_then(|(held, _)| {
+            let part = held.parts().find(|part| part.identity == id && !part.range.is_empty())?;
+            Some(utf16(&part.spot.text, part.range.start)?..utf16(&part.spot.text, part.range.end)?)
+        });
+        let Some(held) = held.filter(|_| !disabled || !only && !paragraph) else { return super::text_menu::menu(&args) };
+        let link = super::text_menu::link_name(text, link)?;
+        super::text_menu::held(&held, &self.selected_string()?, link, only)
+    }
+
     pub(super) fn mark_selection(&mut self) -> Option<()> {
-        use loom_runtime::layout::page::MarkedText;
         check(&mut self.selection, &self.page.snapshot().ok()?, &self.metrics);
         let s = self.selection.as_ref().filter(|s| !s.is_empty())?;
         let color = if self.surface.behind { BEHIND } else { 0 };
@@ -797,7 +891,7 @@ impl LivePage {
     }
 
     fn reach_point(&mut self, point: Point) -> Option<()> {
-        let texts = joined_texts(&self.page.snapshot().ok()?);
+        let texts = joined_texts(&self.page.snapshot().ok()?, self.display_link);
         let mut nearest = None;
         for instance in texts {
             let Some(local) = self.page.text_point(point, instance) else { continue };
@@ -834,7 +928,7 @@ impl LivePage {
     }
 
     fn reach(&mut self, head: u32, reached: Range<usize>) -> Option<()> {
-        let texts = joined_texts(&self.page.snapshot().ok()?);
+        let texts = joined_texts(&self.page.snapshot().ok()?, self.display_link);
         let home = self.selection.as_mut()?;
         let at = |instance| texts.iter().position(|&text| text == instance);
         let (from, to) = (at(home.spot.instance)?, at(head)?);
@@ -870,7 +964,7 @@ impl LivePage {
 
     pub(super) fn step_selection(&mut self, right: bool) -> Option<()> {
         check(&mut self.selection, &self.page.snapshot().ok()?, &self.metrics);
-        let texts = joined_texts(&self.page.snapshot().ok()?);
+        let texts = joined_texts(&self.page.snapshot().ok()?, self.display_link);
         let place = |instance| texts.iter().position(|&text| text == instance);
         let home = self.selection.as_mut().filter(|home| home.joins)?;
         if home.parts().all(|part| part.head.is_none()) {
