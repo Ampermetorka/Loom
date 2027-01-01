@@ -69,7 +69,7 @@ package.targets = [
         .target(name: "LoomAssetClient", dependencies: ["LoomAssetWire", "LoomCore"]),
         .target(name: "LoomAssetCore", dependencies: ["CLoomBridge", "LoomAssetWire", "LoomBridge"]),
         .target(name: "LoomCMSVerifierServer", dependencies: ["CLoomBridge", "LoomAssetWire", "LoomBridge"]),
-        .target(name: "LoomModelPayload"),
+        .target(name: "LoomModelPayload", dependencies: ["CLoomBridge", "LoomBridge"]),
         .target(name: "Loom3D", dependencies: ["CLoomBridge", "LoomBridge", "LoomWireBytes", "LoomCore", "LoomUI", "LoomModelPayload"]),
         .target(name: "LoomGLTF", dependencies: ["CLoomBridge", "LoomBridge", "LoomModelPayload"]),
         .target(name: "LoomAudio", dependencies: ["CLoomBridge", "LoomCore", "LoomUI"], linkerSettings: [.linkedFramework("AVFoundation")]),

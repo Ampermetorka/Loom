@@ -3741,6 +3741,15 @@ extern "C" fn loom_gltf_read(
     })
 }
 
+#[unsafe(no_mangle)]
+extern "C" fn loom_model_summary(payload: *const u8, length: usize, numbers: *const u64, count: usize) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || {
+        lend(payload, length, |payload| {
+            lend(numbers, count, |numbers| gltf::summary(payload, numbers))
+        })
+    })
+}
+
 use crate::scroll::{self, GlideResult, LoomGlideSample, ScrollEdges};
 
 macro_rules! control_calls {
