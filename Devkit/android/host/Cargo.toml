@@ -28,6 +28,7 @@ log = "0.4"
 loom-bridge = { path = "../../../rust/bridge" }
 loom-render = { path = "../../../rust/render" }
 loom-strings = { path = "../../../rust/strings" }
+loom-wire-bytes = { path = "../../../rust/wire-bytes" }
 loom_media = { path = "../../media" }
 lyon_path = "1.0.19"
 raw-window-handle = "0.6"
