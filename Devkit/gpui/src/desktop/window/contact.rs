@@ -1199,12 +1199,15 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
         let unchanged = super::super::surface::snapshot().unchanged;
         let mut painted = 0;
         let mut split = 0;
+        let mut outrun_steps = 0_u32;
         while flight::FLIGHT.get().is_some() {
             painted += 1;
             assert!(painted < 200);
             let time = released + f64::from(painted) / 90.;
             TEST_TIME.set(Some(time));
             CALLS.set(0);
+            let counted = (matches!(binding, RowBinding::Frames(_)) && painted <= 100)
+                .then(|| (frame_log::total(frame_log::Work::Refill), frame_log::total(frame_log::Work::Scene)));
             cx.update_window(handle, |_, window, cx| {
                 if busy {
                     if picture {
@@ -1240,6 +1243,16 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
             }).unwrap();
             assert_eq!(CALLS.get(), usize::from(redraw && painted == 101), "calls before queued delivery on frame {painted}");
             cx.run_until_parked();
+            if let Some((refills, scenes)) = counted {
+                match (refills, frame_log::total(frame_log::Work::Refill)) {
+                    (3, 4) => assert!(motion.speed_at(time) * 0.28 > 800., "the list outruns its view at {time}"),
+                    (4, 4) => {
+                        assert_eq!(frame_log::total(frame_log::Work::Scene), scenes, "no picture turns while none may start, at {time}");
+                        outrun_steps += 1;
+                    }
+                    _ => {}
+                }
+            }
             if let Some(advanced) = flight::FLIGHT.get().filter(|f| f.placing.is_some()) {
                 if busy { assert!(advanced.pending); }
                 assert!(NEXT.with_borrow(Option::is_none));
@@ -1252,6 +1265,9 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
                 use frame_log::{Work, total};
                 assert_eq!(total(Work::Presented), 100);
                 assert_eq!(total(Work::Refill), 7);
+                const PICTURES: u32 = 18;
+                const TURNS_WHILE_OUTRUN: u32 = 1;
+                if matches!(binding, RowBinding::Frames(_)) { assert!(f64::from(outrun_steps) / 90. > 0.1, "{outrun_steps}"); }
                 if binding == RowBinding::Resized && !full {
                     assert_eq!(total(Work::Frame), 1);
                 } else {
@@ -1259,7 +1275,7 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
                 }
                 assert_eq!(total(Work::Staged), total(Work::Refill));
                 assert_eq!(total(Work::Placed), total(Work::Refill));
-                assert_eq!(total(Work::Scene), match binding { RowBinding::Ring => 26, RowBinding::Sparks => 21, RowBinding::Frames(_) => 274, _ => 14 });
+                assert_eq!(total(Work::Scene), match binding { RowBinding::Ring => 26, RowBinding::Sparks => 21, RowBinding::Frames(_) => 274 - PICTURES * TURNS_WHILE_OUTRUN, _ => 14 });
                 assert_eq!(total(Work::Redraw), if echo { 7 } else { 0 });
                 assert_eq!(total(Work::Window), if echo { 7 } else { 0 });
                 assert_eq!(total(Work::Replaced), if echo && picture { 100 } else { 0 });

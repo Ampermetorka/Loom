@@ -3946,6 +3946,8 @@ fn a_loop_in_a_row_prepared_below_the_view_starts_when_it_comes_in() {
             scroll_hosted(stand, distance);
             let tick = 270 * i as u32 + 1;
             paints_in_a_second(stand, tick);
+            media::frame_pictures::answer_two_frames();
+            stand.cx.update_window(stand.window, |_, window, cx| settle(window, cx)).unwrap();
             paints_in_a_second(stand, tick + 90);
             assert_eq!(paints_in_a_second(stand, tick + 180), (0, paints), "after {distance}");
             assert_eq!(shows_loop(stand), is_in_view, "after {distance}");

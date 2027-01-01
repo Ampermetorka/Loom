@@ -288,4 +288,6 @@ impl Flight {
     }
 
     pub(super) fn position_at(self, time: f64) -> f64 { self.motion.sample(time).position }
+
+    pub(super) fn speed_at(self, time: f64) -> f64 { self.motion.sample(time).velocity.abs() }
 }
