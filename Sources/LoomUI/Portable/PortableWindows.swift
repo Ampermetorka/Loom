@@ -238,29 +238,4 @@ public final class LoomPopoverSurface {
         restore()
     }
 }
-
-public extension LoomHostView {
-    func trackHover(moved: ((CGPoint?) -> Void)? = nil, exited: @escaping () -> Void = {}) -> LoomEventMonitor {
-        var inside = false
-        return LoomView.input.monitor([.entered, .moved, .exited]) { [weak self] event in
-            guard let self else { return false }
-            let here = window != nil && event.eventWindow === window
-            if event.eventKind == .exited && !here { return false }
-            if here && event.eventKind != .exited && !isHiddenOrHasHiddenAncestor {
-                let point = convert(event.locationInWindow, from: nil)
-                if bounds.contains(point) {
-                    inside = true
-                    moved?(point)
-                    return false
-                }
-            }
-            if inside {
-                inside = false
-                moved?(nil)
-                exited()
-            }
-            return false
-        }
-    }
-}
 #endif
