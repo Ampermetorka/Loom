@@ -17,7 +17,6 @@ public protocol LoomWindowPresenter: AnyObject {
     func setOnTop(_ window: LoomPresentedWindow, _ onTop: Bool)
     func limit(_ window: LoomPresentedWindow)
     func drag(_ window: LoomPresentedWindow)
-    func lastFrame(of window: LoomPresentedWindow, _ done: @escaping (LoomPixelImage?) -> Void)
 }
 
 public extension LoomWindowPresenter {
@@ -29,7 +28,6 @@ public extension LoomWindowPresenter {
     func setOnTop(_ window: LoomPresentedWindow, _ onTop: Bool) {}
     func limit(_ window: LoomPresentedWindow) {}
     func drag(_ window: LoomPresentedWindow) {}
-    func lastFrame(of window: LoomPresentedWindow, _ done: @escaping (LoomPixelImage?) -> Void) { done(nil) }
 }
 
 open class LoomPresentedWindow: LoomViewWindow {
@@ -86,8 +84,6 @@ open class LoomPresentedWindow: LoomViewWindow {
     open override func orderFrontRegardless() { show(true) }
     public func orderFront(_ sender: Any?) { show(true) }
     public func orderOut(_ sender: Any?) { show(false) }
-
-    public func lastFrame(_ done: @escaping (LoomPixelImage?) -> Void) { Self.presenter?.lastFrame(of: self, done) ?? done(nil) }
 
     public func closeOrHide() { if Self.presenter?.hidesInTray(self) != true { close() } }
 
