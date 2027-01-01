@@ -31,6 +31,36 @@ fn add_counts(a: usize, b: usize) -> usize {
     a.saturating_add(b)
 }
 
+fn two_values(op: BinaryOp, a: &Ast, b: &Ast) -> Option<(String, String, String)> {
+    let compare = match op {
+        BinaryOp::And => BinaryOp::Eq,
+        BinaryOp::Or => BinaryOp::Ne,
+        _ => return None,
+    };
+    let (Ast::Binary(left, x, first), Ast::Binary(right, y, second)) = (a, b) else {
+        return None;
+    };
+    let name = path_text(x)?;
+    if *left != compare || *right != compare || path_text(y)? != name {
+        return None;
+    }
+    let (first, second) = match (&**first, &**second) {
+        (Ast::Literal(Value::String(f)), Ast::Literal(Value::String(s))) if f != s => (format!("\"{f}\""), format!("\"{s}\"")),
+        (Ast::Literal(Value::Int(f)), Ast::Literal(Value::Int(s))) if f != s => (f.to_string(), s.to_string()),
+        (Ast::EnumCase(f), Ast::EnumCase(s)) if **f != **s => (format!(".{}", &**f), format!(".{}", &**s)),
+        _ => return None,
+    };
+    Some((name, first, second))
+}
+
+fn path_text(e: &Ast) -> Option<String> {
+    match e {
+        Ast::Ident(name, _) => Some(name.clone()),
+        Ast::Field(base, field, _) => Some(format!("{}.{field}", path_text(base)?)),
+        _ => None,
+    }
+}
+
 pub(crate) fn location_of(e: &Ast) -> Option<Location> {
     match e {
         Ast::Ident(_, l) | Ast::Binding(_, l) | Ast::Call(_, _, l) | Ast::Lambda(_, _, l) => Some(*l),
@@ -394,6 +424,16 @@ impl Codegen<'_> {
                 code.push(Instr::Unary(*op));
             }
             Ast::Binary(op, a, b) => {
+                if let Some((name, first, second)) = two_values(*op, a, b)
+                    && let Some(at) = location_of(a)
+                {
+                    let message = if *op == BinaryOp::And {
+                        format!("{name} cannot be both {first} and {second}, so this is always false; write || for either of them")
+                    } else {
+                        format!("{name} always differs from {first} or from {second}, so this is always true; write && to exclude both")
+                    };
+                    self.push_input(message, at, scope, false, Some("bad-constant"));
+                }
                 if *op == BinaryOp::Or
                     && let Ast::Binary(compare @ (BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge), ..) = &**a
                     && let Ast::Literal(value @ (Value::String(_) | Value::Int(_))) = &**b
