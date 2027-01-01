@@ -45,7 +45,11 @@ impl Subscriber {
     }
 
     pub fn pause(&mut self, seconds: f64) {
-        self.paused += seconds;
+        if seconds == f64::INFINITY {
+            self.set_last(None);
+        } else {
+            self.paused += seconds;
+        }
     }
 
     pub fn set_last(&mut self, last: Option<f64>) {

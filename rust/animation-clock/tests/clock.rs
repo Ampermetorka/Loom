@@ -253,6 +253,21 @@ fn a_timeline_refuses_what_cannot_play() {
 }
 
 #[test]
+fn a_briefly_hidden_view_counts_from_its_first_visible_frame() {
+    let mut pace = loom_animation_clock::Subscriber::new(0, 30., false, Some(1.));
+    pace.pause(f64::INFINITY);
+    pace.pause(0.);
+    let shown = 1. + 1. / 60.;
+    assert_eq!(pace.next_tick(shown), shown);
+    assert_eq!(pace.notify(shown).unwrap().dt, 0.);
+    assert!(pace.notify(shown + 1. / 60.).is_none());
+    let next = shown + 1. / 30.;
+    assert!(near(pace.notify(next).unwrap().dt, 1. / 30., 1e-9));
+    pace.pause(0.5);
+    assert!(near(pace.notify(next + 0.6).unwrap().dt, 0.1, 1e-9));
+}
+
+#[test]
 fn a_subscriber_removed_during_a_delivery_still_gets_its_turn() {
     let mut registry = FrameClockRegistry::new();
     let (first, second) = (registry.add(0.0, false, None), registry.add(0.0, false, None));
