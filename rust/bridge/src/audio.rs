@@ -1209,7 +1209,7 @@ mod tests {
         let options = loom_compiler::Options { trust: loom_compiler::Trust::App, prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
         let bytes = loom_compiler::compile(source, &options).unwrap().document.encoded().unwrap();
         let view = View {
-            size: [100.; 2], scale: 1., now: 0., is_dark: false, is_right_to_left: false, is_capturing: false,
+            size: [100.; 2], scale: 1., now: 0., is_dark: false, is_right_to_left: false, is_fixture: false, is_capturing: false,
             is_active: true, is_key: true, reduces_transparency: true, reduces_motion: false, blurs: false, is_spoken: false,
         };
         let action = |name| crate::NamedBinding { name, kind: FunctionKind::Action, access: Trust::Untrusted, min_arguments: 1, max_arguments: 4, replies: &[] };

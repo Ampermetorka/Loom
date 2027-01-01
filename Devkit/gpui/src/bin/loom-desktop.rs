@@ -506,6 +506,7 @@ fn run(options: Options) -> Result<(), String> {
         trust: live.trust,
         is_dark: live.is_dark,
         is_right_to_left: live.is_right_to_left,
+        is_fixture: options.is_fixture,
         background: options.background.as_deref(),
         glass: options.glass.map(|glass| match glass {
             options::Glass::Gpui => Glass::Gpui,

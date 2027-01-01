@@ -290,6 +290,23 @@ fn a_window_tells_a_problem_of_its_page_at_once() {
 }
 
 #[test]
+fn a_fixture_shows_one_shot_and_repeating_keyframes_at_rest() {
+    let room = Room::new("keyframes");
+    room.write("page.loom", r##"
+        VStack(spacing: 0) {
+            Rect().frame(width: 40, height: 20).background("#204060").keyframes(opacity: [0, 1], duration: 1)
+            Rect().frame(width: 40, height: 20).background("#ff8000").keyframes(opacity: [0, 1], duration: 1, repeat: true)
+        }.frame(width: 80, height: 40)
+    "##);
+    let first = room.shot(&["--size", "80x40"]).unwrap();
+    let fixture = room.shot(&["--size", "80x40", "--fixture"]).unwrap();
+    for (y, ink) in [(10, [32, 64, 96, 255]), (30, [255, 128, 0, 255])] {
+        assert_eq!(first.get_pixel(40, y), first.get_pixel(5, y));
+        assert_eq!(fixture.get_pixel(40, y).0, ink);
+    }
+}
+
+#[test]
 fn a_page_has_its_theme_and_then_the_update_of_its_mock_before_its_first_picture() {
     let room = Room::new("order");
     room.write("themes.json", r##"{"Day":{"isDark":false,"colors":{"accent":"#00ff00"},"fonts":{}}}"##);

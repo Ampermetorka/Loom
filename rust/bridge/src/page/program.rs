@@ -53,6 +53,7 @@ pub struct View {
     pub now: f64,
     pub is_dark: bool,
     pub is_right_to_left: bool,
+    pub is_fixture: bool,
     pub is_capturing: bool,
     pub is_active: bool,
     pub is_key: bool,
@@ -70,6 +71,7 @@ impl View {
         const LOOKS_AHEAD: i64 = 16;
         const REDUCES_TRANSPARENCY: i64 = 32;
         const NOT_KEY: i64 = 64;
+        const RESTS: i64 = 256;
         const APP_ACTIVE: i64 = 512;
         const RENDERS_FRAMES: i64 = 4096;
         const NO_BLUR: i64 = 1 << 16;
@@ -81,6 +83,7 @@ impl View {
             (self.is_right_to_left, RIGHT_TO_LEFT),
             (self.reduces_motion, REDUCES_MOTION),
             (self.is_spoken, SPOKEN),
+            (self.is_fixture, RESTS),
             (self.is_capturing, CAPTURES),
             (self.is_active, APP_ACTIVE),
             (!self.is_key, NOT_KEY),

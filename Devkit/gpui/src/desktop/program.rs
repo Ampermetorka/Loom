@@ -36,6 +36,7 @@ pub struct Document<'a> {
     pub trust: Trust,
     pub is_dark: bool,
     pub is_right_to_left: bool,
+    pub is_fixture: bool,
     pub background: Option<&'a str>,
     pub glass: Option<Glass>,
     pub state: &'a [(&'a str, Input<'a>)],
@@ -187,7 +188,7 @@ pub struct Page(Rc<Running>);
 
 impl Page {
     fn start(document: Document<'_>, size: [f32; 2], scale: f32, is_capturing: bool, program: Box<dyn Program>) -> Result<Self, String> {
-        let Document { bytes, trust, is_dark, is_right_to_left, background, glass, state, functions, environment, pictures, models, sounds, fonts, menu, checks_words } = document;
+        let Document { bytes, trust, is_dark, is_right_to_left, is_fixture, background, glass, state, functions, environment, pictures, models, sounds, fonts, menu, checks_words } = document;
         if checks_words {
             system::open_speller();
         }
@@ -198,7 +199,7 @@ impl Page {
         let panels = panels(glass);
         let [reduces_transparency, blurs] = panels.drawn(false);
         let view = View {
-            size: size.map(f64::from), scale: scale.into(), now: 0., is_dark, is_right_to_left, is_capturing,
+            size: size.map(f64::from), scale: scale.into(), now: 0., is_dark, is_right_to_left, is_fixture, is_capturing,
             is_active: true, is_key: true, reduces_transparency, blurs, is_spoken: false, reduces_motion: false,
         };
         let fonts = fonts.map(|fonts| stage::runtime_render::page_styles(&fonts)).unwrap_or_default();

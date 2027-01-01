@@ -130,7 +130,7 @@ fn film_with(source: &str, size: [f32; 2], menu: Option<MenuPage>, step: impl Fn
     let function = |name, kind| NamedBinding { name, kind, access: Trust::App, min_arguments: 0, max_arguments: 1, replies: &[] };
     let functions = [function("app.fetch", FunctionKind::Async), function("app.room", FunctionKind::Source), function("app.flag", FunctionKind::Source), function("app.save", FunctionKind::Action)];
     let environment = Environment::new(&[], &[]).unwrap();
-    let document = Document { bytes: &bytes, trust: Trust::App, is_dark: false, is_right_to_left: false, background: None, glass: None, state: &[], functions: &functions, environment, pictures, models: Vec::new(), sounds: None, fonts: None, menu, checks_words: false };
+    let document = Document { bytes: &bytes, trust: Trust::App, is_dark: false, is_right_to_left: false, is_fixture: false, background: None, glass: None, state: &[], functions: &functions, environment, pictures, models: Vec::new(), sounds: None, fonts: None, menu, checks_words: false };
     let heard = Heard::default();
     let picture = picture(document, size, 1., Told(heard.clone()), step).unwrap();
     std::fs::remove_file(square).unwrap();
@@ -196,7 +196,7 @@ fn a_picture_has_the_requested_size_scale_and_pixels() {
         let document = Document {
             bytes: &bytes, trust: Trust::App, is_dark: false, is_right_to_left: false, background: None, glass: None,
             state: &[], functions: &[], environment, pictures: Rc::new(|_| None), models: Vec::new(), sounds: None,
-            fonts: None, menu: None, checks_words: false,
+            fonts: None, menu: None, is_fixture: false, checks_words: false,
         };
         let image = picture(document, [width as f32, height as f32], scale as f32, Told(Heard::default()), |_, _| false).unwrap();
         assert_eq!(image.dimensions(), (width * scale, height * scale));
@@ -445,7 +445,7 @@ fn an_open_page_reads_the_system_motion_setting_on_every_change() {
     let document = || Document {
         bytes: &bytes, trust: Trust::App, is_dark: false, is_right_to_left: false, background: None, glass: None,
         state: &[], functions: &functions, environment: Environment::new(&[], &[]).unwrap(), pictures: Rc::new(|_| None),
-        models: Vec::new(), sounds: None, fonts: None, menu: None, checks_words: false,
+        models: Vec::new(), sounds: None, fonts: None, menu: None, is_fixture: false, checks_words: false,
     };
     let size = [100., 40.];
     let heard = Heard::default();
