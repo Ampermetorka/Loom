@@ -286,6 +286,28 @@ fn rgb_stills_keep_every_channel_and_add_opaque_alpha() {
 }
 
 #[test]
+fn webp_turns_the_pixels_with_or_without_the_exif_identifier() {
+    use image::{ExtendedColorType, ImageEncoder, codecs::webp::WebPEncoder};
+
+    let exif = b"Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
+    let red = [255, 0, 0, 255];
+    let blue = [0, 0, 255, 255];
+    for metadata in [&exif[6..], exif.as_slice()] {
+        let mut bytes = Vec::new();
+        let mut encoder = WebPEncoder::new_lossless(&mut bytes);
+        encoder.set_exif_metadata(metadata.to_vec()).unwrap();
+        encoder
+            .write_image(&[red, blue].concat(), 1, 2, ExtendedColorType::Rgba8)
+            .unwrap();
+        let id = loom_media_open_bytes(bytes.as_slice().into());
+        let size = (loom_media_width(id), loom_media_height(id));
+        let pixels = frame(id, 0.0);
+        loom_media_close(id);
+        assert_eq!((size, pixels), ((2, 1), [blue, red].concat()));
+    }
+}
+
+#[test]
 fn rotates_jpeg_frame_and_display_size() {
     let image = jpeg_frame(Some(6));
     assert_eq!(image.dimensions(), (48, 64));

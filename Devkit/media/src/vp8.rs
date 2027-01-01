@@ -61,6 +61,11 @@ impl ImageDecoder for Webp<'_> {
     }
 
     fn orientation(&mut self) -> ImageResult<Orientation> {
+        if let Some(exif) = self.decoder.exif_metadata()?
+            && let Some(tiff) = exif.strip_prefix(b"Exif\0\0")
+        {
+            return Ok(Orientation::from_exif_chunk(tiff).unwrap_or(Orientation::NoTransforms));
+        }
         self.decoder.orientation()
     }
 
