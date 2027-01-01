@@ -80,6 +80,28 @@ fn quotes_around_a_foreign_name_close_in_the_opening_style() {
 }
 
 #[test]
+fn quotes_open_after_spanish_and_full_width_marks_and_a_slash() {
+    for (text, wanted) in [
+        ("¿\"Qué\" dices?", "¿“Qué” dices?"),
+        ("¡\"Hola\"!", "¡“Hola”!"),
+        ("¿'Qué' dices?", "¿‘Qué’ dices?"),
+        ("他说：\"你好\"", "他说：“你好”"),
+        ("（\"你好\"）", "（“你好”）"),
+        ("\"他说：'你好'\"", "“他说：‘你好’”"),
+        ("yes/\"no\"", "yes/“no”"),
+        ("\"one\"/\"two\"", "“one”/“two”"),
+    ] {
+        assert_eq!(applied(text, "en", true, false), wanted, "{text}");
+    }
+}
+
+#[test]
+fn a_full_width_colon_or_a_slash_at_the_end_stays_inside_the_quotes() {
+    assert_eq!(applied("\"注意：\"", "en", true, false), "“注意：”");
+    assert_eq!(applied("\"docs/\" and 'src/'", "en", true, false), "“docs/” and ‘src/’");
+}
+
+#[test]
 fn measures_and_hebrew_abbreviations_stay() {
     for text in ["It is 6'2\" tall", "a 27\" screen", "צה\"ל", "abc צה\"ל def"] {
         assert_eq!(applied(text, "en", true, false), text);

@@ -6,7 +6,8 @@ const HYPHEN: u16 = 0x2D;
 const APOSTROPHE: [u16; 1] = [0x2019];
 const DASH: [u16; 1] = [0x2014];
 const SINGLE_OPENERS: [u16; 5] = [0x2018, 0x2019, 0x201A, 0x2039, 0x203A];
-const OPENERS: [u16; 6] = [0x28, 0x5B, 0x7B, HYPHEN, 0x2013, 0x2014];
+const OPENERS: [u16; 9] = [0x28, 0x5B, 0x7B, HYPHEN, 0x2013, 0x2014, 0xA1, 0xBF, 0xFF08];
+const JOINERS: [u16; 2] = [0x2F, 0xFF1A];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct QuoteMarks<'a> {
@@ -77,13 +78,14 @@ pub fn quotes<'a>(letters: &[u16], marks: impl Fn(Option<Script>) -> QuoteMarks<
             .last()
             .is_some_and(|value| value.is_ok_and(char::is_numeric));
         let mut add = |replacement: &'a [u16]| found.push(Substitution { is_dash: false, location: at, length: 1, replacement });
-        if before.is_none_or(|before| marks.opens_after(before)) {
+        let closed = opened.iter().rposition(|&(inner, pair)| {
+            if letter == QUOTE { inner } else { pair.nests_doubles() || !inner }
+        }).filter(|_| !inside);
+        if before.is_none_or(|before| marks.opens_after(before) || closed.is_none() && JOINERS.contains(&before)) {
             let is_inner = letter == QUOTE || marks.nests_doubles() && !opened.is_empty();
             add(if is_inner { marks.inner_open } else { marks.open });
             opened.push((is_inner, marks));
-        } else if let Some(place) = opened.iter().rposition(|&(inner, pair)| {
-            if letter == QUOTE { inner } else { pair.nests_doubles() || !inner }
-        }).filter(|_| !inside) {
+        } else if let Some(place) = closed {
             let (inner, pair) = opened[place];
             add(if inner { pair.inner_close } else { pair.close });
             opened.truncate(place);
