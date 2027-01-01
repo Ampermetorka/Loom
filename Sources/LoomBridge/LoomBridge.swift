@@ -38,6 +38,10 @@ extension LoomBridgeAnswer {
 
     public func numbers() throws -> [UInt32] {
         let raw = try bytes()
-        return (0 ..< raw.count / 4).map { UInt32(raw[$0 * 4]) | UInt32(raw[$0 * 4 + 1]) << 8 | UInt32(raw[$0 * 4 + 2]) << 16 | UInt32(raw[$0 * 4 + 3]) << 24 }
+        return stride(from: 0, to: raw.count / 4 * 4, by: 4).map { at in
+            let low = UInt32(raw[at]) | UInt32(raw[at + 1]) << 8
+            let high = UInt32(raw[at + 2]) | UInt32(raw[at + 3]) << 8
+            return low | high << 16
+        }
     }
 }
