@@ -8,6 +8,7 @@ use super::exprs::location_of;
 use super::{
     Codegen, CompileError, ComponentSlots, MAX_LOCALS, PRELUDE_BASE, Result, Scope, SlotBinding, error, refuse,
 };
+use super::lint::nearest_name;
 use crate::features::Kind;
 use crate::syntax::{
     Arg, ArgValue, Component, Expr as Ast, Location, LoomType, Modifier, PureBinding, Stmt, TypeShape, View,
@@ -19,6 +20,13 @@ const SCALAR_ELEMENT_TYPES: [&str; 6] = ["string", "int", "double", "number", "b
 const OPAQUE_SCREENS: [&str; 2] = ["Screen", "FillScreen"];
 const MAX_SPANS: usize = 256;
 const MAX_LOCALS_BEFORE_LIST: i32 = 64;
+pub(super) const VIEWS: [&str; 46] = [
+    "VStack", "HStack", "ZStack", "Text", "Image", "Spacer", "Divider", "Button", "Toggle", "CheckBox", "RadioButton",
+    "TextField", "Slider", "ProgressBar", "ScrollView", "Pager", "List", "LazyVStack", "LazyHStack", "LazyVGrid",
+    "HList", "Grid", "Rectangle", "Rect", "Circle", "Group", "Wrap", "Spinner", "StepSlider", "Media", "Scene3D",
+    "Particles", "Segments", "ComboBox", "ViewThatFits", "Svg", "RadialProgress", "PieChart", "SearchField",
+    "TokenField", "FireTimer", "TimePicker", "Waveform", "ColorPicker", "CodeField", "Chart",
+];
 const SCENE_VIEWS: [&str; 10] =
     ["Sprites3D", "Emitter3D", "Mesh", "Light", "Voxels", "Terrain", "Model", "GlyphGrass", "NavGrid", "Particles3D"];
 
@@ -788,7 +796,8 @@ impl Codegen<'_> {
         }
         let Some(mut kind) = NodeKind::named(name) else {
             let hint = self.file.misspelled.iter().find(|(at, word, _)| (at.line, at.column) == (loc.line, loc.column) && word == name);
-            let message = hint.map_or_else(|| format!("unknown view {name}"), |(.., message)| message.clone());
+            let unknown = || format!("unknown view {name}{}", self.similar_view(name, scope));
+            let message = hint.map_or_else(unknown, |(.., message)| message.clone());
             return Err(error(message, Some(loc)));
         };
         let mut args = Cow::Borrowed(args);
@@ -1181,7 +1190,8 @@ impl Codegen<'_> {
             };
             let site = arg.loc.or(Some(loc));
             let Some(index) = comp.params.iter().position(|p| p.0 == *label) else {
-                return Err(error(format!("unknown parameter {label} for {}", comp.name), site));
+                let near = nearest_name(label, comp.params.iter().map(|p| p.0.as_str()));
+                return Err(error(format!("unknown parameter {label} for {}{near}", comp.name), site));
             };
             self.charge(index);
             if named[index].replace(arg).is_some() {
@@ -1572,7 +1582,8 @@ impl Codegen<'_> {
             return Err(error(format!("expected a $binding: {rule}"), location_of(e).or(Some(loc))));
         };
         let Some(&slot) = self.slots.get(name).filter(|_| !scope.is_some_and(|s| s.declares_own(name))) else {
-            return Err(error(format!("unknown state {name}: {rule}"), Some(*l)));
+            let near = scope.map_or_else(String::new, |scope| self.similar_state(name, scope));
+            return Err(error(format!("unknown state {name}{near}: {rule}"), Some(*l)));
         };
         Ok(PropValue::Binding(slot))
     }

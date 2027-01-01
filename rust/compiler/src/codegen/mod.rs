@@ -263,6 +263,18 @@ impl Scope {
         self.0.caller.borrow().as_ref()?.lookup_local(name)
     }
 
+    pub(crate) fn names(&self) -> Vec<String> {
+        let mut known = Vec::new();
+        let mut scope = Some(self);
+        while let Some(s) = scope {
+            known.extend(s.0.locals.borrow().keys().cloned());
+            known.extend(s.0.params.borrow().keys().cloned());
+            known.extend(s.0.let_values.borrow().keys().cloned());
+            scope = s.0.parent.as_ref();
+        }
+        known
+    }
+
     pub(crate) fn declares_own(&self, name: &str) -> bool {
         let name = &*loom_strings::canonical(name);
         if self.0.locals.borrow().contains_key(name) || self.0.params.borrow().contains_key(name) {
@@ -1133,7 +1145,7 @@ impl<'a> Codegen<'a> {
                     "format.dateTime" => ". Use format.date(seconds, \"relative\")",
                     _ => "",
                 };
-                let message = refused.unwrap_or_else(|| format!("unknown function {name}"));
+                let message = refused.unwrap_or_else(|| format!("unknown function {name}{}", self.similar_function(name, module)));
                 return Err(error(format!("{message}{hint}"), Some(l)));
             };
             let message = match (kind, other.kind) {

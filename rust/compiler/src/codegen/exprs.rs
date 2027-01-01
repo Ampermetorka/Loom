@@ -360,15 +360,15 @@ impl Codegen<'_> {
                     self.uses_focus = true;
                     code.push(Instr::Slot(self.file.state.len() as i32));
                 } else if !self.emit_module_constant(name, scope, code)? {
-                    return Err(error(format!("unknown name {name}"), Some(*l)));
+                    return Err(error(format!("unknown name {name}{}", self.similar_value(name, scope)), Some(*l)));
                 }
             }
             Ast::Binding(name, l) => {
                 if scope.module() != 0 && !scope.declares_own(name) {
-                    return Err(error(format!("unknown state {name}"), Some(*l)));
+                    return Err(error(format!("unknown state {name}{}", self.similar_state(name, scope)), Some(*l)));
                 }
                 let PropValue::Binding(slot) = self.binding_slot(e, *l, Some(scope), None)? else {
-                    return Err(error(format!("unknown state {name}"), Some(*l)));
+                    return Err(error(format!("unknown state {name}{}", self.similar_state(name, scope)), Some(*l)));
                 };
                 code.push(Instr::Slot(slot));
             }
@@ -777,7 +777,9 @@ impl Codegen<'_> {
         let Some(f) = Builtin::named(name) else {
             let refused = features::find(Kind::Function, name).and_then(|f| features::refusal(f, Status::Partly));
             let message = refused.unwrap_or_else(|| format!("unknown function {name}"));
-            return Err(error(format!("{message}{}", conversion_hint(name)), Some(l)));
+            let hint = conversion_hint(name);
+            let near = if hint.is_empty() { self.similar_function(name, scope.module()) } else { String::new() };
+            return Err(error(format!("{message}{near}{hint}"), Some(l)));
         };
         if let Some((key, arguments)) = args.split_first()
             && matches!(f, Builtin::L10n | Builtin::L10nPlural)

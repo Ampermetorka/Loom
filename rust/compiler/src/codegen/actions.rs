@@ -71,7 +71,7 @@ impl Codegen<'_> {
         }
         match self.slots.get(name) {
             Some(&s) if scope.module() == 0 => Ok(s),
-            _ => Err(error(format!("unknown state {name}"), Some(l))),
+            _ => Err(error(format!("unknown state {name}{}", self.similar_state(name, scope)), Some(l))),
         }
     }
 

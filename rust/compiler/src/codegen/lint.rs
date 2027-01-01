@@ -1,4 +1,4 @@
-use crate::{BinaryOp, ColorRef, NodeKind, Prop, PropKey, PropValue, Value};
+use crate::{BinaryOp, ColorRef, EachOp, NodeKind, Prop, PropKey, PropValue, Value};
 
 use super::{Codegen, PRELUDE_BASE, Scope, error};
 use crate::syntax::{ArgValue, Expr as Ast, Location, Modifier};
@@ -83,6 +83,38 @@ fn defines(layer: &Ast, name: &str) -> bool {
 }
 
 impl Codegen<'_> {
+    pub(super) fn similar_view(&self, name: &str, scope: &Scope) -> String {
+        let own = self.file.components.keys().filter(|_| scope.module() == 0);
+        let own = own.filter(|other| other.chars().all(|c| c.is_alphanumeric() || c == '_'));
+        nearest_name(name, own.map(String::as_str).chain(super::views::VIEWS))
+    }
+
+    pub(super) fn similar_function(&self, name: &str, module: i32) -> String {
+        if EachOp::named(name).is_some() {
+            return format!(" ({name} takes a function, as in {name}(items, x => …))");
+        }
+        let own = self.file.functions.iter().filter(|_| module == 0).map(|function| function.name.as_str());
+        let built_in = crate::Builtin::ALL.iter().map(|builtin| builtin.name());
+        nearest_name(name, own.chain(built_in.filter(|name| crate::Builtin::named(name).is_some())))
+    }
+
+    pub(super) fn similar_state(&self, name: &str, scope: &Scope) -> String {
+        let states = self.file.state.iter().filter(|_| scope.module() == 0);
+        nearest_name(name, states.map(|state| state.0.as_str()))
+    }
+
+    pub(super) fn similar_value(&self, name: &str, scope: &Scope) -> String {
+        let mut known = scope.names();
+        if scope.module() == 0 {
+            known.extend(self.file.state.iter().map(|state| state.0.clone()));
+            known.extend(self.file.constant_names.iter().cloned());
+            if name.starts_with(char::is_uppercase) {
+                known.extend(self.file.types.keys().cloned());
+            }
+        }
+        nearest_name(name, known.iter().map(String::as_str))
+    }
+
     fn defines_token(&self, name: &str) -> bool {
         self.file.meta.iter().any(|m| match (m.key.as_str(), &m.value) {
             ("tokens", layer) => defines(layer, name),
@@ -139,6 +171,32 @@ impl Codegen<'_> {
             known_names(name, &theme.fonts, "font styles")
         ))
     }
+}
+
+pub(crate) fn nearest_name<'a>(name: &str, known: impl IntoIterator<Item = &'a str>) -> String {
+    let lowered = name.to_lowercase();
+    let limit = match lowered.chars().count() {
+        0..=1 => 0,
+        2..=4 => 1,
+        _ => 2,
+    };
+    known
+        .into_iter()
+        .filter(|other| *other != name && other.starts_with(char::is_alphabetic))
+        .filter_map(|other| {
+            let folded = other.to_lowercase();
+            let swapped = lowered.len() == folded.len() && swapped_neighbours(&lowered, &folded);
+            let distance = if swapped { 1 } else { edit_distance(&lowered, &folded) };
+            let rank = (distance, !folded.starts_with(&lowered), other.chars().next() != name.chars().next());
+            (distance <= limit && distance < other.len()).then_some((rank, other))
+        })
+        .min()
+        .map_or_else(String::new, |(.., other)| format!(" (did you mean {other}?)"))
+}
+
+fn swapped_neighbours(a: &str, b: &str) -> bool {
+    let pairs: Vec<(usize, (char, char))> = a.chars().zip(b.chars()).enumerate().filter(|(_, (x, y))| x != y).collect();
+    matches!(pairs[..], [(i, (a, b)), (j, (c, d))] if j == i + 1 && a == d && b == c)
 }
 
 pub(crate) fn edit_distance(a: &str, b: &str) -> usize {
