@@ -7,7 +7,6 @@
     "loom_bridge_read",
     "loom_ca_anchor",
     "loom_ca_inside",
-    "loom_ca_open_direct",
     "loom_ca_picture_fit",
     "loom_ca_present",
     "loom_ca_route",
