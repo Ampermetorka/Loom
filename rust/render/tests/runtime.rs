@@ -7320,6 +7320,39 @@ LOOM_INSTANCE(letters) { return half4(inputs.sample0(instance.uv).a * u.args[0].
 }
 
 #[test]
+fn a_shader_mounted_later_joins_the_running_named_clock() {
+    use loom_compiler::{Options, libraries::Libraries};
+    use loom_runtime::{model::SlotId, page::{Page, Surface}, session::{Event, Input}};
+    let source = r#"
+state second = false
+ZStack {
+    MetalView("meshGradient", "red", "green", "blue", "white", animated: true, clock: ["speed": 0.5, "name": "call"]).frame(width: 20, height: 20).id("a")
+    if second {
+        MetalView("meshGradient", "red", "green", "blue", "white", 0, [0.9, 1.1, 0.2], animated: true, clock: ["speed": 0.5, "name": "call"]).frame(width: 20, height: 20).id("b")
+    }
+}
+"#;
+    let bytes = loom_compiler::compile(source, &Options {
+        trust: loom_compiler::Trust::User, prelude: None, libraries: &Libraries::standard(),
+        resolver: None, source_id: None, lints: false, pixels: false,
+    }).unwrap().document.encoded().unwrap();
+    let surface = Surface { viewport: Size { width: 20., height: 20. }, now: 10., ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::User, &[], &[], surface, &mut Room).unwrap();
+    for frame in 1..=33 {
+        let events: &[Event<'_>] = if frame == 31 { &[Event::Set(SlotId(0), Input::Bool(true))] } else { &[] };
+        let shot = page.step(events, &[], Surface { now: 10. + f64::from(frame) / 30., ..surface }, &mut Room).unwrap();
+        let shaders = &shot.display.drawing().unwrap().shaders;
+        if frame <= 30 {
+            assert_eq!(shaders.len(), 1);
+        } else {
+            assert_eq!(shaders.len(), 2);
+            assert!(shaders[0].seconds > 0.5);
+            assert_eq!(shaders[0].seconds, shaders[1].seconds);
+        }
+    }
+}
+
+#[test]
 fn a_shader_clock_speeds_up_when_a_value_inside_its_key_changes() {
     use loom_runtime::{model::SlotId, page::{Page, Surface}, session::{Event, Input}};
     let played = |key: &str| {
