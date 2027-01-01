@@ -475,6 +475,22 @@ fn rows_that_only_move_in_their_list_are_kept() {
 }
 
 #[test]
+fn stationary_kept_rows_refresh_their_instances_after_renumbering() {
+    let bytes = hex_bytes(MOVES_PAGE);
+    let (mut kept, mut fresh) = (Shown::open(&bytes, false), Shown::open(&bytes, true));
+    for shown in [&mut kept, &mut fresh] {
+        shown.draw(0.);
+        shown.scene.shown.as_mut().unwrap().0[1] ^= 1;
+        for command in &mut shown.scene.commands {
+            command.instance = u32::MAX;
+        }
+        shown.draw(FRAME);
+    }
+    assert!(kept.scene.kept_commands() > 0);
+    assert_scenes_match(&kept.scene, &fresh.scene, "instance numbers changed");
+}
+
+#[test]
 fn a_kept_line_without_a_dash_does_not_need_the_dash_of_another() {
     let page = concat!(
         "4c4f4f4d04000700066d61726b656407233030303066660a4d322035204c33382035086f726967696e616c072366663030303002",
