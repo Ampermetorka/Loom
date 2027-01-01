@@ -1,15 +1,11 @@
-use loom_compiler::{NodeKind, PropKey};
+use loom_compiler::PropKey;
 use loom_runtime::{
     environment::Color,
-    layout::{page::affects_layout, tree::Kind},
+    layout::tree::Kind,
     model::Value,
     session::{Instance, Session},
     values::Values,
 };
-
-pub(crate) fn node(text: &str) -> u8 {
-    NodeKind::named(text).map_or(u8::MAX, |kind| kind as u8)
-}
 
 fn property_key(id: u16) -> Option<PropKey> {
     const COUNT: usize = PropKey::ALL[PropKey::ALL.len() - 1] as usize + 1;
@@ -33,15 +29,6 @@ fn markdown(enabled: bool, links: bool, custom: bool) -> u8 {
         (_, _, true) => 2,
         _ => 3,
     }
-}
-
-pub(crate) fn property_flags(id: u16) -> u8 {
-    let Some(key) = property_key(id) else {
-        return 0;
-    };
-    u8::from(key.is_internal())
-        | u8::from(key.is_slot_target()) << 1
-        | u8::from(affects_layout(id)) << 2
 }
 
 pub(crate) fn kind_flags(id: u8) -> u16 {
@@ -208,18 +195,20 @@ fn pointers_separate_text_flags_from_view_actions() {
 
 #[test]
 fn the_flags_of_kinds_and_properties_match_the_language() {
+    use loom_compiler::NodeKind::{self, *};
+    use loom_runtime::layout::page::affects_layout;
+
     let kinds = |bit: u32| -> Vec<_> {
         NodeKind::ALL.iter().copied().filter(|&kind| (kind as u16) < 200 && kind_flags(kind as u8) & 1 << bit != 0).collect()
     };
-    use NodeKind::*;
     assert_eq!(kinds(0), [Conditional, ForEach, Group, Bind]);
     assert_eq!(kinds(1), [SearchField, TokenField, TimePicker, CodeField, KeyEntry]);
     assert_eq!(kinds(2), [Scroll, Hscroll]);
     assert_eq!(kinds(7), [Toggle, Progress, StepSlider]);
     let keys = PropKey::ALL.iter().map(|&key| key as u16).filter(|&key| key < 1024);
     assert!(!affects_layout(297));
-    assert_eq!(keys.filter(|&key| property_flags(key) & 4 == 0).count(), 183);
-    assert_eq!(node("Text\0x"), u8::MAX);
+    assert!(!affects_layout(PropKey::Shader as u16));
+    assert_eq!(keys.filter(|&key| !affects_layout(key)).count(), 183);
 }
 
 #[test]

@@ -81,7 +81,14 @@ fn every_page_topic_prints_text() {
             .all(|topic| lookup(topic, false).is_some())
     );
     assert!(lookup("../Package", false).is_none());
-    let names: BTreeSet<_> = files().into_iter().map(|(id, _)| id).collect();
+    let mut names = BTreeSet::new();
+    for (id, source) in files() {
+        assert!(
+            page(&id) == Some(source.as_str()),
+            "embedded page differs from {id}.md"
+        );
+        names.insert(id);
+    }
     assert_eq!(
         written
             .iter()

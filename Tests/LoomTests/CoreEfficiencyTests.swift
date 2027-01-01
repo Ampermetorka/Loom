@@ -4,11 +4,6 @@ import XCTest
 
 final class CoreEfficiencyTests: XCTestCase {
     func testKindsAndPropertiesMatchTheDocumentVocabulary() {
-        XCTAssertEqual(NodeKind.named("Physics"), .zstack)
-        XCTAssertEqual(NodeKind.named("LazyVGrid"), .list)
-        XCTAssertEqual(NodeKind.named("Pager"), .hscroll)
-        XCTAssertNil(NodeKind.named("Text\0x"))
-        XCTAssertEqual(PropKey.allCases.filter { !$0.affectsLayout }.count, 182)
         XCTAssertEqual(NodeKind.allCases.filter(\.isFieldInput), [.searchField, .tokenField, .timePicker, .codeField, .keyEntry])
         XCTAssertEqual(NodeKind.allCases.filter(\.isTransparent), [.conditional, .forEach, .group, .bind])
         XCTAssertEqual(NodeKind.allCases.filter(\.isScroll), [.scroll, .hscroll])

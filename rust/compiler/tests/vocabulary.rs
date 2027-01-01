@@ -12,6 +12,7 @@ fn kinds_and_properties_have_the_names_of_the_language() {
     assert_eq!(NodeKind::named("Physics"), Some(NodeKind::Zstack));
     assert_eq!(NodeKind::named("LazyVGrid"), Some(NodeKind::List));
     assert_eq!(NodeKind::named("Pager"), Some(NodeKind::Hscroll));
+    assert_eq!(NodeKind::named("Media"), Some(NodeKind::Media));
     assert_eq!(NodeKind::named("Text\0x"), None);
     assert_eq!(PropKey::aliases().len(), 24);
     for &(alias, key) in PropKey::aliases() {

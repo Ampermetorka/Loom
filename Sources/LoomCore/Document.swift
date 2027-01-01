@@ -52,10 +52,6 @@ public enum NodeKind: UInt8, CaseIterable {
     case keyEntry = 47
     case glassWave = 48
 
-    public static func named(_ name: String) -> NodeKind? {
-        NodeKind(rawValue: loom_style_node(name, name.utf8.count))
-    }
-
     private static let kinds = (UInt8.min...UInt8.max).map(loom_style_kind_flags)
     var traits: UInt16 { Self.kinds[Int(rawValue)] }
     var mirrorsControl: Bool { traits & 128 != 0 }
@@ -379,10 +375,6 @@ public enum PropKey: UInt16, CaseIterable {
     case dragButton = 296, preservesTextSelectionOnPress = 297, selectionOnlyTextMenu = 298
 
     static let valueTagBits: UInt8 = 2
-
-    static let flags = (0...(PropKey.allCases.map(\.rawValue).max() ?? 0)).map(loom_style_property_flags)
-    public var isInternal: Bool { Self.flags[Int(rawValue)] & 1 != 0 }
-    public var affectsLayout: Bool { Self.flags[Int(rawValue)] & 4 != 0 }
 }
 
 public enum PropValue: Hashable {
