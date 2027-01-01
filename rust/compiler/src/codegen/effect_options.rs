@@ -41,6 +41,8 @@ impl Codegen<'_> {
                 "fadesOut",
                 "reuse",
                 "ancestorPress",
+                "pressedBy",
+                "carries",
                 "contentLensing",
                 "outlineBlur",
                 "lensDepth",

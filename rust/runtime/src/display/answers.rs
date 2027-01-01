@@ -287,6 +287,12 @@ impl Answers {
             let pose = Affine::moved(-x, -y).then(Affine::scaled(change.to, change.to)).then(Affine::moved(x, y));
             pen.open(Effect::Transform(pose));
         }
+        if let Some(pull) = self.pulls.direct(e) {
+            if let Some(tracks) = pull.tracks(self.now, extent) {
+                pen.play(tracks, pivot);
+            }
+            pen.open(Effect::Transform(pull.turn_around(pivot)));
+        }
         if let Some((_, fade)) = self.fades.iter().find(|fade| fade.0 == e) {
             if self.now < fade.start + fade.duration() && fade.from != fade.to {
                 let mut tracks = Tracks::default();
@@ -309,11 +315,11 @@ impl Answers {
         let runs = !self.native && (fade.is_some_and(|fade| fade.is_running(time, false))
             || scale.is_some_and(|scale| scale.change.is_moving(time - scale.start))
             || self.ripples.iter().any(|ripple| ripple.element == e && ripple.wave.is_moving(time)))
-            || pull.is_some_and(|(_, moves)| moves);
+            || !self.native && pull.is_some_and(|(_, moves)| moves);
         Some(Look {
             dim: fade.filter(|_| !self.native).map_or(1.0, |fade| fade.opacity(time, false)),
             scale: scale.filter(|_| !self.native).map_or(1.0, |scale| scale.change.value(time - scale.start)),
-            pull: pull.map(|(pose, _)| pose),
+            pull: pull.filter(|_| !self.native).map(|(pose, _)| pose),
             wake: runs.then_some(FRAME),
         })
     }
@@ -331,6 +337,21 @@ fn glass_answers(session: &Session<'_>, instance: u32) -> Result<(bool, bool)> {
     let fields = Fields { values: session.values(), record: backdrop.value };
     let is_glass = fields.input("material")?.text() == Some("glass") && fields.input("interactive")?.truthy();
     Ok((is_glass, is_glass && fields.input("ancestorPress")?.truthy()))
+}
+
+fn named_by_glass<'s>(session: &'s Session<'_>, instance: u32, field: &str) -> Result<Vec<&'s str>> {
+    let Some(backdrop) = properties(session, instance).iter().rfind(|prop| prop.key == effect_key::BACKDROP) else {
+        return Ok(Vec::new());
+    };
+    let fields = Fields { values: session.values(), record: backdrop.value };
+    let names = match fields.list(field)? {
+        Some(list) if fields.input("material")?.text() == Some("glass") => list,
+        _ => &[],
+    };
+    names.iter().filter_map(|&name| match name {
+        Value::String(id) => Some(session.values().string(id)),
+        _ => None,
+    }).collect()
 }
 
 fn is_busy_or_invisible(session: &Session<'_>, instance: u32) -> Result<bool> {
@@ -384,7 +405,25 @@ impl PageLayout {
             }
             at = self.layout.tree.n(at).parent;
         }
+        if session.document().facts().names_glass && let Some(pane) = self.glass_naming(session, e)? {
+            return Ok(Some(pane));
+        }
         self.ancestor_pressed(session, e)
+    }
+
+    fn glass_naming(&self, session: &Session<'_>, e: u32) -> Result<Option<u32>> {
+        for (pane, _) in session.instances().iter().enumerate() {
+            for name in named_by_glass(session, pane as u32, "pressedBy")? {
+                let mut at = e;
+                while at != NIL {
+                    if self.carries(session, at, name)? {
+                        return Ok(Some(pane as u32));
+                    }
+                    at = self.layout.tree.n(at).parent;
+                }
+            }
+        }
+        Ok(None)
     }
 
     fn answer_style(&mut self, session: &Session<'_>, e: u32) -> Result<Style> {
@@ -470,12 +509,17 @@ impl PageLayout {
         Ok(())
     }
 
-    pub(crate) fn press_glass(&mut self, instance: u32, start: Point, time: f64) {
+    pub(crate) fn press_glass(&mut self, session: &Session<'_>, instance: u32, start: Point, time: f64) -> Result<()> {
         if let Some(e) = self.element(instance as usize) {
+            let mut carried = Vec::new();
+            for name in named_by_glass(session, instance, "carries")? {
+                carried.extend(self.find_instance(session, name, None)?.and_then(|at| self.element(at as usize)));
+            }
             let frame = self.layout.tree.n(e).frame;
-            self.answers.pulls.press(e, [frame.width, frame.height], start, time);
+            self.answers.pulls.press(e, &carried, [frame.width, frame.height], start, time);
             self.answers.is_due = true;
         }
+        Ok(())
     }
 
     pub(crate) fn drag_glass(&mut self, point: Option<Point>, time: f64) -> bool {
@@ -487,6 +531,11 @@ impl PageLayout {
         }
         self.answers.is_due = true;
         true
+    }
+
+    pub fn pressed_pose(&self, element: u32) -> Option<([f64; 4], f64)> {
+        let scale = self.press_scale(element).map(|(change, _)| ([change.to, change.to, 0., 0.], 1.));
+        self.answers.pulls.direct(element).map(super::GlassPull::pressed).or(scale)
     }
 
     pub fn glass_pull(&self, element: u32) -> Option<&super::GlassPull> {
@@ -550,7 +599,7 @@ impl PageLayout {
     pub(super) fn tick_answers(&mut self, stage: &Stage) -> bool {
         self.answers.now = stage.time;
         if !self.answers.is_paused && !self.answers.is_empty() {
-            if std::mem::take(&mut self.answers.is_due) {
+            if std::mem::take(&mut self.answers.is_due) || self.answers.native && self.answers.pulls.ends(stage.time) {
                 self.forget_answers();
                 self.passes += 1;
             }

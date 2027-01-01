@@ -4152,6 +4152,18 @@ pub(crate) mod motion_tests {
         answer.id
     }
 
+    pub(crate) fn touch_direct(id: u64, time: f64, event: loom_runtime::controls::batch::Input<'_>) {
+        use loom_runtime::controls::{actions::Tap, batch::TimedInput};
+        let handle = crate::find::<super::PageHandle>(id).unwrap();
+        let mut guard = handle.lock().unwrap();
+        let live = guard.as_mut().unwrap();
+        live.page.set_native_loops();
+        (live.surface.now, live.surface.host_row_tracks, live.surface.renders_frames) = (time, true, false);
+        live.page.step_inputs(&[], &[TimedInput { time, event }], live.surface, &mut live.metrics, |_, _, _| Tap::default()).unwrap();
+        live.surface.now += 1. / 60.;
+        live.page.step(&[], &[], live.surface, &mut live.metrics).unwrap();
+    }
+
     pub(crate) fn hosted(id: u64) -> u64 {
         let handle = find::<PageHandle>(id).unwrap();
         handle.lock().unwrap().as_mut().unwrap().page.set_native_loops();

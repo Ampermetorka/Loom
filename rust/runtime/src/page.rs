@@ -5887,7 +5887,7 @@ impl<'doc> Page<'doc> {
                         changed = true;
                     }
                 }
-                if !self.layout.native_loops {
+                if !self.layout.native_loops || surface.host_row_tracks {
                     let is_held = interaction.controls.presses();
                     for input in inputs {
                         match input.event {
@@ -5897,7 +5897,7 @@ impl<'doc> Page<'doc> {
                                 if let Some(scene) = interaction.view.scene()
                                     && let (crate::controls::page::GlassPress::Glass(glass), _) = scene.press_targets(session, &self.layout, point)?
                                 {
-                                    self.layout.press_glass(glass, point, surface.now);
+                                    self.layout.press_glass(session, glass, point, surface.now)?;
                                     redraws = true;
                                 }
                             }

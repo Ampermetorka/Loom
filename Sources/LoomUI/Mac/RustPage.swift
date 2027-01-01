@@ -304,11 +304,9 @@ private final class ArrivingPicture {
 }
 
 extension LoomPageLayers {
-    static func pressPane(_ layer: CALayer, _ scale: CGFloat, _ dx: CGFloat, _ dy: CGFloat) {
-        guard let pane = layer as? LoomLayer, let tier = pane.surface?.hostedGlass?.group else { return }
-        var transform = CATransform3DMakeScale(scale, scale, 1)
-        (transform.m41, transform.m42) = (dx, dy)
-        LoomGlassMemberPress.apply(to: pane, in: tier, transform: transform, spring: .pressScale)
+    static func pressPane(_ layer: CALayer, _ press: CGAffineTransform, _ motion: Int) {
+        guard let pane = layer.rustGlassLayer ?? layer as? LoomLayer, let tier = pane.surface?.hostedGlass?.group else { return }
+        LoomGlassMemberPress.apply(to: pane, in: tier, transform: CATransform3DMakeAffineTransform(press), spring: [nil, .pressScale, .liftOn, .liftOff][motion])
     }
 
     func pageSurface(_ rows: [LoomElementRow], _ frame: CGRect, group: Bool, scale: CGFloat, reusing previous: LoomLayer? = nil) -> LoomLayer? {

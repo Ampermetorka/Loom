@@ -148,6 +148,7 @@ pub(crate) struct DocumentFacts {
     pub(crate) has_segments: bool,
     pub(crate) has_media: bool,
     pub(crate) has_sinking_exits: bool,
+    pub(crate) names_glass: bool,
     pub(crate) blend_paths: std::sync::Arc<[BlendPath]>,
     /// The actions of the drags whose blocks read `button`.
     pub(crate) button_drags: Vec<ActionId>,
@@ -333,6 +334,7 @@ impl Document<'_> {
                 holds_hidden_pages: has_pager && !doc_has_targets,
                 has_segments,
                 has_media,
+                names_glass: self.constants.has_string("pressedBy"),
                 has_sinking_exits: self.constants.any_string(|string| string.as_bytes().contains(&b'+') && string.contains("+below")),
                 blend_paths,
                 button_drags,

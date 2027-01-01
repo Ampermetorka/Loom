@@ -248,6 +248,7 @@ ZStack {
 On macOS it is the system's glass, where the system has one; a host can give its own views through `LoomGlassFactory`. Linux, Windows and Android draw Loom's own glass.
 - `radius: 999` is a capsule. `tint` replaces the default tint; `appearance` forces `"light"`, `"dark"` or `"chrome"`.
 - `interactive: true` springs and stretches the glass toward the pointer while pressed; `ancestorPress: true` lets a larger tappable parent drive it. It stays still with Reduce Motion.
+  `pressedBy: ["send", "attach"]` names controls elsewhere in the document that drive it too, also without `interactive`; `carries: ["icon"]` names elements outside the glass that stretch with it.
   Linux and Windows move it the same way and add a glow at the pointer.
 - A glass view never clips its children; `clip: true` clips the glass itself.
 - In Loom's own glass a `Path` glass gets a distance field, so its rim, refraction, highlight and shadow follow the path.

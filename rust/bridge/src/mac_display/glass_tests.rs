@@ -114,13 +114,13 @@ fn pressing_a_card_keeps_panes_at_rest_and_scales_about_the_card_center() {
     card.style.kind = 6;
     card.style.flags = 4;
     card.style.frame = [140., 110., 120., 80.];
-    card.style.args = [1.05, 0., 0., 1.05, -3., -2.];
+    card.style.args = [1.1, 0., 0., 1.1, -6., -4.];
     tree.nodes.push((1, card));
     let frame = [218., 152., 20., 20.];
     let groups = [(0, 1, 0), (1, 0, 0)];
-    let GroupedPanel { frame: resting, press, .. } = grouped_panel(&tree, &groups, 0, 1, 0, frame, 5., |_| Some(1.1)).unwrap();
+    let GroupedPanel { frame: resting, press, .. } = grouped_panel(&tree, &groups, 0, 1, 0, frame, 5., |_| Some(1.)).unwrap();
     assert_eq!(resting, frame);
-    assert_eq!(press[0], 1.1);
+    assert_eq!([press[0], press[3], press[4]], [1.1, 1.1, 1.]);
     assert!((press[1] - 2.8).abs() < 1e-8 && (press[2] - 1.2).abs() < 1e-8);
     tree.nodes[0].1.style.flags = 0;
     assert!(grouped_panel(&tree, &groups, 0, 1, 0, frame, 5., |_| None).is_none());
@@ -369,4 +369,99 @@ fn a_thumb_lens_node_carries_its_plan() {
     assert_eq!(raised.inner, [15., 0.]);
     assert_eq!(node([10., 20., 40., 30., 0., 2.]).flags, super::THUMB_SHOWN | super::THUMB_CLOSES);
     assert_eq!(node([10., f64::NAN, 40., 30., 0.5, 2.]).flags, 0);
+}
+
+struct GlassPage {
+    id: u64,
+    time: f64,
+}
+
+impl GlassPage {
+    fn open(source: &str) -> Self {
+        Self { id: crate::page::motion_tests::hosted(test_page(source)), time: 10. }
+    }
+
+    fn touch(&mut self, after: f64, event: loom_runtime::controls::batch::Input<'_>) -> Tree {
+        use loom_runtime::controls::{actions::Tap, batch::TimedInput};
+        self.time += after;
+        crate::page::motion_tests::touch_direct(self.id, self.time, event);
+        let mut presenter = Presenter::default();
+        let tree = with_page_snapshot(self.id, |s| presenter.collect(s, 2., &mut None)).flatten();
+        tree.unwrap_or_else(|| panic!("{}", presenter.reason))
+    }
+}
+
+fn at(x: f64, y: f64) -> loom_runtime::controls::Point {
+    loom_runtime::controls::Point { x, y }
+}
+
+fn panes(tree: &Tree) -> Vec<[f64; 6]> {
+    tree.nodes.iter().filter(|(_, n)| n.style.kind == 40).map(|(_, n)| {
+        let [across, x, y, fade, down, _] = n.style.args;
+        [across, x, y, fade, down, n.style.radii[2]]
+    }).collect()
+}
+
+fn pulled(tree: &Tree) -> Vec<(u32, [f64; 2], bool)> {
+    tree.nodes.iter().filter(|(_, n)| n.style.kind == 6 && n.style.flags & 4 != 0)
+        .map(|(_, n)| (n.instance, [n.style.args[0], n.style.args[3]], n.looped.is_some())).collect()
+}
+
+const PRESSED_GROUP: &str = r##"ZStack(alignment: .topLeading) {
+    ZStack(alignment: .topLeading) {
+        ZStack { Rect().fill("#ff0000").frame(width: 10, height: 10) }.frame(width: 40, height: 40)
+            .glass(radius: 20, interactive: true).onTap { }
+        ZStack {}.frame(width: 40, height: 40).glass(radius: 20, pressedBy: ["voice"], carries: ["icon"]).margin(leading: 60)
+    }.frame(width: 160, height: 40).glassGroup(spacing: 5)
+    ZStack { Rect().fill("#00ff00").frame(width: 20, height: 20).id("icon") }.frame(width: 40, height: 40)
+        .onTap { }.id("voice").margin(leading: 60)
+    Rect().fill("#0000ff").frame(width: 20, height: 20).onTap { }.margin(leading: 120)
+}.frame(width: 420, height: 1360)"##;
+
+#[test]
+fn a_press_stretches_the_glass_of_a_direct_page_inside_its_group() {
+    use loom_runtime::controls::batch::Input as Touch;
+    let mut page = GlassPage::open(PRESSED_GROUP);
+    let rest = page.touch(0., Touch::CancelPress);
+    assert_eq!(panes(&rest), [[0.; 6]; 2]);
+    assert!(pulled(&rest).is_empty());
+
+    let lifted = page.touch(1., Touch::ClickPress { point: at(20., 20.), clicks: 1 });
+    let [pressed, still] = panes(&lifted)[..] else { panic!() };
+    assert!((pressed[0] - 1.1).abs() < 1e-9 && (pressed[4] - 1.1).abs() < 1e-9 && pressed[5] == 2., "{pressed:?}");
+    assert!(pressed[1].abs() < 1e-9 && pressed[2].abs() < 1e-9 && still == [0.; 6]);
+    let shown = pulled(&lifted);
+    assert_eq!((shown.len(), shown[0].2), (1, true));
+    assert!((shown[0].1[0] - 1.1).abs() < 1e-9);
+
+    let dragged = page.touch(0.05, Touch::MovePress { point: at(40., 20.), threshold: 3. });
+    let [pressed, _] = panes(&dragged)[..] else { panic!() };
+    assert!(pressed[0] > 1.1 && pressed[4] < 1.1 && pressed[1] > 0. && pressed[2].abs() < 1e-6 && pressed[5] == 0., "{pressed:?}");
+    assert!(!pulled(&dragged)[0].2);
+
+    let released = page.touch(0.05, Touch::Release { point: at(200., 300.), window_local: None, cancelled: false });
+    assert_eq!(panes(&released)[0], [1., 0., 0., 0., 1., 3.]);
+    assert!(pulled(&released)[0].2);
+
+    let rest = page.touch(3., Touch::CancelPress);
+    assert_eq!(panes(&rest), [[0.; 6]; 2]);
+    assert!(pulled(&rest).is_empty());
+    assert!(crate::free(page.id));
+}
+
+#[test]
+fn a_control_beside_its_glass_presses_it_and_what_the_glass_carries() {
+    use loom_runtime::controls::batch::Input as Touch;
+    let mut page = GlassPage::open(PRESSED_GROUP);
+    page.touch(0., Touch::CancelPress);
+    let lifted = page.touch(1., Touch::ClickPress { point: at(80., 20.), clicks: 1 });
+    let [still, pressed] = panes(&lifted)[..] else { panic!() };
+    assert!(still == [0.; 6] && (pressed[0] - 1.1).abs() < 1e-9 && pressed[5] == 2., "{pressed:?}");
+    let shown = pulled(&lifted);
+    assert_eq!(shown.len(), 2, "{shown:?}");
+    assert!(shown.iter().all(|(_, scale, _)| (scale[0] - 1.1).abs() < 1e-9));
+    page.touch(0.1, Touch::Release { point: at(80., 20.), window_local: None, cancelled: false });
+    let elsewhere = page.touch(3., Touch::ClickPress { point: at(130., 10.), clicks: 1 });
+    assert_eq!((pulled(&elsewhere), panes(&elsewhere)), (vec![], vec![[0.; 6]; 2]));
+    assert!(crate::free(page.id));
 }

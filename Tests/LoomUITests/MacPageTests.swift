@@ -3125,6 +3125,52 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertFalse(child.isDescendant(of: host))
     }
 
+    func testDirectPagePressesAndReleasesTheGlassThatNamesTheControl() throws {
+        guard #available(macOS 26, *) else { throw XCTSkip("needs Liquid Glass") }
+        let document = try LoomCompiler.compile("""
+        state presses = 0
+        ZStack(alignment: .topLeading) {
+            HStack(spacing: 20) {
+                ZStack {}.frame(width: 40, height: 40).glass(radius: 20, pressedBy: ["voice"], carries: ["icon"])
+                ZStack {}.frame(width: 40, height: 40).glass(radius: 20)
+            }.glassGroup(spacing: 8)
+            ZStack { Rect().fill(.accent).frame(width: 20, height: 20).id("icon") }.frame(width: 40, height: 40).onTap { presses += 1 }.id("voice")
+        }.fillWidth().fillHeight()
+        """)
+        var context = context(.light, nil)
+        context.makeGlass = { _ in LoomDocumentModalView.HostedControl(view: NSGlassEffectView()) }
+        context.makeGlassGroup = { spacing in
+            let group = NSGlassEffectContainerView()
+            (group.wantsLayer, group.spacing, group.contentView) = (true, spacing, LoomGlassHostView(frame: .zero))
+            return LoomDocumentModalView.HostedControl(view: group)
+        }
+        let app = LoomApplicationPage(id: "press", document: document, context: context, initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 200, height: 80), trust: .app)
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView)
+        let window = self.window(host.frame, host)
+        defer { app.page?.close(); window.close() }
+        app.startSources()
+        host.updateNow()
+        let place = host.convert(try XCTUnwrap(host.pageRect(id: "voice")), to: nil)
+        func send(_ type: NSEvent.EventType, _ shift: CGFloat, _ take: (NSEvent) -> Void) throws -> [CATransform3D?] {
+            take(try XCTUnwrap(NSEvent.mouseEvent(with: type, location: CGPoint(x: place.midX + shift, y: place.midY), modifierFlags: [], timestamp: 1,
+                                                  windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)))
+            host.updateNow()
+            return host.renderer.liveGlassGroups.values.flatMap(\.tiers).flatMap(\.members).sorted { $0.placed.minX < $1.placed.minX }.map(\.pressTransform)
+        }
+        let lifted = try send(.leftMouseDown, 0, host.mouseDown)
+        XCTAssertEqual(lifted.count, 2)
+        XCTAssertEqual(try XCTUnwrap(lifted.first ?? nil).m11, 1.1, accuracy: 1e-6)
+        XCTAssertNil(try XCTUnwrap(lifted.last))
+        let pulled = try XCTUnwrap(try send(.leftMouseDragged, 12, host.mouseDragged).first ?? nil)
+        XCTAssertGreaterThan(pulled.m11, pulled.m22)
+        XCTAssertGreaterThan(pulled.m41, 0)
+        XCTAssertEqual(try send(.leftMouseUp, 0, host.mouseUp).compactMap { $0 }.count, 0)
+        XCTAssertEqual(try send(.leftMouseDown, 0, host.mouseDown).compactMap { $0 }.count, 1)
+        XCTAssertEqual(try send(.leftMouseUp, 0, host.mouseUp).compactMap { $0 }.count, 0)
+        XCTAssertEqual(app.value(of: "presses"), .int(1))
+    }
+
     func testDirectRowsKeepTheFirstVisibleKeyWhenPagesChangeAboveAndBelow() throws {
         let document = try LoomCompiler.compile("""
         state sections = ["rest": []]

@@ -1,4 +1,6 @@
+use super::finite::Tracks;
 use super::motion::{Blended, FRAME};
+use super::{Affine, Loop, LoopPart};
 use crate::controls::{Point, tab_feedback::{Spring, Stretch}};
 use loom_motion::SpringStep;
 use std::collections::HashMap;
@@ -26,6 +28,27 @@ impl GlassPull {
 
     pub fn moves(&self, now: f64) -> bool {
         now - self.began < self.length
+    }
+
+    pub fn pressed(&self) -> ([f64; 4], f64) {
+        let motion = if self.length == 0. { 0. } else if self.spring == Spring::Lift { 2. } else { 3. };
+        (self.to, motion)
+    }
+
+    pub(super) fn turn_around(&self, [x, y]: [f64; 2]) -> Affine {
+        let [across, down, right, below] = self.to;
+        Affine::moved(-x, -y).then(Affine::scaled(across, down)).then(Affine::moved(x + right, y + below))
+    }
+
+    pub(super) fn tracks(&self, now: f64, extent: f64) -> Option<Loop> {
+        let (start, length) = (self.began, self.length);
+        self.moves(now).then(|| {
+            let mut tracks = Tracks::default();
+            for (part, (path, scale)) in [(2, extent), (3, extent), (5, 1.), (6, 1.)].into_iter().enumerate() {
+                tracks.scalar(path, start, length, scale, |t| if t < length { self.sample(t)[part] } else { self.to[part] });
+            }
+            tracks.play(LoopPart::Turn)
+        })
     }
 
     pub(super) fn releasing(&self, now: f64) -> bool {
@@ -96,6 +119,7 @@ impl GlassPull {
 #[derive(Default)]
 pub(super) struct GlassPulls {
     direct: Vec<GlassPull>,
+    carried: Vec<(u32, u32)>,
     pub(super) forwarded: HashMap<u32, GlassPull>,
 }
 
@@ -105,7 +129,7 @@ impl GlassPulls {
     }
 
     pub fn elements(&self) -> impl Iterator<Item = u32> {
-        self.direct.iter().map(|pull| pull.glass).chain(self.forwarded.keys().copied())
+        self.direct.iter().map(|pull| pull.glass).chain(self.carried.iter().map(|&(element, _)| element)).chain(self.forwarded.keys().copied())
     }
 
     pub fn holds(&self) -> bool {
@@ -114,11 +138,14 @@ impl GlassPulls {
 
     pub fn forget(&mut self, glass: u32) {
         self.direct.retain(|pull| pull.glass != glass);
+        self.carried.retain(|&(element, by)| element != glass && by != glass);
         self.forwarded.remove(&glass);
     }
 
-    pub fn press(&mut self, glass: u32, size: [f64; 2], start: Point, now: f64) {
+    pub fn press(&mut self, glass: u32, carried: &[u32], size: [f64; 2], start: Point, now: f64) {
         self.release(now);
+        self.carried.retain(|&(_, by)| by != glass);
+        self.carried.extend(carried.iter().map(|&element| (element, glass)));
         let at = self.direct.iter().position(|pull| pull.glass == glass).unwrap_or_else(|| {
             self.direct.push(GlassPull::new(glass, size));
             self.direct.len() - 1
@@ -145,8 +172,13 @@ impl GlassPulls {
         }
     }
 
+    pub fn ends(&self, now: f64) -> bool {
+        self.direct.iter().any(|pull| pull.to == REST && !pull.moves(now))
+    }
+
     pub fn settle(&mut self, now: f64) {
         self.direct.retain(|pull| pull.to != REST || pull.moves(now));
+        self.carried.retain(|&(_, by)| self.direct.iter().any(|pull| pull.glass == by));
         self.forwarded.retain(|_, pull| pull.to != REST || pull.moves(now));
     }
 
@@ -154,7 +186,12 @@ impl GlassPulls {
         if let Some(pull) = self.forwarded.get(&glass) {
             return Some((pull.to, false));
         }
-        self.direct.iter().find(|pull| pull.glass == glass).map(|pull| (pull.pose(now), pull.moves(now)))
+        self.direct(glass).map(|pull| (pull.pose(now), pull.moves(now)))
+    }
+
+    pub fn direct(&self, element: u32) -> Option<&GlassPull> {
+        let glass = self.carried.iter().find(|&&(carried, _)| carried == element).map_or(element, |&(_, by)| by);
+        self.direct.iter().find(|pull| pull.glass == glass)
     }
 }
 

@@ -3608,7 +3608,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 content.opacity = 1 - s->args[3];
                 content.position = CGPointMake(bounds.size.width * content.anchorPoint.x, bounds.size.height * content.anchorPoint.y);
                 if (oldSize.height) resizeFromBottom(content, oldSize, *s);
-                if (s->args[0] != 0 && display.glassPress) display.glassPress(content, s->args[0], s->args[1], s->args[2]);
+                if (s->args[0] != 0 && display.glassPress) display.glassPress(content, CGAffineTransformMake(s->args[0], 0, 0, s->args[4], s->args[1], s->args[2]), (NSInteger)s->radii[2]);
             } else {
                 content.frame = bounds;
             }
