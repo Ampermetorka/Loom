@@ -2713,9 +2713,9 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
     private func schedule() {
         if view.runtime.document.uses(.scene3d, .physics), let page {
             let active = view.runtime.document.uses(.scene3d) || view.plugins.contains(where: { ($0 as? LoomPage2D)?.usesPageScene == true })
-            if active, view.runtime.hasHandler("tick") { sceneTick = LoomRustSceneClock(page.id, true) }
+            let ticks = active && view.runtime.hasHandler("tick")
             fixedScene = active && view.runtime.hasHandler("fixedTick")
-            if fixedScene { _ = LoomRustSceneFixed(page.id, 0) }
+            if ticks || fixedScene { let clock = LoomRustSceneClock(page.id, ticks, fixedScene ? 0 : .nan); if ticks { sceneTick = clock.tick } }
             _ = readMotion()
         }
         let frames = isMoving || deadline.isFinite && cleanup == nil
@@ -2728,7 +2728,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
         isTicking = true; defer { isTicking = false }
         if fixedScene, let page {
             while self.page === page {
-                let dt = LoomRustSceneFixed(page.id, now)
+                let dt = LoomRustSceneClock(page.id, false, now).fixed
                 guard dt > 0 else { break }
                 _ = view.handle("fixedTick", [.double(dt)])
             }

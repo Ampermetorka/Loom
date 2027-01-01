@@ -23,7 +23,7 @@ package protocol LoomSceneHost: AnyObject {
 }
 
 extension LoomSceneHost {
-    package var pageSceneTime: Double { runtime.handle.map { LoomRustSceneClock($0.id, false) } ?? 0 }
+    package var pageSceneTime: Double { runtime.handle.map { LoomRustSceneClock($0.id, false, .nan).time } ?? 0 }
 }
 
 extension LoomRustHandle {

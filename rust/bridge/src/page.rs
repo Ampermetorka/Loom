@@ -2926,6 +2926,27 @@ fn write_pointer(
     (!events.is_empty()).then_some(())
 }
 
+#[repr(C)]
+#[derive(Default)]
+pub(crate) struct SceneClock {
+    time: f64,
+    tick: f64,
+    fixed: f64,
+}
+
+impl SceneClock {
+    pub(crate) fn read(s: &loom_runtime::page::Snapshot<'_, '_>, takes_tick: bool, now: f64) -> Self {
+        let tick = takes_tick.then(|| {
+            if s.session.has_scene() { s.session.scene_clock(true) } else { s.display.drawing()?.take_physics_tick() }
+        });
+        Self {
+            time: s.session.scene_clock(false).unwrap_or(0.),
+            tick: tick.flatten().unwrap_or(0.),
+            fixed: s.session.scene_fixed(now).unwrap_or(0.),
+        }
+    }
+}
+
 pub(crate) fn scene_pointer(id: u64, phase: u32, x: f64, y: f64) -> LoomBridgeAnswer {
     bytes(|| {
         let handle = find::<PageHandle>(id)?;

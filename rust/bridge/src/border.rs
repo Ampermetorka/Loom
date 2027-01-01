@@ -1035,24 +1035,13 @@ extern "C" fn loom_page_scene_call(id: u64, data: *const u8, length: usize) -> L
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_page_scene_fixed(id: u64, now: f64) -> f64 {
-    guard(0., || crate::with_page_snapshot(id, |s| s.session.scene_fixed(now)).flatten().unwrap_or(0.))
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_page_scene_pointer(id: u64, phase: u32, x: f64, y: f64) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || crate::page::scene_pointer(id, phase, x, y))
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_page_scene_clock(id: u64, tick: bool) -> f64 {
-    guard(0., || crate::with_page_snapshot(id, |s| {
-        if tick && !s.session.has_scene() {
-            s.display.drawing()?.take_physics_tick()
-        } else {
-            s.session.scene_clock(tick)
-        }
-    }).flatten().unwrap_or(0.))
+extern "C" fn loom_page_scene_clock(id: u64, takes_tick: bool, now: f64) -> crate::page::SceneClock {
+    guard(Default::default(), || crate::with_page_snapshot(id, |s| crate::page::SceneClock::read(&s, takes_tick, now)).unwrap_or_default())
 }
 
 #[unsafe(no_mangle)]
