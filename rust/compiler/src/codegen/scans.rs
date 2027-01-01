@@ -1,4 +1,4 @@
-use super::Codegen;
+use super::{Codegen, PRELUDE_BASE};
 use super::repair::{Hoist, Shared};
 use crate::syntax::{ArgValue, Expr, FileAst, Location, PureFunction, View};
 use crate::{BinaryOp, Builtin, CompileError, EachOp, NodeKind, UnaryOp};
@@ -59,7 +59,7 @@ struct Scans<'a, 'b> {
     shared: Vec<(usize, Shared<'a>)>,
 }
 
-pub(super) fn warnings(file: &FileAst, source: &str, codegen: &Codegen<'_>) -> Vec<CompileError> {
+pub(super) fn warnings<'a>(file: &'a FileAst, source: &str, codegen: &'a Codegen<'_>) -> Vec<CompileError> {
     let mut scans = Scans {
         file,
         codegen,
@@ -82,7 +82,7 @@ pub(super) fn warnings(file: &FileAst, source: &str, codegen: &Codegen<'_>) -> V
         lambdas: HashSet::new(),
         shared: Vec::new(),
     };
-    for f in &file.functions {
+    for f in file.functions.iter().chain(codegen.file.functions.iter().filter(|f| f.name.starts_with('@'))) {
         scans.functions.entry(&f.name).or_insert(f);
     }
     for f in &file.functions {
@@ -113,6 +113,22 @@ pub(super) fn warnings(file: &FileAst, source: &str, codegen: &Codegen<'_>) -> V
 }
 
 impl<'a> Scans<'a, '_> {
+    fn symbol(&self, name: &str, loc: Location) -> String {
+        let module = match loc.offset / PRELUDE_BASE {
+            0 => 0,
+            origin => origin as i32 - 1,
+        };
+        self.codegen.symbol(name, module)
+    }
+
+    fn function(&self, name: &str, loc: Location) -> Option<&'a PureFunction> {
+        self.functions.get(self.symbol(name, loc).as_str()).copied()
+    }
+
+    fn imported_constant(&self, name: &str, loc: Location) -> bool {
+        self.codegen.modules.as_ref().is_some_and(|m| m.constants.contains_key(&self.symbol(name, loc)))
+    }
+
     fn list(&mut self, path: Option<(i32, &'a str)>) -> i32 {
         if let Some(i) = path.and_then(|p| self.lists.get(&p)) {
             return *i;
@@ -197,6 +213,9 @@ impl<'a> Scans<'a, '_> {
         all = all.plus(result);
         all.list = list;
         all.repeats.clear();
+        if f.name.starts_with('@') {
+            all.searched.clear();
+        }
         (self.scope, self.pass, self.level) = outer;
         self.running.pop();
         self.summaries.insert(&f.name, all.clone());
@@ -328,9 +347,11 @@ impl<'a> Scans<'a, '_> {
         }
         let result = match expr {
             Expr::Literal(_) | Expr::EnumCase(_) => Seen::default(),
-            Expr::Ident(name, _) => {
+            Expr::Ident(name, loc) => {
                 if let Some(&(levels, list)) = self.scope.get(name.as_str()) {
                     Seen { levels, list, ..Seen::default() }
+                } else if self.imported_constant(name, *loc) {
+                    Seen::default()
                 } else if self.states.contains(name.as_str()) {
                     Seen { list: Some(self.list(Some((0, name)))), ..Seen::default() }
                 } else if self.file.constant_names.contains(name) {
@@ -363,6 +384,12 @@ impl<'a> Scans<'a, '_> {
                 }
                 test.plus(branches)
             }
+            Expr::Field(base, name, _)
+                if matches!(&**base, Expr::Ident(alias, loc) if !self.scope.contains_key(alias.as_str())
+                    && self.imported_constant(&format!("{alias}.{name}"), *loc)) =>
+            {
+                Seen::default()
+            }
             Expr::Field(base, name, _) => {
                 let mut seen = self.value(base);
                 seen.list = seen.list.filter(|&i| i >= 0).map(|i| self.list(Some((i, name))));
@@ -378,7 +405,7 @@ impl<'a> Scans<'a, '_> {
                 if let Some(pass) = &self.pass
                     && seen.levels < pass.level
                     && seen.searched.contains(&pass.list)
-                    && (self.functions.contains_key(name.as_str()) || seen.repeats.is_empty())
+                    && (self.function(name, *loc).is_some() || seen.repeats.is_empty())
                 {
                     seen.repeats = vec![(name, *loc, true)];
                 }
@@ -404,7 +431,7 @@ impl<'a> Scans<'a, '_> {
             given.push(value.list);
             seen = seen.plus(value);
         }
-        let Some(&function) = self.functions.get(name) else {
+        let Some(function) = self.function(name, loc) else {
             if Builtin::named(name).is_none() && EachOp::named(name).is_none()
                 || matches!(name, "random" | "uuid" | "relativeDate")
             {
@@ -488,7 +515,7 @@ impl<'a> Scans<'a, '_> {
     fn name(&self, items: &Expr) -> Option<String> {
         let name = match items {
             Expr::Binary(BinaryOp::Coalesce, items, _) => return self.name(items),
-            Expr::Call(function, args, _) if !self.functions.contains_key(function.as_str()) => {
+            Expr::Call(function, args, loc) if self.function(function, *loc).is_none() => {
                 return self.name(args.first()?);
             }
             Expr::Call(function, ..) if function.len() <= TEXT_LIMIT => format!("{function}()"),
