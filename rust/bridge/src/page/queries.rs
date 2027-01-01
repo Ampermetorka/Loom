@@ -1888,21 +1888,23 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let point = Point { x: number(x)?, y: number(y)? };
             w.byte(page.search_clears(field, point, live.surface.grid.factor).ok()?.into())?;
         }
-        [Input::Text("tokenRect"), way, Input::Int(id), Input::List(removed)] => {
+        [Input::Text("tokenRect"), way, Input::Int(id)] => {
             let field = row_ways::rows(page, &[way])?.pop()??;
-            let removed = removed.iter().copied().map(integer).collect::<Option<Vec<usize>>>()?;
-            if let Some(frame) = page.snapshot().ok()?.layout.token_rect(field, id, &removed) {
+            if let Some(frame) = page.snapshot().ok()?.layout.token_rect(field, id) {
                 w.floats(&[frame.x, frame.y, frame.width, frame.height])?;
             }
         }
-        [Input::Text("tokenAt"), Input::Text(name), x, y] => {
+        [Input::Text("tokenAt"), way, x, y] => {
+            let field = row_ways::rows(page, &[way])?.pop()??;
             let s = page.snapshot().ok()?;
-            let instance = unique(&s, name, None, reason)?;
-            if loom_runtime::controls::field_capture::protected_ancestor(s.session, instance as usize) { return None; }
             let point = Point { x: number(x)?, y: number(y)? };
-            let hit = s.layout.token_at(s.session, instance, point).ok()?;
-            w.byte(hit.is_some().into())?;
-            if let Some((token, _)) = hit { w.u64(token.id as u64)?; }
+            let instance = s.layout.mounted_instance(field)?;
+            if let Some((token, clears)) = s.layout.token_at(s.session, instance, point).ok()? {
+                w.byte(clears.into())?;
+                if !s.session.protected_ancestor(instance) {
+                    w.u64(token.id as u64)?;
+                }
+            }
         }
         [Input::Text("tokenFocus"), way, selected] => {
             let field = match way {

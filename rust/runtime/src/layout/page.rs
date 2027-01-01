@@ -1556,6 +1556,7 @@ impl PageLayout {
             bound: &self.bound,
             host_texts: &self.host_texts,
             host_text_layouts: &self.host_text_layouts,
+            fields: self.fields,
             host,
             failure: None,
         };
@@ -3397,6 +3398,7 @@ impl PageLayout {
                         bound: &self.bound,
                         host_texts: &self.host_texts,
                         host_text_layouts: &self.host_text_layouts,
+                        fields: self.fields,
                         host,
                         failure: None,
                     };
@@ -3447,6 +3449,7 @@ impl PageLayout {
                 bound: &page.bound,
                 host_texts: &page.host_texts,
                 host_text_layouts: &page.host_text_layouts,
+                fields: page.fields,
                 host,
                 failure: None,
             };
@@ -3521,6 +3524,7 @@ impl PageLayout {
             bound: &self.bound,
             host_texts: &self.host_texts,
             host_text_layouts: &self.host_text_layouts,
+            fields: self.fields,
             host,
             failure: None,
         };
@@ -3552,6 +3556,7 @@ struct PageMeasurer<'a, 'd, H> {
     bound: &'a [Bound],
     host_texts: &'a std::collections::HashSet<String>,
     host_text_layouts: &'a super::host_text::HostTextCache,
+    fields: crate::controls::field_style::FieldHost,
     host: &'a mut H,
     failure: Option<Error>,
 }
@@ -3639,14 +3644,13 @@ impl<H: TextHost> Measurer for PageMeasurer<'_, '_, H> {
             return Some(size);
         }
         if tree.n(e).kind == Kind::TokenField {
-            let (instance, props) = self.properties(e);
-            return crate::controls::tokens::measure(self.session, instance, props, max_width, self.native, self.host);
+            return crate::controls::tokens::measure(self.session, self.properties(e).1, max_width, self.native, self.host);
         }
         if tree.n(e).kind == Kind::TextField {
             let (instance, props) = self.properties(e);
             let (bound, _) = content(self.session.values(), Kind::TextField, props).ok()?;
             return crate::controls::field_label::measure_field(
-                self.session, instance, props, bound, max_width, tree.style(e).padding, self.host,
+                self.session, instance, props, bound, max_width, tree.style(e).padding, self.fields, self.host,
             );
         }
         let (_, props) = self.properties(e);

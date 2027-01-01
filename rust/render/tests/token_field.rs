@@ -338,6 +338,28 @@ TokenField("To", text: $text, tokens: people).id("people").frame(width: 200, hei
 }
 
 #[test]
+fn a_token_field_is_as_high_as_the_rows_of_its_titles() {
+    use loom_runtime::{layout::box_model::Size, page::Surface};
+    for (titles, height) in [
+        (&["Ann"][..], 30.),
+        (&["Ann", "Christopher"], 56.),
+        (&["\\n\\n\\n\\n\\n\\n\\nBob\\n\\n\\n\\n\\n"], 30.),
+        (&["", "Ann"], 30.),
+        (&["Christopher", "Alexander", "Christina", "Theodore", "Ann"], 108.),
+    ] {
+        let people = titles.iter().enumerate().map(|(id, title)| format!(r#"["id": {id}, "title": "{title}"]"#)).collect::<Vec<_>>().join(", ");
+        let source = format!(r#"state text = ""
+VStack {{ TokenField("To", text: $text, tokens: [{people}]).id("people").frame(width: 220) }}"#);
+        let surface = Surface { viewport: Size { width: 220., height: 200. }, ..Surface::default() };
+        let screen = desktop_input::Screen::open(&source, surface);
+        let instance = screen.page.named_instance("people").unwrap();
+        let shot = screen.page.snapshot().unwrap();
+        let state = shot.layout.token_state(instance).unwrap();
+        assert_eq!([state.size.height, state.content.min(108.)], [height; 2], "{titles:?}");
+    }
+}
+
+#[test]
 fn a_held_token_clear_is_cancelled_when_its_field_becomes_unavailable() {
     use loom_runtime::{controls::{Point, batch::Input as Touch}, layout::box_model::Size, page::Surface, session::Input};
     for (field, parent, sibling, cancels) in [

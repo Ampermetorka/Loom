@@ -215,10 +215,8 @@ final class FieldTests: DesktopTextTestCase {
                 state note = "hello wonderful world of things"
                 VStack { TextField("Note", text: $note).lineLimit(4)\(padding).id("note").frame(width: \(width)) }
                 """, size: CGSize(width: 300, height: 200))
-                screen.wakeHostedPage()
-                let field = try element(screen, "note"), block = screen.fieldBlock(field)
-                XCTAssertLessThanOrEqual(block.size.height + 10, field.frame.height, "\(width) \(padding)")
-                XCTAssertEqual(Double(field.frame.height), max(28, Double(block.lines) * block.height + 12), "\(width) \(padding)")
+                let rows = try focusedField(screen, "note").rows(), field = try element(screen, "note")
+                XCTAssertEqual(field.frame.height, LoomFieldLine.fieldHeight(lines: rows.count, advance: screen.fieldFont(field).line.advance), "\(width) \(padding)")
             }
         }
     }
@@ -235,15 +233,16 @@ final class FieldTests: DesktopTextTestCase {
             let screen = try Screen(document: document, title: "", size: CGSize(width: 100, height: 80), state: [:])
             if let inset { screen.textFieldInset = inset }
             screen.frame(screen.size, scale: 1, time: 0)
-            func field(_ id: String) throws -> (left: Double, room: Double, text: Double) {
-                let e = try element(screen, id), caret = try focusedField(screen, id) { screen.key("home", modifiers: 0) }.caret(0), sides = Field.sides(e, screen.type)
-                return (Double(caret.minX - screen.window(e).apply(.zero).x), Double(e.frame.width - sides.leading - sides.trailing), Double(screen.fieldBlock(e).size.width))
+            func caret(_ id: String, at offset: Int, after key: String) throws -> Double {
+                let e = try element(screen, id), field = try focusedField(screen, id) { screen.key(key, modifiers: 0) }
+                screen.frame(screen.size, scale: 1, time: 0)
+                return Double(try field.caret(offset).minX - screen.window(e).apply(.zero).x)
             }
-            let code = try field("code")
-            XCTAssertEqual(code.left, start)
-            XCTAssertEqual(code.room, 34 - start * 2)
-            XCTAssertEqual(try field("note").left, 10)
-            XCTAssertEqual(code.text <= code.room, start == 2)
+            XCTAssertEqual(try caret("code", at: 0, after: "home"), start)
+            XCTAssertEqual(try caret("note", at: 0, after: "home"), 10)
+            let end = try caret("code", at: 3, after: "end")
+            XCTAssertLessThanOrEqual(end, 32 - start)
+            XCTAssertEqual(end < 32 - start, start == 2, "\(end)")
         }
     }
 
@@ -289,15 +288,16 @@ final class FieldTests: DesktopTextTestCase {
     func testWrappedFieldEdgesUseOriginalTextOffsets() throws {
         for secure in [false, true] {
             let text = String(repeating: secure ? "👩‍👧a" : "éé", count: 48)
-            let screen = try open("""
-            state text = "\(text)"
-            VStack { TextField("Message", text: $text).secure(\(secure)).lineLimit(5).id("message").frame(width: 96) }
-            """), field = try focusedField(screen, "message"), block = screen.fieldBlock(try element(screen, "message"))
-            guard block.lines > 1 else { return XCTFail("Expected wrapped text") }
-            let stride = (secure ? "•" : "é").utf8.count
-            let firstEnd = text.prefix(block.end(0) / stride).utf16.count
-            let lastStart = text.prefix(block.start(block.lines - 1) / stride).utf16.count
-            for (start, key, end) in [(0, "end", firstEnd), (text.utf16.count, "home", lastStart)] {
+            func shown(_ lines: Int) throws -> (screen: Screen, field: TypedField) {
+                let screen = try open("""
+                state text = "\(text)"
+                VStack { TextField("Message", text: $text).secure(\(secure)).lineLimit(\(lines)).id("message").frame(width: 96) }
+                """, size: CGSize(width: 300, height: 400))
+                return (screen, try focusedField(screen, "message"))
+            }
+            let rows = try shown(40).field.rows(), (screen, field) = try shown(5)
+            guard rows.count > 1 else { return XCTFail("Expected wrapped text") }
+            for (start, key, end) in [(0, "end", rows[1].start), (text.utf16.count, "home", rows[rows.count - 1].start)] {
                 field.select(start..<start)
                 screen.key(key, modifiers: 0)
                 XCTAssertEqual(field.edit.caret, end, "\(secure) \(key)")

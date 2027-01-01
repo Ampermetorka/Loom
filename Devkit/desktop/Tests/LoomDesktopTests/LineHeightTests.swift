@@ -91,7 +91,7 @@ final class LineHeightTests: DesktopTextTestCase {
         screen.frame(screen.size, scale: 1, time: 0)
         let field = try XCTUnwrap(screen.typing), element = try XCTUnwrap(field.element)
         let target = try field.caret(2)
-        XCTAssertEqual(target.maxY - (try field.caret(0)).maxY, type.fieldLine(screen.fieldBlock(element).layout.face).advance)
+        XCTAssertEqual(target.maxY - (try field.caret(0)).maxY, screen.fieldFont(element).line.advance)
         XCTAssertEqual(try field.caret(2..<3).minY, target.minY)
         XCTAssertEqual(screen.index(field.session, CGPoint(x: target.midX, y: target.midY)), 2)
         let frames = type.links(try XCTUnwrap(screen.element(withId: "links"))).map(\.frame)

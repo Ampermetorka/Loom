@@ -58,7 +58,7 @@ final class TextLayout {
         let face = key.base ?? key.spans.first?.face ?? Face(family: "", size: 13, weight: 400)
         self.face = face
         let ask = LoomLayAsk(width: key.width, indent: key.indent, line_height: key.lineHeight ?? -1, limit: UInt32(clamping: max(0, key.limit)),
-                             cut: UInt8(key.truncation.rawValue), indents_from_right: key.indentsFromRight, editing: key.editing, in_field: key.inField)
+                             cut: UInt8(key.truncation.rawValue), indents_from_right: key.indentsFromRight, editing: key.editing, in_field: false)
         let borrowed = loom_ink_begin()
         defer { if borrowed { loom_ink_end() } }
         for span in key.spans where span.face.features != 0 { _ = shaper.metrics(span.face) }
@@ -238,7 +238,6 @@ public final class Typesetter: LoomHostLinkMeasurer {
         var lineHeight: Double?
         var base: Face?
         var editing = false
-        var inField = false
         var natural = false
         var smooth = false
 
@@ -288,7 +287,6 @@ public final class Typesetter: LoomHostLinkMeasurer {
     let spoilers = Spoilers()
     public var textFieldInset: CGFloat = 8
     var alignsTextFieldsByWritingDirection = false
-    var hostsTextFields = false
     var measureChild: ((Element, CGSize) -> CGSize?)?
     var measureNative: ((Element, CGFloat) -> CGSize?)?
     var rects: (TextBlock, Mark, (Int) -> CGPoint) -> [CGRect] = { block, mark, origin in
@@ -510,18 +508,6 @@ public final class Typesetter: LoomHostLinkMeasurer {
         return made
     }
 
-    package func hostedLetters(_ e: Element, _ bytes: [Int]) -> [Value] {
-        let run = placed(e), block = run.block
-        return stride(from: 0, to: bytes.count, by: 2).map { i in
-            let line = block.line(of: bytes[i])
-            guard line < block.lines, bytes[i] <= bytes[i + 1], bytes[i + 1] <= block.end(line) else { return .null }
-            let extent = block.extent(line, bytes[i]..<bytes[i + 1])
-            let x = Double(run.origin.x) + block.lead(line, width: run.width, align: run.align)
-            let y = Double(run.origin.y) + block.baselines[line]
-            return .list([.int(line), .double(x + extent.left), .double(y - block.ascent), .double(extent.right - extent.left), .double(block.ascent + block.descent)])
-        }
-    }
-
     package func hostedParts(_ e: Element, in area: CGRect, actions: Bool) -> [Value] {
         func part(_ data: [Value], _ f: CGRect) -> Value {
             f.isNull ? .null : .list(data + [f.minX + area.minX, f.minY + area.minY, f.width, f.height].map { .double(Double($0)) })
@@ -576,16 +562,6 @@ public final class Typesetter: LoomHostLinkMeasurer {
 
     public func firstBaseline(_ element: Element) -> CGFloat? { hosted(element)?.baseline ?? ElementText.measured(element)?.baselines.first.map { CGFloat($0) } }
 
-    func fieldLine(_ face: Face) -> LoomFieldLine {
-        let metrics = shaper.metrics(face)
-        return LoomFieldLine(ascent: CGFloat(metrics.ascent), descent: CGFloat(metrics.descent))
-    }
-
-    public func fieldBaseline(_ element: Element, height: CGFloat) -> CGFloat? {
-        let line = fieldLine(palette.face(element.effectiveFont))
-        return (height - line.height) / 2 + line.baseline
-    }
-
     func size(_ image: String, for element: Element?) -> CGSize? {
         if let size = images.size(image) { return size }
         if images.loading(image) { waiting[element.map(ObjectIdentifier.init), default: (element, [])].images.insert(image) }
@@ -605,25 +581,7 @@ public final class Typesetter: LoomHostLinkMeasurer {
 
     public func mediaSize(_ element: Element, offered: CGSize) -> CGSize? { measureChild?(element, offered) }
 
-    package func hostedControl(_ element: Element, maxWidth: CGFloat) -> CGSize? { measureNative?(element, maxWidth) }
-
-    public func measureControl(_ element: Element, maxWidth: CGFloat) -> CGSize? {
-        if let size = hostedControl(element, maxWidth: maxWidth) { return size }
-        let s = element.style
-        switch element.kind {
-        case .tokenField:
-            let width = maxWidth.isFinite ? maxWidth : 200
-            return CGSize(width: width, height: min(tokens(element, width: width).height, LoomTokenFlow.maximumHeight))
-        case .textField where s.lineLimit > 1 || Field.wrapsPlaceholder(element):
-            let width = maxWidth.isFinite ? maxWidth : 200, sides = Field.sides(element, self), inner = width + s.padding.horizontal - sides.leading - sides.trailing
-            let field = Field.block(element, self, width: inner)
-            var lines = min(field.lines, max(1, s.lineLimit))
-            if Field.wrapsPlaceholder(element) { lines = max(lines, Field.block(element, self, width: inner, text: "").lines) }
-            return CGSize(width: width, height: LoomFieldLine.fieldHeight(lines: lines, advance: CGFloat(field.height)))
-        default:
-            return nil
-        }
-    }
+    public func measureControl(_ element: Element, maxWidth: CGFloat) -> CGSize? { measureNative?(element, maxWidth) }
 }
 
 extension Typesetter {

@@ -630,9 +630,14 @@ final class RustHostedPage: ElementBodies, HostTextCache {
 
     func tokenRect(_ e: Element, token id: Int64) -> CGRect? {
         guard let path = path(e), let id = Int(exactly: id) else { return nil }
-        let removed = (e.textLayout as? TokenList)?.removedIndices(in: e) ?? []
-        var reply = observe([.string("tokenRect"), .list(path), .int(id), .list(removed.map(Value.int))])
+        var reply = observe([.string("tokenRect"), .list(path), .int(id)])
         return reply?.rect()
+    }
+
+    func clearsToken(_ e: Element, at local: CGPoint) -> Bool? {
+        guard let path = path(e) else { return nil }
+        var reply = observe([.string("tokenAt"), .list(path), .double(local.x), .double(local.y)])
+        return reply?.byte().map { $0 == 1 }
     }
 
     func hold(_ element: Element, pressed: Bool) -> Bool {

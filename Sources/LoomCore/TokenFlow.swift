@@ -34,16 +34,3 @@ public enum LoomTokenFlow {
 extension LoomControlRect {
     package var tokenRect: CGRect { CGRect(x: x, y: y, width: width, height: height) }
 }
-
-public struct LoomTokenHit<Token> {
-    public let token: Token
-    public let onClear: Bool
-
-    public init?(at point: CGPoint, in tokens: [Token], frame: (Token) -> CGRect, clear: (Token) -> CGRect,
-                 clearIsLocal: Bool = true, active: (Token) -> Bool = { _ in true }) {
-        guard let token = tokens.last(where: { frame($0).contains(point) && active($0) }) else { return nil }
-        let origin = frame(token).origin
-        self.token = token
-        onClear = clear(token).contains(clearIsLocal ? CGPoint(x: point.x - origin.x, y: point.y - origin.y) : point)
-    }
-}

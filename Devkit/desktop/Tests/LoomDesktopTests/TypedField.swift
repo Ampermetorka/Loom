@@ -51,6 +51,16 @@ final class TypedField {
     func caret(_ offset: Int) throws -> CGRect { try caret(offset..<offset) }
 
     func select(_ range: Range<Int>) { screen.edit(3, session: session, range: shown(range), text: "", selected: nil) }
+
+    func rows() throws -> [(start: Int, top: CGFloat)] {
+        var offset = 0, rows = [(start: 0, top: try caret(0).minY)]
+        for letter in edit.text {
+            offset += letter.utf16.count
+            let top = try caret(offset).minY
+            if top > rows[rows.count - 1].top + 1 { rows.append((offset, top)) }
+        }
+        return rows
+    }
 }
 
 extension TypedField {
@@ -71,8 +81,8 @@ extension TypedField {
 extension Screen {
     var typing: TypedField? { TypedField(self) }
 
-    func fieldBlock(_ e: Element) -> TextBlock {
-        let sides = Field.sides(e, type)
-        return Field.block(e, type, width: e.frame.width - sides.leading - sides.trailing, text: painter.texts.text(e))
+    func fieldFont(_ e: Element) -> (ascent: CGFloat, descent: CGFloat, line: LoomFieldLine) {
+        let metrics = type.shaper.metrics(type.palette.face(e.effectiveFont)), ascent = CGFloat(metrics.ascent), descent = CGFloat(metrics.descent)
+        return (ascent, descent, LoomFieldLine(ascent: ascent, descent: descent))
     }
 }

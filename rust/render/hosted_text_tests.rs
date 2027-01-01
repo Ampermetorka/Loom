@@ -3,7 +3,7 @@ use crate::desktop::text::tests as engine;
 use std::{mem, sync::Mutex};
 
 const PAGE: [f64; 2] = [400., 900.];
-const TEXTS: [u32; 6] = [0, 8, 10, 14, 22, 23];
+const TEXTS: [u32; 9] = [0, 8, 10, 14, 19, 20, 22, 23, 25];
 
 static ASKED: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 static LETTERS: Mutex<Vec<u8>> = Mutex::new(Vec::new());
@@ -14,6 +14,9 @@ extern "C" fn changed() {}
 
 extern "C" fn app(page: u64, kind: u32, request: u64, length: usize) {
     ASKED.lock().unwrap().push(kind);
+    if matches!(kind, 6 | 27) {
+        return;
+    }
     if kind == 13 {
         let mut name = vec![0; length];
         assert!(loom_bridge::loom_bridge_read(request, name.as_mut_ptr(), length));
@@ -60,10 +63,14 @@ fn asked_texts() -> usize {
 }
 
 pub(super) fn places(page: &Page) -> Vec<[f64; 4]> {
+    frames_of(page, loom_render::Kind::Text)
+}
+
+fn frames_of(page: &Page, kind: loom_render::Kind) -> Vec<[f64; 4]> {
     loom_bridge::with_page_snapshot(page.id, |shown| {
         let items = shown.session.instances().iter().enumerate();
         items
-            .filter(|(_, item)| item.kind == loom_render::Kind::Text as u8)
+            .filter(|(_, item)| item.kind == kind as u8)
             .map(|(index, _)| {
                 let frame = shown.layout.shifted_frame(shown.layout.element(index).unwrap());
                 [frame.x, frame.y, frame.width, frame.height]
@@ -254,6 +261,81 @@ fn the_titles_of_segments_are_measured_where_they_are_drawn() {
     let _guard = exclusive();
     let page = opened(r#"VStack { Segments(titles: ["One", "Two hundred"], selected: 0) Text("Below") }"#, vec![0]);
     assert!(!places(&page).is_empty());
+    assert_eq!(asked_texts(), 0);
+}
+
+#[test]
+fn a_page_answers_a_press_on_its_link_and_its_spoiler_itself() {
+    let _guard = exclusive();
+    let (mut page, [x, y, width, height]) = words_page(
+        r#"Text("see [the link](https://example.com)").markdown().onLink { emit("open", url) }
+        Text(spans: [["text": "hidden words", "spoiler": true]]).selectable()"#,
+    );
+    page.click([x + 2., y + height / 2.]);
+    assert!(page.calls.is_empty());
+    page.click([x + width - 3., y + height / 2.]);
+    assert_eq!(page.calls, ["open https://example.com"]);
+    let covered = inside(&mut page, 1, 0.5);
+    select_in(&mut page, 1, covered, 3, None, None).unwrap();
+    assert_eq!(copied(&page), "");
+    page.click(covered);
+    page.frame(5.);
+    select_in(&mut page, 1, covered, 3, None, None).unwrap();
+    assert_eq!(copied(&page), "hidden words");
+    assert_eq!(asked_texts(), 0);
+}
+
+#[test]
+fn a_page_knows_where_its_letters_stand() {
+    let _guard = exclusive();
+    let page = opened(r#"Physics { Text("Hi you").letters().id("word") }.frame(width: 200, height: 100)"#, vec![0]);
+    let [_, _, width, height] = places(&page)[0];
+    let letters = loom_bridge::with_page_snapshot(page.id, |shown| {
+        let at = shown.session.instances().iter().position(|item| item.kind == loom_render::Kind::Text as u8).unwrap();
+        let text = shown.layout.physical_letters(shown.layout.element(at).unwrap());
+        text.map(|text| text.letters.iter().map(|letter| (letter.units.clone(), letter.frame)).collect::<Vec<_>>())
+    }).unwrap().unwrap_or_default();
+    assert_eq!(letters.iter().map(|(units, _)| units.start).collect::<Vec<_>>(), [0, 1, 3, 4, 5]);
+    let mut end = 0.;
+    for (_, frame) in letters {
+        assert!(frame.x >= end && frame.width > 0. && frame.height <= height, "{frame:?}");
+        end = frame.x + frame.width;
+    }
+    assert!((end - width).abs() <= 1., "{end} {width}");
+    assert_eq!(asked_texts(), 0);
+}
+
+#[test]
+fn a_hint_that_starts_with_a_dot_has_no_room_for_a_password() {
+    let _guard = exclusive();
+    let page = opened(r#"state name = ""
+        state word = "one"
+        VStack {
+            TextField("• abc def ghi", text: $name).placeholderLines(3).frame(width: 110)
+            TextField("• abc def ghi", text: $name).secure().placeholderLines(3).frame(width: 110)
+            TextField("• abc def ghi", text: $word).secure().placeholderLines(3).frame(width: 110)
+        }"#, vec![0]);
+    let fields = frames_of(&page, loom_render::Kind::TextField);
+    assert_eq!(fields.iter().map(|field| field[3]).collect::<Vec<_>>(), [28.; 3]);
+}
+
+#[test]
+fn a_page_sizes_and_aligns_its_fields_itself() {
+    use loom_render::Kind::{TextField, TokenField};
+    let _guard = exclusive();
+    let page = opened(r#"state name = ""
+        state note = "one\ntwo\nthree"
+        VStack {
+            HStack(alignment: .firstBaseline) { Text("Name") TextField("Name", text: $name).frame(width: 90) }
+            TextField("Note", text: $note).lineLimit(2).frame(width: 200)
+            TextField("Note", text: $note).lineLimit(5).frame(width: 200)
+            TextField("one two three four", text: $name).placeholderLines(3).frame(width: 60)
+            TokenField("To", text: $name, tokens: [["id": 1, "title": "Christopher"], ["id": 2, "title": "Alexander"]]).frame(width: 150)
+        }"#, vec![0]);
+    let fields = frames_of(&page, TextField);
+    assert_eq!(places(&page)[0][1] - fields[0][1], 5.);
+    assert_eq!(fields.iter().map(|field| field[3]).collect::<Vec<_>>(), [28., 42., 57., 57.]);
+    assert_eq!(frames_of(&page, TokenField)[0][3], 82.);
     assert_eq!(asked_texts(), 0);
 }
 

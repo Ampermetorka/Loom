@@ -586,10 +586,16 @@ fn titles_that_do_not_fit_scroll_under_the_pointer_in_one_of_two_strips() {
     }
 }
 
-fn chip(app: &App, field: u32, id: i64, removed: &[Input<'_>]) -> Option<[f64; 4]> {
-    let found = rects(&app.ask(&[Text("tokenRect"), List(&app.way(field)), Int(id), List(removed)]).unwrap());
+fn chip(app: &App, field: u32, id: i64) -> Option<[f64; 4]> {
+    let found = rects(&app.ask(&[Text("tokenRect"), List(&app.way(field)), Int(id)]).unwrap());
     assert!(found.len() < 2);
     found.first().copied()
+}
+
+fn chip_at(app: &App, field: u32, [x, y]: [f64; 2]) -> Option<(i64, bool)> {
+    let reply = app.ask(&[Text("tokenAt"), List(&app.way(field)), Double(x), Double(y)]).unwrap();
+    let (&clears, id) = reply.split_first()?;
+    Some((i64::from_le_bytes(id.try_into().unwrap()), clears == 1))
 }
 
 #[test]
@@ -609,19 +615,24 @@ fn a_recipient_is_found_whole_in_one_of_two_scrolled_fields() {
         let (other, field) = (app.named("to7"), app.named("to42"));
         let x = if flags == 0 { 11. } else { 36. };
         let first = [x, 10., 49., 22.];
-        assert_eq!(chip(&app, field, FIRST, &[]), Some(first));
-        assert_eq!(chip(&app, field, 0, &[]), None);
-        assert_eq!(chip(&app, other, FIRST, &[]), Some(first));
+        assert_eq!(chip(&app, field, FIRST), Some(first));
+        assert_eq!(chip(&app, field, 0), None);
+        assert_eq!(chip(&app, other, FIRST), Some(first));
         let middle = if flags == 0 { 168. } else { 72. };
         let turn = [Int(3), Double(middle), Double(60.), Double(0.), Double(-18.), Int(0), Int(0), Bool(true), Int(0), Bool(true)];
         let rules = [List(&[Int(9), Bool(false), Bool(false)]), List(&[Int(24), Bool(false)]), List(&[Int(23), Bool(true)])];
         app.input(&[Double(middle), Double(60.), Int(0)], &[&rules[..], &[List(&turn)]].concat());
         let moved = [x, -8., 49., 22.];
-        assert_eq!(chip(&app, field, FIRST, &[]), Some(moved));
-        assert_eq!(chip(&app, other, FIRST, &[]), Some(first));
+        assert_eq!(chip(&app, field, FIRST), Some(moved));
+        assert_eq!(chip(&app, other, FIRST), Some(first));
         app.draw(1.1);
-        assert_eq!(chip(&app, field, FIRST, &[]), Some(moved));
-        assert_eq!(chip(&app, field, FIRST + 1, &[]), Some([x, 18., 49., 22.]));
+        assert_eq!(chip(&app, field, FIRST), Some(moved));
+        assert_eq!(chip(&app, field, FIRST + 1), Some([x, 18., 49., 22.]));
+        let clear = if flags == 0 { x + 34.5 } else { x + 14.5 };
+        assert_eq!(chip_at(&app, field, [x + 24., 29.]), Some((FIRST + 1, false)));
+        assert_eq!(chip_at(&app, field, [clear, 29.]), Some((FIRST + 1, true)));
+        assert_eq!(chip_at(&app, other, [clear, 21.]), Some((FIRST, true)));
+        assert_eq!(chip_at(&app, field, [x + 24., 16.]), None);
     }
 }
 
@@ -634,14 +645,27 @@ fn the_second_of_two_chips_with_one_id_is_found_when_the_first_was_removed() {
     "#, LISTS, 0, 30);
     let field = app.named("people");
     let first = [5., 4., 59., 22.];
-    assert_eq!(chip(&app, field, 7, &[]), Some(first));
+    assert_eq!(chip(&app, field, 7), Some(first));
     let clear = [first[0] + first[2] - 14.5, first[1] + first[3] / 2.];
     let at = [Double(clear[0]), Double(clear[1]), Int(0), Bool(true)];
     app.input(&at, &[List(&[Int(0), at[0], at[1], Int(1)])]);
     let reply = app.input(&at, &[List(&[Int(1), at[0], at[1], Null, Bool(false), Int(1)])]);
     let said = [&word("remove")[..], &1u32.to_le_bytes(), &written(Int(7))].concat();
     assert_eq!(reply.windows(said.len()).filter(|part| *part == said).count(), 1);
-    assert_eq!(chip(&app, field, 7, &[Int(0)]), Some([first[0] + first[2] + 5., 4., 49., 22.]));
+    assert_eq!(chip(&app, field, 7), Some([first[0] + first[2] + 5., 4., 49., 22.]));
+    assert_eq!(chip_at(&app, field, clear), None);
+}
+
+#[test]
+fn a_press_on_a_protected_chip_is_found_without_its_id() {
+    let app = App::open(r#"
+        state query = ""
+        VStack { TokenField("To", text: $query, tokens: [["id": 7, "title": "Ann"]]).frame(width: 220, height: 44).id("people") }.preventsCapture()
+    "#, LISTS, 0, 30);
+    let field = app.named("people");
+    let [x, y, width, height] = chip(&app, field, 7).unwrap();
+    let at = |x| app.ask(&[Text("tokenAt"), List(&app.way(field)), Double(x), Double(y + height / 2.)]).unwrap();
+    assert_eq!([at(x + 10.), at(x + width - 14.5), at(x + width + 20.)], [vec![0], vec![1], vec![]]);
 }
 
 #[derive(Debug, PartialEq)]

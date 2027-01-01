@@ -41,8 +41,6 @@ package protocol LoomRustMeasurer: TextMeasurer {
 
 package protocol LoomHostLinkMeasurer: TextMeasurer {
     var secrets: [String: String] { get }
-    func hostedControl(_ element: Element, maxWidth: CGFloat) -> CGSize?
-    func hostedLetters(_ element: Element, _ bytes: [Int]) -> [Value]
     func hostedParts(_ element: Element, in area: CGRect, actions: Bool) -> [Value]
     func hostedHit(_ element: Element, at point: CGPoint) -> [Value]
 }
@@ -51,8 +49,7 @@ package extension TextMeasurer {
     func pageMeasurement(_ kind: UInt32, _ request: LoomRustReader) -> [UInt8]? {
         if ![5, 6, 27].contains(kind), let host = self as? LoomRustMeasurer { return host.pageMeasurement(kind == 22 ? 0 : kind, request) }
         var request = request
-        let area = [19, 20, 25, 26].contains(kind) ? request.rect() : nil
-        let ranges = kind == 25 ? request.counts() : nil
+        let area = [19, 20, 26].contains(kind) ? request.rect() : nil
         let width = kind == 1 || area != nil ? 0 : request.double()
         guard let width, (kind != 0 && kind != 22) || request.integer(8) != nil else { return nil }
         let height = kind == 5 ? request.double() : nil
@@ -68,15 +65,11 @@ package extension TextMeasurer {
             return out
         case 1: return LoomRustPacket.size(imageSize(item))
         case 5: return mediaSize(item, offered: CGSize(width: width, height: height ?? 0)).map(LoomRustPacket.size)
-        case 6: return measureControl(item, maxWidth: limit).map(LoomRustPacket.size)
-        case 27: return ((self as? LoomHostLinkMeasurer)?.hostedControl ?? measureControl)(item, limit).map(LoomRustPacket.size)
+        case 6, 27: return measureControl(item, maxWidth: limit).map(LoomRustPacket.size)
         case 10:
             if item.kind != .textField { _ = measureText(item, maxWidth: .greatestFiniteMagnitude) }
             let baseline = item.kind == .textField ? fieldBaseline(item, height: limit) : firstBaseline(item)
             return baseline.map { LoomRustPacket.size(CGSize(width: 0, height: $0)) }
-        case 25:
-            guard area != nil, let ranges, ranges.count.isMultiple(of: 2), let host = self as? LoomHostLinkMeasurer else { return nil }
-            return LoomRustPacket(.list(host.hostedLetters(item, ranges))).bytes
         case 19, 20, 26:
             guard let area, let host = self as? LoomHostLinkMeasurer else { return nil }
             let parts = kind == 19 ? host.hostedHit(item, at: area.origin) : host.hostedParts(item, in: area, actions: kind == 26)

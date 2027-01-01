@@ -194,7 +194,7 @@ fn a_pressed_person_of_a_token_field_is_picked_by_the_pointer_request() {
         let identity = loom_runtime::identity::InstanceId(stage.identity("to"));
         let (field, chip) = stage.page(|live| {
             let layout = live.page.snapshot().unwrap().layout;
-            (layout.shifted_frame(element), layout.token_rect(identity, 2, &[]).unwrap())
+            (layout.shifted_frame(element), layout.token_rect(identity, 2).unwrap())
         });
         let place = usize::from(focused_before == "to");
         super::interaction::tests::type_field(stage.id, loom_runtime::controls::typing::Typed::Focus(Some(place), None));
@@ -235,7 +235,7 @@ fn a_click_on_a_person_leaves_the_host_the_text_of_the_field_left() {
             let identity = loom_runtime::identity::InstanceId(stage.identity("to"));
             let (field, chip) = stage.page(|live| {
                 let layout = live.page.snapshot().unwrap().layout;
-                (layout.shifted_frame(element), layout.token_rect(identity, 2, &[]).unwrap())
+                (layout.shifted_frame(element), layout.token_rect(identity, 2).unwrap())
             });
             super::interaction::tests::type_field(stage.id, Typed::Focus(Some(place), None));
             let end = typed.len();

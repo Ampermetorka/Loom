@@ -13,7 +13,6 @@ final class FieldAffixTests: DesktopTextTestCase {
         let field: TypedField
         let element: Element
 
-        var block: TextBlock { screen.fieldBlock(element) }
         var area: CGRect { CGRect(x: 10, y: 0, width: element.frame.width - 20, height: element.frame.height) }
 
         func caret(_ range: Range<Int>) throws -> CGRect {
@@ -44,7 +43,7 @@ final class FieldAffixTests: DesktopTextTestCase {
     }
 
     private func width(_ text: String, in opened: Opened) -> Double {
-        Double(opened.screen.type.line(text, TokenList.face(opened.element, opened.screen.type.palette), Ink(0, 0, 0)).size.width)
+        Double(opened.screen.type.line(text, opened.screen.type.palette.face(opened.element.effectiveFont), Ink(0, 0, 0)).size.width)
     }
 
     func testALongTextShowsThePrefixAtItsStartAndTheSuffixAtItsEnd() throws {

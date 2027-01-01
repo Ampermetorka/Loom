@@ -1331,7 +1331,8 @@ impl Measurements {
 impl Measurements {
     fn own_press(&self, spot: &TextSpot, session: &Session<'_>) -> Option<Option<TextPress>> {
         let host = self.hosted.as_ref()?;
-        Some((host.own_spots()?.press)(host, spot.clone(), session))
+        let (spots, _fonts) = host.own_spots(host.measures(spot.instance, session))?;
+        Some((spots.press)(host, spot.clone(), session))
     }
 
     fn covered(&mut self, spot: &TextSpot, session: &Session<'_>) -> bool {
@@ -1397,7 +1398,7 @@ impl TextHost for Measurements {
     fn shown_text(&mut self, spot: TextSpot, session: &Session<'_>) -> Option<loom_runtime::layout::page::ShownText> {
         use loom_runtime::layout::page::{ShownLetter, ShownText};
         let host = self.hosted.as_mut()?;
-        if let Some(spots) = host.own_spots() {
+        if let Some((spots, _fonts)) = host.own_spots(host.measures_texts()) {
             return (spots.shown)(host, spot, session);
         }
         let area = spot.inner;
@@ -1461,7 +1462,7 @@ impl TextHost for Measurements {
     }
 
     fn link_frames(&mut self, spot: TextSpot, links: &[TextLink], session: &Session<'_>) -> Vec<Option<loom_runtime::model::Frame>> {
-        if let Some(host) = &self.hosted && let Some(spots) = host.own_spots() {
+        if let Some(host) = &self.hosted && let Some((spots, _fonts)) = host.own_spots(host.measures(spot.instance, session)) {
             return (spots.links)(host, spot, session, links).unwrap_or_else(|| vec![None; links.len()]);
         }
         let asker = self.hosted.as_ref().map(|host| &host.asker);
@@ -1511,9 +1512,10 @@ impl TextHost for Measurements {
     fn field_prompt(&mut self, item: TextItem<'_>, width: f64, session: &loom_runtime::session::Session<'_>, props: &[EvaluatedProperty]) -> Option<TextAnswer> {
         use loom_runtime::layout::tree::Kind;
         if let Some(host) = &self.hosted
-            && let Some(Kind::TextField | Kind::TokenField) = Kind::from_code(session.instances().get(item.instance as usize)?.kind)
+            && Kind::from_code(session.instances().get(item.instance as usize)?.kind) == Some(Kind::TextField)
         {
-            return (host.own_spots()?.field)(item, width, session, props);
+            let (spots, _fonts) = host.own_spots(host.measures_texts())?;
+            return (spots.field)(item, width, session, props);
         }
         Some(self.styled_text(item, width, session.values(), props))
     }
@@ -1581,10 +1583,11 @@ impl TextHost for Measurements {
     }
 
     fn field_baseline(&mut self, session: &Session<'_>, instance: u32, height: f64) -> Option<f64> {
-        if let Some(spots) = self.hosted.as_ref()?.own_spots() {
+        let host = self.hosted.as_mut()?;
+        if let Some((spots, _fonts)) = host.own_spots(host.measures_texts()) {
             return (spots.field_baseline)(session, instance, height);
         }
-        Some(self.hosted.as_mut()?.control_metric(host::BASELINE, instance, height, session)?.height)
+        Some(host.control_metric(host::BASELINE, instance, height, session)?.height)
     }
 
     fn text_broke(&mut self, id: InstanceId) -> Option<bool> {

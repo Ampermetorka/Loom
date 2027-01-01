@@ -1,4 +1,4 @@
-use super::field_style::FieldStyle;
+use super::field_style::{FieldHost, FieldStyle};
 use crate::builtins::text::{starts_right_to_left, strong_direction};
 use crate::display::{Display, DisplayLayer, Op, Rgba};
 use crate::layout::{
@@ -71,6 +71,7 @@ pub(crate) fn measure_field(
     bound: String,
     max_width: f64,
     padding: Insets,
+    fields: FieldHost,
     host: &mut impl TextHost,
 ) -> Option<Size> {
     let values = session.values();
@@ -96,25 +97,38 @@ pub(crate) fn measure_field(
     } else {
         200.
     };
-    let inner = (width + padding.horizontal() - padding.leading.max(10.) - 10.).max(1.);
-    let mut high = |text: &str, line_limit| {
+    let style = FieldStyle {
+        kind: Kind::TextField,
+        rtl: false,
+        align: Align::Start,
+        line_limit: limit,
+        placeholder_lines: hint_limit,
+        has_placeholder: !hint.is_empty(),
+        leading_padding: padding.leading,
+    };
+    let frame = Size { width: width + padding.horizontal(), height: 0. };
+    let inner = style.plain_area(frame, fields).width.max(1.);
+    let secure = values.truth(get(SECURE).unwrap_or(Value::Null)).ok()?;
+    let hint_props: Vec<_> = props.iter().filter(|p| !secure || p.key != SECURE).copied().collect();
+    let affix = |key| if secure { "" } else { text(key) };
+    let prefix = affix(PREFIX);
+    let value = if secure { mask(&bound).ok()? } else { bound };
+    let mut high = |text: &str, line_limit, props: &[EvaluatedProperty]| {
         let item = TextItem { text, line_limit, instance };
         Some(host.field_prompt(item, inner, session, props)?.size.height)
     };
     let mut height = 0_f64;
-    if limit > 1 {
-        let secure = values.truth(get(SECURE).unwrap_or(Value::Null)).ok()?;
-        let affix = |key| if secure { "" } else { text(key) };
-        let mut label = affix(PREFIX).to_owned();
-        label.push_str(&if secure { mask(&bound).ok()? } else { bound });
-        label.push_str(if label.is_empty() { hint } else { affix(SUFFIX) });
-        if label.is_empty() || label.ends_with(LINE_BREAKS) {
+    if !prefix.is_empty() || !value.is_empty() {
+        let mut label = [prefix, &value, affix(SUFFIX)].concat();
+        if label.ends_with(LINE_BREAKS) {
             label.push('\u{200b}');
         }
-        height = high(&label, limit)?;
+        height = high(&label, limit.max(1), props)?;
+    } else if !wraps_hint {
+        height = high(if hint.is_empty() { "\u{200b}" } else { hint }, limit, &hint_props)?;
     }
-    if wraps_hint {
-        height = height.max(high(hint, hint_limit)?);
+    if wraps_hint && prefix.is_empty() {
+        height = height.max(high(hint, hint_limit, &hint_props)?);
     }
     Some(Size {
         width,
@@ -127,9 +141,9 @@ pub const LINE_BREAKS: [char; 7] = [
 ];
 
 impl FieldLines {
-    pub fn measured_placeholder(kind: u8, limit: i64) -> Option<Self> {
+    pub fn measured_label(kind: u8, limit: i64, masked: bool) -> Option<Self> {
         (Kind::from_code(kind) == Some(Kind::TextField)).then_some(Self {
-            masked: false,
+            masked,
             kind: Kind::TextField,
             multiline: false,
             placeholder_limit: Some(limit),
@@ -689,9 +703,9 @@ mod tests {
         );
         assert_eq!(field_height(13.), 28.);
         assert_eq!(field_height(32.25), 45.);
-        let lines = FieldLines::measured_placeholder(Kind::TextField as u8, 0).unwrap();
+        let lines = FieldLines::measured_label(Kind::TextField as u8, 0, false).unwrap();
         assert_eq!(lines.limit(), usize::MAX);
-        assert!(FieldLines::measured_placeholder(Kind::Text as u8, 2).is_none());
+        assert!(FieldLines::measured_label(Kind::Text as u8, 2, false).is_none());
     }
 
     #[test]

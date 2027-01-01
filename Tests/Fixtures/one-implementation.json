@@ -28,7 +28,6 @@
     "CursorName.swift": "cursors of the host",
     "DesktopStage.swift": "shows the windows of LoomUI",
     "DragPicture.swift": "picture of a view that is dragged out",
-    "DrawingWatch.swift": "--drive --motion: frames of the views",
     "ElementLayer.swift": "layers of an element",
     "ElementPictures.swift": "BGRA conversion for stored picture pixels",
     "ElementTap.swift": "--tap and --element",
@@ -101,7 +100,6 @@
     "PointerLock.swift",
     "PointerLook.swift",
     "PressFades.swift",
-    "PressScales.swift",
     "Quotes.swift",
     "RaisedLayer.swift",
     "RowMoves.swift",
@@ -126,7 +124,6 @@
     "TextSelection.swift",
     "ThemeReader.swift",
     "ToggleInput.swift",
-    "Tokens.swift",
     "Tooltips.swift",
     "Wallpaper.swift",
     "EditorAccess.swift"

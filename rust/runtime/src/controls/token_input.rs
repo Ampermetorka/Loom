@@ -121,62 +121,6 @@ fn part_for(previous: Option<u32>, last: &mut u32) -> u32 {
     })
 }
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct PreviousPart {
-    pub id: i64,
-    pub part: u32,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Label {
-    pub id: i64,
-    pub width: f64,
-    pub height: f64,
-}
-
-pub struct Strip {
-    pub input: Frame,
-    pub height: f64,
-    pub last: u32,
-    pub added: bool,
-}
-
-pub fn render_strip(
-    previous: &[PreviousPart],
-    labels: &[Label],
-    mut last: u32,
-    width: f64,
-    mirrored: bool,
-    mut place: impl FnMut(usize, u32, Frame, Frame, Frame),
-) -> Strip {
-    let mut occurrences = HashMap::with_capacity(previous.len().max(labels.len()));
-    let mut parts = HashMap::with_capacity(previous.len());
-    for token in previous {
-        parts.insert(next_key(token.id, &mut occurrences), token.part);
-    }
-    occurrences.clear();
-    let widths: Vec<_> = labels.iter().map(|label| label.width + tokens::CHROME).collect();
-    let flow = tokens::flow(&widths, width, false);
-    let mut added = false;
-    for (i, (label, at)) in labels.iter().zip(flow.origins).enumerate() {
-        let key = next_key(label.id, &mut occurrences);
-        let previous = parts.get(&key).copied();
-        added |= key.part == 1 && previous.is_none();
-        let part = part_for(previous, &mut last);
-        let title = Point { x: label.width, y: label.height };
-        let chip = tokens::chip(title, Point { x: 13., y: 13. }, false);
-        let placed = |local: Frame| {
-            let x = at.x + local.x;
-            Frame { x: if mirrored { width - (x + local.width) } else { x }, y: at.y + local.y, ..local }
-        };
-        let frame = placed(Frame { width: chip.size.x, height: chip.size.y, ..Frame::default() });
-        place(i, part, frame, placed(chip.title), placed(chip.clear));
-    }
-    Strip { input: tokens::input(flow.end, width, 0., mirrored), height: flow.height, last, added }
-}
-
 pub fn scroll(height: f64, padding: f64, visible: f64, offset: f64) -> (f64, f64) {
     let overflow = (height + padding - visible).max(0.);
     (offset.clamp(0., overflow), overflow)
@@ -526,11 +470,9 @@ impl PageLayout {
         Point { x: padding.leading, y: padding.top - self.token_scroll(e, places.height).0 }
     }
 
-    pub fn token_rect(&self, field: InstanceId, id: i64, removed: &[usize]) -> Option<Frame> {
+    pub fn token_rect(&self, field: InstanceId, id: i64) -> Option<Frame> {
         let places = self.tokens.places.get(&field)?;
-        let index = places.keys.iter().enumerate().find(|&(i, &key)| {
-            key.id == id && !removed.contains(&i) && !self.tokens.removed.contains(&(field, key))
-        })?.0;
+        let index = places.keys.iter().position(|&key| key.id == id && !self.tokens.removed.contains(&(field, key)))?;
         let frame = *places.chips.get(index)?;
         let origin = self.token_origin(self.live(field)?, places);
         Some(Frame { x: frame.x + origin.x, y: frame.y + origin.y, ..frame })
@@ -763,55 +705,6 @@ pub(super) fn route(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn renderer_reuses_parts_by_occurrence_and_detects_only_new_ids() {
-        let prior = [
-            PreviousPart { id: 8, part: 31 },
-            PreviousPart { id: -5, part: 4 },
-            PreviousPart { id: 8, part: 12 },
-        ];
-        for (ids, expected, added) in [
-            ([-5, 8, 8, 8], [4, 31, 12, 1], false),
-            ([8, 10, 8, -5], [31, 1, 12, 4], true),
-        ] {
-            let labels = ids.map(|id| Label { id, width: 14., height: 12. });
-            let mut parts = Vec::new();
-            let strip = render_strip(&prior, &labels, u32::MAX, 125., false, |_, part, _, _, _| parts.push(part));
-            assert_eq!(parts, expected);
-            assert_eq!((strip.last, strip.added), (1, added));
-        }
-        let empty = render_strip(&prior, &[], 31, 6., true, |_, _, _, _, _| unreachable!());
-        assert_eq!((empty.last, empty.added, empty.height), (31, false, 30.));
-        assert_eq!(empty.input, Frame { x: -4., y: 4., width: 0., height: 22. });
-    }
-
-    #[test]
-    fn renderer_places_wrapped_chips_labels_and_clear_buttons_at_three_scales() {
-        for scale in [1_f64, 1.5, 2.] {
-            let measured = (20.4 * scale).round() / scale;
-            let labels = [
-                Label { id: 10, width: measured, height: 13. },
-                Label { id: 11, width: 36., height: 14. },
-                Label { id: 12, width: 12., height: 15. },
-            ];
-            for rtl in [false, true] {
-                let expected = |x: f64, y: f64, width: f64, height: f64| Frame {
-                    x: if rtl { 180. - (x + width) } else { x }, y, width, height,
-                };
-                let strip = render_strip(&[], &labels, 0, 180., rtl, |i, part, chip, title, clear| {
-                    let (x, y, dy) = [(5., 4., 5.), (44. + measured, 4., 4.), (5., 30., 4.)][i];
-                    let label = labels[i];
-                    assert_eq!(part, i as u32 + 1);
-                    assert_eq!(chip, expected(x, y, label.width + 34., 22.));
-                    assert_eq!(title, expected(x + 9., y + dy, label.width, label.height));
-                    assert_eq!(clear, expected(x + (label.width + 34. - 8. - 13.), y + 4.5, 13., 13.));
-                });
-                assert_eq!(strip.input, expected(61., 30., 114., 22.));
-                assert_eq!((strip.last, strip.added, strip.height), (3, true, 56.));
-            }
-        }
-    }
 
     #[test]
     fn renderer_scroll_and_direction_preserve_editor_boundaries() {

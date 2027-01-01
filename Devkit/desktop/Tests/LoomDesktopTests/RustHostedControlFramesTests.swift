@@ -113,9 +113,7 @@ final class RustHostedControlFramesTests: DesktopStageTextTestCase {
             draw(screen)
             let field = try XCTUnwrap(view.element(id: "to42")), other = try XCTUnwrap(view.element(id: "to7"))
             let bounds = view.rect(of: field), id: Int64 = 4294967296
-            let layout = field.textLayout
             let first = try XCTUnwrap(view.tokenRect(field, token: id))
-            XCTAssertTrue(field.textLayout === layout)
             XCTAssertEqual(rtl ? bounds.maxX - first.maxX : first.minX - bounds.minX, 11)
             XCTAssertEqual(first.minY - bounds.minY, 10)
             XCTAssertEqual(first.height, 22)

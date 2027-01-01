@@ -112,7 +112,6 @@ public final class Painter {
         }
         let made = Look(e, type.looks)
         if kept == nil || kept is Look { e.renderObject = made }
-        if e.kind == .tokenField { made.fieldContent = (kept as? Look)?.fieldContent }
         return made
     }
 

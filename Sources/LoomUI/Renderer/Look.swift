@@ -6,7 +6,6 @@ public final class Look {
     let palette: Int
     let draws: Bool
     let hasMatrix: Bool
-    var fieldContent: AnyObject?
     let scrollPath: LoomScrollPath?
 
     init(_ e: Element, _ generation: Int) {

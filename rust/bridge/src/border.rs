@@ -3578,50 +3578,6 @@ mod field_edit {
     }
 }
 
-mod token_renderer {
-    use super::{ControlRect, Number, fill_from_two, guard, readable_empty};
-    use loom_runtime::controls::token_input::{self, Label, PreviousPart};
-
-    #[repr(C)]
-    #[derive(Clone, Copy, Default)]
-    struct Slot {
-        part: u32,
-        frame: ControlRect,
-        title: ControlRect,
-        clear: ControlRect,
-    }
-
-    numbers!(PreviousPart Label Slot);
-
-    #[repr(C)]
-    #[derive(Default)]
-    struct Strip {
-        input: ControlRect,
-        height: f64,
-        last: u32,
-        added: bool,
-    }
-
-    control_calls! {
-        fn loom_chip_strip(previous: *const PreviousPart, before: usize, labels: *const Label, count: usize,
-                           last: u32, width: f64, mirrored: bool, output: *mut Slot, capacity: usize)
-            -> Strip = Strip::default(), {
-                if capacity != count { return Strip::default(); }
-                let mut strip = Strip::default();
-                let out = if count == 0 { std::ptr::NonNull::dangling().as_ptr() } else { output };
-                fill_from_two((readable_empty(previous, before), before), (readable_empty(labels, count), count),
-                              (out, capacity), |previous, labels, output| {
-                    let placed = token_input::render_strip(previous, labels, last, width, mirrored, |i, part, frame, title, clear| {
-                        output[i] = Slot { part, frame: frame.into(), title: title.into(), clear: clear.into() };
-                    });
-                    strip = Strip { input: placed.input.into(), height: placed.height, last: placed.last, added: placed.added };
-                    true
-                });
-                strip
-            };
-    }
-}
-
 use loom_runtime::span_storage::{SpanFields, span_plan};
 
 numbers!(SpanFields);

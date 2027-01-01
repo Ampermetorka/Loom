@@ -368,13 +368,11 @@ pub fn input(end: Point, width: f64, y: f64, rtl: bool) -> Frame {
 
 pub(crate) fn measure(
     session: &crate::session::Session<'_>,
-    instance: u32,
     props: &[crate::session::EvaluatedProperty],
     width: f64,
     native: bool,
     host: &mut impl crate::layout::page::TextHost,
 ) -> Option<crate::layout::box_model::Size> {
-    use crate::layout::{box_model::Size, page::TextItem};
     let steps = props
         .iter()
         .rev()
@@ -382,24 +380,14 @@ pub(crate) fn measure(
         .value;
     let values = session.values();
     let tokens = read(values, steps).ok()?;
+    let room = if native { width - 40. } else { (width - 10. - CHROME).max(0.) };
     let mut widths = Vec::with_capacity(tokens.len());
     for item in tokens {
-        let text = values.text(item.ok()?.title).ok()?;
-        let shown = if native {
-            let text = self::title(&text);
-            let text = if text.is_empty() { "\u{200b}" } else { &text };
-            host.line_size(text, 14., 400., Some(width - 40.))?.width
-        } else {
-            let item = TextItem {
-                text: &text,
-                line_limit: 1,
-                instance,
-            };
-            host.field_prompt(item, width, session, props)?.size.width
-        };
-        widths.push(shown.min(width - 40.) + CHROME);
+        let text = title(&values.text(item.ok()?.title).ok()?);
+        let text = if text.is_empty() { "\u{200b}" } else { &text };
+        widths.push(host.line_size(text, 14., 400., Some(room))?.width.min(room) + CHROME);
     }
-    Some(Size {
+    Some(crate::layout::box_model::Size {
         width,
         height: flow(&widths, width, true).height.min(108.),
     })

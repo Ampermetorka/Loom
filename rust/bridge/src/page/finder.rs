@@ -244,7 +244,7 @@ impl LivePage {
         let (session, layout) = (snapshot.session, snapshot.layout);
         let mut walk = leaves(session, layout, 0, false, &[])?;
         name_rows(&snapshot, &self.find.searches, &mut walk.leaves)?;
-        let draws_itself = self.metrics.hosted.as_ref()?.own_spots().is_some();
+        let draws_itself = self.metrics.hosted.as_ref()?.own_spots(false).is_some();
         let mut readings = Vec::with_capacity(walk.leaves.len());
         let finder = self.finder.as_mut()?;
         let (query, mut old) = (&finder.query, std::mem::take(&mut finder.answers));

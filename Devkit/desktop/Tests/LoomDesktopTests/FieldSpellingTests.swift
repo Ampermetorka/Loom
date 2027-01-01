@@ -193,8 +193,9 @@ final class FieldSpellingTests: DesktopTextTestCase {
         draw(screen)
         XCTAssertTrue(screen.focus(on: "name"))
         draw(screen)
-        let field = try XCTUnwrap(screen.typing)
-        XCTAssertGreaterThan(try screen.fieldBlock(XCTUnwrap(field.element)).lines, 8)
+        let field = try XCTUnwrap(screen.typing), tall = try Screen(document: LoomCompiler.compile(source.replacingOccurrences(of: ", height: 40", with: "")), title: "", size: size, state: [:])
+        draw(tall)
+        XCTAssertGreaterThan(try XCTUnwrap(tall.element(withId: "name")).frame.height, 8 * 16 + 12)
         XCTAssertEqual(try XCTUnwrap(field.spelled).seen, 0..<0)
         var frames = 0
         Screen.speller?.onChange = { frames += 1 }

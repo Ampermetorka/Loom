@@ -250,10 +250,7 @@ extension Screen: LoomWordSurface {
     public func picture(of element: Element, scale: CGFloat) -> LoomPixelImage? { picture(of: element, in: element.frame, over: nil, scale: scale).image }
 
     public func tokenRect(_ element: Element, token id: Int64) -> CGRect? {
-        guard element.kind == .tokenField else { return nil }
-        if drawsRustPage { return hostedPage?.tokenRect(element, token: id) }
-        let list = type.tokens(element), origin = list.origin(element)
-        return list.tokens.first { Int64($0.id) == id && !list.removed.contains($0.part) }?.frame.offsetBy(dx: origin.x, dy: origin.y)
+        element.kind == .tokenField ? hostedPage?.tokenRect(element, token: id) : nil
     }
 
     public func picture(of element: Element, in frame: CGRect, scale: CGFloat) -> LoomPixelImage? { leavingOutProtected { picture(of: element, in: frame, over: nil, scale: scale).image } }

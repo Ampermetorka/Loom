@@ -169,9 +169,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             guard hostedPage?.framesCurrent == true || hostedPage?.wheelFrames == true || runtime.adoptFrames(runtime) else { _ = decline("host frames unavailable"); return nil }
         }
         if hostedPage?.wheelFrames != true { hostedPage?.framesCurrent = true }
-        if document.uses(.steps) {
-            runtime.root.forEachInSubtree { e in if e.kind == .tokenField, e.textLayout is TokenList { type.tokens(e).presented() } }
-        }
         bindPrivateText(time)
         endStoppedInput()
         if let page = hostedPage { checkSpelling(page) }
@@ -682,7 +679,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         painter = Painter(type: type, images: images, clock: clock, document: document)
         environment.type = type
         environment.symbols = { images.drawsSymbol($0) }
-        (painter.nativeControls, painter.isFixture, type.hostsTextFields) = (parts.nativeControls, parts.isFixture, parts.nativeControls.contains(.textField))
+        (painter.nativeControls, painter.isFixture) = (parts.nativeControls, parts.isFixture)
         dress(nil)
     }
 
@@ -1561,8 +1558,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if clearing { return }
         if Field.takes(e) {
             // A press on a person is the page's own to answer: the field takes the keyboard only once the person is chosen.
-            if let hit = token(e, at: local) {
-                if !keep || hit.onClear || rustFieldElement === e { _ = pressRustField(p, clicks: clicks, modifiers: modifiers) }
+            if e.kind == .tokenField, !e.style.disabled, let clears = hostedPage?.clearsToken(e, at: local) {
+                if !keep || clears || rustFieldElement === e { _ = pressRustField(p, clicks: clicks, modifiers: modifiers) }
                 return
             }
             guard !keep || rustFieldElement === e else { return }
@@ -2206,8 +2203,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         focus(e)
         return true
     }
-
-    private func token(_ e: Element, at local: CGPoint) -> TokenList.Hit? { e.kind == .tokenField && !e.style.disabled ? type.tokens(e).hit(local, in: e) : nil }
 
     func clearQueries() -> Bool {
         let grown = type.grown

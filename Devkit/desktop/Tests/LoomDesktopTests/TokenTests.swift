@@ -84,8 +84,10 @@ final class TokenTests: DesktopTextTestCase {
     }
 
     private func hitToken(_ screen: Screen, _ point: CGPoint) throws -> UInt64? {
-        var hit = try XCTUnwrap(screen.hostedPage?.observe([.string("tokenAt"), .string("t"), .double(point.x), .double(point.y)]))
-        return try XCTUnwrap(hit.byte()) == 0 ? nil : XCTUnwrap(hit.integer(8))
+        var known: [ObjectIdentifier: [Value]] = [:]
+        let way = try XCTUnwrap(screen.runtime.pagePath(to: try element(screen, "t"), &known))
+        var hit = try XCTUnwrap(screen.hostedPage?.observe([.string("tokenAt"), .list(way), .double(point.x), .double(point.y)]))
+        return hit.byte() == nil ? nil : try XCTUnwrap(hit.integer(8))
     }
     func testTokenMotionWakesOnlyWhileMovingAndShakesTheFailedPart() throws {
         hold(LoomStandardLibrary.reduceMotionOverride, false) { LoomStandardLibrary.reduceMotionOverride = $0 }
@@ -193,9 +195,9 @@ final class TokenTests: DesktopTextTestCase {
     }
 
     func testPaddingWiderThanTheFieldKeepsItsLayout() throws {
-        let screen = try openTokens(Self.plain + ".padding(20).frame(width: 20)"), field = try element(screen, "t"), list = screen.type.tokens(field)
+        let screen = try openTokens(Self.plain + ".padding(20).frame(width: 20)"), field = try element(screen, "t")
         XCTAssertLessThan(field.frame.width, field.style.padding.horizontal)
-        XCTAssertTrue(screen.type.tokens(field, width: 0) === list)
+        XCTAssertEqual((1...3).map { screen.tokenRect(field, token: $0)?.minY }, [24, 50, 76])
     }
 
     func testTheTextMovesBackWhenARemovedTokenMakesRoom() throws {

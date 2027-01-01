@@ -258,6 +258,19 @@ mod tests {
     }
 
     #[test]
+    fn the_text_of_a_field_of_the_app_starts_at_its_edge() {
+        let size = Size { width: 200.0, height: 40.0 };
+        for (hosts_text_fields, edges) in [(true, [[0.0, 192.0], [0.0, 192.0], [30.0, 192.0]]), (false, [[10.0, 190.0], [10.0, 190.0], [30.0, 190.0]])] {
+            let host = FieldHost { text_field_inset: 8.0, hosts_text_fields, ..FieldHost::PLAIN };
+            let shown = [(1, 0.0), (4, 0.0), (4, 30.0)].map(|(line_limit, leading_padding)| {
+                let area = FieldStyle { line_limit, leading_padding, ..plain() }.plain_area(size, host);
+                [area.x, area.x + area.width]
+            });
+            assert_eq!(shown, edges);
+        }
+    }
+
+    #[test]
     fn marking_at_the_start_defers_alignment_until_the_text_is_committed() {
         let mut edit = TextEdit::new("שלום", 0, false);
         let host = FieldHost {

@@ -80,3 +80,46 @@ fn a_field_of_several_lines_grows_with_its_prefix() {
         assert_eq!(prefixed, lines * 16. + 12., "{text}");
     }
 }
+
+#[test]
+fn a_field_is_measured_in_the_area_its_text_is_drawn_in() {
+    use loom_runtime::{controls::field_style::FieldHost, page::Surface};
+    let label = "x".repeat(24);
+    for (content, text_field_inset, hosts_text_fields, height) in [
+        (".lineLimit(4)", 8., false, 44.),
+        (".lineLimit(4)", 0., false, 44.),
+        (".lineLimit(4)", 8., true, 28.),
+        (".placeholderLines(4)", 8., false, 44.),
+        (".placeholderLines(4)", 0., false, 28.),
+        (".placeholderLines(4)", 8., true, 28.),
+        (".padding(leading: 9).lineLimit(4)", 8., true, 44.),
+    ] {
+        let source = format!("state name = \"\"\nVStack {{ TextField(\"{label}\", text: $name){content}.id(\"name\").frame(width: 200) }}");
+        let fields = FieldHost { text_field_inset, hosts_text_fields, ..FieldHost::PLAIN };
+        let surface = Surface { fields, ..square(300.) };
+        let page = Page::open_owned(&compiled(&source), Trust::App, &[], &[], surface, &mut Wrapping).unwrap();
+        let shown = page.snapshot().unwrap();
+        let at = shown.layout.unique_instance(shown.session, "name", None).unwrap()[0].unwrap();
+        let element = shown.layout.element(at as usize).unwrap();
+        assert_eq!(shown.layout.shifted_frame(element).height, height, "{content} {text_field_inset} {hosts_text_fields}");
+    }
+}
+
+#[test]
+fn an_empty_field_has_the_room_of_the_hint_it_shows() {
+    let hint = "x".repeat(60);
+    for (content, height) in [
+        (".lineLimit(4)", 60.),
+        (".lineLimit(4).placeholderLines(2)", 44.),
+        (".lineLimit(2).placeholderLines(3)", 60.),
+        (".lineLimit(4).placeholderLines(3).prefix(\"@\")", 28.),
+        (".placeholderLines(3).prefix(\"@\")", 28.),
+        (".placeholderLines(3).prefix(\"@\").secure()", 60.),
+    ] {
+        let source = format!("state name = \"\"\nVStack {{ TextField(\"{hint}\", text: $name){content}.id(\"name\").frame(width: 200) }}");
+        let page = Page::open_owned(&compiled(&source), Trust::App, &[], &[], square(300.), &mut Wrapping).unwrap();
+        let shown = page.snapshot().unwrap();
+        let at = shown.layout.unique_instance(shown.session, "name", None).unwrap()[0].unwrap();
+        assert_eq!(shown.layout.shifted_frame(shown.layout.element(at as usize).unwrap()).height, height, "{content}");
+    }
+}

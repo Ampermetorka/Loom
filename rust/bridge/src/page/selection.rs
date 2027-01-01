@@ -538,7 +538,7 @@ impl Selection {
 }
 
 fn asked_by_swift(direct: bool, metrics: &Measurements) -> bool {
-    !direct && super::library::page_spots().is_some() && metrics.hosted.as_ref().is_some_and(|host| host.own_spots().is_none())
+    !direct && super::library::page_spots().is_some() && metrics.hosted.as_ref().is_some_and(|host| !host.has_own_pictures())
 }
 
 fn only_selected(snap: &Snapshot<'_, '_>, instance: u32) -> bool {

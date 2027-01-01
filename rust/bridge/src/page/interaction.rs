@@ -3213,7 +3213,7 @@ pub(crate) mod tests {
         let places = ["full", "empty", "people", "name"].map(|name| {
             let at = shown.layout.unique_instance(shown.session, name, None).unwrap()[0].unwrap();
             let frame = shown.layout.shifted_frame(shown.layout.element(at as usize).unwrap());
-            let chip = shown.layout.token_rect(shown.session.instances()[at as usize].identity, 2, &[]);
+            let chip = shown.layout.token_rect(shown.session.instances()[at as usize].identity, 2);
             (name, frame, chip)
         });
         let mut look = |x: f64, y: f64| page.cursor_at(Point { x, y }, false).unwrap().map(str::to_owned);
