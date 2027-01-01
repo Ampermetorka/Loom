@@ -101,6 +101,16 @@ fn commands_start_after_each_line_break_in_a_bot_description() {
 }
 
 #[test]
+fn commands_start_after_unicode_spaces_in_a_bot_description() {
+    for space in ['\u{a0}', '\u{2003}', '\u{202f}', '\u{3000}'] {
+        let text = format!("🤖 Help{space}/start@my_bot{space}/next");
+        check(TAGS, &text, &["/start@my_bot", "/next"]);
+        check(NONE, &text, &[]);
+    }
+    check(TAGS, "a/path a\u{200b}/path", &[]);
+}
+
+#[test]
 fn a_tag_takes_the_letters_and_numbers_of_every_script() {
     for letter in "ªµ²¼Ⅳ①٣नქ中한ﾝ𝒳𠮷".chars() {
         check(TAGS, &format!("#a{letter}b"), &[&format!("#a{letter}b")]);
