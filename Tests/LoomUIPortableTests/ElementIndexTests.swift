@@ -70,8 +70,9 @@ final class ElementIndexTests: XCTestCase {
             ["kind": "vstack", "depth": 0, "frame": [0, 0, 100, 40], "style": ["background": "#000000"], "visible": true],
             ["kind": "text", "depth": 1, "frame": [0, 0, 50, 20], "style": ["foreground": "#FFFFFF", "background": "#FFFFFF80"], "visible": true]
         ])
-        XCTAssertEqual(LoomElementIndex.composite([255, 255, 255, 128], [0, 0, 0, 255]), [128, 128, 128, 255])
-        XCTAssertEqual(try XCTUnwrap(index.contrast(1, canvas: [255, 255, 255, 255])), 3.95, accuracy: 0.01)
-        XCTAssertNil(index.contrast(0, canvas: [255, 255, 255, 255]))
+        let issues = index.validate(safeArea: CGRect(x: 0, y: 0, width: 100, height: 40))
+        XCTAssertEqual(issues.count, 1)
+        XCTAssertEqual(issues.first?["rule"] as? String, "contrast")
+        XCTAssertEqual(issues.first?["detail"] as? String, "3.95 below 4.5")
     }
 }

@@ -1,5 +1,3 @@
-import CLoomBridge
-import LoomBridge
 import Foundation
 import LoomCore
 
@@ -136,10 +134,9 @@ public final class LoomMockSession {
 
         static func bind(_ values: [String: Value], live: Bool) throws -> [String: Script] {
             guard !values.isEmpty else { return [:] }
-            let input = LoomRustPacket(.list([.bool(live), .record(values)])).bytes
-            let bytes = try loom_mock_bind(0, input, input.count).bytes()
-            var scripts = try JSONDecoder().decode([String: Script].self, from: Data(bytes))
-            guard scripts.count == values.count else { throw LoomBridgeError.failed }
+            let data = try LoomToolRequest.run("mockBind", ["live": live, "scripts": values.mapValues(\.json)])
+            var scripts = try JSONDecoder().decode([String: Script].self, from: data)
+            guard scripts.count == values.count else { throw LoomToolError("Invalid mock scripts") }
             for (key, raw) in values { scripts[key]?.raw = raw }
             return scripts
         }

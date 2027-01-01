@@ -153,15 +153,11 @@ impl<'a> Script<'a> for Input<'a> {
     }
 }
 
-fn records(input: Option<Input<'_>>) -> &[Input<'_>] {
-    if let Some(Input::List(items)) = input {
-        items
-    } else {
-        &[]
-    }
+fn records(input: Option<&Value>) -> &[Value] {
+    input.and_then(Value::as_list).unwrap_or(&[])
 }
 
-fn response(script: Input<'_>, live: bool) -> Value {
+fn response(script: &Value, live: bool) -> Value {
     let form = script.envelope();
     let mut result = Record::empty();
     result.set("whole", Value::Bool(form.whole));
@@ -182,10 +178,10 @@ fn response(script: Input<'_>, live: bool) -> Value {
         let many = records(script.get(key))
             .iter()
             .enumerate()
-            .map(|(i, entry)| (i as i64, *entry));
+            .map(|(i, entry)| (i as i64, entry));
         let mut messages = Vec::new();
         for (index, item) in one.into_iter().chain(many) {
-            if !matches!(item, Input::Record(_)) {
+            if item.as_record().is_none() {
                 continue;
             }
             let plan = item.reply(publication, live);
@@ -212,7 +208,7 @@ fn response(script: Input<'_>, live: bool) -> Value {
     Value::Record(result)
 }
 
-pub fn bind_script(script: Input<'_>, live: bool) -> Value {
+pub fn bind_script(script: &Value, live: bool) -> Value {
     let mut result = Record::empty();
     if let Some(sequence) = script.get("sequence") {
         result.set(
@@ -220,17 +216,19 @@ pub fn bind_script(script: Input<'_>, live: bool) -> Value {
             Value::list(
                 records(Some(sequence))
                     .iter()
-                    .map(|v| response(*v, live))
+                    .map(|v| response(v, live))
                     .collect(),
             ),
         );
-    } else if !live && let Some(Input::Record(table)) = script.get("byArgument") {
+    } else if !live
+        && let Some(table) = script.get("byArgument").and_then(Value::as_record)
+    {
         result.set(
             "table",
             Value::Record(Record::from_pairs(
                 table
                     .iter()
-                    .map(|(key, v)| ((*key).into(), response(*v, live))),
+                    .map(|(key, v)| (key.clone(), response(v, live))),
             )),
         );
     } else {
@@ -393,38 +391,44 @@ mod binding_tests {
     use loom_compiler::language::Fields;
     use super::*;
 
+    fn record<const N: usize>(pairs: [(&str, Value); N]) -> Value {
+        Value::Record(Record::from_pairs(
+            pairs.into_iter().map(|(k, v)| (k.into(), v)),
+        ))
+    }
+
     #[test]
     fn sequence_and_argument_tables_select_the_script_before_planning() {
-        let fields = [("value", Input::Int(9)), ("delayMs", Input::Int(40))];
-        let script = Input::Record(&fields);
-        let table = [("x", script)];
-        let arguments = [("byArgument", Input::Record(&table))];
-        let strict = bind_script(Input::Record(&arguments), false);
+        let script = record([("value", Value::Int(9)), ("delayMs", Value::Int(40))]);
+        let arguments = record([("byArgument", record([("x", script.clone())]))]);
+        let strict = bind_script(&arguments, false);
         assert_eq!(strict.field("table").field("x").field("delay").as_double(), Some(40.));
-        let live = bind_script(Input::Record(&arguments), true);
+        let live = bind_script(&arguments, true);
         assert_eq!(live.field("single").field("whole"), &Value::Bool(true));
-        let items = [script, Input::Int(2)];
-        let sequence = [arguments[0], ("sequence", Input::List(&items))];
-        let compiled = bind_script(Input::Record(&sequence), false);
+        let sequence = record([
+            ("byArgument", record([("x", script.clone())])),
+            ("sequence", Value::list(vec![script, Value::Int(2)])),
+        ]);
+        let compiled = bind_script(&sequence, false);
         assert_eq!(compiled.field("sequence").as_list().unwrap().len(), 2);
         assert!(!compiled.contains("table"));
     }
 
     #[test]
     fn preserve_invalid_publication_precedence_and_live_delay_fallback() {
-        let fields = [("delayMs", Input::Text("later")), ("value", Input::Int(4))];
-        let incomplete = Input::Record(&fields[..1]);
-        let complete = Input::Record(&fields);
+        let incomplete = record([("delayMs", Value::string("later"))]);
+        let complete = record([
+            ("delayMs", Value::string("later")),
+            ("value", Value::Int(4)),
+        ]);
         assert_eq!(incomplete.reply(true, false).first_error(), Some("delayMs is out of range"));
-        let items = [incomplete, complete];
-        let entries = [("publish", Input::List(&items))];
-        let script = Input::Record(&entries);
-        let strict = response(script, false);
+        let script = record([("publish", Value::list(vec![incomplete, complete]))]);
+        let strict = response(&script, false);
         let messages = strict.field("publish").as_list().unwrap();
         assert!(!messages[0].contains("badDelay"));
         assert!(messages[1].contains("badDelay"));
         assert!(messages.iter().all(|m| m.contains("issue")));
-        let live = response(script, true);
+        let live = response(&script, true);
         let messages = live.field("publish").as_list().unwrap();
         assert_eq!(messages.len(), 1);
         assert_eq!(messages[0].field("index"), &Value::Int(1));

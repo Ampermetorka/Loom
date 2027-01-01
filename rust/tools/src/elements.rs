@@ -9,6 +9,7 @@ use loom_strings::canonical;
 use std::{borrow::Cow, collections::HashMap, path::Path};
 
 pub mod query;
+use query::{numbers, rgba};
 
 fn read(path: &Path) -> Result<Value, String> {
     const EXPECTED: &str = "Expected an element tree";
@@ -61,35 +62,6 @@ fn label(key: &str, occurrence: usize) -> Value {
     }
 }
 
-fn rgba(text: &str) -> Option<[u8; 4]> {
-    let s = text.strip_prefix('#')?;
-    let n = u32::from_str_radix(s, 16).ok()?;
-    match s.len() {
-        6 => Some(((n << 8) | 255).to_be_bytes()),
-        8 => Some(n.to_be_bytes()),
-        _ => None,
-    }
-}
-fn numbers(v: &Value) -> Option<[f64; 4]> {
-    let f = v.as_list()?;
-    if f.len() != 4 {
-        return None;
-    }
-    let mut values = [0.; 4];
-    for (n, v) in values.iter_mut().zip(f) {
-        *n = match v {
-            Value::Bool(v) => {
-                if *v {
-                    1.
-                } else {
-                    0.
-                }
-            }
-            _ => v.as_double()?,
-        }
-    }
-    Some(values)
-}
 fn same(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::String(a), Value::String(b)) => loom_strings::equal(a, b),

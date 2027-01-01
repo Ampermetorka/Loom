@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 use loom_tools::{
     Value,
-    elements::query::find,
+    elements::query::{DEFAULT_SPACING, composite, contrast, find, validate},
     json,
     protocol::Fields,
     runner::{Fonts, drive::query},
@@ -199,4 +199,126 @@ fn query_finds_text_in_the_documented_recipes() {
         let output = query(&args, Fonts::Fixed).unwrap();
         assert!(json::parse(&output).unwrap().integer("count").unwrap() > 0, "{name}");
     }
+}
+
+#[test]
+fn layout_rules_and_overlaps_validate_element_rows() {
+    let rows = json::parse(
+        r##"[
+            {"kind":"vstack","depth":0,"frame":[0,0,100,80],"layout":{"align":"leading","spacing":13},"visible":true},
+            {"kind":"text","depth":1,"frame":[1,5,50,14],"style":{"foreground":"#999999FF"},"measurement":{"truncated":true},"visible":true},
+            {"kind":"text","depth":1,"frame":[7,8,50,18],"visible":true,"tappable":true,"clippedBy":["mask"]}
+        ]"##,
+    )
+    .unwrap();
+    let rows = rows.as_list().unwrap();
+    let area = [5., 0., 90., 80.];
+    let issues = validate(rows, area, false, &DEFAULT_SPACING);
+    let mut rules: Vec<_> = issues
+        .iter()
+        .filter_map(|issue| issue.string("rule"))
+        .collect();
+    rules.sort_unstable();
+    rules.dedup();
+    assert_eq!(
+        rules,
+        [
+            "alignment",
+            "clipping",
+            "contrast",
+            "overflow",
+            "overlap",
+            "spacing",
+            "target",
+            "truncation",
+        ]
+    );
+    let dark_issues = validate(rows, area, true, &DEFAULT_SPACING);
+    assert!(!dark_issues.iter().any(|issue| issue.string("rule") == Some("contrast")));
+    assert_eq!(find(rows, "overlaps", 2000).unwrap().get("count"), Some(&Value::Int(2)));
+}
+
+#[test]
+fn contrast_composites_translucent_layers_and_respects_font_thresholds() {
+    let rows = json::parse(
+        r##"[
+            {"kind":"vstack","depth":0,"frame":[0,0,100,40],"style":{"background":"#000000"},"visible":true},
+            {"kind":"text","depth":1,"frame":[0,0,50,20],"style":{"foreground":"#FFFFFF","background":"#FFFFFF80"},"visible":true},
+            {"kind":"text","depth":1,"frame":[0,20,50,20],"style":{"foreground":"#FFFFFF","background":"#FFFFFF80","font":"System 24"},"visible":true}
+        ]"##,
+    )
+    .unwrap();
+    let rows = rows.as_list().unwrap();
+    assert_eq!(composite([255, 255, 255, 128], [0, 0, 0, 255]), [128, 128, 128, 255]);
+    let ratio = contrast(rows, 1, [255, 255, 255, 255]).unwrap();
+    assert!((ratio - 3.95).abs() < 0.01, "{ratio}");
+    assert_eq!(contrast(rows, 0, [255, 255, 255, 255]), None);
+    let issues = validate(rows, [0., 0., 100., 40.], false, &DEFAULT_SPACING);
+    assert_eq!(issues.len(), 1);
+    assert_eq!(issues[0].string("rule"), Some("contrast"));
+    assert_eq!(issues[0].string("detail"), Some("3.95 below 4.5"));
+}
+
+#[test]
+fn field_insets_scrolling_and_incomplete_rows_are_validated() {
+    let rows = json::parse(
+        r##"[
+            {"kind":"scroll","id":"sc","depth":0,"frame":[0,0,100,50],"visible":true},
+            {"kind":"textField","id":"field","depth":1,"frame":[10,0,80,30],"visible":true,"clippedBy":["viewport","scroll@1"],"more":true}
+        ]"##,
+    )
+    .unwrap();
+    let rows = rows.as_list().unwrap();
+    let issues = validate(rows, [0., 0., 100., 50.], false, &DEFAULT_SPACING);
+    let rules: Vec<_> = issues
+        .iter()
+        .filter_map(|issue| issue.string("rule"))
+        .collect();
+    assert_eq!(rules, ["incomplete"]);
+
+    let skewed = json::parse(
+        r##"[
+            {"kind":"textField","id":"field","depth":0,"frame":[12,0,80,30],"visible":true}
+        ]"##,
+    )
+    .unwrap();
+    let issues = validate(skewed.as_list().unwrap(), [0., 0., 100., 50.], false, &DEFAULT_SPACING);
+    assert_eq!(issues.len(), 1);
+    assert_eq!(issues[0].string("rule"), Some("fieldInsets"));
+    assert_eq!(
+        issues[0].string("detail"),
+        Some("Single field has 12.0 pt left and 8.0 pt right")
+    );
+}
+
+#[test]
+fn quoted_values_keep_the_word_and_operators() {
+    let rows = json::parse(
+        r#"[
+            {"kind":"text","depth":0,"id":"terms","text":"Terms and Conditions"},
+            {"kind":"text","depth":0,"id":"sum","text":"a=b, 5 > 3"},
+            {"kind":"button","depth":0,"id":"and","text":"Terms"}
+        ]"#,
+    )
+    .unwrap();
+    let rows = rows.as_list().unwrap();
+    for (selector, expected) in [
+        ("text=\"Terms and Conditions\"", &["terms"][..]),
+        ("kind=text and text~\"terms and cond\" and id=terms", &["terms"]),
+        ("text~\"a=b\"", &["sum"]),
+        ("text~\"5 > 3\" and kind=text", &["sum"]),
+        ("text~Terms and kind!=text", &["and"]),
+        ("text=\"Terms\" and kind=button", &["and"]),
+    ] {
+        let answer = Value::Record(find(rows, selector, 2000).unwrap());
+        let ids: Vec<_> = answer
+            .field("matches")
+            .as_list()
+            .unwrap()
+            .iter()
+            .filter_map(|row| row.string("id"))
+            .collect();
+        assert_eq!(ids, expected, "{selector}");
+    }
+    assert!(find(rows, "kind=text and unknown", 2000).is_err());
 }

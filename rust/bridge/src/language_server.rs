@@ -43,7 +43,12 @@ mod theme_export;
 #[cfg(feature = "language-server")]
 use loom_tools::theme_export;
 mod themes;
-pub(crate) mod clock;
+#[cfg(not(feature = "language-server"))]
+#[allow(dead_code)]
+#[path = "../../tools/src/elements/query/mod.rs"]
+mod elements_query;
+#[cfg(feature = "language-server")]
+use loom_tools::elements::query as elements_query;
 #[cfg(not(feature = "language-server"))]
 #[allow(dead_code)]
 #[path = "../../tools/src/runner/deliveries.rs"]
@@ -151,6 +156,44 @@ fn screens(root: &str) -> String {
     text
 }
 
+fn inspect_query(request: &loom_compiler::Value) -> Result<String, String> {
+    use loom_compiler::{Value, json, language::Fields};
+    let rows = request.field("rows").as_list().ok_or("missing rows")?;
+    let selector = request.string("selector").ok_or("missing selector")?;
+    let tokens = request.integer("tokens").unwrap_or(2000);
+    let answer = elements_query::find(rows, selector, tokens)?;
+    let mut text = String::new();
+    json::write_value(&Value::Record(answer), &mut text);
+    Ok(text)
+}
+
+fn inspect_validate(request: &loom_compiler::Value) -> Result<String, String> {
+    use loom_compiler::{Value, json, language::Fields};
+    let rows = request.field("rows").as_list().ok_or("missing rows")?;
+    let area = elements_query::numbers(request.field("safeArea")).ok_or("missing safeArea")?;
+    let dark = request.field("dark").is_truthy();
+    let spacing: Vec<i64> = match request.field("spacing").as_list() {
+        Some(list) => list.iter().filter_map(Value::as_int).collect(),
+        None => elements_query::DEFAULT_SPACING.to_vec(),
+    };
+    let issues = elements_query::validate(rows, area, dark, &spacing);
+    let mut text = String::new();
+    json::write_value(&Value::list(issues), &mut text);
+    Ok(text)
+}
+
+fn mock_bind(request: &loom_compiler::Value) -> Result<String, String> {
+    use loom_compiler::{Record, Value, json, language::Fields};
+    let live = request.field("live").is_truthy();
+    let scripts = request.field("scripts").as_record().ok_or("missing scripts")?;
+    let compiled = scripts
+        .iter()
+        .map(|(name, script)| (name.clone(), deliveries::bind_script(script, live)));
+    let mut text = String::new();
+    json::write_value(&Value::Record(Record::from_pairs(compiled)), &mut text);
+    Ok(text)
+}
+
 pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
     use loom_compiler::language::Fields;
     use std::sync::Mutex;
@@ -192,6 +235,8 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
                 "mockup" => mockups::call(&request),
                 "step" => fixtures::call(&request),
                 "contracts" => contracts::call(&request),
+                "query" => inspect_query(&request),
+                "validate" => inspect_validate(&request),
                 _ => return None,
             }
         } else {
@@ -231,6 +276,9 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
                         }
                         if request.string("operation") == Some("matches") {
                             return Some(matches(&request));
+                        }
+                        if request.string("operation") == Some("mockBind") {
+                            return Some(mock_bind(&request));
                         }
                         #[cfg(feature = "page-tests")]
                         if let Some(result) = profiles::call(&request) {

@@ -1,8 +1,8 @@
 use loom_runtime::number::parse_double;
 use loom_strings::splits_between;
 
-pub const MAX_LENGTH: usize = 2048;
-pub const TOO_LONG: &str = "Selector too long";
+const MAX_LENGTH: usize = 2048;
+const TOO_LONG: &str = "Selector too long";
 const SIDES: [&str; 4] = ["x", "y", "width", "height"];
 
 #[derive(Clone, Copy, PartialEq)]
@@ -26,12 +26,6 @@ impl Comparison {
         ("<", Self::Below),
         (">", Self::Above),
     ];
-    pub fn code(self) -> u8 {
-        Self::ALL.iter().position(|&(_, op)| op == self).unwrap() as u8
-    }
-    pub fn sign(self) -> &'static str {
-        Self::ALL[self.code() as usize].0
-    }
     fn split(text: &str) -> Option<(&str, &'static str, Self, &str)> {
         text.char_indices().find_map(|(at, _)| {
             let (key, rest) = text.split_at(at);

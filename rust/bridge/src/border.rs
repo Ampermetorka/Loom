@@ -3896,12 +3896,6 @@ fn code_text<R>(text: *const u8, length: usize, failed: R, work: impl FnOnce(&st
     })
 }
 
-use crate::language_server::clock as mock_clock;
-
-crate::border! {
-    answer loom_mock_bind = mock_clock::bind;
-}
-
 control_calls! {
     fn loom_live_open(debounce:f64,longest:f64) -> LoomBridgeAnswer = FAILED_ANSWER, crate::language_server::live::open(debounce, longest);
     fn loom_code_chrome(dark:bool) -> LoomBridgeAnswer = FAILED_ANSWER, code::chrome(dark);
@@ -3933,7 +3927,6 @@ mod text_selection;
 mod frame_clock;
 mod image_cache;
 mod ink;
-mod inspection;
 mod prelude;
 #[cfg(test)]
 mod sections;
