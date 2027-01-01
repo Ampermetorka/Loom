@@ -92,7 +92,7 @@ impl Page {
     }
 
     fn show_menu(&self, at: [f64; 2], offer: EditOffer) {
-        if window::open_edit_menu(self.0.id, spot(at), offer) {
+        if !self.0.is_inner && window::open_edit_menu(self.0.id, spot(at), offer) {
             self.changed();
         }
     }

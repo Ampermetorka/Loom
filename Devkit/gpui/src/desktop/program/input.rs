@@ -1,9 +1,13 @@
 use super::{super::{field, window}, Input, Note, Page, running};
 use field::{Edit, LoomHostRect, REPEATED_TEXT};
-use loom_bridge::{Point, Pointer, PressTravel, Roll, Step, commands::{self, control, typing}, with_page};
-use std::cell::{Cell, RefCell};
+use loom_bridge::{Point, Pointer, PressTravel, Roll, Stand, Step, commands::{self, control, typing}, with_page};
+use std::{cell::{Cell, RefCell}, rc::Rc};
 
 const NONE: u32 = u32::MAX;
+
+thread_local! {
+    static SESSIONS: Cell<u32> = const { Cell::new(0) };
+}
 pub(super) const HELD: u32 = 32;
 const LINE: f64 = 40.;
 const SHOWN_MOVE: u32 = 6;
@@ -103,12 +107,18 @@ pub(super) struct Hands {
     pub(super) caret: Cell<[f64; 4]>,
     pub(super) dropped: RefCell<super::drops::Dropped>,
     session: Cell<u32>,
+    types: Cell<bool>,
+    pub(super) stand: Cell<Option<Stand>>,
     cursor: Cell<u32>,
     shown: RefCell<String>,
     drawn: RefCell<(String, [u32; 4])>,
 }
 
 impl Hands {
+    pub(super) fn new(types: bool) -> Self {
+        Self { types: Cell::new(types), ..Self::default() }
+    }
+
     pub(super) fn cursor(&self) -> u32 {
         self.cursor.get()
     }
@@ -204,9 +214,6 @@ impl Page {
     }
 
     pub(super) fn type_row(&self, row: &[Input<'_>]) {
-        if self.0.is_inner {
-            return;
-        }
         self.give([0.; 2], 0, None, &[Input::List(row)]);
         self.publish();
     }
@@ -222,14 +229,58 @@ impl Page {
     }
 
     fn show_field(&self, is_drawn: bool) {
-        if self.0.is_inner {
+        if !self.0.hands.types.get() {
             return;
         }
-        let hands = &self.0.hands;
         let answer = self.ask(&[Input::Text("editing")]).unwrap_or_default();
         let next = self.shown_field(&mut Reader(&answer), is_drawn);
-        if next.is_none() && hands.editor.take().is_some() {
+        if next.is_none() {
+            self.retract();
+        }
+    }
+
+    fn retract(&self) -> bool {
+        let is_retracted = self.0.hands.editor.take().is_some();
+        if is_retracted {
             field::loom_host_field(0, false, c"".into(), false, 0, 0, NONE, NONE, 0., 0., 0., 0.);
+        }
+        is_retracted
+    }
+
+    pub(super) fn silence(&self) {
+        self.0.hands.types.set(false);
+        self.retract();
+    }
+
+    pub(super) fn hand_keys(&self) -> (Option<Self>, bool) {
+        if self.0.inner.borrow().is_empty() {
+            return (Some(self.clone()), false);
+        }
+        let typist = self.typist();
+        self.place_inner();
+        let mut is_moved = false;
+        for page in self.tree() {
+            if typist.as_ref().is_none_or(|typist| !Rc::ptr_eq(&typist.0, &page.0)) {
+                page.0.hands.types.set(false);
+                is_moved |= page.retract();
+            }
+        }
+        if let Some(typist) = &typist {
+            typist.0.hands.types.set(true);
+        }
+        (typist, is_moved)
+    }
+
+    fn rest(&self) {
+        for page in self.tree() {
+            page.rest_own();
+        }
+    }
+
+    fn rest_own(&self) {
+        if self.with(|page| page.focused_identity()).flatten().is_some() {
+            self.edit(&[Input::Int(typing::UNMARK)]);
+            self.end_typing();
         }
     }
 
@@ -249,9 +300,12 @@ impl Page {
         })?;
         let editor = Editor { lease, field, typing };
         if hands.editor.replace(Some(editor)) != Some(editor) {
-            hands.session.set(hands.session.get().wrapping_add(1).max(1));
+            let session = SESSIONS.get().wrapping_add(1).max(1);
+            SESSIONS.set(session);
+            hands.session.set(session);
         }
         let show = |text: &str, is_secret, [anchor, caret, from, to]: [u32; 4], frame: [f64; 4]| {
+            let frame = hands.stand.get().map_or(frame, |stand| stand.out(frame));
             let [x, y, width, height] = frame.map(|side| side as f32);
             let text = field::sanitized_c_box(text)?;
             field::loom_host_field(hands.session.get(), false, text.as_ref(), is_secret, anchor, caret, from, to, x, y, width, height);
@@ -380,7 +434,7 @@ impl Page {
             }
         }
         if self.0.hands.pointer.get().is_some() || self.0.holder.borrow().under().is_some() {
-            let steps = self.0.holder.borrow_mut().rolled(gave_own, |slot| self.held_in(slot));
+            let steps = self.0.holder.borrow_mut().rolled(gave_own, |slot, at| self.held_at(slot, at));
             self.give_steps(steps, 0, modifiers);
         }
         is_consumed
@@ -445,27 +499,36 @@ impl Page {
         if self.0.inner.borrow().is_empty() {
             return self.own_pointer(kind, at, button, clicks, modifiers);
         }
+        let holds_right = self.0.holder.borrow().holds_right();
         let pointer = match (kind, button) {
-            (0, 0) if !self.is_right_dragged() => Pointer::Move { held: false },
+            (0, 0) => Pointer::Move { held: false },
             (0, 1) => Pointer::Move { held: true },
+            (0, _) if holds_right => Pointer::RightDrag,
             (1, 0) => Pointer::Press,
-            (1, 1) if self.0.holder.borrow().under().is_some() => return,
-            (1, _) => {
-                self.0.holder.borrow_mut().take_keys();
-                return self.own_pointer(kind, at, button, clicks, modifiers);
-            }
+            (1, 1) => Pointer::RightPress,
             (2, 0) => Pointer::Release,
+            (2, 1) if holds_right => Pointer::RightRelease,
             (3, _) => Pointer::Leave,
             (4, _) => Pointer::Cancel,
             _ => return self.own_pointer(kind, at, button, clicks, modifiers),
         };
         let [x, y] = at;
-        let steps = self.0.holder.borrow_mut().pointer(pointer, Point { x, y }, |slot| self.held_in(slot));
-        if pointer == Pointer::Press && self.0.holder.borrow().keys().is_none() {
-            self.edit(&[Input::Int(typing::UNMARK)]);
-            self.end_typing();
+        let steps = self.0.holder.borrow_mut().pointer(pointer, Point { x, y }, |slot, at| self.held_at(slot, at));
+        let keys_to = self.0.holder.borrow().keys_to();
+        if let Some(took) = keys_to {
+            let others = self.0.inner.borrow().iter().filter(|(.., page)| page.0.id != took).map(|(.., page)| page.clone()).collect::<Vec<_>>();
+            others.iter().for_each(Self::rest);
+            if took != self.0.id {
+                self.rest_own();
+            }
+            if !self.0.is_inner {
+                self.hand_keys();
+            }
         }
         self.give_steps(steps, clicks, modifiers);
+        if keys_to.is_some() && !self.0.is_inner && let Some(typist) = self.hand_keys().0 {
+            typist.publish();
+        }
     }
 
     pub(super) fn give_steps(&self, steps: Vec<Step>, clicks: u32, modifiers: u32) {
@@ -473,15 +536,40 @@ impl Page {
             let Some(page) = self.held(step.page) else { continue };
             page.move_clock(self.0.view.get().now);
             let at = step.at.map(|at| [at.x, at.y]);
-            match (step.pointer, at) {
-                (Pointer::Leave, at) => page.leave(at),
-                (Pointer::Cancel, _) => page.own_pointer(4, [0.; 2], 0, 0, modifiers),
-                (Pointer::Move { held }, Some(at)) => page.own_pointer(0, at, held.into(), 0, modifiers),
-                (Pointer::Press, Some(at)) => page.own_pointer(1, at, 0, clicks, modifiers),
-                (Pointer::Release, Some(at)) => page.own_pointer(2, at, 0, clicks, modifiers),
-                _ => (),
+            let is_own = page.0.id == self.0.id;
+            let (kind, button) = match step.pointer {
+                Pointer::Move { held } => (0, held.into()),
+                Pointer::Press => (1, 0),
+                Pointer::Release => (2, 0),
+                Pointer::RightPress => (1, 1),
+                Pointer::RightDrag => (0, 2),
+                Pointer::RightRelease => (2, 1),
+                Pointer::Cancel => (4, 0),
+                Pointer::Leave if is_own => {
+                    page.leave(at);
+                    continue;
+                }
+                Pointer::Leave => {
+                    page.leave_all(at);
+                    continue;
+                }
+            };
+            let Some(at) = at else { continue };
+            if is_own {
+                page.own_pointer(kind, at, button, clicks, modifiers);
+            } else {
+                page.pointer(kind, at, button, clicks, modifiers);
             }
         }
+    }
+
+    fn leave_all(&self, at: Option<[f64; 2]>) {
+        if !self.0.inner.borrow().is_empty() {
+            let mut steps = self.0.holder.borrow_mut().pointer(Pointer::Leave, Point::default(), |slot, at| self.held_at(slot, at));
+            steps.retain(|step| step.page != self.0.id);
+            self.give_steps(steps, 0, 0);
+        }
+        self.leave(at);
     }
 
     fn leave(&self, at: Option<[f64; 2]>) {
@@ -602,9 +690,15 @@ impl Page {
         if self.shows_menu() {
             return self.press_menu_key(name);
         }
-        if self.0.holder.borrow().keys().is_none() {
-            return;
+        let Some(typist) = self.hand_keys().0 else { return };
+        if Rc::ptr_eq(&typist.0, &self.0) {
+            self.own_key(name, modifiers, None);
+        } else {
+            typist.own_key(name, modifiers, Some(self));
         }
+    }
+
+    fn own_key(&self, name: &str, modifiers: u32, outer: Option<&Self>) {
         let letter = if name.len() == 1 { Input::Text(name) } else { Input::Null };
         let keys = MODIFIERS.iter().filter(|(mask, _)| modifiers & mask != 0).fold(0, |keys, (_, flag)| keys | i64::from(*flag));
         let editor = self.0.hands.editor.get();
@@ -615,7 +709,7 @@ impl Page {
         if editor.is_none() && name == "c" && modifiers & (CONTROL | COMMAND) != 0 && let Some(text) = loom_bridge::selected_text(self.0.id) {
             return self.copy(&text);
         }
-        if is_shortcut(name, modifiers) && !(editor.is_some() && matches!(name, "a" | "c" | "x" | "z")) && self.route(name, modifiers) {
+        if is_shortcut(name, modifiers) && !(editor.is_some() && matches!(name, "a" | "c" | "x" | "z")) && (self.route(name, modifiers) || outer.is_some_and(|outer| outer.route(name, modifiers))) {
             return;
         }
         if editor.is_some_and(|editor| name != "tab" || editor.typing == Typing::Code)
@@ -664,9 +758,19 @@ impl Page {
         if self.shows_menu() {
             return self.type_in_menu(edit.text);
         }
-        if self.0.holder.borrow().keys().is_none() {
-            return;
+        let (typist, is_moved) = self.hand_keys();
+        let Some(typist) = typist else { return };
+        if is_moved {
+            return typist.publish();
         }
+        if Rc::ptr_eq(&typist.0, &self.0) {
+            self.own_typed(edit);
+        } else {
+            typist.own_typed(edit);
+        }
+    }
+
+    fn own_typed(&self, edit: Edit<'_>) {
         let text = Input::Text(edit.text);
         let place = |range: Option<std::ops::Range<usize>>| range.map(|range| [range.start, range.end].map(|unit| Input::Int(unit as i64)));
         let range = place(edit.range);
@@ -746,26 +850,37 @@ fn typed(edit: Edit<'_>) {
     }
 }
 
-fn asked(session: u32, question: &[Input<'_>]) -> Option<Vec<u8>> {
-    let page = running().filter(|page| page.0.hands.session.get() == session)?;
-    page.editor(question)
+fn asked(session: u32) -> Option<Page> {
+    running()?.tree().into_iter().find(|page| page.0.hands.session.get() == session)
 }
 
-extern "C" fn rect(session: u32, start: u32, end: u32) -> LoomHostRect {
-    let answer = if start == NONE {
-        asked(session, &[Input::Text("bounds")])
-    } else {
-        asked(session, &[Input::Int(start.into()), Input::Int(end.into())])
-    };
-    answer.and_then(|answer| Reader(&answer).frame()).map_or_else(LoomHostRect::default, |frame| {
+pub(super) extern "C" fn rect(session: u32, start: u32, end: u32) -> LoomHostRect {
+    let found = asked(session).and_then(|page| {
+        let answer = if start == NONE {
+            page.editor(&[Input::Text("bounds")])
+        } else {
+            page.editor(&[Input::Int(start.into()), Input::Int(end.into())])
+        };
+        let frame = Reader(&answer?).frame()?;
+        Some(page.0.hands.stand.get().map_or(frame, |stand| stand.out(frame)))
+    });
+    found.map_or_else(LoomHostRect::default, |frame| {
         let [x, y, w, h] = frame.map(|side| side as f32);
         LoomHostRect { x, y, w, h, found: true }
     })
 }
 
-extern "C" fn index(session: u32, x: f32, y: f32) -> u32 {
-    let question = [Input::Double(x.into()), Input::Double(y.into()), Input::Null];
-    asked(session, &question).and_then(|answer| Reader(&answer).count()).unwrap_or(NONE)
+pub(super) extern "C" fn index(session: u32, x: f32, y: f32) -> u32 {
+    let found = asked(session).and_then(|page| {
+        let at = [x.into(), y.into()];
+        let [x, y] = match page.0.hands.stand.get() {
+            Some(stand) => stand.into_page(at)?,
+            None => at,
+        };
+        let answer = page.editor(&[Input::Double(x), Input::Double(y), Input::Null])?;
+        Reader(&answer).count()
+    });
+    found.unwrap_or(NONE)
 }
 
 pub(super) fn hooks() -> window::Input {

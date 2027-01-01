@@ -271,6 +271,14 @@ pub fn active() -> bool {
     FIELD.with_borrow(|f| f.session != 0 && !f.offered)
 }
 
+#[cfg(all(test, feature = "capture"))]
+pub(super) fn published() -> Option<(u32, bool, String, Option<Range<usize>>, [f32; 4])> {
+    FIELD.with_borrow(|f| {
+        let rect = [f.rect.origin.x, f.rect.origin.y, f.rect.size.width, f.rect.size.height].map(f32::from);
+        (f.session != 0).then(|| (f.session, f.secure, f.text.clone(), f.marked.clone(), rect))
+    })
+}
+
 #[cfg(any(target_os = "android", test))]
 pub(super) fn hit(at: Point<Pixels>, window: &mut Window) -> bool {
     if !takes_keys() {

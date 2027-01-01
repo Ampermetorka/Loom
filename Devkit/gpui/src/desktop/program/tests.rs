@@ -1,4 +1,4 @@
-use super::{super::media::tests::exclusive, *};
+use super::{super::{field, media::tests::exclusive}, *};
 use gpui::{KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, Pixels, Point, point, px};
 use loom_compiler::{Options, libraries::{Libraries, Library}};
 
@@ -1154,57 +1154,204 @@ fn a_page_gives_its_pointer_to_the_inner_page_under_it() {
     assert_eq!(picture.get_pixel(50, 60).0, [0, 255, 0, 255]);
 }
 
-#[test]
-fn nothing_typed_after_a_press_on_an_inner_page_reaches_the_outer_one() {
-    let source = r##"
-        state text = ""
-        state shown = true
-        on key(name) { emit("key", name) }
-        VStack(spacing: 0) {
-            TextField("Name", text: $text).frame(width: 200, height: 40).onChange { emit("typed", newValue) }
-            if shown { Media("inner").frame(width: 200, height: 40) }
-        }.frame(width: 200, height: 80, alignment: .top)
-    "##;
-    let inner = r#"
-        state text = ""
-        TextField("Secret", text: $text).frame(width: 200, height: 40).onChange { emit("typed", newValue) }
-    "#;
-    let bytes = loom_compiler::compile(inner, &Options {
+const TYPES: &str = r#"
+    state text = ""
+    on key(name) { emit("key", name) }
+    VStack(spacing: 0) {
+        TextField("In", text: $text).frame(width: 90, height: 30).onChange { emit("typed", newValue) }
+    }.fillWidth().fillHeight().frame(alignment: .topLeading)
+"#;
+
+const HOLDS_TWO: &str = r#"
+    state text = ""
+    state shown = true
+    on key(name) { emit("key", name) }
+    VStack(spacing: 0) {
+        TextField("Out", text: $text).id("out").frame(width: 200, height: 40).onChange { emit("typed", newValue) }
+        if shown { Media("one").frame(width: 200, height: 40) }
+        Media("two").frame(width: 200, height: 40)
+    }.frame(width: 200, height: 120, alignment: .top)
+"#;
+
+fn put_inside(page: &Page, slot: &str, source: &str, heard: &Heard, name: &'static str) -> Page {
+    let bytes = loom_compiler::compile(source, &Options {
         trust: loom_compiler::Trust::App, prelude: None, libraries: &Libraries::standard(), resolver: None, source_id: None, lints: false, pixels: false,
     }).unwrap().document.encoded().unwrap();
-    for is_taken_away in [false, true] {
-        let mut inside = None;
-        let (heard, _) = film(source, [200., 80.], |index, page| {
+    let environment = Environment::new(&[], &[]).unwrap();
+    let document = Within { bytes: &bytes, trust: Trust::App, state: &[], functions: &[], environment, passes_through: false };
+    page.embed(slot, document, Inner(heard.clone(), name)).unwrap()
+}
+
+fn typed_field() -> Option<(String, Option<std::ops::Range<usize>>)> {
+    field::published().map(|(_, _, text, marked, _)| (text, marked))
+}
+
+#[test]
+fn typing_goes_to_the_inner_page_pressed_and_ends_on_the_one_left() {
+    let heard = Heard::default();
+    let mut shown = Vec::new();
+    let (mut inside, mut left) = (Vec::new(), Vec::new());
+    let has_field = |page: &Page| loom_bridge::with_page(page.0.id, |page| page.focused_identity()).flatten().is_some();
+    let (outer, _) = film(HOLDS_TWO, [200., 120.], |index, page| {
+        match index {
+            0 => {
+                inside.push(put_inside(page, "one", TYPES, &heard, "one"));
+                inside.push(put_inside(page, "two", TYPES, &heard, "two"));
+            }
+            1 => click(page, 20., 20.),
+            2 => press(page, "a"),
+            3 => click(page, 20., 55.),
+            4 => press(page, "b"),
+            5 => page.commit("c"),
+            6 => page.compose("ka", None),
+            7 => shown.push(typed_field()),
+            8 => click(page, 20., 95.),
+            9 => {
+                shown.push(typed_field());
+                left.push(has_field(&inside[0]));
+            }
+            10 => page.type_character("d"),
+            11 => click(page, 20., 20.),
+            12 => {
+                left.push(has_field(&inside[1]));
+                press(page, "e");
+            }
+            _ => return false,
+        }
+        true
+    });
+    assert_eq!(outer, [r#"typed Text("a")"#, r#"typed Text("ae")"#]);
+    assert_eq!(heard.take(), [r#"one typed Text("b")"#, r#"one typed Text("bc")"#, r#"one typed Text("bcka")"#, r#"two typed Text("d")"#]);
+    assert_eq!(left, [false, false]);
+    assert_eq!(shown, [Some(("bcka".to_owned(), Some(2..4))), Some((String::new(), None))]);
+}
+
+#[test]
+fn an_inner_page_taken_away_while_it_types_leaves_the_keys_to_nobody_until_the_outer_one_has_a_field() {
+    let heard = Heard::default();
+    let mut shown = Vec::new();
+    let (outer, _) = film(HOLDS_TWO, [200., 120.], |index, page| {
+        match index {
+            0 => _ = put_inside(page, "one", TYPES, &heard, "one"),
+            1 => click(page, 20., 55.),
+            2 => _ = page.set("shown", Input::Bool(false)),
+            3 => shown.push(typed_field()),
+            4 => {
+                press(page, "a");
+                press(page, "down");
+                page.type_character("b");
+            }
+            5 => page.focus_field("out", false),
+            6 => press(page, "c"),
+            _ => return false,
+        }
+        true
+    });
+    assert_eq!(outer, [r#"typed Text("c")"#]);
+    assert_eq!(heard.take(), Vec::<String>::new());
+    assert_eq!(shown, [None]);
+}
+
+#[test]
+fn a_page_put_in_the_place_of_a_typing_one_has_no_keys() {
+    let heard = Heard::default();
+    let mut shown = Vec::new();
+    let (outer, _) = film(HOLDS_TWO, [200., 120.], |index, page| {
+        match index {
+            0 => _ = put_inside(page, "one", TYPES, &heard, "old"),
+            1 => click(page, 20., 55.),
+            2 => {
+                put_inside(page, "one", TYPES, &heard, "new");
+                shown.push(typed_field());
+            }
+            3 => press(page, "a"),
+            _ => return false,
+        }
+        true
+    });
+    assert_eq!((outer, heard.take()), (Vec::new(), Vec::new()));
+    assert_eq!(shown, [None]);
+}
+
+#[test]
+fn a_secret_field_of_an_inner_page_is_published_as_secret_and_covers_the_picture() {
+    let secret = r#"TextField("Password").secure(true).secretField("password").frame(width: 90, height: 30).fillWidth().fillHeight().frame(alignment: .topLeading)"#;
+    let heard = Heard::default();
+    let mut shown = Vec::new();
+    let is_secure = || field::published().map(|published| published.1);
+    let (_, picture) = film(HOLDS_TWO, [200., 120.], |index, page| {
+        match index {
+            0 => _ = put_inside(page, "one", secret, &heard, "one"),
+            1 => click(page, 20., 55.),
+            2 => shown.push(is_secure()),
+            3 => click(page, 20., 20.),
+            4 => shown.push(is_secure()),
+            5 => click(page, 20., 55.),
+            _ => return false,
+        }
+        true
+    });
+    assert_eq!(shown, [Some(true), Some(false)]);
+    assert_eq!(picture.pixels().collect::<std::collections::HashSet<_>>().len(), 1);
+}
+
+type Places = ([f32; 4], [f32; 4], [f32; 4], u32);
+
+fn places(at: [f32; 2]) -> Places {
+    let (session, .., published) = field::published().unwrap();
+    let frame = |start, end| {
+        let rect = input::rect(session, start, end);
+        assert!(rect.found);
+        [rect.x, rect.y, rect.w, rect.h]
+    };
+    (published, frame(u32::MAX, u32::MAX), frame(1, 1), input::index(session, at[0], at[1]))
+}
+
+#[test]
+fn the_input_method_is_answered_in_the_points_of_the_window() {
+    let alone = [[180., 60.], [90., 40.]].map(|size| {
+        let mut found = None;
+        film(TYPES, size, |index, page| {
             match index {
-                0 => {
-                    let environment = Environment::new(&[], &[]).unwrap();
-                    let document = Within { bytes: &bytes, trust: Trust::App, state: &[], functions: &[], environment, passes_through: false };
-                    let heard = Heard::default();
-                    page.embed("inner", document, Inner(heard.clone(), "inner")).unwrap();
-                    inside = Some(heard);
-                }
-                1 => click(page, 20., 60.),
-                2 => ["a", "down"].into_iter().for_each(|key| press(page, key)),
-                3 => click(page, 20., 20.),
-                4 => press(page, "b"),
-                5 => click(page, 20., 60.),
-                6 => {
-                    if is_taken_away {
-                        page.set("shown", Input::Bool(false));
-                    }
-                }
-                7 => {
-                    press(page, "c");
-                    page.type_character("d");
-                }
-                8 => click(page, 20., 20.),
-                9 => press(page, "e"),
+                0 => click(page, 20., 15.),
+                1 => page.commit("abcd"),
+                2 => found = Some(places([16., 15.])),
                 _ => return false,
             }
             true
         });
-        assert_eq!(heard, [r#"typed Text("b")"#, r#"typed Text("be")"#], "{is_taken_away}");
-        assert_eq!(inside.unwrap().take(), Vec::<String>::new(), "{is_taken_away}");
+        found.unwrap()
+    });
+    let scrolled = r#"Scroll { VStack(spacing: 0) {
+        Rect().frame(width: 200, height: 40)
+        Media("one").padding(10).frame(width: 200, height: 80)
+        Rect().frame(width: 200, height: 400)
+    } }.frame(width: 200, height: 160)"#;
+    let scaled = r#"ZStack { Media("one").padding(5).frame(width: 100, height: 50).scale(2) }.frame(width: 200, height: 160)"#;
+    let moved = |frame: [f32; 4], origin: [f32; 2], scale: f32| [origin[0] + scale * frame[0], origin[1] + scale * frame[1], scale * frame[2], scale * frame[3]];
+    for (source, press_at, wheel, origin, scale, alone) in [
+        (scrolled, [30., 65.], 20., [10., 30.], 1., alone[0]),
+        (scaled, [30., 60.], 0., [10., 40.], 2., alone[1]),
+    ] {
+        let heard = Heard::default();
+        let mut found = None;
+        film(source, [200., 160.], |index, page| {
+            match index {
+                0 => _ = put_inside(page, "one", TYPES, &heard, "one"),
+                1 => click(page, press_at[0], press_at[1]),
+                2 => page.commit("abcd"),
+                3 => {
+                    if wheel != 0. {
+                        page.wheel_by([100., 130.], [0., -wheel]);
+                    }
+                }
+                4 => found = Some(places([origin[0] + scale * 16., origin[1] + scale * 15.])),
+                _ => return false,
+            }
+            true
+        });
+        let (published, bounds, caret, index) = alone;
+        assert_eq!(found.unwrap(), (moved(published, origin, scale), moved(bounds, origin, scale), moved(caret, origin, scale), index), "{source}");
     }
 }
 
@@ -1311,4 +1458,106 @@ fn a_fling_of_an_inner_page_leaves_the_hover_gone_with_the_pointer() {
     });
     assert_eq!(color(&picture, [50, 20]), "green");
     assert_eq!(inside.take(), Vec::<String>::new());
+}
+
+#[test]
+fn the_right_press_goes_to_the_inner_page_under_it() {
+    let source = r#"
+        VStack(spacing: 0) {
+            Rect().frame(width: 100, height: 40).onMenu { emit("outer menu") }
+            Media("one").padding(10).frame(width: 100, height: 60)
+        }
+    "#;
+    let inner = r#"Rect().fill(.blue).fillWidth().fillHeight().onMenu { emit("menu", x, y) }.onTap { emit("tap") }"#;
+    let heard = Heard::default();
+    let (outer, _) = film(source, [100., 100.], |index, page| {
+        match index {
+            0 => _ = put_inside(page, "one", inner, &heard, "one"),
+            1 => page.click([30., 70.], true),
+            2 => page.click([30., 20.], true),
+            3 => hold(page, 30., 70.),
+            4 => {
+                let (button, position, modifiers) = (MouseButton::Right, at(30., 70.), Modifiers::default());
+                page.input(PlatformInput::MouseDown(MouseDownEvent { button, position, modifiers, click_count: 1, first_mouse: false }));
+                page.input(PlatformInput::MouseUp(MouseUpEvent { button, position, modifiers, click_count: 1 }));
+            }
+            5 => let_go(page, 30., 70.),
+            _ => return false,
+        }
+        true
+    });
+    assert_eq!(outer, ["outer menu"]);
+    assert_eq!(heard.take(), ["one menu Double(20.0) Double(20.0)", "one menu Double(20.0) Double(20.0)", "one tap"]);
+}
+
+#[test]
+fn a_right_press_on_a_field_of_an_inner_page_takes_the_keys_there_and_opens_no_menu() {
+    let heard = Heard::default();
+    let mut inside = None;
+    let mut is_open = None;
+    let (outer, _) = film(HOLDS_TWO, [200., 120.], |index, page| {
+        match index {
+            0 => inside = Some(put_inside(page, "one", TYPES, &heard, "one")),
+            1 => click(page, 20., 20.),
+            2 => page.click([20., 55.], true),
+            3 => is_open = loom_bridge::with_page(inside.as_ref().unwrap().0.id, |page| page.edit_menus().open().is_some()),
+            4 => press(page, "a"),
+            _ => return false,
+        }
+        true
+    });
+    assert_eq!((outer, heard.take(), is_open), (Vec::new(), vec![r#"one typed Text("a")"#.to_owned()], Some(false)));
+}
+
+#[test]
+fn an_inner_page_inside_an_inner_page_has_the_pointer_the_press_and_the_keys() {
+    let middle = r#"
+        on key(name) { emit("key", name) }
+        VStack(spacing: 0) {
+            Rect().frame(width: 180, height: 20).onTap { emit("tap") }
+            Media("deeper").padding(5).frame(width: 180, height: 40)
+        }.frame(width: 180, height: 60, alignment: .top)
+    "#;
+    let source = r#"
+        state text = ""
+        VStack(spacing: 0) {
+            TextField("Out", text: $text).frame(width: 200, height: 40).onChange { emit("typed", newValue) }
+            Media("one").padding(10).frame(width: 200, height: 80)
+        }
+    "#;
+    let deeper = r##"
+        state text = ""
+        ZStack(alignment: .topLeading) {
+            Rect().fill("#00ff00")
+            TextField("In", text: $text).frame(width: 90, height: 30).onChange { emit("typed", newValue) }
+        }.fillWidth().fillHeight().onHover { emit("hover", hovering) }
+    "##;
+    let heard = Heard::default();
+    let mut found = None;
+    let (outer, picture) = film(source, [200., 120.], |index, page| {
+        match index {
+            0 => {
+                let one = put_inside(page, "one", middle, &heard, "middle");
+                put_inside(&one, "deeper", deeper, &heard, "deeper");
+            }
+            1 => click(page, 20., 20.),
+            2 => mouse_at(page, 35., 85., false),
+            3 => click(page, 35., 85.),
+            4 => page.commit("ab"),
+            5 => found = field::published().map(|published| published.4),
+            6 => click(page, 40., 55.),
+            7 => press(page, "down"),
+            8 => click(page, 20., 20.),
+            9 => press(page, "c"),
+            _ => return false,
+        }
+        true
+    });
+    assert_eq!(outer, [r#"typed Text("c")"#]);
+    assert_eq!(heard.take(), [
+        "deeper hover Bool(true)", r#"deeper typed Text("ab")"#, "deeper hover Bool(false)", "middle tap", r#"middle key Text("down")"#,
+    ]);
+    assert_eq!([[150, 80], [150, 50]].map(|[x, y]| picture.get_pixel(x, y).0 == [0, 255, 0, 255]), [true, false]);
+    let [x, y, ..] = found.unwrap();
+    assert!(x >= 15. && y >= 75., "{x} {y}");
 }

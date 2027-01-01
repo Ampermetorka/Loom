@@ -1,5 +1,5 @@
 use loom_render::planes::{ABOVE, BELOW, COUNT, Planes, Raised};
-use loom_runtime::{controls::Point, identity::InstanceId, page::Page};
+use loom_runtime::{controls::Point, identity::InstanceId, layout::page::PageLayout, page::Page};
 
 #[derive(Default)]
 pub(super) struct Targets {
@@ -116,11 +116,15 @@ pub(super) fn inner_at(
         if slot.busy { return None; }
         let (layer, media) = paint.presented_media(snapshot.layout, snapshot.display)
             .filter_map(Result::ok).find(|(layer, _)| layer.instance == slot.hit.instance)?;
-        let inset = snapshot.layout.insets(layer.element);
-        let local = Point { x: slot.hit.point.x - inset.leading, y: slot.hit.point.y - inset.top };
+        let local = inside(snapshot.layout, layer.element, slot.hit.point);
         if let Some(next) = ask(&media.source, &slot, local)? { return Some(Some((next, slot, local))); }
     }
     Some(None)
+}
+
+pub(super) fn inside(layout: &PageLayout, element: u32, at: Point) -> Point {
+    let inset = layout.insets(element);
+    Point { x: at.x - inset.leading, y: at.y - inset.top }
 }
 
 pub(super) fn takes_pointer(id: u64, x: f64, y: f64, part: u32) -> Option<bool> {

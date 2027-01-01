@@ -95,9 +95,9 @@ impl Holder {
         self.gesture.took_last = Some(held);
     }
 
-    pub fn rolled(&mut self, gave_outer: bool, inner: impl Fn(&str) -> Option<Held>) -> Vec<Step> {
+    pub fn rolled(&mut self, gave_outer: bool, inner: impl Fn(&str, Point) -> Option<Held>) -> Vec<Step> {
         let mut steps = Vec::new();
-        if self.press.is_some() {
+        if self.press.is_some() || self.right.is_some() {
             return steps;
         }
         let (at, old) = (self.at, self.under);
@@ -135,7 +135,7 @@ impl Holder {
         let mut found: Vec<Inner> = Vec::new();
         loop {
             let unasked = |name: &str| inner(name).filter(|held| found.iter().all(|asked| asked.page != held.page));
-            let Some(held) = self.choose(at, &unasked) else { break };
+            let Some(held) = self.choose(at, &|name: &str, _| unasked(name)) else { break };
             let hears = with(self.page, |page| {
                 let targets = pointer::targets(page, at, handler, &[])?;
                 let slot = targets.children.iter().find(|slot| slot.id == held.media)?;
@@ -206,7 +206,7 @@ mod tests {
 
         fn rolled(&mut self, gave_outer: bool) -> Vec<(&'static str, Pointer)> {
             let inner = &self.inner;
-            let steps = self.holder.rolled(gave_outer, |name| held(inner, name));
+            let steps = self.holder.rolled(gave_outer, |name, _| held(inner, name));
             steps.into_iter().map(|step| (self.name(step.page), step.pointer)).collect()
         }
     }

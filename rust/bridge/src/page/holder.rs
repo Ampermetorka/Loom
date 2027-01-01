@@ -3,13 +3,16 @@ mod wheel;
 pub use wheel::{Offer, Roll, scroll_places};
 
 use super::{PageHandle, pointer};
-use loom_runtime::{controls::Point, identity::InstanceId, page::Page};
+use loom_runtime::{controls::Point, display::Affine, identity::InstanceId, model::Frame, page::Page};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pointer {
     Move { held: bool },
     Press,
     Release,
+    RightPress,
+    RightDrag,
+    RightRelease,
     Leave,
     Cancel,
 }
@@ -46,12 +49,50 @@ enum Press {
     Gone,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Keys {
+    Own,
+    Inner(Inner),
+    Nobody,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stand {
+    place: Affine,
+    clip: Frame,
+}
+
+impl Stand {
+    pub fn within(self, outer: Option<Self>) -> Self {
+        let Some(outer) = outer else { return self };
+        Self { place: self.place.then(outer.place), clip: shared(outer.place.bounds(self.clip), outer.clip) }
+    }
+
+    pub fn out(&self, [x, y, width, height]: [f64; 4]) -> [f64; 4] {
+        let shown = shared(self.place.bounds(Frame { x, y, width, height }), self.clip);
+        [shown.x, shown.y, shown.width, shown.height]
+    }
+
+    pub fn into_page(&self, at: [f64; 2]) -> Option<[f64; 2]> {
+        Some(self.place.inverse()?.applied(at))
+    }
+}
+
+fn shared(frame: Frame, clip: Frame) -> Frame {
+    let [x, y] = [frame.x.max(clip.x).min(clip.x + clip.width), frame.y.max(clip.y).min(clip.y + clip.height)];
+    let right = (frame.x + frame.width).min(clip.x + clip.width).max(x);
+    let bottom = (frame.y + frame.height).min(clip.y + clip.height).max(y);
+    Frame { x, y, width: right - x, height: bottom - y }
+}
+
 pub struct Holder {
     page: u64,
     at: Point,
     under: Option<Inner>,
     press: Option<Press>,
-    keys_away: bool,
+    right: Option<Press>,
+    keys: Keys,
+    keys_to: Option<u64>,
     gesture: wheel::Gesture,
 }
 
@@ -59,6 +100,14 @@ fn with<T>(page: u64, work: impl FnOnce(&mut Page<'static>) -> Option<T>) -> Opt
     let handle = crate::find::<PageHandle>(page)?;
     let mut guard = handle.try_lock().ok()?;
     work(&mut guard.as_mut()?.page)
+}
+
+fn focused(page: u64) -> bool {
+    with(page, |page| page.focused_identity()).is_some()
+}
+
+fn declines(page: u64, at: Point) -> bool {
+    with(page, |page| Some(page.session().declines_focus() || page.declines_focus_at(at).ok()?)) == Some(true)
 }
 
 pub fn inner_slots(page: u64) -> Vec<Slot> {
@@ -75,44 +124,101 @@ pub fn inner_slots(page: u64) -> Vec<Slot> {
 
 impl Holder {
     pub fn new(page: u64) -> Self {
-        Self { page, at: Point::default(), under: None, press: None, keys_away: false, gesture: Default::default() }
+        Self { page, at: Point::default(), under: None, press: None, right: None, keys: Keys::Own, keys_to: None, gesture: Default::default() }
     }
 
     pub fn under(&self) -> Option<u64> {
         self.under.map(|inner| inner.page)
     }
 
-    pub fn keys(&self) -> Option<u64> {
-        (!self.keys_away).then_some(self.page)
+    pub fn keys(&mut self, inner: impl Fn(&str) -> Option<Held>) -> Option<u64> {
+        if focused(self.page) {
+            return Some(self.page);
+        }
+        match self.keys {
+            Keys::Inner(held) if self.is_shown(held, &inner) => Some(held.page),
+            Keys::Inner(_) | Keys::Nobody => {
+                self.keys = Keys::Nobody;
+                None
+            }
+            Keys::Own => {
+                let mut typing = inner_slots(self.page).into_iter().filter_map(|slot| inner(&slot.name)).filter(|held| focused(held.page));
+                match (typing.next(), typing.next()) {
+                    (Some(_), Some(_)) => None,
+                    (Some(held), None) => Some(held.page),
+                    _ => Some(self.under.map_or(self.page, |held| held.page)),
+                }
+            }
+        }
     }
 
-    pub fn take_keys(&mut self) {
-        self.keys_away = false;
+    pub fn keys_to(&self) -> Option<u64> {
+        self.keys_to
+    }
+
+    pub fn holds_right(&self) -> bool {
+        self.right.is_some()
+    }
+
+    pub fn takes(&self, at: Point, inner: impl Fn(&str, Point) -> Option<Held>) -> bool {
+        self.choose(at, &inner).is_some()
+    }
+
+    pub fn stand(&self, page: u64, inner: impl Fn(&str) -> Option<Held>) -> Option<Stand> {
+        let slot = inner_slots(self.page).into_iter().find(|slot| inner(&slot.name).is_some_and(|held| held.page == page))?;
+        with(self.page, |outer| {
+            let place = outer.element_place(slot.media).ok()??;
+            let view = outer.snapshot().ok()?;
+            let at = view.layout.mounted_instance(slot.media)?;
+            let corner = pointer::inside(view.layout, view.layout.element(at as usize)?, Point::default());
+            let clip = outer.visible_frame(at, None, Some(0.)).ok()?.unwrap_or_default();
+            Some(Stand { place: Affine::moved(-corner.x, -corner.y).then(place), clip })
+        })
     }
 
     pub fn holds(&self) -> bool {
-        self.under.is_some() || matches!(self.press, Some(Press::Inner(_)))
+        let is_inner = |press| matches!(press, Some(Press::Inner(_)));
+        self.under.is_some() || is_inner(self.press) || is_inner(self.right) || matches!(self.keys, Keys::Inner(_))
     }
 
-    pub fn pointer(&mut self, pointer: Pointer, at: Point, inner: impl Fn(&str) -> Option<Held>) -> Vec<Step> {
+    pub fn pointer(&mut self, pointer: Pointer, at: Point, inner: impl Fn(&str, Point) -> Option<Held>) -> Vec<Step> {
         self.at = at;
+        self.keys_to = None;
         let mut steps = Vec::new();
         match pointer {
             Pointer::Move { held: false } => {
                 self.press = None;
+                if self.right.is_some() {
+                    self.right = self.to_press(self.right, Pointer::RightRelease, at, &inner, &mut steps).and(None);
+                }
                 self.enter(self.choose(at, &inner), at, &mut steps);
                 steps.push(self.step(self.under, pointer, at));
             }
-            Pointer::Move { held: true } => self.to_press(pointer, at, &inner, &mut steps),
-            Pointer::Press => {
+            Pointer::Move { held: true } => self.press = self.to_press(self.press, pointer, at, &inner, &mut steps),
+            Pointer::RightDrag => self.right = self.to_press(self.right, pointer, at, &inner, &mut steps),
+            Pointer::Press | Pointer::RightPress => {
                 self.enter(self.choose(at, &inner), at, &mut steps);
-                self.press = Some(self.under.map_or(Press::Outer, Press::Inner));
-                self.keys_away = self.under.is_some();
-                steps.push(self.step(self.under, pointer, at));
+                let press = Some(self.under.map_or(Press::Outer, Press::Inner));
+                if pointer == Pointer::Press {
+                    self.press = press;
+                } else {
+                    self.right = press;
+                }
+                let step = self.step(self.under, pointer, at);
+                if !step.at.is_some_and(|at| declines(step.page, at)) {
+                    self.keys = self.under.map_or(Keys::Own, Keys::Inner);
+                    self.keys_to = Some(step.page);
+                }
+                steps.push(step);
             }
-            Pointer::Release => {
-                self.to_press(pointer, at, &inner, &mut steps);
-                self.press = None;
+            Pointer::Release | Pointer::RightRelease => {
+                if pointer == Pointer::Release {
+                    self.to_press(self.press, pointer, at, &inner, &mut steps);
+                    self.press = None;
+                } else {
+                    self.to_press(self.right, pointer, at, &inner, &mut steps);
+                    self.right = None;
+                }
                 let target = self.choose(at, &inner);
                 if target != self.under {
                     self.enter(target, at, &mut steps);
@@ -126,23 +232,33 @@ impl Holder {
                 steps.push(Step { page: self.page, pointer, at: None });
             }
             Pointer::Cancel => {
-                self.to_press(pointer, at, &inner, &mut steps);
-                self.press = None;
+                self.to_press(self.press, pointer, at, &inner, &mut steps);
+                if matches!(self.right, Some(Press::Inner(_))) {
+                    self.to_press(self.right, pointer, at, &inner, &mut steps);
+                }
+                (self.press, self.right) = (None, None);
             }
         }
         steps
     }
 
-    pub fn settle(&mut self, inner: impl Fn(&str) -> Option<Held>) -> Vec<Step> {
+    pub fn settle(&mut self, inner: impl Fn(&str, Point) -> Option<Held>) -> Vec<Step> {
         let mut steps = Vec::new();
         if !self.holds() {
             return steps;
         }
-        if let Some(Press::Inner(held)) = self.press && !self.is_shown(held, &inner) {
-            self.press = Some(Press::Gone);
-            steps.push(Step { page: held.page, pointer: Pointer::Cancel, at: Some(Point::default()) });
+        let shown = |name: &str| inner(name, Point::default());
+        for right in [false, true] {
+            let press = if right { self.right } else { self.press };
+            if let Some(Press::Inner(held)) = press && !self.is_shown(held, &shown) {
+                *(if right { &mut self.right } else { &mut self.press }) = Some(Press::Gone);
+                steps.push(Step { page: held.page, pointer: Pointer::Cancel, at: Some(Point::default()) });
+            }
         }
-        if self.under.is_some_and(|held| !self.is_shown(held, &inner)) {
+        if matches!(self.keys, Keys::Inner(held) if !self.is_shown(held, &shown)) {
+            self.keys = Keys::Nobody;
+        }
+        if self.under.is_some_and(|held| !self.is_shown(held, &shown)) {
             let at = self.at;
             self.enter(self.choose(at, &inner), at, &mut steps);
             steps.push(self.step(self.under, Pointer::Move { held: false }, at));
@@ -150,13 +266,13 @@ impl Holder {
         steps
     }
 
-    fn choose(&self, at: Point, inner: &impl Fn(&str) -> Option<Held>) -> Option<Inner> {
+    fn choose(&self, at: Point, inner: &impl Fn(&str, Point) -> Option<Held>) -> Option<Inner> {
         with(self.page, |page| {
             let targets = pointer::targets(page, at, None, &[])?;
             if targets.bar.is_some() { return None; }
             let (next, slot, _) = pointer::inner_at(page, targets.children, |name, slot, local| {
                 let refused = Some((!slot.blocks).then_some(None));
-                let Some(held) = inner(name) else { return refused? };
+                let Some(held) = inner(name, local) else { return refused? };
                 if held.passes_through && !pointer::takes_pointer(held.page, local.x, local.y, 0)? { return refused? }
                 Some(Some(held.page))
             })??;
@@ -184,20 +300,23 @@ impl Holder {
         }
     }
 
-    fn to_press(&mut self, pointer: Pointer, at: Point, inner: &impl Fn(&str) -> Option<Held>, steps: &mut Vec<Step>) {
-        match self.press {
+    fn to_press(
+        &self, press: Option<Press>, pointer: Pointer, at: Point, inner: &impl Fn(&str, Point) -> Option<Held>, steps: &mut Vec<Step>,
+    ) -> Option<Press> {
+        match press {
             Some(Press::Gone) => (),
             Some(Press::Inner(held)) => {
-                match self.local(held, at).filter(|_| self.is_shown(held, inner)) {
+                match self.local(held, at).filter(|_| self.is_shown(held, &|name| inner(name, Point::default()))) {
                     Some(local) => steps.push(Step { page: held.page, pointer, at: Some(local) }),
                     None => {
-                        self.press = Some(Press::Gone);
                         steps.push(Step { page: held.page, pointer: Pointer::Cancel, at: Some(Point::default()) });
+                        return Some(Press::Gone);
                     }
                 }
             }
             Some(Press::Outer) | None => steps.push(Step { page: self.page, pointer, at: Some(at) }),
         }
+        press
     }
 
     fn is_shown(&self, held: Inner, inner: &impl Fn(&str) -> Option<Held>) -> bool {
@@ -206,11 +325,10 @@ impl Holder {
 
     fn local(&self, held: Inner, at: Point) -> Option<Point> {
         with(self.page, |page| {
-            let inside = page.element_point(held.media, at).ok()??;
+            let point = page.element_point(held.media, at).ok()??;
             let view = page.snapshot().ok()?;
             let element = view.layout.element(view.layout.mounted_instance(held.media)? as usize)?;
-            let inset = view.layout.insets(element);
-            Some(Point { x: inside.x - inset.leading, y: inside.y - inset.top })
+            Some(pointer::inside(view.layout, element, point))
         })
     }
 }
@@ -258,7 +376,7 @@ mod tests {
 
         fn send(&mut self, pointer: Pointer, x: f64, y: f64) -> Vec<Told> {
             let inner = &self.inner;
-            let steps = self.holder.pointer(pointer, Point { x, y }, |name| held(inner, name));
+            let steps = self.holder.pointer(pointer, Point { x, y }, |name, _| held(inner, name));
             self.named(steps)
         }
 
@@ -388,28 +506,107 @@ mod tests {
         ]);
     }
 
+    impl Window {
+        fn keys(&mut self) -> Option<&'static str> {
+            let inner = &self.inner;
+            let page = self.holder.keys(|name| held(inner, name))?;
+            Some(if page == self.page.0 { "outer" } else { self.inner.iter().find(|held| held.2.0 == page).unwrap().0 })
+        }
+
+        fn gone(&mut self) -> Vec<Told> {
+            let steps = self.holder.settle(|_, _| None);
+            self.named(steps)
+        }
+    }
+
     #[test]
-    fn no_page_has_the_keys_after_a_press_on_an_inner_page_until_the_outer_one_is_pressed() {
+    fn the_keys_go_to_the_page_pressed_and_to_nobody_once_it_is_taken_away() {
         let mut window = Window::open(EMBEDDED);
-        let outer = Some(window.page.0);
+        window.send(HOVER, 40., 20.);
+        assert_eq!(window.keys(), Some("outer"));
         window.send(HOVER, 40., 100.);
-        assert_eq!(window.holder.keys(), outer);
+        assert_eq!(window.keys(), Some("child"));
         window.send(Pointer::Press, 40., 100.);
         window.send(Pointer::Release, 40., 100.);
-        assert_eq!(window.holder.keys(), None);
-        let steps = window.holder.settle(|_| None);
-        assert!(!steps.is_empty());
-        assert_eq!(window.holder.keys(), None);
+        window.send(HOVER, 40., 20.);
+        assert_eq!(window.keys(), Some("child"));
         window.send(Pointer::Press, 40., 20.);
-        assert_eq!(window.holder.keys(), outer);
+        window.send(Pointer::Release, 40., 20.);
+        assert_eq!(window.keys(), Some("outer"));
+        window.send(Pointer::Press, 40., 100.);
+        window.send(Pointer::Release, 40., 100.);
+        window.gone();
+        window.send(HOVER, 40., 20.);
+        assert_eq!(window.keys(), None);
+        window.send(Pointer::Press, 40., 20.);
+        assert_eq!(window.keys(), Some("outer"));
+    }
+
+    #[test]
+    fn a_press_on_a_place_that_declines_focus_leaves_the_keys_where_they_are() {
+        let mut window = Window::with(EMBEDDED, vec![("child", false, page("meta acceptsFocus = false\nRect()"))]);
+        window.send(HOVER, 40., 20.);
+        window.send(Pointer::Press, 40., 100.);
+        assert_eq!(window.holder.keys_to(), None);
+        window.send(Pointer::Release, 40., 100.);
+        window.send(HOVER, 40., 20.);
+        assert_eq!(window.keys(), Some("outer"));
+    }
+
+    #[test]
+    fn a_right_press_is_held_apart_from_the_left_one() {
+        let mut window = Window::open(EMBEDDED);
+        window.send(Pointer::Press, 40., 20.);
+        assert_eq!(window.send(Pointer::RightPress, 40., 100.), [told("outer", Pointer::Leave, 40., 100.), told("child", Pointer::RightPress, 30., 50.)]);
+        assert_eq!(window.keys(), Some("child"));
+        assert_eq!(window.send(DRAG, 40., 100.), [told("outer", DRAG, 40., 100.)]);
+        assert_eq!(window.send(Pointer::RightDrag, 40., 20.), [told("child", Pointer::RightDrag, 30., -30.)]);
+        assert_eq!(window.send(Pointer::RightRelease, 40., 20.), [
+            told("child", Pointer::RightRelease, 30., -30.), told("child", Pointer::Leave, 30., -30.), told("outer", HOVER, 40., 20.),
+        ]);
+        assert_eq!(window.send(DRAG, 40., 100.), [told("outer", DRAG, 40., 100.)]);
+        window.send(Pointer::Cancel, 40., 100.);
+        window.send(Pointer::RightPress, 40., 100.);
+        assert_eq!(window.gone(), [told("child", Pointer::Cancel, 0., 0.), told("child", Pointer::Leave, 30., 50.), told("outer", HOVER, 40., 100.)]);
+        assert_eq!(window.send(Pointer::RightRelease, 40., 20.), []);
+    }
+
+    #[test]
+    fn a_place_of_an_inner_page_is_told_in_the_points_of_the_page_that_holds_it() {
+        let told_out = |source: &str, frame| {
+            let window = Window::open(source);
+            let stand = window.holder.stand(window.inner[0].2.0, |name| held(&window.inner, name)).unwrap();
+            (stand.out(frame), stand)
+        };
+        assert_eq!(told_out(EMBEDDED, [1., 2., 3., 4.]).0, [11., 52., 3., 4.]);
+        let (out, stand) = told_out(r#"ZStack { Media("child").frame(width: 100, height: 100).scale(2) }.frame(width: 200, height: 200)"#, [10., 20., 5., 6.]);
+        assert_eq!(out, [20., 40., 10., 12.]);
+        assert_eq!(stand.into_page([20., 40.]), Some([10., 20.]));
+        let clipped = r#"VStack(spacing: 0) {
+            VStack(spacing: 0) { Media("child").frame(width: 200, height: 200) }.frame(width: 200, height: 50, alignment: .top).clip()
+            Spacer()
+        }.frame(width: 200, height: 200)"#;
+        assert_eq!(told_out(clipped, [10., 40., 20., 30.]).0, [10., 40., 20., 10.]);
+    }
+
+    #[test]
+    fn an_inner_page_that_passes_through_still_takes_what_its_own_inner_page_takes() {
+        let window = Window::with(r#"Media("child").frame(width: 200, height: 200)"#, vec![("child", true, page(r#"VStack(spacing: 0) {
+            Media("deeper").frame(width: 200, height: 100)
+            Spacer()
+        }.frame(width: 200, height: 200)"#))]);
+        let deeper = vec![("deeper", false, page("Rect()"))];
+        let middle = Holder::new(window.inner[0].2.0);
+        let holds = |at| middle.takes(at, |name, _| held(&deeper, name));
+        assert!(holds(Point { x: 10., y: 10. }));
+        assert!(!holds(Point { x: 10., y: 150. }));
     }
 
     #[test]
     fn a_press_ends_when_its_inner_page_is_taken_away() {
         let mut window = Window::open(EMBEDDED);
         window.send(Pointer::Press, 40., 100.);
-        let steps = window.holder.settle(|_| None);
-        assert_eq!(window.named(steps), [
+        assert_eq!(window.gone(), [
             told("child", Pointer::Cancel, 0., 0.), told("child", Pointer::Leave, 30., 50.), told("outer", HOVER, 40., 100.),
         ]);
         assert_eq!(window.send(DRAG, 40., 20.), []);

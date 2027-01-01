@@ -10,7 +10,7 @@ mod steps;
 mod tests;
 
 use super::{field, media::named_pictures::set_own, pinch, stage, window};
-use loom_bridge::{CallKind, Held, Holder, Opening, PageCall, Step, View, commands::{self, typing}, Sign, Theme};
+use loom_bridge::{CallKind, Held, Holder, Opening, PageCall, Point, View, commands::{self, typing}, Sign, Theme};
 pub use super::place::LoomWindowPlace as Place;
 pub use loom_bridge::{open_sounds, Environment, FunctionKind, Input, NamedBinding, Snapshot, Trust};
 pub use loom_render::text::{NamedPicture, PictureSource, TextStyles};
@@ -241,7 +241,7 @@ impl Page {
             calls: RefCell::default(),
             answers: RefCell::default(),
             program: RefCell::new(program),
-            hands: input::Hands::default(),
+            hands: input::Hands::new(!is_inner),
             inner: RefCell::default(),
             holder: RefCell::new(Holder::new(id)),
             described: RefCell::default(),
@@ -261,6 +261,10 @@ impl Page {
         let sounds = (!view.is_capturing).then_some(None);
         let own = Own { background: None, panels: self.0.panels, menu: None, program: Box::new(program), is_inner: true };
         let page = Self::begin(Opening { bytes, trust, state, functions, environment, view, sounds, fonts: &[] }, own)?;
+        let replaced = self.0.inner.borrow().iter().find(|(name, ..)| name == slot).map(|(.., page)| page.clone());
+        if let Some(replaced) = replaced {
+            replaced.tree().iter().for_each(Self::silence);
+        }
         let mut inner = self.0.inner.borrow_mut();
         inner.retain(|(name, ..)| name != slot);
         inner.push((slot.to_owned(), passes_through, page.clone()));
@@ -280,6 +284,45 @@ impl Page {
         inner.iter().find(|(name, ..)| name == slot).map(|&(_, passes_through, ref page)| Held { page: page.0.id, passes_through })
     }
 
+    fn held_at(&self, slot: &str, at: Point) -> Option<Held> {
+        let held = self.held_in(slot)?;
+        let passes_through = held.passes_through && !self.held(held.page)?.takes_within(at);
+        Some(Held { passes_through, ..held })
+    }
+
+    fn takes_within(&self, at: Point) -> bool {
+        !self.0.inner.borrow().is_empty() && self.0.holder.borrow().takes(at, |slot, at| self.held_at(slot, at))
+    }
+
+    fn tree(&self) -> Vec<Self> {
+        let mut pages = vec![self.clone()];
+        for (.., page) in self.0.inner.borrow().iter() {
+            pages.extend(page.tree());
+        }
+        pages
+    }
+
+    fn deepest_under(&self) -> Option<Self> {
+        let under = self.0.holder.borrow().under().and_then(|handle| self.held(handle))?;
+        Some(under.deepest_under().unwrap_or(under))
+    }
+
+    fn typist(&self) -> Option<Self> {
+        if self.0.inner.borrow().is_empty() {
+            return Some(self.clone());
+        }
+        let next = self.0.holder.borrow_mut().keys(|slot| self.held_in(slot))?;
+        if next == self.0.id { Some(self.clone()) } else { self.held(next)?.typist() }
+    }
+
+    fn place_inner(&self) {
+        for (.., page) in self.0.inner.borrow().iter() {
+            let stand = self.0.holder.borrow().stand(page.0.id, |slot| self.held_in(slot));
+            page.0.hands.stand.set(stand.map(|stand| stand.within(self.0.hands.stand.get())));
+            page.place_inner();
+        }
+    }
+
     fn render_inner(&self) -> Vec<(String, Self)> {
         if self.0.inner.borrow().is_empty() {
             return Vec::new();
@@ -292,9 +335,11 @@ impl Page {
             page.run_timers(view.now);
             page.move_clock(view.now);
             page.render();
-            shown.push((slot.name, page));
+            shown.extend(page.render_inner());
+            let name = if self.0.is_inner { format!("\u{1f}{}:{}", self.0.id, slot.name) } else { slot.name };
+            shown.push((name, page));
         }
-        let steps = self.0.holder.borrow_mut().settle(|slot| self.held_in(slot));
+        let steps = self.0.holder.borrow_mut().settle(|slot, at| self.held_at(slot, at));
         self.give_steps(steps, 0, 0);
         shown
     }
@@ -541,9 +586,14 @@ impl Page {
         self.run_menu();
         self.render();
         let inner = self.render_inner();
+        let typist = self.hand_keys().0;
         self.follow();
-        let under = self.0.holder.borrow().under().and_then(|handle| self.held(handle));
+        let under = self.deepest_under();
         if let Some(page) = &under {
+            page.follow();
+        }
+        let is_followed = |page: &Self| Rc::ptr_eq(&page.0, &self.0) || under.as_ref().is_some_and(|under| Rc::ptr_eq(&page.0, &under.0));
+        if let Some(page) = typist.filter(|page| !is_followed(page)) {
             page.follow();
         }
         self.check_spelling();
@@ -578,7 +628,7 @@ impl Page {
         if !view.is_capturing {
             window::loom_host_wake((soonest - now).max(0.));
         }
-        if self.0.is_changed.get() {
+        if self.0.is_changed.get() || inner.iter().any(|(_, page)| page.0.is_changed.get()) {
             window::loom_host_redraw();
         }
     }
