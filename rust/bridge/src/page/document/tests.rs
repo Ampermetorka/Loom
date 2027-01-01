@@ -468,3 +468,25 @@ fn a_page_that_names_a_function_twice_still_shows_the_addresses_it_calls() {
     assert_eq!(calls(&document), [known(0, "https://a.example"), known(1, "https://a.example")]);
     assert_eq!(source_calls(&document), [known(2, "wss://b.example")]);
 }
+
+#[test]
+fn a_binary_prefix_stops_at_the_header_and_preserves_function_order() {
+    let header = [76u8, 79, 79, 77, 2, 0, 2, 1, 97, 3, 97, 46, 98, 0, 1, 0, 2, 1, 1];
+    let state = loom_runtime::binary::read_state_table(&header, DecodeProfile::Standard).unwrap();
+    let names = |ids: &[loom_runtime::model::StringId]| -> Vec<&str> {
+        ids.iter().map(|id| state.constants.string(*id).unwrap()).collect()
+    };
+    assert_eq!(state.constants.string(state.title), Some("a"));
+    assert_eq!(state.slots.iter().map(|s| state.constants.string(s.name).unwrap()).collect::<Vec<_>>(), ["a"]);
+    assert_eq!(names(&state.functions), ["a.b"]);
+    assert_eq!(loom_runtime::binary::read_state_table(&header[..12], DecodeProfile::Standard).unwrap_err().offset, 10);
+    for count in [0, 1, 17, 64] {
+        let mut source = compiled("Spacer()");
+        let functions: Vec<String> = (0..count).map(|i| format!("host.call{i}")).collect();
+        source.functions = functions.iter().map(|s| s.as_str().into()).collect();
+        let bytes = source.encoded().unwrap();
+        let table = loom_runtime::binary::read_state_table(&bytes, DecodeProfile::Bundled).unwrap();
+        let read: Vec<&str> = table.functions.iter().map(|id| table.constants.string(*id).unwrap()).collect();
+        assert_eq!(read, functions);
+    }
+}

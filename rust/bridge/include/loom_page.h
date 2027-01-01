@@ -11,7 +11,6 @@ uint32_t loom_color_parse(uint64_t mode, const char *_Nonnull text, size_t lengt
 LoomBridgeAnswer loom_color_transform(uint64_t reserved, const uint8_t *_Nonnull input, size_t length);
 typedef struct { size_t offset; bool failed; LoomBridgeAnswer output; } LoomBinaryRead;
 typedef struct { size_t bytes; int64_t nodes, expressions, strings, collection, shapes; size_t depth; } LoomReadLimits;
-LoomBinaryRead loom_binary_prefix(const uint8_t *_Nonnull bytes, size_t length, LoomReadLimits limits);
 LoomBinaryRead loom_document_validate(const uint8_t *_Nonnull bytes, size_t length, LoomReadLimits limits, LoomVectorLimits vectors, bool names);
 /* One word for each node, after the tables of `loom_document_validate`; then one word for each state slot, then the calls of functions:
  * their number (or all bits set) and, for each, the function and how it is called. */

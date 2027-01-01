@@ -4,6 +4,5 @@
 
 typedef struct { LoomBridgeAnswer cache, table; } LoomPreludeCacheOpening;
 LoomPreludeCacheOpening loom_prelude_cache_open(uint64_t previous, const uint8_t *_Nonnull request, size_t length, const uint8_t *_Nonnull ownKey, size_t ownLength, const uint8_t *_Nonnull bundledKey, size_t bundledLength);
-LoomBridgeAnswer loom_prelude_cache_read(uint64_t cache, const char *_Nonnull id, size_t idLength, const char *_Nonnull key, size_t keyLength, bool withDocument);
-bool loom_prelude_cache_store(uint64_t cache, const uint8_t *_Nonnull request, size_t length, const uint8_t *_Nonnull document, size_t documentLength);
+LoomBridgeAnswer loom_prelude_cache_store(uint64_t cache, const uint8_t *_Nonnull request, size_t length, const uint8_t *_Nonnull document, size_t documentLength);
 #endif

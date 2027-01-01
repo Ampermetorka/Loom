@@ -344,29 +344,6 @@ impl<'a> Tables<'a> {
     }
 }
 
-pub(crate) fn prefix(input: &[u8], limits: ReadLimits) -> Read {
-    let prefix = match BinaryPrefix::read(input, limits) {
-        Ok(prefix) => prefix,
-        Err(error) => return failure(error),
-    };
-    let state = match prefix.state_table() {
-        Ok(state) => state,
-        Err(error) => return failure(error),
-    };
-    let mut out = Tables::default();
-    let text = |id| state.constants.string(id).unwrap();
-    out.text(input, text(state.title));
-    out.word(state.slots.len() as u32);
-    for slot in state.slots {
-        out.text(input, text(slot.name));
-    }
-    out.word(state.functions.len() as u32);
-    for name in state.functions {
-        out.text(input, text(name));
-    }
-    out.finish()
-}
-
 pub(crate) fn validate(input: &[u8], limits: ReadLimits, mut vectors: VectorLimits, names: bool) -> Read {
     let prefix = match BinaryPrefix::read(input, limits) {
         Ok(prefix) => prefix,
@@ -546,8 +523,12 @@ mod tests {
     #[test]
     fn header_returns_original_utf8_ranges_without_reading_the_body() {
         let header = b"LOOM\x02\0\x02\x05\xef\xbb\xbf\xc3\xa9\x03a.b\0\x01\0\x02\x01\x01";
-        let summary = prefix(header, DecodeProfile::Standard.into());
-        assert_eq!(result(summary), [11, 2, 1, 11, 2, 1, 14, 3]);
+        let state = loom_runtime::binary::read_state_table(header, DecodeProfile::Standard).unwrap();
+        assert_eq!(state.constants.string(state.title), Some("\u{e9}"));
+        assert_eq!(state.slots.len(), 1);
+        assert_eq!(state.constants.string(state.slots[0].name), Some("\u{e9}"));
+        assert_eq!(state.functions.len(), 1);
+        assert_eq!(state.constants.string(state.functions[0]), Some("a.b"));
         failure(read(header), header.len(), "unexpected end");
         failure(read(&header[..15]), 14, "string past end");
         failure(read(b"LOOM\x01\0\x01\x01\xff"), 8, "bad utf8");

@@ -737,8 +737,8 @@ public final class LoomUserPrelude {
             let libraries = Self.libraries(for: screen.id, skin: skin, resolver: resolver)
             let trust = resolver.documentTrust
             let bytes = try LoomCompilation.encoded(source, prelude: pass.text(prelude), libraries: libraries, trust: trust, modules: recorder.wrap(screen.modules, folder: screen.folder), sourceID: screen.sourceID)
-            let summary = try Document.summary(of: bytes, limits: .bundled)
-            if let problem = libraries.violation(functionNames: summary.functions, trust: trust) {
+            let functions = try Self.prefixFunctions(of: bytes)
+            if let problem = libraries.violation(functionNames: functions, trust: trust) {
                 compiled = .failure(problem)
             } else if skin != nil, let base = resolver.prelude,
                       (try? LoomCompilation.encoded(source, prelude: base, libraries: libraries, trust: trust, modules: screen.modules, sourceID: screen.sourceID)) == bytes {
@@ -836,8 +836,17 @@ public final class LoomUserPrelude {
         (try? JSONSerialization.data(withJSONObject: request)).map { [UInt8]($0) }
     }
 
+    static func prefixFunctions(of data: Data) throws -> [String] {
+        struct Reply: Decodable { let functions: [String]?; let error: String?; let offset: Int? }
+        let request = Array(#"{"prefix":true}"#.utf8), bytes = [UInt8](data)
+        let reply = try JSONDecoder().decode(Reply.self, from: Data(try loom_prelude_cache_store(0, request, request.count, bytes, bytes.count).bytes()))
+        if let functions = reply.functions { return functions }
+        throw DecodeError(message: reply.error ?? "invalid document", offset: reply.offset ?? 0)
+    }
+
     private func readCache(_ id: String, key: String, withDocument: Bool, host: Host) -> Data? {
-        let answer = cache(host)?.use { loom_prelude_cache_read($0, id, id.utf8.count, key, key.utf8.count, withDocument) }
+        guard let input = Self.input(["read": id, "key": key, "document": withDocument]) else { return nil }
+        let answer = cache(host)?.use { loom_prelude_cache_store($0, input, input.count, [], 0) }
         return (try? answer?.bytes()).map { Data($0) }
     }
 
@@ -846,7 +855,7 @@ public final class LoomUserPrelude {
         guard let input = Self.input(["id": id, "modules": modules, "entry": entry.fields]) else { return compiled }
         var document: [UInt8] = []
         if case let .memory(data) = compiled { document = [UInt8](data) }
-        let isStored = cache(host)?.use { loom_prelude_cache_store($0, input, input.count, document, document.count) } == true
+        let isStored = cache(host)?.use { loom_prelude_cache_store($0, input, input.count, document, document.count) }.state == LOOM_BRIDGE_DONE
         return isStored && compiled.isMemory ? .file : compiled
     }
 

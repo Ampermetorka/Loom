@@ -347,20 +347,6 @@ extension Document {
             return tables?.names() ?? LoomPageNames()
         }
     }
-
-    public struct Summary: Equatable {
-        public let title: String
-        public let state: [String]
-        public let functions: [String]
-    }
-
-    public static func summary(of data: Data, limits: DecodeLimits = DecodeLimits()) throws -> Summary {
-        guard data.count <= limits.maxBytes else { throw DecodeError(message: "too large", offset: 0) }
-        let bytes = [UInt8](data)
-        let result = loom_binary_prefix(bytes, bytes.count, limits.read)
-        var tables = try DocumentTables(result, bytes, limits)
-        return Summary(title: tables.text(), state: tables.items { $0.text() }, functions: tables.items { $0.text() })
-    }
 }
 
 private extension DecodeLimits {

@@ -60,6 +60,15 @@ fn a_cache_opens_only_with_a_key_of_the_right_length() {
     }
 }
 
+fn is_done(answer: LoomBridgeAnswer) -> bool {
+    (answer.id, answer.state) == (0, DONE)
+}
+
+fn read(cache: u64, id: &str, key: &str, with_document: bool) -> LoomBridgeAnswer {
+    let request = format!(r#"{{"read":{},"key":{},"document":{with_document}}}"#, json::printed(&Value::string(id)), json::printed(&Value::string(key)));
+    store(cache, request.as_bytes(), &[])
+}
+
 #[test]
 fn a_copy_crosses_the_border_and_a_broken_one_is_removed() {
     let root = root("copies");
@@ -68,7 +77,7 @@ fn a_copy_crosses_the_border_and_a_broken_one_is_removed() {
         .id;
     let memory = br#"{"id":"a","modules":{"row.loom":"h"},"entry":["memory","","k"]}"#;
     let document = [0, 255, 10, 34];
-    assert!(store(cache, memory, &document));
+    assert!(is_done(store(cache, memory, &document)));
     let told = taken(read(cache, "a", "k", false));
     let expected = r#"{"entry":["file","","k"],"modules":{"row.loom":"h"}}"#;
     assert_eq!(String::from_utf8(told).unwrap(), expected);
@@ -79,16 +88,16 @@ fn a_copy_crosses_the_border_and_a_broken_one_is_removed() {
         r#"{"id":"a","entry":["memory","","k"]}"#,
         r#"{"id":"a","modules":{},"entry":[]}"#,
     ] {
-        assert!(!store(cache, broken.as_bytes(), &document));
+        assert!(is_refused(store(cache, broken.as_bytes(), &document)));
     }
     assert!(root.0.join("k.loomc").exists());
-    assert!(!store(cache, br#"{"broken":"k"}"#, &[]));
+    assert!(is_refused(store(cache, br#"{"broken":"k"}"#, &[])));
     assert_eq!(fs::read_dir(&root.0).unwrap().count(), 0);
     assert!(is_refused(read(cache, "a", "k", false)));
     assert!(is_refused(read(cache, "a", "k", true)));
     assert!(free(cache));
     assert!(is_refused(read(cache, "a", "k", false)));
-    assert!(!store(cache, memory, &document));
+    assert!(is_refused(store(cache, memory, &document)));
 }
 
 #[test]
@@ -99,22 +108,22 @@ fn a_settled_table_is_restored_when_the_cache_opens_again() {
         .id;
     for key in ["k", "stashed", "gone"] {
         let copy = format!(r#"{{"id":"a","modules":{{}},"entry":["memory","","{key}"]}}"#);
-        assert!(store(cache, copy.as_bytes(), b"compiled"));
+        assert!(is_done(store(cache, copy.as_bytes(), b"compiled")));
     }
     let table = |more: &str| {
         format!(
             r#"{{"prelude":"p","components":"/skins/a","entries":{{"a":["file","s","k"],"b":["memory","","stashed"]}},"ineligible":["c"],"skin":true{more}}}"#
         )
     };
-    assert!(store(cache, table("").as_bytes(), &[]));
+    assert!(is_done(store(cache, table("").as_bytes(), &[])));
     assert!(root.0.join("gone.loomc").exists());
-    assert!(store(cache, table(r#","older":[["gone"]]"#).as_bytes(), &[]));
+    assert!(is_done(store(cache, table(r#","older":[["gone"]]"#).as_bytes(), &[])));
     assert!(root.0.join("gone.loomc").exists());
-    assert!(store(cache, table(r#","older":[]"#).as_bytes(), &[]));
+    assert!(is_done(store(cache, table(r#","older":[]"#).as_bytes(), &[])));
     assert!(!root.0.join("gone.loomc").exists());
     assert!(root.0.join("k.loomc").exists() && root.0.join("stashed.loomc").exists());
     for broken in ["{}", r#"{"prelude":"p"}"#] {
-        assert!(!store(cache, broken.as_bytes(), &[]));
+        assert!(is_refused(store(cache, broken.as_bytes(), &[])));
     }
 
     let index = r#","index":{"prelude":"p","components":"/skins/a","stale":false}"#;
@@ -127,4 +136,13 @@ fn a_settled_table_is_restored_when_the_cache_opens_again() {
     for id in [cache, opening.cache.id, missing.cache.id] {
         assert!(free(id));
     }
+}
+
+#[test]
+fn a_prefix_request_reads_only_header_functions_and_reports_errors() {
+    let header = [76u8, 79, 79, 77, 2, 0, 2, 1, 97, 3, 97, 46, 98, 0, 1, 0, 2, 1, 1];
+    let ok = taken(store(0, br#"{"prefix":true}"#, &header));
+    assert_eq!(String::from_utf8(ok).unwrap(), r#"{"functions":["a.b"]}"#);
+    let bad = taken(store(0, br#"{"prefix":true}"#, &header[..12]));
+    assert_eq!(String::from_utf8(bad).unwrap(), r#"{"error":"string past end","offset":10}"#);
 }

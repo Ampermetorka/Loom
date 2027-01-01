@@ -40,7 +40,6 @@ final class DecodeOptimizationTests: XCTestCase {
 
     func testSummaryStopsAtTheHeader() throws {
         let header = Data([76, 79, 79, 77, 2, 0, 2, 1, 97, 3, 97, 46, 98, 0, 1, 0, 2, 1, 1])
-        XCTAssertEqual(try Document.summary(of: header), Document.Summary(title: "a", state: ["a"], functions: ["a.b"]))
         assertFailure(header, "unexpected end", at: header.count)
         assertFailure(header.prefix(12), "string past end", at: 10)
     }
@@ -58,7 +57,6 @@ final class DecodeOptimizationTests: XCTestCase {
                 nodes: [Node(kind: .spacer)], functions: functions, handlers: handlers, sources: sources
             )
             let data = document.encoded()
-            XCTAssertEqual(try Document.summary(of: data).functions, functions)
             let decoded = try Document(data: data)
             XCTAssertEqual(decoded, document)
             XCTAssertEqual(decoded.encoded(), data)

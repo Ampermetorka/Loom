@@ -3,7 +3,6 @@ use crate::{
     FAILED_ANSWER, LoomBridgeAnswer, REFUSED_ANSWER,
     prelude_cache::{self, LoomPreludeCacheOpening},
 };
-use std::str::from_utf8;
 
 control_calls! {
     fn loom_prelude_cache_open(
@@ -29,35 +28,17 @@ control_calls! {
             })
         });
 
-    fn loom_prelude_cache_read(
-        cache: u64,
-        id: *const u8,
-        id_length: usize,
-        key: *const u8,
-        key_length: usize,
-        with_document: bool
-    ) -> LoomBridgeAnswer = FAILED_ANSWER,
-        lend_short(id, id_length, |id| {
-            lend_short(key, key_length, |key| {
-                let text = |bytes: Option<_>| bytes.and_then(|bytes| from_utf8(bytes).ok());
-                let (Some(id), Some(key)) = (text(id), text(key)) else {
-                    return REFUSED_ANSWER;
-                };
-                prelude_cache::read(cache, id, key, with_document)
-            })
-        });
-
     fn loom_prelude_cache_store(
         cache: u64,
         request: *const u8,
         length: usize,
         document: *const u8,
         document_length: usize
-    ) -> bool = false,
+    ) -> LoomBridgeAnswer = FAILED_ANSWER,
         lend_short(request, length, |request| {
             lend_short(document, document_length, |document| {
                 let (Some(request), Some(document)) = (request, document) else {
-                    return false;
+                    return REFUSED_ANSWER;
                 };
                 prelude_cache::store(cache, request, document)
             })

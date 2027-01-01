@@ -131,7 +131,7 @@ impl LoomPageOpening {
 }
 
 impl LoomBridgeAnswer {
-    const fn empty(state: u32) -> Self {
+    pub(crate) const fn empty(state: u32) -> Self {
         Self {
             id: 0,
             length: 0,

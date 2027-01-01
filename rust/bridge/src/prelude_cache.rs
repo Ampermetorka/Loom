@@ -1,4 +1,4 @@
-use crate::{LoomBridgeAnswer, REFUSED_ANSWER, bytes, find, keep, with};
+use crate::{DONE, LoomBridgeAnswer, REFUSED_ANSWER, bytes, find, keep, with};
 use loom_compiler::{
     Record, Value,
     changes::{
@@ -7,6 +7,7 @@ use loom_compiler::{
     },
     json,
 };
+use loom_runtime::binary::{DecodeProfile, read_state_table};
 use std::collections::BTreeSet;
 
 const NODE_LIMIT: usize = 1 << 20;
@@ -78,51 +79,74 @@ fn opened(
     Some((cache, table))
 }
 
-pub fn read(cache: u64, id: &str, key: &str, with_document: bool) -> LoomBridgeAnswer {
-    with(cache, |cache: &PreludeCache| {
-        if with_document {
-            return bytes(|| cache.document(id, key));
-        }
-        cache.load(id, key).map_or(REFUSED_ANSWER, |copy| {
-            let modules = copy.modules.iter();
-            let modules = modules.map(|(path, hash)| (path.as_str(), Value::string(hash)));
-            answer(object(vec![
-                ("entry", copy.entry.value()),
-                ("modules", Value::Record(object(modules.collect()))),
-            ]))
-        })
-    })
-    .unwrap_or(REFUSED_ANSWER)
-}
-
-pub fn store(cache: u64, request: &[u8], document: &[u8]) -> bool {
+pub fn store(cache: u64, request: &[u8], document: &[u8]) -> LoomBridgeAnswer {
     let Some(request) = record(request) else {
-        return false;
+        return REFUSED_ANSWER;
     };
+    if flag(&request, "prefix") == Some(true) {
+        return prefix(document);
+    }
     with(cache, |cache: &PreludeCache| {
+        if let Some(id) = text(&request, "read") {
+            let (Some(key), Some(with_document)) = (text(&request, "key"), flag(&request, "document")) else {
+                return REFUSED_ANSWER;
+            };
+            if with_document {
+                return bytes(|| cache.document(id, key));
+            }
+            return cache.load(id, key).map_or(REFUSED_ANSWER, |copy| {
+                let modules = copy.modules.iter();
+                let modules = modules.map(|(path, hash)| (path.as_str(), Value::string(hash)));
+                answer(object(vec![
+                    ("entry", copy.entry.value()),
+                    ("modules", Value::Record(object(modules.collect()))),
+                ]))
+            });
+        }
         if let Some(entry) = request.get("entry") {
             let (Some(entry), Some(modules), Some(id)) = (
                 Entry::from_value(entry),
                 request.get("modules").and_then(texts),
                 text(&request, "id"),
             ) else {
-                return false;
+                return REFUSED_ANSWER;
             };
-            return cache.store(id, &StoredCopy { entry, modules }, document);
+            return status(cache.store(id, &StoredCopy { entry, modules }, document));
         }
         if request.get("entries").is_some() {
             let Some((table, older, is_skin)) = settled(&request) else {
-                return false;
+                return REFUSED_ANSWER;
             };
             if let Some(older) = older {
                 cache.clean(&table, older, is_skin);
             }
-            return cache.store_index(&table);
+            return status(cache.store_index(&table));
         }
         text(&request, "broken").inspect(|key| cache.discard(key));
-        false
+        REFUSED_ANSWER
     })
-    .unwrap_or(false)
+    .unwrap_or(REFUSED_ANSWER)
+}
+
+fn status(ok: bool) -> LoomBridgeAnswer {
+    if ok { LoomBridgeAnswer::empty(DONE) } else { REFUSED_ANSWER }
+}
+
+fn prefix(document: &[u8]) -> LoomBridgeAnswer {
+    match read_state_table(document, DecodeProfile::Bundled) {
+        Ok(state) => {
+            let functions = state
+                .functions
+                .into_iter()
+                .map(|id| Value::string(state.constants.string(id).unwrap_or_default()))
+                .collect();
+            answer(object(vec![("functions", Value::list(functions))]))
+        }
+        Err(error) => answer(object(vec![
+            ("error", Value::string(&error.message)),
+            ("offset", Value::Int(error.offset as i64)),
+        ])),
+    }
 }
 
 fn settled(request: &Record) -> Option<(Table, Option<Vec<BTreeSet<String>>>, bool)> {

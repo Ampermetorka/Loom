@@ -530,16 +530,14 @@ final class UserPreludeTests: XCTestCase {
         }
         let data = Data(bytes)
         let before = LoomShape.of(sorted: ["zzProbeBefore"]).id
-        let summary = try Document.summary(of: data, limits: .bundled)
+        let functions = try LoomUserPrelude.prefixFunctions(of: data)
         XCTAssertEqual(LoomShape.of(sorted: ["zzProbeAfter"]).id, before + 1, "reading the header interns none of the document's record shapes")
         let decoded = try Document(data: data, limits: .bundled)
         XCTAssertEqual(LoomShape.of(sorted: ["zzProbeLast"]).id, before + 3, "a full decode interns them")
-        XCTAssertEqual(summary.state, decoded.state.map { $0.name })
-        XCTAssertEqual(summary.functions, decoded.functions)
-        XCTAssertEqual(summary.title, decoded.title)
+        XCTAssertEqual(functions, decoded.functions)
         let libraries = Self.libraries().refusingSensitive()
-        XCTAssertEqual(libraries.violation(functionNames: summary.functions, trust: .app), libraries.violation(decoded, trust: .app))
-        XCTAssertNotNil(libraries.violation(functionNames: summary.functions, trust: .app))
+        XCTAssertEqual(libraries.violation(functionNames: functions, trust: .app), libraries.violation(decoded, trust: .app))
+        XCTAssertNotNil(libraries.violation(functionNames: functions, trust: .app))
     }
 
     func testResolveNeverCompilesOnTheCallingThread() throws {
