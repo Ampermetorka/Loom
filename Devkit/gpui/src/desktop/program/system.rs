@@ -1,4 +1,4 @@
-use super::{Input, Page, PictureSource, View, set_own, super::{spelling, window}, running};
+use super::{Input, Page, PictureSource, View, commands, set_own, super::{spelling, window}, running};
 use std::{
     cell::Cell,
     sync::atomic::{AtomicBool, Ordering::Relaxed},
@@ -104,6 +104,14 @@ impl Page {
         let view = self.0.view.get();
         if view.reduces_motion != reduces_motion || earlier.reduces_transparency != reduces_transparency {
             self.0.view.set(View { reduces_motion, ..view });
+            if view.reduces_motion != reduces_motion {
+                if let Some(at) = self.0.slots.iter().position(|name| name == "env.reduceMotion") {
+                    self.send(&[Input::Int(commands::SET), Input::Int(at as i64), Input::Bool(reduces_motion)]);
+                }
+                for (&slot, &generation) in self.0.motion_sources.borrow().iter() {
+                    self.send(&[Input::Int(commands::SOURCE), Input::Int(slot.into()), Input::Int(generation as i64), Input::Bool(reduces_motion)]);
+                }
+            }
             self.changed();
         }
         if earlier.is_dark != is_dark

@@ -98,6 +98,7 @@ impl Program for Told {
                 assert!(page.answer(call, if matches!(args, [Input::Int(1)]) { Ok(Input::Int(7)) } else { Err(value) }));
             }
             "app.flag" => assert!(page.answer(call, Ok(Input::Bool(false)))),
+            "motion.reduced" => assert!(page.answer(call, Ok(Input::Bool(true)))),
             "app.room" => page.after(0.1, move |page| assert!([3, 4].iter().all(|&count| page.answer(call, Ok(Input::Int(count)))))),
             _ => assert!(!page.answer(call, Ok(Input::Null))),
         }
@@ -426,6 +427,50 @@ fn a_program_answers_the_functions_of_a_page() {
     assert_eq!(rooms, ["Int(0)", "Int(4)", "Int(4)"]);
     let known = ["call app.room", "call app.save Int(4)", "call app.fetch Int(1)", "good Int(7)", "call app.fetch Int(2)", r#"bad Text("no network")"#];
     assert_eq!(heard, known);
+}
+
+#[test]
+fn an_open_page_reads_the_system_motion_setting_on_every_change() {
+    let _guard = exclusive();
+    let libraries = Libraries::standard();
+    let options = Options { trust: loom_compiler::Trust::App, prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
+    let source = r#"
+        import motion
+        state reduce = false from motion.reduced()
+        state still = false from motion.reduced()
+        Rect().fill(.blue).fillWidth().fillHeight().onTap { emit("motion", env.reduceMotion, reduce, still) }
+    "#;
+    let bytes = loom_compiler::compile(source, &options).unwrap().document.encoded().unwrap();
+    let functions = [NamedBinding { name: "motion.reduced", kind: FunctionKind::Source, access: Trust::Untrusted, min_arguments: 0, max_arguments: 0, replies: &[] }];
+    let document = || Document {
+        bytes: &bytes, trust: Trust::App, is_dark: false, is_right_to_left: false, background: None, glass: None,
+        state: &[], functions: &functions, environment: Environment::new(&[], &[]).unwrap(), pictures: Rc::new(|_| None),
+        models: Vec::new(), sounds: None, fonts: None, menu: None, checks_words: false,
+    };
+    let size = [100., 40.];
+    let heard = Heard::default();
+    picture(document(), size, 1., Told(heard.clone()), |index, page| {
+        if index != 0 { return false; }
+        click(page, 50., 20.);
+        true
+    }).unwrap();
+    assert_eq!(heard.take(), ["call motion.reduced", "call motion.reduced", "motion Bool(false) Bool(true) Bool(true)"]);
+
+    let _shown = Shown;
+    let page = Page::start(document(), size, 1., false, Box::new(Told(heard.clone()))).unwrap();
+    let motion = |reduces_motion| page.follow_system(System { reduces_motion, ..System::default() });
+    motion(true);
+    show(&page);
+    window::capture(size, 1., hooks(), |index| {
+        match index {
+            0 | 2 | 4 => click(&page, 50., 20.),
+            1 | 3 => motion(index == 3),
+            _ => return false,
+        }
+        true
+    }).unwrap().unwrap();
+    let on = "motion Bool(true) Bool(true) Bool(true)";
+    assert_eq!(heard.take(), [on, "motion Bool(false) Bool(false) Bool(false)", on]);
 }
 
 #[test]

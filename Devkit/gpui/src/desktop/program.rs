@@ -21,7 +21,7 @@ pub use loom_bridge::menu_levels::Row as MenuRow;
 pub use stage::runtime_render::OwnModels;
 use std::{
     cell::{Cell, RefCell},
-    collections::VecDeque,
+    collections::{BTreeMap, VecDeque},
     path::PathBuf,
     rc::Rc,
 };
@@ -127,6 +127,7 @@ struct Running {
     is_changed: Cell<bool>,
     is_secret: Cell<bool>,
     system: Cell<System>,
+    motion_sources: RefCell<BTreeMap<u32, u64>>,
     orders: Cell<u64>,
     timers: RefCell<Vec<Timer>>,
     calls: RefCell<VecDeque<PageCall>>,
@@ -216,6 +217,7 @@ impl Page {
             is_changed: Cell::new(false),
             is_secret: Cell::new(false),
             system: Cell::new(System { is_dark: view.is_dark, ..System::default() }),
+            motion_sources: RefCell::default(),
             orders: Cell::new(0),
             timers: RefCell::default(),
             calls: RefCell::default(),
@@ -289,6 +291,10 @@ impl Page {
             call.with(|args| match call.kind {
                 CallKind::Event if self.takes(&call.name, args) => (),
                 CallKind::Event => program.event(self, &call.name, args),
+                CallKind::Source { slot, generation } if call.name == "motion.reduced" && !self.0.view.get().is_capturing => {
+                    self.0.motion_sources.borrow_mut().insert(slot, generation);
+                    self.answer(Call(call.kind), Ok(Input::Bool(self.0.system.get().reduces_motion)));
+                }
                 kind => program.call(self, Call(kind), &call.name, args),
             });
         }
