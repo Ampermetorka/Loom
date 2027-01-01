@@ -639,6 +639,15 @@ impl<'a> Lexer<'a> {
                 "$" => "$",
                 _ if !KEEP_TEXT => return Err(self.error(String::new(), loc)),
                 "#" => return Err(self.error(self.unquoted_colour(), loc)),
+                "\u{201c}" | "\u{201d}" | "\u{201e}" | "\u{2018}" | "\u{2019}" | "\u{ab}" | "\u{bb}" => {
+                    let message = format!("unexpected character '{c}': write text between straight quotes, as \"text\"");
+                    return Err(self.error(message, loc));
+                }
+                "\u{ad}" | "\u{200b}" | "\u{200c}" | "\u{200d}" | "\u{200e}" | "\u{200f}" | "\u{2060}" | "\u{feff}" => {
+                    let code = c.chars().map(|mark| format!("U+{:04X}", u32::from(mark))).collect::<String>();
+                    let message = format!("an invisible character ({code}) is here, often from pasted text: delete it");
+                    return Err(self.error(message, loc));
+                }
                 _ => return Err(self.error(format!("unexpected character '{c}'"), loc)),
             };
             self.i += matched.len();
