@@ -417,7 +417,7 @@ impl Page<'_> {
         (at != NIL).then_some(at)
     }
 
-    fn row_press_at(&mut self, point: Point, reach: usize) -> Result<RowPress> {
+    fn row_press_at(&mut self, point: Point) -> Result<RowPress> {
         if !self.layout.follows(&self.session) {
             return Ok(RowPress::Outside);
         }
@@ -457,11 +457,11 @@ impl Page<'_> {
         if scene.targets[hit.instance as usize].control.disabled {
             return Ok(RowPress::Disabled);
         }
-        Ok(access::moving(&self.session, &self.layout, hit.instance, reach)?.map_or(RowPress::Disabled, RowPress::Move))
+        Ok(access::moving(&self.session, &self.layout, hit.instance, 0)?.map_or(RowPress::Disabled, RowPress::Move))
     }
 
     pub fn row_keeps_focus(&mut self, point: Point) -> Result<bool> {
-        Ok(self.has_row_moves() && matches!(self.row_press_at(point, 0)?, RowPress::Move(_)))
+        Ok(self.has_row_moves() && matches!(self.row_press_at(point)?, RowPress::Move(_)))
     }
 
     pub fn takes_row_press(&mut self, point: Point, surface: Surface, host: &mut (impl TextHost + AccessHost)) -> Result<bool> {
@@ -472,7 +472,7 @@ impl Page<'_> {
     }
 
     pub(super) fn row_preserves_editor(&mut self, point: Point) -> Result<bool> {
-        Ok(self.is_reordering() || self.has_row_moves() && !matches!(self.row_press_at(point, 0)?, RowPress::Outside))
+        Ok(self.is_reordering() || self.has_row_moves() && !matches!(self.row_press_at(point)?, RowPress::Outside))
     }
 
     pub fn finger_reach(&mut self, point: Point, in_scroll: bool) -> Result<crate::controls::gesture::Reach> {
@@ -480,13 +480,13 @@ impl Page<'_> {
             return Ok(crate::controls::gesture::Reach::Scroll);
         }
         let mut targets = self.after_slide(None, |controls, scene, session| controls.finger_targets(scene, point, in_scroll, session))?;
-        let row = if self.has_row_moves() { self.row_press_at(point, 0)? } else { RowPress::Outside };
+        let row = if self.has_row_moves() { self.row_press_at(point)? } else { RowPress::Outside };
         targets.movable_row = matches!(row, RowPress::Move(_));
         Ok(targets.reach())
     }
 
     fn press_row(&mut self, point: Point, time: f64) -> Result<()> {
-        let RowPress::Move(found) = self.row_press_at(point, usize::MAX)? else { return Ok(()) };
+        let RowPress::Move(found) = self.row_press_at(point)? else { return Ok(()) };
         let instances = self.session.instances();
         let (list, id) = (instances[found.list as usize].identity, instances[found.row as usize].identity);
         let (Some(row), Some(loops)) = (self.layout.element(found.row as usize), self.layout.element(found.list as usize)) else {
@@ -532,13 +532,15 @@ impl Page<'_> {
         Ok(())
     }
 
-    fn lift(&mut self, drag: &mut RowDrag) -> bool {
-        let Some(place) = self.place(drag) else { return false };
-        let index = self.session.instances()[self.layout.instance_of(place.row) as usize].row_index;
+    fn lift(&mut self, drag: &mut RowDrag) -> Result<bool> {
+        let Some(place) = self.place(drag) else { return Ok(false) };
+        let row = self.layout.instance_of(place.row);
+        let Some(found) = access::moving(&self.session, &self.layout, row, usize::MAX)? else { return Ok(false) };
+        drag.row.drag.range = found.range;
         let slots = if drag.mode.lazy { Vec::new() } else { slots(&self.layout, place.list, place.container) };
         drag.origin = place.origin();
         let order = self.session.display_order(drag.list);
-        drag.row.lift(index.map(|index| index as usize), order, drag.origin, &slots)
+        Ok(drag.row.lift(Some(found.from as usize), order, drag.origin, &slots))
     }
 
     fn let_press_go(
@@ -632,7 +634,7 @@ impl Page<'_> {
 
     fn raise_row(&mut self, time: f64, surface: Surface, host: &mut (impl TextHost + AccessHost)) -> Result<bool> {
         let Some(mut drag) = self.layout.row_drag.take() else { return Ok(false) };
-        if !self.lift(&mut drag) {
+        if !self.lift(&mut drag)? {
             return Ok(false);
         }
         drag.due = None;

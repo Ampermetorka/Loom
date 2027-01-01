@@ -162,6 +162,19 @@ fn page() -> Vec<u8> {
 }
 
 #[test]
+fn a_row_added_between_press_and_lift_is_a_drop_target() {
+    let bytes = page();
+    let mut list = Dragged::open(&bytes, 300., 300.);
+    list.hear(Input::ClickPress { point: Point { x: 200., y: 26. }, clicks: 1 });
+    list.show(&["#8a5bd1", "#2ba5a5", "#a54f7b", "#d94a4a"]);
+    list.wait(0.36);
+    list.drag(200., 128.);
+    list.release(200., 128.);
+    assert_eq!(list.host.log, "held 0>3 ");
+    assert_eq!(list.held(), places(&["2ba5a5", "a54f7b", "d94a4a", "8a5bd1"]));
+}
+
+#[test]
 fn a_list_that_changes_during_a_drag_keeps_the_page() {
     let bytes = page();
     let cases: [(&[&str], &[&str], &str); 3] = [

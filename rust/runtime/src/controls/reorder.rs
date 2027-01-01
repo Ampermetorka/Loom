@@ -143,7 +143,7 @@ pub enum Fate {
 #[derive(Debug)]
 pub struct Drag {
     from: usize,
-    range: RangeInclusive<usize>,
+    pub(crate) range: RangeInclusive<usize>,
     mode: Mode,
     top: f64,
     bottom: f64,

@@ -129,6 +129,23 @@ fn a_row_dropped_where_it_started_neither_moves_nor_taps() {
 }
 
 #[test]
+fn a_row_uses_the_destinations_available_when_it_lifts() {
+    let mut screen = open(LIST);
+    screen.down(100., 20.);
+    screen.list("rows", &["a", "b", "c", "d", "e"]);
+    screen.pull(100., 180.);
+    screen.drop_at(100., 180.);
+    assert_eq!(screen.events, ["move 0 4"]);
+
+    let mut screen = open(LIST);
+    screen.down(100., 20.);
+    screen.set("fixed", Input::Text("c"));
+    screen.pull(100., 140.);
+    screen.drop_at(100., 140.);
+    assert_eq!(screen.events, ["move 0 1"]);
+}
+
+#[test]
 fn a_fixed_row_neither_lifts_nor_lets_another_across() {
     let mut screen = open(LIST);
     screen.set("fixed", Input::Text("c"));
