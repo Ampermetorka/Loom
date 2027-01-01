@@ -371,6 +371,45 @@ fn a_switch_at_rest_is_kept_and_still_answers_a_press_and_a_new_value() {
 }
 
 #[test]
+fn a_tile_at_one_edge_only_depends_on_that_edge() {
+    let fits = |old, new| super::keep::same_group_clip([97.98, 160.02], new, old);
+    assert!(fits([98., 802.], [98., 738.]));
+    assert!(fits([98., 738.], [98., 802.]));
+    assert!(fits([0., 160.], [96., 160.]));
+    assert!(fits([98., 802.], [98., 160.02]));
+    assert!(!fits([98., 802.], [98_f64.next_up(), 802.]));
+    assert!(!fits([96., 160.], [96., 160_f64.next_down()]));
+    assert!(!fits([98., 802.], [98., 160.02_f64.next_down()]));
+    assert!(!fits([98., 160.], [98., 159.]));
+    assert!(!fits([98., 160.], [99., 160.]));
+}
+
+#[test]
+fn the_edges_of_a_grid_match_a_fresh_draw_as_rows_enter_and_leave() {
+    let bytes = hex_bytes(include_str!("../../../tests/fixtures/grouped-tiles.txt"));
+    for density in [1.0, 1.25, 1.5, 2.0] {
+        let (mut kept, mut fresh) = (Shown::open(&bytes, false), Shown::open(&bytes, true));
+        let steps = [0., 52., 1., -1., 1., -1., 0., 0., 0., 42., -1., 0.1, 0.9, 41., -85., -42.];
+        for (tick, dy) in steps.into_iter().enumerate() {
+            for shown in [&mut kept, &mut fresh] {
+                shown.size = Size { width: 312., height: if tick == 6 { 160. } else { 200. } };
+                shown.grid = Grid { factor: 1.0, backing: density };
+                if tick == 7 || tick == 8 {
+                    let id = if tick == 7 { 6 } else { -1 };
+                    shown.session.step(&[Event::Handler("select", &[Input::Int(id)])]).unwrap();
+                }
+                if dy != 0. { shown.wheel(dy); }
+                shown.draw(tick as f64);
+            }
+            assert_scenes_match(&kept.scene, &fresh.scene, &format!("grid {density} at {tick}"));
+            if (2..=5).contains(&tick) {
+                assert!(kept.scene.kept_commands() >= 30, "the five common rows should keep all three tiles");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_kept_item_skips_its_condition_when_the_list_scrolls() {
     let bytes = hex_bytes(include_str!("../../../tests/fixtures/kept-walk.txt"));
     let [kept, fresh] = [false, true].map(|skip_keep| {
