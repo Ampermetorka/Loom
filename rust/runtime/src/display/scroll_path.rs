@@ -110,11 +110,6 @@ impl ScrollPath {
         Some(Self { offset, stops, places })
     }
 
-    pub fn sample(&self, offset: f64) -> [f64; 4] {
-        let p = self.place(offset);
-        [p.x, p.y, p.scale, p.opacity]
-    }
-
     pub fn ride(&self, offsets: &[f64], mut emit: impl FnMut(usize, [f64; 4])) -> (bool, bool, bool) {
         let base = self.place(self.offset);
         let (mut moves, mut scales, mut fades) = (false, false, false);

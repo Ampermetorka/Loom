@@ -1,22 +1,4 @@
-import CLoomBridge
 import Foundation
-
-enum LoomUnicode {
-    static func glyphCount(_ text: String) -> Int {
-        let bytes = Array(text.utf8)
-        return loom_text_glyph_count(bytes, bytes.count)
-    }
-}
-
-#if !(canImport(AppKit) && canImport(CoreText))
-extension LoomTextMeasure {
-    public static func glyphCount(_ text: String) -> Int? {
-        guard text.utf16.count <= glyphCountLimit else { return nil }
-        let count = LoomUnicode.glyphCount(text)
-        return count >= 0 ? count : nil
-    }
-}
-#endif
 
 public extension String {
     static var previewCharactersPerLine: Int { 400 }

@@ -935,13 +935,6 @@ extern "C" fn loom_field_text_runs(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_text_glyph_count(text: *const u8, length: usize) -> isize {
-    guard(-1, || {
-        shown_string(text, length, loom_runtime::glyph_count).map_or(-1, |count| count as isize)
-    })
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_text_link_batch(
     text: *const u8,
     length: usize,
@@ -5108,14 +5101,6 @@ control_calls! {
 }
 
 numbers!(scroll::PathFrame);
-#[unsafe(no_mangle)]
-extern "C" fn loom_path_at(stops:*const f64,length:usize,at:f64)->scroll::PathFrame {
-    guard(scroll::PathFrame::default(),||{
-        if length>5_242_880 {return scroll::PathFrame::default();}
-        lend(stops,length,|s|s.and_then(|s|scroll::path_at(s,at))).unwrap_or_default()
-    })
-}
-
 #[unsafe(no_mangle)]
 extern "C" fn loom_path_run(stops:*const f64,length:usize,base:f64,times:*const f64,offsets:*const f64,count:usize,out:*mut scroll::PathFrame)->scroll::PathRun {
     guard(scroll::PathRun::default(), || {

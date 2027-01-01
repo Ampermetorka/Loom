@@ -17,10 +17,12 @@ final class UnicodeBuiltinsTests: XCTestCase {
     }
 
     func testGlyphCountTellsWhichEmojiTakeASkinTone() throws {
+        #if canImport(AppKit)
         XCTAssertEqual(LoomTextMeasure.glyphCount(""), 0)
         XCTAssertEqual(LoomTextMeasure.glyphCount("👍🏻"), 1)
         XCTAssertEqual(LoomTextMeasure.glyphCount("ab"), 2)
         XCTAssertNil(LoomTextMeasure.glyphCount(String(repeating: "a", count: 5000)))
+        #endif
         XCTAssertEqual(LoomLibraries.standard.callPure("text.glyphCount", [.string("👨‍👩‍👧")]), .int(1))
         let runtime = try testPage("import text\nstate inputs = []\nstate out = []\non run { out = map(inputs, v => text.glyphCount(emojiWithSkinTone(v, fromCodepoints([127995]))) == 1) }\nText(\"\")", state: ["inputs": .list(["👍", "✌", "❤", "🧑‍🤝‍🧑", "a"].map(Value.string))], libraries: LoomLibraries.standard)
         _ = runtime.handle("run")

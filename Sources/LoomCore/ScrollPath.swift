@@ -8,11 +8,6 @@ public struct LoomScrollPath: Equatable {
     public struct Change: Equatable {
         public let move: CGPoint, scale: CGFloat, opacity: CGFloat?
 
-        init(from base: Pose, to shown: Pose) {
-            move = CGPoint(x: shown.x - base.x, y: shown.y - base.y)
-            (scale, opacity) = (base.scale > 0 ? shown.scale / base.scale : 1, shown.opacity == base.opacity ? nil : shown.opacity)
-        }
-
         public func carrying(_ pose: CGAffineTransform, about corner: CGPoint) -> CGAffineTransform {
             CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: corner.x * (1 - scale), ty: corner.y * (1 - scale))
                 .concatenating(pose).concatenating(CGAffineTransform(translationX: move.x, y: move.y))
@@ -51,11 +46,6 @@ public struct LoomScrollPath: Equatable {
 
     private var samples: [Double] { zip(stops, poses).flatMap { stop, p in [Double(stop), Double(p.x), Double(p.y), Double(p.scale), Double(p.opacity)] } }
 
-    public func pose(at offset: CGFloat) -> Pose {
-        let data = samples, p = loom_path_at(data, data.count, offset)
-        return Pose(x: p.x, y: p.y, scale: p.scale, opacity: p.opacity)
-    }
-
     public func track(times: [TimeInterval], offsets: [CGFloat], origin: CGFloat, stepped: Bool) -> Track? {
         let way = LoomGlideFollow.keyframes(times: times, offsets: offsets, origin: origin, kinks: stepped ? [] : stops, base: 0) { $0 }
         guard way.times.count > 1 else { return nil }
@@ -67,8 +57,7 @@ public struct LoomScrollPath: Equatable {
     }
 
     public func change(at offset: CGFloat) -> Change? {
-        let base = pose(at: self.offset), shown = pose(at: offset)
-        return shown == base ? nil : Change(from: base, to: shown)
+        rest(at: offset).map { Change(move: $0.moves[0], scale: $0.scales?[0] ?? 1, opacity: $0.opacities?[0]) }
     }
 
     private func ride(_ times: [Double], _ offsets: [CGFloat]) -> Track? {

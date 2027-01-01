@@ -780,18 +780,6 @@ pub struct PathRun {
     fades: bool,
 }
 
-pub fn path_at(stops: &[f64], at: f64) -> Option<PathFrame> {
-    let [x, y, scale, opacity] =
-        loom_runtime::display::ScrollPath::from_samples(0., stops)?.sample(at);
-    Some(PathFrame {
-        time: 0.,
-        x,
-        y,
-        scale,
-        opacity,
-    })
-}
-
 pub fn path_run(
     stops: &[f64],
     base: f64,
@@ -840,8 +828,8 @@ fn path_tracks_keep_plateau_edges_and_rebase_the_scale() {
             .count,
         0
     );
-    assert!(path_at(&stops[..9], 5.).is_none());
-    assert!(path_at(&[0.; 10], 5.).is_none());
+    assert!(path_run(&stops[..9], 0., &times, &[5.; 6], &mut frames).is_none());
+    assert!(path_run(&[0.; 10], 0., &times, &[5.; 6], &mut frames).is_none());
 }
 
 use loom_runtime::{controls::segments_wheel::WheelEvent, identity::InstanceId};

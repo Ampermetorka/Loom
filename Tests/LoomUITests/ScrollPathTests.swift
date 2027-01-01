@@ -144,7 +144,7 @@ final class ScrollPathTests: OneWindowTestCase {
         XCTAssertNil(LoomScrollPath(.record(["offset": .int(0), "at": .list([.int(0), .int(0)])])))
         XCTAssertNil(LoomScrollPath(.record(["offset": .int(0), "at": .list([.int(0), .int(9)]), "y": .list([.int(1)])])))
         let path = try XCTUnwrap(LoomScrollPath(.record(["offset": .int(5), "at": .list([.int(0), .int(10)]), "y": .list([.int(20), .int(10)])])))
-        XCTAssertEqual([-5, 0, 4, 10, 50].map { path.pose(at: $0).y }, [20, 20, 16, 10, 10])
+        XCTAssertEqual([-5, 0, 4, 10, 50].map { path.change(at: $0)?.move.y }, [5, 5, 1, -5, -5])
         XCTAssertNil(path.track(times: [0, 1], offsets: [0, 0], origin: 5, stepped: false))
         XCTAssertThrowsError(try LoomCompiler.compile("Text(\"a\").scrollPath(at: [0])"))
     }

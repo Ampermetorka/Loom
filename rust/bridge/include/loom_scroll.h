@@ -49,7 +49,6 @@ LoomEditorScroll loom_editor_wheel(uint64_t id, double offset, double limit, dou
 double loom_course_time(uint64_t id, double from, double v, double top, double bottom, double height, double now);
 typedef struct { double time, x, y, scale, opacity; } LoomPathFrame;
 typedef struct { size_t count; bool scales, fades; } LoomPathRun;
-LoomPathFrame loom_path_at(const double *_Nonnull stops, size_t length, double at);
 LoomPathRun loom_path_run(const double *_Nonnull stops, size_t length, double base, const double *_Nonnull times, const double *_Nonnull offsets, size_t count, LoomPathFrame *_Nonnull out);
 LoomBridgeAnswer loom_follow_samples(const double *_Nonnull times, const double *_Nonnull offsets, size_t count, double origin, const double *_Nonnull kinks, size_t length);
 #endif
