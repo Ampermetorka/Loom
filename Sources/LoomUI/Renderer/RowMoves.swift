@@ -1,4 +1,3 @@
-import CLoomHost
 import Foundation
 import LoomCore
 
@@ -9,8 +8,10 @@ final class RowMoves {
         let duration: Double
         let curve: LoomTimingCurve
 
+        func isRunning(at time: Double) -> Bool { duration > 0 && time - start < duration }
+
         func value(to end: CGFloat, at time: Double) -> CGFloat? {
-            duration > 0 && time - start < duration ? end + (from - end) * CGFloat(1 - curve.value(at: max(0, time - start) / duration)) : nil
+            isRunning(at: time) ? end + (from - end) * CGFloat(1 - curve.value(at: max(0, time - start) / duration)) : nil
         }
     }
 
@@ -40,7 +41,9 @@ final class RowMoves {
 
     func removeSettled(at time: Double) {
         guard !isEmpty else { return }
-        moves = moves.filter { move in move.value.link.element.map { pose(of: $0, at: time) != nil } == true }
+        moves = moves.filter { _, move in
+            move.link.element != nil && (move.slide?.run.isRunning(at: time) == true || move.fade?.isRunning(at: time) == true || move.clip?.isRunning(at: time) == true)
+        }
     }
 
     func pose(of e: Element, at time: Double) -> (shift: CGPoint, opacity: Double, height: CGFloat?)? {
@@ -60,7 +63,7 @@ extension Screen {
     public func rowShift(of element: Element) -> CGPoint {
         let moves = painter.rowMoves, now = clock.now
         guard !moves.isEmpty else { return .zero }
-        return sequence(first: element, next: \.parent).compactMap { moves.pose(of: $0, at: now)?.shift }.reduce(CGPoint.zero) { CGPoint(x: $0.x + $1.x, y: $0.y + $1.y) }
+        return Self.chain(element).lazy.compactMap { moves.pose(of: $0, at: now)?.shift }.reduce(CGPoint.zero) { CGPoint(x: $0.x + $1.x, y: $0.y + $1.y) }
     }
 
     public func movesItself(_ element: Element) -> Bool { movingParts([element]).contains(ObjectIdentifier(element)) }
@@ -71,8 +74,9 @@ extension Screen {
     }
 
     public func moveRow(_ row: Element, by offset: CGPoint?, fades: Bool, from height: CGFloat?, duration: Double, curve: String) {
-        painter.rowMoves.add(row, offset: offset, fades: fades, height: height, duration: duration, curve: curve, at: clock.now)
-        if drawsRustPage { hostedPage?.slide(row, by: offset, fades: fades, from: height, duration: duration, curve: curve, at: clock.now) }
+        let now = clock.now
+        painter.rowMoves.add(row, offset: offset, fades: fades, height: height, duration: duration, curve: curve, at: now)
+        if drawsRustPage { hostedPage?.slide(row, by: offset, fades: fades, from: height, duration: duration, curve: curve, at: now) }
         if !painter.rowMoves.isEmpty { requestHostFrame(185) }
     }
 

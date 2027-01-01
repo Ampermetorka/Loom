@@ -41,11 +41,11 @@ final class GameInputStageTests: WindowStageTestCase {
 
     private func draw() { stageFrames(size, 2, step: 0.5) }
 
-    private func show(_ source: String, focused: Bool = true) throws {
+    private func show(_ source: String, focused: Bool = true, drawn: Bool = true) throws {
         view = LoomView(document: try LoomCompiler.compile(source), context: LoomUIContext(theme: .light, localize: { $0 }), frame: CGRect(x: 0, y: 100, width: 200, height: 100), trust: .app)
         window.root.addSubview(view)
         view.updateNow()
-        draw()
+        if drawn { draw() }
         monitor = LoomPortableInput.shared.monitor([.keyDown, .keyUp, .scroll, .magnify, .rotate]) { [unowned self] event in
             guard window.focusTarget === view else { return false }
             if event.eventKind == .keyDown || event.eventKind == .keyUp {
@@ -154,6 +154,29 @@ final class GameInputStageTests: WindowStageTestCase {
         _ = stage.endScroll(.ended)
         scroll(100, 180, 0, -4, true)
         XCTAssertEqual(value("wheel")?.asDouble, -9)
+    }
+
+    func testACapturedSwipeStaysWithItsViewUntilLiftOrCancellation() throws {
+        try show(game)
+        for phase in [LoomEventPhase.cancelled, .ended] {
+            scroll(100, 180, -30, 0, true)
+            scroll(100, 120, -30, 0, true)
+            try XCTUnwrap(view.surface as? Screen).move(CGPoint(x: 90, y: 30), held: false)
+            XCTAssertEqual(value("swipes")?.asList, [])
+            _ = stage.endScroll(phase)
+            XCTAssertEqual(value("wheel")?.asDouble, 0)
+        }
+        XCTAssertEqual(value("swipes")?.asList?.map(\.text), ["1"])
+    }
+
+    func testACapturedSwipeAfterLayoutBeforeTheFirstFrame() throws {
+        try show(game, drawn: false)
+        let screen = try XCTUnwrap(view.surface as? Screen)
+        XCTAssertFalse(screen.drawsRustPage)
+        XCTAssertTrue(screen.capturesGesture(.scroll, at: CGPoint(x: 100, y: 80)))
+        scroll(100, 180, -60, 0, true)
+        _ = stage.endScroll(.ended)
+        XCTAssertEqual(value("swipes")?.asList?.map(\.text), ["1"])
     }
 
     func testASwipeAndAPinchReachTheirHandlers() throws {

@@ -118,7 +118,7 @@ extension Screen {
             endScrollRoute(.cancelled)
             scrollRouter.reset()
             endRustWheel(16)
-            painter.swipes.lift(cancelled: true)
+            painter.swipes.lift()
         }
         painter.leftPress = painter.pressed
     }

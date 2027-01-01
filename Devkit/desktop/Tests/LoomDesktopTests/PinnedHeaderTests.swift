@@ -183,6 +183,9 @@ final class PinnedHeaderTests: XCTestCase {
         func label(_ name: String) -> String { ".onTap { emit(\"tap\") }.accessibilityLabel(\"\(name) \\(row.id)\")" }
         let screen = try open(Self.mixed(label("Head"), row: label("Row")))
         show(screen, at: 10)
+        let head = try element(screen, "head-0"), row = try element(screen, "row-0")
+        XCTAssertEqual([screen.pinShift(head), screen.pinShift(row)], [10, 0])
+        XCTAssertEqual([screen.window(head).ty, screen.window(row).ty], [0, 20])
         let frames = Dictionary(uniqueKeysWithValues: screen.accessNodes().map { ($0.label, $0.frame) }.filter { ["Head 0", "Row 0"].contains($0.0) })
         XCTAssertEqual(frames, ["Head 0": CGRect(x: 0, y: 0, width: 200, height: 30), "Row 0": CGRect(x: 0, y: 20, width: 200, height: 40)])
     }

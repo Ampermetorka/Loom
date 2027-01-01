@@ -1,4 +1,4 @@
-struct ScrollRouter<ID: Equatable> {
+struct ScrollRouter {
     let gestureTimeout = 0.25
     private(set) var lastEventTime: Double?
 

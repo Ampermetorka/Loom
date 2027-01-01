@@ -245,6 +245,8 @@ final class RowMotionStageTests: OpenStageTestCase {
         XCTAssertEqual(pose.shift.y, -1.25, accuracy: 0.01)
         XCTAssertEqual(pose.opacity, 1)
         XCTAssertNil(pose.height)
+        show(at: 0.51)
+        XCTAssertTrue(screen.painter.rowMoves.isEmpty)
     }
 
     func testAZeroDurationMoveFinishesWithoutNaN() throws {
@@ -252,5 +254,7 @@ final class RowMotionStageTests: OpenStageTestCase {
         let screen = try XCTUnwrap(screen), row = try XCTUnwrap(view.element(id: "row-1"))
         screen.painter.rowMoves.add(row, offset: CGPoint(x: 0, y: 20), fades: true, height: 10, duration: 0, curve: "linear", at: 1)
         XCTAssertNil(screen.painter.rowMoves.pose(of: row, at: 0))
+        screen.painter.rowMoves.removeSettled(at: 0)
+        XCTAssertTrue(screen.painter.rowMoves.isEmpty)
     }
 }

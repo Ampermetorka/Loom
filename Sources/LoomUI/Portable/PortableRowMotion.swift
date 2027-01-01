@@ -46,11 +46,10 @@ public final class LoomRowMotion {
         surface.removeGhosts(Set(rows.keys))
         for id in rows.keys { fading.removeValue(forKey: id)?.removeFromSuperlayer() }
         guard !motion.isEmpty else { return }
-        let targets = rows.mapValues(view.rect)
         let held = motion.anchor.flatMap { anchor in rows[anchor].flatMap { row in captured[anchor]?.heldShift(to: view.rect(of: row), drawnBy: row.needsLayer ? nil : view.drawnParts(of: row), settled: view.rect) } } ?? 0
         var slides: [(part: Element, offset: CGPoint)] = []
         for (id, element) in rows {
-            guard let target = targets[id]?.offsetBy(dx: 0, dy: held) else { continue }
+            let target = view.rect(of: element).offsetBy(dx: 0, dy: held)
             let previous = captured[id], step = policy.step(of: id, in: motion, captured: previous, target: target, hosted: false, down: 1), fades = step.entry.contains(.fades)
             guard step.start != nil || fades || step.clipsFrom != nil else { continue }
             let shift = step.start.map { $0.minY - target.minY }
@@ -178,7 +177,8 @@ public extension LoomPageView {
     func releaseRowPins(_ policy: LoomRowMotionPolicy?) { (self as? LoomView)?.surface.releaseRowPins(duration: policy?.duration ?? 0, timing: .named(policy?.preset ?? "easeOut")) }
 
     func slideViewport(by offset: CGFloat, duration: Double, timing: LoomTiming) {
-        if offset != 0 { (self as? LoomView)?.slideOn(by: offset, duration, timing) }
+        guard offset != 0, let view = self as? LoomView else { return }
+        view.slide(from: CGPoint(x: 0, y: view.shownFrame.minY - view.frame.minY + offset), .timed(timing, duration: duration, delay: 0), completion: nil)
     }
 }
 
@@ -189,15 +189,6 @@ private extension LoomHostView {
             if max(abs(offset.x), abs(offset.y)) > 0.25 { slide(from: offset, policy.timing(policy.preset), completion: nil) }
         }
         if fades { fade(from: 0, to: Double(alphaValue), policy.timing("easeOut"), completion: nil) }
-    }
-
-    func slideOn(by offset: CGFloat, _ duration: Double, _ timing: LoomTiming) {
-        let kind: LoomAnimationTiming.Kind
-        switch timing {
-        case let .named(name): kind = .timing(name)
-        case let .bezier(a, b, c, d): kind = .bezier(a, b, c, d)
-        }
-        slide(from: CGPoint(x: 0, y: shownFrame.minY - frame.minY + offset), LoomAnimationTiming(kind: kind, duration: duration, delay: 0), completion: nil)
     }
 }
 #endif

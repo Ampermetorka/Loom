@@ -29,16 +29,19 @@ extension Element {
 
     public var pinnedViews: [Element] { pinnedRow.map { stickyViews(in: $0.row) } ?? [] }
 
-    func shift(of child: Element, by pin: (Element) -> (row: Element, dy: CGFloat)?) -> CGFloat? {
+    public func pinnedShift(of child: Element, usingHeader: Bool = false) -> CGFloat? {
         var loop = self, row = child
         while loop.kind != .forEach {
             guard loop.kind.isTransparent, let parent = loop.parent else { return nil }
             row = loop
             loop = parent
         }
-        guard let pin = pin(loop), pin.row === row, loop.stickyViews(in: row).contains(where: { $0 === child }) else { return nil }
-        return pin.dy
+        guard let pin = usingHeader ? loop.pinnedHeader : loop.pinnedRow, pin.row === row else { return nil }
+        if usingHeader {
+            var parent = loop.parent
+            while let element = parent, element.passesRowModifiers { parent = element.parent }
+            if parent?.kind == .forEach { return nil }
+        }
+        return loop.stickyViews(in: row).contains { $0 === child } ? pin.dy : nil
     }
-
-    public func pinnedShift(of child: Element) -> CGFloat? { shift(of: child) { $0.pinnedRow } }
 }

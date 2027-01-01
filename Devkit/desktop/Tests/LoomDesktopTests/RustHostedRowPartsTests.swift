@@ -57,7 +57,12 @@ final class RustHostedRowPartsTests: DesktopStageTestCase {
         XCTAssertFalse(row.needsLayer)
         XCTAssertEqual(parts[0].layoutParent?.needsLayer, true)
         XCTAssertTrue(parts[1].layoutParent === row)
-        func answers() -> [Bool] { parts.map(view.surface.movesItself) }
+        func answers() -> [Bool] {
+            let moving = view.surface.movingParts(parts)
+            let answers = parts.map(view.surface.movesItself)
+            XCTAssertEqual(answers, parts.map { moving.contains(ObjectIdentifier($0)) })
+            return answers
+        }
         func tops() -> [CGFloat] { parts.map { view.rect(of: $0).minY } }
         let old = tops()
         motion.begin(view: view, reshaping: [42], rows: rows)

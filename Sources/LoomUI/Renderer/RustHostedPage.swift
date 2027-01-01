@@ -90,14 +90,13 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         (runtime, clock, swipes) = (screen.runtime, screen.clock, screen.painter.swipes)
         generation = runtime.handle?.id
         hasSwipeNews = swipes.tracks || !swipes.isEmpty
-        swipes.closeRows = { [weak self] in self?.closeRows() ?? false }
-        swipes.element = { [weak runtime] in runtime?.projectedElement(instance: UInt64(truncatingIfNeeded: $0)) }
+        swipes.page = self
     }
 
     func closeRows() -> Bool {
         guard usesSwipes, let session, session.handle === page else { return false }
         var closed = false
-        _ = session.accept([.string("closeRows"), .double(clock.now), .bool(!swipes.reducesMotion()), .bool(false)], reply: { closed = $0.byte() == 1 })
+        _ = session.accept([.string("closeRows"), .double(clock.now), .bool((session.delegate as? Screen)?.reducesMotion != true), .bool(false)], reply: { closed = $0.byte() == 1 })
         if closed {
             (surface, hasSwipeNews) = (nil, true)
             followSwipes()

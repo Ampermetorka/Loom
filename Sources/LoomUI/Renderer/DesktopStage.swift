@@ -20,18 +20,6 @@ extension Palette {
     }
 }
 
-private extension SwipeIcon {
-    convenience init(_ id: String, _ made: LoomRevealIcon) {
-        let layer = made.layer
-        self.init(id, size: made.size, offset: made.verticalOffset, isFlipped: layer.affineTransform.d < 0, play: { made.setPlaying($0) })
-        let show = { [weak layer, picture] in
-            if let image = layer?.picture, PicturePixels.show(image, as: picture) { RenderWindows.current.redraw(56) }
-        }
-        layer.didChangeContents = show
-        show()
-    }
-}
-
 extension Ink {
     var text: String { "#" + String(UInt64(packed) + 0x1_0000_0000, radix: 16).dropFirst() }
 }
@@ -157,19 +145,12 @@ extension Screen: LoomWordSurface {
             if event.eventKind == .rotate { _ = rotate(event, at: p) }
             return
         }
-        guard event.eventPhase.isDisjoint(with: [.ended, .cancelled]) else {
-            painter.swipes.lift(cancelled: event.eventPhase.contains(.cancelled))
-            return endScrollRoute(event.eventPhase)
-        }
+        guard event.eventPhase.isDisjoint(with: [.ended, .cancelled]) else { return endScrollRoute(event.eventPhase) }
         let precise = event.hasPreciseScrollingDeltas, unit = precise ? 1 : Self.wheelLineHeight
         let dx = Double(event.scrollingDeltaX) * unit, dy = Double(event.scrollingDeltaY) * unit
         endGlide()
-        if scrollAction(at: p, dx: dx, dy: dy, precise: precise) != nil {
+        if turnRustPage(p, dx: dx, dy: dy, precise: precise, routed: true, heard: true) == true {
             for child in sequence(first: self, next: \.parent) { child.parent?.glideOwner = GlideOwner(kind: .screen, screen: child) }
-        } else if precise, painter.swipes.tracks {
-            painter.swipes.move(by: CGFloat(dx))
-        } else if precise, abs(dx) > abs(dy), let e = swipeHandler(at: p) {
-            painter.swipes.beginView(e, by: CGFloat(dx))
         }
     }
 
@@ -304,23 +285,15 @@ extension Screen: LoomWordSurface {
         requestHostFrame(155)
     }
 
-    public var swipedRow: LoomSurfaceSwipe? { painter.swipes.open.map { LoomSurfaceSwipe($0.id, element: painter.swipes.element($0.instance), isOpen: $0.isOpen, isTracked: painter.swipes.tracksRow) } }
+    public var swipedRow: LoomSurfaceSwipe? { painter.swipes.open.map { LoomSurfaceSwipe($0.id, element: runtime.projectedElement(instance: UInt64(truncatingIfNeeded: $0.instance)), isOpen: $0.isOpen, isTracked: painter.swipes.tracksRow) } }
     public var onSwipedRowChange: ((String?) -> Void)? {
         get { painter.swipes.onChange }
         set { painter.swipes.onChange = newValue }
     }
 
     public var makeSwipeIcon: LoomRevealIconFactory? {
-        get { swipeIcons }
-        set {
-            swipeIcons = newValue
-            painter.swipes.makeIcon = newValue.map { make in
-                { action, color, side in
-                    guard let made = make(action, color, side, CGFloat(SimpleLayer.screenScale)) else { return nil }
-                    return SwipeIcon(action, made)
-                }
-            }
-        }
+        get { painter.swipes.makeIcon }
+        set { painter.swipes.makeIcon = newValue }
     }
 
     public var observesLiveScroll: Bool { hostingView?.observesLiveScroll == true }

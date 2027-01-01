@@ -9,7 +9,7 @@ extension Screen: LoomSurfaceControls {
         var shift: CGFloat = 0
         var row = element
         while let loop = row.parent {
-            if let pin = PinnedRow.holding(row, in: loop) { shift += pin.dy }
+            if let dy = loop.pinnedShift(of: row, usingHeader: true) { shift += dy }
             row = loop
         }
         return shift
