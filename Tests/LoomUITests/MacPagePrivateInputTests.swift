@@ -32,11 +32,11 @@ final class MacPagePrivateInputTests: XCTestCase, PageEvents {
         LoomMacPageView.readsSensitive = { false }
     }
 
-    private func open(_ source: String, _ body: (LoomMacPageView, Window, Page) throws -> Void) throws {
+    private func open(_ source: String, context: LoomUIContext = LoomUIContext(theme: .light, localize: { $0 }), _ body: (LoomMacPageView, Window, Page) throws -> Void) throws {
         let document = try LoomCompiler.compile(source), frame = CGRect(x: 0, y: 0, width: 260, height: 160)
         var mounted: LoomMacPageView?
         let destination = Destination { page, _, values, _ in
-            let host = LoomMacPageView(page: page, document: document, context: LoomUIContext(theme: .light, localize: { $0 }), values: values, frame: frame, images: nil)
+            let host = LoomMacPageView(page: page, document: document, context: context, values: values, frame: frame, images: nil)
             try page.attach(host.session)
             mounted = host
         }
@@ -241,12 +241,19 @@ final class MacPagePrivateInputTests: XCTestCase, PageEvents {
     }
 
     func testNothingTakesTheTextOutOfAPrivateField() throws {
-        for field in [#"TextField("Pass", text: $pin).secure()"#, #"TextField("Pass").secretField("pin")"#, #"CodeField(count: 4).secretField("pin")"#] {
+        for field in [#"TextField("Pass", text: $pin)"#, #"TextField("Pass", text: $pin).secure()"#, #"TextField("Pass").secretField("pin")"#, #"CodeField(count: 4).secretField("pin")"#] {
+            let isOpen = !field.contains("sec")
             try open("state pin = \"\"\nVStack { \(field).frame(width: 204, height: 40).id(\"field\") }") { host, window, _ in
                 XCTAssertTrue(host.focusField(id: "field", selectAll: false))
                 type("123", host)
                 host.selectAll(nil)
                 if field.hasPrefix("Text") { XCTAssertEqual(host.selectedRange(), NSRange(location: 0, length: 3), field) }
+                if isOpen {
+                    XCTAssertTrue(host.validateUserInterfaceItem(NSMenuItem(title: "", action: Selector("copy:"), keyEquivalent: "")))
+                    XCTAssertTrue(host.validateUserInterfaceItem(NSMenuItem(title: "", action: Selector("cut:"), keyEquivalent: "")))
+                    XCTAssertEqual(host.attributedSubstring(forProposedRange: NSRange(location: 0, length: 3), actualRange: nil)?.string, "123")
+                    return
+                }
                 let saved = LoomHostPasteboard.text
                 for name in ["copy:", "cut:", "startSpeaking:", "startDictation:", "checkSpelling:", "showGuessPanel:", "performTextFinderAction:", "toggleAutomaticTextCompletion:", "lookUpInDictionary:"] {
                     let item = NSMenuItem(title: "", action: Selector(name), keyEquivalent: "")
@@ -334,6 +341,49 @@ final class MacPagePrivateInputTests: XCTestCase, PageEvents {
                 XCTAssertEqual(told, ["cut", "cut", "sent"], field)
                 if isNamed { XCTAssertFalse(everything(host).contains("abc"), field) }
             }
+        }
+    }
+
+    func testAnAppFieldTellsOnlyItsHost() throws {
+        final class Words: LoomSecretInput {
+            let field = NSTextView(), changed: (LoomApp.Value) -> Void
+            var onSubmit: ((String) -> Void)?
+            var view: NSView { field }
+            var responder: NSResponder? { field }
+            init(_ changed: @escaping (LoomApp.Value) -> Void) { self.changed = changed }
+            func update(_ element: Element, theme: LoomTheme, animated: Bool) { XCTAssertEqual(element.style.text, "") }
+            func shake() {}
+            var secretText: String { field.string }
+            func setSecretText(_ text: String) { field.string = text; changed(.string(text)) }
+            func submitSecretText() { onSubmit?(secretText) }
+        }
+        var made: [Words] = []
+        var context = LoomUIContext(theme: .light, localize: { $0 }, nativeControls: [.textField], makeNativeControl: { _, changed in
+            made.append(Words(changed))
+            return made.last
+        })
+        context.measureNativeControl = { _, width in CGSize(width: width, height: 40) }
+        try open("""
+            state changes = []
+            state sent = 0
+            TextField("Word").rich(["plainGrowing": true]).secretField("auth.word").id("word").frame(width: 200, height: 40).onChange { changes = changes + [newValue] }.onTap { sent = sent + 1 }
+            """, context: context) { host, window, _ in
+            let secret = host.secretField("auth.word"), input = try XCTUnwrap(made.first)
+            told = []
+            secret.onSubmit = { [unowned self] in told.append($0) }
+            XCTAssertTrue(secret.isAttached)
+            XCTAssertTrue(secret.focus())
+            XCTAssertTrue(window.firstResponder === input.field)
+            secret.set("abandon")
+            XCTAssertEqual(secret.text, "abandon")
+            host.layoutSubtreeIfNeeded()
+            XCTAssertTrue(LoomCaptureMask.blocks(try XCTUnwrap(input.field.layer)))
+            secret.submit()
+            XCTAssertEqual(told, ["abandon"])
+            XCTAssertEqual(host.session.value(of: "sent"), .int(1))
+            XCTAssertFalse(everything(host).contains("abandon"))
+            XCTAssertNotEqual(host.session.value(of: "changes"), .list([]))
+            XCTAssertNil(host.snapshot(id: "word", scale: 1))
         }
     }
 

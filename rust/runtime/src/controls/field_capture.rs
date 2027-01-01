@@ -17,6 +17,14 @@ pub fn protected_ancestor(session: &Session<'_>, instance: usize) -> bool {
     blocked_ancestor(session, instance, |at| protected_here(session, at))
 }
 
+pub fn is_protected_by_its_name_alone(session: &Session<'_>, instance: usize) -> bool {
+    let Some(item) = session.instances().get(instance) else { return false };
+    let Some(props) = item.properties.slice(session.properties()) else { return false };
+    classification(item.kind, props, session.values(), false) == (true, false)
+        && !session.is_protected(item.identity)
+        && item.parent.is_none_or(|parent| !protected_ancestor(session, parent as usize))
+}
+
 fn blocked_ancestor(session: &Session<'_>, instance: usize, blocked: impl Fn(usize) -> bool) -> bool {
     let mut next = Some(instance);
     while let Some(i) = next {

@@ -1095,6 +1095,11 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
                 if tracks.contains(where: { $0.kind == 7 }) { mask.backgroundColor = CGColor.black }
                 layer.mask = mask
             }
+            if isField {
+                let isPrivate = !element.style.secretField.isEmpty && LoomCaptureMask.isAvailable
+                if isPrivate != LoomCaptureMask.blocks(layer) { if isPrivate { LoomCaptureMask.protect(layer) } else { layer.mask = nil } }
+                if isPrivate { layer.mask?.frame = layer.bounds }
+            }
             if mount.pose != nil || !tracks.isEmpty { playing[ObjectIdentifier(child)] = (control, nil, mount.pose, tracks, nativeAnchor(of: control)) }
         }
         let now = Date().timeIntervalSince1970

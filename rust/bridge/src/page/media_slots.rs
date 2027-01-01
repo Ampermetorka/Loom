@@ -1,6 +1,6 @@
 use super::{frame::Writer, host};
 use loom_motion::{Rect, Size, element_transition::{HostedSide, Moving}, modal::intersection, transforms::{Affine as Flat, Matrix}};
-use loom_runtime::{controls::field_capture::protected_ancestor, display::{Affine, Effect, LoopPart, MotionLimits, Step}, layout::{page::PageLayout, style::COORDINATE, tree::Kind}, identity::InstanceId, model::{ActionId, Frame, Value}, page::{Page, Scroll, Snapshot}, session::{Input, Session}, values::Values};
+use loom_runtime::{controls::field_capture::{is_protected_by_its_name_alone, protected_ancestor}, display::{Affine, Effect, LoopPart, MotionLimits, Step}, layout::{page::PageLayout, style::COORDINATE, tree::Kind}, identity::InstanceId, model::{ActionId, Frame, Value}, page::{Page, Scroll, Snapshot}, session::{Input, Session}, values::Values};
 use loom_vectors::{geometry, keyframe_mask};
 
 #[derive(Default)]
@@ -347,6 +347,7 @@ fn ordered(page: &mut Page<'_>, kinds: &[Input<'_>], controls: bool, shields: bo
         });
     }
     order.retain(|&at| shields && snapshot.session.instances()[at as usize].kind == Kind::Media as u8
+        || !controls && is_hosted_field(&snapshot, at as usize) && is_protected_by_its_name_alone(snapshot.session, at as usize)
         || !protected_ancestor(snapshot.session, at as usize));
     order.retain(|&at| if mounts(at) {
         snapshot.layout.element(at as usize).is_some_and(|e| !snapshot.layout.is_hidden(e))
@@ -1901,14 +1902,40 @@ fn a_page_that_hosts_its_fields_sends_them_like_media() {
                 perform(live, surface, &[], &[], Output::Advance).unwrap();
             }
             let sent = queries::query(id, &[Input::Text("mediaSlots"), Input::List(&[Input::Int(Kind::Media as i64)]), Input::Int(0), Input::Bool(false)]).unwrap();
-            let is_mounted = !is_secret && (hosts || view.starts_with("Media"));
-            assert_eq!(sent[8..12], u32::from(!is_secret).to_le_bytes(), "{view} {hosts}");
+            let is_mounted = hosts || view.starts_with("Media");
+            assert_eq!(sent[8..12], u32::from(!is_secret || hosts).to_le_bytes(), "{view} {hosts}");
             assert_eq!(sent.len() > 33, is_mounted, "{view} {hosts}");
             if !is_mounted { continue }
             assert_eq!(sent[45..77], [20f64, 30., 80., 90.].map(f64::to_le_bytes).concat(), "{view}");
             let window = [20f64, 30., 80., 40.].map(f64::to_le_bytes).concat();
             assert_eq!(sent[77..].windows(32).filter(|part| *part == window).count(), 1, "{view}");
         }
+        assert!(crate::free(id));
+    }
+}
+
+#[test]
+fn a_hosted_field_in_a_protected_place_is_not_sent() {
+    use super::{Output, PageHandle, find, motion_tests::test_page, perform, queries};
+    let named = r#"TextField("Note").secretField("auth.word")"#;
+    for (view, given) in [
+        (named.to_owned(), 1u32),
+        (format!("{named}.preventsCapture()"), 0),
+        (format!("VStack {{ {named} }}.preventsCapture()"), 0),
+        (r#"TextField("Note").preventsCapture()"#.to_owned(), 0),
+        (r#"VStack { TextField("Note") }.preventsCapture()"#.to_owned(), 0),
+    ] {
+        let id = test_page(&format!("VStack {{ {view}.frame(width: 80, height: 40) }}"));
+        {
+            let handle = find::<PageHandle>(id).unwrap();
+            let mut guard = handle.lock().unwrap();
+            let live = guard.as_mut().unwrap();
+            let mut surface = live.surface;
+            surface.fields.hosts_text_fields = true;
+            perform(live, surface, &[], &[], Output::Advance).unwrap();
+        }
+        let sent = queries::query(id, &[Input::Text("mediaSlots"), Input::List(&[Input::Int(Kind::Media as i64)]), Input::Int(0), Input::Bool(false)]).unwrap();
+        assert_eq!(sent[8..12], given.to_le_bytes(), "{view}");
         assert!(crate::free(id));
     }
 }
