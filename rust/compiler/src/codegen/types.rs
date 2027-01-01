@@ -300,6 +300,20 @@ impl Codegen<'_> {
                 }
                 return Ok(());
             }
+            (LoomType::List(_), Ast::Binary(BinaryOp::Add, left, right)) => {
+                let mut sides = vec![right.as_ref(), left.as_ref()];
+                while let Some(side) = sides.pop() {
+                    match side {
+                        Ast::Binary(BinaryOp::Add, left, right) => {
+                            sides.extend([right.as_ref(), left.as_ref()]);
+                        }
+                        Ast::List(..) => {
+                            self.require_type(side, expected, scope, loc, depth + 1)?;
+                        }
+                        _ => {}
+                    }
+                }
+            }
             (_, Ast::Ternary(_, yes, no)) => {
                 self.require_type(yes, expected, scope, loc, depth + 1)?;
                 return self.require_type(no, expected, scope, loc, depth + 1);
