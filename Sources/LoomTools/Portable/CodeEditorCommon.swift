@@ -55,6 +55,4 @@ extension LoomCodeEditorView {
         let result = LoomCompletion.complete(text, cursor: cursor, data: indexedCompletion)
         return (result.range, result.items)
     }
-
-    public static func changedLines(from old: String, to new: String) -> Set<Int> { CodeLineChanges.lines(from: old, to: new) }
 }

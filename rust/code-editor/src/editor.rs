@@ -198,11 +198,10 @@ impl CodeEditor {
                 if value(0).is_some_and(|value| value.as_str().is_some()) {
                     let Some(whole) = self.arrived(value(0), value(1)) else { return true };
                     self.applied = Some(whole);
-                    self.mark_changes();
                 } else {
                     self.applied = None;
-                    self.changed_lines = items(value(0)).iter().map(|line| place(Some(line))).collect();
                 }
+                self.mark_changes();
                 self.publish(page);
             }
             "diagnosed" => {
@@ -357,9 +356,10 @@ impl CodeEditor {
     }
 
     fn mark_changes(&mut self) {
-        if let Some(applied) = &self.applied {
-            self.changed_lines = CodeLineChanges::lines(applied, &self.buffer.text());
-        }
+        self.changed_lines = match &self.applied {
+            Some(applied) => CodeLineChanges::lines(applied, &self.buffer.text()),
+            None => BTreeSet::new(),
+        };
     }
 
     fn forget_diagnostics(&mut self) {

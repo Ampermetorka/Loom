@@ -31,7 +31,6 @@ public final class LoomCodeEditorView: LoomHostView {
     public private(set) var language: Language = .loom
     public private(set) var text = ""
     public var isEditable = true { didSet { if isEditable != oldValue { page.handle("allow", [.bool(isEditable)]) } } }
-    public var changedLines: Set<Int> = [] { didSet { if changedLines != oldValue { page.handle("mark", [.list(changedLines.map(Value.int))]) } } }
     public var appliedText: String? { didSet { if let appliedText { send("mark", appliedText) } else { page.handle("mark", [.list([])]) } } }
     public var theme: LoomTheme? { didSet { wearTheme() } }
 

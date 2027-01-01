@@ -909,6 +909,4 @@ fn the_lines_that_differ_from_the_applied_text_are_marked_after_every_edit() {
     assert_eq!(marks(&page), 0);
     page.insert("y");
     assert_eq!(marks(&page), 0);
-    page.send("marked", &[Value::list(vec![Value::Int(2)])]);
-    assert_eq!(marks(&page), 1);
 }
