@@ -137,15 +137,7 @@ impl Passage {
             None => (Vec::new(), passage.scalars(), readings(&string)),
         };
         passage.readings = parts;
-        passage.tabs = prepare(
-            &mut passage.clusters,
-            0,
-            &passage.units,
-            0,
-            &breaks,
-            &fallback,
-        )
-        .unwrap_or(false);
+        passage.tabs = prepare(&mut passage.clusters, &passage.units, &breaks, &fallback).unwrap_or(false);
         passage
     }
 
@@ -418,7 +410,7 @@ fn ellipsis(style: &Style) -> Option<Shown> {
     if let Some(host) = host {
         let breaks = (host.breaks)(MARK);
         let parts = (host.readings)(MARK);
-        prepare(&mut clusters, 0, &UNITS, 0, &breaks, &[])?;
+        prepare(&mut clusters, &UNITS, &breaks, &[])?;
         if !parts.is_empty() {
             levels.resize(clusters.len(), 0);
             if !Reading::levels(&parts, &clusters, &mut levels) {

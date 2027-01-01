@@ -1,19 +1,12 @@
 #![forbid(unsafe_code)]
 
-use crate::{find, keep};
+use crate::find;
 use loom_render::text::{
     block_layout::{Backdrop, Block, Options},
-    label::{Ask, Label, Letter, Line, Mark, Missing, Row, Source, Want, Wanted, WantedSpot},
+    label::{Ask, Label, Letter, Line, Mark, Missing, Row, Want, Wanted, WantedSpot},
     line_fit::Widths,
     line_geometry::{self, Placed, Run},
 };
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Held {
-    pub id: u64,
-    pub seam: usize,
-}
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -87,17 +80,6 @@ impl Buffers<'_> {
             runs += found;
         }
         (lines.len(), glyphs, runs, short)
-    }
-}
-
-pub fn open(earlier: u64, source: Source) -> Held {
-    let earlier = (earlier != 0).then(|| find::<Label>(earlier)).flatten();
-    let Some(label) = Label::open(earlier.as_deref(), source) else {
-        return Held::default();
-    };
-    Held {
-        seam: label.seam(),
-        id: keep(|_| 0, || Some(label)).id,
     }
 }
 

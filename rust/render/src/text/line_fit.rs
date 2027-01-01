@@ -96,13 +96,11 @@ impl Scalar {
 
 pub fn prepare(
     clusters: &mut [Shaped],
-    kept: usize,
     units: &[u16],
-    offset: isize,
     breaks: &[isize],
     fallback: &[Scalar],
 ) -> Option<bool> {
-    if kept > clusters.len() || offset < 0 || !fallback.is_empty() && fallback.len() != clusters.len() {
+    if !fallback.is_empty() && fallback.len() != clusters.len() {
         return None;
     }
     let mut tabs = false;
@@ -113,12 +111,10 @@ pub fn prepare(
         if c.length <= 0 || c.location < 0 {
             return None;
         }
-        if i >= kept {
-            let first = *units.get((c.location - offset) as usize)?;
-            let last = *units.get((end - offset - 1) as usize)?;
-            c.hard = hard_break(last.into()) as u8;
-            c.blank = (c.whitespace() && !kept_space(first.into())) as u8;
-        }
+        let first = *units.get(c.location as usize)?;
+        let last = *units.get(end as usize - 1)?;
+        c.hard = hard_break(last.into()) as u8;
+        c.blank = (c.whitespace() && !kept_space(first.into())) as u8;
         tabs |= c.tab();
         if let Some(scalar) = fallback.get(i) {
             c.allowed = scalar.allows_break(c.whitespace(), fallback.get(i + 1)) as u8;
@@ -130,13 +126,12 @@ pub fn prepare(
         }
         let lone = i > 0 && !after_space;
         after_space = c.whitespace();
-        let marked = || match units.get((end - offset) as usize..) {
+        let marked = || match units.get(end as usize..) {
             Some([0x3a, 0x29, ..] | [0x3a, 0x2d, 0x29, ..]) => false,
             Some([mark, ..]) => french_mark((*mark).into()),
             _ => false,
         };
-        let space = || units.get((c.location - offset) as usize) == Some(&0x20);
-        if i >= kept && c.allowed == 0 && c.length == 1 && lone && space() && marked() {
+        if c.allowed == 0 && c.length == 1 && lone && first == 0x20 && marked() {
             c.blank = 0;
         }
     }
@@ -455,7 +450,7 @@ mod tests {
             closes: (ch == '）') as u8,
         }).collect();
         let fallback = if breaks.is_some() { &[][..] } else { &scalars };
-        prepare(&mut clusters, 0, &units, 0, breaks.unwrap_or_default(), fallback).unwrap();
+        prepare(&mut clusters, &units, breaks.unwrap_or_default(), fallback).unwrap();
         clusters
     }
 
@@ -481,15 +476,15 @@ mod tests {
     }
 
     #[test]
-    fn growing_text_updates_the_breaks_of_the_reused_prefix() {
-        let mut cs = shaped("ab 🙂", Some(&[1, 3]));
-        cs.push(Shaped { location: 5, length: 1, tab: 1, ..Default::default() });
+    fn clusters_take_the_breaks_of_the_host_and_need_all_their_units() {
+        let units: Vec<_> = "ab 🙂\t".encode_utf16().collect();
+        let mut cs = shaped("ab 🙂\t", Some(&[1, 3]));
         assert!(!cs[1].allowed());
-        assert_eq!(prepare(&mut cs, 4, &[9], 5, &[1, 2, 3, 6], &[]), Some(true));
+        assert_eq!(prepare(&mut cs, &units, &[1, 2, 3, 6], &[]), Some(true));
         assert!(cs[1].allowed() && cs[4].allowed());
-        assert_eq!(prepare(&mut cs, 5, &[], 6, &[1, 3, 6], &[]), Some(true));
+        assert_eq!(prepare(&mut cs, &units, &[1, 3, 6], &[]), Some(true));
         assert!(!cs[1].allowed() && cs[4].allowed());
-        assert!(prepare(&mut cs, 6, &[], 6, &[], &[]).is_none());
+        assert!(prepare(&mut cs, &units[..5], &[], &[]).is_none());
     }
 
     #[test]

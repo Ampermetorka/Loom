@@ -10,7 +10,7 @@ mod text_links;
 mod unicode;
 
 pub use changes::{
-    Kind, Pairs, Run, Window, clusters, composed_sequence, composed_starts, is_space_unit, kind, pairs, pairs_in, seam,
+    Kind, Pairs, Run, Window, clusters, composed_sequence, composed_starts, is_space_unit, kind, pairs, pairs_in,
     unit_window, window, word_seam,
 };
 pub use edits::{TextEdits, TextMark};

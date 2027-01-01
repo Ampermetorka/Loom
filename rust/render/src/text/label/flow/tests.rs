@@ -28,9 +28,6 @@ pub(in crate::text::label) fn held(text: &str) -> Label {
     }
     let looks = [Look { ascent: 8., descent: 2., ..Look::default() }];
     let source = Source {
-        offset: 0,
-        same: 0,
-        first: 0,
         units: &units,
         letters: &letters,
         spans: &[Span { end: units.len() as isize, style: 0 }],
@@ -39,7 +36,7 @@ pub(in crate::text::label) fn held(text: &str) -> Label {
         fallback: &[],
         readings: &readings,
     };
-    Label::open(None, source).unwrap()
+    Label::open(source).unwrap()
 }
 
 type Marker = fn(isize, bool) -> Result<Mark<'static>, Missing>;

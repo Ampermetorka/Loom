@@ -83,14 +83,12 @@ final class RightToLeftTests: TypesetterTestCase {
 
     func testALetterAddedToAMessageTurnsTheSignBeforeIt() {
         let shaper = HostTextShaper(), styles = [400.0, 700].map { shaper.style(Face(family: Palette.system, size: 14, weight: $0)) }
-        func breaker(_ runs: [String], after earlier: LoomClusterBreaker? = nil) -> LoomClusterBreaker {
-            LoomClusterText(zip(runs, styles).map { .init($0, style: $1) }, shaper: shaper).breaker(growing: earlier)
+        func order(_ added: String) -> [Int] {
+            LoomClusterText(zip(["ab אב!", added], styles).map { .init($0, style: $1) }, shaper: shaper).breaker().rest(at: 0).glyphs.map(\.range.location)
         }
-        let first = breaker(["ab אב!", " "]), grown = breaker(["ab אב!", " ג"], after: first)
-        XCTAssertEqual(first.rest(at: 0).glyphs.map(\.range.location), [0, 1, 2, 4, 3, 5, 6])
-        XCTAssertEqual(grown.rest(at: 0).glyphs.map(\.range.location), [0, 1, 2, 7, 6, 5, 4, 3])
-        let latin = ["ab אב!", " c"]
-        XCTAssertEqual(breaker(latin, after: first).rest(at: 0).glyphs.map(\.range), breaker(latin).rest(at: 0).glyphs.map(\.range))
+        XCTAssertEqual(order(" "), [0, 1, 2, 4, 3, 5, 6])
+        XCTAssertEqual(order(" ג"), [0, 1, 2, 7, 6, 5, 4, 3])
+        XCTAssertEqual(order(" c"), [0, 1, 2, 4, 3, 5, 6, 7])
     }
 
     func testASelectionAcrossBothDirectionsHasSeparateBoxes() throws {

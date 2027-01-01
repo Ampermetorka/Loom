@@ -13,8 +13,7 @@ fn held(advances: &[f64], parts: &[Reading]) -> Label {
 }
 
 fn open(units: &[u16], letters: &[Letter], spans: &[Span], looks: &[Look], breaks: &[isize], readings: &[Reading]) -> Label {
-    let source = Source { offset: 0, same: 0, first: 0, units, letters, spans, looks, breaks, fallback: &[], readings };
-    Label::open(None, source).unwrap()
+    Label::open(Source { units, letters, spans, looks, breaks, fallback: &[], readings }).unwrap()
 }
 
 fn turned() -> [Reading; 2] {
@@ -162,39 +161,12 @@ fn a_stack_that_asks_for_letters_and_a_mark_goes_on_where_it_stopped() {
     assert_eq!((stacked.lines.len(), wanted.len(), asked), (9, 9, 10));
 }
 
-fn grown(old: &[u16], new: &[u16], offset: usize) -> (Label, Label) {
-    regrown(old, new, offset, offset)
-}
-
-fn regrown(old: &[u16], new: &[u16], same: usize, offset: usize) -> (Label, Label) {
-    let text = |units: &[u16]| {
-        let letters: Vec<_> = (0..units.len() as isize)
-            .map(|location| Letter { location, length: 1, advance: 1., color: false })
-            .collect();
-        (letters, [Span { end: units.len() as isize, style: 0 }])
-    };
+fn plain(units: &[u16]) -> Label {
+    let letters: Vec<_> = (0..units.len() as isize)
+        .map(|location| Letter { location, length: 1, advance: 1., color: false })
+        .collect();
     let looks = [Look { attached: true, ..Look::default() }];
-    let (letters, spans) = text(old);
-    let earlier = open(old, &letters, &spans, &looks, &[], &[]);
-    let (letters, spans) = text(new);
-    let first = if earlier.seam + 2 <= same { earlier.seam.saturating_sub(CONTEXT).min(offset) } else { 0 };
-    let source = Source {
-        offset: offset as isize,
-        same,
-        first,
-        units: &new[first..],
-        letters: &letters[offset..],
-        spans: &spans,
-        looks: &looks,
-        breaks: &[],
-        fallback: &[],
-        readings: &[],
-    };
-    (Label::open(Some(&earlier), source).unwrap(), open(new, &letters, &spans, &looks, &[], &[]))
-}
-
-fn open_seam(units: &[u16]) -> usize {
-    open(units, &[], &[], &[], &[], &[]).seam
+    open(units, &letters, &[Span { end: units.len() as isize, style: 0 }], &looks, &[], &[])
 }
 
 fn composed_as_apple(label: &Label, units: &[u16]) {
@@ -205,7 +177,7 @@ fn composed_as_apple(label: &Label, units: &[u16]) {
 }
 
 #[test]
-fn appended_marks_joiners_and_flags_extend_the_last_letter_of_the_earlier_part() {
+fn marks_joiners_and_flags_extend_the_letter_before_them() {
     let cases = [
         ("a e", "\u{301} b", 2),
         ("x \u{1F468}", "\u{200D}\u{1F469}\u{200D}\u{1F467} y", 8),
@@ -218,18 +190,16 @@ fn appended_marks_joiners_and_flags_extend_the_last_letter_of_the_earlier_part()
         ("one two three \u{915}\u{94D}", "\u{937} x", 3),
         ("one two three \u{1F1E6}", "\u{1F1EA} x", 4),
     ];
-    for (before, added, letter) in cases {
-        let old: Vec<u16> = before.encode_utf16().collect();
-        let new: Vec<u16> = before.encode_utf16().chain(added.encode_utf16()).collect();
-        let (grown, whole) = grown(&old, &new, old.len());
-        assert_eq!(grown.classes, whole.classes, "{before:?} {added:?}");
-        assert_eq!(grown.composed(old.len() as isize - 1), letter, "{before:?} {added:?}");
-        composed_as_apple(&grown, &new);
+    for (before, after, letter) in cases {
+        let units: Vec<u16> = before.encode_utf16().chain(after.encode_utf16()).collect();
+        let label = plain(&units);
+        assert_eq!(label.composed(before.encode_utf16().count() as isize - 1), letter, "{before:?} {after:?}");
+        composed_as_apple(&label, &units);
     }
 }
 
 #[test]
-fn composed_letters_match_the_ones_of_the_whole_text_at_every_unit_and_split() {
+fn composed_letters_match_the_ones_of_the_text_at_every_unit() {
     let alphabet: [&[u16]; 31] = [
         &[0x61], &[0x20], &[0x09], &[0x0D], &[0x0A], &[0x31], &[0xA9], &[0x301], &[0x200D], &[0xFE0F], &[0x20E3],
         &[0xD83D, 0xDC68], &[0xD83D, 0xDC69], &[0xD83C, 0xDDE6], &[0xD83C, 0xDDEA], &[0xD83C, 0xDFFD],
@@ -243,24 +213,14 @@ fn composed_letters_match_the_ones_of_the_whole_text_at_every_unit_and_split() {
         state ^= state << 17;
         (state % limit as u64) as usize
     };
-    let mut cuts = 0;
     for round in 0..20_000 {
         let calm = if round % 4 == 0 { 10 + random(30) } else { 0 };
         let length = if round % 4 == 1 { 40 } else { 9 };
         let mut pieces: Vec<_> = (0..calm).map(|_| [0, 1, 24][random(3)]).collect();
         pieces.extend((0..1 + random(length)).map(|_| random(alphabet.len())));
-        let new: Vec<u16> = pieces.iter().flat_map(|&piece| alphabet[piece].iter().copied()).collect();
-        let split = calm + 1 + random(pieces.len() - calm);
-        let offset = pieces[..split].iter().map(|&piece| alphabet[piece].len()).sum::<usize>();
-        let mut old = new[..offset].to_vec();
-        old.extend((0..random(3)).flat_map(|_| alphabet[random(alphabet.len())].iter().copied()));
-        cuts += usize::from(open_seam(&old) > CONTEXT && open_seam(&old) + 2 <= offset);
-        let shaped = [0, offset / 2, offset][random(3)];
-        let (grown, whole) = regrown(&old, &new, offset, shaped);
-        assert_eq!((&grown.classes, &grown.unlike), (&whole.classes, &whole.unlike), "{old:04x?} then {new:04x?} at {offset} shaped {shaped}");
-        composed_as_apple(&grown, &new);
+        let units: Vec<u16> = pieces.iter().flat_map(|&piece| alphabet[piece].iter().copied()).collect();
+        composed_as_apple(&plain(&units), &units);
     }
-    assert!(cuts > 2_000, "{cuts}");
 }
 
 #[test]
@@ -273,8 +233,8 @@ fn a_held_label_keeps_no_characters() {
         open(&units, &letters, &[Span { end: units.len() as isize, style: 0 }], &[Look::default()], &[4], &[])
     };
     let (first, other) = (secret("open sesame 42"), secret("mina turtle 17"));
-    let Label { classes, unlike, seam, spans, looks, clusters, readings, tabs, reshaped, progress, flowing } = first;
-    assert_eq!((classes, unlike, seam, spans, looks, tabs, readings.len()), (other.classes, other.unlike, other.seam, other.spans, other.looks, other.tabs, 0));
+    let Label { classes, unlike, spans, looks, clusters, readings, tabs, reshaped, progress, flowing } = first;
+    assert_eq!((classes, unlike, spans, looks, tabs, readings.len()), (other.classes, other.unlike, other.spans, other.looks, other.tabs, 0));
     let held = |clusters: &[Shaped]| {
         clusters.iter().map(|c| (c.location, c.length, c.style, c.advance, c.whitespace, c.tab, c.allowed, c.hard)).collect::<Vec<_>>()
     };
@@ -339,74 +299,27 @@ fn a_flow_goes_on_where_it_stopped_for_its_mark() {
 }
 
 #[test]
-fn completing_or_removing_a_smile_updates_the_space_in_the_reused_prefix() {
+fn a_space_goes_with_a_french_mark_but_not_with_a_smile() {
     for face in [":)", ":-)"] {
         let text: Vec<_> = format!("one more word {face}").encode_utf16().collect();
-        for cut in 14..text.len() {
-            let prefix = &text[..cut];
-            let prefix_end = if cut == 14 { 14 } else { 13 };
-            for (old, new, expected) in [(prefix, &text[..], 14), (&text[..], prefix, prefix_end)] {
-                let (edited, whole) = grown(old, new, cut);
-                let end = |label: &Label| label.count(0, 13.).unwrap();
-                assert_eq!(
-                    (end(&edited), end(&whole)),
-                    (expected, expected),
-                    "{face} at {cut} to {}",
-                    new.len()
-                );
-            }
+        for cut in 14..=text.len() {
+            let end = if cut == 14 || cut == text.len() { 14 } else { 13 };
+            assert_eq!(plain(&text[..cut]).count(0, 13.).unwrap(), end, "{face} at {cut}");
         }
     }
 }
 
 #[test]
-fn a_french_mark_added_or_replaced_wraps_like_the_whole_text() {
+fn a_french_mark_in_another_style_wraps_with_the_word_before_it() {
     let looks = [Look::default(); 2];
-    for (before, after) in [("aa Bonjour ", "aa Bonjour !"), ("aa Bonjour !", "aa Bonjour x")] {
-        let old: Vec<u16> = before.encode_utf16().collect();
-        let new: Vec<u16> = after.encode_utf16().collect();
+    for (text, end) in [("aa Bonjour !", 3), ("aa Bonjour x", 11)] {
+        let units: Vec<u16> = text.encode_utf16().collect();
         let letters: Vec<_> =
-            (0..new.len() as isize).map(|location| Letter { location, length: 1, advance: 1., color: false }).collect();
-        let earlier = open(&old, &letters[..old.len()], &[Span { end: old.len() as isize, style: 0 }], &looks, &[3, old.len() as isize], &[]);
+            (0..units.len() as isize).map(|location| Letter { location, length: 1, advance: 1., color: false }).collect();
         let spans = [Span { end: 11, style: 0 }, Span { end: 12, style: 1 }];
-        let source = Source {
-            offset: 11, same: 11, first: 0, units: &new, letters: &letters[11..], spans: &spans, looks: &looks,
-            breaks: &[3, 12], fallback: &[], readings: &[],
-        };
-        let grown = Label::open(Some(&earlier), source).unwrap();
-        let whole = open(&new, &letters, &spans, &looks, &[3, 12], &[]);
-        let line = |label: &Label| line_fit::line_range(&label.clusters, &[], 12, 0, 10., true, usize::MAX).end;
-        assert_eq!(line(&grown), line(&whole), "{after}");
-    }
-}
-
-#[test]
-fn a_text_that_grows_after_a_bold_word_wraps_like_the_whole_text() {
-    let looks = [Look::default(); 2];
-    let old: Vec<u16> = "Attention : voici le texte".encode_utf16().collect();
-    let new: Vec<u16> = "Attention : voici le texte long".encode_utf16().collect();
-    let letters: Vec<_> =
-        (0..new.len() as isize).map(|location| Letter { location, length: 1, advance: 1., color: false }).collect();
-    let ends = |units: &[u16]| -> Vec<isize> {
-        (1..=units.len())
-            .filter(|&end| end == units.len() || units[end - 1] == 32 && units[end] != 58)
-            .map(|end| end as isize)
-            .collect()
-    };
-    let spans = |end: isize| [Span { end: 9, style: 0 }, Span { end, style: 1 }];
-    let earlier = open(&old, &letters[..old.len()], &spans(old.len() as isize), &looks, &ends(&old), &[]);
-    let source = Source {
-        offset: 9, same: old.len(), first: (earlier.seam() - 8).min(9), units: &new[(earlier.seam() - 8).min(9)..], letters: &letters[9..], spans: &spans(new.len() as isize),
-        looks: &looks, breaks: &ends(&new), fallback: &[], readings: &[],
-    };
-    let grown = Label::open(Some(&earlier), source).unwrap();
-    let whole = open(&new, &letters, &spans(new.len() as isize), &looks, &ends(&new), &[]);
-    let line = |label: &Label, width: f64| {
-        let found = line_fit::line_range(&label.clusters, &[], new.len() as isize, 0, width, true, usize::MAX);
-        found.length
-    };
-    for width in 6..32 {
-        assert_eq!(line(&grown, width.into()), line(&whole, width.into()), "width {width}");
+        let breaks: &[isize] = if end == 3 { &[3, 12] } else { &[3, 11, 12] };
+        let label = open(&units, &letters, &spans, &looks, breaks, &[]);
+        assert_eq!(label.count(0, 10.).unwrap(), end, "{text}");
     }
 }
 

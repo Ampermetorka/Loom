@@ -151,9 +151,9 @@ fn syllabic(letter: char) -> bool {
     matches!(u32::from(letter), 0x1100..=0x11F9 | 0xAC00..=0xD7AF)
 }
 
-pub fn composed_starts(text: &[u16], from: usize, mut start: impl FnMut(usize), mut unlike: impl FnMut(usize, usize)) {
+pub fn composed_starts(text: &[u16], mut start: impl FnMut(usize), mut unlike: impl FnMut(usize, usize)) {
     let letters = Letters::new(text);
-    let mut at = from;
+    let mut at = 0;
     while at < text.len() {
         start(at);
         if sole(&letters, at) {
@@ -185,15 +185,6 @@ pub fn composed_starts(text: &[u16], from: usize, mut start: impl FnMut(usize), 
         }
         at = found.end.max(at + 1);
     }
-}
-
-pub fn seam(text: &[u16], from: usize) -> Option<usize> {
-    let letters = Letters::new(text);
-    (from.max(1)..text.len().saturating_sub(1)).rev().find(|&at| {
-        let (before, unit) = (text[at - 1], text[at]);
-        let apart = alone(before) && alone(unit) || matches!(before, 0x20 | 0x0A) && opens_letter(&letters, at);
-        apart && !hinted(&text[at.saturating_sub(6)..at + 2])
-    })
 }
 
 fn opens_letter(letters: &Letters, at: usize) -> bool {
@@ -567,19 +558,6 @@ fn add_letters(a: &Side, b: &Side, tokens_a: Range<usize>, tokens_b: Range<usize
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_seam_is_found_where_no_letter_reaches_across() {
-        let units = |text: &str| text.encode_utf16().collect::<Vec<_>>();
-        assert_eq!(seam(&units("ab cd \u{995}\u{9CD}\u{9B7} e"), 0), Some(6));
-        assert_eq!(seam(&units("\u{995} \u{301}x"), 0), None);
-        assert_eq!(seam(&units("\u{995} \u{200D}x"), 0), None);
-        assert_eq!(seam(&units("\u{995} \u{F862}xy z"), 0), None);
-        assert_eq!(seam(&units("\u{995} \u{1F468}x"), 0), Some(2));
-        assert_eq!(seam(&units("ab"), 0), None);
-        assert_eq!(seam(&units("abc"), 0), Some(1));
-        assert_eq!(seam(&units("abc"), 2), None);
-    }
 
     #[test]
     fn a_word_seam_is_only_before_a_word_or_between_ideographs() {
