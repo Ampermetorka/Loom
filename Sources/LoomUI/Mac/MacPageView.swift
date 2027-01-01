@@ -57,6 +57,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     package var trust: LoomTrust { session.trust }
     package var runtime: LoomRustSession { session }
     package var loomIsVisible: Bool { showsFrames(ignoringOcclusion: LoomFrameClock.assumeVisible) }
+    private var playing: Set<ObjectIdentifier> = []
     private var shaderGeneration = 0
     private var shaders: [UInt64: LoomLayer] = [:]
     private var finishShaders: () -> Void = {}
@@ -480,6 +481,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     func windowStateChanged() {
         syncInactivePause()
         guardTyping()
+        playSlots()
         renderer.setWindowInactive(loomWindowState(LoomMaterialTemplates.isInactiveWindow) ?? false)
         guard renderer.dustFrozen != freezesWindowParticles || session.document.uses(.glassWave) || selectedPageText != nil else { return }
         renderer.dustFrozen = freezesWindowParticles
@@ -511,8 +513,8 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         }
     }
 
-    package override func viewDidHide() { super.viewDidHide(); setFrames(false); onHostHide?() }
-    package override func viewDidUnhide() { super.viewDidUnhide(); needsLayout = true; onHostUnhide?() }
+    package override func viewDidHide() { super.viewDidHide(); setFrames(false); playSlots(); onHostHide?() }
+    package override func viewDidUnhide() { super.viewDidUnhide(); needsLayout = true; playSlots(); onHostUnhide?() }
     package override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
         renderer.space = LoomRasterSpace.of(window)
@@ -931,6 +933,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         }
         guard let control = element.renderObject as? LoomNativeControl else { return }
         element.renderObject = nil
+        playing.remove(ObjectIdentifier(control))
         (control as? LoomNativePlaybackControl)?.setPlayable(false)
         undress(control.view)
         control.mountHost.removeFromSuperview()
@@ -1030,6 +1033,19 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         }
     }
 
+    private func playSlots() {
+        let isShown = window != nil && !isHiddenOrHasHiddenAncestor, isForeground = window?.isForeground == true
+        var shown: Set<ObjectIdentifier> = []
+        for element in slots.mounts.values.map(\.element) {
+            guard let control = element.renderObject as? LoomNativePlaybackControl else { continue }
+            let id = ObjectIdentifier(control), wasPlaying = playing.contains(id)
+            let plays = isShown && (isForeground || control.playsInBackgroundWindow) && LoomHostedPlayback.shows(element, in: bounds) { $0.frame }
+            if plays { shown.insert(id) }
+            if plays != wasPlaying { control.setPlayable(plays) }
+        }
+        playing = shown
+    }
+
     private func mountSlots(again: Bool = false) -> Bool {
         var playing: [ObjectIdentifier: LoomSlotPlay] = [:]
         guard let hosted = hostSlots(factory: { $0.kind == .textField ? makeHostField : media }, child: { makeChildDocumentControl($0) }, isReleased: releasedNatives.contains, { control, mount, frame, last in
@@ -1067,6 +1083,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         playTracks(playing, in: &slotTracks, frameTime: now, stepped: now)
         if let ordered = HostedPaintOrder.restacked(subviews, hosted: hosted) { subviews = ordered }
         if !reusableMedia.isEmpty { releaseReusableMedia() }
+        playSlots()
         if !again, slots.mounts.contains(where: { isStill($1) && !$1.isAtRest && !stillSlots.contains($0) }) { return updateSlots() != nil && mountSlots(again: true) }
         return true
     }

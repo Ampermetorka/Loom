@@ -514,6 +514,35 @@ final class HostedPlaybackTests: XCTestCase {
         }
     }
 
+    func testNativePlayersPlayWhileTheirDirectPageShowsThem() throws {
+        let document = try LoomCompiler.compile("""
+        state isFar = false
+        VStack { Media("near").frame(width: 30, height: 30); Media("far").frame(width: 30, height: 30).offset(y: isFar ? 400 : 0) }
+        """)
+        var made: [String: TestNativePlayer] = [:]
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.platform.directPage = "players"
+        let app = LoomApplicationPage(id: "players", document: document, context: context, initialState: [:], frame: CGRect(x: 0, y: 0, width: 100, height: 100),
+                                      media: { element, _ in let player = TestNativePlayer(); made[element.style.image] = player; return player }, trust: .app)
+        defer { app.page?.close() }
+        XCTAssertNil(app.view)
+        let window = makeWindow(app.platformView)
+        defer { window.close() }
+        func settle() { app.platformView.updateNow(); RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) }
+        settle()
+        let near = try XCTUnwrap(made["near"]), far = try XCTUnwrap(made["far"])
+        XCTAssertEqual([near.playable.last, far.playable.last], [true, true])
+        app.platformView.publish("isFar", true)
+        settle()
+        XCTAssertEqual([near.playable.last, far.playable.last], [true, false])
+        app.platformView.isHidden = true
+        settle()
+        XCTAssertEqual(near.playable.last, false)
+        app.platformView.isHidden = false
+        settle()
+        XCTAssertEqual(near.playable, [true, false, true])
+    }
+
     func testStillHostedLayersRegisterNoPlayback() throws {
         final class Still: LoomHostedLayer {
             let layer = CALayer()
