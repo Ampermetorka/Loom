@@ -134,7 +134,7 @@ impl Snapshot {
                     constants,
                     Arc::new(data),
                     &chunks,
-                    &shape.sorted_names[..keys.len()],
+                    &shape.sorted_names()[..keys.len()],
                     shape.input_for_sorted,
                     shape.sorted_for_input,
                     shape.sorted_input,
