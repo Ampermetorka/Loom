@@ -1640,12 +1640,21 @@ pub(super) fn write_speech(w: &mut frame::Writer, snapshot: &loom_runtime::page:
     Some(speech.runs)
 }
 
+fn type_spoken(live: &mut super::LivePage, input: Typed<'_>, surface: Surface) -> Option<()> {
+    let rules = field_rules(TYPING.get());
+    let outcome = live.page.continue_edit(input, &rules, &Rows::default(), SYSTEM, surface, &mut live.metrics, true).ok()?;
+    if live.metrics.missing { return None; }
+    track_editor(live);
+    live.page.perform_entry_reports(&outcome, surface, &mut live.metrics).ok()
+}
+
 fn edit_spoken(live: &mut super::LivePage, identity: loom_runtime::identity::InstanceId, part: u32, change: Option<&str>, selection: Option<([usize; 2], bool)>) -> Option<()> {
     let surface = live.surface;
+    live.page.with_session(|session| session.step(&[])).ok()?;
     if live.page.field_edit().is_some_and(|edit| edit.marked().is_some()) {
         if selection.is_some() { return None; }
         if live.page.focused_identity() != Some(identity) || change.is_some() {
-            typed_reply(live, Typed::Unmark, surface, true)?;
+            type_spoken(live, Typed::Unmark, surface)?;
         }
     }
     if !live.page.focus_spoken(identity, part, surface, &mut live.metrics).ok()? { return None; }
@@ -1662,7 +1671,7 @@ fn edit_spoken(live: &mut super::LivePage, identity: loom_runtime::identity::Ins
         return Some(());
     }
     if part != 0 { return Some(()) }
-    if live.page.field_edit().is_none() { typed_reply(live, Typed::Unmark, surface, true)?; }
+    if live.page.field_edit().is_none() { type_spoken(live, Typed::Unmark, surface)?; }
     if live.page.focused_identity() != Some(identity) { return None; }
     if let Some(text) = change {
         let snapshot = live.page.snapshot().ok()?;
@@ -1673,16 +1682,16 @@ fn edit_spoken(live: &mut super::LivePage, identity: loom_runtime::identity::Ins
             line.as_ref()
         } else { text };
         let end = live.page.field_edit()?.length();
-        typed_reply(live, Typed::Replace { range: [0, end], text, marked: None }, surface, true)?;
+        type_spoken(live, Typed::Replace { range: [0, end], text, marked: None }, surface)?;
     } else if let Some((range, upstream)) = selection {
         let select = if upstream { Typed::SelectUpstream(range) } else { Typed::Select(range) };
-        typed_reply(live, select, surface, true)?;
+        type_spoken(live, select, surface)?;
         let edit = live.page.field_edit()?;
         let (chosen, rules) = ([edit.anchor(), edit.caret()], field_rules(TYPING.get()));
         let [anchor, caret] = chosen.map(|unit| edit.grapheme_boundary(&rules, unit, false));
         let whole = [anchor.ok()?, caret.ok()?];
         if whole != chosen {
-            typed_reply(live, Typed::Select(whole), surface, true)?;
+            type_spoken(live, Typed::Select(whole), surface)?;
         }
     }
     Some(())
@@ -11550,5 +11559,44 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         assert_eq!(slot(standalone, 1), "press:,scroll:began,scroll:cancelled,");
         assert_eq!(slot(standalone, 0), "began:0,changed:20,ended:20,");
         assert!(crate::free(standalone));
+    }
+
+    #[test]
+    fn a_field_focused_by_a_screen_reader_tells_the_page_once_and_in_order() {
+        use Input::{Bool, Int, List, Null, Text};
+        install_field_host();
+        let heard = |id| crate::with_page_snapshot(id, |s| {
+            s.session.effects().iter().filter_map(|effect| match effect {
+                loom_runtime::host::Effect::Emit { name, .. } => Some(s.session.values().string(*name).unwrap().to_owned()),
+                _ => None,
+            }).collect::<Vec<_>>()
+        }).unwrap();
+        for (kind, start) in [("Search", ""), ("Search", "ab"), ("Text", ""), ("Text", "ab")] {
+            let open = || hosted(&format!(r#"state name = "{start}"
+                {kind}Field("Name", text: $name).onChange {{ emit("text", newValue) }}.onFocus {{ emit("focus", focused) }}.id("find")"#));
+            let spoken = |id, way, text| {
+                let identity: i64 = told(id, false).unwrap()[0][0].strip_prefix("Int(").unwrap().strip_suffix(')').unwrap().parse().unwrap();
+                let revision = crate::with_page_snapshot(id, |s| s.revision).unwrap();
+                let data = written(&[Int(identity), Bool(false), Int(way), Null, Text(text), Int(0), Int(0), Int(200), Int(100), Int(0)]);
+                let answer = accessibility_action(id, revision, 0, 14, Some(&[b"LPI1", data.as_slice()].concat()));
+                assert_eq!(answer.state, crate::DONE);
+                assert!(crate::free(answer.id));
+                heard(id)
+            };
+            let id = open();
+            let surface = [Int(200), Int(100), Int(0), Int(1), Int(1), Int(8), Null, Int(1)];
+            let keys = [&[Int(16), Text("find"), Int(0)][..], &[Int(12), Text("new")]].map(|event| {
+                hosted_input(id, &surface, 0., 0., &[List(event)]).unwrap();
+                heard(id)
+            });
+            assert_eq!(keys, [["focus"], ["text"]], "{kind} {start}");
+            assert!(crate::free(id));
+            for (way, first, again) in [(4, &keys[..1], vec![]), (5, &keys[..], vec!["text"])] {
+                let id = open();
+                assert_eq!(spoken(id, way, "new"), first.concat(), "{kind} {start} {way}");
+                assert_eq!(spoken(id, way, "newer"), again, "{kind} {start} {way}");
+                assert!(crate::free(id));
+            }
+        }
     }
 }
