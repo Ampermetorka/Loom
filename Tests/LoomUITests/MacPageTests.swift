@@ -694,6 +694,11 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
+    func testDirectPageDrawsTheDigitsOfACounterWhereTheOriginalPageDoes() throws {
+        let document = try LoomCompiler.compile(##"Text("1:07 of 11:48").font(size: 12).fontWeight(.medium).kerning(0.3).color("#ff0000").counter(reversed: true).padding(h: 8)"##)
+        try assertBothPagesDrawAlike("counter", document, CGRect(x: 0, y: 0, width: 200, height: 24))
+    }
+
     func testDirectPageDrawsEverySpanWhereTheOriginalPageDoes() throws {
         let texts = [
             ##"Text { Span("  +5 ").badge(.accent).color(.accentText).size(11).weight("bold"); Span("  Counts 20%") }.font(size: 13)"##,

@@ -227,7 +227,7 @@ impl Run {
             let mut glyph = style.clone();
             glyph.flags = super::ANIMATED_TEXT | if labels.direct { super::SHAPED_TEXT } else { 0 } | if animate && segment.numeric {
                 DIGIT | if self.decreasing != reversed { DECREASING } else { 0 }
-            } else { 0 };
+            } else { 0 } | if labels.direct { super::SHAPED_TEXT } else { 0 };
             glyph.args[2] = 1.;
             glyph.args[4] = g.phase;
             glyph.args[5] = self.scale;
@@ -559,6 +559,23 @@ fn tabular_digits_preserve_each_subpixel_phase_and_the_trailing_edge() {
         text.iter().map(|n| n.style.frame[0]).collect::<Vec<_>>(),
         [280., 288., 296.5, 304.5]
     );
+    assert!(crate::free(page));
+}
+
+#[test]
+fn a_direct_page_asks_for_the_measured_ink_of_every_digit() {
+    use super::Presenter;
+    use crate::page::{host::tests::hosted_document, motion_tests::test_document, with_display};
+    let page = hosted_document(&test_document(r#"Text("1:07").counter()"#), 14);
+    for direct in [false, true] {
+        let tree = with_display(page, |s, labels| {
+            labels.direct = direct;
+            Presenter::default().collect_frame(s, 2., &mut None, Some(labels))
+        }).flatten().unwrap();
+        let texts: Vec<_> = tree.nodes.iter().map(|(_, n)| n).filter(|n| n.style.kind == 9).collect();
+        assert_eq!(texts.len(), 4);
+        assert!(texts.iter().all(|n| (n.style.flags & super::SHAPED_TEXT != 0) == direct));
+    }
     assert!(crate::free(page));
 }
 
