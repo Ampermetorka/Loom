@@ -125,17 +125,23 @@ pub fn update(
         entries.get(row).is_some_and(|e| e.enabled && e.submenu)
             && !previous.get(row).is_some_and(|e| e.submenu)
     };
+    let replaced = |row: usize| {
+        previous.get(row).zip(entries.get(row)).is_some_and(|(old, new)| {
+            old.submenu && new.enabled && new.submenu && moved(row) != Some(row)
+        })
+    };
     Update {
         dismiss_from: invalid_child.then(|| index.saturating_add(1)),
         child: next_child,
         selected: next_selection,
         gained_selected: selected.filter(|&row| selected == next_selection && gained(row)),
-        gained_hovered: hovered.filter(|&row| gained(row)),
+        gained_hovered: hovered
+            .filter(|&row| gained(row) || (child.is_none() || invalid_child) && replaced(row)),
         clear_selection: selected.is_some()
             && !next_selection
                 .and_then(|row| entries.get(row))
                 .is_some_and(|e| e.selectable),
-        clear_hover: hovered.is_some_and(|row| row >= entries.len()),
+        clear_hover: hovered.is_some_and(|row| !entries.get(row).is_some_and(|e| e.enabled)),
     }
 }
 pub fn menu_path(parents: &[Option<usize>], row: usize, out: &mut Vec<usize>) {

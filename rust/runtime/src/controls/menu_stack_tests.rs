@@ -469,3 +469,64 @@ fn a_hover_starts_again_on_another_row_and_is_told_once_with_its_path() {
     stack.arm(1, Some(0), false, 4.);
     assert_eq!(stack.wake(4.), None);
 }
+
+
+fn named(id: u64, title: &str, flags: u8) -> Row {
+    Row { id, source: id, ..row(title, flags) }
+}
+
+#[test]
+fn a_submenu_that_loads_is_asked_for_again_when_its_selected_row_moves() {
+    let folders = || named(1, "Folders", ENABLED | SUBMENU);
+    let pin = || named(2, "Pin", ENABLED);
+    for (selects, title, present) in [(true, "Folders", Some(1)), (false, "Folders", None), (true, "", None)] {
+        let mut stack = open(&[(vec![folders()], None)]);
+        stack.select(0, selects.then_some(0), true);
+        let first = stack.child(0, 0, true, true, true).load.unwrap();
+        let moved = if title.is_empty() { named(1, "Folders", ENABLED) } else { folders() };
+        let change = stack.rows(0, vec![pin(), moved], None, None, false, 0.);
+        assert_eq!(change.present, present);
+        if present.is_some() {
+            let request = stack.child(0, 1, true, true, false).load.unwrap();
+            let came = Loaded { request, nonempty: true, same_source: true, has_source: true, under: None };
+            assert_eq!(stack.loaded(0, 0, Loaded { request: first, ..came }), None);
+            assert_eq!(stack.loaded(0, 1, came), Some(Some(Focus::Keyboard)));
+        }
+    }
+}
+
+fn on(row: usize) -> Pointer {
+    Pointer { rows: Rows { hovered: Some(row), highlighted: Some(row) }, ..Default::default() }
+}
+
+#[test]
+fn another_submenu_row_under_a_resting_pointer_opens_unless_a_submenu_is_open() {
+    let folders = || named(1, "Folders", ENABLED | SUBMENU);
+    let teams = || named(2, "Teams", ENABLED | SUBMENU);
+    let waits = |opened: bool, rows: Vec<Row>| {
+        let mut stack = open(&[(vec![folders()], None)]);
+        stack.pointer(0, on(0), 0.);
+        stack.due(0.2, |_, _| Spot::default());
+        if opened {
+            stack.rows(1, vec![row("Work", ENABLED)], Some(0), None, false, 0.2);
+        }
+        assert_eq!(stack.wake(1.), None);
+        stack.rows(0, rows, None, None, false, 1.);
+        stack.wake(1.).is_some()
+    };
+    assert!(waits(true, vec![teams()]));
+    assert!(waits(false, vec![teams(), folders()]));
+    assert!(!waits(true, vec![teams(), folders()]));
+    assert!(!waits(false, vec![named(1, "All folders", ENABLED | SUBMENU)]));
+}
+
+#[test]
+fn a_row_under_the_pointer_goes_dark_when_it_is_disabled() {
+    for (flags, hovered) in [(ENABLED, Some(0)), (0, None), (SEPARATOR, None)] {
+        let mut stack = open(&[(vec![named(1, "Copy", ENABLED), named(2, "Pin", ENABLED)], None)]);
+        stack.pointer(0, on(0), 0.);
+        assert_eq!(stack.hovered(0), Some(0));
+        let change = stack.rows(0, vec![named(1, "Copy", flags), named(2, "Pin", ENABLED)], None, None, false, 1.);
+        assert_eq!((stack.hovered(0), change.clear_hover), (hovered, hovered.is_none()));
+    }
+}

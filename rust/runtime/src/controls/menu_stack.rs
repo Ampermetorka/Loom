@@ -464,9 +464,15 @@ impl MenuStack {
         };
         let new = entries(&rows);
         let old = entries(&self.levels[level].rows);
+        let mut moved = None;
         if let Some(pending) = &self.levels[level].loading {
             let row = pending.load.row;
             if !new.get(row).is_some_and(|entry| entry.opens(old[row].title, old[row].source)) {
+                moved = old[row].id.and_then(|id| {
+                    new.iter().position(|e| {
+                        e.id == Some(id) && e.enabled && e.opens(old[row].title, old[row].source)
+                    })
+                });
                 self.levels[level].loading = None;
             }
         }
@@ -502,7 +508,7 @@ impl MenuStack {
         if update.clear_hover {
             answer.change.hovered = self.hover(level, None);
         }
-        if let Some(row) = update.gained_selected
+        if let Some(row) = update.gained_selected.or(moved)
             && self.levels[level].selected == Some(row)
         {
             answer.present = Some(row);
