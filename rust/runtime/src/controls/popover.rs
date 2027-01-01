@@ -71,6 +71,7 @@ pub struct PopoverRequest {
     pub area: Option<HoverArea>,
     pub pointer: Point,
     pub is_hovered: bool,
+    pub is_static: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -108,7 +109,7 @@ impl Popover {
     pub fn place(&mut self, asked: &PopoverRequest) -> Option<(Frame, f64)> {
         let PopoverRequest { size, page, anchor, .. } = *asked;
         let opens = self.frame.is_none();
-        if opens && (asked.is_hovered || asked.area.is_some()) && !contains(anchor, asked.pointer) {
+        if opens && !asked.is_static && (asked.is_hovered || asked.area.is_some()) && !contains(anchor, asked.pointer) {
             return None;
         }
         let full = if opens { size.height } else { self.full };
@@ -303,6 +304,7 @@ mod tests {
         for area in [None, Some(HoverArea::default())] {
             let asked = PopoverRequest { is_hovered: area.is_none(), area, ..request() };
             assert_eq!(placed(PopoverRequest { pointer: away, ..asked }), None);
+            assert!(placed(PopoverRequest { pointer: away, is_static: true, ..asked }).is_some());
             let mut popover = Popover::default();
             assert!(popover.place(&asked).is_some());
             assert!(popover.place(&PopoverRequest { pointer: away, ..asked }).is_some());

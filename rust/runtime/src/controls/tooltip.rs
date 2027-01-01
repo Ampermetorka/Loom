@@ -371,6 +371,20 @@ mod tests {
     }
 
     #[test]
+    fn a_hint_above_a_button_keeps_half_points_and_an_extra_gap() {
+        let page = Size { width: 800., height: 400. };
+        let place = |middle: f64, width, gap, point| {
+            let rule = HintRule { gap, point, ..RULE };
+            let found = rule.place(Size { width, height: 37.34 }, rect(middle - 20., 300., 40., 40.), page);
+            (found.origin.x, found.origin.y, found.tail)
+        };
+        assert_eq!(place(300., 120., 4., None), (240., 258., 0.));
+        assert_eq!(place(20., 120., 7., None), (10., 255., -50.));
+        assert_eq!(place(790., 120., 4., Some(700.)), (670., 258., -30.));
+        assert_eq!(place(300.3, 121., 4., None), (239.5, 258., 0.));
+    }
+
+    #[test]
     fn leading_and_trailing_change_places_from_right_to_left() {
         let rule = |side| HintRule { side, right_to_left: true, ..RULE };
         let anchor = rect(180., 140., 40., 20.);

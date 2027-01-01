@@ -63,7 +63,7 @@ fn command(popover: &mut Popover, request: &[Input<'_>], out: &mut Writer) -> Op
             height,
             page,
             anchor,
-            Input::List(&[Input::Bool(grows_up), Input::Bool(from_top), Input::Bool(ends_at_anchor), Input::Bool(hangs), Input::Bool(is_hovered)]),
+            Input::List(&[Input::Bool(grows_up), Input::Bool(from_top), Input::Bool(ends_at_anchor), Input::Bool(hangs), Input::Bool(is_hovered), Input::Bool(is_static)]),
             inset,
             corner,
             hover,
@@ -84,6 +84,7 @@ fn command(popover: &mut Popover, request: &[Input<'_>], out: &mut Writer) -> Op
                 ends_at_anchor,
                 hangs,
                 is_hovered,
+                is_static,
             };
             if let Some((frame, corner)) = popover.place(&asked) {
                 out.floats(&[frame.x, frame.y, frame.width, frame.height, corner])?;
@@ -131,7 +132,7 @@ mod tests {
                 height,
                 List(&[Int(400), Int(300)]),
                 List(&[Int(100), Int(200), Int(40), Int(20)]),
-                List(&[Bool(false), Bool(true), Bool(false), Bool(false), Bool(false)]),
+                List(&[Bool(false), Bool(true), Bool(false), Bool(false), Bool(false), Bool(false)]),
                 inset,
                 Int(18),
                 Record(&hover),
