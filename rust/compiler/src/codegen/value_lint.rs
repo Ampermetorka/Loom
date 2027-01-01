@@ -18,6 +18,7 @@ enum Usage {
     Transition,
     Justify,
     ContentMode,
+    Direction,
 }
 
 const CONTENT_MODES: &[&str] = &["fit", "fill", "stretch", "center"];
@@ -28,6 +29,7 @@ pub(crate) const WEIGHTS: &[&str] =
     &["ultraLight", "thin", "light", "regular", "medium", "semibold", "bold", "heavy", "black"];
 pub(crate) const ALIGNMENTS: &[&str] = &["leading", "center", "trailing", "natural"];
 const JUSTIFICATIONS: &[&str] = &["start", "center", "end", "spaceBetween"];
+const DIRECTIONS: &[&str] = &["leftToRight", "rightToLeft", "automatic"];
 pub(crate) const CURSORS: &[&str] = &[
     "arrow",
     "pointingHand",
@@ -272,6 +274,11 @@ impl Usage {
                 "doesn't know the justification \"{text}\" and centres the content{}",
                 advice(text, JUSTIFICATIONS)
             )),
+            Self::Direction if matches!(text, "leftToRight" | "ltr" | "rightToLeft" | "rtl" | "automatic") => None,
+            Self::Direction => Some(format!(
+                "doesn't know the direction \"{text}\" and takes it as automatic{}",
+                advice(text, DIRECTIONS)
+            )),
             Self::Cursor | Self::Blend | Self::Truncation | Self::Design => self.unknown(text),
             Self::Transition => Self::unknown_transition(text),
             Self::ContentMode
@@ -424,6 +431,7 @@ impl Codegen<'_> {
             PropKey::Transition => Some(Usage::Transition),
             PropKey::Justify => Some(Usage::Justify),
             PropKey::ContentMode => Some(Usage::ContentMode),
+            PropKey::LayoutDirection => Some(Usage::Direction),
             _ => None,
         };
         if let Some(usage) = usage {
