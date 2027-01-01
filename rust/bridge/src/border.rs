@@ -1050,16 +1050,6 @@ pub(super) extern "C" fn loom_pixels_blur(
     )
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn loom_pose_robot(binary: bool) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || crate::bytes(|| Some(loom_gltf::robot(binary))))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_pose_demo() -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || crate::bytes(|| Some(loom_render::scene_pictures::demo_model(false))))
-}
-
 use crate::shader::{LoomGlyphCell, LoomGlyphGrid, LoomGlyphMeasure};
 
 numbers!(LoomGlyphMeasure LoomGlyphCell);

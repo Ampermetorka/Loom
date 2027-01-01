@@ -85,6 +85,11 @@ pub(crate) fn request(input: &[u8], ask: Ask<'_>) -> LoomBridgeAnswer {
                     screens::source(name, str::from_utf8(&ask(3, Vec::new())?).ok()?)
                 });
             }
+            Some("demoModel") => return bytes(|| Some(loom_render::scene_pictures::demo_model(false))),
+            Some("demoRobot") => {
+                let binary = config.get("binary") == Some(&Value::Bool(true));
+                return bytes(|| Some(loom_gltf::robot(binary)));
+            }
             Some("documentIndex") => return documentation::index(config, ask),
             Some("documentQuery") => return documentation::query(config, ask),
             _ => {}
@@ -317,6 +322,15 @@ mod tests {
         assert_eq!(result(answer(list)), br#"["alpha", 2]"#);
         assert_ne!(answer(b"broken").state, crate::DONE);
         assert_eq!(request(text, &|_, _| None), crate::REFUSED_ANSWER);
+    }
+
+    #[test]
+    fn the_sample_models_are_asked_for_by_name() {
+        let run = |input: &str| result(request(input.as_bytes(), &|_, _| panic!("unexpected host call")));
+        let model = loom_render::scene_pictures::demo_model(false);
+        assert_eq!(run(r#"{"operation":"demoModel"}"#), model);
+        assert_eq!(run(r#"{"operation":"demoRobot","binary":true}"#), loom_gltf::robot(true));
+        assert_eq!(run(r#"{"operation":"demoRobot"}"#), loom_gltf::robot(false));
     }
 
     #[test]
