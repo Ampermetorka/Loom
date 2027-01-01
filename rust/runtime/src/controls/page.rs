@@ -195,7 +195,6 @@ pub struct ControlPage {
     logical: Vec<u32>,
     edges: Vec<HitEdge>,
     z: Vec<f64>,
-    rows: Vec<u32>,
     by_element: Vec<u32>,
     order: FocusOrder,
     ready: bool,
@@ -506,6 +505,16 @@ fn attached(tree: &Tree, e: u32) -> Option<[f64; 2]> {
     tree.scroll(e)
         .filter(|_| tree.is_pager(e))
         .map(|s| [s.value, f64::from(s.pager_keep)])
+}
+
+fn order_list_focus(children: &mut [u32], instances: &[crate::session::Instance], page: &PageLayout) {
+    children.sort_unstable_by_key(|&id| {
+        let index = id as usize;
+        let row = instances[index].row_index.or_else(|| {
+            page.element(index).map(|element| page.layout.tree.n(element).row)
+        });
+        (row, id)
+    });
 }
 
 fn prepare_control_table<T>(table: &mut Vec<T>, count: usize) {
@@ -1455,7 +1464,6 @@ impl ControlPage {
         prepare_control_table(&mut self.focus, count);
         prepare_control_table(&mut self.targets, count);
         prepare_control_table(&mut self.z, count);
-        prepare_control_table(&mut self.rows, count);
         prepare_control_table(&mut self.edges, count);
         prepare_control_table(&mut self.logical, count);
         let tree = &page.layout.tree;
@@ -1812,7 +1820,6 @@ impl ControlPage {
             hover_questions |= target.hover_mask();
             self.nodes.push(node);
             self.focus.push(focus);
-            self.rows.push(item.row_index.unwrap_or(n.row));
         }
         drop((cursors, tooltips));
         let mut painted = Vec::new();
@@ -1887,7 +1894,7 @@ impl ControlPage {
                     });
                 }
                 if matches!(element, Element::List | Element::HList) {
-                    self.logical[start..].sort_unstable_by_key(|&id| (self.rows[id as usize], id));
+                    order_list_focus(&mut self.logical[start..], instances, page);
                 }
             }
             self.nodes[index].children = TableRange {
@@ -2056,7 +2063,7 @@ impl ControlPage {
     pub(crate) fn written(&self) -> String {
         let tree = (&self.nodes, &self.poses, &self.edges, &self.by_element);
         let focus = (&self.focus, &self.logical, self.order.items());
-        let read = (&self.targets, &self.cursors, &self.tooltips, &self.allows, &self.embed_states, &self.sliders, &self.choices, &self.z, &self.rows);
+        let read = (&self.targets, &self.cursors, &self.tooltips, &self.allows, &self.embed_states, &self.sliders, &self.choices, &self.z);
         format!("{:?}", (self.revision, tree, focus, read))
     }
 
@@ -3710,15 +3717,39 @@ mod tests {
         })
     }
 
-    #[test]
-    fn released_row_button_dispatches_only_its_own_option() {
-        use crate::controls::{hit::HitWalk, reveal::Gesture, wheel::Phase};
-        let bytes: Vec<_> = include_str!("../../tests/fixtures/display-swipes.txt")
+    fn swipe_fixture() -> Vec<u8> {
+        include_str!("../../tests/fixtures/display-swipes.txt")
             .trim()
             .as_bytes()
             .chunks_exact(2)
             .map(|b| u8::from_str_radix(std::str::from_utf8(b).unwrap(), 16).unwrap())
-            .collect();
+            .collect()
+    }
+
+    #[test]
+    fn list_focus_prefers_the_instance_row_and_breaks_ties_by_instance() {
+        let bytes = swipe_fixture();
+        let mut session =
+            Session::open(decode(&bytes, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+        let mut page = PageLayout::default();
+        session.show(&mut page, &mut Measure, Size { width: 420., height: 700. }).unwrap();
+        let mut instances = session.instances()[..4].to_vec();
+        for (id, row) in [1, 7, 5, 9].into_iter().enumerate() {
+            let e = page.element(id).unwrap();
+            page.layout.tree.nodes[e as usize].row = row;
+            instances[id].row_index = None;
+        }
+        instances[0].row_index = Some(6);
+        instances[3].row_index = Some(5);
+        let mut children = [3, 2, 1, 0];
+        order_list_focus(&mut children, &instances, &page);
+        assert_eq!(children, [2, 3, 0, 1]);
+    }
+
+    #[test]
+    fn released_row_button_dispatches_only_its_own_option() {
+        use crate::controls::{hit::HitWalk, reveal::Gesture, wheel::Phase};
+        let bytes = swipe_fixture();
         let mut session =
             Session::open(decode(&bytes, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
         let mut page = PageLayout::default();
