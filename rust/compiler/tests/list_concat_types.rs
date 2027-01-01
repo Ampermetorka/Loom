@@ -52,5 +52,6 @@ fn a_long_join_compiles() {
     let page = format!(
         "type P {{ id: int }}\nstate rows: [P] = []\nButton(\"a\") {{ rows = rows{joins} }}\n"
     );
-    assert_eq!(compile_page(&page), Ok(()));
+    let compiled = std::thread::Builder::new().stack_size(16 << 20).spawn(move || compile_page(&page)).unwrap().join().unwrap();
+    assert_eq!(compiled, Ok(()));
 }
