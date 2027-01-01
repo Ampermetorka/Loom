@@ -164,6 +164,14 @@ pub enum AccessAction {
     MoveForward,
 }
 
+fn only_wheel<'i>(inputs: &[TimedInput<'i>]) -> Option<crate::controls::batch::Input<'i>> {
+    use crate::controls::batch::Input;
+    let (last, rules) = inputs.split_last()?;
+    let is_rule = |input: &TimedInput<'_>| matches!(input.event, Input::WheelRules { .. }
+        | Input::SwipeRules { .. } | Input::HostRests(_) | Input::HostBounces(_) | Input::HostTrackpad(_));
+    (matches!(last.event, Input::Wheel { .. }) && rules.iter().all(is_rule)).then_some(last.event)
+}
+
 pub struct Snapshot<'s, 'doc> {
     pub effects: &'s [effects::Running],
     pub frame_seconds: f64,
@@ -297,6 +305,7 @@ pub struct Page<'doc> {
     host_animation: Option<PendingAnimation>,
     host_timers: bool,
     looks_ahead: bool,
+    draws_later: bool,
     loop_pause: LoopPause,
     media: Option<MediaTime>,
     cancelled_row_move: Option<(InstanceId, u32, u32)>,
@@ -728,6 +737,7 @@ impl<'doc> Page<'doc> {
             host_animation: None,
             host_timers: config.deferred,
             looks_ahead: false,
+            draws_later: false,
             loop_pause: config.loop_pause,
             cancelled_row_move: None,
             document_events: Default::default(),
@@ -2471,11 +2481,9 @@ impl<'doc> Page<'doc> {
     fn wheel_repaint(&self, inputs: &[TimedInput<'_>], surface: Surface) -> bool {
         use crate::controls::batch::Input;
         use crate::controls::wheel::Phase;
-        let Some((last, rules)) = inputs.split_last() else { return false };
+        let Some(Input::Wheel { phase, momentum, .. }) = only_wheel(inputs) else { return false };
         surface.renders_frames && surface.now > self.surface.now
-            && matches!(last.event, Input::Wheel { phase: Phase::Changed, .. } | Input::Wheel { momentum: Phase::Changed, .. })
-            && rules.iter().all(|input| matches!(input.event, Input::WheelRules { .. }
-                | Input::SwipeRules { .. } | Input::HostRests(_) | Input::HostBounces(_) | Input::HostTrackpad(_)))
+            && (phase == Phase::Changed || momentum == Phase::Changed)
             && self.display.drawing().is_some_and(|scene| {
                 scene.only_repaints() && scene.repaint_due(self.surface.now, surface.now, true)
             })
@@ -2562,8 +2570,10 @@ impl<'doc> Page<'doc> {
         self.layout.answers.is_paused = true;
         let before_wheel = self.revision;
         let wheel_repaint = self.wheel_repaint(inputs, surface);
-        let stepped = self
-            .step_events(events, &[], surface, host, true, wheel_repaint)
+        self.draws_later = surface.host_row_tracks && only_wheel(inputs).is_some();
+        let stepped = self.step_events(events, &[], surface, host, true, wheel_repaint);
+        self.draws_later &= matches!(only_wheel(inputs), Some(crate::controls::batch::Input::Wheel { dx, dy, .. }) if dy.abs() > dx.abs());
+        let stepped = stepped
             .and_then(|()| {
                 Session::project_with(self, |page| &mut page.session, |page| {
                     let lifts = matches!(inputs, [TimedInput { event: crate::controls::batch::Input::LiftSpeed { .. }, .. }])
@@ -2593,6 +2603,7 @@ impl<'doc> Page<'doc> {
                 if self.tips().is_some() { self.look_again(surface, host) } else { Ok(()) }
             });
         self.layout.answers.is_paused = surface.renders_frames;
+        self.draws_later = false;
         stepped?;
         let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
         if let Some((revision, _)) = &mut state.activation { *revision = self.revision; }
@@ -6424,7 +6435,8 @@ impl<'doc> Page<'doc> {
             show_switches(&state.controls, &self.session, scene);
         }
         self.place_row(surface.now)?;
-        if surface.collecting_pins && self.layout.limits.draws_pins && self.layout.host_texts.is_empty() && !surface.accessibility {
+        let is_undrawn = self.draws_later && self.display.drawing().is_some_and(|scene| scene.physics_worlds().is_none());
+        if is_undrawn || surface.collecting_pins && self.layout.limits.draws_pins && self.layout.host_texts.is_empty() && !surface.accessibility {
             self.host_changed = true;
         } else {
             self.draw(surface)?;

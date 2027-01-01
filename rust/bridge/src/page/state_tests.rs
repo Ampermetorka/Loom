@@ -2,6 +2,7 @@ mod chat_selection_layout;
 mod flight_deck;
 mod keyed_rows;
 mod row_pins;
+mod scroll_work;
 mod patched_reads;
 
 use super::{Input, Output, host, motion_tests, open, open_hosted, requirements, step};

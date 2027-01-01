@@ -47,6 +47,32 @@ pub(crate) extern "C" fn accept(track: usize, event: u32, id: u64, _: u64, _: u3
     true
 }
 
+static LAYERS: Mutex<Option<HashMap<(usize, u64), Style>>> = Mutex::new(None);
+
+pub(crate) extern "C" fn keep_layers(display: usize, event: u32, id: u64, _: u64, _: u32, style: &Style, _: *const u8, _: usize, _: *const u64, _: usize) -> bool {
+    if matches!(event, 2 | 8 | 9) { LAYERS.lock().unwrap().get_or_insert_default().insert((display, id), style.clone()); }
+    true
+}
+
+pub(crate) fn layers_on_page(handle: u64, display: usize) -> HashMap<(u64, u32, u32), [f64; 4]> {
+    let state = crate::find::<Mutex<Presenter>>(handle).unwrap();
+    let state = state.lock().unwrap();
+    let sent = LAYERS.lock().unwrap();
+    let sent = sent.as_ref().unwrap();
+    let at: HashMap<u64, usize> = state.previous.nodes.iter().enumerate().map(|(at, (id, _))| (*id, at)).collect();
+    let mut found = HashMap::new();
+    let mut open: Vec<_> = state.previous.nodes.iter().filter(|(id, _)| is_root(*id)).map(|(id, _)| (*id, [0.; 2])).collect();
+    while let Some((id, around)) = open.pop() {
+        let style = sent.get(&(display, id)).cloned().unwrap_or_default();
+        let place = [0, 1].map(|axis| around[axis] + style.frame[axis] + style.shift[axis]);
+        if !is_root(id) { found.insert(state.previous.places[at[&id]].0, [place[0], place[1], style.frame[2], style.frame[3]]); }
+        let turned = if style.kind == 6 { [style.args[4], style.args[5]] } else { [0.; 2] };
+        let start = [0, 1].map(|axis| style.inner[axis] + style.frame[axis] - turned[axis]);
+        open.extend(state.previous.nodes[at[&id]].1.children.iter().map(|&child| (child, [place[0] - start[0], place[1] - start[1]])));
+    }
+    found
+}
+
 fn on_a_page(body: impl Fn(u64, u32, &dyn Fn(f64) -> Option<bool>)) {
     let page = motion_tests::page(PAGE);
     let id = open();

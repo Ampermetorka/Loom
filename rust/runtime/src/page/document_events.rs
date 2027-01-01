@@ -15,7 +15,7 @@ use crate::{
     },
     model::Trust,
     page::{Page, Surface},
-    session::{Event, Input as Argument, Session},
+    session::{Input as Argument, Session},
     values::Result,
 };
 
@@ -124,7 +124,7 @@ impl Page<'_> {
         host: &mut (impl TextHost + AccessHost),
     ) -> Result<bool> {
         let before = self.session.revision();
-        self.session.step(&[Event::Handler(name, args)])?;
+        self.session.tell(name, args)?;
         let changed = before != self.session.revision();
         if changed && present {
             let captured = self

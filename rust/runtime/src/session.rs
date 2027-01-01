@@ -567,6 +567,7 @@ pub struct Session<'a> {
     compact_at: usize,
     settled: settle::Settled,
     projecting: bool,
+    telling: bool,
     projects_changes: bool,
     pub(crate) batches_activations: bool,
     pub(crate) keeps_measured: bool,
@@ -1819,6 +1820,7 @@ impl<'a> Session<'a> {
             settled,
             compact_at: frame.arena.compaction_threshold(),
             projecting: false,
+            telling: false,
             overlays: Vec::new(),
             document_scope: None,
             scope_clock: f64::NEG_INFINITY,
@@ -2612,6 +2614,13 @@ impl<'a> Session<'a> {
         Ok(())
     }
 
+    pub(crate) fn tell(&mut self, name: &str, args: &[Input<'_>]) -> Result<()> {
+        self.telling = true;
+        let result = self.step(&[Event::Handler(name, args)]);
+        self.telling = false;
+        result
+    }
+
     pub(crate) fn give_actions(&mut self) {
         self.keep_overlays();
         if self.frame.effects.is_empty() {
@@ -2936,7 +2945,7 @@ impl<'a> Session<'a> {
                     .effects
                     .get(if self.projecting { self.frame.effects.len() } else { 0 }..)
                     .is_some_and(|queued| {
-                        !queued.is_empty() && queued.iter().all(|effect| matches!(effect, Effect::Emit { .. }))
+                        (self.telling || !queued.is_empty()) && queued.iter().all(|effect| matches!(effect, Effect::Emit { .. }))
                     });
             if answers_only {
                 self.frame.trade_values(&mut next);
