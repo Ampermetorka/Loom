@@ -400,9 +400,7 @@ public final class TextSystem: TextMeasurer {
                 #endif
                 box.hostDecoration = layout.decoration
                 box.hostSplitsLetters = layout.splitsLetters
-                box.hostSelectionGeometry = layout.selectionGeometry
                 box.hostGlyphInk = layout.glyphInk?.bounds
-                box.usesRectangularSelection = layout.usesRectangularSelection
                 box.hostContentFilter = filter
                 box.string = layout.string
                 box.lineHeight = layout.lineHeight
