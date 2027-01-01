@@ -122,6 +122,7 @@ const ACTION_MODIFIERS: &[&str] = &[
     "onLink",
     "onTextAction",
     "onRemove",
+    "onLimit",
     "onScrub",
     "onPage",
     "onDrop",

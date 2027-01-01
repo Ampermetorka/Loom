@@ -183,7 +183,7 @@ final class PageFieldTests: DesktopTextTestCase {
             draw(screen)
             XCTAssertEqual(field.edit.text, "one two three", kind)
         }
-        for options in [".secure()", ".disabled(true)", ".limit(7)", ".allow(\"[a-c]\")"] {
+        for options in [".secure()", ".disabled(true)", ".allow(\"[a-c]\")"] {
             let screen = try page("TextField(\"Note\", text: $note).id(\"note\").fillWidth(); TextField(\"Other\", text: $other)\(options).id(\"other\").fillWidth()")
             XCTAssertTrue(screen.focus(on: "note"))
             draw(screen)

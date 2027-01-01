@@ -12,19 +12,19 @@ fn text(s: &str) -> TextEdit {
 }
 
 #[test]
-fn the_limit_counts_characters_and_not_units() {
-    let mut edit = TextEdit::new("👨‍👩‍👧👨‍👩‍👧", 4, false);
+fn the_limit_counts_utf16_units_and_cuts_the_end() {
+    let mut edit = TextEdit::new("👨‍👩‍👧👨‍👩‍👧", 18, false);
     replace(&mut edit, None, "abc");
     assert_eq!(edit.text(), "👨‍👩‍👧👨‍👩‍👧ab");
     replace(&mut edit, None, "\u{301}");
-    assert_eq!(edit.text(), "👨‍👩‍👧👨‍👩‍👧ab\u{301}");
-    replace(&mut edit, Some(0..8), "xy");
-    assert_eq!(edit.text(), "x👨‍👩‍👧ab\u{301}");
-    assert_eq!(edit.caret(), 1);
+    assert_eq!(edit.text(), "👨‍👩‍👧👨‍👩‍👧a");
+    replace(&mut edit, Some(0..0), "xy");
+    assert_eq!(edit.text(), "xy👨‍👩‍👧👨‍👩‍👧");
+    assert_eq!(edit.caret(), 2);
     replace(&mut edit, Some(0..1), "");
     let end = edit.length();
     replace(&mut edit, Some(end..end), "c");
-    assert_eq!(edit.text(), "👨‍👩‍👧ab\u{301}c");
+    assert_eq!(edit.text(), "y👨‍👩‍👧👨‍👩‍👧c");
 }
 #[test]
 fn an_equivalent_spelling_is_another_text() {
@@ -62,11 +62,11 @@ fn a_pattern_of_latin_digits_takes_the_digits_of_every_script() {
     assert_eq!(edit.text(), "123,4۵");
 }
 #[test]
-fn a_drop_into_a_field_with_little_room_cuts_the_dropped_text() {
+fn a_drop_into_a_field_with_little_room_cuts_the_end() {
     let mut edit = TextEdit::new("abc def", 9, false);
     assert!(edit.drop_text(&FixtureCharacters, "two ", 4, None).unwrap());
-    assert_eq!(edit.text(), "abc twdef");
-    assert_eq!(edit.selected(), "tw");
+    assert_eq!(edit.text(), "abc two d");
+    assert_eq!(edit.selected(), "two ");
     edit.undo();
     assert_eq!(edit.text(), "abc def");
 }
@@ -196,8 +196,7 @@ fn limit_applies_to_committed_text() {
     assert_eq!(edit.text(), "ab日");
     assert_eq!(edit.undo_depth(), 1);
     replace(&mut edit, None, "\u{301}");
-    assert_eq!(count(&FixtureCharacters, edit.text()).unwrap(), 3);
-    assert_eq!(edit.length(), 4);
+    assert_eq!(edit.text(), "ab");
     edit.undo();
     edit.undo();
     edit.mark("にほん", None);
@@ -573,17 +572,15 @@ fn dropped_text_never_splits_a_letter_and_is_never_lost() {
         assert!(e.drop_text(&FixtureCharacters, "x", offset, None).unwrap());
         assert!(e.text().contains(FAMILY));
         assert_eq!(e.length(), length + 1);
-        let mut full = TextEdit::new(source, 7, false);
+        let mut full = TextEdit::new(source, length, false);
         assert!(
             full.drop_text(&FixtureCharacters, "ab", offset, Some(0..2))
                 .unwrap()
         );
         assert_eq!(full.length(), length);
-        assert!(
-            !full
-                .drop_text(&FixtureCharacters, "x", offset, None)
-                .unwrap()
-        );
+        let end = full.text().encode_utf16().count();
+        let taken = full.drop_text(&FixtureCharacters, "x", offset, None).unwrap();
+        assert_eq!(taken, offset < end);
         assert_eq!(full.length(), length);
     }
     let mut digits = text("12");
@@ -1104,7 +1101,7 @@ fn reformatting_an_accent_keeps_the_next_keystroke_after_the_same_letter() {
 
 #[test]
 fn a_paste_keeps_only_the_accent_that_fits() {
-    let mut edit = limited("e", 1);
+    let mut edit = limited("e", 2);
     write(&mut edit, "\u{301}x");
     assert_eq!(edit.text().encode_utf16().collect::<Vec<_>>(), [0x65, 0x301]);
     assert_eq!(count(&UNICODE, edit.text()).unwrap(), 1);
@@ -1116,28 +1113,28 @@ fn a_paste_keeps_only_the_accent_that_fits() {
 }
 
 #[test]
-fn an_ended_draft_keeps_the_skin_tone_before_the_rest() {
-    let mut edit = limited("👍!", 2);
+fn an_ended_draft_keeps_the_skin_tone_and_loses_the_end() {
+    let mut edit = limited("👍!", 5);
     edit.select(2, 2);
     edit.mark("🏽x", None);
     edit.unmark(&UNICODE).unwrap();
-    assert_eq!(edit.text(), "👍🏽!");
-    assert_eq!(edit.selection(), 4..4);
+    assert_eq!(edit.text(), "👍🏽x");
+    assert_eq!(edit.selection(), 5..5);
     assert_eq!(edit.marked(), None);
     edit.undo();
     assert_eq!(edit.text(), "👍!");
 }
 
 #[test]
-fn an_ended_draft_keeps_the_selection_after_its_cut_end() {
-    let mut edit = limited("ab", 3);
+fn an_ended_draft_in_a_full_field_loses_its_end_and_the_caret_comes_there() {
+    let mut edit = limited("ab", 4);
     edit.select(1, 1);
     edit.mark("🌍xy", None);
     edit.select(6, 5);
     edit.unmark(&UNICODE).unwrap();
-    assert_eq!(edit.text(), "a🌍b");
-    assert_eq!(edit.selected(), "b");
-    assert_eq!((edit.anchor(), edit.caret()), (4, 3));
+    assert_eq!(edit.text(), "a🌍x");
+    assert_eq!(edit.selected(), "");
+    assert_eq!((edit.anchor(), edit.caret()), (4, 4));
     assert_eq!(edit.marked(), None);
     assert_eq!(edit.undo_depth(), 1);
     edit.undo();
@@ -1146,27 +1143,26 @@ fn an_ended_draft_keeps_the_selection_after_its_cut_end() {
 }
 
 #[test]
-fn an_ended_draft_cuts_only_the_removed_end_of_the_selection() {
-    let mut edit = limited("ab", 3);
+fn a_cut_after_a_draft_puts_the_caret_where_its_selection_began() {
+    let mut edit = limited("ab", 4);
     edit.select(1, 1);
     edit.mark("🌍xy", Some(0..3));
     edit.unmark(&UNICODE).unwrap();
-    assert_eq!(edit.selected(), "🌍");
-    assert_eq!(edit.selection(), 1..3);
+    assert_eq!(edit.text(), "a🌍x");
+    assert_eq!(edit.selection(), 1..1);
 }
 
 #[test]
-fn a_draft_in_a_full_field_keeps_the_selection_and_the_redo() {
+fn a_draft_at_the_end_of_a_full_field_leaves_no_undo_step_and_keeps_the_redo() {
     let mut edit = limited("ab", 2);
     edit.select(0, 1);
     write(&mut edit, "x");
     edit.undo();
-    edit.select(1, 1);
+    edit.select(2, 2);
     edit.mark("🌍", None);
-    edit.select(3, 4);
     edit.unmark(&UNICODE).unwrap();
     assert_eq!(edit.text(), "ab");
-    assert_eq!(edit.selected(), "b");
+    assert_eq!(edit.selection(), 2..2);
     assert_eq!(edit.marked(), None);
     assert_eq!(edit.undo_depth(), 0);
     edit.redo();
@@ -1175,7 +1171,7 @@ fn a_draft_in_a_full_field_keeps_the_selection_and_the_redo() {
 
 #[test]
 fn a_paste_joins_both_neighbours_in_a_full_field() {
-    let mut edit = limited("👨💻", 2);
+    let mut edit = limited("👨💻", 10);
     edit.select(2, 2);
     write(&mut edit, "\u{200d}👧👩\u{200d}");
     assert_eq!(edit.text(), "👨\u{200d}👧👩\u{200d}💻");
@@ -1187,13 +1183,13 @@ fn a_paste_joins_both_neighbours_in_a_full_field() {
 }
 
 #[test]
-fn an_ended_draft_joins_both_neighbours_and_loses_the_rest() {
-    let mut edit = limited("👍💻", 2);
+fn an_ended_draft_joins_its_neighbour_and_loses_the_end() {
+    let mut edit = limited("👍💻", 9);
     edit.select(2, 2);
     edit.mark("🏽👩\u{200d}x", None);
     edit.unmark(&UNICODE).unwrap();
-    assert_eq!(edit.text(), "👍🏽👩\u{200d}💻");
-    assert_eq!(edit.selection(), 7..7);
+    assert_eq!(edit.text(), "👍🏽👩\u{200d}x");
+    assert_eq!(edit.selection(), 8..8);
     assert_eq!(edit.marked(), None);
 }
 

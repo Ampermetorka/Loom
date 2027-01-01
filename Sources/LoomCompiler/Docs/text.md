@@ -289,7 +289,7 @@ Use it to place a glyph by what it draws, not by its advance: `offset(x: -text.i
 
 ### text, secure, placeholderLines, contentType
 
-`text("…")` is the text of a `Text`; `image("name")` the name of an `Image`; `placeholder("…")` belongs to a `TextField`. `secure()` makes a `TextField` a password field; `limit(n)` is its hard character limit (0: none). `placeholderLines(n)` lets an empty field's placeholder wrap onto up to n lines (0: as many as it needs) and keeps that height with text.
+`text("…")` is the text of a `Text`; `image("name")` the name of an `Image`; `placeholder("…")` belongs to a `TextField`. `secure()` makes a `TextField` a password field; `limit(n)` is its hard length limit in UTF-16 units (0: none). `placeholderLines(n)` lets an empty field's placeholder wrap onto up to n lines (0: as many as it needs) and keeps that height with text.
 
 `contentType("username" | "password" | "oneTimeCode")` names what the field holds so the system can offer autofill; any other name offers nothing.
 

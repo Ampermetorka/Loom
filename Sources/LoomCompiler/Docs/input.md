@@ -351,7 +351,7 @@ Only the chosen `ViewThatFits` alternative and `Pager` page have stops; switchin
 
 - Each edit writes the binding and runs `.onChange` with `newValue`. Return runs `.onTap`. A slot correction in `onChange` replaces the field's text and moves the caret to the end.
 - `.lineLimit(n)` with n ≥ 2 wraps and grows the field up to n lines; Shift-Return and Option-Return add a line.
-- `.allow("[0-9.,]")` rejects edits that don't match, `.secure()` hides the text, `.limit(n)` caps its length.
+- `.allow("[0-9.,]")` rejects edits that don't match, `.secure()` hides the text, `.limit(n)` caps its length. `.submitKey`, `.onLimit`: the `controls` topic.
 - `.secretField("name")` keeps a password or code out of state: no `text:` / `code:` binding, `onChange` gets only `kind` and `length`, `onTap` no arguments, and the host receives the text through `LoomView.bindSecretField` (the `controls` topic).
 - Tests type with `type("id", "text")` (appends), and press Return with `focus("id")` then `key("return")`.
 

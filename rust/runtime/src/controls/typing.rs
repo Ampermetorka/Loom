@@ -12,7 +12,7 @@ use super::{
     field_drag::FieldDrag,
     input_keys::{System, editor_command, navigation},
     key_entry::Action,
-    keyboard::{COMMAND, OPTION, SHIFT},
+    keyboard::{COMMAND, CONTROL, OPTION, SHIFT},
     pickers::TimeValue,
     search,
 };
@@ -331,6 +331,7 @@ pub struct Typing {
     pub drag: FieldDrag,
     pub(crate) secret: bool,
     pub is_search: bool,
+    pub send_command: Option<bool>,
     held_text: Option<HeldText>,
     pub synced: SyncedText,
     editing: Editing,
@@ -359,6 +360,7 @@ impl Typing {
             drag: FieldDrag::default(),
             secret: secure,
             is_search: false,
+            send_command: None,
             held_text: None,
             synced: SyncedText { text: if secure { String::new() } else { text.to_owned() } },
             editing,
@@ -636,10 +638,14 @@ impl Typing {
                     }
                     Some("return") => {
                         edit.unmark(rules)?;
-                        if edit.multiline && flags & (SHIFT | OPTION) != 0 && flags & COMMAND == 0 {
-                            edit.replace(rules, "\n", EditKind::Typing)?;
-                        } else {
+                        let sends = match self.send_command {
+                            Some(command) => submits_with(command, flags),
+                            None => !edit.multiline || flags & (SHIFT | OPTION) == 0 || flags & COMMAND != 0,
+                        };
+                        if sends {
                             out.returned = true;
+                        } else if edit.multiline {
+                            edit.replace(rules, "\n", EditKind::Typing)?;
                         }
                         self.editing.reset_selection();
                         return Ok(out);
@@ -707,6 +713,10 @@ impl Typing {
         }
         Ok(out)
     }
+}
+
+pub(crate) fn submits_with(command: bool, flags: u32) -> bool {
+    if command { flags & COMMAND != 0 } else { flags & (SHIFT | OPTION | CONTROL | COMMAND) == 0 }
 }
 
 #[cfg(test)]

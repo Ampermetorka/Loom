@@ -404,8 +404,15 @@ impl Page<'_> {
         if self.document_id(instance, "fieldKey")?.is_none() {
             return Ok(false);
         }
+        let node = &self.session.instances()[instance as usize];
+        let props = node.properties.slice(self.session.properties()).ok_or(Error::InvalidReference)?;
+        let secret = crate::access::has_secret_name(&self.session, instance)?
+            || super::typing_lines(&self.session, node.kind, props).1;
         let send = key_name == "return"
-            && (flags & (SHIFT | OPTION) == 0 || flags & (CONTROL | COMMAND) != 0);
+            && super::sends_with_command(self.session.values(), props).filter(|_| !secret).map_or_else(
+                || flags & (SHIFT | OPTION) == 0 || flags & (CONTROL | COMMAND) != 0,
+                |command| crate::controls::typing::submits_with(command, flags),
+            );
         if self.offers_key(key_name, Some(instance), send, flags, surface, host)? {
             self.dismiss_tooltips();
             return Ok(true);

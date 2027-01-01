@@ -993,7 +993,7 @@ fn action_block_completion_scopes_modifiers_and_argument_blocks() {
     let action_modifiers = [
         "onTap", "onChange", "onMenu", "onLongPress", "onDoubleTap", "onMagnify", "onRotate",
         "onPress", "onScroll", "onLook", "onHover", "onDrag", "onSwipe", "onSwipeDrag",
-        "onFocus", "onLink", "onTextAction", "onRemove", "onScrub", "onPage", "onDrop",
+        "onFocus", "onLink", "onTextAction", "onRemove", "onLimit", "onScrub", "onPage", "onDrop",
         "onDropHover", "onZoom", "onZoomOut", "reveal", "onReveal", "accessibilityAction",
         "onAccessibilityAction", "onAccessibilityPress", "onAppear", "onDisappear", "onFlight",
         "onMove",

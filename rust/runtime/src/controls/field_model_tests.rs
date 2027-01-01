@@ -554,7 +554,7 @@ fn moving_the_composing_region_after_expanding_rejected_draft_keeps_the_prefix()
 }
 #[test]
 fn moving_the_composing_region_after_expanding_rejected_draft_tracks_utf16_suffix() {
-    let mut editor = FieldEditor::new("1😀243", false, 5, 1);
+    let mut editor = FieldEditor::new("1😀243", false, 6, 1);
     editor.edit.allow = "[0-9]".into();
     apply(&mut editor, Some(1), Select { start: 1, end: 3 });
     apply(

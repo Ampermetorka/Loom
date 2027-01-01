@@ -612,7 +612,7 @@ fn committed_digits_leave_the_cursor_relative_to_the_inserted_number() {
 }
 
 #[test]
-fn localized_digits_keep_the_suffix_and_undo_when_the_mark_ends_or_moves() {
+fn localized_digits_lose_the_end_and_undo_when_the_mark_ends_or_moves() {
     let mut field = FieldEditor::new("19", false, 4, 0);
     field.edit.allow = "[0-9]".into();
     apply(&mut field, None, Select { start: 1, end: 1 });
@@ -633,9 +633,9 @@ fn localized_digits_keep_the_suffix_and_undo_when_the_mark_ends_or_moves() {
         } else {
             apply(&mut field, None, FinishComposition);
         }
-        assert_eq!(field.edit.text(), "1239");
-        assert_eq!(marked_text(&field), if moving { Some("9") } else { None });
-        assert_eq!(field.edit.anchor(), 3);
+        assert_eq!(field.edit.text(), "1234");
+        assert_eq!(marked_text(&field), None);
+        assert_eq!(field.edit.anchor(), 2);
         assert_eq!(field.edit.caret(), 2);
         apply(&mut field, None, FinishComposition);
         assert_eq!(field.edit.undo_depth(), 1);
@@ -848,7 +848,7 @@ fn composing_over_selection_keeps_full_draft_then_commit_fits() {
 }
 
 #[test]
-fn composing_in_the_middle_keeps_suffix_and_trims_on_finish() {
+fn composing_in_the_middle_cuts_the_end_on_finish() {
     let mut field = FieldEditor::new("ab", false, 3, 1);
     apply(&mut field, Some(1), Select { start: 1, end: 1 });
     apply(
@@ -869,13 +869,13 @@ fn composing_in_the_middle_keeps_suffix_and_trims_on_finish() {
         4
     );
     apply(&mut field, Some(1), FinishComposition);
-    assert_eq!(field.edit.text(), "axb");
+    assert_eq!(field.edit.text(), "axy");
     assert_eq!(
         field
             .edit
             .character_for_utf16(&FixtureCharacters, field.edit.caret(), false)
             .unwrap(),
-        2
+        3
     );
 }
 
@@ -995,7 +995,7 @@ fn cjkcommit_fits_whole_characters() {
 
 #[test]
 fn emoji_grapheme_preedit_is_not_split_before_commit() {
-    let mut field = FieldEditor::new("a", false, 2, 1);
+    let mut field = FieldEditor::new("a", false, 12, 1);
     apply(
         &mut field,
         Some(1),
@@ -1022,7 +1022,7 @@ fn emoji_grapheme_preedit_is_not_split_before_commit() {
 
 #[test]
 fn combining_mark_joins_during_over_limit_preedit_and_commit() {
-    let mut field = FieldEditor::new("e", false, 1, 1);
+    let mut field = FieldEditor::new("e", false, 2, 1);
     apply(
         &mut field,
         Some(1),
@@ -1072,7 +1072,7 @@ fn replace_text_after_over_limit_preedit_trims_then_replaces() {
 }
 
 #[test]
-fn replace_text_keeps_its_target_when_the_preedit_is_trimmed() {
+fn a_replacement_past_the_cut_end_of_a_preedit_is_cut_too() {
     let mut field = FieldEditor::new("abcd", false, 5, 1);
     apply(&mut field, Some(1), Select { start: 2, end: 2 });
     apply(
@@ -1093,9 +1093,9 @@ fn replace_text_keeps_its_target_when_the_preedit_is_trimmed() {
             cursor: 1,
         },
     );
-    assert_eq!(field.edit.text(), "abzx");
+    assert_eq!(field.edit.text(), "abzho");
     assert!(field.edit.marked().is_none());
-    assert_eq!(field.edit.selection(), 4..4);
+    assert_eq!(field.edit.selection(), 5..5);
 }
 
 #[test]
@@ -1114,9 +1114,9 @@ fn moving_the_composing_region_trims_the_preedit_it_leaves() {
     assert_eq!(field.edit.text(), "abzhongcd");
     assert_eq!(marked_text(&field), Some("abzhong"));
     apply(&mut field, Some(1), ComposeRegion { start: 7, end: 9 });
-    assert_eq!(field.edit.text(), "abzcd");
-    assert_eq!(marked_text(&field), Some("cd"));
-    assert_eq!(field.edit.selection(), 3..3);
+    assert_eq!(field.edit.text(), "abzho");
+    assert_eq!(marked_text(&field), None);
+    assert_eq!(field.edit.selection(), 5..5);
     apply(&mut field, Some(1), FinishComposition);
     assert_eq!(count(&FixtureCharacters, field.edit.text()).unwrap(), 5);
 }
@@ -1214,7 +1214,7 @@ fn composing_region_finish_trims_marked_overflow() {
 
 #[test]
 fn flag_emoji_commit_does_not_split_regional_indicators() {
-    let mut field = FieldEditor::new("", false, 1, 1);
+    let mut field = FieldEditor::new("", false, 4, 1);
     apply(
         &mut field,
         Some(1),
@@ -1269,7 +1269,7 @@ mod model;
 
 #[test]
 fn ascii_fast_paths_preserve_crlf_graphemes() {
-    let mut edit = TextEdit::new("a\r\nb", 4, true);
+    let mut edit = TextEdit::new("a\r\nb", 5, true);
     assert_eq!(edit.grapheme_boundary(&FixtureCharacters, 2, false), Ok(1));
     assert_eq!(edit.grapheme_boundary(&FixtureCharacters, 2, true), Ok(3));
     edit.replace(&FixtureCharacters, "cd", EditKind::Other)
@@ -1279,7 +1279,7 @@ fn ascii_fast_paths_preserve_crlf_graphemes() {
     edit.select(1, 1);
     edit.replace(&FixtureCharacters, "cdef", EditKind::Other)
         .unwrap();
-    assert_eq!(edit.text(), "acdb");
+    assert_eq!(edit.text(), "acdef");
 }
 
 #[path = "text_edit_tests.rs"]

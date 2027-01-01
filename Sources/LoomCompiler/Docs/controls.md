@@ -151,7 +151,14 @@ A native text field. `onChange` runs after every edit with `newValue`, `onTap` o
 - `.onRemove { … }` runs on Backspace in an empty field, for example to move back to the field before it.
 - `.disabled(cond)` disables the built-in AppKit field and ends any active editing session when it becomes disabled.
 - `.lineLimit(n)` (or `.lines(n)`) with n ≥ 2 is a growing field: it wraps, grows a line at a time up to n lines, then scrolls; Shift-Return and Option-Return add a line. Without it the field is one line in `loomc`.
-- `.secure()` is a password field; `.limit(n)` a hard character limit; `.placeholderLines(n)` lets the placeholder wrap.
+- `.secure()` is a password field; `.limit(n)` a hard length limit; `.placeholderLines(n)` lets the placeholder wrap.
+- The limit counts UTF-16 units (an emoji is two or more). Over it the end of the text is cut, wherever it was typed, never inside an emoji or an accented letter; the caret stays unless it was behind the cut.
+  Composing text waits for its commit. A longer text the slot holds stays, but cannot grow.
+- `.onLimit { actions }` (the `onLimit` modifier) runs after `.onChange` on every edit of a person that the limit cut, also a paste in the middle, not when the document sets a longer text: `.limit(64).onLimit { ui.shake("name") }`.
+  It gets no values; nothing of a `.secretField` reaches it.
+- `.submitKey(key)` lets the person of a message field choose the key that sends. `"return"`: only Return alone runs `.onTap`; with Shift, Option, Control or Command it adds a line.
+  `"command"`: only Command-Return (Control-Return on Linux and Windows) runs it; Return alone adds a line. A one-line field gets no line: the other combination does nothing.
+  Another word written out is a compiler error, from a value it counts as `"return"`. `on fieldKey` gets `send` by the same rule; secret and `.secure()` fields ignore it.
 - `.contentType("username" | "password" | "oneTimeCode")` tells the system what the field holds, so it can offer saved accounts, passwords and codes from Messages or Mail. Any other name, or none, offers nothing.
 - `.caretColor(.text)` colours the text cursor while the field is edited; without it the host's `fieldCaret` token or the system colour applies.
 - `.secretField("name")` makes a `TextField` or `CodeField` a secret input for a login code or password. Leave out `text:` / `code:`: the text never enters a state slot, a binding or an action argument.

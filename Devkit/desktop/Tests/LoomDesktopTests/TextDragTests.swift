@@ -225,7 +225,7 @@ final class TextDragTests: DesktopTextTestCase {
         XCTAssertEqual(try text(screen, "other"), "abc def")
     }
 
-    func testADropIntoAFieldWithLittleRoomTakesWhatFits() throws {
+    func testADropIntoAFieldWithLittleRoomCutsTheEnd() throws {
         let screen = try open("""
         TextField("Note", text: $note).id("note").fillWidth()
         TextField("Other", text: $other).limit(9).id("other").fillWidth()
@@ -236,12 +236,12 @@ final class TextDragTests: DesktopTextTestCase {
         screen.frame(size, scale: 1, time: 0)
         drag(screen, try place(screen, "note", 5), to: end)
         XCTAssertEqual(try text(screen, "note"), "one two three")
-        XCTAssertEqual(try text(screen, "other"), "abc twdef")
-        XCTAssertEqual(try XCTUnwrap(screen.typing).edit.selected, "tw")
+        XCTAssertEqual(try text(screen, "other"), "abc two d")
+        XCTAssertEqual(try XCTUnwrap(screen.typing).edit.selected, "two ")
     }
 
     func testSecureAndDisabledFieldsNeitherGiveNorTake() throws {
-        for options in [".secure()", ".disabled(true)", ".limit(7)", ".allow(\"[a-c]\")"] {
+        for options in [".secure()", ".disabled(true)", ".allow(\"[a-c]\")"] {
             let screen = try open("""
             TextField("Note", text: $note).id("note").fillWidth()
             TextField("Other", text: $other)\(options).id("other").fillWidth()
@@ -319,7 +319,7 @@ final class TextDragTests: DesktopTextTestCase {
         XCTAssertEqual([typed.anchor, typed.caret].sorted(), [4, 8])
         people.key("z", modifiers: control)
         XCTAssertEqual(try text(people, "note"), "one two three")
-        for options in [".secure()", ".disabled(true)", ".limit(7)", ".allow(\"[a-c]\")"] {
+        for options in [".secure()", ".disabled(true)", ".allow(\"[a-c]\")"] {
             let screen = try open("TextField(\"Other\", text: $other)\(options).id(\"other\").fillWidth()")
             let spot = CGPoint(x: 40, y: try row(screen, "other"))
             screen.carry(DraggedContent(text: "xyz"))

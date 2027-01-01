@@ -121,11 +121,6 @@ public struct LoomTextEdit: Equatable, Sendable {
 
     public mutating func reset(_ value: String) { send(.reset, value) }
 
-    public var committedText: String {
-        guard marked != nil, let editor, let bytes = try? editor.use(loom_field_edit_committed).bytes() else { return text }
-        return String(decoding: bytes, as: UTF8.self)
-    }
-
     @discardableResult
     public mutating func replace(_ range: Range<Int>? = nil, with raw: String, as kind: EditKind = .other) -> Bool {
         send(kind == .typing ? .type : kind == .deleting ? .erase : .replace, raw, start: range?.lowerBound ?? 0, end: range.map { max(0, $0.upperBound) } ?? -1).accepted

@@ -38,7 +38,7 @@ pub mod hover;
 pub mod input_keys;
 pub mod key_entry;
 pub mod keyboard;
-pub mod limits;
+mod limits;
 pub mod links;
 pub mod marks;
 pub mod menu;
@@ -116,6 +116,8 @@ fn frame_midpoint(origin: f64, length: f64) -> f64 {
 
 #[cfg(test)]
 mod drops_tests;
+#[cfg(test)]
+mod field_limit_tests;
 #[cfg(test)]
 mod track_tests;
 #[cfg(test)]

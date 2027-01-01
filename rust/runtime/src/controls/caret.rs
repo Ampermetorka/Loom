@@ -104,7 +104,7 @@ impl SyncedText {
         let edit = &editor.edit;
         if edit.marked().is_some()
             && (!edit.allow.is_empty()
-                || edit.limit > 0 && Clusters::new(rules, edit.text())?.count() > edit.limit)
+                || edit.excess(rules, edit.limit)?.is_some())
         {
             return Ok(None);
         }

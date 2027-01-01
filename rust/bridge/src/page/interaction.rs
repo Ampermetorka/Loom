@@ -1998,6 +1998,14 @@ pub(crate) mod tests {
         include!("field_affix_tests.rs");
     }
 
+    mod field_limit_event {
+        include!("field_limit_event_tests.rs");
+    }
+
+    mod field_submit_key {
+        include!("field_submit_key_tests.rs");
+    }
+
     mod field_spoken {
         include!("field_speech_tests.rs");
     }
@@ -4277,7 +4285,7 @@ pub(crate) mod tests {
     #[test]
     fn hosted_field_limits_paste_at_a_character_boundary() {
         let id = open(r#"state name = ""
-            TextField("Name", text: $name).limit(2)"#);
+            TextField("Name", text: $name).limit(7)"#);
         type_field(id, Typed::Focus(Some(0), None));
         type_field(id, Typed::Text("e"));
         type_field(id, Typed::Paste("\u{301}👩‍👧z"));
@@ -4344,8 +4352,8 @@ pub(crate) mod tests {
             (
                 "a part",
                 &[Typed::Select([1, 3]), Typed::Text("xyz")],
-                "axydef",
-                3,
+                "axyzde",
+                4,
             ),
             ("composition", &[all, marked, Typed::Unmark], "uvwxyz", 6),
             ("at the end", &[Typed::Text("g")], "abcdef", 6),
@@ -4378,13 +4386,13 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_field_within_its_limit_cuts_what_was_typed_and_keeps_whole_characters() {
+    fn a_field_over_its_limit_cuts_the_end_and_keeps_whole_characters() {
         for (limit, own, at, typed, text, caret) in [
             (4, "", 0, "123456", "1234", 4),
-            (4, "234", 0, "19", "1234", 1),
+            (4, "234", 0, "19", "1923", 2),
             (3, "ab", 2, "cd", "abc", 3),
             (2, "", 0, "ab👩‍👩‍👧", "ab", 2),
-            (3, "yz", 0, "👍🏽x", "👍🏽yz", 4),
+            (6, "yz", 0, "👍🏽x", "👍🏽xy", 5),
         ] {
             let inputs = [Typed::Select([at, at]), Typed::Text(typed)];
             assert_eq!(
@@ -4396,7 +4404,7 @@ pub(crate) mod tests {
         let all = [Typed::Select([0, 99]), Typed::Text("👍🏽👍🏽👍🏽x")];
         assert_eq!(
             typed_over("👩‍👩‍👧be\u{301}", ".limit(2)", &all),
-            ("👍🏽👍🏽👍🏽".into(), 12)
+            ("👍🏽👍🏽".into(), 8)
         );
     }
 
@@ -7670,8 +7678,8 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         assert!(drop_text(id, "a\nb", 0., 85.));
         assert_eq!(edited(id), Some(("a b".into(), 0..3)));
         assert!(!drop_text(id, "", 0., 20.));
-        assert!(!drop_text(id, "more", 0., 55.));
-        assert_eq!(edited(id), Some(("a b".into(), 0..3)));
+        assert!(drop_text(id, "more", 0., 55.));
+        assert_eq!((state(1).as_str(), edited(id)), ("moretw", Some(("moretw".into(), 0..4))));
         assert!(crate::free(id));
     }
 

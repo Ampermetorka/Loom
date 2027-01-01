@@ -1,6 +1,6 @@
 use super::{
     characters::{Characters, Clusters},
-    limits::Limit,
+    limits,
 };
 use std::{borrow::Cow, collections::VecDeque, ops::Range, sync::Arc};
 
@@ -122,6 +122,7 @@ pub struct TextEdit {
     state: Snapshot,
     pub multiline: bool,
     pub upstream: bool,
+    pub(crate) limited: bool,
     pub limit: usize,
     document_count: usize,
     pub allow: String,
@@ -146,6 +147,7 @@ impl TextEdit {
                 caret: end,
             },
             multiline,
+            limited: false,
             upstream: false,
             limit,
             document_count: 0,
@@ -160,20 +162,29 @@ impl TextEdit {
         }
     }
 
-    pub(crate) fn follow_limit(
-        &mut self,
-        rules: &impl Characters,
-        limit: usize,
-        document: &str,
-        secret: bool,
-    ) -> Result<(), FieldError> {
+    pub(crate) fn follow_limit(&mut self, limit: usize, document: &str, secret: bool) {
         self.limit = limit;
-        self.document_count = if secret || limit == 0 || document.len() <= limit {
-            0
-        } else {
-            count(rules, document)?
-        };
+        self.document_count = if secret || limit == 0 { 0 } else { document.encode_utf16().count() };
+    }
+
+    pub(super) fn excess(&self, chars: &impl Characters, most: usize) -> Result<Option<usize>, FieldError> {
+        limits::excess(chars, self.text(), most)
+    }
+
+    fn cut(&mut self, chars: &impl Characters) -> Result<(), FieldError> {
+        let most = if self.limit == 0 { 0 } else { self.limit.max(self.document_count) };
+        if let Some(byte) = self.excess(chars, most)? {
+            let at = self.anchor().min(self.caret());
+            self.state.text = Arc::from(&self.text()[..byte]);
+            self.select_end(at.min(self.length()));
+            self.limited = true;
+        }
         Ok(())
+    }
+
+    fn select_end(&mut self, at: usize) {
+        self.state.anchor = at;
+        self.state.caret = at;
     }
 
     pub fn shared_text(&self) -> Arc<str> {
@@ -359,64 +370,6 @@ impl TextEdit {
         self.state.text = Arc::from(text);
     }
 
-    fn fitted<'a>(
-        &self,
-        chars: &impl Characters,
-        insert: &'a str,
-        range: Range<usize>,
-    ) -> Result<&'a str, FieldError> {
-        if self.limit == 0 || insert.is_empty() {
-            return Ok(insert);
-        }
-        let limit = Limit {
-            count: self.limit,
-            document_count: self.document_count,
-            secret: false,
-        }
-        .most();
-        let range = self.bytes(range);
-        let head = &self.text()[..range.start];
-        let tail = &self.text()[range.end..];
-        if self.text().is_ascii()
-            && insert.is_ascii()
-            && !self.text().contains('\r')
-            && !insert.contains('\r')
-        {
-            let remaining = limit.saturating_sub(head.len() + tail.len());
-            return Ok(&insert[..remaining.min(insert.len())]);
-        }
-        if head.encode_utf16().count() + tail.encode_utf16().count() + insert.encode_utf16().count()
-            <= limit
-        {
-            return Ok(insert);
-        }
-        let kept = count(chars, &[head, tail].concat())?;
-        let available = limit.saturating_sub(kept);
-        let allowance = 2 * usize::from(!head.is_empty()) + 2 * usize::from(!tail.is_empty());
-        let mut ends = Vec::new();
-        let mut end = 0;
-        let take = if available >= insert.len() {
-            usize::MAX
-        } else {
-            available.saturating_add(allowance)
-        };
-        for (cluster, _) in Clusters::new(chars, insert)?.take(take) {
-            end += cluster.len();
-            ends.push(end);
-        }
-        let mut joined = String::with_capacity(head.len() + end + tail.len());
-        while let Some(end) = ends.pop() {
-            joined.clear();
-            joined.push_str(head);
-            joined.push_str(&insert[..end]);
-            joined.push_str(tail);
-            if count(chars, &joined)? <= limit {
-                return Ok(&insert[..end]);
-            }
-        }
-        Ok("")
-    }
-
     pub fn replace(
         &mut self,
         chars: &impl Characters,
@@ -461,12 +414,11 @@ impl TextEdit {
                 .is_some_and(|r| !r.is_empty() || !insert.is_empty())
             && (target.end <= mark.start || target.start >= mark.end)
         {
-            let made = self.fitted(chars, &insert, target.clone())?;
-            if !target.is_empty() || !made.is_empty() {
+            if !target.is_empty() || !insert.is_empty() {
                 self.source = None;
             }
-            let units = made.encode_utf16().count();
-            self.splice(target.clone(), made);
+            let units = insert.encode_utf16().count();
+            self.splice(target.clone(), &insert);
             let moved = |i: usize| {
                 if i >= target.end {
                     i - target.len() + units
@@ -488,24 +440,21 @@ impl TextEdit {
             *self = copy;
             return Ok(result);
         }
-        let made = self.fitted(chars, &insert, target.clone())?;
-        if self.marked.is_none() && made.is_empty() && !insert.is_empty() {
-            return Ok(true);
-        }
         let old = self.state.clone();
-        let far = made.is_empty() && range.is_some() && !target.contains(&self.caret());
+        let far = insert.is_empty() && range.is_some() && !target.contains(&self.caret());
         let shifted = if self.caret() >= target.end {
             self.caret() - target.len()
         } else {
             self.caret()
         };
-        self.splice(target.clone(), made);
+        self.splice(target.clone(), &insert);
         self.state.caret = self.snapped(if far {
             shifted
         } else {
-            target.start + made.encode_utf16().count()
+            target.start + insert.encode_utf16().count()
         });
         self.state.anchor = self.caret();
+        self.cut(chars)?;
         let range = target;
         if self.marked.is_some() {
             self.finish();
@@ -595,10 +544,11 @@ impl TextEdit {
             self.restore(origin);
             return Ok(restored);
         };
-        let made = self.fitted(chars, &admitted, draft.clone())?;
+        let made = admitted.as_ref();
         let size = made.encode_utf16().count();
         if size == draft.len() && (pattern.is_empty() || raw == made) {
-            return Ok(Some(range));
+            self.cut(chars)?;
+            return Ok(Some(self.within(range)));
         }
         let moved = |i: usize| -> Result<usize, FieldError> {
             if i <= draft.start {
@@ -626,7 +576,13 @@ impl TextEdit {
         self.splice(draft, &made);
         self.state.anchor = anchor;
         self.state.caret = caret;
-        Ok(Some(range))
+        self.cut(chars)?;
+        Ok(Some(self.within(range)))
+    }
+
+    fn within(&self, range: Range<usize>) -> Range<usize> {
+        let end = self.length();
+        range.start.min(end)..range.end.min(end)
     }
 
     fn restored_region(
@@ -792,16 +748,14 @@ impl TextEdit {
                 place -= source.len();
             }
         }
-        let rest = copy.length();
         let pasted = copy.paste_text(chars, text)?;
-        copy.replace_range(chars, Some(place..place), &pasted, EditKind::Other)?;
-        let Some(added) = copy.length().checked_sub(rest).filter(|n| *n > 0) else {
+        if !copy.replace_range(chars, Some(place..place), &pasted, EditKind::Other)? || copy.caret() <= place {
             return Ok(false);
-        };
+        }
         if source.is_some() && copy.length() != self.length() {
             return Ok(false);
         }
-        copy.select(place, place + added);
+        copy.select(place, copy.caret());
         if self.group.is_none() {
             copy.end_group();
         }
@@ -1393,13 +1347,8 @@ impl FieldEditor {
                         Some(range) => self.edit.unmark_moving(rules, range.clone())?,
                         None => marked.clone().unwrap_or_else(|| self.edit.selection()),
                     };
-                    let made = if composing {
-                        value.as_ref()
-                    } else {
-                        self.edit.fitted(rules, &value, range.clone())?
-                    };
-                    if composing && (self.edit.marked.is_some() || !made.is_empty()) {
-                        self.edit.mark(made, None);
+                    if composing && (self.edit.marked.is_some() || !value.is_empty()) {
+                        self.edit.mark(&value, None);
                     } else if !self.edit.replace_range(
                         rules,
                         explicit.map(|_| range.clone()),
@@ -1408,7 +1357,7 @@ impl FieldEditor {
                     )? {
                         return Ok(());
                     }
-                    let end = if made.is_empty() { range.start } else { self.edit.caret() };
+                    let end = if value.is_empty() { range.start } else { self.edit.caret() };
                     let at = if cursor == 1 {
                         end
                     } else if cursor > 0 {
