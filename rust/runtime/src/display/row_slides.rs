@@ -3,6 +3,7 @@ use crate::{
     identity::InstanceId,
     layout::page::PageLayout,
     model::Frame,
+    page::row_drag,
 };
 use loom_motion::{Curve, Point, element_transition::Pose};
 
@@ -31,8 +32,15 @@ impl Run {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct CarriedPlate {
+    pub way: row_drag::Slide,
+    pub corners: Option<row_drag::Slide>,
+}
+
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Slide {
+    pub plate: Option<CarriedPlate>,
     offset: Option<([f64; 2], Run)>,
     fade: Option<Run>,
     height: Option<Run>,
@@ -66,17 +74,19 @@ impl Slide {
     }
 
     pub fn moves(&self, time: f64) -> bool {
-        [self.offset.map(|(_, run)| run), self.fade, self.height].into_iter().flatten().any(|run| run.value(0., time).is_some())
+        self.plate.is_some_and(|plate| plate.way.moves(time))
+            || [self.offset.map(|(_, run)| run), self.fade, self.height].into_iter().flatten().any(|run| run.value(0., time).is_some())
     }
 
     pub fn interval(&self) -> Option<[f64; 2]> {
         [self.offset.map(|(_, run)| run), self.fade, self.height].into_iter().flatten()
             .map(|run| [run.start, run.start + run.curve.duration])
+            .chain(self.plate.map(|plate| [plate.way.start, plate.way.start + plate.way.curve.duration]))
             .reduce(|a, b| [a[0].min(b[0]), a[1].max(b[1])])
     }
 
     pub fn travels(&self) -> bool {
-        self.offset.is_some() || self.height.is_some()
+        self.offset.is_some() || self.height.is_some() || self.plate.is_some()
     }
 
     pub fn pose(&self, own: Option<Pose>, time: f64) -> Option<Pose> {
@@ -95,6 +105,11 @@ impl PageLayout {
         self.entrances.hosted && (self.row_drag.is_some() || !self.entrances.slides.is_empty())
     }
 
+    pub fn row_glide(&self, e: u32, now: f64) -> Option<([f64; 2], impl Fn(f64) -> Point + '_)> {
+        let slide = self.entrances.slides.get(&e).filter(|slide| self.entrances.hosted && slide.offset.is_some() && slide.moves(now))?;
+        Some((slide.interval()?, |time| slide.pose(None, time).map_or(Point::default(), |pose| pose.offset)))
+    }
+
     pub(crate) fn slide_rows(&mut self, slides: impl IntoIterator<Item = (InstanceId, RowSlide)>) -> bool {
         self.ensure_by_identity();
         let mut moves = false;
@@ -110,6 +125,16 @@ impl PageLayout {
             moves = true;
         }
         moves
+    }
+
+    pub(crate) fn carried_plate(&self, row: u32) -> Option<&CarriedPlate> {
+        self.entrances.slides.get(&row)?.plate.as_ref()
+    }
+
+    pub(crate) fn carry_plate(&mut self, row: u32, part: InstanceId, corners: Option<row_drag::Slide>) {
+        let way = self.live(part).and_then(|e| self.entrances.slides.get(&e)?.offset);
+        let plate = way.map(|([x, y], run)| CarriedPlate { way: row_drag::Slide { from: crate::controls::Point { x, y }, curve: run.curve, start: run.start }, corners });
+        self.entrances.slides.entry(row).or_default().plate = plate;
     }
 
     pub(crate) fn watch_leaving_row(&mut self, id: InstanceId) -> bool {

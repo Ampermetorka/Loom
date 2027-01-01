@@ -928,6 +928,35 @@ fn handed(layout: &PageLayout, chain: &[Link], has_window: bool, frame: &Frame, 
     Some([poses, windows, fades].into_iter().filter(|track| track.rows.len() > 1).collect())
 }
 
+fn glide(layout: &PageLayout, ancestors: &[u32], rest: Matrix, own: Option<&Handed>, now: f64) -> Option<Handed> {
+    let glides: Vec<_> = ancestors.iter().filter_map(|&index| layout.row_glide(layout.element(index as usize)?, now)).collect();
+    if glides.is_empty() || own.is_some_and(|own| own.span[2] != 0. || own.span[3] > 1.) { return None }
+    let spans = glides.iter().map(|(span, _)| *span).chain(own.map(|own| [own.span[0], own.span[0] + own.span[1]]));
+    let [start, end] = spans.reduce(|a, b| [a[0].min(b[0]), a[1].max(b[1])])?;
+    let length = end - start;
+    if !length.is_finite() { return None }
+    let pose = |at: f64| match own {
+        Some(Handed { span, rows, .. }) if at < span[0] + span[1] => {
+            let time = (at - span[0]) / span[1];
+            let next = rows.partition_point(|row| row.0 <= time).clamp(1, rows.len() - 1);
+            let ((a, from), (b, to)) = (&rows[next - 1], &rows[next]);
+            let share = ((time - a) / (b - a)).clamp(0., 1.);
+            Matrix(std::array::from_fn(|i| from[i] + (to[i] - from[i]) * share))
+        }
+        _ => rest,
+    };
+    let keys = own.iter().flat_map(|own| own.rows.iter().map(|row| (own.span[0] + row.0 * own.span[1] - start) / length));
+    let mut times: Vec<_> = grid((length * SAMPLES_A_SECOND).ceil().clamp(1., MOST_SAMPLES)).chain(keys).collect();
+    times.sort_by(f64::total_cmp);
+    times.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    let rows = times.into_iter().map(|time| {
+        let at = start + time * length;
+        let [x, y] = glides.iter().fold([0.; 2], |[x, y], (_, left)| { let by = left(at); [x + by.x, y + by.y] });
+        (time, pose(at).concat(Matrix::IDENTITY.translated(x, y, 0.)).0.to_vec())
+    }).collect();
+    Some(Handed { kind: 6, span: [start, length, 0., 1., -1.], rows })
+}
+
 fn note_transitions(page: &mut Page<'_>, hosted_views: &mut HostedViews, source: u64, at: u32, is_new: bool, transitions: &[u32], longest: f64, now: f64, inspect: impl Fn(&mut Page<'_>, u32) -> Option<Frame>) -> Option<(host::HandedMotion, Vec<Way>, Vec<u64>)> {
     let (mut handed_motion, mut ways) = (host::HandedMotion::default(), Vec::with_capacity(transitions.len()));
     let session = page.snapshot().ok()?.session;
@@ -1148,6 +1177,13 @@ fn record(page: &mut Page<'_>, now: f64, at: u32, controls: bool, apart: bool, s
         if still { tracks.retain(|track| track.kind == 9); }
         if !still && !found.unsupported && total != Matrix::IDENTITY {
             matrix = Some(drawable(total, center));
+        }
+    }
+    if !controls && !still && !found.unsupported {
+        let own = tracks.iter().position(|track| track.kind == 6);
+        let rest = matrix.or(transform).unwrap_or(Matrix::IDENTITY);
+        if let Some(joined) = glide(page.snapshot().ok()?.layout, &found.ancestors, rest, own.map(|at| &tracks[at]), now) {
+            if let Some(at) = own { tracks[at] = joined; } else { tracks.insert(0, joined); }
         }
     }
     let mut clips = found.clips.iter().map(|clip| inspect(page, clip.owner)).collect::<Option<Vec<_>>>()?;
@@ -2495,8 +2531,13 @@ fn a_linear_fade_keeps_its_keys_and_absolute_clock_on_a_hosted_slot() {
 
 #[cfg(test)]
 fn moving_tracks(id: u64, held: &mut (i64, std::collections::BTreeMap<u64, Vec<Track>>)) {
+    tracks_of(id, "movingMedia", held);
+}
+
+#[cfg(test)]
+fn tracks_of(id: u64, mode: &str, held: &mut (i64, std::collections::BTreeMap<u64, Vec<Track>>)) {
     let kinds = [Input::Int(Kind::Media as i64)];
-    let packet = super::queries::query(id, &[Input::Text("movingMedia"), Input::List(&kinds), Input::Int(held.0), Input::Bool(false), Input::List(&[])]).unwrap();
+    let packet = super::queries::query(id, &[Input::Text(mode), Input::List(&kinds), Input::Int(held.0), Input::Bool(false), Input::List(&[])]).unwrap();
     let count = |at: usize| u32::from_le_bytes(packet[at..at + 4].try_into().unwrap()) as usize;
     let long = |at: usize| u64::from_le_bytes(packet[at..at + 8].try_into().unwrap());
     let removed = Some(count(12)).filter(|&n| n != u32::MAX as usize).unwrap_or(0);
@@ -2570,6 +2611,83 @@ fn a_moving_hosted_view_is_computed_again_only_when_its_motion_changes() {
             for (a, b) in held.2.iter().flatten().zip(fresh.2.iter().flatten()) { assert!((a - b).abs() < 1e-6, "{row} {list} {beside} {by}: {a} {b}"); }
         }
         assert!(crate::free(id));
+    }
+}
+
+#[cfg(test)]
+fn rows_with_media(own: &str) -> super::state_tests::PointerPage {
+    let page = super::state_tests::PointerPage::at_size(&format!(r#"ScrollView {{ List(spacing: 0) {{ for row in ["a", "b", "c"] key row {{
+        HStack {{ Media(row).frame(width: 50, height: 50){own}; Rect().fill(.accent).frame(width: 50, height: 50) }}.frame(height: 60).fillWidth().id(row)
+    }}.rowHeight(60).onMove {{}} }} }}.fillWidth().fillHeight()"#), 0, [300, 180], 1., (1 << 24) | (1 << 25));
+    super::motion_tests::hosted(page.0);
+    page
+}
+
+#[cfg(test)]
+fn shown_ways(page: u64, times: &[f64]) -> Vec<Vec<[f64; 4]>> {
+    let mut held = Default::default();
+    tracks_of(page, "mediaSlots", &mut held);
+    let moving = held.1.into_values().filter(|tracks| !tracks.is_empty());
+    moving.map(|tracks| times.iter().map(|&time| pose_of(&tracks, time)).collect()).collect()
+}
+
+#[cfg(test)]
+fn painted_row_way(page: u64, times: &[f64]) -> Vec<f64> {
+    crate::with_page_snapshot(page, |s| {
+        let scene = s.display.drawing().unwrap();
+        let ways: Vec<Vec<f64>> = scene.commands.iter().enumerate().filter_map(|(at, command)| {
+            let (track, _) = scene.loop_at(at).filter(|_| s.layout.layout.tree.n(command.element).kind == Kind::HStack)?;
+            let rows = track.rows(LoopPart::Turn);
+            let first = rows.iter().position(|row| row[..2] == [7., 6.])?;
+            let keys: Vec<_> = rows[first + 1..].iter().take_while(|row| row[0] == 8.).map(|row| vec![row[1], row[2]]).collect();
+            Some(times.iter().map(|time| moment(&keys, ((time - rows[first][3]) / rows[first][4]).clamp(0., 1.))[0]).collect())
+        }).collect();
+        let [way] = &ways[..] else { panic!("{ways:?}") };
+        way.clone()
+    }).unwrap()
+}
+
+#[test]
+fn a_hosted_view_rides_with_its_row_to_the_new_place() {
+    use super::state_tests::int;
+    for (turned, wide) in [("", 1.), (".scaleX(-1)", -1.)] {
+        let page = rows_with_media(turned);
+        let rides = |start: f64, from: f64| {
+            let times = [0., 0.03, 0.08, 0.125, 0.18, 0.22, 0.25, 0.4].map(|after| start + after);
+            let ways = shown_ways(page.0, &times);
+            let [way] = &ways[..] else { panic!("{} views move{turned}", ways.len()) };
+            let rest = way[7];
+            assert_eq!([way[0][0], way[0][1] - rest[1], way[0][2] - rest[2]], [wide, 0., from]);
+            for (shown, painted) in way.iter().zip(painted_row_way(page.0, &times)) {
+                assert!((shown[2] - rest[2] - painted).abs() < 0.1, "{shown:?} and {painted}{turned}");
+            }
+        };
+        assert!(shown_ways(page.0, &[2.]).is_empty());
+        page.send_at(0, [150., 30.], &[int(1)], 2.);
+        page.send_at(6, [150., 100.], &[int(3)], 2.1);
+        rides(2.1, 60.);
+        super::advance_display(page.0, 2.5);
+        page.send_at(1, [150., 100.], &[vec![0], vec![1]], 2.6);
+        rides(2.6, 10.);
+        super::advance_display(page.0, 3.);
+        assert!(shown_ways(page.0, &[3.]).is_empty());
+    }
+}
+
+#[test]
+fn a_hosted_view_rides_with_its_row_and_keeps_its_own_motion() {
+    use super::state_tests::int;
+    for (own, x, opacity) in [("x: [0, 40]", 1., [1., 1.]), ("opacity: [0, 1]", 0., [0.11, 0.135])] {
+        let page = rows_with_media(&format!(r#".keyframes({own}, duration: 10, curve: "linear")"#));
+        page.send_at(0, [150., 30.], &[int(1)], 2.);
+        page.send_at(6, [150., 100.], &[int(3)], 2.1);
+        let ways = shown_ways(page.0, &[2.1, 2.35]);
+        assert_eq!(ways.len(), 3);
+        let rides: Vec<_> = ways.iter().filter(|way| way[0][2] != way[1][2]).collect();
+        let [way] = rides[..] else { panic!("{ways:?}") };
+        let close = |a: f64, b: f64| (a - b).abs() < 0.01;
+        assert!(close(way[0][2] - way[1][2], 60.) && close(way[1][1] - way[0][1], x), "{way:?}");
+        assert!(close(way[0][3], opacity[0]) && close(way[1][3], opacity[1]), "{way:?}");
     }
 }
 

@@ -2,7 +2,7 @@ use super::{Affine, Effect, Frame, Kind, NIL, PageLayout, Pen, Scene, Scope, She
 use crate::display::motion::FRAME;
 use crate::display::theme::Rgba;
 use crate::layout::style::flag;
-use crate::page::row_drag::{RowCanvas, ShownDrag, Slide};
+use crate::page::row_drag::{RowCanvas, Slide, slot};
 use crate::display::{LoopPart, finite::Tracks};
 
 impl Slide {
@@ -15,6 +15,14 @@ impl Slide {
         }
         pen.play(tracks.play(LoopPart::Turn), [0.; 2]);
         pen.open(Effect::Transform(Affine::moved(0., 0.)));
+    }
+
+    fn cut(self, frame: Frame, pen: &mut Pen<'_>) {
+        let cut = Tracks::cut(self.start, self.curve.duration, |t| {
+            let left = 1. - self.curve.progress(t);
+            [frame.x + self.from.x * left, frame.y + self.from.y * left, frame.width, frame.height]
+        });
+        pen.play(cut, [0.; 2]);
     }
 }
 
@@ -42,18 +50,15 @@ impl PageLayout {
         None
     }
 
-    fn plate(&self, drag: &ShownDrag) -> Option<Plate> {
-        if !drag.has_plate {
-            return None;
-        }
+    fn plate(&self, container: u32) -> Plate {
         let background = self.theme.token("background");
-        Some(match self.shown_background(drag.container) {
+        match self.shown_background(container) {
             None => Plate { color: background, gap: None },
             Some((card, color)) => {
                 let below = self.shown_background(self.layout.tree.n(card).parent);
                 Plate { color, gap: Some((card, below.map_or(background, |(_, color)| color))) }
             }
-        })
+        }
     }
 
     fn rounded_card(&self, container: u32) -> Option<Shell> {
@@ -86,7 +91,8 @@ impl Traversal<'_> {
     pub(super) fn begin_rows(&mut self, e: u32, scope: &Scope<'_>, into: &mut Scene) -> bool {
         let Some((row, &drag)) = self.row_drag.as_deref().and_then(|row| Some((row, row.shown()?))) else { return false };
         if e == drag.container
-            && let Some((_, color)) = self.plate(&drag).and_then(|plate| plate.gap)
+            && drag.has_plate
+            && let Some((_, color)) = self.plate(e).gap
         {
             let [x, y] = scope.origin;
             let frame = moved(drag.slot, [x + drag.gap.x, y + drag.gap.y]);
@@ -142,13 +148,33 @@ impl Traversal<'_> {
         pen.close(level);
     }
 
+    pub(super) fn show_carried_plate(&self, row: u32, scope: &Scope<'_>, into: &mut Scene) {
+        if self.row_drag.as_deref().and_then(|drag| drag.shown()).is_some_and(|drag| drag.row == row) {
+            return;
+        }
+        let (Some(&carried), Some(container)) = (self.carried_plate(row), self.layout.tree.host(row)) else { return };
+        let now = self.entrances.time;
+        let slot = moved(slot(&self.layout.tree, row), scope.origin);
+        let mut pen = Pen { element: row, instance: self.instance_of(row), unseen: false, into };
+        let level = pen.level();
+        carried.way.play(&mut pen);
+        pen.open(square(slot));
+        if let Some(card) = self.rounded_card(container) {
+            let frame = moved(card.frame, scope.origin);
+            if let Some(slide) = carried.corners.filter(|s| s.moves(now)) { slide.cut(frame, &mut pen); }
+            pen.open(Effect::Clip(Shell { frame, ..card }));
+        }
+        pen.put(Step::Fill { shell: Shell { frame: slot, radii: [0.; 4], smooth: false }, color: self.plate(container).color });
+        pen.close(level);
+    }
+
     pub(super) fn show_dragged_row(&mut self, scope: &Scope<'_>, into: &mut Scene) {
         let Some(row) = self.row_drag.as_deref() else { return };
         let Some((&drag, RowCanvas { origin, ink, turn, viewport, opacity })) = row.shown().zip(row.canvas) else { return };
         let turn = Affine::moved(drag.at.x - drag.slot.x, drag.at.y - drag.slot.y).then(turn);
         let shift = Shift { t: turn, is_uneven: false };
         let slot = moved(drag.slot, origin);
-        let plate = self.plate(&drag);
+        let plate = drag.has_plate.then(|| self.plate(drag.container));
         let card = plate.as_ref().and_then(|_| self.rounded_card(drag.container));
         let mut pen = Pen { element: drag.container, instance: self.instance_of(drag.container), unseen: false, into };
         let level = pen.level();
@@ -172,13 +198,7 @@ impl Traversal<'_> {
         pen.open(square(slot));
         if let Some(card) = card {
             let frame = moved(card.frame, [origin[0] + drag.corners.x, origin[1] + drag.corners.y]);
-            if row.hosted && let Some(slide) = row.corners.filter(|s| s.moves(drag.time())) {
-                let cut = Tracks::cut(slide.start, slide.curve.duration, |t| {
-                    let left = 1. - slide.curve.progress(t);
-                    [frame.x + slide.from.x * left, frame.y + slide.from.y * left, frame.width, frame.height]
-                });
-                pen.play(cut, [0.; 2]);
-            }
+            if row.hosted && let Some(slide) = row.corners.filter(|s| s.moves(drag.time())) { slide.cut(frame, &mut pen); }
             pen.open(Effect::Clip(Shell { frame, ..card }));
         }
         if let Some(Plate { color, .. }) = plate {

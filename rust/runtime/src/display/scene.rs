@@ -5428,6 +5428,7 @@ impl Traversal<'_> {
         }
         let picked = if has_tabs { self.tabs.picked() } else { None };
         let slides = self.row_drag.is_some() && self.begin_rows(e, inner, into);
+        let carries = kind == Kind::ForEach && scope.transforms() && self.entrances.affects_reach(e) && self.entrances.carries_plates();
         let first = into.order.len();
         let copied = pages.is_some() || self.is_layered(e);
         let kids = self.layout.tree.n(e).kids;
@@ -5470,7 +5471,7 @@ impl Traversal<'_> {
         let chosen = scope.chosen();
         let list = matches!(kind, Kind::Scroll | Kind::List);
         let holds_child = inner_pinned.iter().any(|&view| self.layout.tree.n(view).parent == e);
-        if !copied && !has_tabs && !slides && picked.is_none() && !holds_child && chosen.is_none()
+        if !copied && !has_tabs && !slides && !carries && picked.is_none() && !holds_child && chosen.is_none()
             && (!list || self.lists_children(e))
         {
             into.listed += usize::from(list);
@@ -5481,13 +5482,20 @@ impl Traversal<'_> {
                 }
             }
         } else {
-            for at in seen {
+            let over = if carries { seen.clone() } else { 0..0 };
+            for (at, over) in seen.map(|at| (at, false)).chain(over.map(|at| (at, true))) {
                 let child =
                     if copied { into.order[first + at] } else { self.layout.tree.id(kids, at) };
+                if carries && self.carried_plate(child).is_some() != over {
+                    continue;
+                }
                 if picked != Some(child) && !self.paints[child as usize].masks && (inner_pinned.is_empty() || !inner_pinned.contains(&child)) && chosen.is_none_or(|chosen| self.holds(child, chosen)) {
                     let ink = if copied { self.inherited_ink(child, e, inner.ink) } else { inner.ink };
                     if has_tabs {
                         self.mark_below(child, scope.origin, into);
+                    }
+                    if over {
+                        self.show_carried_plate(child, inner, into);
                     }
                     if slides {
                         self.slide_row(child, &Scope { ink, ..*inner }, into);

@@ -324,6 +324,10 @@ impl Entrances {
         !self.active.is_empty() || !self.paths.is_empty() || !self.slides.is_empty()
     }
 
+    pub(super) fn carries_plates(&self) -> bool {
+        self.slides.values().any(|slide| slide.plate.is_some())
+    }
+
     #[inline(always)]
     pub(crate) fn affects_reach(&self, e: u32) -> bool {
         self.paths.contains(e)

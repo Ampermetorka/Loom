@@ -2343,6 +2343,106 @@ fn a_display_frame_leaves_a_request_for_more_rows_to_the_host() {
     assert!(asks());
 }
 
+const MOVED_ROWS: &str = r#"
+    state result = ""
+    ScrollView {
+        List(spacing: 0) {
+            for row in ["a", "b", "c"] key row {
+                Text(row).frame(height: 60).fillWidth().id(row)
+            }.rowHeight(60).onMove { result = result + "\(from)>\(to) " }
+        }
+    }.fillWidth().fillHeight()
+"#;
+
+fn plates(page: u64) -> Vec<usize> {
+    use loom_runtime::display::Step;
+    crate::with_page_snapshot(page, |s| {
+        let commands = &s.display.drawing().unwrap().commands;
+        commands.iter().enumerate()
+            .filter(|(_, command)| matches!(command.step, Step::Fill { shell, .. } if (shell.frame.width, shell.frame.height) == (300., 60.)))
+            .map(|(at, _)| {
+                let over = commands[at + 1..].iter().filter(|command| !matches!(command.step, Step::Group { .. }));
+                over.map(|command| command.element).collect::<std::collections::BTreeSet<_>>().len()
+            })
+            .collect()
+    }).unwrap()
+}
+
+fn plates_ride_with_their_rows(page: u64) -> bool {
+    use loom_runtime::{display::LoopPart, layout::tree::Kind};
+    crate::with_page_snapshot(page, |s| {
+        let scene = s.display.drawing().unwrap();
+        let ways = |kind: Kind| -> Vec<_> {
+            (0..scene.commands.len())
+                .filter(|&at| s.layout.layout.tree.n(scene.commands[at].element).kind == kind)
+                .filter_map(|at| Some(scene.loop_at(at)?.0.rows(LoopPart::Turn)).filter(|rows| !rows.is_empty()))
+                .collect()
+        };
+        let (plates, texts) = (ways(Kind::Group), ways(Kind::Text));
+        plates.iter().all(|way| texts.contains(way)) && !plates.is_empty()
+    }).unwrap()
+}
+
+fn rows_from_the_top(page: u64) -> Vec<f64> {
+    use loom_runtime::layout::tree::Kind;
+    crate::with_page_snapshot(page, |s| {
+        let nodes = s.display.drawing().unwrap().commands.iter().map(|command| s.layout.layout.tree.n(command.element));
+        let mut tops: Vec<_> = nodes.filter(|node| node.kind == Kind::Text).map(|node| node.frame.y).collect();
+        tops.dedup();
+        tops
+    }).unwrap()
+}
+
+#[test]
+fn a_dropped_row_keeps_its_plate_until_it_lies_in_its_place() {
+    const MIRRORED: usize = 2;
+    const CALM: usize = 4;
+    for (flags, gliding) in [(0, vec![1]), (MIRRORED, vec![1]), (CALM, vec![])] {
+        let page = PointerPage::at_size(MOVED_ROWS, 0, [300, 180], 1., (1 << 24) | (1 << 25) | flags);
+        motion_tests::hosted(page.0);
+        assert_eq!(plates(page.0), [0; 0]);
+        page.send_at(0, [150., 30.], &[int(1)], 2.);
+        page.send_at(6, [150., 100.], &[int(3)], 2.1);
+        assert_eq!(plates(page.0), [1]);
+        super::advance_display(page.0, 2.5);
+        page.send_at(1, [150., 100.], &[vec![0], vec![1]], 2.6);
+        assert_eq!(ask(page.0, &[text("read"), int(0)]).unwrap(), text("0>1 "));
+        for (now, shown) in [(2.61, &gliding), (2.7, &gliding), (2.9, &vec![])] {
+            super::advance_display(page.0, now);
+            assert_eq!(&plates(page.0), shown, "{flags} at {now}");
+            assert!(shown.is_empty() || plates_ride_with_their_rows(page.0));
+        }
+        assert_eq!(rows_from_the_top(page.0), [0., 60., 120.]);
+    }
+}
+
+#[test]
+fn a_row_can_be_taken_while_the_last_one_glides_and_the_page_rests_after_both() {
+    let page = PointerPage::at_size(MOVED_ROWS, 0, [300, 180], 1., (1 << 24) | (1 << 25));
+    motion_tests::hosted(page.0);
+    let state = || {
+        let handle = crate::find::<super::PageHandle>(page.0).unwrap();
+        let guard = handle.lock().unwrap();
+        let page = &guard.as_ref().unwrap().page;
+        (page.lifted_row_hole(), page.host_motion_schedule().0, page.motion_end())
+    };
+    page.send_at(0, [150., 30.], &[int(1)], 2.);
+    page.send_at(6, [150., 100.], &[int(3)], 2.1);
+    super::advance_display(page.0, 2.5);
+    page.send_at(1, [150., 100.], &[vec![0], vec![1]], 2.6);
+    page.send_at(0, [150., 150.], &[int(1)], 2.65);
+    page.send_at(6, [150., 80.], &[int(3)], 2.7);
+    assert_eq!(state().0, Some(1));
+    assert_eq!(plates(page.0).len(), 2);
+    page.send_at(1, [150., 80.], &[vec![0], vec![1]], 2.75);
+    assert_eq!(ask(page.0, &[text("read"), int(0)]).unwrap(), text("0>1 2>1 "));
+    assert_eq!((state().0, plates(page.0).len()), (None, 2));
+    assert!(plates_ride_with_their_rows(page.0));
+    super::advance_display(page.0, 3.1);
+    assert_eq!(state(), (None, false, None));
+    assert_eq!(plates(page.0), [0; 0]);
+}
+
 #[test]
 fn the_direct_mac_host_holds_one_row_and_plays_its_release_on_the_display() {
     let page = PointerPage::at_size(r#"

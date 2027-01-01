@@ -117,6 +117,10 @@ impl RowDrag {
         if self.mode.hold { Curve::named("easeOut", 0.2, 0.) } else { Curve::named("default", 0.25, 0.) }
     }
 
+    fn has_plate(&self) -> bool {
+        !self.mode.hold && !self.mode.horizontal
+    }
+
     pub fn id(&self) -> InstanceId {
         self.id
     }
@@ -179,7 +183,7 @@ fn views(tree: &Tree, row: u32, see: &mut impl FnMut(u32)) {
     }
 }
 
-fn slot(tree: &Tree, row: u32) -> Frame {
+pub(crate) fn slot(tree: &Tree, row: u32) -> Frame {
     let mut slot = None;
     let mut dividers = None;
     views(tree, row, &mut |view| {
@@ -736,12 +740,16 @@ impl Page<'_> {
         Ok(())
     }
 
-    fn slide_row_views(&mut self, row: u32, slide: Slide) {
+    fn slide_row_views(&mut self, row: u32, slide: Slide, corners: Option<Option<Slide>>) {
+        let corners = corners.or_else(|| self.layout.carried_plate(row).map(|plate| plate.corners));
         let mut parts = Vec::new();
         views(&self.layout.layout.tree, row, &mut |e| parts.push(self.layout.identity(e)));
-        self.layout.slide_rows(parts.into_iter().map(|id| (id, RowSlide {
+        self.layout.slide_rows(parts.iter().map(|&id| (id, RowSlide {
             offset: Some([slide.from.x, slide.from.y]), start: slide.start, curve: slide.curve, fades: false, height: None,
         })));
+        if let (Some(corners), Some(&part)) = (corners, parts.first()) {
+            self.layout.carry_plate(row, part, corners);
+        }
     }
 
     fn move_hole(
@@ -777,7 +785,7 @@ impl Page<'_> {
             if let Ok(at) = before.binary_search_by_key(&old, |&(index, _)| index)
                 && let Some(slide) = Slide::new(before[at].1, origin(&self.layout, row), curve, now)
             {
-                if drag.hosted { self.slide_row_views(row, slide); }
+                if drag.hosted { self.slide_row_views(row, slide, None); }
                 else { drag.slides.push((self.layout.identity(row), slide)); }
             }
         }
@@ -800,7 +808,7 @@ impl Page<'_> {
             drag.settling = Slide::new(at, place.origin(), curve, time);
             if let Some(slide) = drag.settling && !surface.reduces_motion {
                 if drag.hosted {
-                    self.slide_row_views(place.row, slide);
+                    self.slide_row_views(place.row, slide, drag.has_plate().then_some(drag.corners));
                 } else {
                     drag.due = Some(time + curve.duration);
                     lands = true;
@@ -920,7 +928,7 @@ impl Page<'_> {
                 at: if drag.hosted { self.target(&drag, &place)? } else { self.position(&drag, &place, now)? },
                 gap: if drag.hosted { Point::default() } else { Slide::left(drag.gap.as_ref(), now) },
                 corners: if drag.hosted { Point::default() } else { Slide::left(drag.corners.as_ref(), now) },
-                has_plate: !drag.mode.hold && !drag.mode.horizontal,
+                has_plate: drag.has_plate(),
                 moves: drag.moves(now),
                 now,
             });
