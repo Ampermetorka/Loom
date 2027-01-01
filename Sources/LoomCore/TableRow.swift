@@ -23,14 +23,9 @@ public struct LoomTableSizing {
 }
 
 public enum LoomTableRow {
-    public static let hostedShape = LoomShape.of(sorted: ["h", "k"])
     public static let revisionShape = LoomShape.of(sorted: ["h", "ins", "k", "r", "upd"])
     public static let spacerShape = LoomShape.of(sorted: ["h", "k", "spacer"])
     private static let keyUnit = 1 << 32
-
-    public static func hosted(height: CGFloat, key: Int) -> Value {
-        .record(LoomRecord(shape: hostedShape, values: [.double(height), .int(key)]))
-    }
 
     public static func spacer(height: CGFloat, key: Int) -> Value {
         .record(LoomRecord(shape: spacerShape, values: [.double(height), .int(key), .bool(true)]))

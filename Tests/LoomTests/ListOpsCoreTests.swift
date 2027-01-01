@@ -141,7 +141,7 @@ final class ListOpsCoreTests: XCTestCase {
         }
     }
 
-    func testMoveIndicesReplayAgainstSectionWithMixedEdits() throws {
+    func testMoveIndicesReplayWithMixedEdits() throws {
         var random = SeededGenerator(state: 2718)
         for _ in 0..<400 {
             let left = Array(0..<random.next(96))
@@ -149,8 +149,6 @@ final class ListOpsCoreTests: XCTestCase {
             for i in right.indices { right.swapAt(i, random.next(i + 1)) }
             var rows = [-2, -1] + left
             let ops = LoomListMerge.diff(left: rows, right: [-2, -1] + right, id: { $0 }, isEqual: ==, key: Value.int, record: Value.int)
-            let section = LoomListMerge.mergeKeyed(left: left, right: right, id: { $0 }, isEqual: ==)
-            XCTAssertEqual(LoomListMerge.ops(from: section, left: left[...], indexOffset: 2, key: Value.int, record: Value.int), ops)
             for op in ops {
                 switch op {
                 case let .remove(key, at?):
@@ -168,7 +166,7 @@ final class ListOpsCoreTests: XCTestCase {
         }
     }
 
-    func testSectionMergesAndOpsUseRelativePositionsForTrimmedSlices() throws {
+    func testSectionMergesUseRelativePositionsForTrimmedSlices() throws {
         let left = [88, 17, 24, 31, 45, 99][1..<5]
         let right = [24, 42, 43, 144, 145, 17][1..<5]
         let sorted = try XCTUnwrap(LoomListMerge.mergeSorted(
@@ -181,21 +179,6 @@ final class ListOpsCoreTests: XCTestCase {
         let keyed = LoomListMerge.mergeKeyed(left: left, right: reordered, id: { $0 % 100 }, isEqual: ==)
         XCTAssertEqual(keyed.removed, [1, 3])
         XCTAssertEqual(keyed.inserted.map(\.oldIndex), [3, nil])
-        func key(_ row: Int) -> Value { .int(row % 100) }
-        let first = LoomListMerge.ops(from: sorted, left: left, indexOffset: 2, key: key, record: Value.int)
-        let second = LoomListMerge.ops(from: keyed, left: left, indexOffset: 6, key: key, record: Value.int) { old, new, key, at in
-            .patch(key: key, fields: ["delta": .int(new - old)], at: at)
-        }
-        XCTAssertEqual(first + second, [
-            .remove(key: 31, at: 4), .remove(key: 24, at: 3), .remove(key: 17, at: 2),
-            .insert(at: 2, record: 42), .insert(at: 3, record: 43), .insert(at: 4, record: 144), .update(key: 45, record: 145, at: 5),
-            .remove(key: 24, at: 7), .move(key: 45, to: 6, from: 8),
-            .insert(at: 9, record: 77), .patch(key: 45, fields: ["delta": 100], at: 6)
-        ])
-        XCTAssertEqual(LoomListMerge.ops(from: keyed, left: Array(left), key: key, record: Value.int), [
-            .remove(key: 24, at: 1), .move(key: 45, to: 0, from: 2),
-            .insert(at: 3, record: 77), .update(key: 45, record: 145, at: 0)
-        ])
     }
 
     func testSortChoosesTheMovingRowAndDeclinedPatchesUseTheRecord() {

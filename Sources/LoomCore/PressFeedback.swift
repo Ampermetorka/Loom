@@ -23,10 +23,6 @@ public enum LoomPressFeedback {
         elapsed < springDuration ? springCurve.remaining(at: max(0, elapsed)) : 0
     }
 
-    public static func scalesActive(_ e: Element) -> Bool {
-        applies(to: e) && !e.style.disabled && scales(e)
-    }
-
     public static func rippleColor(of e: Element, defaultFeedback: Bool = false) -> ColorRef? {
         guard !e.style.disabled, e.kind != .toggle else { return nil }
         return e.style.ripple ?? (defaultFeedback ? .token("track") : nil)
@@ -101,14 +97,6 @@ public struct LoomPressScale {
         guard pressed != isDown else { return nil }
         to = pressed ? scale : 1
         from = still ? to : pressed ? current ?? 1 : scale
-    }
-
-    public func isMoving(after elapsed: Double) -> Bool {
-        from != to && elapsed < LoomPressFeedback.springDuration
-    }
-
-    public func value(after elapsed: Double) -> Double {
-        isMoving(after: elapsed) ? Double(to) + Double(from - to) * LoomPressFeedback.remaining(after: elapsed) : Double(to)
     }
 
     public func transforms(size: CGSize, anchor: CGPoint, backingScale: CGFloat) -> (from: LoomTransform3D, to: LoomTransform3D) {

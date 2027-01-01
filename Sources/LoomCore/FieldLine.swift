@@ -8,8 +8,6 @@ public struct LoomFieldLine: Equatable {
     public let height: CGFloat
     public let advance: CGFloat
 
-    public var rounding: CGFloat { height - advance }
-
     public init(ascent: CGFloat, descent: CGFloat) {
         baseline = ascent.rounded()
         height = ceil(baseline + descent)

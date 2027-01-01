@@ -60,21 +60,9 @@ final class InputGestureSliderRulesTests: XCTestCase {
         XCTAssertFalse(LoomCaptureHintPlan.canShow(text: "", width: 200))
         XCTAssertFalse(LoomCaptureHintPlan.canShow(text: "Press Esc", width: 40))
         XCTAssertTrue(LoomCaptureHintPlan.canShow(text: "Press Esc", width: 41))
-        XCTAssertTrue(LoomCaptureHintPlan.isVisible(after: 0))
-        XCTAssertTrue(LoomCaptureHintPlan.isVisible(after: 2.7))
-        XCTAssertFalse(LoomCaptureHintPlan.isVisible(after: 2.9))
-        XCTAssertEqual(LoomCaptureHintPlan.nextFrameDelay(after: 0.1), 1.0 / 60, accuracy: 0.0001)
-        XCTAssertEqual(LoomCaptureHintPlan.nextFrameDelay(after: 1.0), 1.5, accuracy: 0.0001)
-        XCTAssertEqual(LoomCaptureHintPlan.nextFrameDelay(after: 2.6), 1.0 / 60, accuracy: 0.0001)
     }
 
-    func testFocusedControlKeyActivationAndBusyRules() throws {
-        let button = try XCTUnwrap(try compile("Button(\"Go\") { }").runtime.root)
-        let disabledButton = try XCTUnwrap(try compile("Button(\"Go\") { }.disabled(true)").runtime.root)
-        let segments = try XCTUnwrap(try compile("Segments(titles: [\"A\", \"B\"], selected: 0)").runtime.root)
-        XCTAssertTrue(LoomFocusedControlKey.canActivate(button))
-        XCTAssertFalse(LoomFocusedControlKey.canActivate(disabledButton))
-        XCTAssertFalse(LoomFocusedControlKey.canActivate(segments))
+    func testLeftAndRightWaitForABusyControl() {
         XCTAssertTrue(LoomFocusedControlKey.consumesWhenBusy("left"))
         XCTAssertTrue(LoomFocusedControlKey.consumesWhenBusy("right"))
         XCTAssertFalse(LoomFocusedControlKey.consumesWhenBusy("up"))

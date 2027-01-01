@@ -29,8 +29,6 @@ final class WheelGuardTests: XCTestCase {
     }
 
     func testPagesAndStripsSlideOnOneSpringForTheirOwnTime() {
-        XCTAssertEqual(LoomSlideMotion.duration(ofPages: true), 0.4)
-        XCTAssertEqual(LoomSlideMotion.duration(ofPages: false), 0.35)
         let curve = LoomSlideMotion.curve(over: 0.4)
         XCTAssertEqual(curve.progress(at: 0), 0, accuracy: 1e-6)
         XCTAssertEqual(curve.progress(at: 0.4), 1, accuracy: 1e-3)

@@ -280,16 +280,16 @@ final class PointerLockTests: ScreenTestCase {
 
     func testTheNoticeFadesInWaitsAndLeaves() throws {
         let screen = try lock(), start = screen.clock.now
-        func wake(_ elapsed: Double) -> Double? {
+        func shown(_ elapsed: Double) -> Double? {
             guard let hint = PointerLock.shownHint(on: screen, at: start + elapsed), LoomCaptureHintPlan.canShow(text: hint.text, width: screen.size.width) else { return nil }
-            return LoomCaptureHintPlan.nextFrameDelay(after: hint.elapsed)
+            return hint.elapsed
         }
-        XCTAssertEqual(wake(0.1), 1.0 / 60)
-        XCTAssertEqual(try XCTUnwrap(wake(1)), 1.5, accuracy: 0.001)
-        XCTAssertEqual(wake(2.6), 1.0 / 60)
-        XCTAssertNil(wake(2.9))
+        XCTAssertEqual(try XCTUnwrap(shown(0.1)), 0.1, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(shown(1)), 1, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(shown(2.6)), 2.6, accuracy: 0.001)
+        XCTAssertNil(shown(2.9))
         PointerLock.current?.release()
-        XCTAssertNil(wake(1))
+        XCTAssertNil(shown(1))
     }
 
     func testTwoScreensWithDifferentScaleUseTheScaleOfTheLockedScreen() throws {

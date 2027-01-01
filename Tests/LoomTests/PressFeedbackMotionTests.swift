@@ -2,15 +2,6 @@ import LoomCore
 import XCTest
 
 final class PressFeedbackMotionTests: XCTestCase {
-    func testPressScaleActiveGuard() throws {
-        let button = try root(#"Button("Go") { }.pressScale(0.95)"#)
-        XCTAssertTrue(LoomPressFeedback.scalesActive(button))
-        let disabled = try root(#"Button("Go") { }.pressScale(0.95).disabled(true)"#)
-        XCTAssertFalse(LoomPressFeedback.scalesActive(disabled))
-        let toggle = try root("state on = false\nToggle($on).pressScale(0.95)")
-        XCTAssertFalse(LoomPressFeedback.scalesActive(toggle))
-    }
-
     func testRippleEligibility() throws {
         let explicit = try root(#"Button("Go") { }.ripple(.accent)"#)
         XCTAssertNotNil(LoomPressFeedback.rippleColor(of: explicit))

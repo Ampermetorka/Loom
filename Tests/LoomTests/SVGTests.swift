@@ -53,7 +53,7 @@ final class SVGTests: XCTestCase {
             content.height = 32
             content.viewBox = [0, 0, 32, 32]
             for _ in 0..<repetitions { content.points += coordinates }
-            content.verbs = [0] + Array(repeating: 1, count: content.pointCount - 1)
+            content.verbs = [0] + Array(repeating: 1, count: content.points.count / 2 - 1)
             content.transforms = [1, negativeZero, 0, 1, -3.25, 0.5]
             content.dashes = [negativeZero, 1.5, 2.25]
             var node = VectorNode()
@@ -104,10 +104,6 @@ final class SVGTests: XCTestCase {
         let svg = "<svg viewBox='0 0 100 100'><rect width='9' height='9' filter='drop-shadow(1 2)'/></svg>"
         var c = try LoomSVG.compile(svg, limits: .app, steps: &steps).vector.content
         XCTAssertEqual(steps, 48)
-        c.transforms = [1, 2, 3, 4, 5, 6]
-        XCTAssertEqual(c.transform(0), CGAffineTransform(a: 1, b: 2, c: 3, d: 4, tx: 5, ty: 6))
-        XCTAssertEqual(c.transform(-1), .identity)
-        XCTAssertEqual(c.transform(1), .identity)
         var g = VectorGradient()
         g.coords = [0, 0, 1, 0]
         g.offsets = [0, 1]

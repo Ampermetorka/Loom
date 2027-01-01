@@ -3,8 +3,6 @@ import Foundation
 public struct LoomCaptureHintPlan: Equatable {
     public static let minimumWidth: CGFloat = 40
     public static let visibleDuration = 2.5
-    public static let fadeIn = 0.15
-    public static let fadeOut = 0.3
 
     public let frame: CGRect
     public let label: CGRect
@@ -17,14 +15,4 @@ public struct LoomCaptureHintPlan: Equatable {
     }
 
     public static func canShow(text: String?, width: CGFloat) -> Bool { text?.isEmpty == false && width > minimumWidth }
-
-    public static func opacity(after elapsed: Double) -> Double {
-        max(0, min(1, elapsed / fadeIn, 1 - (elapsed - visibleDuration) / fadeOut))
-    }
-
-    public static func isVisible(after elapsed: Double) -> Bool { elapsed <= fadeIn || opacity(after: elapsed) > 0 }
-
-    public static func nextFrameDelay(after elapsed: Double) -> Double {
-        opacity(after: elapsed) < 1 || elapsed >= visibleDuration ? 1.0 / 60 : visibleDuration - elapsed
-    }
 }

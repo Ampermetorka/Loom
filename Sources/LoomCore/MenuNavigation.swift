@@ -26,7 +26,6 @@ public struct LoomMenuEntry {
     public var hasSubmenu: Bool { !submenu.isEmpty || loadSubmenu != nil }
 
     package var titleWithoutEmoji: String { title.filter { $0.isASCII || !$0.unicodeScalars.contains(where: \.properties.isEmoji) } }
-    public var searchable: String { titleWithoutEmoji.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) }
 
     public static func purify(_ entries: [LoomMenuEntry]) -> [LoomMenuEntry] {
         var kept: [LoomMenuEntry] = []
@@ -41,11 +40,6 @@ public struct LoomMenuEntry {
 }
 
 public enum LoomMenuNavigation {
-    public static func search(_ entries: [LoomMenuEntry], query: String, enabledOnly: Bool = false) -> Int? {
-        let query = query.lowercased()
-        return entries.firstIndex { $0.selectable && (!enabledOnly || $0.enabled) && $0.searchable.hasPrefix(query) }
-    }
-
     public static func keyEquivalent(_ entries: [LoomMenuEntry], key: String) -> Int? {
         entries.lastIndex { $0.selectable && $0.enabled && $0.key == key }
     }

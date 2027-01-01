@@ -44,12 +44,6 @@ public struct LoomGlassSpecPolicy: Equatable {
         clear = fields?["style"]?.text == "clear"
     }
 
-    public func tint(_ own: [Double]?, base: (_ appearance: String?) -> [Double]?) -> [Double]? {
-        guard own == nil, !clear, var shared = base(appearance), shared.count == 4 else { return own }
-        shared[3] = Double(tintAlpha)
-        return shared
-    }
-
     public enum Tint: Equatable {
         case srgb(CGFloat, CGFloat, CGFloat, CGFloat)
         case themed(ColorRef?, defaultToken: String)

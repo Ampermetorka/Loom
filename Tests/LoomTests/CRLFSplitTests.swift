@@ -18,7 +18,7 @@ final class CRLFSplitTests: XCTestCase {
         let admitted = String(repeating: "\r\n", count: VM.collectionLimit - 1)
         XCTAssertEqual(try split(admitted)?.asList?.count, VM.collectionLimit)
         XCTAssertEqual(try split(admitted + "\r\n"), .null)
-        XCTAssertEqual(try split(String(repeating: "n", count: VM.stringLimit + 1)), .null)
+        XCTAssertEqual(try split(String(repeating: "n", count: (1 << 20) + 1)), .null)
         XCTAssertEqual(try split("a\r\nb", ""), .null)
     }
 }

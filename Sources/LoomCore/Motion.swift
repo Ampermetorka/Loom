@@ -152,11 +152,6 @@ public struct LoomKeyframes: Hashable {
         colors.isEmpty && lists.isEmpty && params.isEmpty && events.isEmpty && copies == nil && values.keys.allSatisfy { ["opacity", "scale", "scaleX", "scaleY", "rotation", "x", "y"].contains($0) }
     }
 
-    public var curve: String {
-        if case let .named(n) = timing { return n }
-        return "bezier"
-    }
-
     public var trackCount: Int { values.count + colors.count + lists.count + params.count }
 
     private static let memoLock = NSLock()

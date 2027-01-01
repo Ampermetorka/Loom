@@ -9,7 +9,7 @@ final class FieldLineTests: XCTestCase {
         XCTAssertEqual((1...4).map { LoomFieldLine.fieldHeight(lines: $0, advance: 16) }, [28, 44, 60, 76])
         XCTAssertEqual(LoomFieldLine.fieldHeight(lines: 1, advance: 13), 28)
         let line = LoomFieldLine(ascent: 14.502, descent: 3.164)
-        XCTAssertEqual([line.baseline, line.height, line.advance, line.rounding], [15, 19, 18, 1])
+        XCTAssertEqual([line.baseline, line.height, line.advance], [15, 19, 18])
     }
 
     #if canImport(AppKit)

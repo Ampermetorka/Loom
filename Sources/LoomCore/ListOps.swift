@@ -150,34 +150,6 @@ public enum LoomListMerge {
         return operations(merged, left[...], 0, places, key, record, patch)
     }
 
-    public static func ops<T>(
-        from result: Result<T>, left: [T], key: (T) -> Value, record: (T) -> Value,
-        patch: ((_ old: T, _ new: T, _ key: Value, _ at: Int) -> LoomListOp?)? = nil
-    ) -> [LoomListOp] {
-        ops(from: result, left: left[...], key: key, record: record, patch: patch)
-    }
-
-    public static func ops<T>(
-        from result: Result<T>, left: ArraySlice<T>, indexOffset: Int = 0, key: (T) -> Value, record: (T) -> Value,
-        patch: ((_ old: T, _ new: T, _ key: Value, _ at: Int) -> LoomListOp?)? = nil
-    ) -> [LoomListOp] {
-        var places: [Int] = []
-        if !result.removed.isEmpty, result.inserted.contains(where: { $0.oldIndex != nil }) {
-            let removed = Set(result.removed)
-            var retained = (0..<left.count).lazy.filter { !removed.contains($0) }.makeIterator()
-            var matched = [Int](repeating: 0, count: left.count - removed.count + result.inserted.count)
-            for (j, _, i) in result.inserted {
-                guard matched.indices.contains(j) else { return [] }
-                matched[j] = i.flatMap { removed.contains($0) ? -2 - $0 : nil } ?? -1
-            }
-            for j in matched.indices where matched[j] == 0 { matched[j] = retained.next() ?? -1 }
-            var scratch = [Int](repeating: 0, count: left.count)
-            places = [Int](repeating: -1, count: matched.count * 2)
-            _ = loom_list_merge(&matched, matched.count, &scratch, scratch.count, &places, places.count)
-        }
-        return operations(result, left, indexOffset, places, key, record, patch)
-    }
-
     @inlinable
     static func operations<T>(
         _ merged: Result<T>, _ left: ArraySlice<T>, _ offset: Int, _ places: [Int],

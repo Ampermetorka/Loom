@@ -1,6 +1,6 @@
 import Foundation
 
-public struct LoomScreenHeader: Codable, Equatable {
+public struct LoomScreenHeader: Decodable, Equatable {
     public let id: String
     public let requires: [String]
     public let libraries: [String]
@@ -25,13 +25,6 @@ public struct LoomScreenHeader: Codable, Equatable {
                       libraries: values.decodeIfPresent([String].self, forKey: .libraries) ?? [])
     }
 
-    public func encode(to encoder: Encoder) throws {
-        var values = encoder.container(keyedBy: CodingKeys.self)
-        try values.encode(id, forKey: .id)
-        if !requires.isEmpty { try values.encode(requires, forKey: .requires) }
-        if !libraries.isEmpty { try values.encode(libraries, forKey: .libraries) }
-    }
-
     public var requiresAccount: Bool { requires.contains("account") }
 
     public func isSatisfied(hasAccount: Bool, state: [String: Value]) -> Bool {
@@ -39,12 +32,6 @@ public struct LoomScreenHeader: Codable, Equatable {
     }
 
     public static let manifestName = "screens.json"
-
-    public static func manifest(_ headers: [LoomScreenHeader]) throws -> Data {
-        let encoder = JSONEncoder()
-        if #available(macOS 10.13, iOS 11, tvOS 11, watchOS 4, *) { encoder.outputFormatting = .sortedKeys }
-        return try encoder.encode(headers.sorted { $0.id < $1.id })
-    }
 
     public static func headers(manifest: Data) throws -> [LoomScreenHeader] {
         try JSONDecoder().decode([LoomScreenHeader].self, from: manifest)

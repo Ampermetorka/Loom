@@ -10,8 +10,4 @@ public enum LoomSlideMotion {
     public static func curve(over duration: Double) -> LoomCurve {
         LoomCurve(kind: .spring(mass: mass, stiffness: stiffness, damping: damping, springDuration: springDuration), duration: duration, delay: 0)
     }
-
-    public static func duration(ofPages pages: Bool) -> Double {
-        pages ? LoomPagingState.settleDuration : stripDuration
-    }
 }

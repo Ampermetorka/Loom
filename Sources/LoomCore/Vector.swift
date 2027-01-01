@@ -14,7 +14,6 @@ public struct VectorLimits: Hashable {
     public var maxUseDepth: Int
 
     public static let app = VectorLimits(maxNodes: 50_000, maxPoints: 1_000_000, maxStops: 256, maxDepth: 48, maxGradients: 4_096, maxClips: 4_096, maxDash: 32, maxSourceBytes: 8 << 20, maxUseDepth: 8)
-    public static let untrusted = VectorLimits(maxNodes: 2_000, maxPoints: 40_000, maxStops: 32, maxDepth: 24, maxGradients: 256, maxClips: 128, maxDash: 16, maxSourceBytes: 256 << 10, maxUseDepth: 4)
     public static let skinIcon = VectorLimits(maxNodes: 256, maxPoints: 8_192, maxStops: 16, maxDepth: 12, maxGradients: 16, maxClips: 16, maxDash: 8, maxSourceBytes: 32 << 10, maxUseDepth: 2)
 }
 
@@ -23,8 +22,6 @@ public enum VectorPaint: Hashable {
     case color(UInt32)
     case current
     case gradient(Int32)
-
-    public var isNone: Bool { if case .none = self { return true } else { return false } }
 }
 
 public struct VectorNode: Hashable {
@@ -91,15 +88,6 @@ public struct VectorContent: Hashable {
     public var effects: [VectorEffect] = []
 
     public init() {}
-
-    public var pointCount: Int { points.count / 2 }
-
-    public func transform(_ index: Int32) -> CGAffineTransform {
-        let i = Int(index) * 6
-        guard index >= 0, i + 6 <= transforms.count else { return .identity }
-        let t = transforms
-        return CGAffineTransform(a: CGFloat(t[i]), b: CGFloat(t[i + 1]), c: CGFloat(t[i + 2]), d: CGFloat(t[i + 3]), tx: CGFloat(t[i + 4]), ty: CGFloat(t[i + 5]))
-    }
 }
 
 public final class LoomVector: Hashable {

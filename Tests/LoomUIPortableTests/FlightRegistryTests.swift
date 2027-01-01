@@ -159,12 +159,6 @@ final class FlightRegistryTests: XCTestCase {
                                        .init(keyPath: "transform.scale", to: 0.1, curve: LoomCurve(kind: spring, duration: 0.3, delay: 0))])
         XCTAssertEqual(shrink.span, 0.3)
         XCTAssertEqual(LoomFlightDrop(fadeDuration: 0.4).span, 0.4, "the snapshot stays until its fade is over")
-        XCTAssertEqual(LoomFlightDrop.fade.look(at: 0.075).opacity, 0.5, accuracy: 1e-3)
-        XCTAssertEqual(LoomFlightDrop.fade.look(at: 0.075).scale, 1)
-        XCTAssertEqual(LoomFlightDrop.fade.look(at: 1).opacity, 0)
-        XCTAssertEqual(shrink.look(at: 0).scale, 1)
-        XCTAssertGreaterThan(shrink.look(at: 0.1).scale, shrink.look(at: 0.2).scale)
-        XCTAssertEqual(shrink.look(at: 1).scale, 0.1, accuracy: 0.01)
         XCTAssertEqual(LoomFlightDrop(duration: 0, fadeDuration: -1).tracks.map(\.curve.duration), [0.01])
     }
 

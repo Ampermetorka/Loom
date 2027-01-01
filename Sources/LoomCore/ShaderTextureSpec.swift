@@ -1,9 +1,6 @@
 import Foundation
 
 public struct LoomShaderTextureSpec: Equatable {
-    public static let sideLimit = LoomTexturePixels.shaderSideLimit
-    public static let pixelLimit = LoomTexturePixels.shaderPixelLimit
-
     public enum Source: Hashable {
         case asset(String)
         case noise(UInt32, Int, Int)
@@ -26,11 +23,6 @@ public struct LoomShaderTextureSpec: Equatable {
     public let columns: Int
     public let rows: Int
     public var mipmapped: Bool { filter == .trilinear }
-    public var linear: Bool { filter != .nearest }
-    public var asset: String? {
-        guard case let .asset(name) = source else { return nil }
-        return name
-    }
 
     public init?(_ value: Value) {
         guard case let .record(fields) = value else { return nil }

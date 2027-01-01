@@ -80,11 +80,4 @@ public enum LoomLinearGray {
         }
         return lines
     }
-
-    public static func rgba(_ color: UInt32) -> UInt32 {
-        let r = UInt8(color >> 24), g = UInt8(color >> 16 & 0xff), b = UInt8(color >> 8 & 0xff)
-        guard r != g || g != b else { return color }
-        let shade = UInt32(gray(r, g, b, 255))
-        return shade << 24 | shade << 16 | shade << 8 | color & 0xff
-    }
 }

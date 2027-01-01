@@ -25,13 +25,6 @@ public struct LoomFlightDrop {
     }
 
     public var span: Double { max(max(0.01, duration), max(0.01, fadeDuration)) }
-
-    public func look(at elapsed: Double) -> (opacity: Double, scale: Double) {
-        guard elapsed.isFinite else { return (0, 0) }
-        let fade = LoomCurve(kind: curveKind, duration: max(0.01, fadeDuration), delay: 0).progress(at: elapsed)
-        let zoom = scale != 1 ? max(0, 1 + (scale - 1) * LoomCurve(kind: curveKind, duration: max(0.01, duration), delay: 0).progress(at: elapsed)) : 1
-        return (min(1, max(0, 1 - fade)), zoom)
-    }
 }
 
 extension Element {
