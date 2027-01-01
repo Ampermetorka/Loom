@@ -28,6 +28,132 @@ fn last_range(source: &str, text: &str) -> std::ops::Range<usize> {
 }
 
 #[test]
+fn token_kinds_match_the_source_and_an_unfinished_string_keeps_tokens() {
+    let source = "// hi\nstate on = true\nVStack { Text(\"a\").color(.accent); Toggle(isOn: $on) }";
+    let found = tokens(source);
+    let length = units(source);
+    assert!(length > 0);
+    assert!(found.iter().all(|t| t.range.max() <= length));
+    for (word, kind) in [
+        ("// hi", Kind::Comment),
+        ("state", Kind::Keyword),
+        ("VStack", Kind::View),
+        ("\"a\"", Kind::String),
+        ("accent", Kind::EnumCase),
+        ("on", Kind::Identifier),
+    ] {
+        let range = NsRange::new(units(&source[..source.find(word).unwrap()]), units(word));
+        let token = found.iter().find(|t| t.range == range);
+        assert_eq!(token.map(|t| t.kind), Some(kind), "{word}");
+    }
+    assert!(!tokens("Text(\"unterminated").is_empty());
+}
+
+#[test]
+fn async_actions_highlight_their_keywords() {
+    let source = r#"import time
+async func step() {
+    try {
+        let ok = await time.sleep(50)
+        return ok
+    } catch err {
+        return false
+    }
+}
+exclusive on go() {
+    await step()
+}
+Text("ok")"#;
+    let found = tokens(source);
+    let length = units(source);
+    assert!(found.iter().all(|t| t.range.max() <= length));
+    for word in ["async", "await", "try", "catch", "exclusive"] {
+        let range = NsRange::new(units(&source[..source.find(word).unwrap()]), units(word));
+        let token = found.iter().find(|t| t.range == range);
+        assert_eq!(token.map(|t| t.kind), Some(Kind::Keyword), "{word}");
+    }
+}
+
+#[test]
+fn highlight_keeps_utf16_units_and_recovers_past_an_open_quote() {
+    let found = tokens("Text(\"🦆\")\n/* ok */\n\"oops\n$state");
+    assert!(found.iter().any(|t| t.kind == Kind::String && t.range == NsRange::new(5, 4)));
+    assert!(found.iter().any(|t| t.kind == Kind::Comment && t.range == NsRange::new(11, 8)));
+    let last = found.last().unwrap();
+    assert_eq!((last.kind, last.range), (Kind::Binding, NsRange::new(27, 5)));
+}
+
+#[test]
+fn random_sources_tokenize_without_panicking() {
+    let pieces = [
+        "VStack",
+        "HStack",
+        "Text",
+        "Button",
+        "Toggle",
+        "List",
+        "for",
+        "in",
+        "if",
+        "else",
+        "state",
+        "component",
+        "x",
+        "y",
+        "=",
+        "{",
+        "}",
+        "(",
+        ")",
+        "[",
+        "]",
+        ",",
+        ":",
+        ".",
+        "$",
+        "\"s\"",
+        "\"\\(x)\"",
+        "1",
+        "2.5",
+        "+",
+        "-",
+        "*",
+        "/",
+        "%",
+        "&&",
+        "||",
+        "!",
+        "?",
+        "??",
+        "==",
+        "padding",
+        "color",
+        "emit",
+        "content",
+        "key",
+        "\n",
+        " ",
+    ];
+    let mut state = 0xd1b5_4a32_d192_ed03_u64;
+    let mut below = |n: usize| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state % n as u64) as usize
+    };
+    for _ in 0..20_000 {
+        let mut source = String::new();
+        for _ in 0..1 + below(40) {
+            source.push_str(pieces[below(pieces.len())]);
+            source.push(' ');
+        }
+        let _prelude = below(4);
+        let _ = tokens(&source);
+        let _cursor = below(units(&source) + 1);
+    }
+}
+
+#[test]
 fn string_token_kinds_keep_escapes_and_literal_interpolation_markers() {
     let cases = [
         (r#""🌙 é \\(name)""#, Kind::String),

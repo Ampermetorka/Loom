@@ -1,13 +1,5 @@
 import Foundation
 
-public struct LoomToken: Equatable {
-    public enum Kind: UInt32 {
-        case keyword, view, identifier, number, string, symbol, comment, enumCase, binding, interpolation
-    }
-    public let kind: Kind
-    public let range: NSRange
-}
-
 public struct LoomDiagnostic: Equatable {
     public let message: String
     public let line, column: Int

@@ -58,18 +58,6 @@ fn fixture_reply(data: &[u8]) -> Option<Value> {
     })?
 }
 
-pub(crate) fn highlight(_: u64, input: &[u8]) -> LoomBridgeAnswer {
-    bytes(|| {
-        let mut data = Vec::new();
-        for token in loom_code_editor::syntax_tokens(str::from_utf8(input).ok()?) {
-            for n in [token.kind as usize, token.range.location, token.range.length] {
-                data.extend_from_slice(&u32::try_from(n).ok()?.to_le_bytes());
-            }
-        }
-        Some(data)
-    })
-}
-
 pub(crate) fn request(input: &[u8], ask: Ask<'_>) -> LoomBridgeAnswer {
     if let Some(input) = input.strip_prefix(&[0]) {
         return bytes(|| editor::query(input, ask));
@@ -256,18 +244,6 @@ mod tests {
         let data = crate::find::<Vec<u8>>(answer.id).unwrap();
         assert!(crate::free(answer.id));
         (*data).clone()
-    }
-
-    #[test]
-    fn highlight_keeps_utf16_units_and_recovers_past_an_open_quote() {
-        let input = "Text(\"🦆\")\n/* ok */\n\"oops\n$state".as_bytes();
-        let data = result(highlight(0, input));
-        let words: Vec<_> = data.as_chunks::<4>().0.iter().copied().map(u32::from_le_bytes).collect();
-        let tokens: Vec<_> = words.as_chunks::<3>().0.iter().map(|&[kind, offset, length]| (kind, offset, length)).collect();
-        assert!(tokens.contains(&(4, 5, 4)));
-        assert!(tokens.contains(&(6, 11, 8)));
-        assert_eq!(tokens.last(), Some(&(8, 27, 5)));
-        assert_eq!(highlight(0, &[255]), crate::REFUSED_ANSWER);
     }
 
     #[test]
