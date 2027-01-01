@@ -218,7 +218,7 @@ fn each_tag(text: &str, kinds: LinkKinds, mut found: impl FnMut(Range<usize>)) {
         let is_apart = last == '\0' || last.is_whitespace();
         is_path = !is_apart && is_path
             || letter == '/' && is_word_part(last)
-            || matches!(letter, '.' | '~') && last != '.' && !is_word_part(last);
+            || matches!(letter, '.' | '~') && last != '.' && !is_word_part(last) && !(letter == '.' && name.starts_with(".."));
         let may_start = letter == '/' && kinds.commands && !is_apart && !is_path;
         let command = (may_start && !matches!(last, '/' | '<' | '>') && !ends_with_drive(&text[..at]))
             .then(|| command_length(name))

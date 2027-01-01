@@ -134,6 +134,13 @@ fn commands_start_after_punctuation_and_emoji() {
 }
 
 #[test]
+fn an_ellipsis_before_a_command_is_not_a_relative_path() {
+    check(TAGS, "Wait ...👉/start@my_bot", &["/start@my_bot"]);
+    check(TAGS, "...(/help) .../next", &["/help", "/next"]);
+    check(TAGS, "./run ../run ~/run ./src/(auth)/login", &[]);
+}
+
+#[test]
 fn commands_after_punctuation_follow_the_rules_of_the_server() {
     let commands = LinkKinds { commands: true, ..NONE };
     for before in ["a", "é", "e\u{301}", "中", "7", "½", "_", "<", ">", "/", "a\u{200b}"] {
