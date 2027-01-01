@@ -112,6 +112,19 @@ pub(crate) fn evaluate_checked(
                     fields.iter().map(|(k, _)| k.as_ref()).collect::<Vec<_>>().join(", ")
                 )));
             }
+            if let Expr::Field(inner, part, _) = &**base
+                && part == "frame"
+                && let Expr::Call(name, items, _) = &**inner
+                && name == "element"
+                && let Some(fields) = v.as_record()
+                && fields.get(k).is_none()
+            {
+                let id = items.first().and_then(|e| eval(e).ok()).unwrap_or_default().text();
+                return Err(EvaluationError::Message(format!(
+                    "element(\"{id}\").frame has no {k}; it has {}",
+                    fields.iter().map(|(k, _)| k.as_ref()).collect::<Vec<_>>().join(", ")
+                )));
+            }
             if let Some(r) = v.as_record() {
                 return Ok(r.get(k).cloned().unwrap_or_default());
             }
