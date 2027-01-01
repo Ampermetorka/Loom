@@ -3,7 +3,7 @@ use super::{
     pickers::ColorTouch,
     segments::Touch,
     Point,
-    gesture::{DragGesture, DragReport, DragShape, FingerDrag, FingerEvent, FingerStep, Reach},
+    gesture::{DragButton, DragGesture, DragReport, DragShape, FingerDrag, FingerEvent, FingerStep, Reach},
     hit::{Hit, HitNode, HitTree, HitWalk, NativeCover},
     keyboard::{FocusOrder, KeyResult, focused_key, scroll_step},
     links::LinkPress,
@@ -116,6 +116,7 @@ pub struct Target {
     pub has_swipe_handlers: Option<bool>,
     pub has_scroll_handlers: Option<bool>,
     pub on_drag: Option<ActionId>,
+    pub reads_drag_button: bool,
     pub on_press: Option<ActionId>,
     pub on_double_tap: Option<ActionId>,
     pub on_magnify: Option<ActionId>,
@@ -366,6 +367,10 @@ pub enum Input<'a> {
     ForgetScrub,
     RepeatsKey,
     DragBegin {
+        point: Point,
+    },
+    /// The right button went down. A menu on the way takes the press first.
+    RightDragBegin {
         point: Point,
     },
     DragMove {
@@ -738,6 +743,8 @@ pub struct Controls {
     wheel_phased: bool,
     host_wheel: bool,
     handler_glide: Option<Point>,
+    wheel_heard: Option<crate::identity::InstanceId>,
+    wheel_left: Vec<crate::identity::InstanceId>,
     pub(super) glide: Option<super::edge::Glide>,
     view_swipe: Option<(u32, f64)>,
     row_swipe: Option<super::reveal::Gesture>,
@@ -1018,6 +1025,26 @@ impl Controls {
         self.drag_origin = None;
     }
 
+    /// Forgets the handler that left a wheel event, so the same event finds the next one around it.
+    /// A gesture is left only by its first event.
+    pub(crate) fn leave_wheel(&mut self, kept: &mut Vec<Change>) -> bool {
+        let is_start = |change: &Change| matches!(change, Change::Wheel { phase: Phase::None | Phase::Began, momentum: Phase::None, .. });
+        let Some(handler) = self.wheel_heard.take().filter(|_| self.changes.iter().any(is_start)) else { return false };
+        self.wheel_left.push(handler);
+        self.scroll = Default::default();
+        kept.extend(self.changes.drain(..).filter(|change| !matches!(change, Change::Wheel { .. } | Change::Consumed)));
+        true
+    }
+
+    pub(crate) fn end_leaving(&mut self, mut kept: Vec<Change>) {
+        if self.wheel_left.is_empty() {
+            return;
+        }
+        self.wheel_left.clear();
+        kept.append(&mut self.changes);
+        self.changes = kept;
+    }
+
     pub(crate) fn holds_link(&self) -> bool {
         self.links.takes_press()
     }
@@ -1069,6 +1096,40 @@ impl Controls {
     fn drag_hit(&mut self, scene: &Scene<'_>, point: Point) -> Option<Hit> {
         let hit = self.hit(scene, point, |_, t| t.on_drag.is_some() && !t.control.disabled)?;
         (!self.yields(scene, hit.instance, point, false)).then_some(hit)
+    }
+
+    pub(crate) fn is_right_dragged(&self) -> bool {
+        self.drag.as_ref().or(self.removed_drag.as_ref()).is_some_and(|drag| drag.button == Some(DragButton::Right))
+    }
+
+    fn right_drag_hit(&mut self, scene: &Scene<'_>, point: Point) -> Option<Hit> {
+        let hit = self.hit(scene, point, |_, t| {
+            !t.control.disabled && (t.on_menu.is_some() || t.on_drag.is_some() && t.reads_drag_button)
+        })?;
+        (scene.targets[hit.instance as usize].on_menu.is_none() && !self.yields(scene, hit.instance, point, false)).then_some(hit)
+    }
+
+    fn begin_drag(&mut self, scene: &Scene<'_>, point: Point, time: f64, button: DragButton) -> bool {
+        let current = self.drag.as_ref().or(self.removed_drag.as_ref());
+        if current.is_some_and(|drag| (drag.button == Some(DragButton::Right)) != (button == DragButton::Right) && (drag.active || button == DragButton::Right)) {
+            return false;
+        }
+        self.forget_drag();
+        let hit = match button {
+            DragButton::Left => self.drag_hit(scene, point),
+            DragButton::Right => self.right_drag_hit(scene, point),
+        };
+        let Some(hit) = hit else { return false };
+        if pressed(&mut self.walk, scene, point).is_some_and(|p| scene.targets[p.instance as usize].keeps_drag()) {
+            return false;
+        }
+        let mut drag = DragGesture::new(hit.instance, point, hit.point, Some(time));
+        drag.shape = scene.drag_shape(hit.instance);
+        drag.origin_shape = drag.shape;
+        drag.button = scene.targets[hit.instance as usize].reads_drag_button.then_some(button);
+        self.drag_origin = Some(scene.origin_state(hit.instance, point, hit.point));
+        self.drag = Some(drag);
+        true
     }
 
     pub(crate) fn finger_targets(&mut self, scene: &Scene<'_>, point: Point, in_scroll: bool, session: &crate::session::Session<'_>) -> super::gesture::Targets {
@@ -1220,7 +1281,9 @@ impl Controls {
                     }
                 }
                 Input::ContextMenu { point, segments } => {
-                    if let Some(hit) = self.menu_hit(scene, point) {
+                    if self.begin_drag(scene, point, input.time, DragButton::Right) {
+                        self.changes.push(Change::Consumed);
+                    } else if let Some(hit) = self.menu_hit(scene, point) {
                         let t = scene.targets[hit.instance as usize];
                         if let Some(action) = t.on_menu {
                             let segment = match segments.filter(|(id, ..)| *id == hit.instance) {
@@ -1246,6 +1309,9 @@ impl Controls {
                 }
                 Input::Press { point } | Input::ClickPress { point, .. } => {
                     self.cancel_tracking(scene);
+                    if self.drag.as_ref().is_some_and(|drag| drag.button == Some(DragButton::Right) && !drag.active) {
+                        self.forget_drag();
+                    }
                     if self.press_bar(scene, point, input.time) {
                         continue;
                     }
@@ -1634,15 +1700,11 @@ impl Controls {
                     });
                 }
                 Input::DragBegin { point } => {
-                    self.forget_drag();
-                    if let Some(hit) = self.drag_hit(scene, point)
-                        && !pressed(&mut self.walk, scene, point).is_some_and(|p| scene.targets[p.instance as usize].keeps_drag())
-                    {
-                        let mut drag = DragGesture::new(hit.instance, point, hit.point, Some(input.time));
-                        drag.shape = scene.drag_shape(hit.instance);
-                        drag.origin_shape = drag.shape;
-                        self.drag_origin = Some(scene.origin_state(hit.instance, point, hit.point));
-                        self.drag = Some(drag);
+                    self.begin_drag(scene, point, input.time, DragButton::Left);
+                }
+                Input::RightDragBegin { point } => {
+                    if self.begin_drag(scene, point, input.time, DragButton::Right) {
+                        self.changes.push(Change::Consumed);
                     }
                 }
                 Input::DragMove {
@@ -2108,6 +2170,7 @@ impl Controls {
                                 && let Some(action) = t.on_scroll
                             {
                                 self.glide = None;
+                                self.wheel_heard = Some(t.identity);
                                 let Some(mut local) =
                                     self.walk
                                         .local_point(&scene.tree, scene.root, instance, point)
@@ -3082,11 +3145,12 @@ impl Controls {
         {
             return None;
         }
-        self.hit(scene, point, |_, t| {
-            t.on_scroll.is_some() && !t.control.disabled
-        })
-        .filter(|h| !self.yields(scene, h.instance, point, true))
-        .map(|h| h.instance)
+        let left = std::mem::take(&mut self.wheel_left);
+        let hit = self.hit(scene, point, |_, t| {
+            t.on_scroll.is_some() && !t.control.disabled && !left.contains(&t.identity)
+        });
+        self.wheel_left = left;
+        hit.filter(|h| !self.yields(scene, h.instance, point, true)).map(|h| h.instance)
     }
 
     pub(crate) fn wheel_blocked(&mut self, scene: &Scene<'_>, point: Point) -> bool {

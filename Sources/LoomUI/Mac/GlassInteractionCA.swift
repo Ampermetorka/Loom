@@ -6,10 +6,6 @@ struct LoomGlassPlacementMotion {
     var start: CFTimeInterval { interval.start }
     let timing: CAMediaTimingFunction
 
-    static func recordInstallation(of animation: CAAnimation, at time: CFTimeInterval) {
-        animation.setValue(time, forKey: LoomGlassPlacementScanPolicy.installationKey)
-    }
-
     static func geometry(_ animation: CAAnimation) -> CABasicAnimation? {
         LoomGlassPlacementScanPolicy.geometry(animation, children: (animation as? CAAnimationGroup).map { $0.animations ?? [] },
                                               basic: { $0 as? CABasicAnimation }, path: { $0.keyPath })

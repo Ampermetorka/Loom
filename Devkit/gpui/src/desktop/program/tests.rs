@@ -323,6 +323,39 @@ fn a_press_that_moves_three_points_is_a_drag() {
 }
 
 #[test]
+fn the_right_button_drags_a_view_that_reads_the_button_and_opens_the_menu_beside_it() {
+    let source = r#"
+        ZStack(alignment: .topLeading) {
+            Rect().frame(width: 100, height: 60).onDrag { emit("drag", "\(button) \(dx) \(ended)") }
+        }
+        .frame(width: 200, height: 60, alignment: .topLeading).onMenu { emit("menu") }
+    "#;
+    let right = |page: &Page, kind: u32, x: f32| {
+        let (button, position, modifiers) = (MouseButton::Right, at(x, 20.), Modifiers::default());
+        page.input(match kind {
+            0 => PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: Some(button), modifiers }),
+            1 => PlatformInput::MouseDown(MouseDownEvent { button, position, modifiers, click_count: 1, first_mouse: false }),
+            _ => PlatformInput::MouseUp(MouseUpEvent { button, position, modifiers, click_count: 1 }),
+        });
+    };
+    type Step<'a> = &'a dyn Fn(&Page);
+    let [begin, moves, ends] = [(1, 30.), (0, 50.), (2, 250.)].map(|(kind, x)| move |page: &Page| right(page, kind, x));
+    let (lost, unfocused) = (|page: &Page| mouse_at(page, 60., 20., false), |page: &Page| page.pointer(4, [0.; 2], 0, 0, 0));
+    let beside = |page: &Page| right(page, 1, 150.);
+    let cases: [(&[Step], &[&str]); 5] = [
+        (&[&begin, &moves, &ends], &[r#"drag Text("right 20 false")"#, r#"drag Text("right 220 true")"#]),
+        (&[&begin, &|page| right(page, 2, 30.)], &[]),
+        (&[&begin, &moves, &lost], &[r#"drag Text("right 20 false")"#, r#"drag Text("right 30 true")"#]),
+        (&[&begin, &moves, &unfocused, &moves, &ends], &[r#"drag Text("right 20 false")"#, r#"drag Text("right 20 true")"#]),
+        (&[&beside], &["menu"]),
+    ];
+    for (index, (steps, wanted)) in cases.into_iter().enumerate() {
+        let (heard, _) = film(source, [200., 60.], |frame, page| steps.get(frame as usize).inspect(|step| step(page)).is_some());
+        assert_eq!(heard, wanted, "{index}");
+    }
+}
+
+#[test]
 fn a_view_that_goes_away_under_a_press_hears_it_before_the_button_is_released() {
     let source = r#"
         state shown = true

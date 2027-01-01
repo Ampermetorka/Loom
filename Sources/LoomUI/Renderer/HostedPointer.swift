@@ -161,6 +161,29 @@ extension Screen {
         parent?.underPointer.filter { $0 !== self }.forEach { $0.painter.selection = nil }
         return true
     }
+
+    private static weak var rightDragged: Screen?
+
+    func startsRightDrag(at p: CGPoint) -> Bool {
+        let begin: [Value] = [.int(17), .double(p.x), .double(p.y), .bool(true)]
+        guard LoomHostPointerButtons.pressed & 1 == 0, pagePointer(begin, p, 0) == true else { return false }
+        hideTooltips()
+        (Self.rightDragged, gestures.pressedPoint) = (self, p)
+        return true
+    }
+
+    static func followsRightDrag(_ kind: UInt32, _ p: CGPoint, button: UInt32, modifiers: UInt32) -> Bool {
+        guard let screen = rightDragged, kind == 0 && button != 1 || kind == 2 && button == 1 || kind == 4 else { return false }
+        let ends = kind != 0 || button == 0, at = kind == 4 ? screen.gestures.pressedPoint : screen.fromWindow(p)
+        (rightDragged, screen.gestures.pressedPoint) = (ends ? nil : screen, at)
+        let flags = Int(pointerModifiers(modifiers).rawValue)
+        _ = screen.pagePointer([.int(ends ? 19 : 18), .double(at.x), .double(at.y), .double(screen.dragThreshold), .int(flags)], at, modifiers)
+        return !ends
+    }
+
+    private func fromWindow(_ p: CGPoint) -> CGPoint {
+        parent.map { local($0.fromWindow(p)) } ?? hostingView?.convert(p, from: nil) ?? p
+    }
 }
 
 extension Screen {

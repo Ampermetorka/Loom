@@ -325,6 +325,7 @@ fn control_prop_key(key: u16) -> bool {
             | 284
             | 287..=289
             | 291
+            | 296
     )
 }
 
@@ -898,6 +899,7 @@ fn read_properties_iter<'a>(
             284 => target.checks_window = v == Value::Null || values.truth(v)?,
             287 => target.morph_radius = read_morph_radius(values, v)?,
             289 => target.hover_point = values.truth(v)?,
+            296 => target.reads_drag_button = values.truth(v)?,
             291 => target.content_type = TextContentType::parse(&values.text(v)?),
             _ => (),
         }

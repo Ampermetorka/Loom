@@ -1340,6 +1340,7 @@ pub(super) fn modifiers_type() -> LoomType {
 pub(super) fn point_names(key: PropKey) -> &'static [&'static str] {
     match key {
         PropKey::OnHover => &["x", "y"],
+        PropKey::OnDrag => &["button"],
         PropKey::OnMenu => &["x", "y", "rootX", "rootY", "segment"],
         PropKey::OnTap => &["x", "y", "rootX", "rootY", "modifiers"],
         _ => &[],
@@ -1375,6 +1376,7 @@ fn event_value_name(key: PropKey, name: &str) -> Option<&'static str> {
         "value" if key == PropKey::OnScrub => Some("double"),
         "url" | "action" | "direction" | "text" | "phase" | "momentumPhase" | "pasteboard" => Some("string"),
         "id" if key == PropKey::OnTextAction => Some("string"),
+        "button" if key == PropKey::OnDrag => Some("string"),
         "from" | "to" | "index" | "segment" => Some("int"),
         "landing" if key == PropKey::OnFlight => Some("record"),
         _ => None,

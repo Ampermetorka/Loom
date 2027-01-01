@@ -16,6 +16,7 @@ fn kinds_and_properties_have_the_names_of_the_language() {
         PropKey::MenuPoint,
         PropKey::TapPoint,
         PropKey::HoverPoint,
+        PropKey::DragButton,
         PropKey::RowHeight,
         PropKey::ChangeOf,
         PropKey::OnChangeOf,

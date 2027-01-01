@@ -46,7 +46,7 @@ fn modifiers(flags: u32) -> Input<'static> {
     Input::List(&ALL[key][..key.count_ones() as usize])
 }
 
-fn drag_arguments(r: super::gesture::DragReport) -> [Input<'static>; 9] {
+fn drag_arguments(r: super::gesture::DragReport) -> [Input<'static>; 10] {
     use Input::{Bool, Double};
     [
         Double(r.translation.x),
@@ -58,6 +58,7 @@ fn drag_arguments(r: super::gesture::DragReport) -> [Input<'static>; 9] {
         Double(r.velocity.y),
         Bool(r.began),
         modifiers(r.modifiers),
+        r.button.map_or(Input::Null, |button| Input::Text(button.name())),
     ]
 }
 
@@ -642,7 +643,7 @@ impl Actions {
                     instance,
                     74,
                     action,
-                    &drag_arguments(r),
+                    &drag_arguments(r)[..r.argument_count()],
                 )?,
                 Change::Wheel {
                     instance,
@@ -710,7 +711,7 @@ impl Actions {
                 Change::LeavePressed(local) => self.calls.push(Call::LeavePressed(local)),
                 Change::LeaveDragged(report) => {
                     let start = self.arguments.len();
-                    self.arguments.extend(drag_arguments(report));
+                    self.arguments.extend_from_slice(&drag_arguments(report)[..report.argument_count()]);
                     self.calls.push(Call::LeaveDragged(start..self.arguments.len(), report.ended));
                 }
                 Change::LeavePinch {

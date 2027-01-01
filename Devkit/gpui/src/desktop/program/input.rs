@@ -402,7 +402,14 @@ impl Page {
                     self.edit(&[Input::Int(typing::DRAG), x, y, Input::Bool(is_shifted)]);
                 }
             }
+            (0, 2..) | (2, 1) if self.is_right_dragged() => {
+                hands.pointer.set(Some(at));
+                self.drag_right(if kind == 0 { control::DRAG_MOVE } else { control::DRAG_END }, at, modifiers);
+            }
             (0, _) => {
+                if button == 0 && self.is_right_dragged() {
+                    self.drag_right(control::DRAG_END, at, modifiers);
+                }
                 hands.pointer.set(Some(at));
                 self.touch(at, modifiers, &[Input::Int(control::HOVER), x, y, Input::Null, Input::Bool(false)]);
             }
@@ -426,11 +433,23 @@ impl Page {
                 self.give([0.; 2], 0, None, &[Input::List(&[Input::Int(control::HOVER)]), Input::List(&[Input::Int(control::HOVER), Input::Null])]);
             }
             (4, _) => {
+                if let Some(at) = hands.pointer.get().filter(|_| self.is_right_dragged()) {
+                    self.drag_right(control::DRAG_END, at, modifiers);
+                }
                 hands.is_pressed.set(false);
                 self.touch([0.; 2], 0, &[Input::Int(control::CANCEL_PRESS), Input::Bool(true)]);
             }
             _ => (),
         }
+    }
+
+    fn is_right_dragged(&self) -> bool {
+        self.with(|page| page.is_right_dragged()) == Some(true)
+    }
+
+    fn drag_right(&self, kind: i64, at: [f64; 2], modifiers: u32) {
+        let [x, y] = point(at);
+        self.touch(at, modifiers, &[Input::Int(kind), x, y, Input::Double(PressTravel::DRAG_THRESHOLD), Input::Int(flags(modifiers))]);
     }
 
     fn play_key(&self, name: &str, modifiers: u32) -> Option<bool> {

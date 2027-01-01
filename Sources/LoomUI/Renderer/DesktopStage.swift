@@ -2333,6 +2333,7 @@ public final class DesktopStage: LoomWindowSystem {
     public func takesMouse(_ kind: UInt32, _ p: CGPoint, button: UInt32, clicks: UInt32 = 1, modifiers: UInt32 = 0) -> Bool {
         if kind == 1 && !tracks.isEmpty { LoomHostMotion.advance(to: LoomHostMotion.now()) }
         moves += kind == 1 ? 1 : 0
+        if kind != 1, Screen.followsRightDrag(kind, p, button: button, modifiers: modifiers) { return true }
         if kind == 1 { LoomPresentedWindow.presenter?.becameKey(window) }
         if let pane = pressedPane, !pane.isReachable { pressedPane = nil }
         let showsMenu = screen.showsMenu
@@ -2438,6 +2439,7 @@ public final class DesktopStage: LoomWindowSystem {
 
     public func settlePress() {
         (pressedPane, menuPresses, dismissedMenu) = (nil, [], [])
+        _ = Screen.followsRightDrag(4, .zero, button: 1, modifiers: 0)
         LoomView.cancelOpeningPress()
         if window.isPressingText, !window.cancelTextDrag() { _ = window.send(Input(.primaryUp, in: window, at: window.mouseLocationOutsideOfEventStream)) }
     }

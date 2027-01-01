@@ -52,11 +52,6 @@ public extension LoomView {
         return element(id: id)
     }
     func clearTextSelection(inID id: String) { if let item = pageElement(id: id) { clearTextSelection(in: item) } }
-    @discardableResult func setTextSelection(id: String, _ range: NSRange) -> Bool {
-        guard let item = pageElement(id: id) else { return false }
-        setTextSelection(item, range)
-        return true
-    }
     func shownOpacity(id: String) -> Double? {
         #if os(macOS) && !LOOM_PORTABLE
         if rustPage?.isLive == true {
@@ -359,7 +354,6 @@ public extension LoomPageView {
     }
     var pageEnvironment: LoomEnvironment? { rowSession?.environment }
     func publish(_ name: String, _ value: Value) { rowSession?.publish(name, value) }
-    func pageValue(_ name: String) -> Value? { rowSession?.value(of: name) }
     var isHandlingDirectInput: Bool { rowSession?.isHandlingDirectInput == true }
     func stopSources() { rowSession?.stopSources() }
     func cancelScheduledActions() { rowSession?.cancelScheduledActions() }

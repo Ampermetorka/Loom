@@ -24,6 +24,7 @@ pub mod control {
     pub const PINCH: i64 = 16;
     pub const DRAG_BEGIN: i64 = 17;
     pub const DRAG_MOVE: i64 = 18;
+    pub const DRAG_END: i64 = 19;
     pub const REVEAL_FOCUS: i64 = 19;
     pub const LIFT_SPEED: i64 = 22;
     pub const HOST_BOUNCES: i64 = 23;

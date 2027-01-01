@@ -458,6 +458,22 @@ mod drag_samples_tests {
     }
 }
 
+/// The mouse button that started a drag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DragButton {
+    Left,
+    Right,
+}
+
+impl DragButton {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Left => "left",
+            Self::Right => "right",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DragReport {
     pub translation: Point,
@@ -466,6 +482,14 @@ pub struct DragReport {
     pub velocity: Point,
     pub began: bool,
     pub modifiers: u32,
+    /// `None` when the block of the view does not read `button`.
+    pub button: Option<DragButton>,
+}
+
+impl DragReport {
+    pub(crate) fn argument_count(&self) -> usize {
+        9 + usize::from(self.button.is_some())
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -482,6 +506,7 @@ pub struct DragGesture {
     pub active: bool,
     pub shape: DragShape,
     pub origin_shape: DragShape,
+    pub button: Option<DragButton>,
     reported: bool,
     samples: DragSamples,
 }
@@ -499,6 +524,7 @@ impl DragGesture {
             active: false,
             shape: DragShape::default(),
             origin_shape: DragShape::default(),
+            button: None,
             reported: false,
             samples,
         }
@@ -553,6 +579,7 @@ impl DragGesture {
             },
             began,
             modifiers,
+            button: self.button,
         })
     }
 }

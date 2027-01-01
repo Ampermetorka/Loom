@@ -398,6 +398,7 @@ prop_keys! {
     ScrollPath = "scrollPath" => 293,
     OnLimit = "onLimit" => 294,
     SubmitKey = "submitKey" => 295,
+    DragButton = "dragButton" => 296,
     Peaks = "peaks" => 1024,
     Bars = "bars" => 1025,
     StoryRing = "storyRing" => 1026,
@@ -525,6 +526,7 @@ impl PropKey {
                     MenuPoint
                         | TapPoint
                         | HoverPoint
+                        | DragButton
                         | RowHeight
                         | ChangeOf
                         | OnChangeOf
@@ -543,7 +545,7 @@ impl PropKey {
         use PropKey::*;
         matches!(
             self,
-            Binding | Condition | Items | Key | MenuPoint | TapPoint | HoverPoint | ChangeOf | OnChangeOf | AppModifier
+            Binding | Condition | Items | Key | MenuPoint | TapPoint | HoverPoint | DragButton | ChangeOf | OnChangeOf | AppModifier
         ) || self.is_slot_target()
     }
 

@@ -445,7 +445,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         hostedPage.followSwipes()
         RenderWindows.current.redraw(51)
     }
-    private func pagePointer(_ event: [Value], _ p: CGPoint, _ modifiers: UInt32) -> Bool? {
+    func pagePointer(_ event: [Value], _ p: CGPoint, _ modifiers: UInt32) -> Bool? {
         let buttons = LoomView.buttonPointer
         var handled = false
         let time = rustHoldsRow ? clock.now : tabEventTime
@@ -1884,15 +1884,15 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             covered = covered || !e.style.id.isEmpty && e.style.id == occluder
             return e.opensMenu || Field.takes(e) && e.kind != .keyEntry && !e.style.disabled || !covered && offersCopy(e)
         }
-        guard var (e, local) = found else { return false }
+        guard var (e, local) = found else { return startsRightDrag(at: p) }
         if e.kind == .text, !e.opensMenu {
             if openCopyMenu(e, local, p) { return true }
-            guard let owner = e.menuOwner else { return false }
+            guard let owner = e.menuOwner else { return startsRightDrag(at: p) }
             (e, local) = (owner, inside(p, of: owner) ?? .zero)
         }
         guard let action = e.style.onMenu else { editMenu(e, p); return true }
         guard !yields(e, at: p) else { return false }
-        showMenu(e, action, local, p)
+        if !startsRightDrag(at: p) { showMenu(e, action, local, p) }
         return true
     }
 

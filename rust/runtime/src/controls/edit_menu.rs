@@ -394,6 +394,7 @@ impl EditMenus {
             Input::DoubleTap { .. }
             | Input::CheckHold { .. }
             | Input::DragBegin { .. }
+            | Input::RightDragBegin { .. }
             | Input::DragMove { .. }
             | Input::DragEnd { .. }
             | Input::PressHandlerBegin { .. }

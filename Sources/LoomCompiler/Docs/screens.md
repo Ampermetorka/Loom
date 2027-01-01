@@ -2,7 +2,7 @@
 
 How a host ships screens, the state contract, run-time overrides, user components, host storage and the `meta` keys the app's screen host reads. To write a screen, read the `start` topic; this page is for screens a host presents.
 
-[Bundled screens and overrides](#bundled-screens-and-overrides) · [Host storage](#host-storage) · [Opening a screen](#opening-a-screen) · [Screen metadata](#screen-metadata) · [Rules for app screens](#rules-for-app-screens)
+[Bundled screens and overrides](#bundled-screens-and-overrides) · [Host storage](#host-storage) · [Opening a screen](#opening-a-screen) · [Screen metadata](#screen-metadata) · [Sharing the mouse](#sharing-the-mouse) · [Rules for app screens](#rules-for-app-screens)
 
 ## Bundled screens and overrides
 
@@ -72,6 +72,26 @@ The compiler stores both lists as `meta requires` and `meta libraries`, so a doc
   - `keepsTimers`: `true` keeps `after`/`every` running while the view has no window (the `state` topic, Timers).
   - `acceptsFocus`: `false` keeps clicks from taking keyboard focus, so a search field above the screen stays focused.
   - `priority`: `"medium"`, `"high"`, `"modal"` or `"supreme"`, the screen's window key handler priority (`.low` by default). A pane shown as a navigation's empty placeholder sets the priority of that navigation's Escape, Return, Left and Right handlers.
+
+## Sharing the mouse
+
+    import ui
+    state turn = 0.0
+    state shift = 0.0
+    state zoom = 1.0
+    Rect().fill(.accent).frame(width: 200, height: 120)
+        .offset(x: shift).rotation(turn).scale(zoom)
+        .onTap { turn = 0; shift = 0; zoom = 1 }
+        .onDrag { if button == "right" { shift = dx } else { turn = dx } }
+        .onScroll { if contains(modifiers, "cmd") { zoom = max(0.5, zoom + dy / 100) } else { ui.pass() } }
+
+- **Click.** `onTap` runs on release. After a drag of the view, one around it or one in it, the release never taps.
+- **Right button.** An `onDrag` block that reads `button` ("left" or "right") also runs for right-button drags. Other blocks hear only the left button.
+  - The nearest of such a view and an `onMenu` view takes the right press. On one view the menu takes it. A press that a drag takes opens no menu, moved or not.
+  - One button drags at a time.
+- **Wheel.** `onScroll` takes the event unless it calls `ui.pass()`. The event then goes to the next `onScroll` around the view, then to the scroll view or list, then to the host's view around the document.
+  - The first event of a trackpad gesture decides for the whole gesture and its momentum. A plain wheel decides on every event.
+  - Not yet in the Swift window of Linux and Windows: there `onScroll` always takes the event.
 
 ## Rules for app screens
 

@@ -1369,6 +1369,11 @@ impl<'doc> Page<'doc> {
         Ok(changed)
     }
 
+    /// Whether the right mouse button holds a drag.
+    pub fn is_right_dragged(&self) -> bool {
+        self.interaction.as_ref().is_some_and(|state| state.controls.is_right_dragged())
+    }
+
     pub fn held_swipe(&self) -> Option<crate::controls::swipe::Held> {
         self.interaction.as_ref()?.controls.held_swipe()
     }

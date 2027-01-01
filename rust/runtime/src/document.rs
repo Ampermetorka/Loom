@@ -149,6 +149,8 @@ pub(crate) struct DocumentFacts {
     pub(crate) has_media: bool,
     pub(crate) has_sinking_exits: bool,
     pub(crate) blend_paths: std::sync::Arc<[BlendPath]>,
+    /// The actions of the drags whose blocks read `button`.
+    pub(crate) button_drags: Vec<ActionId>,
 }
 
 #[derive(Debug, Default)]
@@ -248,6 +250,7 @@ impl Document<'_> {
             let mut has_blocks_paging = false;
             let mut has_pager = false;
             let mut has_media_clock = false;
+            let mut reads_drag_button = false;
             for p in &self.tree.properties {
                 match p.key {
                     267 | 268 => has_appearance = true,
@@ -262,6 +265,7 @@ impl Document<'_> {
                     235 => has_wheel_handler = true,
                     243 => has_swallows_scroll = true,
                     242 => has_blocks_paging = true,
+                    296 => reads_drag_button = true,
                     _ => {}
                 }
             }
@@ -270,7 +274,17 @@ impl Document<'_> {
             let mut has_search_fields = false;
             let mut has_segments = false;
             let mut has_media = false;
+            let mut button_drags = Vec::new();
             for node in &self.tree.nodes {
+                if reads_drag_button
+                    && let Some(props) = node.properties.slice(&self.tree.properties)
+                    && props.iter().any(|p| p.key == 296)
+                {
+                    button_drags.extend(props.iter().filter(|p| p.key == 74).filter_map(|p| match p.value {
+                        PropertyValue::Action(action) => Some(action),
+                        _ => None,
+                    }));
+                }
                 match Kind::from_code(node.kind) {
                     Some(Kind::TextField) => skip_field_labels = false,
                     Some(Kind::SearchField) => {
@@ -321,6 +335,7 @@ impl Document<'_> {
                 has_media,
                 has_sinking_exits: self.constants.any_string(|string| string.as_bytes().contains(&b'+') && string.contains("+below")),
                 blend_paths,
+                button_drags,
             }
         })
     }
@@ -698,7 +713,7 @@ impl Reader<'_> {
                 return Err(at.error("bad prop tag"));
             }
             let key = (u16::from(tag >> 2) << 8) | u16::from(low);
-            if key > 295 || matches!(key, 190 | 191 | 214) {
+            if key > 296 || matches!(key, 190 | 191 | 214) {
                 return Err(at.error("bad prop key"));
             }
             let mut put = |value| out.push(Property { key, value });

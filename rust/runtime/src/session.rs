@@ -2145,6 +2145,10 @@ impl<'a> Session<'a> {
         self.frame.passed = true;
     }
 
+    pub(crate) fn take_pass(&mut self) -> bool {
+        std::mem::take(&mut self.frame.passed)
+    }
+
     pub(crate) fn offer_handler(
         &mut self,
         name: &str,
@@ -3379,8 +3383,11 @@ impl<'a> Session<'a> {
                     if arguments.len() > 255 {
                         return Err(Error::Limit("action locals"));
                     }
+                    let left = (matches!(arguments.last(), Some(Input::List(_))) && self.document.facts().button_drags.contains(&action))
+                        .then_some(Input::Text(crate::controls::gesture::DragButton::Left.name()));
                     let mut locals = arguments
                         .iter()
+                        .chain(&left)
                         .map(|v| v.value(&self.document.constants, &mut turn.state.arena))
                         .collect::<Result<Vec<_>>>()?;
                     let owner = if let Event::ActionFor(_, _, owner) | Event::UserAction(_, _, owner) = *event { Some(owner) } else { None };

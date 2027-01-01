@@ -22,7 +22,7 @@ Pointer actions, feedback, key routing, focus, text input, list selection and dr
 | `onLongPress` | after a 0.35 s hold without moving | none |
 | `onHover` | when the pointer enters and leaves, and on each move when the block reads `x`, `y` | `hovering`, `x`, `y` |
 | `onAppear`, `onDisappear` | after the update that creates the view, and after the one that removes it; in a lazy list once per realised key | none |
-| `onDrag` | while dragging (after 3 pt) and once on release | `dx`, `dy` since mouse down, `ended`, `x`, `y` of the mouse-down point, `vx`, `vy` velocity, `began` on the first call, `modifiers` held |
+| `onDrag` | while dragging (after 3 pt) and once on release | `dx`, `dy` since mouse down, `ended`, `x`, `y` of the mouse-down point, `vx`, `vy` velocity, `began` on the first call, `modifiers` held, `button` |
 | `onPress` | on mouse down (`pressed` true) and on mouse up or cancel (`pressed` false) | `pressed`, `x`, `y` in the view |
 | `onScroll` | on every trackpad or wheel scroll event over the view | `dx`, `dy`, `phase`, `momentum`, `x`, `y` in the view, `t`, `precise`, `modifiers` |
 | `onMagnify` | on every trackpad pinch event over the view | `magnification` (change since the last event), `ended`, `x`, `y` in the view, `cancelled` |
@@ -91,6 +91,7 @@ Release reports 0 velocity after more than 80 ms at rest. `began` is true only o
     Circle().fill(.accent).frame(width: 40, height: 40).offset(x: pos)
         .onDrag { if ended { withAnimation(0.3) { pos = abs(vx) > 600 ? (vx > 0 ? 160 : -160) : 0 } } else { pos = dx } }
 
+Reading `button` adds right-button drags ([rules](screens.md#sharing-the-mouse)).
 
 In lazy lists, drag and `onPress` follow the row key. After recycling, moves, the single `ended` and `onPress(false)` reach the view for that key or the original view's block if the key is gone. `dx`, `dy` still use the mouse-down point.
 ### dragThreshold
@@ -114,12 +115,13 @@ Runs alongside `onTap`, `onDrag` and `onLongPress` on the same view without chan
 
 ### onScroll
 
-`onScroll { actions }` consumes every trackpad or wheel scroll event over the view, preventing scrolling below it.
-`dx`, `dy` give the event's `scrollingDeltaX` and `scrollingDeltaY` in points when `precise` is true (trackpad) and lines for a mouse wheel. `x`, `y` give view coordinates. `t` is the timestamp in seconds, and `modifiers` lists held keys as in `on key`.
+`onScroll { actions }` consumes every trackpad or wheel event over the view, preventing scrolling below it.
+`ui.pass()` leaves the event to the view around ([rules](screens.md#sharing-the-mouse)).
+`dx`, `dy` give the event's `scrollingDeltaX` and `scrollingDeltaY` in points when `precise` is true (trackpad), else in lines. `x`, `y` give view coordinates. `t` is the timestamp in seconds, and `modifiers` lists held keys as in `on key`.
 `inverted` is true for deltas inverted from the device (natural scrolling). `inverted ? dx : -dx` follows the fingers in either setting.
 Trackpad `phase` is "began", "changed", "ended" or "cancelled". A plain wheel passes "". `momentum` is true during inertia. `momentumPhase` is then "began", "changed", "ended" or "cancelled" ("" otherwise), so a view can settle when inertia stops.
-The deepest handler under the pointer at "began" gets the whole gesture and its momentum, even if the pointer leaves. After the gesture ends, momentum events are swallowed until inertia stops, even if the view is gone. Leaving the window ends a live gesture with phase "cancelled". A plain wheel checks the view under the pointer on every event.
-Gestures that start over no handler and their momentum scroll normally. Documents without `onScroll` behave as before.
+The deepest handler under the pointer at "began" gets the whole gesture and its momentum, even if the pointer leaves. After the gesture ends, momentum events are swallowed until inertia stops, even if the view is gone. Leaving the window ends a live gesture with phase "cancelled". A plain wheel checks on every event.
+Gestures that start over no handler and their momentum scroll normally.
 `loomc test` cannot scroll this way. Put the work in a `func` or `on` handler and test it with `handle`.
 
 ### onMagnify, onRotate

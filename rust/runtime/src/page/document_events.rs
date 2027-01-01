@@ -344,6 +344,32 @@ impl Page<'_> {
         host: &mut (impl TextHost + AccessHost),
         mut tap: impl FnMut(u32, Option<Point>, bool) -> Tap,
     ) -> Result<()> {
+        let mut wheels = inputs.iter().filter(|input| matches!(input.event, Input::Wheel { .. }));
+        let (Some(&wheel), None) = (wheels.next(), wheels.next()) else {
+            return self.deliver_parts(inputs, surface, host, tap);
+        };
+        self.session.take_pass();
+        self.deliver_parts(inputs, surface, host, &mut tap)?;
+        let mut kept = Vec::new();
+        while self.session.take_pass()
+            && let Some(state) = &mut self.interaction
+            && state.controls.leave_wheel(&mut kept)
+        {
+            self.deliver_parts(&[wheel], surface, host, &mut tap)?;
+        }
+        if let Some(state) = &mut self.interaction {
+            state.controls.end_leaving(kept);
+        }
+        Ok(())
+    }
+
+    fn deliver_parts(
+        &mut self,
+        inputs: &[TimedInput<'_>],
+        surface: Surface,
+        host: &mut (impl TextHost + AccessHost),
+        mut tap: impl FnMut(u32, Option<Point>, bool) -> Tap,
+    ) -> Result<()> {
         if self.session.document().facts().has_pager
             && inputs.len() > 1
             && inputs

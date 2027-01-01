@@ -563,6 +563,7 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                         }
                         _ => super::interaction::control(Input::List(parts))?,
                     };
+                    let strays = live.display_link && matches!(event, Control::DragMove { .. } | Control::DragEnd { .. }) && !live.page.is_right_dragged();
                     if live.page.checks_window() {
                         match &mut event {
                             Control::Release { point, window_local, cancelled: false } => *window_local = live.page.window_press_local(*point).ok()?,
@@ -574,7 +575,7 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                         Control::ClickPress { point, .. } | Control::Hover { point, .. } => Some(point),
                         Control::BarPress { .. } | Control::MovePress { .. } | Control::Release { .. } | Control::CheckHold { .. } | Control::DoubleTap { .. } | Control::CancelPress | Control::HoverAction { .. } | Control::LeaveLook
                         | Control::Wheel { .. } | Control::PagerWheel { .. } | Control::ContextMenu { .. } | Control::Pinch { .. }
-                        | Control::DragBegin { .. } | Control::DragMove { .. } | Control::DragEnd { .. } => None,
+                        | Control::DragBegin { .. } | Control::RightDragBegin { .. } | Control::DragMove { .. } | Control::DragEnd { .. } => None,
                         _ => return None,
                     };
                     let probe = match event {
@@ -649,7 +650,7 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                             .scene_input(if cancelled { 8 } else { 2 }, point)
                             .ok()?,
                         Control::CancelPress => live.page.scene_input(8, Point::default()).ok()?,
-                        Control::DragEnd { point, .. } if !live.page.holds_scene() => {
+                        Control::DragEnd { point, .. } if !strays && !live.page.holds_scene() => {
                             live.page.scene_input(2, point).ok()?
                         }
                         _ => Vec::new(),
@@ -684,6 +685,7 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                         start -= 1;
                         inputs[start] = TimedInput { time: sample_time, event };
                     }
+                    let heard = if strays { &[] } else { &inputs[start..] };
                     let selection = hit.as_ref().is_some_and(|h| h.selectable);
                     let shape = hit.as_ref().and_then(text_hit::TextHit::cursor).map(str::to_owned);
                     let menu = if matches!(event, Control::ContextMenu { .. }) { hit.as_ref().and_then(text_hit::TextHit::action) } else { None };
@@ -692,7 +694,7 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                         (live.page.snapshot().ok()?, &[][..])
                     } else {
                         live.metrics.pointer_hit = hit;
-                        let result = live.page.step_inputs(&handlers, &inputs[start..], surface, &mut live.metrics,
+                        let result = live.page.step_inputs(&handlers, heard, surface, &mut live.metrics,
                             |_, local, _| Tap { local: local.unwrap_or_default(), window, modifiers });
                         live.metrics.pointer_hit = None;
                         result.ok()?
@@ -714,10 +716,10 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                         || snapshot.moves_on && !matches!(event, Control::Hover { .. });
                     let handled = match event {
                         Control::Wheel { .. } => changes.iter().any(|change| matches!(change, Change::Consumed)
-                            || live.display_link && matches!(change, Change::Scroll { .. } | Change::RowSwipe(_) | Change::SwipeDrag { .. })),
+                            || live.display_link && matches!(change, Change::Scroll { .. } | Change::RowSwipe(_) | Change::SwipeDrag { .. } | Change::Wheel { .. })),
                         Control::Pinch { .. } => changes.iter().any(|change| matches!(change, Change::Pinch { .. } | Change::LeavePinch { .. })),
                         Control::DragMove { .. } | Control::DragEnd { .. } => changes.iter().any(|change| matches!(change, Change::Drag { .. } | Change::LeaveDragged(_))),
-                        Control::BarPress { .. } | Control::PagerWheel { .. } => changes.iter().any(|change| matches!(change, Change::Consumed)),
+                        Control::BarPress { .. } | Control::PagerWheel { .. } | Control::ContextMenu { .. } | Control::RightDragBegin { .. } => changes.iter().any(|change| matches!(change, Change::Consumed)),
                         _ => false,
                     };
                     changed |= super::interaction::follow_search(live, &event, surface)?;
