@@ -63,9 +63,6 @@ pub struct Row {
     pub contains_rtl: bool,
     pub starts_rtl: bool,
     pub cut: bool,
-    pub truncation: u8,
-    pub room: f64,
-    pub edge: isize,
     pub boxed: bool,
     pub marked: bool,
 }
@@ -583,7 +580,15 @@ impl Label {
         levels.truncate(clip.count);
         placed.truncate(clip.count);
         let (ascent, descent, leading) = self.metrics(&clusters, mark.looks);
-        let row = Row { ascent, descent, leading, cut: true, cut_start: clip.start, cut_end: clip.end, truncation, room: width, ..line.row };
+        let row = Row {
+            ascent,
+            descent,
+            leading,
+            cut: true,
+            cut_start: clip.start,
+            cut_end: clip.end,
+            ..line.row
+        };
         let mut cut = Line { row, clusters, levels, placed, rtl: false };
         cut.set(clip.line);
         cut

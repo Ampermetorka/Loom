@@ -227,4 +227,17 @@ final class DocumentPictureTests: DesktopStageTestCase {
         XCTAssertNotEqual(both.pixels, paper.pixels)
         XCTAssertNil(try ink(words).renderedImage(scale: 1, over: paper))
     }
+
+    func testStandaloneTextPictureUsesTheWholeRow() throws {
+        let font = LoomFont.systemFont(ofSize: 16)
+        let picture = PicturePixels()
+        func draw(_ string: String) throws -> [UInt8] {
+            let layout = try XCTUnwrap(LoomCoreTextBackend.Label(string, font: font).layout(width: 180))
+            let text = LoomPlacedText(layout: layout, origin: CGPoint(x: 2, y: 2))
+            return try XCTUnwrap(picture.image(of: [text], width: 180, height: 32, scale: 1)).pixels
+        }
+        let short = try draw("café")
+        XCTAssertTrue(short.contains { $0 != 0 })
+        XCTAssertNotEqual(try draw("café au lait"), short)
+    }
 }

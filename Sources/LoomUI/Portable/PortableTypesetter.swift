@@ -26,8 +26,8 @@ extension LoomTypesetter {
     static func breaker(_ text: NSAttributedString) -> Breaker { breaker(LoomSpanStorage(text)) }
 
     static func clusters(_ text: LoomSpanStorage) -> LoomClusterText {
-        var runs: [LoomClusterText.Run] = []
-        let source = text.string as NSString
+        var clusters = LoomClusterText(shaper: LoomTextShapers.current)
+        let source = text.spans.count == 1 && text.spans.first?.start == 0 ? nil : text.string as NSString
         var font: LoomFont?
         text.enumerate { fields, range in
             let current = LoomFont.attribute(fields[.font]) ?? font ?? .systemFont(ofSize: 12)
@@ -36,9 +36,9 @@ extension LoomTypesetter {
                                          strikethrough: TextEditorLines.number(fields[.strikethroughStyle]) != 0, underline: TextEditorLines.number(fields[.underlineStyle]) != 0)
             style.isToken = fields[LoomCoreTextBackend.truncationTokenKey] != nil
             style.attachment = fields[spacerKey].map(TextEditorLines.number)
-            runs.append(.init(source.substring(with: range), style: style))
+            clusters.append(source?.substring(with: range) ?? text.string, style: style)
         }
-        return LoomClusterText(runs, shaper: LoomTextShapers.current)
+        return clusters
     }
 }
 #endif

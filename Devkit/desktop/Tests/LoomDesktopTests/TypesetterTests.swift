@@ -64,6 +64,24 @@ final class TypesetterTests: TypesetterTestCase {
         return (0..<block.lines).map { String(decoding: bytes[block.start($0)..<block.end($0)], as: UTF8.self) }
     }
 
+    func testRowsKeepTheirMeasuredEdgesAfterDrawingEnds() {
+        let text = "short\n\nlast"
+        let plain = block(text, width: 400)
+        let mixed = block("abc שלום", width: 400)
+        XCTAssertNotEqual(plain.id, 0)
+        XCTAssertNotEqual(mixed.id, 0)
+        let before = plain.rects(0, text.utf8.count)
+        XCTAssertEqual(before.count, 2)
+        XCTAssertFalse(mixed.rects(0, mixed.end(0)).isEmpty)
+        loom_ink_end()
+        defer { prepareDesktopText() }
+        XCTAssertEqual(plain.rects(0, text.utf8.count), before)
+        XCTAssertEqual(plain.rects(1, 3).first?.width, 0)
+        XCTAssertTrue(plain.rects(2, 2).isEmpty)
+        XCTAssertTrue(plain.rects(5, 7).isEmpty)
+        XCTAssertTrue(mixed.rects(0, mixed.end(0)).isEmpty)
+    }
+
     func testATextAskedForBeforeTheWindowHasLettersOnceItIsThere() {
         let key = Typesetter.Key(spans: [Span(text: "Enter your passcode", face: face)], width: .infinity, limit: 1)
         loom_ink_end()

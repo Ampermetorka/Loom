@@ -4371,7 +4371,23 @@ fn loom_label_line_uses_only_the_requested_slice() {
     let mut measured = label::Row::default();
     let found = held_line(text.id, 1, 2, &mut measured, &mut [], &mut []);
     assert_eq!(found.width, measure(1, &mut placed).width);
-    assert_eq!(measured, label::Row { logical: 0, glyphs: 0, runs: 0, edge: measured.location, ..row });
+    assert_eq!(
+        measured,
+        label::Row {
+            logical: 0,
+            glyphs: 0,
+            runs: 0,
+            ..row
+        }
+    );
+    assert_eq!(
+        loom_render::text::line_geometry::hit(&[], 0., measured.location).character,
+        measured.location
+    );
+    assert_eq!(
+        loom_render::text::line_geometry::hit(&placed, 0., row.location).character,
+        3
+    );
     let plain = held(&[5., 7., 8., 20.], &[]);
     let found = held_line(plain.id, 0, 2, &mut row, &mut [], &mut []);
     assert_eq!((found.width, row.logical), (12., 0));
@@ -4484,7 +4500,7 @@ fn loom_label_open_refuses_missing_storage() {
     assert_eq!(loom_label_open(0, 0, 0, 1, units.as_ptr(), 1, letters.as_ptr(), 1, spans.as_ptr(), 1, looks.as_ptr(), 1, [1].as_ptr(), 1,
                                std::ptr::null(), 0, std::ptr::null(), 0).id, 0);
     let text = open(units.as_ptr(), [1].as_ptr(), 0);
-    assert!(text.id != 0 && text.tabs);
+    assert!(text.id != 0 && crate::find::<label::Label>(text.id).unwrap().tabs());
     let (mut row, mut placed, mut runs) = (label::Row::default(), [Placed::default()], [Run::default()]);
     assert_eq!(held_line(text.id, 0, 2, &mut row, &mut placed, &mut runs).glyphs, 1);
     assert!(loom_bridge_free(text.id));

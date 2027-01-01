@@ -54,32 +54,23 @@ extension LoomHostTextAction {
 enum LoomEmbeddedText {
     static func rects(_ ranges: [NSRange], lines: [LoomShapedLine], origins: [CGPoint], truncated: Bool = true) -> [CGRect?] {
         var out = [CGRect?](repeating: nil, count: ranges.count)
-        var asked: [(line: LoomShapedLine, ranges: [NSRange])] = [], found: [(pending: [Int], line: NSRange, metrics: LoomLineMetrics, origin: CGPoint)] = []
         for (line, origin) in zip(lines, origins) {
             let lineRange = line.characterRange
-            let pending = ranges.indices.filter { NSIntersectionRange(lineRange, ranges[$0]) == ranges[$0] }
+            let pending = ranges.indices.filter { out[$0] == nil && NSIntersectionRange(lineRange, ranges[$0]) == ranges[$0] }
             guard !pending.isEmpty else { continue }
-            asked.append((line, pending.map { ranges[$0] }))
-            found.append((pending, lineRange, line.metrics, origin))
-        }
-        var spots = LoomShapedLine.inked(asked).makeIterator()
-        for (pending, lineRange, metrics, origin) in found {
-            let ascent = metrics.ascent, descent = metrics.descent
-            for n in pending {
-                guard let spot = spots.next(), out[n] == nil else { continue }
-                let start = ranges[n].location, extent = spot.ink
-                var secondary: CGFloat = 0
-                if extent == nil || lineRange.location != start, truncated || (extent?.minX ?? 0) <= 0 {
-                    let caret = spot.start
-                    if lineRange.location != start, caret.primary == 0 { continue }
-                    secondary = caret.secondary
-                }
+            let spots = LoomShapedLine.inked([(line, pending.map { ranges[$0] })])
+            let ascent = line.metrics.ascent, descent = line.metrics.descent
+            for (n, spot) in zip(pending, spots) {
+                let inside = lineRange.location != ranges[n].location
                 let left: CGFloat, right: CGFloat
-                if let extent {
+                if let extent = spot.ink {
+                    if inside, truncated || extent.minX <= 0, spot.start.primary == 0 { continue }
                     left = floor(extent.minX)
                     right = ceil(extent.maxX)
                 } else {
-                    left = floor(secondary)
+                    let caret = spot.start
+                    if inside, caret.primary == 0 { continue }
+                    left = floor(caret.secondary)
                     right = ceil(spot.end.secondary)
                 }
                 guard abs(right - left) < 200 else { continue }
