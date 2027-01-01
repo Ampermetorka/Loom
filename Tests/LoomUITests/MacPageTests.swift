@@ -103,6 +103,25 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(found[0] as NSArray, found[1] as NSArray)
     }
 
+    func testAHiddenPageDoesNotCountFrames() throws {
+        let document = try LoomCompiler.compile("import time\nstate ms = 0 from time.frame()\nText(str(ms))", trust: .app)
+        let app = LoomApplicationPage(id: "frames", document: document, context: context(.light, nil), initialState: [:], frame: CGRect(x: 0, y: 0, width: 100, height: 100), trust: .app)
+        defer { app.page?.close() }
+        let view = try XCTUnwrap(app.platformView as? LoomMacPageView)
+        let clock = LoomFrameClock(view: view)
+        let stop = clock.add(maxFps: 0) { _ in }
+        defer { stop() }
+        view.session.activateSources()
+        for (visible, times, counted) in [(true, [0, 0.1], 100), (false, [5, 5.1], 100), (true, [10, 10.1], 200)] {
+            clock.visibilityOverride = visible
+            clock.refresh()
+            for time in times {
+                XCTAssertTrue(view.session.render([.double(100), .double(100), .double(view.session.clock + 100 + time), .int(1), .double(1), .int(0), .null, .int(0)], []))
+            }
+            XCTAssertEqual(view.session.value(of: "ms"), .int(counted))
+        }
+    }
+
     private func assertBothPagesDrawAlike(_ id: String, _ document: Document, _ frame: CGRect, images: () -> LoomImageSource? = { nil }, line: UInt = #line,
                                           draw: ((LoomApplicationPage) throws -> [Data])? = nil) throws {
         for theme in [LoomTheme.light, .dark] {

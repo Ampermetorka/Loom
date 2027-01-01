@@ -362,7 +362,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var backgroundToken = "background" { didSet { if backgroundToken != oldValue, let window { LoomHostMotion.requestFrame(in: window, reason: 145) } } }
     public var acceptsFocus = true
     public var passesThroughUnpainted = false
-    public var prioritizesScrollFrames = false
     public var onEmit: ((String, [Value]) -> Void)?
     public var suspendsPointerTransforms = false { didSet { if suspendsPointerTransforms != oldValue { surface.suspendsPointerTransforms = suspendsPointerTransforms } } }
     public var freezesPointerTransforms = false { didSet { if freezesPointerTransforms != oldValue { surface.freezesPointerTransforms = freezesPointerTransforms } } }

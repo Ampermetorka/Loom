@@ -43,7 +43,7 @@ final class LoomFrameClock {
         isLinkPeriod = false
         frameTarget = 1
         visibilityOverride = true
-        (view as? LoomView)?.runtime.pauseFrames(for: 0)
+        (view as? any LoomPageView)?.rowSession?.pauseFrames(for: 0)
         registry.resetLastTimestamps(to: frameTarget)
     }
 
@@ -173,7 +173,7 @@ final class LoomFrameClock {
             animationsPaused = !visible
         }
         let run = !registry.isEmpty && visible
-        if !visible { (view as? LoomView)?.runtime.pauseFrames(for: .infinity) }
+        if !visible { (view as? any LoomPageView)?.rowSession?.pauseFrames(for: .infinity) }
         if run && !isRunning { start() } else if !run && isRunning { stop() } else if run, timer != nil { followScreen() }
         if run { updateRate() }
         syncBatching()
@@ -204,7 +204,6 @@ final class LoomFrameClock {
         stopObserving = window.flatMap { window in view?.observeFrameWindow(window) { [weak self] in self?.refresh() } }
     }
 
-    var prioritizesScrollFrames = false
     var ratePreference: LoomFrameRatePreference? { schedule.choice.preference }
 
     private var schedule: LoomClockSchedule {
@@ -218,7 +217,7 @@ final class LoomFrameClock {
         var interval = registry.shortestInterval
         return loom_clock_schedule(screen, LoomFramePacing.topRate, LoomFramePacing.pacedScreenRate, rate == nil, rate ?? 0,
                                    LoomFramePacing.systemCapped, pacer.divisor, registry.wantsFast, &interval, registry.isEmpty ? 0 : 1,
-                                   LoomFramePacing.lowPower, prioritizesScrollFrames)
+                                   LoomFramePacing.lowPower, false)
     }
 
     private func updateRate() {
@@ -237,7 +236,7 @@ final class LoomFrameClock {
 
     private func start() {
         registry.resetLastTimestamps(to: nil)
-        (view as? LoomView)?.runtime.pauseFrames(for: 0)
+        (view as? any LoomPageView)?.rowSession?.pauseFrames(for: 0)
         LoomFramePacing.observeSystem()
         if LoomHostClock.now - pacer.last > 1 {
             (pacer.late, pacer.missed, pacer.overrun, pacer.overdue, pacer.hot) = (0, 0, 0, 0, 0)
