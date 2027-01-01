@@ -1,5 +1,5 @@
 use super::{
-    Arena, ArenaMark, CHUNKED, DYNAMIC, KNOWN_ORDERS, LazyBacking, LazyChunk, TableRange, is_lazy,
+    Arena, ArenaMark, CHUNKED, DYNAMIC, KNOWN_ORDERS, LazyBacking, LazyChunk, RecordRange, TableRange, is_lazy,
     lazy_parts,
 };
 use crate::hashing::Map;
@@ -36,7 +36,7 @@ pub(super) struct SweepScratch {
     ends: Vec<u32>,
     items: Vec<Value>,
     keys: Vec<StringId>,
-    records: Vec<(TableRange, TableRange)>,
+    records: Vec<RecordRange>,
     strings: Vec<u32>,
     record_map: Vec<u32>,
     spans_map: Vec<u32>,
@@ -94,7 +94,7 @@ struct Young {
     ends: Vec<u32>,
     items: Vec<Value>,
     keys: Vec<StringId>,
-    records: Vec<(TableRange, TableRange)>,
+    records: Vec<RecordRange>,
     spans: SpanStorage,
     chunks: Vec<LazyChunk>,
 }
@@ -670,8 +670,8 @@ impl Sweep<'_> {
         if mapped != UNKNOWN {
             return DYNAMIC | mapped;
         }
-        let (keys, values) = self.young.records[at];
-        let made = (self.shape(keys), self.items(values));
+        let (keys, values) = self.young.records[at].parts();
+        let made = RecordRange::new(self.shape(keys), self.items(values));
         let next = self.arena.records.len() as u32;
         self.records[at] = next;
         self.arena.records.push(made);
@@ -752,7 +752,7 @@ impl Sweep<'_> {
             count: keys_range.count,
         };
         let kept = self.arena.records.len() as u32;
-        self.arena.records.push((shape, vals));
+        self.arena.records.push(RecordRange::new(shape, vals));
         self.count(size_of::<(TableRange, TableRange)>());
         self.chunk_records.insert(id, kept);
         DYNAMIC | kept
