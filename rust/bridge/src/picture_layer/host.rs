@@ -1,5 +1,5 @@
 use super::{
-    Pixel, Rect, Transform, decode_gradient, decode_path_draw, read_color, read_image, with_layer,
+    Pixel, Rect, Transform, paint_gradient, paint_path, read_color, read_image, with_layer,
 };
 use crate::{DONE, LoomBridgeAnswer, REFUSED_ANSWER, bytes, find, keep};
 use loom_render::{
@@ -226,14 +226,8 @@ fn execute(
                 }
                 let layer = stack.last_mut()?;
                 match *content {
-                    Content::Gradient(clip) => {
-                        let gradient = decode_gradient(r)?;
-                        let _ = gradient.draw(layer, clip, *t);
-                    }
-                    Content::Path => {
-                        let path = decode_path_draw(r)?;
-                        let _ = path.draw(layer, *t);
-                    }
+                    Content::Gradient(clip) => paint_gradient(r, layer, clip, *t)?,
+                    Content::Path => paint_path(r, layer, *t)?,
                     Content::Page(frame, _) | Content::Previous(frame) => {
                         let image = read_image(r)?;
                         if frame.width > 0. && frame.height > 0. {

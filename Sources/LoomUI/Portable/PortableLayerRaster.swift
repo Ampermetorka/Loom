@@ -97,10 +97,13 @@ final class LoomLayerRaster {
             n.hasPicture = true
             n.picture = LoomLayerImage(width: Double(image.width), height: Double(image.height), scale: layer.contentsScale, gravity: layer.contentsGravity.rawValue, minifyNearest: layer.minificationFilter == .nearest, magnifyNearest: layer.magnificationFilter == .nearest)
         }
-        if let shape = layer as? LoomShapeLayer {
-            let look = measuring ? shape.look : nil
-            n.hasPath = measuring ? look != nil : shape.shownPath != nil
-            if let look { n.path = LoomPictureRect(Self.area(look).offsetBy(dx: scroll.x, dy: scroll.y)) }
+        if let shape = layer as? LoomShapeLayer, let path = shape.shownPath {
+            n.hasPath = true
+            if measuring {
+                let reach = (shape.shownStroke == nil ? 0 : shape.shownLineWidth) / 2 * max(1, shape.lineJoin == .miter ? shape.shownMiterLimit : 1.5)
+                let bounds = path.boundingBoxOfPath.insetBy(dx: -reach, dy: -reach)
+                n.path = LoomPictureRect(bounds.offsetBy(dx: scroll.x, dy: scroll.y))
+            }
         }
         if let host = (layer as? LoomLayerHostRootLayer)?.host {
             n.hasPage = true
@@ -123,25 +126,35 @@ final class LoomLayerRaster {
         return n
     }
 
-    private static func area(_ look: LoomShapeLayer.Look) -> CGRect {
-        let reach = (look.stroke == nil ? 0 : look.lineWidth) / 2 * max(1, look.join == .miter ? look.miterLimit : 1.5)
-        return look.path.boundingBoxOfPath.insetBy(dx: -reach, dy: -reach)
-    }
-
     private static func transform(_ t: LoomTransform, into b: inout [UInt8]) { [t.a, t.b, t.c, t.d, t.tx, t.ty].forEach { LoomBitmapContext.f64($0, into: &b) } }
     private static func color(_ c: LoomColor?, into b: inout [UInt8]) { let p = LoomPicturePixel(c); [p.blue, p.green, p.red, p.alpha].forEach { LoomBitmapContext.int($0.bitPattern, into: &b) } }
     private static func corners(_ f: CGRect, _ r: CGFloat, _ c: CACornerMask, into b: inout [UInt8]) { LoomBitmapContext.frame(f, into: &b); LoomBitmapContext.f64(r, into: &b); b.append(UInt8(c.rawValue & 15)) }
-    private static func gradientBody(_ l: LoomGradientLayer.Look, into b: inout [UInt8]) {
-        b.append(l.type == .axial ? 0 : l.type == .radial ? 1 : 2)
-        [l.start.x, l.start.y, l.end.x, l.end.y].forEach { LoomBitmapContext.f64($0, into: &b) }
-        LoomBitmapContext.int(UInt32(l.colors.count), into: &b); l.colors.forEach { color($0, into: &b) }
-        let places = l.locations ?? []; LoomBitmapContext.int(UInt32(places.count), into: &b); places.forEach { LoomBitmapContext.int($0.bitPattern, into: &b) }
+
+    private static func gradientBody(_ layer: LoomGradientLayer?, into b: inout [UInt8]) {
+        guard let layer else { b.append(0); return }
+        let size = layer.runFrame.size, colors = layer.shownColors
+        guard size.width > 0, size.height > 0, !colors.isEmpty else { b.append(0); return }
+        b.append(1)
+        b.append(layer.type == .axial ? 0 : layer.type == .radial ? 1 : 2)
+        let start = layer.shownStartPoint, end = layer.shownEndPoint
+        [start.x, start.y, end.x, end.y].forEach { LoomBitmapContext.f64($0, into: &b) }
+        LoomBitmapContext.int(UInt32(colors.count), into: &b)
+        colors.forEach { color($0, into: &b) }
+        let places = layer.shownLocations ?? []
+        LoomBitmapContext.int(UInt32(places.count), into: &b)
+        places.forEach { LoomBitmapContext.int($0.bitPattern, into: &b) }
     }
-    private static func pathBody(_ l: LoomShapeLayer.Look, into b: inout [UInt8]) {
-        color(l.fill, into: &b); color(l.stroke, into: &b)
-        [l.lineWidth, l.miterLimit, l.strokeStart, l.strokeEnd].forEach { LoomBitmapContext.f64($0, into: &b) }
-        b += [UInt8(l.cap.rawValue), UInt8(l.join.rawValue), l.rule == .evenOdd ? 1 : 0]; LoomBitmapContext.path(l.path, into: &b)
+
+    private static func pathBody(_ layer: LoomShapeLayer?, into b: inout [UInt8]) {
+        guard let layer, let path = layer.shownPath else { b.append(0); return }
+        b.append(1)
+        color(layer.shownFill, into: &b)
+        color(layer.shownStroke, into: &b)
+        [layer.shownLineWidth, layer.shownMiterLimit, layer.shownStrokeStart, layer.shownStrokeEnd].forEach { LoomBitmapContext.f64($0, into: &b) }
+        b += [UInt8(layer.lineCap.rawValue), UInt8(layer.lineJoin.rawValue), layer.fillRule == .evenOdd ? 1 : 0]
+        LoomBitmapContext.path(path, into: &b)
     }
+
     private static func layerDraw(_ canvas: LoomLayerCanvas, _ op: UInt8, _ write: (inout [UInt8]) -> Void) {
         _ = canvas.layer.use { id in var b: [UInt8] = [3]; LoomBitmapContext.int(id, into: &b); b.append(op); write(&b); return LoomBitmapContext.render(b) }
     }
@@ -168,8 +181,8 @@ final class LoomLayerRaster {
                     guard let index = r.count(), let kind = r.byte(), layers.indices.contains(index) else { return false }
                     let node = layers[index]
                     switch kind {
-                    case 0: if let l = (node as? LoomGradientLayer)?.look, l.size.width > 0, l.size.height > 0, !l.colors.isEmpty { b.append(1); Self.gradientBody(l, into: &b) } else { b.append(0) }
-                    case 1: if let l = (node as? LoomShapeLayer)?.look { b.append(1); Self.pathBody(l, into: &b) } else { b.append(0) }
+                    case 0: Self.gradientBody(node as? LoomGradientLayer, into: &b)
+                    case 1: Self.pathBody(node as? LoomShapeLayer, into: &b)
                     case 2: guard let s = r.double() else { return false }; let v = (node as? LoomLayerHostRootLayer)?.host?.view; _ = put(capture ? v?.capture(scale: s) : v?.nextPicture(scale: s))
                     case 3: if put(node.picture) { if let tint = node.contentsTint { b.append(1); Self.color(tint, into: &b) } else { b.append(0) } }
                     case 4: _ = put(node.runs?.pose.transition?.image)
@@ -209,21 +222,6 @@ final class LoomLayerRaster {
             LoomBitmapContext.grid(grid, into: &b); LoomBitmapContext.frame(frame, into: &b); Self.transform(transform, into: &b); b.append(nearest ? 1 : 0)
             LoomBitmapContext.int(opacity.bitPattern, into: &b)
         }
-    }
-
-    static func gradient(_ look: LoomGradientLayer.Look) -> LoomPixelImage? {
-        let bounds = CGRect(origin: .zero, size: look.size)
-        guard let canvas = LoomLayerCanvas(covering: bounds, scale: look.scale) else { return nil }
-        if look.size.width > 0, look.size.height > 0, !look.colors.isEmpty {
-            layerDraw(canvas, 1) { b in transform(canvas.device, into: &b); corners(bounds, look.radius, look.corners, into: &b); gradientBody(look, into: &b) }
-        }
-        return canvas.image()
-    }
-
-    static func shape(_ look: LoomShapeLayer.Look) -> (image: LoomPixelImage, frame: CGRect)? {
-        guard let canvas = LoomLayerCanvas(covering: area(look), scale: look.scale) else { return nil }
-        layerDraw(canvas, 2) { b in transform(canvas.device, into: &b); pathBody(look, into: &b) }
-        return canvas.image().map { ($0, canvas.layout.frame.rect) }
     }
 
     static func border(_ look: LoomBorderLook) -> LoomPixelImage? {
