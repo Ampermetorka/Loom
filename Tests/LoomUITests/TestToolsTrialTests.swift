@@ -98,10 +98,6 @@ final class TestToolsTrialTests: XCTestCase {
         """)
         let check = LoomDeveloperCommand(currentDirectory: url).run(["check", "r.mock.json"])
         XCTAssertTrue(check.message.contains("bad: each scenario action is one command, such as {\"tap\": \"id\"}, {\"key\": \"down\"} or {\"handle\": {\"name\": \"move\", \"args\": [2, 5]}}; actions: advance, expect, expectCall, expectEvent, focus, handle, key, menu, move, scroll, select, set, swipe, tap, type"), check.message)
-        try "{\"scenarios\": {\"moved\": {\"actions\": [{\"move\": [\"row-2\", 2]}, {\"key\": \"down\"}, {\"expect\": true}]}}}".write(to: url.appendingPathComponent("r.mock.json"), atomically: true, encoding: .utf8)
-        let tree = try LoomDeveloperTools().tree(url.appendingPathComponent("r.loom"), scenario: "moved")
-        let rows = tree.compactMap { $0["id"] as? String }.filter { $0.hasPrefix("row-") }
-        XCTAssertEqual(rows, ["row-1", "row-3", "row-2", "row-4"])
     }
 
     func testDocsLookupFindsHandlersTestCommandsAndConcepts() throws {

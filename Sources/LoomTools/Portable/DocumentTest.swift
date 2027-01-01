@@ -58,9 +58,6 @@ import LoomCompiler
         }
     }
 
-    public static let inspectLimit = 5000
-    public static let inspectTokens = 8000
-
     public static func disableTimers(on runtime: LoomRustSession) {
         runtime.developerTimerClock = { _, _, _ in nil }
         runtime.developerAwaitClock = { _, _ in nil }
@@ -70,16 +67,6 @@ import LoomCompiler
         for name in document.functions where registry.functions(named: name).contains(where: { $0.kind == .action }) {
             libraries.implementAction(name) { _, _ in }
         }
-    }
-
-    public static func validateWidth(_ width: Double?, message: String = "width must be 1...4096") throws {
-        guard let width else { return }
-        guard width.isFinite, (1...4096).contains(width) else { throw LoomToolError(message) }
-    }
-
-    public static func requireMatchedElement(_ rows: [[String: Any]], element: String?) throws -> [[String: Any]] {
-        if let element, rows.isEmpty { throw LoomToolError("No element \(element) within the budget") }
-        return rows
     }
 
     public func record(_ event: String, _ arguments: [Value]) {

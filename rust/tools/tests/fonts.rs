@@ -466,6 +466,7 @@ func size() = imageSize("next")
 VStack {
     Image("next").id("natural")
     Text("probe").frame(width: (size() ?? [31])[0]).id("expression")
+    Text(size() == nil ? "nil" : str(size()[0]) + "x" + str(size()[1])).id("size")
 }
 "#).unwrap();
     let folder = page.0.to_str().unwrap();
@@ -485,6 +486,8 @@ VStack {
     };
     check(&project, "[7, 12]", 7., 7.);
     check(&project[..2], "nil", 31., 0.);
+    let outline = tree(&page.words(&project), WIDE).unwrap();
+    assert!(outline.contains("\"7x12\""), "{outline}");
 }
 
 #[test]

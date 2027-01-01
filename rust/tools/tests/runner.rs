@@ -3590,10 +3590,13 @@ fn developer_tree_checks_the_updated_screen_and_reports_failed_expectations() {
     ]);
     let file = dir.join("page.loom");
     let tree = |key, value| {
-        let args = [file.to_str().unwrap(), key, value].map(str::to_owned);
+        let args = [file.to_str().unwrap(), key, value, "--json"].map(str::to_owned);
         runner::drive::tree(&args, runner::Fonts::Fixed)
     };
-    assert!(tree("--scenario", "good").unwrap().contains("Updated"));
+    let answer = json::parse(&tree("--scenario", "good").unwrap()).unwrap();
+    let title = &answer.field("elements").as_list().unwrap()[0];
+    assert_eq!(title.string("id"), Some("title"));
+    assert_eq!(title.string("text"), Some("Updated"));
     assert!(
         tree("--scenario", "bad")
             .unwrap_err()
@@ -3608,6 +3611,44 @@ fn developer_tree_checks_the_updated_screen_and_reports_failed_expectations() {
         tree("--tokens", "1.5").unwrap_err(),
         "--tokens takes an integer"
     );
+}
+
+#[test]
+fn developer_tree_lists_rows_in_order_after_a_scenario_move() {
+    let dir = document_cases(&[
+        (
+            "rows.loom",
+            r#"state items = [1, 2, 3, 4]
+on move(from, to) {
+    let rest = slice(items, 0, from) + slice(items, from + 1, count(items))
+    items = slice(rest, 0, to) + [items[from]] + slice(rest, to, count(rest))
+}
+ScrollView {
+    List {
+        for it in items key it {
+            Text(str(it)).padding(12).fillWidth().moveDisabled(it == 4).id("row-\(it)")
+        }.onMove { emit("move", from, to) }
+    }
+}.grow()"#,
+        ),
+        (
+            "rows.mock.json",
+            r#"{"scenarios":{"moved":{"actions":[{"move":["row-2",2]},{"key":"down"},{"expect":true}]}}}"#,
+        ),
+    ]);
+    let file = dir.join("rows.loom");
+    let args = [file.to_str().unwrap(), "--scenario", "moved", "--json"].map(str::to_owned);
+    let tree = runner::drive::tree(&args, runner::Fonts::Fixed).unwrap();
+    let answer = json::parse(&tree).unwrap();
+    let ids: Vec<_> = answer
+        .field("elements")
+        .as_list()
+        .unwrap()
+        .iter()
+        .filter_map(|row| row.string("id"))
+        .filter(|id| id.starts_with("row-"))
+        .collect();
+    assert_eq!(ids, ["row-1", "row-3", "row-2", "row-4"]);
 }
 
 #[test]

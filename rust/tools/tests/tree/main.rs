@@ -26,6 +26,26 @@ fn every_answer_is_the_one_of_swift() {
 }
 
 #[test]
+fn tree_width_must_be_finite_and_in_the_inclusive_range() {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/tree/page.loom");
+    let page = file.to_str().unwrap();
+    for width in ["NaN", "inf", "4097"] {
+        let args = [page, "--width", width].map(str::to_owned);
+        assert_eq!(
+            tree(&args, Fonts::Fixed).unwrap_err(),
+            "width must be 1...4096"
+        );
+    }
+    for width in ["1", "4096"] {
+        let args = [page, "--width", width, "--element", "title", "--json"].map(str::to_owned);
+        let answer = json::parse(&tree(&args, Fonts::Fixed).unwrap()).unwrap();
+        let rows = answer.field("elements").as_list().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].string("id"), Some("title"));
+    }
+}
+
+#[test]
 fn a_question_about_a_loop_returns_only_its_first_element() {
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/tree/inks.loom");
     let mut words = vec![

@@ -80,12 +80,6 @@ final class ContractAndRecordingPortableTests: XCTestCase {
         XCTAssertEqual(loaded.previewContracts["Btn"]?.name, "RealBtn")
         XCTAssertEqual(loaded.contractNames, ["Btn"])
 
-        for bad in [Double.nan, .infinity, 0, 4097] {
-            XCTAssertThrowsError(try LoomTestState.validateWidth(bad))
-        }
-        XCTAssertThrowsError(try LoomTestState.requireMatchedElement([], element: "missing"))
-        XCTAssertEqual(try LoomTestState.requireMatchedElement([["id": "ok"]], element: "ok").count, 1)
-
         let doc = try LoomCompiler.compile(#"""
         state n = 0
         on bump() { n = n + 1 }
