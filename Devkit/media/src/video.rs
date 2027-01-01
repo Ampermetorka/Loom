@@ -467,7 +467,7 @@ impl Clip {
         track_seat(&self.player)?;
         let shown = index
             .checked_sub(1)
-            .map(|before| starts[before].midpoint(starts[index]));
+            .map(|before| starts[index] - (starts[index] - starts[before]) / 4);
         let earlier = shown
             .filter(|_| self.input.is_fragmented)
             .map(|_| starts[index.saturating_sub(MAX_REORDERED)]);
@@ -1293,6 +1293,32 @@ mod tests {
             }
         }
         assert!(taken.take(f64::NAN, u32::MAX).is_none());
+    }
+
+    #[test]
+    fn seeking_a_clip_with_one_tick_per_frame_skips_the_previous_frame() {
+        let file = NamedTempFile::new().unwrap();
+        let mut command = process::command();
+        command
+            .args(["-i", "fixtures/long.mp4", "-c", "copy"])
+            .args(["-video_track_timescale", "30", "-f", "mp4", "-y"])
+            .arg(file.path());
+        process::run(
+            command,
+            |output| read_bounded(output, MAX_INFO),
+            |info| read_bounded(info, MAX_INFO),
+        )
+        .unwrap();
+        let clip = Media::open(&std::fs::read(file.path()).unwrap()).unwrap();
+        let original = Media::open(include_bytes!("../fixtures/long.mp4")).unwrap();
+        assert_eq!(clip.starts, original.starts);
+        let (mut expected, mut out) = (vec![0; clip.size.bytes], vec![0; clip.size.bytes]);
+        for index in [61, 62, 659, 1, 0] {
+            let seconds = clip.starts[index] as f64 / SECOND as f64;
+            original.render(seconds, &mut expected).unwrap();
+            clip.render(seconds, &mut out).unwrap();
+            assert!(out == expected, "frame {index}");
+        }
     }
 
     #[test]
