@@ -25,7 +25,7 @@ use crate::desktop::{
     shader_code::in_parts,
     shader_texture,
     text::{self, Mark, finite},
-    turn::{MAX_CLIPS, Placement, Turned},
+    turn::{Flat, MAX_CLIPS, Placement, Turned},
     window::redraw_for,
 };
 use gpui::{BgraImage, Bounds, CornerCurve, Corners, DevicePixels, Edges, EffectContents, EffectFormat, EffectImage, EffectTexture, GlyphCorrection, Hsla, ImageFrame, ImageId, Pixels, RenderGlyphParams, RenderImage, Rgba, point, px, rgba};
@@ -225,7 +225,7 @@ pub(super) struct Layers {
     glyphs: Glyphs,
     sprites: sprite::Sprites,
     panels: panel::Panels,
-    panel_crops: Vec<Option<tiny_skia::IntRect>>,
+    panel_crops: Vec<Option<panel::Crop>>,
     region_page: Option<(Vec<u32>, Pixmap)>,
     clips: Vec<(Bounds<Pixels>, [f32; 4])>,
     depth: Option<[f32; 3]>,
@@ -518,9 +518,17 @@ struct Group {
     bounds: Bounds<Pixels>,
 }
 
-fn blended(t: Transform) -> Transform {
+fn skia_transform(f: Flat) -> Transform {
+    Transform::from_row(f.sx, f.ky, f.kx, f.sy, f.tx, f.ty)
+}
+
+fn clone_crop(page: &Pixmap, crop: panel::Crop) -> Option<Pixmap> {
+    page.clone_rect(tiny_skia::IntRect::from_xywh(crop.x, crop.y, crop.width, crop.height)?)
+}
+
+fn blended(t: Flat) -> Transform {
     let is_moved = t.sx > 0. && t.sx == t.sy && t.kx == 0. && t.ky == 0.;
-    if is_moved { t.pre_scale(NOT_ONE, NOT_ONE) } else { t }
+    skia_transform(if is_moved { t.pre_scale(NOT_ONE, NOT_ONE) } else { t })
 }
 
 fn grid(v: f32) -> u32 {
@@ -689,7 +697,7 @@ impl Group {
         costs.sum::<f32>() * resolution * resolution
     }
 
-    fn draws_exactly(&self, t: Transform, conics: &super::conic::Cache, layers: &Layers) -> bool {
+    fn draws_exactly(&self, t: Flat, conics: &super::conic::Cache, layers: &Layers) -> bool {
         let (across, down) = (t.sx.hypot(t.ky), t.kx.hypot(t.sy));
         let even = (across - down).abs() <= across * 1e-4 && (t.sx * t.kx + t.ky * t.sy).abs() <= across * down * 1e-4;
         let upright = t.sx > 0. && t.sy > 0. && t.kx.abs() < 1e-6 && t.ky.abs() < 1e-6;
@@ -1101,7 +1109,7 @@ impl Group {
                     if turned.place.is_flat() {
                         let shader = Pattern::new(source, SpreadMode::Pad, FilterQuality::Bilinear, turned.opacity, blended(turned.place.flat));
                         let paint = Paint { shader, anti_alias: true, ..Paint::default() };
-                        let path = PathBuilder::from_rect(Rect::from_xywh(0., 0., width as f32, height as f32)?).transform(turned.place.flat)?;
+                        let path = PathBuilder::from_rect(Rect::from_xywh(0., 0., width as f32, height as f32)?).transform(skia_transform(turned.place.flat))?;
                         map.fill_path(&path, &paint, FillRule::Winding, view, rounds.as_ref().or(mask));
                     } else {
                         let Some((sheet, [x, y])) = projected(&turned.place, source, &turned.bounds().intersect(&self.bounds).intersect(clip), [left + x as f32 / sx, top + y as f32 / sy], [sx, sy], size) else { continue };
@@ -2212,9 +2220,9 @@ pub(super) fn boundless() -> Bounds<Pixels> {
     rect(-BOUNDLESS, -BOUNDLESS, 2. * BOUNDLESS, 2. * BOUNDLESS)
 }
 
-fn seen(t: Transform, clip: &Bounds<Pixels>) -> Option<Bounds<Pixels>> {
+fn seen(t: Flat, clip: &Bounds<Pixels>) -> Option<Bounds<Pixels>> {
     let ([l, t, r, b], back) = (edges(clip), t.invert()?);
-    let area = Rect::from_ltrb(l, t, r, b)?.transform(back)?;
+    let area = Rect::from_ltrb(l, t, r, b)?.transform(skia_transform(back))?;
     Some(rect(area.x(), area.y(), area.width(), area.height()))
 }
 
@@ -2470,7 +2478,7 @@ pub fn loom_turn_end(a: f32, b: f32, c: f32, d: f32, tx: f32, ty: f32, opacity: 
         }
         let Some(Capture { start, outer: Some(outer) }) = s.layers.open.pop() else { return false };
         s.clips = outer;
-        let turn = Placement { flat: Transform::from_row(a, b, c, d, tx, ty), depth };
+        let turn = Placement { flat: Flat::from_row(a, b, c, d, tx, ty), depth };
         let clips = std::mem::take(&mut s.layers.clips);
         let done = start >= s.frame.items.len() || turn.is_finite() && opacity > 0. && opacity <= 1. && clips.len() <= MAX_CLIPS && turn_layer(s, start, turn, clips, opacity);
         if !done {
@@ -3221,7 +3229,7 @@ mod tests {
     fn a_picture_with_depth_fills_a_sheet_with_a_partial_pixel() {
         let mut white = Pixmap::new(100, 50).unwrap();
         white.fill(tiny_skia::Color::WHITE);
-        let place = Placement { flat: Transform::from_scale(1.001, 1.), depth: [1e-9, 0., 1.] };
+        let place = Placement { flat: Flat::from_scale(1.001, 1.), depth: [1e-9, 0., 1.] };
         let shown = |sx: f32| projected(&place, white.as_ref(), &rect(0., 0., 100.1, 50.), [0.; 2], [sx, 1.], [101, 50]).unwrap().0.pixel(100, 25).unwrap().alpha();
         assert_eq!((shown(101. / 100.1), shown(1.)), (255, 0));
     }

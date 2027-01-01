@@ -1,9 +1,8 @@
 use super::{Draw, Pixmap, STORE, hosted, stage};
-use crate::desktop::{glass, turn::{self, Placement, Turned}};
+use crate::desktop::{glass, turn::{self, Flat, Placement, Turned}};
 use gpui::{App, Bounds, Corners, EffectBinding, EffectBlend, EffectContents, EffectFormat, EffectImage, EffectProgram, EffectState, EffectStep, EffectTarget, EffectTexture, ImageId, Pixels, Point, RenderImage, Window};
 use loom_render::scene_pictures::FillProgram;
 use std::{cell::{OnceCell, RefCell}, collections::HashMap, rc::Rc, sync::{Arc, Weak}};
-use tiny_skia::Transform;
 
 const MOST_PROGRAMS: usize = 64;
 const PROBE: [f32; 48] = [1.; 48];
@@ -98,7 +97,7 @@ pub(super) fn paint(draw: &Draw, [by, image_by]: [Point<Pixels>; 2], window: &mu
         let [bounds, image] = [draw.bounds + by, draw.image + image_by].map(|area| stage::as_painted(area, scale));
         let [across, down] = fill.picture.texture.size.map(|side| side as f32);
         let [width, height] = [image.size.width, image.size.height].map(f32::from);
-        let flat = Transform::from_row(width / across, 0., 0., height / down, image.origin.x.into(), image.origin.y.into());
+        let flat = Flat::from_row(width / across, 0., 0., height / down, image.origin.x.into(), image.origin.y.into());
         let clips = if draw.radii != Corners::default() || bounds != image { vec![(bounds, stage::soft::sides(&draw.radii))] } else { Vec::new() };
         Turned::new(0, Placement { flat, depth: [0., 0., 1.] }, Rc::clone(&fill.picture), clips, draw.opacity, bounds).paint_at(Point::default(), window);
         true

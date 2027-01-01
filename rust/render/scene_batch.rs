@@ -2544,7 +2544,7 @@ impl Painter<'_> {
             let Frame { x, y, .. } = tilt.place.frame;
             let [a, b, p, c, d, q, tx, ty, r] = Projection::flat(moved(-x, -y)).then(tilt.whole()).0.map(|v| v as f32);
             let place = crate::desktop::turn::Placement {
-                flat: tiny_skia::Transform::from_row(a, b, c, d, tx, ty), depth: [p, q, r],
+                flat: crate::desktop::turn::Flat::from_row(a, b, c, d, tx, ty), depth: [p, q, r],
             };
             let end = at + 1;
             let [x, y, w, h] = placement(shell.frame);

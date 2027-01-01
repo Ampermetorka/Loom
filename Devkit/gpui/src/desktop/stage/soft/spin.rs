@@ -1,4 +1,4 @@
-use super::{Capture, Placement, flat, turn_layer};
+use super::{Capture, Flat, Placement, flat, turn_layer};
 use crate::desktop::{
     media, stage::{Fill, Item, Shape, Stage, replay}, window::staged_at,
 };
@@ -13,7 +13,6 @@ use loom_render::{
     turns::{even, turned_scale},
 };
 use std::rc::Rc;
-use tiny_skia::Transform;
 
 #[derive(Clone)]
 pub(in crate::desktop::stage) struct Spin {
@@ -217,7 +216,7 @@ impl Spin {
             return Some(Item { shape: Shape::Image(draw), clip: self.clip, curve: p.curve });
         }
         let turn = Placement {
-            flat: Transform::from_row(t.a as f32, t.b as f32, t.c as f32, t.d as f32, t.tx as f32, t.ty as f32),
+            flat: Flat::from_row(t.a as f32, t.b as f32, t.c as f32, t.d as f32, t.tx as f32, t.ty as f32),
             depth: [0., 0., 1.],
         };
         if !turn.is_finite() { return None; }

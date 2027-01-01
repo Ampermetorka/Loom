@@ -1,5 +1,5 @@
 use super::super::{Stage, rect, stage};
-use super::{Capture, Group, Layers, boundless, finite};
+use super::{Capture, Group, Layers, boundless, clone_crop, finite};
 use gpui::{Bounds, Pixels};
 use safer_ffi::prelude::*;
 use std::collections::HashMap;
@@ -11,8 +11,27 @@ const FAILED: u32 = 0;
 const UNCHANGED: u32 = 1;
 const DRAWN: u32 = 2;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Crop {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl Crop {
+    pub(super) fn from_xywh(x: i32, y: i32, width: u32, height: u32) -> Option<Self> {
+        if width == 0 || height == 0 {
+            return None;
+        }
+        x.checked_add(i32::try_from(width).ok()?)?;
+        y.checked_add(i32::try_from(height).ok()?)?;
+        Some(Self { x, y, width, height })
+    }
+}
+
 struct Panel {
-    crop: Option<tiny_skia::IntRect>,
+    crop: Option<Crop>,
     key: Vec<u32>,
     size: [u32; 2],
     pixels: Vec<u8>,
@@ -46,7 +65,7 @@ pub fn loom_panel_begin(width: f32, height: f32) {
 pub fn loom_panel_crop(left: i32, top: i32, width: u32, height: u32) {
     stage(|s| {
         if let Some(crop) = s.layers.panel_crops.last_mut() {
-            *crop = tiny_skia::IntRect::from_xywh(left, top, width, height);
+            *crop = Crop::from_xywh(left, top, width, height);
         }
     });
 }
@@ -57,7 +76,7 @@ fn draw(
     id: u32,
     region: Bounds<Pixels>,
     resolution: f32,
-    crop: Option<tiny_skia::IntRect>,
+    crop: Option<Crop>,
     previous: Option<(&[u32], [u32; 2])>,
 ) -> Option<LoomPanel> {
     let longest = f32::from(region.size.width.max(region.size.height)) * resolution;
@@ -80,12 +99,12 @@ fn draw(
         });
     }
     let map = if let Some(rect) = crop && let Some((_, page)) = s.layers.region_page.as_ref().filter(|(drawing, _)| *drawing == key) {
-        page.clone_rect(rect)?
+        clone_crop(page, rect)?
     } else {
         s.layers.region_page = None;
         let page = group.draw(resolution, &s.layers.drawn, &mut s.layers.sources, &mut s.layers.glyphs, true)?;
         if let Some(rect) = crop {
-            let part = page.clone_rect(rect)?;
+            let part = clone_crop(&page, rect)?;
             if page.data().len() <= MAX_PAGE_BYTES {
                 s.layers.region_page = Some((key.clone(), page));
             }
@@ -280,6 +299,17 @@ mod tests {
         assert!(drawn(0.) == Some(first));
         STAGE.with_borrow(|s| assert!(s.layers.held.is_empty() && s.layers.panels.0.is_empty()));
         reset();
+    }
+
+    #[test]
+    fn crop_rejects_empty_or_overflowing_rects() {
+        assert_eq!(Crop::from_xywh(0, 0, 0, 0), None);
+        assert_eq!(Crop::from_xywh(0, 0, 1, 0), None);
+        assert_eq!(Crop::from_xywh(0, 0, 0, 1), None);
+        assert_eq!(Crop::from_xywh(0, 0, u32::MAX, 1), None);
+        assert_eq!(Crop::from_xywh(i32::MAX, 0, 1, 1), None);
+        assert_eq!(Crop::from_xywh(0, i32::MAX, 1, 1), None);
+        assert_eq!(Crop::from_xywh(4, 8, 86, 29), Some(Crop { x: 4, y: 8, width: 86, height: 29 }));
     }
 
     #[test]

@@ -4,12 +4,12 @@ use std::{
     rc::Rc,
     sync::atomic::{AtomicU64, Ordering},
 };
-use tiny_skia::Transform;
 
 pub const MAX_CLIPS: usize = 4;
 
 const NEAR: f32 = 1e-3;
 const FAR: f32 = 1e5;
+const SCALAR_NEARLY_ZERO: f32 = 1. / (1 << 12) as f32;
 
 const SHADER: EffectShader = EffectShader { label: "turn", source: include_str!("turn.wgsl"), half_source: None };
 
@@ -19,9 +19,131 @@ pub(crate) fn next_id() -> u64 {
     NEXT_TURNED_ID.fetch_add(1, Ordering::Relaxed)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Flat {
+    pub sx: f32,
+    pub kx: f32,
+    pub ky: f32,
+    pub sy: f32,
+    pub tx: f32,
+    pub ty: f32,
+}
+
+impl Default for Flat {
+    fn default() -> Self {
+        Self::identity()
+    }
+}
+
+impl Flat {
+    pub fn identity() -> Self {
+        Self { sx: 1., kx: 0., ky: 0., sy: 1., tx: 0., ty: 0. }
+    }
+
+    pub fn from_row(sx: f32, ky: f32, kx: f32, sy: f32, tx: f32, ty: f32) -> Self {
+        Self { sx, kx, ky, sy, tx, ty }
+    }
+
+    pub fn from_scale(sx: f32, sy: f32) -> Self {
+        Self::from_row(sx, 0., 0., sy, 0., 0.)
+    }
+
+    pub fn from_translate(tx: f32, ty: f32) -> Self {
+        Self::from_row(1., 0., 0., 1., tx, ty)
+    }
+
+    pub fn is_finite(&self) -> bool {
+        self.sx.is_finite() && self.ky.is_finite() && self.kx.is_finite() && self.sy.is_finite() && self.tx.is_finite() && self.ty.is_finite()
+    }
+
+    pub fn is_identity(&self) -> bool {
+        *self == Self::identity()
+    }
+
+    pub fn has_skew(&self) -> bool {
+        self.kx != 0. || self.ky != 0.
+    }
+
+    #[must_use]
+    pub fn pre_concat(&self, other: Self) -> Self {
+        concat(*self, other)
+    }
+
+    #[must_use]
+    pub fn post_concat(&self, other: Self) -> Self {
+        concat(other, *self)
+    }
+
+    #[must_use]
+    pub fn pre_scale(&self, sx: f32, sy: f32) -> Self {
+        self.pre_concat(Self::from_scale(sx, sy))
+    }
+
+    #[must_use]
+    pub fn post_scale(&self, sx: f32, sy: f32) -> Self {
+        self.post_concat(Self::from_scale(sx, sy))
+    }
+
+    #[must_use]
+    pub fn pre_translate(&self, tx: f32, ty: f32) -> Self {
+        self.pre_concat(Self::from_translate(tx, ty))
+    }
+
+    pub fn invert(&self) -> Option<Self> {
+        if self.is_identity() {
+            return Some(*self);
+        }
+        if !self.has_skew() {
+            let inv = if self.sx != 1. || self.sy != 1. {
+                let (inv_x, inv_y) = (1. / self.sx, 1. / self.sy);
+                Self::from_row(inv_x, 0., 0., inv_y, -self.tx * inv_x, -self.ty * inv_y)
+            } else {
+                Self::from_translate(-self.tx, -self.ty)
+            };
+            return inv.is_finite().then_some(inv);
+        }
+        let det = f64::from(self.sx) * f64::from(self.sy) - f64::from(self.kx) * f64::from(self.ky);
+        let tolerance = SCALAR_NEARLY_ZERO * SCALAR_NEARLY_ZERO * SCALAR_NEARLY_ZERO;
+        if !((det as f32).abs() > tolerance) {
+            return None;
+        }
+        let inv_det = 1. / det;
+        let dcross = |a: f32, b: f32, c: f32, d: f32| ((f64::from(a) * f64::from(b) - f64::from(c) * f64::from(d)) * inv_det) as f32;
+        let inv = Self::from_row(
+            (f64::from(self.sy) * inv_det) as f32,
+            (-f64::from(self.ky) * inv_det) as f32,
+            (-f64::from(self.kx) * inv_det) as f32,
+            (f64::from(self.sx) * inv_det) as f32,
+            dcross(self.kx, self.ty, self.sy, self.tx),
+            dcross(self.ky, self.tx, self.sx, self.ty),
+        );
+        inv.is_finite().then_some(inv)
+    }
+}
+
+fn concat(a: Flat, b: Flat) -> Flat {
+    if a.is_identity() {
+        b
+    } else if b.is_identity() {
+        a
+    } else if !a.has_skew() && !b.has_skew() {
+        Flat::from_row(a.sx * b.sx, 0., 0., a.sy * b.sy, a.sx * b.tx + a.tx, a.sy * b.ty + a.ty)
+    } else {
+        let mix = |x: f32, y: f32, z: f32, w: f32| (f64::from(x) * f64::from(y) + f64::from(z) * f64::from(w)) as f32;
+        Flat::from_row(
+            mix(a.sx, b.sx, a.kx, b.ky),
+            mix(a.ky, b.sx, a.sy, b.ky),
+            mix(a.sx, b.kx, a.kx, b.sy),
+            mix(a.ky, b.kx, a.sy, b.sy),
+            mix(a.sx, b.tx, a.kx, b.ty) + a.tx,
+            mix(a.ky, b.tx, a.sy, b.ty) + a.ty,
+        )
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub struct Placement {
-    pub flat: Transform,
+    pub flat: Flat,
     pub depth: [f32; 3],
 }
 
@@ -49,12 +171,12 @@ impl Placement {
 
     pub fn moved(&self, x: f32, y: f32) -> Self {
         let (t, [p, q, r]) = (self.flat, self.depth);
-        Self { flat: Transform::from_row(t.sx + x * p, t.ky + y * p, t.kx + x * q, t.sy + y * q, t.tx + x * r, t.ty + y * r), depth: self.depth }
+        Self { flat: Flat::from_row(t.sx + x * p, t.ky + y * p, t.kx + x * q, t.sy + y * q, t.tx + x * r, t.ty + y * r), depth: self.depth }
     }
 
     pub fn then(&self, [a, b, c, d, x, y]: [f32; 6]) -> Self {
         let (t, [p, q, r]) = (self.flat, self.depth);
-        let flat = Transform::from_row(
+        let flat = Flat::from_row(
             a * t.sx + c * t.ky + x * p,
             b * t.sx + d * t.ky + y * p,
             a * t.kx + c * t.sy + x * q,
@@ -300,5 +422,31 @@ mod tests {
         near(&slanted, 18., 15., 0xff0000, 1).unwrap();
         let mixed = slanted.pixels().filter(|p| p[0] == 255 && (20..235).contains(&p[1])).count();
         assert!(mixed > 20, "{mixed}");
+    }
+}
+
+#[cfg(test)]
+mod flat_tests {
+    use super::Flat;
+
+    #[test]
+    fn flat_concat_and_invert_match_affine_algebra() {
+        assert_eq!(Flat::identity(), Flat::from_row(1., 0., 0., 1., 0., 0.));
+        assert!(Flat::identity().is_identity());
+        assert!(!Flat::identity().has_skew());
+        assert_eq!(Flat::from_row(1.2, 3.4, -5.6, -7.8, 1.2, 3.4).pre_scale(2., -4.), Flat::from_row(2.4, 6.8, 22.4, 31.2, 1.2, 3.4));
+        assert_eq!(Flat::from_row(1.2, 3.4, -5.6, -7.8, 1.2, 3.4).post_scale(2., -4.), Flat::from_row(2.4, -13.6, -11.2, 31.2, 2.4, -13.6));
+        assert_eq!(Flat::from_scale(2., 3.).pre_translate(5., 7.), Flat::from_row(2., 0., 0., 3., 10., 21.));
+        assert_eq!(Flat::identity().invert(), Some(Flat::identity()));
+        assert_eq!(Flat::from_translate(4., -9.).invert(), Some(Flat::from_translate(-4., 9.)));
+        assert_eq!(Flat::from_row(2., 0., 0., 4., 6., -8.).invert(), Some(Flat::from_row(0.5, 0., 0., 0.25, -3., 2.)));
+        let skewed = Flat::from_row(0.8, 0.6, -0.6, 0.8, 18., -10.);
+        let back = skewed.invert().unwrap();
+        let round = skewed.pre_concat(back);
+        assert!((round.sx - 1.).abs() < 1e-6 && (round.sy - 1.).abs() < 1e-6 && round.kx.abs() < 1e-6 && round.ky.abs() < 1e-6 && round.tx.abs() < 1e-5 && round.ty.abs() < 1e-5);
+        assert_eq!(Flat::from_scale(0., 1.).invert(), None);
+        assert_eq!(Flat::from_row(1., 2., 2., 4., 0., 0.).invert(), None);
+        assert_eq!(Flat::from_row(f32::NAN, 0., 0., 1., 0., 0.).invert(), None);
+        assert!(!Flat::from_row(1., 0., 0., f32::INFINITY, 0., 0.).is_finite());
     }
 }
