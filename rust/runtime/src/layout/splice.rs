@@ -1,8 +1,49 @@
 use super::page::PageLayout;
 use super::tree::{Kind, NIL};
-use crate::session::{Kept, Rearranged, Session};
+use crate::session::{Instance, Kept, Rearranged, Session};
 use crate::values::{Error, Result};
 use std::ops::Range;
+
+#[derive(Default)]
+pub(super) struct Siblings {
+    last: Vec<u32>,
+    next: Vec<u32>,
+}
+
+impl Siblings {
+    fn reset(&mut self, count: usize) {
+        self.last.clear();
+        self.last.resize(count, NIL);
+        if self.next.len() < count {
+            self.next.resize(count, NIL);
+        }
+    }
+
+    fn append(&mut self, parent: usize, child: usize) {
+        let tail = std::mem::replace(&mut self.last[parent], child as u32);
+        self.next[child] = if tail == NIL {
+            child as u32
+        } else {
+            std::mem::replace(&mut self.next[tail as usize], child as u32)
+        };
+    }
+
+    fn collect(&self, parent: usize, elements: &[u32], children: &mut Vec<u32>) -> bool {
+        children.clear();
+        let last = self.last[parent];
+        if last == NIL {
+            return false;
+        }
+        let mut at = last;
+        loop {
+            at = self.next[at as usize];
+            children.push(elements[at as usize]);
+            if at == last {
+                return true;
+            }
+        }
+    }
+}
 
 impl PageLayout {
     pub(super) fn rearranged<'s>(&self, session: &'s Session<'_>) -> Option<&'s Rearranged> {
@@ -404,39 +445,28 @@ impl PageLayout {
         Ok(())
     }
 
+    fn link_range(&mut self, instances: &[Instance], start: usize) {
+        self.siblings.reset(instances.len());
+        for (at, instance) in instances.iter().enumerate() {
+            if let Some(parent) = instance.parent {
+                if let Some(parent) = (parent as usize).checked_sub(start) {
+                    self.siblings.append(parent, at);
+                }
+            } else {
+                self.root = self.elements[start + at];
+            }
+        }
+    }
+
     fn connect_rebuilt(&mut self, session: &Session<'_>, range: Range<usize>) -> Result<()> {
         let instances = &session.instances()[range.clone()];
         let start = range.start;
-        for list in [&mut self.first_child, &mut self.last_child, &mut self.next_sibling] {
-            list.clear();
-            list.resize(range.len(), NIL);
-        }
-        for (at, instance) in instances.iter().enumerate() {
-            let Some(parent) = instance.parent else {
-                self.root = self.elements[start + at];
-                continue;
-            };
-            let Some(parent) = (parent as usize).checked_sub(start) else {
-                continue;
-            };
-            match self.last_child[parent] {
-                NIL => self.first_child[parent] = at as u32,
-                before => self.next_sibling[before as usize] = at as u32,
-            }
-            self.last_child[parent] = at as u32;
-        }
+        self.link_range(instances, start);
         for (at, instance) in instances.iter().enumerate() {
             let e = self.elements[start + at];
-            let mut child = self.first_child[at];
-            if child != NIL {
-                self.children.clear();
-                while child != NIL {
-                    self.children.push(self.elements[start + child as usize]);
-                    child = self.next_sibling[child as usize];
-                }
-                self.adopt_children(e);
-            } else if !self.layout.tree.n(e).kids.is_empty() {
-                self.children.clear();
+            if self.siblings.collect(at, &self.elements[start..], &mut self.children)
+                || !self.layout.tree.n(e).kids.is_empty()
+            {
                 self.adopt_children(e);
             }
             if instance.kind == Kind::ForEach as u8
@@ -454,33 +484,10 @@ impl PageLayout {
     pub(super) fn connect_fresh(&mut self, session: &Session<'_>, range: Range<usize>) -> Result<()> {
         let instances = &session.instances()[range.clone()];
         let start = range.start;
-        for list in [&mut self.first_child, &mut self.last_child, &mut self.next_sibling] {
-            list.clear();
-            list.resize(range.len(), NIL);
-        }
-        for (at, instance) in instances.iter().enumerate() {
-            let Some(parent) = instance.parent else {
-                self.root = self.elements[start + at];
-                continue;
-            };
-            let Some(parent) = (parent as usize).checked_sub(start) else {
-                continue;
-            };
-            match self.last_child[parent] {
-                NIL => self.first_child[parent] = at as u32,
-                before => self.next_sibling[before as usize] = at as u32,
-            }
-            self.last_child[parent] = at as u32;
-        }
+        self.link_range(instances, start);
         let mut shaped = false;
         for (at, instance) in instances.iter().enumerate() {
-            let mut child = self.first_child[at];
-            if child != NIL {
-                self.children.clear();
-                while child != NIL {
-                    self.children.push(self.elements[start + child as usize]);
-                    child = self.next_sibling[child as usize];
-                }
+            if self.siblings.collect(at, &self.elements[start..], &mut self.children) {
                 self.layout.tree.attach_fresh_children(self.elements[start + at], &self.children);
                 shaped = true;
             }
@@ -499,10 +506,7 @@ impl PageLayout {
 
     pub(super) fn connect(&mut self, session: &Session<'_>, kept: &[Kept]) -> Result<()> {
         let instances = session.instances();
-        for list in [&mut self.first_child, &mut self.last_child, &mut self.next_sibling] {
-            list.clear();
-            list.resize(instances.len(), NIL);
-        }
+        self.siblings.reset(instances.len());
         let whole = || kept.iter().filter(|rows| !rows.lists).peekable();
         let (mut at, mut rows) = (0, whole());
         while let Some(instance) = instances.get(at) {
@@ -512,13 +516,7 @@ impl PageLayout {
             }
             match instance.parent.map(|parent| parent as usize) {
                 None => self.root = self.elements[at],
-                Some(parent) => {
-                    match self.last_child[parent] {
-                        NIL => self.first_child[parent] = at as u32,
-                        before => self.next_sibling[before as usize] = at as u32,
-                    }
-                    self.last_child[parent] = at as u32;
-                }
+                Some(parent) => self.siblings.append(parent, at),
             }
             at += 1;
         }
@@ -531,16 +529,9 @@ impl PageLayout {
                 continue;
             }
             let e = self.elements[index];
-            let mut child = self.first_child[index];
-            if child != NIL {
-                self.children.clear();
-                while child != NIL {
-                    self.children.push(self.elements[child as usize]);
-                    child = self.next_sibling[child as usize];
-                }
-                self.adopt_children(e);
-            } else if !self.layout.tree.n(e).kids.is_empty() {
-                self.children.clear();
+            if self.siblings.collect(index, &self.elements, &mut self.children)
+                || !self.layout.tree.n(e).kids.is_empty()
+            {
                 self.adopt_children(e);
             }
             if instance.kind == Kind::ForEach as u8
@@ -551,5 +542,35 @@ impl PageLayout {
             }
         }
         Ok(())
+    }
+}
+
+#[test]
+fn sibling_order_survives_gaps_new_parents_and_reusing_a_shorter_range() {
+    let mut links = Siblings::default();
+    let elements = [90, 51, 23, 45, 17, 9, 11, 13, 19];
+    let mut children = Vec::new();
+    for _ in 0..2 {
+        links.reset(elements.len());
+        for (parent, child) in [(0, 1), (1, 2), (1, 3), (0, 5), (5, 6), (0, 8)] {
+            links.append(parent, child);
+        }
+        assert!(links.collect(0, &elements, &mut children));
+        assert_eq!(children, [51, 9, 19]);
+        assert!(links.collect(1, &elements, &mut children));
+        assert_eq!(children, [23, 45]);
+        assert!(links.collect(5, &elements, &mut children));
+        assert_eq!(children, [11]);
+        assert!(!links.collect(4, &elements, &mut children));
+        assert!(children.is_empty());
+
+        links.reset(4);
+        links.append(0, 2);
+        links.append(2, 3);
+        assert!(links.collect(0, &elements[3..], &mut children));
+        assert_eq!(children, [9]);
+        assert!(!links.collect(1, &elements[3..], &mut children));
+        assert!(links.collect(2, &elements[3..], &mut children));
+        assert_eq!(children, [11]);
     }
 }
