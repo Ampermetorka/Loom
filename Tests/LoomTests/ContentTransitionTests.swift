@@ -1,5 +1,4 @@
 import LoomCore
-import LoomCoreAnimation
 import XCTest
 
 final class ContentTransitionTests: XCTestCase {
@@ -43,20 +42,6 @@ final class ContentTransitionTests: XCTestCase {
         XCTAssertNil(text("stream", reduced: true))
     }
 
-    func testImagesFadeByTheirSource() throws {
-        func image(_ old: LoomContentTransition.Picture, _ new: LoomContentTransition.Picture, hosted: Bool = false, seconds: Double = 0.3) -> LoomContentTransition? {
-            LoomContentTransition.image(seconds, from: old, to: new, hosted: hosted)
-        }
-        XCTAssertEqual(image(.plain, .plain)?.duration, 0.3)
-        XCTAssertEqual(image(.plain, .plain)?.easesOut, false)
-        XCTAssertEqual(image(.none, .plain)?.easesOut, true)
-        XCTAssertNotNil(image(.plain, .none))
-        XCTAssertNil(image(.hosted, .hosted))
-        XCTAssertNotNil(image(.hosted, .hosted, hosted: true))
-        XCTAssertNil(image(.none, .hosted, hosted: true))
-        XCTAssertNil(image(.plain, .plain, seconds: 0))
-    }
-
     func testAPictureOfTheSourceFadesOverAnOldOneOnlyForOtherContent() {
         func change(_ crossfade: Double?, shown: Bool = true, same: Bool = false, name: Bool = false, waiting: Double = 0) -> LoomSourceImageChange {
             LoomSourceImageChange(crossfade: crossfade, hasPicture: shown, sameContent: same || name, sameName: name, waitingFade: waiting)
@@ -80,14 +65,5 @@ final class ContentTransitionTests: XCTestCase {
         XCTAssertEqual(looks, 0)
         _ = LoomSourceImageChange(crossfade: 0.4, hasPicture: shown(), sameContent: false, sameName: false)
         XCTAssertEqual(looks, 1)
-    }
-
-    func testASwapRunsAlongItsCurve() throws {
-        let push = LoomContentSwap(from: "a", try XCTUnwrap(text("push")), at: 5), picture = LoomContentSwap(from: "a", try XCTUnwrap(LoomContentTransition.image(0.4, from: .plain, to: .plain, hosted: false)), at: 5)
-        XCTAssertEqual([push.progress(at: 5), push.progress(at: 5.22), picture.progress(at: 5), picture.progress(at: 5.4)], [0, 1, 0, 1])
-        XCTAssertEqual(push.progress(at: 5.11), LoomAnimationTiming(kind: .timing("easeOut"), duration: 0.22, delay: 0).progress(at: 0.11), accuracy: 1e-9)
-        XCTAssertEqual(picture.progress(at: 5.1), 0.25, accuracy: 1e-9)
-        XCTAssertTrue(push.isRunning(at: 5.21))
-        XCTAssertFalse(push.isRunning(at: 5.23))
     }
 }

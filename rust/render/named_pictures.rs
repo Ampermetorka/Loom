@@ -1305,10 +1305,10 @@ mod tests {
             (is_from_app(old) && is_from_app(new)).then_some(old == new)
         };
         let previous = RELATION.replace(Some(Rc::new(relation)));
+        let surface = |now| PageSurface { viewport: Size { width: 40., height: 40. }, now, ..Default::default() };
         let change = |from: &str, to: &str| {
             let source = format!("state name = \"{from}\"\nImage(name).crossfade(0.4).frame(width: 40, height: 40)");
             let bytes = loom_compiler::compile(&source, &options).unwrap().document.encoded().unwrap();
-            let surface = |now| PageSurface { viewport: Size { width: 40., height: 40. }, now, ..Default::default() };
             let mut host = DesktopMeasurer::new(1.);
             let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface(0.), &mut host).unwrap();
             let (mut pictures, mut rows) = (NamedPictures::default(), PageImages::default());
@@ -1342,6 +1342,38 @@ mod tests {
             assert_eq!(frames, [1., 1.1, 1.2].map(|_| (new.clone(), false)), "{from:?} to {to:?}");
             assert!(asked <= 3, "{from:?} to {to:?} asked {asked} times");
         }
+        let heart = solid([255, 0, 0, 255]);
+        let bell = solid([0, 255, 0, 255]);
+        let resolver = RESOLVE.replace(Some(shown));
+        let original = SHOWN.get();
+        for (from, enabled) in [("", true), ("heart", false), ("heart", true)] {
+            let source = format!("state name = \"{from}\"\nImage(name).crossfade(0.3, hosted: {enabled}).frame(width: 24, height: 24)");
+            let bytes = loom_compiler::compile(&source, &options).unwrap().document.encoded().unwrap();
+            let mut host = DesktopMeasurer::new(1.);
+            let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface(0.), &mut host).unwrap();
+            page.step(&[], &[], surface(0.), &mut host).unwrap();
+            let snapshot = page.step(&[PageEvent::Set(SlotId(0), StateInput::Text("bell"))], &[], surface(1.), &mut host).unwrap();
+            let element = snapshot.display.layers[0].element;
+            let request = ImageRequest { name: "bell".into(), ..request() };
+            let mut pictures = NamedPictures::default();
+            if !from.is_empty() {
+                SHOWN.set(hosted(&heart));
+                pictures.request(from, &request.mode, [24.; 2], snapshot.layout.layout.scale, request.current_rgba, false).unwrap();
+                assert!(!pictures.has_arrived());
+            }
+            SHOWN.set(hosted(&bell));
+            for (now, progress) in [(1., 0.), (1.15, 0.5), (1.3, 1.)] {
+                pictures.time = now;
+                let swap = pictures.transition(&snapshot, &request, element);
+                if !enabled || from.is_empty() || progress == 1. {
+                    assert!(matches!(swap, ImageTransition::Immediate));
+                } else {
+                    assert!(matches!(swap, ImageTransition::Hosted(old, value) if old == from && value == progress));
+                }
+            }
+        }
+        SHOWN.set(original);
+        RESOLVE.set(resolver);
         RELATION.set(previous);
     }
 

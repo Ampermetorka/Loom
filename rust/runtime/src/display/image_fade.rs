@@ -179,6 +179,39 @@ mod tests {
     }
 
     #[test]
+    fn only_a_picture_appearing_from_nothing_eases_out() {
+        let eased = Curve::named("easeOut", 0.3, 0.).progress(0.15) as f32;
+        for (old, new, middle) in [("", "star", eased), ("leaf", "star", 0.5), ("leaf", "", 0.5)] {
+            let mut fades = ImageFades::default();
+            fades.observe(1, old, None, 0.3, false);
+            fades.tick(Stage::at(0.));
+            fades.observe(1, new, None, 0.3, false);
+            assert_eq!(fades.changes[&1].duration, 0.3);
+            fades.tick(Stage::at(1.));
+            fades.tick(Stage::at(1.15));
+            assert_eq!(fades.changes[&1].progress, middle, "{old:?} to {new:?}");
+            fades.tick(Stage::at(1.3));
+            assert!(fades.changes.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_picture_swap_runs_linearly_until_its_duration_ends() {
+        let mut fades = ImageFades::default();
+        fades.observe(1, "leaf", None, 0.4, false);
+        fades.tick(Stage::at(0.));
+        fades.observe(1, "star", None, 0.4, false);
+        for (now, progress) in [(5., 0.), (5.1, 0.25), (5.3, 0.75)] {
+            assert!(fades.tick(Stage::at(now)));
+            assert_eq!(fades.changes[&1].progress, progress, "at {now}");
+        }
+        assert!(fades.tick(Stage::at(5.4)));
+        assert!(fades.changes.is_empty());
+        fades.observe(1, "leaf", None, 0., false);
+        assert!(fades.changes.is_empty());
+    }
+
+    #[test]
     fn samples_only_displayed_changes_and_stops_after_the_final_frame() {
         let mut fades = ImageFades::default();
         fades.observe(1, "first", None, 0.25, false);

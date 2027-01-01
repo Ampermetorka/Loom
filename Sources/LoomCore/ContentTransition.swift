@@ -1,4 +1,3 @@
-import CLoomBridge
 import Foundation
 import LoomCoreAnimation
 
@@ -28,16 +27,6 @@ public struct LoomContentTransition: Hashable {
         }
     }
 
-    public static func image(_ seconds: Double, from old: Picture, to new: Picture, hosted: Bool) -> LoomContentTransition? {
-        guard seconds > 0 else { return nil }
-        switch (old, new) {
-        case (.none, .plain): return LoomContentTransition(.fade, seconds)
-        case (.plain, .plain), (.plain, .none): return LoomContentTransition(.fade, seconds, easesOut: false)
-        case (.hosted, .hosted) where hosted: return LoomContentTransition(.fade, seconds, easesOut: false)
-        default: return nil
-        }
-    }
-
     public static func container(_ name: String, animation: Double, rightToLeft: Bool) -> LoomContentTransition {
         let seconds = animation > 0 ? animation : 0.18
         switch name {
@@ -64,24 +53,6 @@ public struct LoomContentTransition: Hashable {
         let sign = text.unicodeScalars.first { $0.properties.generalCategory != .format }
         return sign == "-" || sign == "\u{2212}" ? -value : value
     }
-}
-
-public struct LoomContentSwap<Content> {
-    public let old: Content
-    public let transition: LoomContentTransition
-    private let start: Double
-
-    public init(from old: Content, _ transition: LoomContentTransition, at time: Double) {
-        self.old = old
-        self.transition = transition
-        start = time
-    }
-
-    public func isRunning(at time: Double) -> Bool { time < start + transition.duration }
-
-    public func progress(at time: Double) -> Double { transition.progress(at: time - start) }
-
-    public var rate: Double { transition.easesOut || transition.duration <= 0 ? 0 : 1 / transition.duration }
 }
 
 public struct LoomSourceImageChange {

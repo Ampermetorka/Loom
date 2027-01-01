@@ -567,6 +567,23 @@ mod tests {
     }
 
     #[test]
+    fn a_text_push_eases_out_and_ends_after_220_milliseconds() {
+        let next = Watched::Text { style: "push".into(), text: "12".into() };
+        let mut shown = track(Watched::Text { style: "push".into(), text: "3".into() });
+        shown.update(&next, vec![], false, Stage::at(5.));
+        let (push, start) = shown.active.unwrap();
+        assert_eq!((start, push.duration), (5., 0.22));
+        assert_eq!(push.movement, SwapMove::Push(Edge::Bottom));
+        assert_eq!([push.progress(0.), push.progress(0.22)], [0., 1.]);
+        let middle = Curve::named("easeOut", 0.22, 0.).progress(0.11);
+        assert!((push.progress(5.11 - start) - middle).abs() < 1e-9);
+        for (now, running) in [(5.21, true), (5.22, false), (5.23, false)] {
+            shown.update(&next, vec![], false, Stage::at(now));
+            assert_eq!(shown.active.is_some(), running, "at {now}");
+        }
+    }
+
+    #[test]
     fn a_swap_ends_with_its_time_and_starts_again_from_the_next_text() {
         let mut shown = track(text("1"));
         shown.update(&text("2"), vec![], false, Stage::at(0.));
