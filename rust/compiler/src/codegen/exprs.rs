@@ -53,6 +53,24 @@ fn two_values(op: BinaryOp, a: &Ast, b: &Ast) -> Option<(String, String, String)
     Some((name, first, second))
 }
 
+pub(super) fn condition_text(e: &Ast) -> Option<String> {
+    match e {
+        Ast::Ident(..) | Ast::Field(..) => path_text(e),
+        Ast::Unary(crate::UnaryOp::Not, inner) => Some(format!("!{}", condition_text(inner)?)),
+        Ast::Binary(op, a, b) => {
+            let value = match &**b {
+                Ast::Literal(Value::String(s)) => format!("{s:?}"),
+                Ast::Literal(Value::Int(n)) => n.to_string(),
+                Ast::Literal(Value::Bool(v)) => v.to_string(),
+                Ast::EnumCase(name) => format!(".{}", &**name),
+                _ => return None,
+            };
+            Some(format!("{} {op:?} {value}", path_text(a)?))
+        }
+        _ => None,
+    }
+}
+
 fn path_text(e: &Ast) -> Option<String> {
     match e {
         Ast::Ident(name, _) => Some(name.clone()),

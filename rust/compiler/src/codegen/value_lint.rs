@@ -1,4 +1,5 @@
 use super::{Codegen, PRELUDE_BASE, Scope, branches::visit_children, error, lint::edit_distance};
+use super::exprs::{condition_text, location_of};
 use crate::syntax::{Expr, Location, LoomType};
 use crate::{BinaryOp, PropKey, TimerKind, Value, parse_double};
 
@@ -287,6 +288,21 @@ fn leaves(expr: &Expr, visitor: &mut impl FnMut(&Expr)) {
 }
 
 impl Codegen<'_> {
+    pub(super) fn lint_repeated_condition<'a>(&mut self, first: &Expr, rest: impl Iterator<Item = &'a Expr>, scope: &Scope) {
+        let Some(wanted) = condition_text(first) else {
+            return;
+        };
+        for later in rest {
+            if condition_text(later).as_ref() == Some(&wanted) {
+                if let Some(at) = location_of(later) {
+                    let message = "an if above already has this condition, so this branch never runs; change the condition or remove the branch".to_owned();
+                    self.push_input(message, at, scope, false, Some("bad-constant"));
+                }
+                return;
+            }
+        }
+    }
+
     pub(super) fn push_input(&mut self, message: String, loc: Location, scope: &Scope, strict: bool, lint: Option<&'static str>) {
         if !self.lints {
             return;

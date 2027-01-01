@@ -454,6 +454,15 @@ impl Codegen<'_> {
             }
             View::Conditional(cond, then, otherwise) => {
                 let fallback = otherwise.as_deref().unwrap_or_default();
+                let chain = std::iter::successors(Some(fallback), |next| match next {
+                    [View::Conditional(_, _, rest)] => Some(rest.as_deref().unwrap_or_default()),
+                    _ => None,
+                });
+                let later = chain.filter_map(|next| match next {
+                    [View::Conditional(cond, ..)] => Some(cond),
+                    _ => None,
+                });
+                self.lint_repeated_condition(cond, later, scope);
                 if self.unrolling > 0
                     && let Some(c) = self.constant(cond, scope)?
                 {
