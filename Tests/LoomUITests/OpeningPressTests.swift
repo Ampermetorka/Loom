@@ -65,6 +65,16 @@ final class OpeningPressTests: XCTestCase {
         }
     }
 
+    func testAMenuOpensFromAnEventWithoutANumber() throws {
+        for type: NSEvent.EventType in [.applicationDefined, .periodic] {
+            let menu = try menu()
+            let (window, view, point) = try opener(action: "menu") { _ in }
+            defer { menu.close(); window.close() }
+            menu.show(event: try XCTUnwrap(NSEvent.otherEvent(with: type, location: point, modifierFlags: [], timestamp: 1, windowNumber: window.windowNumber, context: nil, subtype: 0, data1: 0, data2: 0)), from: view)
+            XCTAssertEqual(menu.levels.count, 1)
+        }
+    }
+
     func testOutsideRightClickDoesNotOpenAnotherContextMenu() throws {
         let menu = try menu(consumeOutsideClick: true)
         let (window, view, point) = try opener(action: "menu") { _ in }

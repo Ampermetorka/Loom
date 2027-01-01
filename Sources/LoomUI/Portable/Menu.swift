@@ -217,7 +217,7 @@ public final class LoomMenuPresenter {
         let placed = place(level.surface.panel.frame.size, button: appearMode == .hover ? view.screenFrame : nil) {
             let pointer = LoomMenuScreen.pointer
             ($0.x, $0.y, $0.pointerX, $0.pointerY) = (trigger.at.x, trigger.at.y, pointer.x, pointer.y)
-            ($0.event, $0.numbered, $0.bottom) = (event.eventKind.rawValue, event.eventNumber != 0, bottomAnchor)
+            ($0.event, $0.numbered, $0.bottom) = (event.eventKind.rawValue, event.eventKind.rawValue <= LoomEventKind.otherUp.rawValue && event.eventNumber != 0, bottomAnchor)
         }
         levels.append(level); apply(opened, to: level); level.frame = placed.frame.tokenRect; fitHost()
         level.window.show(asMain: level.surface.panel.backdrop == .glass)
