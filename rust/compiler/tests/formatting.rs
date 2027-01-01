@@ -2,6 +2,26 @@
 use loom_compiler::formatter::format;
 
 #[test]
+fn a_card_indents_the_modifier_and_collapses_extra_blank_lines() {
+    let source = "Screen {\nCard {\n  Text(\"a\")\n.padding(4)\n}\n\n\n}\n";
+    let expected = "Screen {\n    Card {\n        Text(\"a\")\n            .padding(4)\n    }\n\n}\n";
+    assert_eq!(format(source, "    ", 0).0, expected);
+}
+
+#[test]
+fn a_quoted_brace_keeps_the_nested_stack_indented_on_both_passes() {
+    let source = "Screen {\nCard {\n  Text(\"a\")\n.padding(4)\n      HStack(spacing: 2) {\nText(\"}\")\n}\n}\n\n\n}\n";
+    let expected = "Screen {\n    Card {\n        Text(\"a\")\n            .padding(4)\n        HStack(spacing: 2) {\n            Text(\"}\")\n        }\n    }\n\n}\n";
+    assert_eq!(format(source, "    ", 0).0, expected);
+    assert_eq!(format(expected, "    ", 0).0, expected);
+}
+
+#[test]
+fn a_tab_indents_the_stack_contents() {
+    assert_eq!(format("VStack {\nText(1)\n}", "\t", 0).0, "VStack {\n\tText(1)\n}");
+}
+
+#[test]
 fn spread_lines_keep_the_indent_of_their_brackets() {
     let source = r##"action add(item) {
 items = [

@@ -32,13 +32,6 @@ public struct LoomCompletionData {
     }
 }
 
-public enum LoomFormatter {
-    public static func format(_ source: String, indent: String = "    ") -> String {
-        var answer = LoomCompletionData(libraries: []).ask(source, indent: indent)
-        return answer?.text() ?? source
-    }
-}
-
 public enum LoomCompletion {
     private static func clamped(_ cursor: Int, _ source: String) -> Int { max(0, min(cursor, source.utf16.count)) }
 
@@ -51,14 +44,8 @@ public enum LoomCompletion {
         return (range, items)
     }
 
-    public static func signature(_ source: String, cursor: Int, data: LoomCompletionData) -> String? {
-        var answer = data.ask(source, call: clamped(cursor, source))
-        return answer?.optionalText()
-    }
-
     public static func signatureHelp(_ source: String, cursor: Int, data: LoomCompletionData) -> LoomSignatureHelp? {
         guard var input = data.ask(source, call: clamped(cursor, source)) else { return nil }
-        _ = input.optionalText()
         guard input.byte() == 1, let active = input.count(), let doc = input.docEntry() else { return nil }
         return LoomSignatureHelp(name: doc.qualifiedName, signature: doc.signature, parameters: doc.parameters,
                                  activeParameter: Int(Int32(truncatingIfNeeded: active)), summary: doc.summary, doc: doc)

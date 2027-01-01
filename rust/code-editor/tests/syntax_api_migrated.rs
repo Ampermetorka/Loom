@@ -149,6 +149,7 @@ fn random_sources_tokenize_without_panicking() {
         }
         let _prelude = below(4);
         let _ = tokens(&source);
+        let _ = loom_compiler::formatter::format(&source, "    ", 0);
         let _cursor = below(units(&source) + 1);
     }
 }

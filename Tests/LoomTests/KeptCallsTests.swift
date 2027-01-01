@@ -91,14 +91,17 @@ final class KeptCallsTests: XCTestCase {
         XCTAssertTrue(cut.utf8.count <= 200 && cut.hasSuffix("… cut at 200 bytes; read the whole topic with `loomc docs <topic>`"))
         XCTAssertNil(LoomDocs.lookup("NoSuchSymbol"))
 
-        let messy = "Screen {\nCard {\n  Text(\"a\")\n.padding(4)\n}\n\n\n}\n"
-        XCTAssertEqual(LoomFormatter.format(messy), "Screen {\n    Card {\n        Text(\"a\")\n            .padding(4)\n    }\n\n}\n")
-        XCTAssertEqual(LoomFormatter.format("VStack {\nText(1)\n}", indent: "\t"), "VStack {\n\tText(1)\n}")
-
         let data = LoomCompletionData(prelude: "component SwitchRow(title: string, on: bool, id: string = \"\") { Text(title) }")
-        func signature(_ source: String) -> String? { LoomCompletion.signature(source, cursor: source.utf16.count, data: data) }
-        XCTAssertEqual(signature("SwitchRow(title: \"a\", "), "SwitchRow(title: on: id:)")
-        XCTAssertEqual(signature("Image("), "Image(\"name\")")
-        XCTAssertNil(signature("Text(\"a\") "))
+        func help(_ source: String) -> LoomSignatureHelp? { LoomCompletion.signatureHelp(source, cursor: source.utf16.count, data: data) }
+        let row = try XCTUnwrap(help("SwitchRow(title: \"a\", "))
+        XCTAssertEqual(row.name, "SwitchRow")
+        XCTAssertEqual(row.parameters.map(\.name), ["title", "on", "id"])
+        XCTAssertEqual(row.activeParameter, 1)
+        let image = try XCTUnwrap(help("Image("))
+        XCTAssertEqual(image.name, "Image")
+        XCTAssertEqual(image.signature, "Image(name: string)")
+        XCTAssertEqual(image.parameters.map(\.name), ["name"])
+        XCTAssertEqual(image.activeParameter, 0)
+        XCTAssertNil(help("Text(\"a\") "))
     }
 }

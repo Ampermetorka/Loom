@@ -107,7 +107,6 @@ struct Seen {
     range: Range<usize>,
     rows: Vec<Row>,
     in_string: bool,
-    signature: Option<String>,
     help: Option<(usize, Read)>,
     article: Option<(Range<usize>, Read)>,
 }
@@ -161,7 +160,6 @@ fn question(source: &str) -> Question<'_> {
         pointer: None,
         search: None,
         marks: &[],
-        indent: None,
     }
 }
 
@@ -192,7 +190,6 @@ fn at(editor: &Editor, marked: &str) -> Seen {
             }
         }),
         in_string: input.byte() == 1,
-        signature: input.some(),
         help: (input.byte() == 1).then(|| (input.count(), input.entry())),
         article: (input.byte() == 1).then(|| (input.range(), input.entry())),
     };
@@ -201,42 +198,26 @@ fn at(editor: &Editor, marked: &str) -> Seen {
 }
 
 #[test]
-fn short_signatures_keep_the_component_labels_and_view_hints() {
+fn signature_help_keeps_the_component_labels_and_view_hints() {
     let more =
         r#","prelude":"component ToggleRow(title: string, on: bool = false) { Text(title) }""#;
     let editor = editor(2, more);
-    for (source, expected) in [
-        ("ToggleRow(§", Some("ToggleRow(title: on:)")),
+    for (source, name, parameters, active) in [
+        ("ToggleRow(§", "ToggleRow", &["title", "on"][..], 0),
         (
             "component Own(a: int, b: int) { }\nOwn(1, §",
-            Some("Own(a: b:)"),
+            "Own",
+            &["a", "b"],
+            1,
         ),
-        ("Image(§", Some("Image(\"name\")")),
-        ("Text(1) §", None),
+        ("Image(§", "Image", &["name"], 0),
     ] {
-        assert_eq!(
-            at(&editor, source).signature.as_deref(),
-            expected,
-            "{source}"
-        );
+        let (index, entry) = at(&editor, source).help.unwrap();
+        assert_eq!(entry.title, name);
+        assert_eq!(entry.parameters, parameters);
+        assert_eq!(index, active);
     }
-}
-
-#[test]
-fn a_question_with_an_indent_brings_the_formatted_text() {
-    let editor = editor(2, "");
-    let source = "VStack {\nText(1)\n}";
-    let answer = editor.answer(
-        &Question {
-            indent: Some("\t"),
-            ..question(source)
-        },
-        &module,
-    );
-    let mut input = Reader(&answer);
-    assert!(input.list(Reader::range).is_empty());
-    assert_eq!(input.text(), "VStack {\n\tText(1)\n}");
-    assert!(input.0.is_empty());
+    assert!(at(&editor, "Text(1) §").help.is_none());
 }
 
 fn browse(

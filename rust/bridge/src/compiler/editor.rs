@@ -51,19 +51,6 @@ pub(super) fn bundled() -> &'static [Entry] {
     &BUNDLED
 }
 
-fn short_signatures() -> &'static HashMap<String, String> {
-    static SHORT: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
-        let short = |entry: &loom_compiler::Value| {
-            Some((
-                entry.string("name")?.to_owned(),
-                entry.string("shortSignature")?.to_owned(),
-            ))
-        };
-        catalog::with(|entries| entries.iter().filter_map(short).collect())
-    });
-    &SHORT
-}
-
 struct Host {
     name: String,
     docs: String,
@@ -195,9 +182,6 @@ impl Editor {
         });
         let ranges = loom_compiler::diagnostic_ranges(question.source, marks);
         out.list(ranges, |out, range| out.range(&range));
-        if let Some(indent) = question.indent {
-            out.text(&loom_compiler::formatter::format(question.source, indent, 0).0);
-        }
         if question.cursor().is_none() && question.search.is_none() {
             return out.0;
         }
@@ -254,12 +238,6 @@ impl Editor {
         }
         if question.call.is_some() {
             let help = data.help(data.cursor);
-            let short = self.short_signature(&data);
-            out.optional(
-                short
-                    .as_deref()
-                    .or_else(|| help.as_ref().map(|help| help.entry.signature.as_str())),
-            );
             out.0.push(help.is_some().into());
             if let Some(help) = help {
                 out.count(help.active as usize);
@@ -297,24 +275,6 @@ impl Editor {
                 out.list(section.entries, |out, entry| out.entry(&entry, &self.hints));
             });
         }
-    }
-
-    fn short_signature(&self, data: &Data<'_>) -> Option<String> {
-        let name = cursor::signature_call(data.units, data.cursor)?.callee;
-        let own = data.symbols.components.iter();
-        let own = own.map(|component| (&component.name, &component.parameters));
-        let hosted = data.index.components.iter();
-        let hosted =
-            hosted.map(|component| (&component.item.label, &component.item.doc.parameters));
-        let mut components = own.chain(hosted);
-        if let Some((_, parameters)) = components.find(|(own, _)| loom_strings::equal(own, &name)) {
-            let labels: Vec<_> = parameters
-                .iter()
-                .map(|parameter| format!("{}:", parameter.name))
-                .collect();
-            return Some(format!("{name}({})", labels.join(" ")));
-        }
-        short_signatures().get(&name).cloned()
     }
 
     fn entry(&self, data: &Data<'_>, entry: &Entry, out: &mut Output) {
@@ -366,7 +326,6 @@ struct Question<'a> {
     pointer: Option<usize>,
     search: Option<(&'a str, &'a str)>,
     marks: &'a [Input<'a>],
-    indent: Option<&'a str>,
 }
 
 impl Question<'_> {
@@ -388,7 +347,6 @@ pub(super) fn query(request: &[u8], ask: Ask<'_>) -> Option<Vec<u8>> {
                 pointer,
                 search,
                 List(marks),
-                indent,
             ],
         ) = input
         else {
@@ -415,11 +373,6 @@ pub(super) fn query(request: &[u8], ask: Ask<'_>) -> Option<Vec<u8>> {
                 _ => return None,
             },
             marks,
-            indent: match indent {
-                Null => None,
-                Text(indent) => Some(*indent),
-                _ => return None,
-            },
         };
         Some(find::<Editor>(u64::try_from(*editor).ok()?)?.answer(&question, ask))
     })?

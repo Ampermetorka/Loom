@@ -32,21 +32,19 @@ extension LoomCompletionData {
         return input.items(minimum: 8) { $0.symbolRange() } ?? []
     }
 
-    func ask(_ source: String, place: Int? = nil, call: Int? = nil, pointer: Int? = nil, search: (query: String, filter: LoomBrowserFilter)? = nil,
-             indent: String? = nil) -> LoomRustReader? {
+    func ask(_ source: String, place: Int? = nil, call: Int? = nil, pointer: Int? = nil, search: (query: String, filter: LoomBrowserFilter)? = nil) -> LoomRustReader? {
         let search = search.map { Value.list([.string($0.query), .string($0.filter.rawValue)]) }
-        guard var input = answer(source, place: place, call: call, pointer: pointer, search: search, indent: indent),
+        guard var input = answer(source, place: place, call: call, pointer: pointer, search: search),
               input.count() == 0 else { return nil }
         return input
     }
 
     private func answer(_ source: String, place: Int? = nil, call: Int? = nil, pointer: Int? = nil, search: Value? = nil,
-                        marks: [(line: Int, column: Int)] = [], indent: String? = nil) -> LoomRustReader? {
+                        marks: [(line: Int, column: Int)] = []) -> LoomRustReader? {
         guard let object = editor.prepared(self) else { return nil }
         let question = LoomRustPacket(.list([.int(Int(bitPattern: UInt(object.id))), .string(source), sourceID.map(Value.string) ?? .null,
                                              .bool(moduleResolver != nil), place.map(Value.int) ?? .null, call.map(Value.int) ?? .null,
-                                             pointer.map(Value.int) ?? .null, search ?? .null, .list(marks.map { .list([.int($0.line), .int($0.column)]) }),
-                                             indent.map(Value.string) ?? .null]))
+                                             pointer.map(Value.int) ?? .null, search ?? .null, .list(marks.map { .list([.int($0.line), .int($0.column)]) })]))
         let bytes = try? withExtendedLifetime(object) { try CompilerReply.run([0] + question.bytes, modules: moduleResolver).bytes() }
         return bytes.map { LoomRustReader($0) }
     }
