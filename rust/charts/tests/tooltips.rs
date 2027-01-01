@@ -57,6 +57,18 @@ fn shares_ignore_negative_values_and_round_half_up() {
 }
 
 #[test]
+fn shares_round_exact_half_percent_counts_up() {
+    for (a, b, expected) in [
+        (29.0, 171.0, ["15%", "86%"]),
+        (57.0, 143.0, ["29%", "72%"]),
+        (28.999, 171.001, ["14%", "86%"]),
+        (1e307, 3e307, ["25%", "75%"]),
+    ] {
+        assert_eq!(shares(&data(&[1.0], &[("A", &[a]), ("B", &[b])])), expected);
+    }
+}
+
+#[test]
 fn shares_survive_sums_that_leave_the_numbers_and_a_short_series_has_a_zero() {
     assert_eq!(shares(&data(&[1.0], &[("A", &[1e308]), ("B", &[1e308])])), ["50%", "50%"]);
     assert_eq!(shares(&data(&[1.0], &[("A", &[f64::INFINITY]), ("B", &[10.0])])), ["0%", "100%"]);

@@ -96,7 +96,10 @@ fn rows(data: &ChartData, kind: ChartKind, options: &ChartOptions, visible: &[bo
     let mut rows: Vec<TooltipRow> = shown()
         .map(|(place, series)| {
             let share = if kind == ChartKind::Percent && total > 0.0 {
-                format!("{}%", (counted(series) / peak / total * 100.0).round() as i64)
+                let part = counted(series) / peak;
+                let scaled = part * 100.0;
+                let percent = if scaled.is_finite() { scaled / total } else { part / total * 100.0 };
+                format!("{}%", percent.round() as i64)
             } else {
                 String::new()
             };
