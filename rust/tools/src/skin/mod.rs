@@ -212,12 +212,14 @@ fn manifest(m: &Value, build: i64, theme: &Value, catalog: &Value) -> Result<(),
     }
     let icons = theme.field("icons");
     let roles = strings(catalog, "roles");
-    if count(icons) > 256
-        || entries(icons)
-            .any(|(key, v)| !valid_id(key) || !v.as_str().is_some_and(|role| roles.contains(&role)))
-    {
+    let bad = entries(icons)
+        .find(|(key, v)| !valid_id(key) || !v.as_str().is_some_and(|role| roles.contains(&role)));
+    if count(icons) > 256 || bad.is_some() {
+        let named = bad
+            .map(|(key, _)| format!(" Fix theme.icons.{key}."))
+            .unwrap_or_default();
         return Err(format!(
-            "Map theme.icons keys to a role: {}.",
+            "Map theme.icons keys to a role: {}.{named}",
             roles.join(", ")
         ));
     }
@@ -526,5 +528,19 @@ mod tests {
             encode(&Value::Record(result)),
             r#"{"a":{"c":2,"x":4},"d":[3]}"#
         );
+    }
+    #[test]
+    fn a_refused_theme_icon_is_named() {
+        let skin = input(
+            r#"{"formatVersion":2,"manifest":{"name":"Skin","id":"test","author":"Proof","version":"1.0.0","minimumBuild":0,"maximumBuild":20,"minimumLoom":9,"maximumLoom":10},"theme":{"icons":{"chat_search":"grayIcon","chat_pin":"grayIcn"}}}"#,
+        );
+        let error = manifest(
+            &parse(&skin).unwrap(),
+            12,
+            skin.field("theme"),
+            &input(include_str!("../../resources/skin.json")),
+        )
+        .unwrap_err();
+        assert!(error.ends_with("Fix theme.icons.chat_pin."), "{error}");
     }
 }
