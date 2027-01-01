@@ -11,7 +11,6 @@ fn unit(edit: &TextEdit, cuts: &[usize], offset: usize, action: u32, forward: bo
         std::borrow::Cow::Owned(cuts[lo..].iter().take_while(|&&cut| cut < end).map(|&cut| cut - start).collect())
     }).ok()?;
     let range = match action {
-        3 => words.dictionary_word(at),
         4 => { let to = words.dictionary_step(edit, at, forward, windows); to..to }
         5 => words.double_click(at)?,
         _ => return None,

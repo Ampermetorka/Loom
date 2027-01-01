@@ -6,25 +6,6 @@ public struct LoomTextEdit: Sendable {
     public init(_ text: String = "", multiline: Bool = false) {
         self.text = text
     }
-
-    public var length: Int { text.utf16.count }
-
-    public subscript(range: Range<Int>) -> String {
-        let range = snapped(range)
-        return String(text[index(range.lowerBound)..<index(range.upperBound)])
-    }
-
-    private func index(_ offset: Int) -> String.Index {
-        let at = text.utf16.index(text.startIndex, offsetBy: max(0, min(length, offset)))
-        return at.samePosition(in: text.unicodeScalars) ?? text.unicodeScalars.index(before: text.unicodeScalars.index(after: at))
-    }
-
-    public func snapped(_ offset: Int) -> Int { index(offset).utf16Offset(in: text) }
-
-    public func snapped(_ range: Range<Int>) -> Range<Int> {
-        let start = snapped(range.lowerBound)
-        return start..<max(start, snapped(range.upperBound))
-    }
 }
 
 public struct LoomFieldTextRuns: Equatable, Sendable {
@@ -57,7 +38,7 @@ public struct LoomFieldTextRuns: Equatable, Sendable {
         }
     }
 
-    public static let longestRun = Int(UInt8.max)
+    private static let longestRun = Int(UInt8.max)
 
     public let runs: [Run]
 

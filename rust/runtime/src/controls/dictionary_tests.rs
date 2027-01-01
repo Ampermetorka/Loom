@@ -105,7 +105,9 @@ fn steps(s: &str, forward: bool, windows: bool, clicked: bool) -> Vec<&str> {
     let mut parts = Vec::new();
     while at != if forward { edit.length() } else { 0 } {
         let next = if clicked {
-            m.dictionary_word(at).end
+            let word = m.dictionary_word(at);
+            assert_eq!(word.start, at, "{s:?}");
+            word.end
         } else {
             m.dictionary_step(&edit, at, forward, windows)
         };

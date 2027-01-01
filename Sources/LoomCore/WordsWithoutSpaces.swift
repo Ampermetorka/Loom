@@ -11,7 +11,7 @@ extension LoomTextEdit {
     }
 
     private enum Boundary: UInt32 {
-        case dictionary = 3, advance, doubleClick
+        case advance = 4, doubleClick
     }
 
     private func boundary(_ action: Boundary, _ offset: Int, forward: Bool = false, windows: Bool = false) -> Range<Int>? {
@@ -19,8 +19,6 @@ extension LoomTextEdit {
         let range = loom_field_unit(bytes, bytes.count, cuts, cuts.count, max(0, offset), action.rawValue, forward, windows)
         return range.start < 0 ? nil : range.start..<range.end
     }
-
-    public func dictionaryWord(at offset: Int) -> Range<Int> { boundary(.dictionary, offset) ?? 0..<0 }
 
     public func dictionaryWord(from offset: Int, forward: Bool, on system: LoomSystem = .current) -> Int {
         boundary(.advance, offset, forward: forward, windows: system == .windows)?.lowerBound ?? offset
