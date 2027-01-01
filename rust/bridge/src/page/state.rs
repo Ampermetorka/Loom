@@ -431,6 +431,14 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                     }
                     return Some(out.0);
                 }
+                [Input::Text("rowLists")] => {
+                    let nodes = session.row_lists();
+                    let mut out = frame::Writer(Vec::new());
+                    out.byte(6)?;
+                    out.count(nodes.len())?;
+                    for node in nodes { out.value(session.values(), Value::Int(i64::from(node)), 0)?; }
+                    return Some(out.0);
+                }
                 [Input::Text("rowItems"), node] => {
                     let mut out = frame::Writer(Vec::new());
                     out.value(session.values(), session.lazy_items(integer(node)?).unwrap_or(Value::Null), 0)?;

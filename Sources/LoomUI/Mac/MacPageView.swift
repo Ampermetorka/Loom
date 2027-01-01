@@ -449,6 +449,11 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         set { if display.raisesInScrolls != newValue { display.raisesInScrolls = newValue; needsLayout = true } }
     }
     package var theme: LoomTheme { base }
+    package func replaceTheme(_ next: LoomTheme) {
+        dress(next)
+        owesAppearance = true
+        resourcesChanged()
+    }
     package var backgroundToken: String { didSet { paintBackground() } }
     private func paintBackground() { display.backgroundColor = text.theme.colorOrNil(.token(backgroundToken)) }
 
@@ -812,6 +817,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
             reportScroll()
             if reveal != nil { noteReveal() }
             tooltips?.wait()
+            session.retirePageRows()
             if session.hasBusy { syncBusyAnnouncement() }
             if changed, !spokenParts.isEmpty { NSAccessibility.post(element: self, notification: .layoutChanged) }
             if pausesWhenInactive { syncInactivePause() }

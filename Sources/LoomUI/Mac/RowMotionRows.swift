@@ -69,5 +69,8 @@ public extension LoomLayerSnapshot {
 
 public extension LoomView {
     func isLifted(_ element: Element) -> Bool { unprojectedFrame(of: element) != nil }
+}
+
+public extension LoomPageView {
     func setPointerCursor(_ name: ((CGPoint) -> String?)?) { pointerCursor = name.map { find in { find($0).flatMap(LoomHostCursor.named) } } }
 }

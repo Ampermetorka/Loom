@@ -3566,6 +3566,33 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
+    func testADirectPagePreparesTheResourcesOfItsRowsAndGivesThemBack() throws {
+        let document = try LoomCompiler.compile("""
+            state rows = [1, 2, 3]
+            ScrollView { List(spacing: 0) { for row in rows key (row) { Text("Row \\(row)").frame(height: 20).id("m\\(row)") } } }.frame(width: 120, height: 200)
+            """)
+        let app = LoomApplicationPage(id: "rows", document: document, context: context(.light, "rows"), initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 120, height: 200), trust: .app)
+        defer { app.page?.close() }
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView)
+        app.startSources()
+        host.updateNow()
+        var prepared: [Value] = [], retired: [Value] = []
+        XCTAssertTrue(host.bindRowResources(prepare: { lifetime, item in
+            XCTAssertEqual(lifetime.key, item)
+            prepared.append(item)
+        }, retire: { retired.append($0.key) }))
+        XCTAssertEqual(prepared, [.int(1), .int(2), .int(3)])
+        app.set(["rows": .list([.int(2), .int(3), .int(4)])])
+        host.updateNow()
+        XCTAssertEqual(prepared, [.int(1), .int(2), .int(3), .int(4)])
+        XCTAssertEqual(retired, [.int(1)])
+        XCTAssertEqual(host.rowPart(key: .int(4), id: "m4")?.frame, CGRect(x: 0, y: 40, width: 120, height: 20))
+        XCTAssertFalse(host.bindRowResources(prepare: { _, _ in }, retire: { _ in }))
+        app.page?.close()
+        XCTAssertEqual(Set(retired.compactMap(\.asInt)), [1, 2, 3, 4])
+    }
+
     func testTheCaretOfAPlainFieldStandsWhereItsTextIsDrawn() throws {
         let cases: [(name: String, text: String, look: String, isMirrored: Bool)] = [
             ("left", "language", "", false), ("mirrored", "language", "", true), ("number", "1.23", "", true),

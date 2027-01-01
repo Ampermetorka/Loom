@@ -33,6 +33,7 @@ final class LazyRowResources {
     }
 
     var bindings: [ObjectIdentifier: Binding] = [:]
+    var pageLists: [Int32: Binding] = [:]
     var pageRows: [UInt64: Lease] = [:]
     var removals: [ObjectIdentifier: Element] = [:]
     var recycled: [Lease] = []
@@ -40,7 +41,7 @@ final class LazyRowResources {
     var retiringBatches = 0
 
     var awaitsRetirement: Bool { !removals.isEmpty || !recycled.isEmpty }
-    var isActive: Bool { !bindings.isEmpty || !pageRows.isEmpty || awaitsRetirement || retiringBatches > 0 }
+    var isActive: Bool { !bindings.isEmpty || !pageLists.isEmpty || !pageRows.isEmpty || awaitsRetirement || retiringBatches > 0 }
 
     func prepare(_ id: UInt64, binding: Binding, key: Value, item: Value) {
         guard pageRows[id] == nil else { return }

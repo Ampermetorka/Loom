@@ -510,14 +510,15 @@ public final class LoomRustSession {
     package var hasPendingLazyRowRemovals: Bool { lazyRowResources?.awaitsRetirement == true }
     package var pageResourceLists: [Int32]? {
         guard let resources = lazyRowResources else { return [] }
+        if !resources.pageLists.isEmpty { return Array(resources.pageLists.keys) }
         let bound = lazyForEaches.filter { resources.bindings[ObjectIdentifier($0)] != nil }
         let nodes = bound.map(\.node)
         let wanted = Set(nodes)
         return wanted.count == resources.bindings.count && lazyForEaches.lazy.filter { wanted.contains($0.node) }.count == wanted.count ? nodes : nil
     }
     package func preparePageRow(_ id: UInt64, node: Int32, key: Value, item: Value) -> Bool {
-        guard let resources = lazyRowResources, !resources.preparing, let list = lazyForEaches.first(where: { $0.node == node }),
-              let binding = resources.bindings[ObjectIdentifier(list)] else { return false }
+        guard let resources = lazyRowResources, !resources.preparing,
+              let binding = resources.pageLists[node] ?? lazyForEaches.first(where: { $0.node == node }).flatMap({ resources.bindings[ObjectIdentifier($0)] }) else { return false }
         resources.prepare(id, binding: binding, key: key, item: item)
         return true
     }
@@ -549,6 +550,18 @@ public final class LoomRustSession {
             return false
         }
         return true
+    }
+
+    package func bindPageRows(prepare: @escaping (LoomLazyRowLifetime, Value) -> Void, retire: @escaping (LoomLazyRowLifetime) -> Void) -> Bool {
+        precondition(Thread.isMainThread)
+        guard opening == .direct, trust == .app, lazyRowResources == nil, case let .list(lists) = value([.string("rowLists")]), lists.count == 1,
+              let node = lists[0].asInt.flatMap(Int32.init(exactly:)), document.node(node, is: LOOM_NODE_ROW_KEY_IS_LOCAL) else { return false }
+        let resources = LazyRowResources()
+        resources.pageLists[node] = .init(prepare: prepare, retire: retire)
+        lazyRowResources = resources
+        if leasePageRows([node]) { return true }
+        lazyRowResources = nil
+        return false
     }
 
     package func tracksLazyRowRemoval(_ root: Element) -> Bool { lazyRowResources?.removals[ObjectIdentifier(root)] != nil }

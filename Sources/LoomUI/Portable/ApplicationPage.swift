@@ -161,6 +161,7 @@ public protocol LoomPageView: LoomDocumentHost, LoomSplitPane, LoomHostFramedCon
     var passesThroughNonInteractive: Bool { get set }
     var passesThroughUnpainted: Bool { get set }
     var theme: LoomTheme { get }
+    func replaceTheme(_ next: LoomTheme)
     var backgroundToken: String { get set }
     var aboveNativesInScrolls: Bool { get set }
     var liftsContentOverMedia: Bool { get set }

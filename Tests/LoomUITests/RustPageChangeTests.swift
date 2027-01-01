@@ -1514,7 +1514,7 @@ final class RustPageChangeTests: XCTestCase {
     }
 
     private final class FixtureList: LoomListHost {
-        let root: LoomView, rowScope: String?
+        let root: any LoomPageView, rowScope: String?
         init(_ root: LoomView, _ scope: String? = nil) { (self.root, rowScope) = (root, scope) }
         func rowLocation(key: Int) -> (index: Int, count: Int, id: String)? { (key, 60, "m\(key)") }
     }
