@@ -1281,7 +1281,18 @@ impl Measurements {
     }
 }
 
-impl AccessHost for Measurements {}
+impl AccessHost for Measurements {
+    fn hosted_links(&self, session: &Session<'_>, instance: u32, inner: loom_runtime::model::Frame) -> Vec<(String, String, loom_runtime::model::Frame)> {
+        let asker = self.hosted.as_ref().map(|host| &host.asker);
+        let told = Spoken(false, asker, None, None).hosted_links(session, instance, inner);
+        if !told.is_empty() { return told }
+        let mut request = Vec::new();
+        let shown = asker.filter(|_| host::append_text_measure(session, instance, &mut request).is_some())
+            .and_then(|asker| asker.ask_with(host::SHOWN_TEXT, &mut request, |reply| packet(reply, |value| shown_text(list(value)?))));
+        shown.map_or(Vec::new(), |shown| shown.links.into_iter().map(|(_, target)| (String::new(), target, Default::default())).collect())
+    }
+}
+
 impl Measurements {
     fn measure(&mut self, item: TextItem<'_>, width: f64, style: Option<(Values<'_>, &[EvaluatedProperty])>) -> TextAnswer {
         self.texts

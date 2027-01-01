@@ -2340,8 +2340,13 @@ impl<'doc> Page<'doc> {
                 AccessAction::Press => node.link.clone(),
                 AccessAction::Link(index) => {
                     let links = access::text_links(&self.session, &self.layout, node)?;
-                    let Some(link) = links.into_iter().nth(index as usize) else { return Ok(false) };
-                    Some(link.target)
+                    let own = links.into_iter().nth(index as usize).map(|link| link.target);
+                    let hosted = || {
+                        let spot = self.layout.text_spot(&self.session, instance, Point::default()).ok()??;
+                        host.hosted_links(&self.session, instance, spot.inner).into_iter().nth(index as usize).map(|(_, target, _)| target)
+                    };
+                    let Some(target) = own.or_else(hosted) else { return Ok(false) };
+                    Some(target)
                 }
                 AccessAction::Segment(index) if !self.layout.has_segment(node.element, index as usize) => return Ok(false),
                 _ => None,
@@ -2424,7 +2429,7 @@ impl<'doc> Page<'doc> {
                     access::change_time(&mut self.session, &mut self.layout, instance, action)
                 }
                 AccessAction::Token(_) | AccessAction::Chart(_) => change.map_or(Ok(true), |change| dispatch(change).map(|_| true)),
-                _ if !node.has_actions() => Ok(false),
+                _ if link.is_none() && !node.has_actions() => Ok(false),
                 _ if let Some(target) = link => state.actions.follow_link(&mut self.session, instance, target).map(|()| true),
                 AccessAction::Press => dispatch(pressed),
                 AccessAction::Menu(_) => dispatch(menu.ok_or(Error::InvalidReference)?),

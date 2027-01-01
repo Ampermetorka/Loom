@@ -909,6 +909,10 @@ final class MacPageTests: XCTestCase, PageEvents {
                     var at = 0
                     while at < spoken.count { spoken += spoken[at].accessibilityChildren() as? [LoomAccessibilityElement] ?? []; at += 1 }
                     XCTAssertEqual(spoken.filter { $0.accessibilityRole() == .link }.map { $0.accessibilityLabel() }, ["Ping"], "\(spoken.map { $0.accessibilityLabel() ?? "" })")
+                    app.set(["link": ""])
+                    host.updateNow()
+                    XCTAssertEqual(spoken.first { $0.accessibilityRole() == .link }?.accessibilityPerformPress(), true)
+                    XCTAssertEqual(app.value(of: "link"), .string("ping"))
                 }
                 let next = try XCTUnwrap(TextSystem.shapeSpans("Another text", font: FontSpec(size: 15), color: .token("accent"), theme: .light, maxWidth: 200)).withFixedColors()
                 app.set(["body": .list([LoomHostText.span(id: "body", generation: registry.register("body", next), text: "Another text")])])

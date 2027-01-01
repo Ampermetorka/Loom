@@ -6229,6 +6229,15 @@ pub(crate) mod tests {
         assert!(crate::free(answer.id));
         assert_eq!(native(1).state, crate::REFUSED);
         assert_eq!(crate::with_page_snapshot(id, |s| s.session.values().text(s.session.state()[0]).unwrap().to_owned()).unwrap(), "text second");
+        let identity = rows[4][0].strip_prefix("Int(").unwrap().strip_suffix(')').unwrap().parse().unwrap();
+        let data = written(&[Int(identity), Bool(false), Int(0)]);
+        for (part, target) in [(1, "message first"), (2, "message second")] {
+            let revision = crate::with_page_snapshot(id, |s| s.revision).unwrap();
+            let answer = accessibility_action(id, revision, part, 16, Some(&[b"LPI1", data.as_slice()].concat()));
+            assert_eq!(answer.state, crate::DONE, "{target}");
+            assert!(crate::free(answer.id));
+            assert_eq!(crate::with_page_snapshot(id, |s| s.session.values().text(s.session.state()[0]).unwrap().to_owned()).unwrap(), target);
+        }
         assert!(crate::free(id));
     }
 
