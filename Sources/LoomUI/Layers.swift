@@ -469,7 +469,7 @@ final class StreamedText {
             ctx.scaleBy(x: key.scale, y: -key.scale)
             ctx.translateBy(x: left, y: outset.height)
             TextLayer.drawText(box, in: ctx, bounds: CGRect(origin: .zero, size: key.size), color: key.color, inset: key.inset, align: key.align,
-                               backingScale: key.scale, onEmptyCanvas: true, within: lines)
+                               backingScale: key.scale, within: lines)
         }
     }
 
@@ -753,7 +753,7 @@ final class TextRasterizer {
             ctx.translateBy(x: 0, y: CGFloat(ph))
             ctx.scaleBy(x: scale, y: -scale)
             ctx.translateBy(x: o.width, y: o.height)
-            TextLayer.drawText(box, in: ctx, bounds: CGRect(origin: .zero, size: size), color: color, inset: inset, align: align, backingScale: scale, selection: selection, spoiler: spoiler, onEmptyCanvas: true)
+            TextLayer.drawText(box, in: ctx, bounds: CGRect(origin: .zero, size: size), color: color, inset: inset, align: align, backingScale: scale, selection: selection, spoiler: spoiler)
         }
     }
 
@@ -782,7 +782,7 @@ final class TextRasterizer {
                 ctx.scaleBy(x: key.scale, y: -key.scale)
                 ctx.translateBy(x: outset.width, y: outset.height)
                 TextLayer.drawText(box, in: ctx, bounds: CGRect(origin: .zero, size: key.size), color: key.color,
-                                   inset: key.inset, align: key.align, backingScale: key.scale, selection: selection, spoiler: spoiler, onEmptyCanvas: true)
+                                   inset: key.inset, align: key.align, backingScale: key.scale, selection: selection, spoiler: spoiler)
                 guard let image = bitmap.makeImage() else { break }
                 tiles.append((CGRect(x: -outset.width, y: CGFloat(top) / key.scale - outset.height,
                                      width: CGFloat(pixels.width) / key.scale, height: CGFloat(height) / key.scale), image))
@@ -822,7 +822,7 @@ final class TextRasterizer {
             ctx.translateBy(x: CGFloat(-c.x), y: CGFloat(ph - c.y))
             ctx.scaleBy(x: scale, y: -scale)
             ctx.translateBy(x: o.width, y: o.height)
-            TextLayer.drawText(box, in: ctx, bounds: CGRect(origin: .zero, size: size), color: color, inset: inset, align: align, backingScale: scale, onEmptyCanvas: true)
+            TextLayer.drawText(box, in: ctx, bounds: CGRect(origin: .zero, size: size), color: color, inset: inset, align: align, backingScale: scale)
         }
     }
 
@@ -844,7 +844,7 @@ final class TextRasterizer {
             ctx.translateBy(x: 0, y: CGFloat(ph - my))
             ctx.scaleBy(x: scale, y: -scale)
             ctx.translateBy(x: 0, y: o.height)
-            TextLayer.drawText(box, in: ctx, bounds: CGRect(origin: .zero, size: plan.size), color: color, inset: plan.inset, align: plan.align, backingScale: scale, onEmptyCanvas: true)
+            TextLayer.drawText(box, in: ctx, bounds: CGRect(origin: .zero, size: plan.size), color: color, inset: plan.inset, align: plan.align, backingScale: scale)
         }
     }
 
@@ -1611,10 +1611,10 @@ final class TextLayer: LoomLayer {
         return CGPoint(x: content.minX + max(0, dx), y: content.minY + dy)
     }
 
-    static func drawText(_ box: TextBox, in ctx: CGContext, bounds: CGRect, color: CGColor, inset: Insets, align: Align, backingScale: CGFloat = 1, selection: (range: NSRange, color: CGColor)? = nil, spoiler: TextBox.SpoilerMode = .hidden, onEmptyCanvas: Bool = false, within lines: ClosedRange<CGFloat>? = nil) {
+    static func drawText(_ box: TextBox, in ctx: CGContext, bounds: CGRect, color: CGColor, inset: Insets, align: Align, backingScale: CGFloat = 1, selection: (range: NSRange, color: CGColor)? = nil, spoiler: TextBox.SpoilerMode = .hidden, within lines: ClosedRange<CGFloat>? = nil) {
         let o = origin(box, bounds: bounds, inset: inset, align: align)
         ctx.translateBy(x: bounds.minX + o.x, y: bounds.minY + o.y)
-        box.draw(in: ctx, color: color, height: box.size.height, backingScale: backingScale, selection: selection, spoiler: spoiler, isolated: true, onEmptyCanvas: onEmptyCanvas, within: lines)
+        box.draw(in: ctx, color: color, height: box.size.height, backingScale: backingScale, selection: selection, spoiler: spoiler, isolated: true, within: lines)
     }
 
     private func updateReveal(_ overlay: RevealLayer, box: TextBox, key: TextRasterizer.Key) {
@@ -1813,7 +1813,7 @@ final class LiveTextLayer: LoomMotionLayer {
         func draw() -> CGImage? {
             func paint(_ ctx: CGContext) {
                 ctx.concatenate(CGAffineTransform(a: scale, b: 0, c: 0, d: -scale, tx: offset.x * scale, ty: CGFloat(height) - offset.y * scale))
-                box.draw(in: ctx, color: color, height: box.size.height, backingScale: scale, isolated: true, onEmptyCanvas: true)
+                box.draw(in: ctx, color: color, height: box.size.height, backingScale: scale, isolated: true)
             }
             if LoomBitmap.rowBytes(width) * height < LoomBitmap.ownedLimit {
                 return LoomBitmap.draw(width: width, height: height, space: space, shareStride: true, paint)

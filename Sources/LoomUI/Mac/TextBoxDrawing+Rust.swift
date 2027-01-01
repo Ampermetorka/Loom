@@ -9,7 +9,7 @@ extension TextBox {
     }
     static func drifts(_ line: LoomShapedLine) -> Bool { line.glyphRuns.contains { $0.isRightToLeft && $0.drifts } }
 
-    func draw(in ctx: CGContext, color: CGColor, height: CGFloat, backingScale: CGFloat = 1, selection: (range: NSRange, color: CGColor)? = nil, spoiler: SpoilerMode = .hidden, isolated: Bool = false, onEmptyCanvas: Bool = false, within visible: ClosedRange<CGFloat>? = nil) {
+    func draw(in ctx: CGContext, color: CGColor, height: CGFloat, backingScale: CGFloat = 1, selection: (range: NSRange, color: CGColor)? = nil, spoiler: SpoilerMode = .hidden, isolated: Bool = false, within visible: ClosedRange<CGFloat>? = nil) {
         let plan = LoomTextPaint(hosted: key.host != nil, isolated: isolated, selection: selection != nil, quotes: !quotes.isEmpty, backgrounds: !backgrounds.isEmpty,
                                 spoilers: !spoilers.isEmpty, shown: spoiler == .shown, only: spoiler == .only, piece: piece != nil, strikes: !legacyStrikes.isEmpty, underlined: underlined, images: !images.isEmpty)
         let colors = plan.hosted ? [] : colorRanges, ranges = colors.map { LoomPaintRange(start: $0.range.location, length: $0.range.length) }
@@ -33,7 +33,7 @@ extension TextBox {
                 ctx.addPath(path)
                 ctx.fillPath()
             case LOOM_TEXT_QUOTES: drawQuotes(in: ctx)
-            case LOOM_TEXT_BACKGROUNDS: drawBackgrounds(in: ctx, fills: LoomTextFills(onEmptyCanvas: onEmptyCanvas && selection == nil), within: visible)
+            case LOOM_TEXT_BACKGROUNDS: drawBackgrounds(in: ctx, within: visible)
             case LOOM_TEXT_INSIDE: ctx.clip(to: spoilerRects())
             case LOOM_TEXT_OUTSIDE:
                 ctx.addRects(spoilerRects())
@@ -119,8 +119,8 @@ extension TextBox {
         if inkColors != nil || !colors.isEmpty { ctx.setFillColor(color) }
     }
 
-    func drawBackgrounds(in ctx: CGContext, fills: LoomTextFills = LoomTextFills(), within visible: ClosedRange<CGFloat>? = nil) {
-        for (figure, color) in backgroundFigures(within: visible) { figure.fill(color, fills: fills, in: ctx) }
+    func drawBackgrounds(in ctx: CGContext, within visible: ClosedRange<CGFloat>? = nil) {
+        for (figure, color) in backgroundFigures(within: visible) { figure.fill(color, in: ctx) }
     }
     static func fillBlock(_ rects: [CGRect], color: CGColor, in ctx: CGContext) {
         LoomSelectionShape.fillBlock(rects, color: color, outerRadius: LoomBackgroundFigure.blockOuterRadius(rects), innerRadius: LoomBackgroundFigure.blockInnerRadius, in: ctx)
@@ -140,11 +140,11 @@ private extension CGContext {
 }
 
 extension LoomBackgroundFigure {
-    func fill(_ color: CGColor, fills: LoomTextFills, in ctx: CGContext) {
+    func fill(_ color: CGColor, in ctx: CGContext) {
         switch self {
         case let .rounded(rect, radius):
             ctx.setFillColor(color)
-            fills.roundedRect(rect, radius: radius, in: ctx)
+            LoomTextFills.roundedRect(rect, radius: radius, in: ctx)
         case let .pill(rect): TextBox.fillBlock([rect], color: color, in: ctx)
         case let .block(rects): TextBox.fillBlock(rects, color: color, in: ctx)
         }

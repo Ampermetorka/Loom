@@ -72,14 +72,3 @@ public struct LoomTransform3D: Equatable, Sendable {
         LoomTransform3D(rotationAngle: angle, x: x, y: y, z: z).concatenating(self)
     }
 }
-
-#if !canImport(QuartzCore)
-public typealias CATransform3D = LoomTransform3D
-public let CATransform3DIdentity = LoomTransform3D.identity
-public func CATransform3DIsIdentity(_ t: CATransform3D) -> Bool { t.isIdentity }
-public func CATransform3DConcat(_ a: CATransform3D, _ b: CATransform3D) -> CATransform3D { a.concatenating(b) }
-public func CATransform3DTranslate(_ t: CATransform3D, _ tx: CGFloat, _ ty: CGFloat, _ tz: CGFloat) -> CATransform3D { t.translatedBy(x: tx, y: ty, z: tz) }
-public func CATransform3DScale(_ t: CATransform3D, _ sx: CGFloat, _ sy: CGFloat, _ sz: CGFloat) -> CATransform3D { t.scaledBy(x: sx, y: sy, z: sz) }
-public func CATransform3DRotate(_ t: CATransform3D, _ angle: CGFloat, _ x: CGFloat, _ y: CGFloat, _ z: CGFloat) -> CATransform3D { t.rotatedBy(angle: angle, x: x, y: y, z: z) }
-public func CATransform3DMakeAffineTransform(_ m: CGAffineTransform) -> CATransform3D { LoomTransform3D(affine: m) }
-#endif

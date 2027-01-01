@@ -1,15 +1,10 @@
 import CLoomBridge
+import Foundation
 import LoomApp; import LoomBridge
 import LoomCore
-import LoomGeometry
 
-final class LoomTextFills {
-    static let trackedLimit = LoomTextFillTracker.trackedLimit
-    var tracker: LoomTextFillTracker
-    init(onEmptyCanvas: Bool = false) { tracker = LoomTextFillTracker(onEmptyCanvas: onEmptyCanvas) }
-    func note(_ rect: CGRect) { tracker.note(rect) }
-
-    func roundedRect(_ rect: CGRect, radius: CGFloat, in ctx: CGContext) {
+enum LoomTextFills {
+    static func roundedRect(_ rect: CGRect, radius: CGFloat, in ctx: CGContext) {
         let t = ctx.ctm, scale = max(hypot(t.a, t.b), hypot(t.c, t.d))
         guard LoomRuntimeLimits.bitmap(width: rect.width, height: rect.height, scale: scale) != nil else { return }
         var mask = LoomPictureDrawing(size: rect.size, scale: scale)
@@ -52,7 +47,7 @@ extension TextQuote {
     }
 }
 extension TextBox {
-    func drawQuotes(in ctx: CGContext, fills: LoomTextFills = LoomTextFills()) {
+    func drawQuotes(in ctx: CGContext) {
         for q in quotes {
             ctx.placeQuote(q.frame, radius: TextQuoteMetrics.radius, line: q.bar.width, tint: q.color, secondary: q.secondary, tertiary: q.tertiary, body: q)
             q.header?.draw(in: ctx, at: q.headerOrigin)

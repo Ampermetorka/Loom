@@ -473,7 +473,7 @@ final class LiveResizeTests: LoomUITestCase {
                 fresh.translateBy(x: 0, y: CGFloat(height))
                 fresh.scaleBy(x: 2, y: -2)
                 fresh.translateBy(x: 1, y: 2)
-                box.draw(in: fresh, color: live.color, height: box.size.height, backingScale: 2, isolated: true, onEmptyCanvas: true)
+                box.draw(in: fresh, color: live.color, height: box.size.height, backingScale: 2, isolated: true)
                 XCTAssertEqual([shared.width, shared.height], [width, height])
                 XCTAssertEqual(try pixels(shared), try pixels(XCTUnwrap(fresh.makeImage())), word)
             }

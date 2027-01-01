@@ -21,7 +21,7 @@ final class TextFillsTests: XCTestCase {
         return try XCTUnwrap(context.makeImage()?.dataProvider?.data) as Data
     }
 
-    func testFillsOnAnEmptyCanvasHaveThePixelsOfPlainFills() throws {
+    func testRoundedBackgroundsMatchDirectFills() throws {
         var dice = Dice(state: 11)
         var solid = 0
         for round in 0..<(ProcessInfo.processInfo.environment["LOOM_FILL_ROUNDS"].flatMap(Int.init) ?? 400) {
@@ -33,33 +33,36 @@ final class TextFillsTests: XCTestCase {
                 if whole { rect = rect.integral }
                 return (rect, dice.next() < 0.3 ? rect.height / 2 : min(dice.next(0...10), min(rect.width, rect.height) / 2), dice.color())
             }
-            func paint(_ context: CGContext, _ tool: LoomTextFills) {
+            func paint(_ context: CGContext, direct: Bool) {
                 context.translateBy(x: 0, y: 220)
                 context.scaleBy(x: scale, y: -scale)
                 context.translateBy(x: shift.x, y: shift.y)
                 for fill in fills where fill.radius * 2 <= fill.rect.width {
                     let inner = fill.rect.applying(context.ctm).insetBy(dx: fill.radius * scale, dy: 0)
                     if inner.minX.rounded(.up) < inner.maxX.rounded(.down), inner.minY.rounded(.up) < inner.maxY.rounded(.down) { solid += 1 }
-                    context.setFillColor(fill.color)
-                    tool.roundedRect(fill.rect, radius: fill.radius, in: context)
+                    if direct {
+                        context.setFillColor(fill.color)
+                        LoomTextFills.roundedRect(fill.rect, radius: fill.radius, in: context)
+                    } else {
+                        LoomBackgroundFigure.rounded(fill.rect, radius: fill.radius).fill(fill.color, in: context)
+                    }
                 }
             }
-            let plain = try pixels(320, 220) { paint($0, LoomTextFills()) }
-            XCTAssertEqual(try pixels(320, 220) { paint($0, LoomTextFills(onEmptyCanvas: true)) }, plain, "round \(round)")
+            let plain = try pixels(320, 220) { paint($0, direct: true) }
+            XCTAssertEqual(try pixels(320, 220) { paint($0, direct: false) }, plain, "round \(round)")
         }
         XCTAssertGreaterThan(solid, 1000)
     }
 
     func testAFillOverAnEarlierOneBlendsWithIt() throws {
         let red = CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 0.5), blue = CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 0.5)
-        for noted in [false, true] {
+        for plain in [false, true] {
             let data = try pixels(64, 64) { context in
-                let fills = LoomTextFills(onEmptyCanvas: true)
                 let below = CGRect(x: 8, y: 8, width: 48, height: 48)
                 context.setFillColor(red)
-                if noted { fills.note(below); context.fill(below) } else { fills.roundedRect(below, radius: 4, in: context) }
+                if plain { context.fill(below) } else { LoomTextFills.roundedRect(below, radius: 4, in: context) }
                 context.setFillColor(blue)
-                fills.roundedRect(CGRect(x: 16, y: 16, width: 32, height: 32), radius: 4, in: context)
+                LoomTextFills.roundedRect(CGRect(x: 16, y: 16, width: 32, height: 32), radius: 4, in: context)
             }
             let pixel = Array(data[(32 * 256 + 32 * 4)..<(32 * 256 + 32 * 4 + 4)])
             XCTAssertGreaterThan(pixel[0], 100)
@@ -70,17 +73,23 @@ final class TextFillsTests: XCTestCase {
         }
     }
 
-    func testTooManyFillsFallBackToPlainOnes() throws {
-        func paint(_ context: CGContext, _ tool: LoomTextFills) {
-            for i in 0..<(LoomTextFills.trackedLimit + 40) {
-                context.setFillColor(CGColor(srgbRed: 0.1, green: 0.6, blue: 0.9, alpha: 0.3))
-                tool.roundedRect(CGRect(x: CGFloat(i % 20) * 15, y: CGFloat(i / 20) * 20, width: 19, height: 17), radius: 4, in: context)
+    func testManyOverlappingBackgroundsMatchDirectFills() throws {
+        let color = CGColor(srgbRed: 0.1, green: 0.6, blue: 0.9, alpha: 0.3)
+        func paint(_ context: CGContext, direct: Bool) {
+            for i in 0..<168 {
+                let rect = CGRect(x: CGFloat(i % 20) * 15, y: CGFloat(i / 20) * 20, width: 19, height: 17)
+                if direct {
+                    context.setFillColor(color)
+                    LoomTextFills.roundedRect(rect, radius: 4, in: context)
+                } else {
+                    LoomBackgroundFigure.rounded(rect, radius: 4).fill(color, in: context)
+                }
             }
         }
-        XCTAssertEqual(try pixels(320, 220) { paint($0, LoomTextFills(onEmptyCanvas: true)) }, try pixels(320, 220) { paint($0, LoomTextFills()) })
+        XCTAssertEqual(try pixels(320, 220) { paint($0, direct: false) }, try pixels(320, 220) { paint($0, direct: true) })
     }
 
-    func testRichTextLooksTheSameOnAnEmptyCanvas() throws {
+    func testSelectionChangesRichTextPixels() throws {
         let source = """
         ZStack(alignment: .topLeading) {
             Text(spans: [["text": "Plain "], ["text": "inline code", "code": true], ["text": " and "], ["text": "a mark that wraps to the next line", "background": "#ffcc0060"], ["text": "\\n"],
@@ -94,19 +103,18 @@ final class TextFillsTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(box.quotes.count, 1)
         XCTAssertGreaterThanOrEqual(box.backgrounds.count, 3)
         for scale in [1, 2, 2.5] as [CGFloat] {
-            func draw(_ empty: Bool, selection: Bool = false) throws -> Data {
+            func draw(selection: Bool) throws -> Data {
                 try pixels(600, 700) { context in
                     context.translateBy(x: 0, y: 700)
                     context.scaleBy(x: scale, y: -scale)
                     context.translateBy(x: 6, y: 5)
                     box.draw(in: context, color: .black, height: box.size.height, backingScale: scale,
-                             selection: selection ? (NSRange(location: 2, length: 40), CGColor(srgbRed: 0, green: 0.4, blue: 1, alpha: 0.4)) : nil, isolated: true, onEmptyCanvas: empty)
+                             selection: selection ? (NSRange(location: 2, length: 40), CGColor(srgbRed: 0, green: 0.4, blue: 1, alpha: 0.4)) : nil, isolated: true)
                 }
             }
-            let plain = try draw(false)
+            let plain = try draw(selection: false)
             XCTAssertTrue(plain.contains { $0 != 0 })
-            XCTAssertEqual(try draw(true), plain, "\(scale)")
-            XCTAssertEqual(try draw(true, selection: true), try draw(false, selection: true), "selected \(scale)")
+            XCTAssertNotEqual(try draw(selection: true), plain, "selected \(scale)")
         }
     }
 }

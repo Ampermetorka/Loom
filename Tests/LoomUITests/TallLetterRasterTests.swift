@@ -58,7 +58,7 @@ final class TallLetterRasterTests: XCTestCase {
             context.translateBy(x: 0, y: CGFloat(context.height))
             context.scaleBy(x: scale, y: -scale)
             context.translateBy(x: room, y: room)
-            TextLayer.drawText(box, in: context, bounds: CGRect(origin: .zero, size: size), color: color, inset: inset, align: align, backingScale: scale, onEmptyCanvas: true)
+            TextLayer.drawText(box, in: context, bounds: CGRect(origin: .zero, size: size), color: color, inset: inset, align: align, backingScale: scale)
         }
     }
 
