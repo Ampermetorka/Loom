@@ -172,6 +172,38 @@ fn a_grid_and_its_raised_heading_slide_without_repainting() {
 }
 
 #[test]
+fn a_list_with_something_raised_in_a_row_follows_a_pull_past_either_end() {
+    let page = motion_tests::hosted(motion_tests::test_page(r##"
+        ScrollView {
+            List(spacing: 0) {
+                for i in range(2) key i {
+                    ZStack {
+                        Rect().fill("#3388cc").frame(width: 116, height: 150)
+                        if i == 1 { Rect().fill("#ff0000").frame(width: 40, height: 40).aboveNatives() }
+                    }.frame(height: 150)
+                }.rowHeight(150)
+            }
+        }.fillWidth().fillHeight()
+    "##));
+    let scroll = crate::with_page_snapshot(page, |s| s.session.instances().iter().position(|one| one.kind == Kind::Scroll as u8)).flatten().unwrap() as u32;
+    for (raised, groups) in [(false, 1), (true, 2)] {
+        let id = open().id;
+        assert_eq!(super::raise_in_scrolls(id, raised), Some(()));
+        assert_eq!(present(id, page, 2., 1, keep_layers), Some(1));
+        let state = crate::find::<Mutex<Presenter>>(id).unwrap();
+        assert_eq!(state.lock().unwrap().previous.nodes.iter().filter(|(_, node)| node.style.flags == super::LIST_CONTENT).count(), groups);
+        let before = layers_on_page(id, 1);
+        for distance in [-40., 0., 24.] {
+            assert_eq!(slide::slide(id, page, scroll, distance, 2., 1, keep_layers), Some(true), "raised {raised}, {distance}");
+            let fills: Vec<f64> = layers_on_page(id, 1).iter().filter(|(_, frame)| matches!(frame[2], 40. | 116.)).map(|(key, frame)| before[key][1] - frame[1]).collect();
+            assert!(fills.len() == 3 && fills.iter().all(|&by| by == distance), "raised {raised}, {distance}: {fills:?}");
+        }
+        assert!(crate::free(id));
+    }
+    assert!(crate::free(page));
+}
+
+#[test]
 fn a_held_row_keeps_its_content_in_place_while_the_list_scrolls() {
     static SENT: Mutex<Option<HashMap<u64, Style>>> = Mutex::new(None);
     extern "C" fn keep(_: usize, event: u32, id: u64, _: u64, _: u32, style: &Style, _: *const u8, _: usize, _: *const u64, _: usize) -> bool {

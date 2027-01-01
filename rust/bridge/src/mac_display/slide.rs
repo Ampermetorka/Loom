@@ -179,8 +179,8 @@ fn plan(tree: &Tree, s: &Snapshot<'_, '_>, scroll: u32, (pinned, range): &Free, 
         }
         if let Some(first) = planes.first() {
             let original = &tree.nodes[first.parent_at].1;
-            let same_clip = node.style.kind == 4 && original.style.kind == 4 && node.instance == scroll && original.instance == scroll;
-            if !same_clip && !(super::ROOTS.contains(parent) && super::ROOTS.contains(&first.parent)) {
+            let of_scroll = |n: &super::Node| n.instance == scroll && (n.style.kind == 4 || n.style.kind == 5 && n.style.flags == super::LIST_CONTENT);
+            if !(of_scroll(node) && of_scroll(original)) && !(super::ROOTS.contains(parent) && super::ROOTS.contains(&first.parent)) {
                 return None;
             }
         }
