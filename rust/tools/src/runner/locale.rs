@@ -538,15 +538,16 @@ mod tests {
     #[test]
     fn durations_follow_the_locale_for_full_and_short_styles() {
         for (locale, full, short) in [
-            ("de_DE", "1 Minute, 5 Sekunden", "1 Min., 5 Sek."),
-            ("es_ES", "1 minuto y 5 segundos", "1 min y 5 s"),
-            ("fr_FR", "1 minute et 5\u{a0}secondes", "1\u{202f}min et 5\u{202f}s"),
-            ("ja_JP", "1 分 5 秒", "1 分 5 秒"),
+            ("de_DE", "1 Minute, 5 Sekunden", "1min 5s"),
+            ("es_ES", "1 minuto y 5 segundos", "1 min 5 s"),
+            ("fr_FR", "1 minute et 5\u{a0}secondes", "1min 5s"),
+            ("ja_JP", "1 分 5 秒", "1分5秒"),
             ("ko_KR", "1분 5초", "1분 5초"),
-            ("it_IT", "1 minuto e 5 secondi", "1 min e 5 s"),
-            ("pt_BR", "1 minuto e 5 segundos", "1 min e 5 s"),
-            ("nl_NL", "1 minuut en 5 seconden", "1 min, 5 sec"),
-            ("uk_UA", "1 хвилина і 5 секунд", "1 хв і 5 с"),
+            ("it_IT", "1 minuto e 5 secondi", "1 min 5 s"),
+            ("pt_BR", "1 minuto e 5 segundos", "1min 5s"),
+            ("nl_NL", "1 minuut en 5 seconden", "1 m, 5 s"),
+            ("uk_UA", "1 хвилина і 5 секунд", "1\u{202f}хв 5\u{202f}с"),
+            ("sv_SE", "1 minut, 5 sekunder", "1\u{202f}m 5\u{202f}s"),
         ] {
             let duration = FullDuration::named(locale).unwrap();
             assert_eq!(duration.write(65), full, "{locale}");

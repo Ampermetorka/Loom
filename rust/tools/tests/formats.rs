@@ -419,10 +419,10 @@ VStack {
 "#;
     for (locale, full, short) in [
         ("ru_RU", "1 минута 5 секунд", "1 ч 2 мин"),
-        ("de_DE", "1 Minute, 5 Sekunden", "1 Std., 2 Min."),
-        ("fr_FR", "1 minute et 5\u{a0}secondes", "1\u{202f}h et 2\u{202f}min"),
-        ("ja_JP", "1 分 5 秒", "1 時間 2 分"),
-        ("es_ES", "1 minuto y 5 segundos", "1 h y 2 min"),
+        ("de_DE", "1 Minute, 5 Sekunden", "1h 2min"),
+        ("fr_FR", "1 minute et 5\u{a0}secondes", "1h 2min"),
+        ("ja_JP", "1 分 5 秒", "1時間2分"),
+        ("es_ES", "1 minuto y 5 segundos", "1 h 2 min"),
     ] {
         let test = format!(
             r#"test "duration" {{

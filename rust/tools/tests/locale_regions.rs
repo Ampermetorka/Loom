@@ -176,3 +176,113 @@ fn date_patterns_of_a_foreign_region_read_as_foundation_does() {
     let output = shown("patterns", &page, &test, &[]);
     assert!(output.contains("1 passed"), "{output}");
 }
+
+#[test]
+fn short_durations_read_as_foundation_does_in_every_language() {
+    let page = r#"import format
+VStack {
+    Text(formatDuration(5)).id("seconds")
+    Text(formatDuration(65)).id("minute")
+    Text(formatDuration(3660)).id("hour")
+    Text(formatDuration(90000)).id("day")
+    Text(formatDuration(180000)).id("days")
+}
+"#;
+    for (locale, expected) in [
+        ("en_US", ["5s", "1m 5s", "1h 1m", "1d 1h", "2d 2h"]),
+        ("ru_RU", ["5 с", "1 мин 5 с", "1 ч 1 мин", "1 д. 1 ч", "2 д. 2 ч"]),
+        ("de_DE", ["5s", "1min 5s", "1h 1min", "1d 1h", "2d 2h"]),
+        ("es_ES", ["5 s", "1 min 5 s", "1 h 1 min", "1 d 1 h", "2 d 2 h"]),
+        ("it_IT", ["5 s", "1 min 5 s", "1 h 1 min", "1 g 1 h", "2 g 2 h"]),
+        ("pt_BR", ["5s", "1min 5s", "1h 1min", "1 dia 1h", "2 dias 2h"]),
+        ("nl_NL", ["5 s", "1 m, 5 s", "1 u, 1 m", "1 d, 1 u", "2 d, 2 u"]),
+        ("uk_UA", ["5\u{202f}с", "1\u{202f}хв 5\u{202f}с", "1\u{202f}г 1\u{202f}хв", "1\u{202f}д 1\u{202f}г", "2\u{202f}д 2\u{202f}г"]),
+        ("hu_HU", ["5 mp", "1 p 5 mp", "1 ó 1 p", "1 nap 1 ó", "2 nap 2 ó"]),
+        ("fr_FR", ["5s", "1min 5s", "1h 1min", "1j 1h", "2j 2h"]),
+        ("fr_CA", ["5s", "1m 5s", "1h 1m", "1j 1h", "2j 2h"]),
+        ("ja_JP", ["5秒", "1分5秒", "1時間1分", "1日1時間", "2日2時間"]),
+        ("ko_KR", ["5초", "1분 5초", "1시간 1분", "1일 1시간", "2일 2시간"]),
+        ("zh_CN", ["5秒", "1分钟5秒", "1小时1分钟", "1天1小时", "2天2小时"]),
+        ("sv_SE", ["5\u{202f}s", "1\u{202f}m 5\u{202f}s", "1\u{202f}h 1\u{202f}m", "1\u{202f}d 1\u{202f}h", "2\u{202f}d 2\u{202f}h"]),
+    ] {
+        let mut test = String::from("test \"duration\" {\n");
+        for (id, text) in ["seconds", "minute", "hour", "day", "days"].into_iter().zip(expected) {
+            test += &format!("    expect(element(\"{id}\").text == \"{text}\")\n");
+        }
+        test += "}\n";
+        let output = shown(&format!("duration-{locale}"), page, &test, &[("LOOM_LOCALE", locale)]);
+        assert_eq!(output.trim(), "1 passed, 0 failed", "{locale}: {output}");
+    }
+}
+
+#[test]
+fn relative_dates_read_as_foundation_does_in_every_language() {
+    let page = r#"import format
+VStack {
+    Text(relativeDate(1699992800, 1700000000)).id("hoursAgo")
+    Text(relativeDate(1700007200, 1700000000)).id("inHours")
+    Text(relativeDate(1699999940, 1700000000)).id("minuteAgo")
+    Text(relativeDate(1700001260, 1700000000)).id("inMinutes")
+    Text(relativeDate(1700000000, 1700000000)).id("now")
+    Text(relativeDate(1699568000, 1700000000)).id("daysAgo")
+    Text(relativeDate(1700604800, 1700000000)).id("inWeek")
+}
+"#;
+    for (locale, expected) in [
+        ("es_ES", ["hace 2 horas", "dentro de 2 horas", "hace 1 minuto", "dentro de 21 minutos", "dentro de 0 segundos", "hace 5 días", "dentro de 1 semana"]),
+        ("it_IT", ["2 ore fa", "tra 2 ore", "1 minuto fa", "tra 21 minuti", "tra 0 secondi", "5 giorni fa", "tra 1 settimana"]),
+        ("pt_BR", ["há 2 horas", "em 2 horas", "há 1 minuto", "em 21 minutos", "em 0 segundo", "há 5 dias", "em 1 semana"]),
+        ("nl_NL", ["2 uur geleden", "over 2 uur", "1 minuut geleden", "over 21 minuten", "over 0 seconden", "5 dagen geleden", "over 1 week"]),
+        ("uk_UA", ["2 години тому", "через 2 години", "1 хвилину тому", "через 21 хвилину", "через 0 секунд", "5 днів тому", "через 1 тиждень"]),
+        ("hu_HU", ["2 órával ezelőtt", "2 óra múlva", "1 perccel ezelőtt", "21 perc múlva", "0 másodperc múlva", "5 nappal ezelőtt", "1 hét múlva"]),
+        ("ko_KR", ["2시간 전", "2시간 후", "1분 전", "21분 후", "0초 후", "5일 전", "1주 후"]),
+        ("zh_CN", ["2小时前", "2小时后", "1分钟前", "21分钟后", "0秒钟后", "5天前", "1周后"]),
+        ("sv_SE", ["för 2 timmar sedan", "om 2 timmar", "för 1 minut sedan", "om 21 minuter", "om 0 sekunder", "för 5 dagar sedan", "om 1 vecka"]),
+    ] {
+        let mut test = String::from("test \"relative\" {\n");
+        for (id, text) in ["hoursAgo", "inHours", "minuteAgo", "inMinutes", "now", "daysAgo", "inWeek"]
+            .into_iter()
+            .zip(expected)
+        {
+            test += &format!("    expect(element(\"{id}\").text == \"{text}\")\n");
+        }
+        test += "}\n";
+        let output = shown(&format!("relative-{locale}"), page, &test, &[("LOOM_LOCALE", locale)]);
+        assert_eq!(output.trim(), "1 passed, 0 failed", "{locale}: {output}");
+    }
+}
+
+#[test]
+fn canadian_english_reads_numbers_and_durations_as_foundation_does() {
+    let page = r#"import format
+VStack {
+    Text(formatNumber(1234567)).id("number")
+    Text(formatNumber(-1234.5)).id("negative")
+    Text(formatPercent(12.34, 0)).id("percent")
+    Text(formatDuration(65)).id("short")
+    Text(formatDuration(3660)).id("hour")
+    Text(formatDuration(3661, "full")).id("full")
+    Text(formatFileSize(2500000)).id("size")
+    Text(relativeDate(1699992800, 1700000000)).id("past")
+    Text(relativeDate(1700001260, 1700000000)).id("future")
+    Text(formatDate(1710498030, "short")).id("date")
+}
+"#;
+    let test = r#"test "canada" {
+    expect(element("number").text == "1,234,567")
+    expect(element("negative").text == "-1,234.5")
+    expect(element("percent").text == "1,234%")
+    expect(element("short").text == "1min 5s")
+    expect(element("hour").text == "1h 1min")
+    expect(element("full").text == "1 hour, 1 minute, 1 second")
+    expect(element("size").text == "2.5 MB")
+    expect(element("past").text == "2 hours ago")
+    expect(element("future").text == "in 21 minutes")
+    expect(element("date").text == "2024-03-15")
+}
+"#;
+    for locale in ["en_CA", "en-CA"] {
+        let output = shown(&format!("canada-{locale}"), page, test, &[("LOOM_LOCALE", locale)]);
+        assert_eq!(output.trim(), "1 passed, 0 failed", "{locale}: {output}");
+    }
+}

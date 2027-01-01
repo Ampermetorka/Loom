@@ -51,6 +51,15 @@ pub(super) enum RelativeLanguage {
     German,
     French,
     Japanese,
+    Spanish,
+    Italian,
+    Portuguese,
+    Dutch,
+    Ukrainian,
+    Hungarian,
+    Korean,
+    Chinese,
+    Swedish,
 }
 
 impl RelativeLanguage {
@@ -62,6 +71,16 @@ impl RelativeLanguage {
                 "de" => Some(Self::German),
                 "fr" => Some(Self::French),
                 "ja" => Some(Self::Japanese),
+                "es" => Some(Self::Spanish),
+                "it" => Some(Self::Italian),
+                "pt" => Some(Self::Portuguese),
+                "nl" => Some(Self::Dutch),
+                "uk" => Some(Self::Ukrainian),
+                "hu" => Some(Self::Hungarian),
+                "ko" => Some(Self::Korean),
+                "zh" => Some(Self::Chinese),
+                "sv" => Some(Self::Swedish),
+                "en" => Some(Self::English),
                 _ => None,
             },
         }
@@ -822,6 +841,25 @@ pub(super) fn relative(
     .find(|&(count, _)| count > 0)
     .unwrap_or((left, "second"));
     let number = Decimal::from(count).write_separated(0, 0, "", "", separators);
+    let form = |singular, few, many| {
+        let last = count % 100;
+        if (11..=14).contains(&last) {
+            many
+        } else {
+            match count % 10 {
+                1 => singular,
+                2..=4 => few,
+                _ => many,
+            }
+        }
+    };
+    let slot = ["year", "month", "week", "day", "hour", "minute", "second"]
+        .iter()
+        .position(|&name| name == unit)
+        .unwrap_or(6);
+    let counted = |one: bool, names: [[&str; 2]; 7]| {
+        format!("{number} {}", names[slot][usize::from(!one)])
+    };
     let text = match language {
         RelativeLanguage::English => {
             let unit = match (unit, count == 1) {
@@ -844,18 +882,6 @@ pub(super) fn relative(
             format!("{number} {unit}")
         }
         RelativeLanguage::Russian => {
-            let form = |singular, few, many| {
-                let last = count % 100;
-                if (11..=14).contains(&last) {
-                    many
-                } else {
-                    match count % 10 {
-                        1 => singular,
-                        2..=4 => few,
-                        _ => many,
-                    }
-                }
-            };
             let unit = match unit {
                 "year" => form("год", "года", "лет"),
                 "month" => form("месяц", "месяца", "месяцев"),
@@ -907,6 +933,49 @@ pub(super) fn relative(
             };
             format!("{number} {unit}")
         }
+        RelativeLanguage::Ukrainian => {
+            let unit = match unit {
+                "year" => form("рік", "роки", "років"),
+                "month" => form("місяць", "місяці", "місяців"),
+                "week" => form("тиждень", "тижні", "тижнів"),
+                "day" => form("день", "дні", "днів"),
+                "hour" => form("годину", "години", "годин"),
+                "minute" => form("хвилину", "хвилини", "хвилин"),
+                "second" => form("секунду", "секунди", "секунд"),
+                _ => unreachable!(),
+            };
+            format!("{number} {unit}")
+        }
+        RelativeLanguage::Spanish => counted(count == 1, [
+            ["año", "años"], ["mes", "meses"], ["semana", "semanas"], ["día", "días"],
+            ["hora", "horas"], ["minuto", "minutos"], ["segundo", "segundos"],
+        ]),
+        RelativeLanguage::Italian => counted(count == 1, [
+            ["anno", "anni"], ["mese", "mesi"], ["settimana", "settimane"], ["giorno", "giorni"],
+            ["ora", "ore"], ["minuto", "minuti"], ["secondo", "secondi"],
+        ]),
+        RelativeLanguage::Portuguese => counted(count <= 1, [
+            ["ano", "anos"], ["mês", "meses"], ["semana", "semanas"], ["dia", "dias"],
+            ["hora", "horas"], ["minuto", "minutos"], ["segundo", "segundos"],
+        ]),
+        RelativeLanguage::Dutch => counted(count == 1, [
+            ["jaar", "jaar"], ["maand", "maanden"], ["week", "weken"], ["dag", "dagen"],
+            ["uur", "uur"], ["minuut", "minuten"], ["seconde", "seconden"],
+        ]),
+        RelativeLanguage::Hungarian => counted(forward || count == 0, [
+            ["év", "évvel"], ["hónap", "hónappal"], ["hét", "héttel"], ["nap", "nappal"],
+            ["óra", "órával"], ["perc", "perccel"], ["másodperc", "másodperccel"],
+        ]),
+        RelativeLanguage::Swedish => counted(count == 1, [
+            ["år", "år"], ["månad", "månader"], ["vecka", "veckor"], ["dag", "dagar"],
+            ["timme", "timmar"], ["minut", "minuter"], ["sekund", "sekunder"],
+        ]),
+        RelativeLanguage::Korean => {
+            format!("{number}{}", ["년", "개월", "주", "일", "시간", "분", "초"][slot])
+        }
+        RelativeLanguage::Chinese => {
+            format!("{number}{}", ["年", "个月", "周", "天", "小时", "分钟", "秒钟"][slot])
+        }
     };
     Ok(match language {
         RelativeLanguage::Russian if forward || count == 0 => format!("через {text}"),
@@ -917,6 +986,24 @@ pub(super) fn relative(
         RelativeLanguage::French => format!("il y a {text}"),
         RelativeLanguage::Japanese if forward || count == 0 => format!("{text}後"),
         RelativeLanguage::Japanese => format!("{text}前"),
+        RelativeLanguage::Spanish if forward || count == 0 => format!("dentro de {text}"),
+        RelativeLanguage::Spanish => format!("hace {text}"),
+        RelativeLanguage::Italian if forward || count == 0 => format!("tra {text}"),
+        RelativeLanguage::Italian => format!("{text} fa"),
+        RelativeLanguage::Portuguese if forward || count == 0 => format!("em {text}"),
+        RelativeLanguage::Portuguese => format!("há {text}"),
+        RelativeLanguage::Dutch if forward || count == 0 => format!("over {text}"),
+        RelativeLanguage::Dutch => format!("{text} geleden"),
+        RelativeLanguage::Ukrainian if forward || count == 0 => format!("через {text}"),
+        RelativeLanguage::Ukrainian => format!("{text} тому"),
+        RelativeLanguage::Hungarian if forward || count == 0 => format!("{text} múlva"),
+        RelativeLanguage::Hungarian => format!("{text} ezelőtt"),
+        RelativeLanguage::Korean if forward || count == 0 => format!("{text} 후"),
+        RelativeLanguage::Korean => format!("{text} 전"),
+        RelativeLanguage::Chinese if forward || count == 0 => format!("{text}后"),
+        RelativeLanguage::Chinese => format!("{text}前"),
+        RelativeLanguage::Swedish if forward || count == 0 => format!("om {text}"),
+        RelativeLanguage::Swedish => format!("för {text} sedan"),
         RelativeLanguage::English if forward || count == 0 => format!("in {text}"),
         RelativeLanguage::English => format!("{text} ago"),
     })
