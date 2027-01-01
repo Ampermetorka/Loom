@@ -209,12 +209,6 @@ impl Body {
             sides: Sides::read(f)?,
         })
     }
-
-    fn retuned(&self, next: &Self) -> bool {
-        self.platformer.is_some()
-            && next.platformer.is_some()
-            && Self { platformer: next.platformer, gravity: next.gravity, ..self.clone() } == *next
-    }
 }
 
 impl Body {
@@ -263,6 +257,18 @@ pub(super) struct Item {
     pub corner: f64,
     pub size: [f64; 2],
     pub layout: [f64; 2],
+}
+
+impl Item {
+    fn is_empty(&self) -> bool {
+        !(self.size[0] > 0. && self.size[1] > 0.)
+    }
+
+    fn is_round(&self) -> bool {
+        self.body
+            .shape
+            .map_or(self.circle, |shape| shape == Shape::Circle)
+    }
 }
 
 #[derive(Default)]
@@ -585,16 +591,17 @@ impl Simulations {
     ) -> Option<Transform> {
         let sim = self.worlds.get_mut(&world)?;
         let start = position * sim.config.scale;
-        let Some(member) = sim.members.get_mut(&id).filter(|m| m.size == item.size && (m.body == item.body || m.body.retuned(&item.body))) else {
+        let same = sim
+            .members
+            .get(&id)
+            .is_some_and(|m| m.size == item.size && m.body == item.body);
+        if !same && !sim.change_member(id, &item, start) {
             sim.remove(id);
             let index = sim.add(id, item, position, angle)?;
             return Some(sim.world.interpolated_transform(index, sim.shown_alpha));
-        };
-        let index = member.id;
-        let retuned = item.body.platformer.filter(|_| member.body != item.body);
-        if retuned.is_some() {
-            member.body.clone_from(&item.body);
         }
+        let member = sim.members.get_mut(&id)?;
+        let index = member.id;
         member.drawn = true;
         member.name = name(item.name);
         member.label = item.label;
@@ -621,9 +628,6 @@ impl Simulations {
         if displaced {
             sim.world.set_transform(index, position, sim.world.angle(index));
             sim.wake_softs();
-        }
-        if let Some(spec) = retuned {
-            sim.retune_controller(spec, index, item.size);
         }
         Some(sim.world.interpolated_transform(index, sim.shown_alpha))
     }
@@ -921,27 +925,143 @@ impl Simulation {
         self.members.len() + self.letter_count() < self.config.limit.min(self.limit)
     }
 
+    fn solid(
+        &mut self,
+        Item {
+            body,
+            circle,
+            corner,
+            size,
+            ..
+        }: &Item,
+    ) -> (Geometry, (u32, u32), ShapeDef) {
+        let sides = if body.collide {
+            body.sides.bits(&mut self.names)
+        } else {
+            (0x40000000, 0)
+        };
+        (
+            body.geometry(*size, self.config.scale, *circle, *corner),
+            sides,
+            body.shape(sides, self.heard.contacts()),
+        )
+    }
+
+    fn change_member(&mut self, key: InstanceId, item: &Item, start: V2) -> bool {
+        let (body, scale) = (&item.body, self.config.scale);
+        let Some(Member {
+            id,
+            body: old,
+            size,
+            start: old_start,
+            ..
+        }) = self.members.get(&key)
+        else {
+            return false;
+        };
+        if old.kind == BodyType::Static || body.kind == BodyType::Static || item.is_empty() {
+            return false;
+        }
+        let (id, old, resized) = (*id, old.clone(), *size != item.size);
+        let shift = match body.kind {
+            BodyType::Kinematic if body.platformer.is_some() => {
+                V2::new(0., (size[1] - item.size[1]) as f32 / 2.)
+            }
+            BodyType::Kinematic if resized => start - *old_start,
+            _ => V2::ZERO,
+        };
+        let (geometry, sides, shape) = self.solid(item);
+        if self
+            .world
+            .change_body(id, &body.definition(V2::ZERO, 0., scale), &geometry, &shape)
+            < 0
+        {
+            return false;
+        }
+        if shift != V2::ZERO {
+            self.world.set_transform(
+                id,
+                self.world.position(id) + shift / scale,
+                self.world.angle(id),
+            );
+        }
+        let role = |body: &Body| (body.kind, body.platformer.is_some());
+        let other_role = role(&old) != role(body);
+        let stops = other_role && body.kind == BodyType::Kinematic;
+        if old.velocity != body.velocity || stops {
+            self.world.set_linear_velocity(id, body.velocity / scale);
+        }
+        if old.spin != body.spin || stops {
+            self.world.set_angular_velocity(id, body.spin);
+        }
+        if old.velocity != body.velocity || other_role {
+            self.drives.remove(&id);
+        }
+        if let Some(spec) = body.platformer {
+            let filter = loom_scene_2d::BodyFilter {
+                id,
+                category: shape.category,
+                mask: shape.mask,
+            };
+            self.attach_controller(spec, filter, item.size);
+        } else {
+            self.controllers.remove(id);
+        }
+        self.fragile.remove(&id);
+        if body.break_impulse > 0. {
+            self.fragile.insert(id, (key, body.break_impulse));
+        }
+        let held = self
+            .grab
+            .as_ref()
+            .is_some_and(|grab| grab.body == Some(key) && grab.joint.is_some());
+        if held && !(body.drag && body.kind == BodyType::Dynamic) {
+            self.release_grab();
+        }
+        self.wake_softs();
+        let Some(member) = self.members.get_mut(&key) else {
+            return false;
+        };
+        if resized {
+            member.start = start;
+        }
+        (member.size, member.geometry, member.sides, member.circle) =
+            (item.size, geometry, sides, item.is_round());
+        member.body.clone_from(body);
+        member.tied = member.links.is_none();
+        self.untied |= !member.tied;
+        true
+    }
+
     fn add(&mut self, key: InstanceId, item: Item, position: V2, angle: f32) -> Option<i32> {
-        let Item { body, links, label, circle, corner, size, layout, .. } = item;
-        if !(size[0] > 0. && size[1] > 0.) {
+        if item.is_empty() {
             return None;
         }
         if !self.has_space() {
             self.refused_at_limit = true;
             return None;
         }
-        if !self.admits_body(body.kind) {
+        if !self.admits_body(item.body.kind) {
             if let Some(room) = &mut self.room { room.refused += 1; }
             return None;
         }
         let s = self.config.scale;
-        let geometry = body.geometry(size, s, circle, corner);
-        let id = self.world.create_body(&body.definition(position, angle, s));
+        let id = self
+            .world
+            .create_body(&item.body.definition(position, angle, s));
         if !self.world.is_valid(id) {
             return None;
         }
-        let sides = if body.collide { body.sides.bits(&mut self.names) } else { (0x40000000, 0) };
-        let shape = body.shape(sides, self.heard.contacts());
+        let (geometry, sides, shape) = self.solid(&item);
+        let circle = item.is_round();
+        let Item {
+            body,
+            links,
+            label,
+            size,
+            layout,
+            ..
+        } = item;
         if self.world.add_shape(id, &geometry, &shape) < 0 {
             self.world.destroy_body(id);
             return None;
@@ -963,7 +1083,7 @@ impl Simulation {
             sides,
             name: name(item.name),
             label,
-            circle: body.shape.map_or(circle, |shape| shape == Shape::Circle),
+            circle,
             body,
             tied: links.is_none(),
             links,

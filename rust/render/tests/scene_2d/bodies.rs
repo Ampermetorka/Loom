@@ -602,6 +602,134 @@ Physics {
 }
 
 #[test]
+fn a_body_goes_on_from_where_it_is_when_its_text_or_an_option_changes() {
+    let mut page = opened(
+        r#"
+state score = 9
+state wet = false
+state way = 1
+Physics(gravity: [0, 1000], bounds: false) {
+    Text("\(score)").padding(8).offset(x: 40, y: 20).body(.dynamic, velocity: [60, 0]).id("score")
+    Circle().frame(width: 20, height: 20).offset(x: 200, y: 20).body(.dynamic, gravityScale: wet ? 0 : 1).id("drop")
+    Rect().frame(width: 60, height: 10).offset(x: 220, y: 100).body(.kinematic, velocity: [way * 80, 0]).id("lift")
+}.frame(width: 400, height: 600)
+"#,
+    );
+    seconds(&mut page, 0.5);
+    let [score, drop, lift] = ["score", "drop", "lift"].map(|id| page.place(id));
+    close(lift[0], 290., 2.);
+    page.set("score", Input::Int(10));
+    page.set("wet", Input::Bool(true));
+    page.set("way", Input::Int(-1));
+    for (id, old) in [("score", score), ("drop", drop), ("lift", lift)] {
+        assert_eq!(page.place(id), old, "{id}");
+    }
+    seconds(&mut page, 0.25);
+    close(page.place("score")[0], score[0] + 15., 1.);
+    close(page.body("score", "vy"), 750., 15.);
+    close(page.place("drop")[1], drop[1] + 125., 5.);
+    close(page.place("lift")[0], lift[0] - 20., 1.);
+}
+
+#[test]
+fn a_counter_in_a_box_counts_its_landing_once() {
+    let mut page = opened(
+        r#"
+state hits = 9
+on collide(a, b, speed) { hits += 1 }
+Physics(gravity: [0, 1000]) {
+    Text("\(hits)").padding(8).offset(x: 40, y: 20).body(.dynamic).id("box")
+}.frame(width: 400, height: 600)
+"#,
+    );
+    seconds(&mut page, 4.);
+    assert_eq!(page.state("hits"), Is::Int(10));
+    assert_eq!(page.frame("box").width, 36.);
+    close(page.place("box")[1], 600. - 16., 1.);
+    assert!(!page.running());
+}
+
+#[test]
+fn a_drag_goes_on_while_the_text_of_the_body_changes() {
+    let mut page = opened(
+        r#"
+state at = 0
+on drag(id, x, y) { at = round(x * 10) }
+Physics(gravity: [0, 0], bounds: false) {
+    Text("\(at)").padding(20).offset(x: 20, y: 270).body(.dynamic, drag: true, fixedRotation: true).id("box")
+}.frame(width: 400, height: 600)
+"#,
+    );
+    let [x, y] = page.place("box");
+    assert!(page.pointer(4, [x, y]));
+    for i in 1..=100 {
+        page.pointer(5, [x + f64::from(i) * 3., y]);
+        page.tick(1. / 60.);
+    }
+    assert!(page.page.holds_body());
+    seconds(&mut page, 0.5);
+    close(page.place("box")[0], x + 300., 1.);
+}
+
+#[test]
+fn a_hinge_keeps_its_limits_when_the_text_on_it_changes() {
+    let mut page = opened(
+        r#"
+state n = 9
+Physics(gravity: [0, 0], bounds: false) {
+    Text("\(n)").padding(20).offset(x: 180, y: 200).body(.dynamic).joint(kind: .revolute, at: [0, -80], lower: -20, upper: 20).id("sign")
+}.frame(width: 400, height: 600)
+"#,
+    );
+    push(&mut page, "sign", -300, 0);
+    seconds(&mut page, 0.2);
+    let turned = page.body("sign", "angle");
+    assert!(turned > 15., "{turned}");
+    page.set("n", Input::Int(10));
+    assert_eq!(page.body("sign", "angle"), turned);
+    assert_eq!(page.usage().joints, 1);
+    for way in [-300, 300] {
+        push(&mut page, "sign", way, 0);
+        let furthest = (0..30).fold(0_f64, |furthest, _| {
+            seconds(&mut page, 1. / 60.);
+            furthest.max(page.body("sign", "angle").abs())
+        });
+        close(furthest, 20., 2.);
+    }
+}
+
+#[test]
+fn a_platformer_keeps_its_feet_in_place_when_it_ducks() {
+    let mut page = opened(
+        r#"
+state low = false
+Physics(gravity: [0, 1000]) {
+    Rect().frame(width: 20, height: low ? 20 : 40).offset(x: 40, y: 500).body(.platformer, speed: 100).id("hero")
+}.frame(width: 400, height: 600)
+"#,
+    );
+    page.page
+        .snapshot()
+        .unwrap()
+        .display
+        .drawing()
+        .unwrap()
+        .physics_keys(&["d".to_owned()].into());
+    seconds(&mut page, 1.);
+    let [x, y] = page.place("hero");
+    assert!(x > 120.);
+    close(y, 580., 1.);
+    page.set("low", Input::Bool(true));
+    close(page.place("hero")[0], x, 0.01);
+    close(page.place("hero")[1], y + 10., 0.01);
+    seconds(&mut page, 0.5);
+    close(page.place("hero")[0], x + 50., 3.);
+    close(page.place("hero")[1], 590., 1.);
+    page.set("low", Input::Bool(false));
+    close(page.place("hero")[1], 580., 1.);
+}
+
+#[test]
 fn a_reset_shows_a_broken_body_again() {
     let mut page = opened(
         r##"

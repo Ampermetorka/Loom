@@ -1,4 +1,4 @@
-use std::mem::take;
+use std::mem::{replace, take};
 use std::sync::Arc;
 
 use crate::admission::{MAX_GEOMETRY_ROWS, MAX_SHAPES, WorldDef, valid, valid_vector};
@@ -25,7 +25,9 @@ use crate::shared_state::SharedState;
 use crate::solving::Solving;
 use crate::step::Profile;
 use crate::touches::Contacts;
-use crate::types::{BodyDef, BodySim, BodyState, BodyType, ContactEvent, Shape, ShapeDef, shape_flags};
+use crate::types::{
+    BodyDef, BodySim, BodyState, BodyType, Contact, ContactEvent, Shape, ShapeDef, shape_flags,
+};
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct StaticContact {
@@ -137,6 +139,31 @@ pub(crate) fn should_collide(a: &Shape, b: &Shape, sims: &[BodySim], joints: &[J
     true
 }
 
+fn body_flags(d: &BodyDef) -> u32 {
+    let mut flags = ALIVE;
+    for (set, flag) in [
+        (d.kind == BodyType::Dynamic, DYNAMIC),
+        (d.kind == BodyType::Kinematic, KINEMATIC),
+        (d.bullet, BULLET),
+        (d.fixed_rotation, FIXED_ROTATION),
+        (d.sleep_enabled, SLEEP_ENABLED),
+    ] {
+        if set {
+            flags |= flag;
+        }
+    }
+    flags
+}
+
+fn shape_hull(geometry: &Geometry, d: &ShapeDef) -> Option<Hull> {
+    let numbers = [d.density, d.friction, d.restitution, d.rolling_resistance];
+    if numbers.into_iter().all(valid) {
+        geometry.hull()
+    } else {
+        None
+    }
+}
+
 impl World {
     pub fn new(def: WorldDef) -> Self {
         Self { def: def.validated(), ..Self::default() }
@@ -184,19 +211,7 @@ impl World {
             return self.reject("Invalid body definition or body limit reached");
         }
         let moving = d.kind != BodyType::Static;
-        let mut flags = ALIVE;
-        for (set, flag) in [
-            (d.kind == BodyType::Dynamic, DYNAMIC),
-            (d.kind == BodyType::Kinematic, KINEMATIC),
-            (moving && d.awake, AWAKE),
-            (d.bullet, BULLET),
-            (d.fixed_rotation, FIXED_ROTATION),
-            (d.sleep_enabled, SLEEP_ENABLED),
-        ] {
-            if set {
-                flags |= flag;
-            }
-        }
+        let flags = body_flags(d) | if moving && d.awake { AWAKE } else { 0 };
         let q = rotation(d.angle);
         let mut sim = BodySim {
             c: d.position,
@@ -257,7 +272,18 @@ impl World {
                 self.destroy_contact(k);
             }
         }
-        let mut id = self.sims[i].first_shape;
+        self.drop_shapes(body);
+        if self.states[i].flags() & AWAKE != 0 {
+            self.awake_body_count = self.awake_body_count.saturating_sub(1);
+        }
+        self.states[i].set_flags(0);
+        self.changes.mark(body);
+        self.free_bodies.push(body);
+        self.body_count -= 1;
+    }
+
+    fn drop_shapes(&mut self, body: i32) {
+        let mut id = replace(&mut self.sims[body as usize].first_shape, -1);
         while id != -1 {
             let shape = &mut self.shapes[id as usize];
             let tree = if shape.in_static_tree { &mut self.static_tree } else { &mut self.dynamic_tree };
@@ -268,14 +294,73 @@ impl World {
             self.free_shapes.push(id);
             id = shape.next;
         }
-        self.sims[i].first_shape = -1;
-        if self.states[i].flags() & AWAKE != 0 {
-            self.awake_body_count = self.awake_body_count.saturating_sub(1);
+    }
+
+    pub fn change_body(
+        &mut self,
+        body: i32,
+        d: &BodyDef,
+        geometry: &Geometry,
+        shape: &ShapeDef,
+    ) -> i32 {
+        let numbers = [d.linear_damping, d.angular_damping, d.gravity_scale];
+        if !self.is_movable(body)
+            || d.kind == BodyType::Static
+            || !numbers.into_iter().all(valid)
+            || shape_hull(geometry, shape).is_none()
+        {
+            return self.reject("Invalid change of a body");
         }
-        self.states[i].set_flags(0);
-        self.changes.mark(body);
-        self.free_bodies.push(body);
-        self.body_count -= 1;
+        self.wake_dependents(body);
+        let i = body as usize;
+        let (c0, c, first) = (self.sims[i].c0, self.sims[i].c, self.sims[i].first_shape);
+        let old = self.shapes.get(first as usize).copied();
+        self.drop_shapes(body);
+        let state = &mut self.states[i];
+        state.set_flags(body_flags(d) | state.flags() & AWAKE);
+        if d.fixed_rotation {
+            state.set_velocity(state.v(), 0.0);
+        }
+        let sim = &mut self.sims[i];
+        sim.linear_damping = max(0.0, d.linear_damping);
+        sim.angular_damping = max(0.0, d.angular_damping);
+        sim.gravity_scale = d.gravity_scale;
+        sim.kind = d.kind;
+        let id = self.add_shape(body, geometry, shape);
+        let sim = &mut self.sims[i];
+        sim.c0 = c0 + (sim.c - c);
+        let alike = self
+            .shapes
+            .get(id as usize)
+            .zip(old)
+            .is_some_and(|(new, old)| {
+                id == first
+                    && new.count == old.count
+                    && (new.flags ^ old.flags) & !shape_flags::MOVED == 0
+            });
+        for k in (0..self.contacts.len()).rev() {
+            let Contact {
+                shape_a,
+                shape_b,
+                body_a,
+                body_b,
+                ..
+            } = self.contacts[k];
+            if body_a != body && body_b != body {
+                continue;
+            }
+            let (a, b) = (
+                &self.shapes[shape_a as usize],
+                &self.shapes[shape_b as usize],
+            );
+            if alike && should_collide(a, b, &self.sims, &self.joints) {
+                self.contacts.forget(k);
+            } else {
+                self.destroy_contact(k);
+            }
+        }
+        self.wake(body);
+        id
     }
 
     fn sim(&self, body: i32) -> Option<&BodySim> {
@@ -548,9 +633,8 @@ impl World {
         let hull = if self.is_valid(body)
             && (!self.free_shapes.is_empty() || self.shapes.len() < MAX_SHAPES)
             && self.geometry_rows <= MAX_GEOMETRY_ROWS - MAX_POLYGON_VERTICES
-            && [d.density, d.friction, d.restitution, d.rolling_resistance].into_iter().all(valid)
         {
-            geometry.hull()
+            shape_hull(geometry, d)
         } else {
             None
         };

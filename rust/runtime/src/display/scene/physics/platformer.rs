@@ -104,7 +104,7 @@ impl ControllerPhysics for Space<'_> {
 
 impl Simulation {
     pub(super) fn attach_controller(&mut self, spec: Spec, filter: BodyFilter, size: [f64; 2]) {
-        if let Some(controller) = Controller::new(
+        if let Some(mut controller) = Controller::new(
             filter,
             size,
             self.config.scale,
@@ -115,18 +115,10 @@ impl Simulation {
                 spec.values[i].map(f64::from)
             },
         ) {
+            if let Some(old) = self.controllers.get(filter.id) {
+                (controller.state, controller.input) = (old.state.clone(), old.input);
+            }
             self.controllers.set(controller);
-        }
-    }
-
-    pub(super) fn retune_controller(&mut self, spec: Spec, id: i32, size: [f64; 2]) {
-        let Some(old) = self.controllers.get(id) else {
-            return;
-        };
-        let (filter, state, input) = (old.filter, old.state.clone(), old.input);
-        self.attach_controller(spec, filter, size);
-        if let Some(controller) = self.controllers.get_mut(id) {
-            (controller.state, controller.input) = (state, input);
         }
     }
 

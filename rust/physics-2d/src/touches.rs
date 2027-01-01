@@ -202,6 +202,17 @@ impl Contacts {
         self.touches.truncate(last / BLOCK + 1);
     }
 
+    pub(crate) fn forget(&mut self, i: usize) {
+        drop_touch(
+            self.list.block_mut(i / BLOCK),
+            &mut self.touches[i / BLOCK],
+            i % BLOCK,
+        );
+        let contact = &mut self.list[i];
+        contact.points = 0;
+        contact.set_place(None);
+    }
+
     pub(crate) fn blocks_mut(&mut self) -> impl Iterator<Item = (&mut Vec<Contact>, &mut Vec<Touch>)> {
         self.list.blocks_mut().iter_mut().zip(&mut self.touches)
     }

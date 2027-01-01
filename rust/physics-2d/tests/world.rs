@@ -213,6 +213,91 @@ fn touches_begin_and_end_in_pairs() {
 }
 
 #[test]
+fn a_changed_body_goes_on_where_it_is() {
+    let mut world = world_with_floor();
+    let body = add(&mut world, BodyType::Dynamic, at(0.0, 5.0), 1.0, 1.0);
+    world.set_linear_velocity(body, at(2.0, 0.0));
+    world.set_angular_velocity(body, 1.0);
+    run(&mut world, 10);
+    let motion = |world: &World| {
+        let between = world.interpolated_transform(body, 0.25);
+        (
+            world.transform(body),
+            between,
+            world.linear_velocity(body),
+            world.angular_velocity(body),
+        )
+    };
+    let before = motion(&world);
+    let floating = BodyDef {
+        gravity_scale: 0.0,
+        ..BodyDef::new(BodyType::Dynamic, V2::ZERO)
+    };
+    assert!(
+        world.change_body(
+            body,
+            &floating,
+            &Geometry::rectangle(3.0, 1.0),
+            &ShapeDef::default()
+        ) >= 0
+    );
+    assert_eq!(motion(&world), before);
+    assert!((world.mass(body) - 3.0).abs() < 1e-5);
+    run(&mut world, 10);
+    assert_eq!(world.linear_velocity(body), before.2);
+    let steady = BodyDef {
+        fixed_rotation: true,
+        ..BodyDef::new(BodyType::Kinematic, V2::ZERO)
+    };
+    assert!(world.change_body(body, &steady, &Geometry::circle(0.5), &ShapeDef::default()) >= 0);
+    assert_eq!(
+        (world.body_type(body), world.mass(body)),
+        (BodyType::Kinematic, 0.0)
+    );
+    assert_eq!(
+        (world.linear_velocity(body), world.angular_velocity(body)),
+        (before.2, 0.0)
+    );
+    assert_eq!((world.body_count(), world.shape_count(body)), (2, 1));
+}
+
+#[test]
+fn a_change_at_rest_is_not_another_touch() {
+    let mut world = world_with_floor();
+    let body = add(&mut world, BodyType::Dynamic, at(0.0, 0.5), 1.0, 1.0);
+    run(&mut world, 240);
+    assert!(world.is_sleeping());
+    let def = BodyDef::new(BodyType::Dynamic, V2::ZERO);
+    for width in [1.2, 0.8, 1.0] {
+        world.change_body(
+            body,
+            &def,
+            &Geometry::rectangle(width, 1.0),
+            &ShapeDef::default(),
+        );
+        assert!(world.is_awake(body));
+        for _ in 0..120 {
+            world.step(DT, 4);
+            assert_eq!(
+                world.contact_begin_events().len() + world.contact_end_events().len(),
+                0
+            );
+        }
+        assert!((world.position(body).y - 0.5).abs() < 0.02);
+        assert!(world.is_sleeping());
+    }
+    let ghost = ShapeDef {
+        sensor: true,
+        ..ShapeDef::default()
+    };
+    world.change_body(body, &def, &Geometry::rectangle(1.0, 1.0), &ghost);
+    world.step(DT, 4);
+    assert_eq!(world.sensor_begin_events().len(), 1);
+    run(&mut world, 60);
+    assert!(world.position(body).y < -2.0);
+}
+
+#[test]
 fn bad_ids_and_numbers_change_nothing() {
     let mut world = world_with_floor();
     let body = add(&mut world, BodyType::Dynamic, at(0.0, 0.5), 1.0, 1.0);
@@ -228,6 +313,8 @@ fn bad_ids_and_numbers_change_nothing() {
         world.destroy_joint(id);
         world.set_joint_target(id, V2::ZERO);
         assert_eq!(world.add_shape(id, &Geometry::circle(1.0), &ShapeDef::default()), -1);
+        let moving = BodyDef::new(BodyType::Dynamic, V2::ZERO);
+        assert_eq!(world.change_body(id, &moving, &Geometry::circle(1.0), &ShapeDef::default()), -1);
         assert_eq!(world.create_joint(&JointDef::new(JointType::Weld, id, body)), -1);
         assert_eq!(world.transform(id), Transform::IDENTITY);
         assert_eq!((world.shape_body(id), world.shape_count(id), world.mass(id)), (-1, 0, 0.0));
@@ -237,6 +324,22 @@ fn bad_ids_and_numbers_change_nothing() {
     world.apply_linear_impulse(body, at(1.0, 0.0), Some(nan));
     assert_eq!(world.create_body(&BodyDef::new(BodyType::Dynamic, nan)), -1);
     assert!(world.last_admission_error().is_some());
+    let moving = BodyDef::new(BodyType::Dynamic, V2::ZERO);
+    for (kind, gravity_scale, radius) in [
+        (BodyType::Static, 1.0, 1.0),
+        (BodyType::Dynamic, f32::NAN, 1.0),
+        (BodyType::Dynamic, 1.0, 0.0),
+    ] {
+        let def = BodyDef {
+            kind,
+            gravity_scale,
+            ..moving
+        };
+        assert_eq!(
+            world.change_body(body, &def, &Geometry::circle(radius), &ShapeDef::default()),
+            -1
+        );
+    }
     assert_eq!(world.ray_cast_closest(nan, V2::ZERO, u32::MAX), None);
     for dt in [f32::NAN, 0.0, -1.0, 2.0] {
         world.step(dt, 4);

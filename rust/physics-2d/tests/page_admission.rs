@@ -235,7 +235,7 @@ fn random_world_operations_stay_in_bounds() {
         let mut joints = Vec::new();
         for _ in 0..160 {
             cases += 1;
-            match r.int(0, 25) {
+            match r.int(0, 26) {
                 0..=4 => {
                     let kind = [Dynamic, Dynamic, Static, Kinematic][r.int(0, 3) as usize];
                     let mut d =
@@ -423,6 +423,32 @@ fn random_world_operations_stay_in_bounds() {
                     }
                     assert!((1..=MAX_WORKERS).contains(&w.def().workers));
                     assert!(valid_vector(w.def().gravity));
+                }
+                23 => {
+                    let kind = [Dynamic, Dynamic, Static, Kinematic][r.int(0, 3) as usize];
+                    let d = BodyDef {
+                        gravity_scale: r.zero_or_float(),
+                        linear_damping: r.zero_or_float(),
+                        fixed_rotation: r.chance(20),
+                        bullet: r.chance(10),
+                        ..BodyDef::new(kind, V2::ZERO)
+                    };
+                    let shape = ShapeDef {
+                        density: r.positive(),
+                        friction: r.zero_or_float(),
+                        sensor: r.chance(10),
+                        ..ShapeDef::default()
+                    };
+                    let b = r.id(bodies);
+                    let (place, count) = (w.transform(b), w.shape_count(b));
+                    let s = w.change_body(b, &d, &r.geometry(), &shape);
+                    assert_eq!(w.shape_count(b), if s >= 0 { 1 } else { count });
+                    if s >= 0 {
+                        shapes.push(s);
+                        assert_eq!((w.shape_body(s), w.body_type(b)), (b, kind));
+                    } else {
+                        assert_eq!((s, w.transform(b)), (-1, place));
+                    }
                 }
                 _ => {
                     w.step(

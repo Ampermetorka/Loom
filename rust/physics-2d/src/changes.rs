@@ -86,7 +86,7 @@ mod tests {
     fn change(world: &mut World, dice: &mut Dice) {
         let (body, other) = (dice.pick(150) - 1, dice.pick(150));
         let (joint, v, turn) = (dice.pick(20), dice.point(4.0), dice.number(5.0));
-        match dice.pick(24) {
+        match dice.pick(25) {
             0 => world.set_linear_velocity(body, v),
             1 => world.set_angular_velocity(body, turn),
             2 => world.apply_linear_impulse(body, v, (turn > 0.0).then_some(v)),
@@ -112,6 +112,26 @@ mod tests {
             20 => world.set_motor_speed(joint, turn),
             21 => world.update_pairs(),
             22 => world.sleep_islands(),
+            23 => {
+                let kind = if turn > 0.0 {
+                    BodyType::Dynamic
+                } else {
+                    BodyType::Kinematic
+                };
+                let (def, shape) = (
+                    BodyDef::new(kind, V2::ZERO),
+                    ShapeDef {
+                        sensor: joint == 0,
+                        ..ShapeDef::default()
+                    },
+                );
+                world.change_body(
+                    body,
+                    &def,
+                    &Geometry::rectangle(0.5 + v.x.abs() / 4.0, 0.8),
+                    &shape,
+                );
+            }
             _ => {
                 world.add_shape(body, &Geometry::rectangle(0.3, 0.5), &ShapeDef::default());
             }
