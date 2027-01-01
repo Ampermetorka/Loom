@@ -1191,17 +1191,19 @@ final class MacPageTests: XCTestCase, PageEvents {
     func testAPressThatAsksTheWindowEndsWhenAnotherViewCoversThePage() throws {
         let document = try LoomCompiler.compile("""
             state taps = 0
-            Rect().fill(.accent).frame(width: 80, height: 40).onTap { taps += 1 }.windowPointerPress()
+            state holds = 0
+            Rect().fill(.accent).frame(width: 80, height: 40).onTap { taps += 1 }.onLongPress { holds += 1 }.windowPointerPress()
             """)
         let app = LoomApplicationPage(id: "window", document: document, context: context(.light, nil), initialState: [:],
                                       frame: CGRect(x: 0, y: 0, width: 80, height: 40), trust: .app)
         let host = try XCTUnwrap(app.platformView as? LoomMacPageView), root = NSView(frame: host.frame), window = self.window(host.frame, root)
         defer { app.page?.close(); window.close() }
+        app.onFailure = { XCTFail(String(describing: $0)) }
         root.addSubview(host)
         app.startSources()
         host.updateNow()
-        func mouse(_ type: NSEvent.EventType) throws -> NSEvent {
-            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: CGPoint(x: 40, y: 20), modifierFlags: [], timestamp: 1,
+        func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: CGPoint(x: 40, y: 20), modifierFlags: flags, timestamp: 1,
                                              windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
         }
         host.mouseDown(with: try mouse(.leftMouseDown))
@@ -1213,6 +1215,11 @@ final class MacPageTests: XCTestCase, PageEvents {
         host.mouseUp(with: try mouse(.leftMouseUp))
         XCTAssertEqual(app.value(of: "taps"), .int(1))
         cover.removeFromSuperview()
+        RunLoop.main.run(until: Date() + 0.5)
+        host.mouseDown(with: try mouse(.leftMouseDown))
+        host.mouseUp(with: try mouse(.leftMouseUp, .control))
+        RunLoop.main.run(until: Date() + 0.5)
+        XCTAssertEqual([app.value(of: "taps"), app.value(of: "holds")], [.int(1), .int(0)])
         host.mouseDown(with: try mouse(.leftMouseDown))
         host.mouseUp(with: try mouse(.leftMouseUp))
         XCTAssertEqual(app.value(of: "taps"), .int(2))
@@ -2302,6 +2309,131 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
         XCTAssertEqual(answers[0], answers[1])
         XCTAssertEqual(Array(answers[0].prefix(2)), [.int(0), .double(0)])
+    }
+
+    func testAControlClickOpensTheMenuOfBothPagesAndNeverTaps() throws {
+        let document = try LoomCompiler.compile("""
+            state taps = 0
+            state menus = 0
+            state moved = 0.0
+            Rect().fill(.accent).frame(width: 80, height: 40).onTap { taps += 1 }.onDrag { moved = dx }.onMenu { menus += 1 }
+            """)
+        for choice in ["off", "control"] {
+            let app = LoomApplicationPage(id: "control", document: document, context: context(.light, choice), initialState: [:], frame: CGRect(x: 0, y: 0, width: 80, height: 40), trust: .app)
+            app.onFailure = { XCTFail(String(describing: $0)) }
+            let host = try XCTUnwrap(app.platformView), root = MenuParent(frame: host.frame), window = self.window(host.frame, root)
+            root.addSubview(host)
+            XCTAssertEqual(app.view == nil, choice != "off")
+            defer { app.page?.close(); window.close() }
+            app.startSources()
+            host.updateNow()
+            var time = 1.0
+            func send(_ kind: NSEvent.EventType, _ x: CGFloat, _ flags: NSEvent.ModifierFlags, _ clicks: Int) throws {
+                time += 0.02
+                let event = try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: CGPoint(x: x, y: 20), modifierFlags: flags, timestamp: time,
+                                                             windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: clicks, pressure: 1))
+                switch kind {
+                case .leftMouseDown: host.mouseDown(with: event)
+                case .leftMouseDragged: host.mouseDragged(with: event)
+                default: host.mouseUp(with: event)
+                }
+                host.updateNow()
+            }
+            func counts() -> [LoomApp.Value?] { ["menus", "taps", "moved"].map { app.value(of: $0) } }
+            try send(.leftMouseDown, 20, .control, 1)
+            XCTAssertEqual(counts(), [.int(1), .int(0), .double(0)], choice)
+            try send(.leftMouseUp, 20, .control, 1)
+            try send(.leftMouseDown, 20, .control, 2)
+            try send(.leftMouseUp, 20, .control, 2)
+            XCTAssertEqual(counts(), [.int(1), .int(0), .double(0)], choice)
+            try send(.leftMouseDown, 20, .control, 1)
+            try send(.leftMouseDragged, 60, .control, 1)
+            try send(.leftMouseUp, 60, [], 1)
+            XCTAssertEqual(counts(), [.int(2), .int(0), .double(0)], choice)
+            try send(.leftMouseDown, 20, [], 1)
+            try send(.leftMouseUp, 20, [], 1)
+            XCTAssertEqual(counts(), [.int(2), .int(1), .double(0)], choice)
+            var asked: [NSEvent.EventType] = [], takes = false
+            host.onHostPrimaryPointer = { event, _ in asked.append(event.type); return takes }
+            host.onHostSecondaryPointer = { _, _ in XCTFail(choice); return true }
+            for menus in [3, 3] {
+                try send(.leftMouseDown, 20, .control, 1)
+                try send(.leftMouseUp, 20, .control, 1)
+                XCTAssertEqual(counts(), [.int(menus), .int(1), .double(0)], choice)
+                takes = true
+            }
+            XCTAssertEqual(asked, [.leftMouseDown, .leftMouseUp, .leftMouseDown, .leftMouseUp], choice)
+            (host.onHostPrimaryPointer, host.onHostSecondaryPointer) = (nil, nil)
+            try send(.leftMouseDown, 20, [], 1)
+            try send(.leftMouseDown, 20, .control, 1)
+            try send(.leftMouseUp, 20, [], 1)
+            XCTAssertEqual(counts(), [.int(4), .int(1), .double(0)], choice)
+            XCTAssertEqual(root.clicks, 0, choice)
+        }
+    }
+
+    private final class MenuParent: NSView {
+        var clicks = 0
+        override func rightMouseDown(with event: NSEvent) { clicks += 1 }
+    }
+
+    func testAControlClickPutsTheCaretOnlyIntoAFieldThatTakesThePress() throws {
+        let document = try LoomCompiler.compile("""
+            state name = ""
+            state query = ""
+            state menus = 0
+            state taps = 0
+            VStack(spacing: 0) {
+                TextField("Name", text: $name).id("name").frame(width: 200, height: 40)
+                SearchField("Search", text: $query).id("search").frame(width: 200, height: 40)
+                ZStack {
+                    TextField("Covered", text: $name).frame(width: 200, height: 40)
+                    Rect().fill(.accent).frame(width: 200, height: 40).onTap { taps += 1 }
+                }
+                HStack { TextField("Disabled", text: $name).frame(width: 200, height: 40).disabled(true) }.onTap { taps += 1 }
+            }.onMenu { menus += 1 }
+            """)
+        let app = LoomApplicationPage(id: "fields", document: document, context: context(.light, "fields"), initialState: [:], frame: CGRect(x: 0, y: 0, width: 200, height: 160), trust: .app)
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView), window = self.window(host.frame, host)
+        defer { app.page?.close(); window.close() }
+        app.startSources()
+        host.updateNow()
+        for (id, y, menus) in [("name", 140.0, 0), ("search", 100, 0), ("search", 60, 1), ("search", 20, 2)] {
+            for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                let event = try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: CGPoint(x: 60, y: y), modifierFlags: .control, timestamp: 1,
+                                                             windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+                if kind == .leftMouseDown { host.mouseDown(with: event) } else { host.mouseUp(with: event) }
+            }
+            host.updateNow()
+            XCTAssertEqual(host.focusedFieldId, id)
+            XCTAssertEqual([app.value(of: "menus"), app.value(of: "taps")], [.int(menus), .int(0)], "\(y)")
+        }
+    }
+
+    func testAControlClickBesideAKeyEntryDragsNoSelectionAndInsideItIsAPress() throws {
+        let document = try LoomCompiler.compile("""
+            state edits = []
+            state menus = 0
+            VStack(spacing: 0) {
+                KeyEntry(text: "one two", selection: [0, 0]).frame(width: 200, height: 40).onChange { if newValue.kind != "focus" { edits = edits + [newValue.kind] } }
+                Rect().fill(.accent).frame(width: 200, height: 40)
+            }.onMenu { menus += 1 }
+            """)
+        let app = LoomApplicationPage(id: "entry", document: document, context: context(.light, "entry"), initialState: [:], frame: CGRect(x: 0, y: 0, width: 200, height: 80), trust: .app)
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView), window = self.window(host.frame, host)
+        defer { app.page?.close(); window.close() }
+        app.startSources()
+        host.updateNow()
+        func send(_ kind: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat, _ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: CGPoint(x: x, y: y), modifierFlags: flags, timestamp: 1, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+        }
+        for (y, flags, edits, menus) in [(60.0, NSEvent.ModifierFlags(), ["click", "drag"], 0), (20, .control, ["click", "drag"], 1), (60, .control, ["click", "drag", "click", "drag"], 1)] {
+            host.mouseDown(with: try send(.leftMouseDown, 20, y, flags))
+            host.mouseDragged(with: try send(.leftMouseDragged, 90, y, flags))
+            host.mouseUp(with: try send(.leftMouseUp, 90, y, flags))
+            host.updateNow()
+            XCTAssertEqual([app.value(of: "edits"), app.value(of: "menus")], [.list(edits.map(Value.string)), .int(menus)], "\(y)")
+        }
     }
 
     func testDirectPageAnswersThemeSourcesDrawsBadgesAndReportsUpdatesWithoutAWindow() throws {
