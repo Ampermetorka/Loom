@@ -23,20 +23,16 @@ package enum LoomCubeTurn {
     package static func settle(_ layer: SimpleLayer, from: CGFloat, to: CGFloat, fade: (from: Float, to: Float), endVisible: Bool, pose: (CGFloat) -> LoomCubeGeometry.FacePose) {
         let now = LoomHostMotion.now()
         let frames = LoomCubeTurnPlan.frames(from: from, to: to) { progress in
-            LoomRunValue.plain(.transform(LoomTransform3D(affine: pose(progress).transform)))
+            LoomAnimatedValue.transform(LoomTransform3D(affine: pose(progress).transform))
         }
-        var turn = LoomLayerRun("transform", values: frames, begin: now, duration: duration)
-        turn.discrete = true
-        turn.fillsBefore = true
-        turn.completion = { [weak layer] finished in
+        let runs = LoomLayerRuns.of(layer)
+        runs.add(LoomLayerRun("transform", frames, begin: now, duration: duration, [.discrete, .fillsBefore]), forKey: key) { [weak layer] finished in
             guard finished, let layer, layer.cullsBackface else { return }
             layer.isHidden = !endVisible
         }
-        let runs = LoomLayerRuns.of(layer)
-        runs.add(turn, forKey: key)
         if fade.from != fade.to {
             let curve = LoomCurve(kind: .timing("easeOut"), duration: duration, delay: 0)
-            runs.add(LoomLayerRun(curve, "opacity", from: .number(CGFloat(fade.from)), to: .number(CGFloat(fade.to)), at: now), forKey: fadeKey)
+            runs.add(LoomLayerRun("opacity", from: .number(CGFloat(fade.from)), to: .number(CGFloat(fade.to)), curve), forKey: fadeKey)
         } else {
             runs.remove(fadeKey)
         }

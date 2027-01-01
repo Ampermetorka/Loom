@@ -34,8 +34,7 @@ struct LoomScrollPathRide {
     func track(of path: LoomScrollPath) -> LoomScrollPath.Track? { path.rest(at: offset) }
 
     func play(_ values: [LoomAnimatedValue], at times: [TimeInterval], _ keyPath: String, on layer: SimpleLayer, forKey key: String) {
-        var run = LoomLayerRun(keyPath, values: values.map { .plain($0) }, begin: LoomHostMotion.now() - 1, duration: 0)
-        (run.additive, run.removes, run.fillsAfter) = (keyPath == "position", false, true)
+        let run = LoomLayerRun(keyPath, values, begin: LoomHostMotion.now() - 1, duration: 0, [.stays, .fillsAfter, keyPath == "position" ? .additive : []])
         LoomLayerRuns.of(layer).add(run, forKey: key)
     }
 }

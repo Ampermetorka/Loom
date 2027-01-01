@@ -4,16 +4,12 @@ import LoomApp; import LoomCore
 import LoomNavigation
 
 public enum LoomHostedKeyframes {
-    fileprivate static func play(_ track: LoomLayerTrack, _ values: [LoomRunValue], on layer: SimpleLayer, key: String, at now: Double = LoomHostMotion.now(), completion: (() -> Void)? = nil) {
-        let segments = LoomKeyframeSegments(count: values.count, in: LoomKeyframes(values: [:], times: track.times, duration: track.duration, curves: track.curves))
-        let warp = track.whole.map(LoomTimingCurve.init)
-        var run = LoomLayerRun(track.path, values: values, begin: (track.since ?? now) + track.delay, duration: track.duration) {
-            segments.sample(at: warp?.value(at: $0) ?? $0)
-        }
-        (run.additive, run.discrete, run.repeats, run.offset) = (track.isAdditive, track.isDiscrete, track.repeats, track.offset)
-        (run.fillsBefore, run.fillsAfter, run.removes) = (track.fillsBefore, track.fillsAfter, !track.stays)
-        if let completion { run.completion = { _ in completion() } }
-        LoomLayerRuns.of(layer).add(run, forKey: track.key(key))
+    fileprivate static func play(_ track: LoomLayerTrack, _ values: [LoomAnimatedValue]? = nil, _ content: LoomLayerRun.Content? = nil, on layer: SimpleLayer, key: String, at now: Double = LoomHostMotion.now(), completion: (() -> Void)? = nil) {
+        var options: LoomLayerRun.Options = []
+        for (isOn, option) in [(track.isAdditive, .additive), (track.isDiscrete, .discrete), (track.repeats, .repeats), (track.fillsBefore, .fillsBefore), (track.fillsAfter, .fillsAfter), (track.stays, .stays)] as [(Bool, LoomLayerRun.Options)] where isOn { options.insert(option) }
+        var run = LoomLayerRun(track.path, values ?? track.values, begin: (track.since ?? now) + track.delay, duration: track.duration, offset: track.offset, times: track.times, curves: track.curves, whole: track.whole, options)
+        run.content = content
+        LoomLayerRuns.of(layer).add(run, forKey: track.key(key), completion: completion.map { done in { _ in done() } })
     }
 
     @discardableResult
@@ -26,8 +22,8 @@ public enum LoomHostedKeyframes {
         }
         let now = LoomHostMotion.now()
         for (index, track) in tracks.enumerated() {
-            let values = track.values.map { value -> LoomRunValue in
-                if track.isColor, let color, case let .number(part) = value { .plain(.color(color(part))) } else { .plain(value) }
+            let values = track.values.map { value -> LoomAnimatedValue in
+                if track.isColor, let color, case let .number(part) = value { .color(color(part)) } else { value }
             }
             play(track, values, on: layer, key: key, at: now, completion: index == tracks.count - 1 ? completion : nil)
         }
@@ -38,8 +34,7 @@ public enum LoomHostedKeyframes {
 public extension LoomHostedKeyframes {
     static func transition(_ spec: LoomRecord, on layer: SimpleLayer, key: String) {
         guard let track = LoomLayerTrack.read(.record(spec), isContents: true).tracks.first else { return }
-        let still = LoomLayerRaster.snapshot(layer)
-        play(track, [0, 1].map { .fade(LoomLayerFade(image: still?.image, frame: still?.frame ?? .null, part: $0)) }, on: layer, key: key)
+        play(track, [.number(0), .number(1)], .still(LoomLayerRaster.snapshot(layer)), on: layer, key: key)
     }
 
     static func sequence(_ spec: LoomRecord, frames: [LoomPixelImage], on layer: SimpleLayer, key: String) {
@@ -47,7 +42,7 @@ public extension LoomHostedKeyframes {
         guard !frames.isEmpty else { layer.contents = nil; return }
         let (shown, tracks) = LoomLayerTrack.read(.record(spec), isContents: true, pictures: frames.count)
         layer.contents = frames[shown]
-        for track in tracks { play(track, frames.map { .image($0) }, on: layer, key: key) }
+        for track in tracks { play(track, frames.indices.map { .number(CGFloat($0)) }, .images(frames), on: layer, key: key) }
     }
 }
 
@@ -59,7 +54,7 @@ extension LoomNativeMotion {
     func appear(_ view: LoomHostView, level: Double?, springPivot: () -> CGPoint?) {
         guard let layer = view.layer else { return }
         for (key, track) in tracks(size: layer.bounds.size, anchor: layer.anchorPoint, flipped: Self.isFlipped(view), from: LoomTransform3D(affine: layer.affineTransform), opacity: level ?? Double(layer.opacity), springPivot: springPivot) {
-            LoomHostedKeyframes.play(track, track.values.map { .plain($0) }, on: layer, key: key)
+            LoomHostedKeyframes.play(track, on: layer, key: key)
         }
     }
 
@@ -68,13 +63,11 @@ extension LoomNativeMotion {
         let tracks = tracks(leaves: true, isEntering: Self.appearKeys.contains(where: LoomLayerRuns.of(layer).keys.contains), size: layer.bounds.size, anchor: layer.anchorPoint, flipped: Self.isFlipped(view), from: LoomTransform3D(affine: layer.affineTransform), opacity: Double(layer.opacity))
         guard let duration = tracks.map(\.track.duration).max() else { return completion() }
         for key in Self.appearKeys { layer.removeAnimation(forKey: key) }
-        for (key, track) in tracks { LoomHostedKeyframes.play(track, track.values.map { .plain($0) }, on: layer, key: key) }
-        var end = LoomLayerRun(LoomRunProperty.expiry, values: [], begin: LoomHostMotion.now(), duration: duration)
-        end.completion = { [weak layer] _ in
+        for (key, track) in tracks { LoomHostedKeyframes.play(track, on: layer, key: key) }
+        LoomLayerRuns.of(layer).add(LoomLayerRun("expiry", [], begin: LoomHostMotion.now(), duration: duration), forKey: Self.exitEnd) { [weak layer] _ in
             for key in Self.exitKeys { layer?.removeAnimation(forKey: key) }
             completion()
         }
-        LoomLayerRuns.of(layer).add(end, forKey: Self.exitEnd)
     }
 
     static func move(_ view: LoomHostView, to frame: CGRect, curve: LoomCurve?) { LoomViewSlot(view).move(to: frame, curve: curve) }

@@ -4,67 +4,83 @@ import LoomApp; import LoomCore
 import LoomCoreAnimation
 import LoomNavigation
 
-enum LoomRunValue: LoomAnimatable {
-    case plain(LoomAnimatedValue)
-    case image(LoomPixelImage)
-    case path(LoomShapePath)
-    case fade(LoomLayerFade)
-    case arrival(LoomContentsFade)
+enum LoomRunProperty: UInt8 {
+    case opacity, cornerRadius, borderWidth, position, bounds, transform, backgroundColor, borderColor, colors, locations, startPoint, endPoint
+    case path, fillColor, strokeColor, lineWidth, miterLimit, strokeStart, strokeEnd, contents, transition, arrival
+}
 
-    init?(_ value: Any) {
-        if let path = value as? LoomShapePath { self = .path(path) }
-        else if let value = LoomAnimatedValue(value) { self = .plain(value) }
-        else { return nil }
+struct LoomRunPose: Equatable {
+    fileprivate struct Part: Equatable {
+        let id: UInt8, overModel: UInt32, run: UInt64, numbers: [Double]
+
+        func callAsFunction(_ index: Int, over model: CGFloat = 0) -> CGFloat { CGFloat(numbers[index]) + (overModel >> index & 1 == 1 ? model : 0) }
     }
 
-    static func number(_ value: CGFloat) -> LoomRunValue { .plain(.number(value)) }
+    fileprivate var parts: [Part] = []
+    private(set) var contents: LoomPixelImage?, path: LoomShapePath?, transition: LoomLayerFade?, arrival: LoomContentsFade?
 
-    var plain: LoomAnimatedValue? { if case let .plain(value) = self { value } else { nil } }
+    init() {}
 
-    var isFinite: Bool { plain?.isFinite ?? true }
-
-    func mixed(to other: LoomRunValue, by fraction: Double) -> LoomRunValue {
-        switch (self, other) {
-        case let (.plain(a), .plain(b)): return .plain(a.mixed(to: b, by: fraction))
-        case let (.path(a), .path(b)): return .path(a.moved(to: b, by: CGFloat(fraction)) ?? (fraction < 1 ? a : b))
-        case let (.fade(a), .fade(b)): return .fade(LoomLayerFade(image: a.image, frame: a.frame, part: a.part + (b.part - a.part) * CGFloat(fraction)))
-        case let (.arrival(a), .arrival(b)): return .arrival(LoomContentsFade(start: a.start, progress: a.progress + (b.progress - a.progress) * fraction))
-        default: return fraction < 1 ? self : other
+    fileprivate init(_ parts: [Part], _ entries: [LoomLayerRuns.Entry]) {
+        self.parts = parts
+        for part in parts {
+            guard let content = entries.first(where: { $0.id == part.run })?.content else { continue }
+            let progress = part.numbers[0]
+            switch content {
+            case let .images(images): contents = images[min(images.count - 1, max(0, Int(progress)))]
+            case let .paths(from, to): path = from.moved(to: to, by: CGFloat(progress)) ?? (progress < 1 ? from : to)
+            case let .still(still): transition = LoomLayerFade(image: still?.image, frame: still?.frame ?? .null, part: CGFloat(progress))
+            case let .arrival(start): arrival = LoomContentsFade(start: start, progress: progress)
+            }
         }
     }
 
-    func applied(to shown: LoomRunValue, at part: LoomLayerKeyPath.Part, additive: Bool) -> LoomRunValue {
-        guard case let (.plain(own), .plain(under)) = (self, shown) else { return self }
-        return .plain(own.applied(to: under, at: part, additive: additive))
-    }
-}
+    static func == (a: Self, b: Self) -> Bool { a.parts == b.parts }
 
-enum LoomRunProperty {
-    static let transition = "transition"
-    static let arrival = "loom.arrival"
-    static let expiry = "loom.expiry"
-    static let moving: Set<String> = ["position", "bounds", "transform"]
-}
-
-typealias LoomLayerRun = LoomLayerAnimation<LoomRunValue>
-typealias LoomRunPose = LoomLayerPose<LoomRunValue>
-
-extension LoomLayerPose where Value == LoomRunValue {
-    func plain(_ property: String, over model: LoomAnimatedValue) -> LoomAnimatedValue? { value(of: property, over: .plain(model))?.plain }
-
-    func number(_ property: String, over model: CGFloat, in range: ClosedRange<CGFloat> = 0 ... .greatestFiniteMagnitude, uncovered: Bool = false) -> CGFloat? {
-        guard case let .plain(.number(value))? = value(of: property, over: .number(model), uncovered: uncovered) else { return nil }
-        return min(range.upperBound, max(range.lowerBound, value))
+    private func part(_ property: LoomRunProperty, uncovered: Bool = false) -> Part? {
+        let id = property.rawValue
+        return (uncovered ? nil : parts.first { $0.id == id | 0x80 }) ?? parts.first { $0.id == id }
     }
 
-    func color(_ property: String, over model: LoomColor?) -> LoomColor? {
-        if case let .color(value)? = plain(property, over: .color(model ?? .clear)) { value } else { nil }
+    func shows(_ property: LoomRunProperty) -> Bool { part(property) != nil }
+
+    func number(_ property: LoomRunProperty, over model: CGFloat, in range: ClosedRange<CGFloat> = 0 ... .greatestFiniteMagnitude, uncovered: Bool = false) -> CGFloat? {
+        part(property, uncovered: uncovered).map { min(range.upperBound, max(range.lowerBound, $0(0, over: model))) }
     }
 
-    var contents: LoomPixelImage? { if case let .image(value)? = value(of: "contents") { value } else { nil } }
-    var path: LoomShapePath? { if case let .path(value)? = value(of: "path") { value } else { nil } }
-    var transition: LoomLayerFade? { if case let .fade(value)? = value(of: LoomRunProperty.transition) { value } else { nil } }
-    var arrival: LoomContentsFade? { if case let .arrival(value)? = value(of: LoomRunProperty.arrival) { value } else { nil } }
+    private func numbers(_ property: LoomRunProperty, over model: () -> [CGFloat]) -> [CGFloat]? {
+        guard let part = part(property) else { return nil }
+        guard part.overModel != 0 else { return part.numbers.map { CGFloat($0) } }
+        let model = model()
+        return model.count == part.numbers.count ? zip(part.numbers, model).map { CGFloat($0) + $1 } : model
+    }
+
+    private static func color(_ n: ArraySlice<CGFloat>) -> LoomColor {
+        .loomSRGB(red: n[n.startIndex], green: n[n.startIndex + 1], blue: n[n.startIndex + 2], alpha: n[n.startIndex + 3])
+    }
+
+    func color(_ property: LoomRunProperty, over model: LoomColor?) -> LoomColor? {
+        numbers(property) { LoomAnimatedValue.channels(model ?? .clear) }.map { Self.color($0[...]) }
+    }
+
+    func colors(over model: [LoomColor]?) -> [LoomColor]? {
+        numbers(.colors) { (model ?? []).flatMap(LoomAnimatedValue.channels) }.map { n in stride(from: 0, to: n.count, by: 4).map { Self.color(n[$0 ..< $0 + 4]) } }
+    }
+
+    func locations(over model: [NSNumber]?) -> [Double]? { numbers(.locations) { (model ?? []).map { CGFloat($0.doubleValue) } }?.map { Double($0) } }
+
+    func point(_ property: LoomRunProperty, over model: CGPoint) -> CGPoint? { part(property).map { CGPoint(x: $0(0, over: model.x), y: $0(1, over: model.y)) } }
+
+    func rect(_ property: LoomRunProperty, over model: CGRect) -> CGRect? {
+        part(property).map { CGRect(x: $0(0, over: model.minX), y: $0(1, over: model.minY), width: max(0, $0(2, over: model.width)), height: max(0, $0(3, over: model.height))) }
+    }
+
+    var transform: LoomTransform? { part(.transform).map { LoomTransform(a: $0(0), b: $0(1), c: $0(4), d: $0(5), tx: $0(12), ty: $0(13)) } }
+
+    fileprivate func differs(from other: Self) -> Bool {
+        let seen = { (pose: Self) in pose.parts.filter { $0.id != LoomRunProperty.arrival.rawValue } }
+        return seen(self) != seen(other)
+    }
 }
 
 struct LoomLayerStill {
@@ -79,11 +95,72 @@ public struct LoomContentsFade: Equatable {
     public let start, progress: Double
 }
 
-final class LoomLayerRuns: LoomHostMotionPlayer {
+struct LoomLayerRun {
+    struct Options: OptionSet {
+        let rawValue: UInt64
+        static let completes = Options(rawValue: 1), additive = Options(rawValue: 2), stays = Options(rawValue: 4), repeats = Options(rawValue: 8)
+        static let discrete = Options(rawValue: 16), fillsBefore = Options(rawValue: 32), fillsAfter = Options(rawValue: 64)
+        fileprivate static let curve = Options(rawValue: 128), fromShown = Options(rawValue: 256), hasModel = Options(rawValue: 512), centered = Options(rawValue: 1024)
+    }
+
+    enum Content {
+        case images([LoomPixelImage]), paths(LoomShapePath, LoomShapePath), still(LoomLayerStill?), arrival(Double)
+    }
+
+    let path: String
+    var options: Options, content: Content?
+    fileprivate var model: LoomAnimatedValue?, isCentered = false
+    fileprivate let width: Int, timing: [UInt64]
+    private let values: [LoomAnimatedValue]
+
+    init(_ path: String, from: LoomAnimatedValue?, to: LoomAnimatedValue, _ curve: LoomCurve, _ options: Options = [], model: LoomAnimatedValue? = nil) {
+        var words: [UInt64] = []
+        words.append(curve)
+        (self.path, values, timing, self.model) = (path, [from, to].compactMap { $0 }, words, model)
+        self.options = options.union(from == nil ? [.curve, .fromShown] : .curve)
+        width = max(from?.width ?? 0, to.width)
+    }
+
+    init(_ path: String, _ values: [LoomAnimatedValue], begin: Double, duration: Double, offset: Double = 0, times: [Double] = [], curves: [LoomTiming] = [], whole: LoomTiming? = nil, _ options: Options = []) {
+        var words = [begin, duration, offset].map(\.bitPattern) + [UInt64(times.count)] + times.map(\.bitPattern) + [UInt64(curves.count)]
+        for curve in curves { words.append(curve.points) }
+        words.append(whole == nil ? 0 : 1)
+        if let whole { words.append(whole.points) }
+        (self.path, self.values, self.options, timing, width) = (path, values, options, words, values.map(\.width).max() ?? 0)
+    }
+
+    fileprivate func words(_ id: UInt64, replacing old: UInt64, at place: UInt64?, _ now: Double) -> [UInt64] {
+        let all = options.union(model == nil ? [] : .hasModel).union(isCentered ? .centered : [])
+        var words: [UInt64] = [3, now.bitPattern, place ?? .max, old, id, all.rawValue, UInt64(path.utf8.count)], word: UInt64 = 0
+        for (index, byte) in path.utf8.enumerated() {
+            word |= UInt64(byte) << (8 * (index & 7))
+            if index & 7 == 7 || index == path.utf8.count - 1 { words.append(word); word = 0 }
+        }
+        model?.write(to: &words)
+        words.append(UInt64(values.count))
+        for value in values { value.write(to: &words) }
+        return words + timing
+    }
+}
+
+private extension LoomTiming {
+    var points: (Double, Double, Double, Double) {
+        switch self {
+        case let .bezier(a, b, c, d): return (a, b, c, d)
+        case let .named(name): return LoomAnimationTiming.presetPoints[Int(LoomAnimationTiming.presetIndex(name))]
+        }
+    }
+}
+
+final class LoomLayerRuns: LoomHostMotionPlayer, LoomPlayedLayer {
+    fileprivate struct Entry {
+        let id: UInt64, key: String, width: Int, content: LoomLayerRun.Content?
+    }
+
     private weak var layer: SimpleLayer?
-    private var runs = LoomLayerAnimations<LoomRunValue>()
-    private(set) var pose = LoomRunPose()
-    private var attached = false, alarm: Double?, moment = 0.0
+    private var place: UInt64?, entries: [Entry] = []
+    private(set) var pose = LoomRunPose(), transitionEnd: Double?, tracks: [(UInt64, UInt8)] = []
+    private var attached = false, alarm: Double?, nextEvent: Double?, flags: UInt64 = 0
 
     init(_ layer: SimpleLayer) { self.layer = layer }
 
@@ -94,61 +171,82 @@ final class LoomLayerRuns: LoomHostMotionPlayer {
         return runs
     }
 
-    var keys: [String] { runs.keys }
-    var transitionEnd: Double? { runs.transitionEnd }
-    var unattendedKeys: [String] { runs.unattendedKeys }
-    var moves: Bool { runs.isRunning(at: LoomHostMotion.now()) { LoomRunProperty.moving.contains($0.keyPath.property) } }
-
-    var isWaiting: Bool { !runs.isRunning(at: moment) { !$0.repeats || layer?.isAttached == true } }
-
-    private var windows: [String: LoomWindowCurves] = [:]
-    var isTracked: Bool { !windows.isEmpty && windows.count == runs.keys.count }
-    var tracks: [(UInt64, UInt8)] { windows.values.flatMap(\.tracks) }
-
-    private func curves(_ run: LoomLayerRun, _ curve: LoomCurve) -> LoomWindowCurves? {
-        guard curve.delay == 0, run.values.count == 2, layer?.anchorPoint == CGPoint(x: 0.5, y: 0.5) else { return nil }
-        let poses = run.values.compactMap { value -> LoomLayerKeyframes.Pose? in
-            switch (run.keyPath.property, run.keyPath.part, value.plain, run.additive) {
-            case let ("position", .whole, .point(p)?, true): return .init(offset: p)
-            case let ("transform", .scale, .number(x)?, false) where x > 0: return .init(scale: CGSize(width: x, height: x))
-            case let ("opacity", .whole, .number(x)?, false): return .init(opacity: Double(x))
-            case let ("cornerRadius", .whole, .number(x)?, false): return .init(cornerRadius: Double(x))
-            default: return nil
-            }
-        }
-        return poses.count == 2 ? LoomWindowCurves(poses, [0, 1], run.begin, .init(kind: curve.kind, duration: run.duration, delay: 0)) : nil
-    }
-
-    func add(_ run: LoomLayerRun, forKey key: String, curve: LoomCurve? = nil) {
-        windows[key] = curve.flatMap { curves(run, $0) }
-        let now = LoomHostMotion.now(), endings = runs.add(run, forKey: key, at: now)
-        attached = attached || layer?.isAttached == true
-        settle(endings, at: now)
-        if !runs.isEmpty { LoomHostMotion.play(self) }
-    }
-
-    func remove(_ key: String) { settle(runs.remove(key), at: LoomHostMotion.now()) }
-
-    func removeAll() { settle(runs.removeAll(), at: LoomHostMotion.now()) }
-
-    func cover() {
-        windows.removeAll()
-        runs.cover()
-        settle([], at: LoomHostMotion.now())
-    }
-
+    package var room: Int { entries.reduce(0) { $0 + 15 + 2 * max(16, $1.width) } }
+    var keys: [String] { entries.map(\.key) }
+    var moves: Bool { flags & 4 != 0 }
+    var isWaiting: Bool { flags & 1 == 0 && (flags & 2 == 0 || layer?.isAttached != true) }
+    var isTracked: Bool { !tracks.isEmpty }
     var movesIn: LoomHostWindow? { layer?.movesIn }
 
-    func advance(to time: TimeInterval) -> Bool {
-        let now = LoomHostMotion.now(), inside = layer?.isAttached == true
-        let lost = layer == nil || (attached && !inside)
+    func add(_ run: LoomLayerRun, forKey key: String, completion: ((Bool) -> Void)? = nil) {
+        var run = run
+        if completion != nil { run.options.insert(.completes) }
+        run.isCentered = layer?.anchorPoint == CGPoint(x: 0.5, y: 0.5)
+        if run.model == nil, run.path.hasPrefix("transform") { run.model = layer?.modelValue(of: "transform") }
+        let timeline = LoomHostMotion.timeline, id = timeline.run(), old = entries.first { $0.key == key }?.id ?? 0
+        entries.append(Entry(id: id, key: key, width: run.width, content: run.content))
+        attached = attached || layer?.isAttached == true
+        let words = run.words(id, replacing: old, at: place, LoomHostMotion.now())
+        timeline.play(words, id, on: self, isNew: place == nil, done: completion)
+        if !entries.isEmpty { LoomHostMotion.play(self) }
+    }
+
+    private func stop(_ id: UInt64) {
+        guard let place else { return }
+        LoomHostMotion.timeline.change([4, LoomHostMotion.now().bitPattern, place, id])
+    }
+
+    func remove(_ key: String) { if let entry = entries.first(where: { $0.key == key }) { stop(entry.id) } }
+    func removeAll() { stop(.max) }
+    func removeUnattended() { stop(.max - 1) }
+    func cover() { stop(.max - 2) }
+    func settle() { stop(0) }
+
+    func turn(_ t: LoomTransform) {
+        guard let place, pose.shows(.transform) else { return }
+        LoomHostMotion.timeline.change([5, place] + [t.a, t.b, t.c, t.d, t.tx, t.ty].map { Double($0).bitPattern })
+    }
+
+    func leaveIfGone() {
+        let inside = layer?.isAttached == true, isLost = layer == nil || (attached && !inside)
         attached = inside
-        settle(lost ? runs.removeAll() : [], at: now)
-        return !isWaiting || runs.nextEvent(after: moment) != nil
+        if isLost { removeAll() }
+    }
+
+    func advance(to time: TimeInterval) -> Bool { !isWaiting || nextEvent != nil }
+
+    package func show(_ words: ArraySlice<UInt64>) {
+        let first = words.startIndex, sizes = words[first + 1], count = Int(sizes & 0xffff), number = { (at: Int) in Double(bitPattern: words[at]) }
+        let ids = words[first + 4 ..< first + 4 + count]
+        entries.removeAll { !ids.contains($0.id) }
+        place = entries.isEmpty ? nil : words[first]
+        flags = sizes >> 48
+        nextEvent = number(first + 2).isNaN ? nil : number(first + 2)
+        transitionEnd = number(first + 3).isNaN ? nil : number(first + 3)
+        var at = ids.endIndex
+        tracks = (0 ..< Int(sizes >> 32 & 0xffff)).map { (words[at + 2 * $0], UInt8(words[at + 2 * $0 + 1])) }
+        at += 2 * tracks.count
+        var parts: [LoomRunPose.Part] = []
+        while at < words.endIndex {
+            let head = words[at], end = at + 2 + Int(head >> 8 & 0xff_ffff)
+            parts.append(.init(id: UInt8(head & 0xff), overModel: UInt32(head >> 32), run: words[at + 1], numbers: words[at + 2 ..< end].map { Double(bitPattern: $0) }))
+            at = end
+        }
+        if entries.isEmpty { LoomHostMotion.stop(self) }
+        show(LoomRunPose(parts, entries))
+        if entries.isEmpty, layer?.runs === self { layer?.runs = nil }
+        setAlarm()
+    }
+
+    private func show(_ next: LoomRunPose) {
+        guard next != pose else { return }
+        let changes = next.differs(from: pose)
+        pose = next
+        if isTracked { layer?.bump() } else if changes { layer?.changed() } else { layer?.redraw() }
     }
 
     private func setAlarm() {
-        guard let next = runs.nextEvent(after: moment), next < alarm ?? .infinity else { return }
+        guard let next = nextEvent, next < alarm ?? .infinity else { return }
         alarm = next
         LoomHostMotion.later(min(3600, max(0.001, next - LoomHostMotion.now()))) { [weak self] in
             guard let self, self.alarm == next else { return }
@@ -159,27 +257,9 @@ final class LoomLayerRuns: LoomHostMotionPlayer {
     }
 
     private func wake() {
+        leaveIfGone()
+        settle()
         if advance(to: LoomHostMotion.now()) { LoomHostMotion.play(self) } else { LoomHostMotion.stop(self) }
-    }
-
-    private func settle(_ removed: [LoomLayerAnimations<LoomRunValue>.Ending], at now: Double) {
-        let endings = removed + runs.advance(to: now)
-        if !windows.isEmpty { windows = windows.filter { runs.keys.contains($0.key) && $0.value.end > now } }
-        moment = now
-        show(runs.pose(at: now))
-        if runs.isEmpty {
-            LoomHostMotion.stop(self)
-            if layer?.runs === self { layer?.runs = nil }
-        }
-        setAlarm()
-        for ending in endings { ending.report() }
-    }
-
-    private func show(_ next: LoomRunPose) {
-        guard next != pose else { return }
-        let changes = next.differs(from: pose, ignoring: LoomRunProperty.arrival)
-        pose = next
-        if isTracked { layer?.bump() } else if changes { layer?.changed() } else { layer?.redraw() }
     }
 }
 #endif

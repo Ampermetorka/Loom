@@ -1,7 +1,12 @@
 import CLoomBridge
 import LoomBridge
 
-private extension [UInt64] {
+package protocol LoomPlayedLayer: AnyObject {
+    var room: Int { get }
+    func show(_ words: ArraySlice<UInt64>)
+}
+
+package extension [UInt64] {
     mutating func append(_ numbers: (Double, Double, Double, Double)) {
         append(numbers.0.bitPattern)
         append(numbers.1.bitPattern)
@@ -34,6 +39,9 @@ package final class Clock {
     private var tick: [UInt64] = [2, 0, 0]
     private var delivering = false
     private var pending: [() -> Void] = []
+    private var layers: [UInt64: LoomPlayedLayer] = [:]
+    private var next = Double.infinity
+    private var newest: UInt64 = 1 << 63
 
     package init() {}
 
@@ -90,13 +98,57 @@ package final class Clock {
         return tracks
     }
 
+    package func run() -> UInt64 {
+        newest += 1
+        return newest
+    }
+
+    package func play(_ words: [UInt64], _ id: UInt64, on layer: LoomPlayedLayer, isNew: Bool, done: ((Bool) -> Void)?) {
+        if let done { completions[id] = done }
+        step(words, room: isNew ? 2 + layer.room : 0)
+        layers[reply[1]] = layer
+        report()
+    }
+
+    package func change(_ words: [UInt64]) {
+        step(words)
+        report()
+    }
+
+    private func report() {
+        let done = takeCompletions()
+        showLayers()
+        for (done, success) in done { done?(success) }
+    }
+
+    private func showLayers() {
+        guard !layers.isEmpty else { return }
+        var at = 3 + 3 * slots + 2 * Int(reply[2])
+        let count = reply[at]
+        next = Double(bitPattern: reply[at + 1])
+        at += 2
+        var shown: [(LoomPlayedLayer, ArraySlice<UInt64>)] = []
+        for _ in 0 ..< count {
+            let place = reply[at], sizes = reply[at + 1], runs = Int(sizes & 0xffff)
+            var end = at + 4 + runs + 2 * Int(sizes >> 32 & 0xffff)
+            for _ in 0 ..< Int(sizes >> 16 & 0xffff) { end += 2 + Int(reply[end] >> 8 & 0xff_ffff) }
+            if let layer = layers[place] { shown.append((layer, reply[at ..< end])) }
+            if runs == 0 { layers[place] = nil }
+            at = end
+        }
+        if layers.isEmpty { next = .infinity }
+        for (layer, words) in shown { layer.show(words) }
+    }
+
     package func advance(to time: Double) {
+        guard clock == nil || hasAnimations || next <= time else { return }
         tick[1] = time.bitPattern
         commit(tick)
     }
 
-    private func step(_ input: [UInt64]) {
-        let needed = 3 + 3 * slots + (input[0] == 0 ? 3 : 2 * (Int(reply[0]) + (input[0] == 2 ? Int(input[2]) : 0)))
+    private func step(_ input: [UInt64], room: Int = 0) {
+        let room = layers.values.reduce(room) { $0 + $1.room }
+        let needed = 3 + 3 * slots + (input[0] == 0 ? 3 : 2 * (Int(reply[0]) + (input[0] == 2 ? Int(input[2]) : 0))) + room
         if reply.count < needed { reply.append(contentsOf: repeatElement(0, count: max(reply.count, needed - reply.count))) }
         let bytes = reply.count * 8
         let answer = withExtendedLifetime(clock) { loom_clock_timeline_step(clock?.id ?? 0, input, input.count * 8, &reply, bytes) }
@@ -113,12 +165,17 @@ package final class Clock {
         }
     }
 
-    private func finish(removing: Bool = false) {
-        guard reply[2] > 0 else { return }
+    private func takeCompletions() -> [(((Bool) -> Void)?, Bool)] {
         let first = 3 + 3 * slots
-        let finished = stride(from: first, to: first + 2 * Int(reply[2]), by: 2).map {
+        return stride(from: first, to: first + 2 * Int(reply[2]), by: 2).map {
             (completions.removeValue(forKey: reply[$0]), reply[$0 + 1] != 0)
         }
+    }
+
+    private func finish(removing: Bool = false) {
+        let finished = takeCompletions()
+        showLayers()
+        guard !finished.isEmpty else { return }
         let deliver = { for (done, success) in finished { done?(success) } }
         if removing && delivering { pending.append(deliver) } else { performDelivery(deliver) }
     }

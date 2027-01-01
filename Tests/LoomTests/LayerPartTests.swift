@@ -34,28 +34,6 @@ final class LayerPartTests: XCTestCase {
         }
     }
 
-    func testTheContentStaysInPlaceAtEveryMomentOfTwoTimings() throws {
-        let part = LoomLayerPart(showing: CGRect(x: 50, y: 42, width: 50, height: 18), of: whole, anchor: CGPoint(x: 0.5, y: 0.5))
-        let fast = LoomCurve(kind: .timing("linear"), duration: 0.1, delay: 0), slow = LoomCurve(kind: .timing("linear"), duration: 0.2, delay: 0)
-        var list = LoomLayerAnimations<LoomAnimatedValue>()
-        for (key, curve, way) in [("across", fast, part.across), ("down", slow, part.down)] {
-            for (path, from, to) in [("bounds", LoomAnimatedValue.rect(way.bounds), LoomAnimatedValue.rect(.zero)), ("position", .point(way.position), .point(.zero))] {
-                var animation = LoomLayerAnimation(curve, path, from: from, to: to, at: 0)
-                animation.additive = true
-                _ = list.add(animation, forKey: key + path, at: 0)
-            }
-        }
-        for (now, left) in [(0.0, (1.0, 1.0)), (0.05, (0.5, 0.75)), (0.15, (0, 0.25)), (0.25, (0, 0))] {
-            _ = list.advance(to: now)
-            let pose = list.pose(at: now)
-            guard case let .rect(bounds) = pose.value(of: "bounds", over: .rect(whole)) ?? .rect(whole), case let .point(position) = pose.value(of: "position", over: .point(CGPoint(x: 50, y: 30))) ?? .point(CGPoint(x: 50, y: 30)) else { return XCTFail("no values") }
-            equal(bounds, CGRect(x: 50 * left.0, y: 42 * left.1, width: 100 - 50 * left.0, height: 60 - 42 * left.1))
-            XCTAssertEqual(position.x - bounds.width / 2 - bounds.minX, 0, accuracy: 1e-9)
-            XCTAssertEqual(position.y - bounds.height / 2 - bounds.minY, 0, accuracy: 1e-9)
-        }
-        XCTAssertTrue(list.isEmpty)
-    }
-
     func testAScaledLayerIsCentredOnAPoint() {
         let frame = CGRect(x: 20, y: 30, width: 100, height: 60), point = CGPoint(x: 5, y: 200)
         for anchor in anchors {

@@ -7,7 +7,7 @@ private extension SimpleLayer {
     var transitionEnd: Double? { [runs?.transitionEnd, keyframes?.transitionEnd, (self as? LoomViewLayer)?.press?.transitionEnd].compactMap { $0 }.max() }
 
     func dropUnattendedMotion() {
-        for key in runs?.unattendedKeys ?? [] { runs?.remove(key) }
+        runs?.removeUnattended()
         if keyframes?.isUnattended == true { removeKeyframes() }
         for layer in sublayers ?? [] { layer.dropUnattendedMotion() }
     }

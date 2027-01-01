@@ -357,6 +357,21 @@ final class PortableLayerAnimationsTests: XCTestCase {
         XCTAssertEqual(ends, ["late true"])
     }
 
+    func testAdditiveColorsAndListsAddUpWithTheModelUnderThem() {
+        let gradient = LoomGradientLayer(), still = LoomCurve.named("linear", 9), red = { (value: CGFloat, alpha: CGFloat) in LoomColor.loomSRGB(red: value, green: 0, blue: 0, alpha: alpha) }
+        host.hosted.addSublayer(gradient)
+        layer.apply(still, keyPath: "backgroundColor", from: red(0.5, 0), to: red(0.5, 0), additive: true)
+        gradient.apply(still, keyPath: "locations", from: [0.25, 0.0], to: [0.25, 0.0], additive: true)
+        gradient.apply(still, keyPath: "colors", from: [red(0.5, 0), red(0, 0)], to: [red(0.5, 0), red(0, 0)], additive: true)
+        for start in [CGFloat(0.25), 0.5] {
+            (layer.backgroundColor, gradient.colors, gradient.locations) = (red(start, 1), [red(start, 1), red(1, 1)], [NSNumber(value: Double(start)), 1])
+            wait(0.5)
+            XCTAssertEqual(layer.shownBackground, red(start + 0.5, 1))
+            XCTAssertEqual(gradient.look.colors, [red(start + 0.5, 1), red(1, 1)])
+            XCTAssertEqual(gradient.look.locations, [Double(start) + 0.25, 1])
+        }
+    }
+
     func testEveryDrawnPropertyPlaysFromTheScreen() throws {
         let shape = LoomShapeLayer(), gradient = LoomGradientLayer(), linear = LoomCurve.named("linear", 1)
         let (black, white, gray) = (LoomColor.loomSRGB(red: 0, green: 0, blue: 0, alpha: 1), LoomColor.loomSRGB(red: 1, green: 1, blue: 1, alpha: 1), LoomColor.loomSRGB(red: 0.5, green: 0.5, blue: 0.5, alpha: 1))

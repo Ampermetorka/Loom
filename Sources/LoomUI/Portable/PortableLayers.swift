@@ -132,6 +132,7 @@ open class SimpleLayer: LoomHostLayer {
     open func setAffineTransform(_ transform: LoomTransform) {
         guard transform != affineTransform else { return }
         affineTransform = transform
+        runs?.turn(transform)
         changed(299)
     }
     #if canImport(CoreGraphics)
@@ -228,9 +229,9 @@ open class SimpleLayer: LoomHostLayer {
     var restingFrame: CGRect { frame }
     var faded: Double? { nil }
     func stopOwnMotion(forKey key: String) {}
-    var playedOpacity: Double? { played("opacity", over: CGFloat(opacity), keyframed: keyframes?.pose.opacity, in: 0 ... 1).map { Double($0) } }
+    var playedOpacity: Double? { played(.opacity, over: CGFloat(opacity), keyframed: keyframes?.pose.opacity, in: 0 ... 1).map { Double($0) } }
 
-    private func played(_ property: String, over model: CGFloat, keyframed: Double?, in range: ClosedRange<CGFloat>) -> CGFloat? {
+    private func played(_ property: LoomRunProperty, over model: CGFloat, keyframed: Double?, in range: ClosedRange<CGFloat>) -> CGFloat? {
         guard let keyframed = keyframed.map({ CGFloat($0) }) else { return runs?.pose.number(property, over: model, in: range) }
         return runs?.pose.number(property, over: keyframed, in: range, uncovered: true) ?? keyframed
     }
@@ -238,18 +239,17 @@ open class SimpleLayer: LoomHostLayer {
     var isBackfaceHidden: Bool { cullsBackface && !LoomCubeGeometry.isFrontFacing(placedTransform) }
     public var isMoving: Bool { slid != nil || runs?.moves == true || keyframes?.moves == true }
     public var shownOpacity: Double { isConcealed || isBackfaceHidden ? 0 : playedOpacity ?? faded ?? Double(opacity) }
-    public var shownCornerRadius: CGFloat { played("cornerRadius", over: cornerRadius, keyframed: keyframes?.pose.cornerRadius, in: 0 ... .greatestFiniteMagnitude) ?? cornerRadius }
-    var shownBorderWidth: CGFloat { runs?.pose.number("borderWidth", over: borderWidth) ?? borderWidth }
-    var shownBorderColor: LoomColor? { runs?.pose.color("borderColor", over: borderColor) ?? borderColor }
-    public var shownBackground: LoomColor? { runs?.pose.color("backgroundColor", over: backgroundColor) ?? backgroundColor }
+    public var shownCornerRadius: CGFloat { played(.cornerRadius, over: cornerRadius, keyframed: keyframes?.pose.cornerRadius, in: 0 ... .greatestFiniteMagnitude) ?? cornerRadius }
+    var shownBorderWidth: CGFloat { runs?.pose.number(.borderWidth, over: borderWidth) ?? borderWidth }
+    var shownBorderColor: LoomColor? { runs?.pose.color(.borderColor, over: borderColor) ?? borderColor }
+    public var shownBackground: LoomColor? { runs?.pose.color(.backgroundColor, over: backgroundColor) ?? backgroundColor }
     public var shownTurn: Double {
         let turned = placedTransform
         return atan2(Double(turned.b), Double(turned.a)) * 180 / .pi
     }
 
     var placedTransform: LoomTransform {
-        guard case let .transform(played)? = runs?.pose.plain("transform", over: .transform(LoomTransform3D(affine: affineTransform))) else { return affineTransform }
-        return LoomTransform(a: played.m11, b: played.m12, c: played.m21, d: played.m22, tx: played.m41, ty: played.m42)
+        runs?.pose.transform ?? affineTransform
     }
 
     var hasFlippedSublayers: Bool { holders.reduce(false) { $0 != $1.isGeometryFlipped } }
@@ -265,10 +265,7 @@ open class SimpleLayer: LoomHostLayer {
         return own.offsetBy(dx: scrolled.x, dy: scrolled.y)
     }
 
-    private var playedBounds: CGRect? {
-        guard case let .rect(played)? = runs?.pose.plain("bounds", over: .rect(CGRect(origin: bounds.origin, size: restingFrame.size))) else { return nil }
-        return CGRect(origin: played.origin, size: CGSize(width: max(0, played.size.width), height: max(0, played.size.height)))
-    }
+    private var playedBounds: CGRect? { runs?.pose.rect(.bounds, over: CGRect(origin: bounds.origin, size: restingFrame.size)) }
 
     var playedScroll: CGPoint? {
         guard let played = playedBounds, played.origin != bounds.origin else { return nil }
@@ -284,9 +281,7 @@ open class SimpleLayer: LoomHostLayer {
 
     private var playedFrame: CGRect {
         guard let pose = runs?.pose else { return restingFrame }
-        var at = restingPosition
-        let size = playedBounds?.size ?? restingFrame.size
-        if case let .point(played)? = pose.plain("position", over: .point(at)) { at = played }
+        let at = pose.point(.position, over: restingPosition) ?? restingPosition, size = playedBounds?.size ?? restingFrame.size
         return CGRect(x: at.x - anchorPoint.x * size.width, y: at.y - anchorPoint.y * size.height, width: size.width, height: size.height)
     }
 
@@ -309,37 +304,33 @@ open class SimpleLayer: LoomHostLayer {
     }
 
     public func apply(_ curve: LoomCurve, keyPath: String, from: Any? = nil, to: Any, key: String? = nil, removeOnCompletion: Bool = true, additive: Bool = false, completion: ((Bool) -> Void)? = nil) {
-        let name = key ?? keyPath
-        if from == nil, let runs, runs.isTracked { _ = runs.advance(to: LoomHostMotion.now()) }
-        guard let end = LoomRunValue(to), let start = from.map(LoomRunValue.init) ?? shownValue(at: keyPath) ?? end else {
+        let name = key ?? keyPath, options: LoomLayerRun.Options = [additive ? .additive : [], removeOnCompletion ? [] : [.stays, .fillsAfter]]
+        if from == nil, let runs, runs.isTracked { runs.settle() }
+        var run: LoomLayerRun?
+        if let end = to as? LoomShapePath {
+            let start = from as? LoomShapePath ?? (self as? LoomShapeLayer)?.shownPath ?? end
+            run = LoomLayerRun(keyPath, from: .number(0), to: .number(1), curve, options)
+            run?.content = .paths(start, end)
+        } else if let end = LoomAnimatedValue(to) {
+            let shown: LoomAnimatedValue? = keyPath == "opacity" ? .number(CGFloat(shownOpacity)) : keyPath == "cornerRadius" ? .number(shownCornerRadius) : nil
+            let model = from == nil && shown == nil ? modelValue(of: String(keyPath.prefix { $0 != "." })) : nil
+            run = LoomLayerRun(keyPath, from: from.flatMap(LoomAnimatedValue.init) ?? shown, to: end, curve, options, model: model)
+        }
+        guard let run else {
             completion?(false)
             return
         }
         stopOwnMotion(forKey: name)
-        var run = LoomLayerRun(curve, keyPath, from: start, to: end, at: LoomHostMotion.now())
-        (run.additive, run.removes, run.fillsAfter, run.completion) = (additive, removeOnCompletion, !removeOnCompletion, completion)
-        LoomLayerRuns.of(self).add(run, forKey: name, curve: curve)
+        LoomLayerRuns.of(self).add(run, forKey: name, completion: completion)
     }
 
-    private func shownValue(at text: String) -> LoomRunValue? {
-        let path = LoomLayerKeyPath(text)
-        switch path.property {
-        case "opacity": return .number(CGFloat(shownOpacity))
-        case "cornerRadius": return .number(shownCornerRadius)
-        default: break
-        }
-        guard let model = modelValue(of: path.property) else { return nil }
-        let shown = runs?.pose.value(of: path.property, over: model) ?? model
-        return path.part == .whole ? shown : shown.plain?.value(of: path.part).map { .plain($0) }
-    }
-
-    func modelValue(of property: String) -> LoomRunValue? {
+    func modelValue(of property: String) -> LoomAnimatedValue? {
         switch property {
-        case "position": return .plain(.point(CGPoint(x: restingPosition.x + (slid?.x ?? 0), y: restingPosition.y + (slid?.y ?? 0))))
-        case "bounds": return .plain(.rect(CGRect(origin: bounds.origin, size: restingFrame.size)))
-        case "transform": return .plain(.transform(LoomTransform3D(affine: affineTransform)))
-        case "backgroundColor": return .plain(.color(backgroundColor ?? .clear))
-        case "borderColor": return .plain(.color(borderColor ?? .clear))
+        case "position": return .point(CGPoint(x: restingPosition.x + (slid?.x ?? 0), y: restingPosition.y + (slid?.y ?? 0)))
+        case "bounds": return .rect(CGRect(origin: bounds.origin, size: restingFrame.size))
+        case "transform": return .transform(LoomTransform3D(affine: affineTransform))
+        case "backgroundColor": return .color(backgroundColor ?? .clear)
+        case "borderColor": return .color(borderColor ?? .clear)
         case "borderWidth": return .number(borderWidth)
         default: return nil
         }
@@ -353,8 +344,10 @@ open class SimpleLayer: LoomHostLayer {
 
     public func animateContents() {
         guard isInHierarchy, picture != nil else { return }
-        let now = LoomHostMotion.now(), parts = [0.0, 1].map { LoomRunValue.arrival(LoomContentsFade(start: now, progress: $0)) }
-        LoomLayerRuns.of(self).add(LoomLayerRun(LoomRunProperty.arrival, values: parts, begin: now, duration: LoomLayerTrack.contentsDuration) { (0, 1, $0) }, forKey: "contents")
+        let now = LoomHostMotion.now()
+        var run = LoomLayerRun("arrival", [.number(0), .number(1)], begin: now, duration: LoomLayerTrack.contentsDuration)
+        run.content = .arrival(now)
+        LoomLayerRuns.of(self).add(run, forKey: "contents")
     }
 
     public func removeAnimation(forKey key: String) {

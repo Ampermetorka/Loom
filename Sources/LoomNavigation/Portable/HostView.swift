@@ -13,12 +13,14 @@ package protocol LoomHostMotionPlayer: AnyObject {
     var movesIn: LoomHostWindow? { get }
     var isWaiting: Bool { get }
     var isTracked: Bool { get }
+    func leaveIfGone()
     func advance(to time: TimeInterval) -> Bool
 }
 
 package extension LoomHostMotionPlayer {
     var isWaiting: Bool { false }
     var isTracked: Bool { false }
+    func leaveIfGone() {}
 }
 
 public enum LoomHostMotion {
@@ -43,6 +45,7 @@ public enum LoomHostMotion {
 
     public static func advance(to time: TimeInterval) {
         latest = max(latest, time)
+        for player in players { player.leaveIfGone() }
         timeline.advance(to: time)
         for player in players where !player.advance(to: time) { stop(player) }
     }
