@@ -277,7 +277,7 @@ impl Page {
         }
     }
 
-    fn rest_own(&self) {
+    pub(super) fn rest_own(&self) {
         if self.with(|page| page.focused_identity()).flatten().is_some() {
             self.edit(&[Input::Int(typing::UNMARK)]);
             self.end_typing();

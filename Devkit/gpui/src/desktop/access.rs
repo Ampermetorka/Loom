@@ -435,6 +435,21 @@ pub(super) fn set_active_for_test(active: bool) {
     });
 }
 
+#[cfg(all(test, feature = "capture"))]
+pub(super) fn told_for_test() -> Vec<(u64, u32, [f32; 4], u32, [String; 3])> {
+    TREE.with_borrow_mut(|tree| {
+        let told = &tree.current;
+        let rows = told.nodes.iter().map(|entry| {
+            let (id, part) = entry.key;
+            let frame = [entry.info.x, entry.info.y, entry.info.w, entry.info.h];
+            (id, part, frame, entry.info.flags, [entry.label, entry.value, entry.help].map(|span| told.str(span).to_owned()))
+        });
+        let rows = rows.collect();
+        tree.current.clear();
+        rows
+    })
+}
+
 pub fn begin(window: &Window, now: f64) {
     let active = window.is_a11y_active();
     let scale = f64::from(window.scale_factor());

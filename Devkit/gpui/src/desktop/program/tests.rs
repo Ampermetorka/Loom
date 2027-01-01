@@ -1,4 +1,4 @@
-use super::{super::{field, media::tests::exclusive}, *};
+use super::{super::{access as screen_access, field, media::tests::exclusive}, *};
 use gpui::{KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, Pixels, Point, point, px};
 use loom_compiler::{Options, libraries::{Libraries, Library}};
 
@@ -1293,6 +1293,319 @@ fn a_secret_field_of_an_inner_page_is_published_as_secret_and_covers_the_picture
     });
     assert_eq!(shown, [Some(true), Some(false)]);
     assert_eq!(picture.pixels().collect::<std::collections::HashSet<_>>().len(), 1);
+}
+
+struct Row {
+    id: u64,
+    part: u32,
+    frame: [f32; 4],
+    flags: u32,
+    texts: [String; 3],
+}
+
+fn read_aloud(page: &Page) -> Vec<Row> {
+    screen_access::set_active_for_test(true);
+    page.describe();
+    let rows = screen_access::told_for_test();
+    screen_access::set_active_for_test(false);
+    rows.into_iter().map(|(id, part, frame, flags, texts)| Row { id, part, frame, flags, texts }).collect()
+}
+
+fn labels(rows: &[Row]) -> Vec<&str> {
+    rows.iter().map(|row| &*row.texts[0]).filter(|label| !label.is_empty()).collect()
+}
+
+fn row<'a>(rows: &'a [Row], label: &str) -> &'a Row {
+    rows.iter().find(|row| row.texts[0] == label).unwrap_or_else(|| panic!("{label} is not told in {:?}", labels(rows)))
+}
+
+const PRESSES: u32 = 0;
+const FOCUSES: u32 = 4;
+const EDITS: u32 = 5;
+const REVEALS: u32 = 6;
+const OFFERS_MENU: u32 = 1 << 6;
+const IS_DISABLED: u32 = 1;
+
+fn act(page: &Page, row: &Row, action: u32, value: f64, text: &str) {
+    page.perform(row.id, row.part, action, value, text);
+}
+
+const SPOKEN_OUTSIDE: &str = r#"
+    state text = ""
+    state shown = true
+    state waiting = false
+    VStack(spacing: 0) {
+        TextField("Out", text: $text).frame(width: 200, height: 20).onChange { emit("typed", newValue) }
+        if shown { Media("one").padding(10).frame(width: 200, height: 100).busy(waiting) }
+        Rect().frame(width: 200, height: 20).accessibility("Last", role: "button").onTap { emit("last") }
+    }.frame(width: 200, height: 140, alignment: .top)
+"#;
+
+const SPOKEN_INSIDE: &str = r#"
+    state level = 40
+    state text = ""
+    ZStack(alignment: .topLeading) {
+        VStack(spacing: 0) {
+            Rect().frame(width: 300, height: 20).accessibility("Load", role: "button").onTap { emit("loaded") }
+            Slider(level, min: 0, max: 100).frame(width: 60, height: 20).accessibility("Volume", role: "slider").onChange { emit("level", newValue) }
+            TextField("In", text: $text).frame(width: 90, height: 20).onChange { emit("typed", newValue) }
+        }
+    }.fillWidth().fillHeight()
+"#;
+
+#[test]
+fn a_screen_reader_reads_an_inner_page_in_the_place_of_its_slot() {
+    let heard = Heard::default();
+    let mut seen = Vec::new();
+    film(SPOKEN_OUTSIDE, [200., 140.], |index, page| {
+        match index {
+            0 => _ = put_inside(page, "one", SPOKEN_INSIDE, &heard, "one"),
+            1 => {
+                let rows = read_aloud(page);
+                seen.push((labels(&rows).join(" "), row(&rows, "Load").frame, row(&rows, "Load").flags & OFFERS_MENU));
+            }
+            _ => return false,
+        }
+        true
+    });
+    assert_eq!(seen, [("Out Load Volume In Last".to_owned(), [10., 30., 180., 20.], 0)]);
+}
+
+#[test]
+fn a_screen_reader_acts_on_the_inner_page_it_was_told_of() {
+    let heard = Heard::default();
+    let (outer, _) = film(SPOKEN_OUTSIDE, [200., 140.], |index, page| {
+        match index {
+            0 => _ = put_inside(page, "one", SPOKEN_INSIDE, &heard, "one"),
+            1 => {
+                let rows = read_aloud(page);
+                act(page, row(&rows, "Load"), PRESSES, f64::NAN, "");
+                act(page, row(&rows, "Volume"), EDITS, 70., "");
+            }
+            2 => act(page, row(&read_aloud(page), "In"), FOCUSES, f64::NAN, ""),
+            3 => press(page, "a"),
+            4 => act(page, row(&read_aloud(page), "Out"), FOCUSES, f64::NAN, ""),
+            5 => press(page, "b"),
+            6 => act(page, row(&read_aloud(page), "In"), EDITS, f64::NAN, "cd"),
+            7 => page.commit("e"),
+            8 => act(page, row(&read_aloud(page), "Last"), PRESSES, f64::NAN, ""),
+            _ => return false,
+        }
+        true
+    });
+    assert_eq!(outer, [r#"typed Text("b")"#, "last"]);
+    assert_eq!(heard.take(), [
+        "one loaded", "one level Double(70.0)", r#"one typed Text("a")"#, r#"one typed Text("cd")"#, r#"one typed Text("cde")"#,
+    ]);
+}
+
+#[test]
+fn a_screen_reader_is_told_two_pages_of_one_document_apart() {
+    let heard = Heard::default();
+    let mut ids = Vec::new();
+    film(HOLDS_TWO, [200., 120.], |index, page| {
+        match index {
+            0 => {
+                put_inside(page, "one", SPOKEN_INSIDE, &heard, "one");
+                put_inside(page, "two", SPOKEN_INSIDE, &heard, "two");
+            }
+            1 => {
+                let rows = read_aloud(page);
+                let both = rows.iter().filter(|row| row.texts[0] == "Load").collect::<Vec<_>>();
+                ids.extend(both.iter().map(|row| row.id));
+                act(page, both[1], PRESSES, f64::NAN, "");
+                act(page, both[0], PRESSES, f64::NAN, "");
+            }
+            _ => return false,
+        }
+        true
+    });
+    assert_eq!(heard.take(), ["two loaded", "one loaded"]);
+    assert!(matches!(&ids[..], [one, two] if one != two));
+}
+
+#[test]
+fn a_screen_reader_still_reaches_inner_pages_after_their_numbers_went_round() {
+    let heard = Heard::default();
+    let mut numbers = Vec::new();
+    film(HOLDS_TWO, [200., 120.], |index, page| {
+        match index {
+            0 => {
+                access::EMBEDDED.set(65_534);
+                put_inside(page, "one", SPOKEN_INSIDE, &heard, "one");
+                put_inside(page, "two", SPOKEN_INSIDE, &heard, "two");
+            }
+            1 => {
+                let rows = read_aloud(page);
+                for row in rows.iter().filter(|row| row.texts[0] == "Load") {
+                    numbers.push(row.id >> 40 & 0xffff);
+                    act(page, row, PRESSES, f64::NAN, "");
+                }
+            }
+            _ => return false,
+        }
+        true
+    });
+    assert_eq!(numbers, [65_535, 1]);
+    assert_eq!(heard.take(), ["one loaded", "two loaded"]);
+}
+
+#[test]
+fn a_screen_reader_finds_a_waiting_inner_page_busy() {
+    let heard = Heard::default();
+    let mut seen = Vec::new();
+    film(SPOKEN_OUTSIDE, [200., 140.], |index, page| {
+        match index {
+            0 => {
+                put_inside(page, "one", SPOKEN_INSIDE, &heard, "one");
+                page.set("waiting", Input::Bool(true));
+            }
+            1 => {
+                let rows = read_aloud(page);
+                let load = row(&rows, "Load");
+                seen.push((load.flags & IS_DISABLED, load.texts[1].clone(), row(&rows, "Last").flags & IS_DISABLED));
+                act(page, load, PRESSES, f64::NAN, "");
+                page.set("waiting", Input::Bool(false));
+            }
+            2 => {
+                let rows = read_aloud(page);
+                let load = row(&rows, "Load");
+                seen.push((load.flags & IS_DISABLED, load.texts[1].clone(), 0));
+                act(page, load, PRESSES, f64::NAN, "");
+            }
+            _ => return false,
+        }
+        true
+    });
+    assert_eq!(seen, [(IS_DISABLED, "Loading".to_owned(), 0), (0, String::new(), 0)]);
+    assert_eq!(heard.take(), ["one loaded"]);
+}
+
+#[test]
+fn an_inner_page_taken_away_answers_a_screen_reader_nothing() {
+    let heard = Heard::default();
+    let mut old = Vec::new();
+    let mut left = Vec::new();
+    film(SPOKEN_OUTSIDE, [200., 140.], |index, page| {
+        match index {
+            0 => _ = put_inside(page, "one", SPOKEN_INSIDE, &heard, "old"),
+            1 => {
+                old = read_aloud(page);
+                put_inside(page, "one", SPOKEN_INSIDE, &heard, "new");
+            }
+            2 => {
+                act(page, row(&old, "Load"), PRESSES, f64::NAN, "");
+                old = read_aloud(page);
+                page.set("shown", Input::Bool(false));
+            }
+            3 => {
+                left.push(labels(&read_aloud(page)).join(" "));
+                act(page, row(&old, "Load"), PRESSES, f64::NAN, "");
+            }
+            _ => return false,
+        }
+        true
+    });
+    assert_eq!(left, ["Out Last"]);
+    assert_eq!(heard.take(), Vec::<String>::new());
+}
+
+#[test]
+fn a_screen_reader_reaches_a_page_inside_an_inner_page() {
+    let middle = r#"
+        VStack(spacing: 0) {
+            Rect().frame(width: 200, height: 10).accessibility("Middle", role: "button")
+            Media("deeper").padding(5).frame(width: 200, height: 70)
+        }.fillWidth().fillHeight().frame(alignment: .topLeading)
+    "#;
+    let heard = Heard::default();
+    let mut seen = Vec::new();
+    film(SPOKEN_OUTSIDE, [200., 140.], |index, page| {
+        match index {
+            0 => {
+                let one = put_inside(page, "one", middle, &heard, "middle");
+                put_inside(&one, "deeper", SPOKEN_INSIDE, &heard, "deeper");
+            }
+            1 => {
+                let rows = read_aloud(page);
+                seen.push((labels(&rows).join(" "), row(&rows, "Load").frame));
+                act(page, row(&rows, "Load"), PRESSES, f64::NAN, "");
+                act(page, row(&rows, "In"), FOCUSES, f64::NAN, "");
+            }
+            2 => press(page, "a"),
+            _ => return false,
+        }
+        true
+    });
+    assert_eq!(seen, [("Out Middle Load Volume In Last".to_owned(), [15., 45., 175., 20.])]);
+    assert_eq!(heard.take(), ["deeper loaded", r#"deeper typed Text("a")"#]);
+}
+
+#[test]
+fn a_screen_reader_scrolls_an_inner_page_to_what_it_asks_for() {
+    let list = r#"
+        ScrollView {
+            VStack(spacing: 0) {
+                Rect().frame(width: 100, height: 200)
+                Rect().frame(width: 100, height: 20).accessibility("Far", role: "button")
+            }
+        }.fillWidth().fillHeight()
+    "#;
+    let heard = Heard::default();
+    let mut seen = Vec::new();
+    film(SPOKEN_OUTSIDE, [200., 140.], |index, page| {
+        match index {
+            0 => _ = put_inside(page, "one", list, &heard, "one"),
+            1 => {
+                let rows = read_aloud(page);
+                seen.push(row(&rows, "Far").frame[3]);
+                act(page, row(&rows, "Far"), REVEALS, f64::NAN, "");
+            }
+            3 => seen.push(row(&read_aloud(page), "Far").frame[3]),
+            2 => (),
+            _ => return false,
+        }
+        true
+    });
+    assert_eq!(seen, [0., 20.]);
+}
+
+#[test]
+fn a_screen_reader_is_told_no_more_of_an_inner_page_than_of_the_page_alone() {
+    let private = r##"
+        VStack(spacing: 0) {
+            Text("Shown")
+            TextField("Password").secure(true).secretField("password").frame(width: 90, height: 20)
+            Text("phrase").accessibility("phrase", role: "sensitive")
+        }.fillWidth().fillHeight()
+    "##;
+    let told = |rows: &[Row]| rows.iter().map(|row| (row.texts.clone(), row.flags & !OFFERS_MENU)).collect::<Vec<_>>();
+    let mut alone = Vec::new();
+    film(private, [180., 80.], |index, page| {
+        match index {
+            0 => (),
+            1 => act(page, row(&read_aloud(page), "Password"), FOCUSES, f64::NAN, ""),
+            2 => page.commit("hunter2"),
+            3 => alone = told(&read_aloud(page)),
+            _ => return false,
+        }
+        true
+    });
+    let heard = Heard::default();
+    let mut inside = Vec::new();
+    film(SPOKEN_OUTSIDE, [200., 140.], |index, page| {
+        match index {
+            0 => _ = put_inside(page, "one", private, &heard, "one"),
+            1 => act(page, row(&read_aloud(page), "Password"), FOCUSES, f64::NAN, ""),
+            2 => page.commit("hunter2"),
+            3 => inside = told(&read_aloud(page).into_iter().filter(|row| row.id >> 40 & 0xffff != 0).collect::<Vec<_>>()),
+            _ => return false,
+        }
+        true
+    });
+    assert_eq!(inside, alone);
+    assert!(!inside.is_empty());
+    assert!(inside.iter().flat_map(|(texts, _)| texts).all(|text| !text.contains("hunter2") && !text.contains("phrase")));
 }
 
 type Places = ([f32; 4], [f32; 4], [f32; 4], u32);

@@ -157,6 +157,7 @@ struct Running {
     menu: Option<MenuPage>,
     popup: RefCell<Option<popup::Popup>>,
     is_inner: bool,
+    number: u64,
 }
 
 struct Own {
@@ -255,6 +256,7 @@ impl Page {
             menu,
             popup: RefCell::default(),
             is_inner,
+            number: access::number(is_inner),
         }));
         page.with(|page| page.set_keeps_tooltip(true));
         page.tick();

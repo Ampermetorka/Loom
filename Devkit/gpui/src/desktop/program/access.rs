@@ -1,15 +1,19 @@
 use super::{super::{access::{self, LoomAccessNode, text}, field, window}, Input, Page, running};
-use loom_bridge::{Allowed, Frame, SpokenItem, act_on_spoken, field_speech::FieldSpeech, spoken_items, spoken_word, with_page};
+use loom_bridge::{Allowed, Frame, SpokenItem, Stand, act_on_spoken, field_speech::FieldSpeech, place_spoken, spoken_items, spoken_word, with_page};
+use std::{cell::Cell, rc::Rc};
 
 const PAGE: u64 = 1 << 61;
 const MENU: u64 = 1 << 62;
 const VOICE: u64 = 1 << 63;
 const LEVEL: u32 = 56;
 const LEVELS: u64 = 31;
+const NUMBER: u32 = 40;
+const NUMBERS: u64 = (1 << 16) - 1;
 const TEXT_ROLE: u32 = 4;
 const MENU_ITEM: u32 = 16;
 
 const PRESS: u32 = 0;
+const MENU_ACTION: u32 = 1;
 const FOCUS: u32 = 4;
 const EDIT: u32 = 5;
 const NAMED: u32 = 7;
@@ -32,6 +36,19 @@ pub(super) struct Described {
     revision: u64,
     reads_sensitive: bool,
     offers: Vec<Offer>,
+    inner: Vec<(u64, u64)>,
+}
+
+thread_local! {
+    pub(super) static EMBEDDED: Cell<u64> = const { Cell::new(0) };
+}
+
+pub(super) fn number(is_inner: bool) -> u64 {
+    if !is_inner {
+        return 0;
+    }
+    EMBEDDED.set(EMBEDDED.get() % NUMBERS + 1);
+    EMBEDDED.get()
 }
 
 fn flags(item: &SpokenItem) -> u32 {
@@ -96,18 +113,39 @@ impl Page {
         speech.next.unwrap_or(f64::INFINITY)
     }
 
-    fn describe_page(&self, tag: u64, [left, top]: [f64; 2]) {
+    fn describe_page(&self, tag: u64, corner: [f64; 2]) {
+        let mut told = Vec::new();
+        self.describe_held(tag, corner, None, &mut told);
+        self.0.described.borrow_mut().inner = told;
+    }
+
+    fn describe_held(&self, tag: u64, [left, top]: [f64; 2], slot: Option<(Stand, bool)>, told_pages: &mut Vec<(u64, u64)>) {
         let [width, height] = self.0.view.get().size;
         let reads_sensitive = access::loom_access_screen_reader();
         let area = Frame { x: 0., y: 0., width, height };
-        let (revision, items) = spoken_items(self.0.id, reads_sensitive, area).unwrap_or_default();
+        let (revision, mut items) = spoken_items(self.0.id, reads_sensitive, area).unwrap_or_default();
+        let waits = slot.is_some_and(|(_, waits)| waits);
+        if let Some((stand, _)) = slot {
+            let loading = waits.then(|| self.read(|page| spoken_word(page.session, "Loading")).unwrap_or_default());
+            place_spoken(&mut items, stand, loading.as_deref());
+        }
         let selected = self.read(|page| spoken_word(page.session, "Selected")).as_deref().and_then(field::sanitized_c_box);
-        for item in &items {
+        let mut offers = Vec::new();
+        for item in items {
             let told = &item.told;
+            if let Some((page, stand)) = told.media.as_deref().and_then(|name| self.stood_in(name, told_pages)) {
+                told_pages.push((page.0.number, page.0.id));
+                let tag = tag & !(NUMBERS << NUMBER) | page.0.number << NUMBER;
+                page.describe_held(tag, [0.; 2], Some((stand, waits || !told.is_enabled)), told_pages);
+                continue;
+            }
+            if item.identity >> NUMBER != 0 {
+                continue;
+            }
             let [value, low, high] = told.range.unwrap_or_default();
             let jump = told.scroll.map_or(0., |(jump, _)| jump);
             let frame = Frame { x: told.frame.x + left, y: told.frame.y + top, ..told.frame };
-            send(tag | item.identity, told.part, told.role as u32, flags(item), frame, [value, low, high, jump], [&told.label, &told.value, &told.help]);
+            send(tag | item.identity, told.part, told.role as u32, flags(&item), frame, [value, low, high, jump], [&told.label, &told.value, &told.help]);
             if told.is_selected == Some(true) && let Some(selected) = &selected {
                 access::loom_access_selected_word(selected.as_ref());
             }
@@ -117,15 +155,50 @@ impl Page {
             if let Some(text) = &item.text {
                 send_text(text);
             }
+            if !waits {
+                let SpokenItem { identity, told, .. } = item;
+                offers.push(Offer { identity, part: told.part, allowed: told.allowed, has_range: told.range.is_some(), actions: told.actions });
+            }
         }
-        let offers = items.into_iter().map(|SpokenItem { identity, told, .. }| Offer {
-            identity,
-            part: told.part,
-            allowed: told.allowed,
-            has_range: told.range.is_some(),
-            actions: told.actions,
-        });
-        self.0.described.replace(Described { revision, reads_sensitive, offers: offers.collect() });
+        self.0.described.replace(Described { revision, reads_sensitive, offers, inner: Vec::new() });
+    }
+
+    fn stood_in(&self, slot: &str, told: &[(u64, u64)]) -> Option<(Self, Stand)> {
+        let page = self.held(self.held_in(slot)?.page)?;
+        let stand = page.0.hands.stand.get()?;
+        told.iter().all(|&(number, _)| number != page.0.number).then_some((page, stand))
+    }
+
+    fn told_page(&self, number: u64) -> Option<Self> {
+        if number == 0 {
+            return Some(self.clone());
+        }
+        let (_, handle) = self.0.described.borrow().inner.iter().copied().find(|&(told, _)| told == number)?;
+        self.tree().into_iter().find(|page| page.0.id == handle)
+    }
+
+    fn focus_of(&self) -> Option<loom_bridge::InstanceId> {
+        self.with(|page| page.focused_identity()).flatten()
+    }
+
+    fn hand_to(&self, target: &Self) {
+        self.lead_keys_to(target);
+        self.tree().iter().filter(|page| !Rc::ptr_eq(&page.0, &target.0)).for_each(Self::rest_own);
+        if let Some(typist) = self.hand_keys().0 {
+            typist.publish();
+        }
+    }
+
+    fn lead_keys_to(&self, target: &Self) -> bool {
+        let next = if Rc::ptr_eq(&self.0, &target.0) {
+            Some(self.clone())
+        } else {
+            let inner = self.0.inner.borrow().iter().map(|held| held.page.clone()).collect::<Vec<_>>();
+            inner.into_iter().find(|page| page.lead_keys_to(target))
+        };
+        let Some(next) = next else { return false };
+        self.0.holder.borrow_mut().give_keys(next.0.id, |slot| self.held_in(slot));
+        true
     }
 
     fn describe_menu(&self) {
@@ -139,7 +212,7 @@ impl Page {
         }
     }
 
-    fn perform(&self, id: u64, part: u32, action: u32, value: f64, text: &str) {
+    pub(super) fn perform(&self, id: u64, part: u32, action: u32, value: f64, text: &str) {
         if id == MENU && action == PRESS {
             return self.choose_row(part as usize);
         }
@@ -150,8 +223,14 @@ impl Page {
             }
             return;
         }
-        let described = self.0.described.borrow();
-        let Some(offer) = described.offers.iter().find(|offer| PAGE | offer.identity == id && offer.part == part) else { return };
+        let number = if id & (MENU | VOICE) == 0 { id >> NUMBER & NUMBERS } else { 0 };
+        let Some(page) = self.told_page(number) else { return };
+        if number != 0 && action == MENU_ACTION {
+            return;
+        }
+        let focused = (!self.0.inner.borrow().is_empty()).then(|| page.focus_of());
+        let described = page.0.described.borrow();
+        let Some(offer) = described.offers.iter().find(|offer| PAGE | number << NUMBER | offer.identity == id && offer.part == part) else { return };
         let takes_keys = matches!(action, FOCUS | SELECT) || action == EDIT && !offer.has_range;
         if self.shows_menu() || takes_keys && !self.0.view.get().is_key {
             return;
@@ -161,10 +240,11 @@ impl Page {
         let names = names.collect::<Vec<_>>();
         let number = (value.is_finite() && action == EDIT && offer.allowed.has(Allowed::FOCUS)).then(|| value.to_string());
         let given = if action == NAMED { Input::List(&names) } else { Input::Text(number.as_deref().unwrap_or(text)) };
-        let view = self.0.view.get();
+        page.move_clock(self.0.view.get().now);
+        let view = page.0.view.get();
         let [width, height] = view.size.map(Input::Double);
         let start = Input::Double(0.);
-        act_on_spoken(self.0.id, described.revision, part, &[
+        act_on_spoken(page.0.id, described.revision, part, &[
             Input::Int(offer.identity as i64),
             Input::Bool(described.reads_sensitive),
             Input::Int(action.into()),
@@ -177,10 +257,16 @@ impl Page {
             Input::Double(view.now),
         ]);
         drop(described);
-        self.collect();
-        self.open_link();
-        self.publish();
-        self.changed();
+        page.collect();
+        page.open_link();
+        page.publish();
+        page.changed();
+        if let Some(before) = focused
+            && let Some(after) = page.focus_of()
+            && (takes_keys || before != Some(after))
+        {
+            self.hand_to(&page);
+        }
     }
 }
 

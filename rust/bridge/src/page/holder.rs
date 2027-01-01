@@ -1,6 +1,8 @@
+mod access;
 mod drops;
 mod wheel;
 
+pub use access::place_spoken;
 pub use wheel::{Offer, Roll, scroll_places};
 
 use super::{PageHandle, pointer};
