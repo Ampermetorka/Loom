@@ -1,11 +1,11 @@
 use std::{array, mem, ops::Range};
 
-pub(super) const LANES: usize = 8;
+pub const LANES: usize = 8;
 const WHOLE_FLOATS: f32 = 12_582_912.;
-pub(super) const LEVEL: f32 = 1. / 255.;
+pub const LEVEL: f32 = 1. / 255.;
 
-type Lane = [f32; LANES];
-pub(super) type Colors = [Lane; 4];
+pub type Lane = [f32; LANES];
+pub type Colors = [Lane; 4];
 
 struct Axis {
     cells: Vec<[usize; 2]>,
@@ -72,7 +72,7 @@ fn weights(across: &[Lane; 2], [d0, d1]: [f32; 2]) -> [Lane; 4] {
 }
 
 #[inline(always)]
-pub(super) fn blend_opaque(
+pub fn blend_opaque(
     pixels: &mut [[u8; 4]; LANES],
     [above, below]: [&[Colors; 2]; 2],
     across: &[Lane; 2],
@@ -174,7 +174,7 @@ fn put(level: u8, under: u8, rest: u16) -> u8 {
     level.saturating_add(((product + (product >> 8)) >> 8) as u8)
 }
 
-pub(super) struct Bilinear {
+pub struct Bilinear {
     direct: Option<usize>,
     columns: Vec<[usize; 2]>,
     weights: Vec<[Lane; 2]>,
@@ -183,10 +183,10 @@ pub(super) struct Bilinear {
 }
 
 #[derive(Default)]
-pub(super) struct Lines([Line; 2]);
+pub struct Lines([Line; 2]);
 
 impl Bilinear {
-    pub(super) fn new(
+    pub fn new(
         columns: Range<i64>,
         rows: Range<i64>,
         [width, height]: [usize; 2],
@@ -210,7 +210,7 @@ impl Bilinear {
         Self { direct, columns: across.cells, weights, top, down }
     }
 
-    pub(super) fn crop_source(&mut self) -> [Range<usize>; 2] {
+    pub fn crop_source(&mut self) -> [Range<usize>; 2] {
         let span = |cells: &[[usize; 2]]| cells[0][0]..cells[cells.len() - 1][1] + 1;
         let columns = span(&self.columns);
         let left = columns.start;
@@ -223,7 +223,7 @@ impl Bilinear {
         [columns, span(&self.down.cells)]
     }
 
-    pub(super) fn paint<'a>(
+    pub fn paint<'a>(
         &self,
         lines: &mut Lines,
         row: i64,

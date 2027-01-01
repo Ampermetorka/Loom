@@ -48,11 +48,15 @@ impl Runs {
         self.ends.is_sorted() && self.ends.last().copied().unwrap_or(0) == self.runs.len()
     }
 
-    pub(crate) fn rows(&self) -> Range<i64> {
+    pub fn is_empty(&self) -> bool {
+        self.runs.is_empty()
+    }
+
+    pub fn rows(&self) -> Range<i64> {
         self.top..self.top + self.ends.len() as i64
     }
 
-    pub(crate) fn area(&self) -> Area {
+    pub fn area(&self) -> Area {
         Area { columns: self.columns(), rows: self.rows() }
     }
 
@@ -61,7 +65,7 @@ impl Runs {
         start..self.runs.iter().map(|run| run.end).max().unwrap_or(0)
     }
 
-    pub(crate) fn row(&self, row: i64) -> &[Run] {
+    pub fn row(&self, row: i64) -> &[Run] {
         match usize::try_from(row - self.top) {
             Ok(index) if index < self.ends.len() => &self.runs[self.start(index)..self.ends[index]],
             _ => &[],

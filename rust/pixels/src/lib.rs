@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-mod bilinear;
+pub mod bilinear;
 mod blocks;
 mod blur;
 mod box_blur;
@@ -8,6 +8,7 @@ mod canvas;
 mod grid;
 mod ink;
 mod layers;
+mod mask;
 mod number;
 mod outline;
 mod picture;
@@ -22,13 +23,15 @@ mod sampler;
 mod shape;
 mod strips;
 
+pub use bilinear::{Bilinear, Lines};
 pub use blur::{Blur, blur, blur_reduced, bytes, bytes_into, convolve, extend, floats, floats_into, kernel, taps};
 pub use box_blur::box_blur;
 pub use canvas::{Area, Canvas};
 pub use grid::Image;
 pub use ink::{Ink, Outline};
 pub use layers::{Gradient, Look, Spread};
-pub use outline::{Cap, Element, Join, Pen, Point};
+pub use mask::AlphaMask;
+pub use outline::{Cap, Element, Join, Pen, Point, path_coverage, stroke_coverage};
 pub use picture::{Clip, Page, bounds, coverage, draw};
 pub use ramp::premultiplied;
 pub use round::{EdgeWidth, Round, round_coverage, round_coverage_below};

@@ -180,7 +180,7 @@ fn split(result: &mut Vec<Element>, a: Point, b: Point, c: Point, d: Point, dept
     split(result, half, bcd, cd, d, depth + 1);
 }
 
-pub(crate) fn dashed(lines: Vec<Line>, pattern: &[f64], measured: &[Line]) -> Vec<Line> {
+pub(crate) fn dashed(lines: Vec<Line>, pattern: &[f64], offset: f64, measured: &[Line]) -> Vec<Line> {
     let doubled;
     let lengths: &[f64] = if pattern.len().is_multiple_of(2) {
         pattern
@@ -196,11 +196,30 @@ pub(crate) fn dashed(lines: Vec<Line>, pattern: &[f64], measured: &[Line]) -> Ve
     if periods * (lengths.len() / 2) as f64 > MOST_DASHES {
         return lines;
     }
+    let phase = if offset.is_finite() && offset != 0.0 {
+        let p = offset.rem_euclid(total);
+        if p >= total { 0.0 } else { p }
+    } else {
+        0.0
+    };
     let mut result = Vec::new();
     for (number, line) in lines.iter().enumerate() {
         let chords = measured.get(number).map_or(0.0, Line::length);
         let stretch = if chords > 0.0 { least(1.05, most(1.0, line.length() / chords)) } else { 1.0 };
-        let (mut index, mut left, mut dash) = (0, lengths[0] * stretch, Vec::new());
+        let (mut index, mut left) = (0, lengths[0] * stretch);
+        if phase > 0.0 {
+            let mut skip = phase * stretch;
+            while skip > 0.0 {
+                if skip < left {
+                    left -= skip;
+                    break;
+                }
+                skip -= left;
+                index = (index + 1) % lengths.len();
+                left = lengths[index] * stretch;
+            }
+        }
+        let mut dash = Vec::new();
         line.for_each_segment(|a, b| {
             let length = span(a, b);
             if !(length > 0.0 && length < 100_000.0) {
@@ -860,6 +879,51 @@ pub(crate) fn outline_placed(
     }
 }
 
+pub fn path_coverage(
+    elements: &[Element],
+    even_odd: bool,
+    place: &crate::shape::Place,
+    unit: f64,
+    area: &crate::canvas::Area,
+) -> crate::runs::Runs {
+    if !(unit > 0.0 && unit.is_finite()) || area.is_empty() {
+        return crate::runs::Runs::new(area.rows.start);
+    }
+    let lines = polylines(elements, unit);
+    let (left, top) = (area.columns.start as f64, area.rows.start as f64);
+    let total_edges: usize = lines.iter().map(|line| line.points.len()).sum();
+    let mut edges = Vec::with_capacity(total_edges);
+    for line in &lines {
+        crate::runs::push_placed_polygon_edges(&line.points, place, left, top, &mut edges);
+    }
+    crate::runs::fill_edges(edges, even_odd, area)
+}
+
+pub fn stroke_coverage(
+    elements: &[Element],
+    pen: &Pen,
+    dash: &[f64],
+    offset: f64,
+    place: &crate::shape::Place,
+    unit: f64,
+    area: &crate::canvas::Area,
+) -> crate::runs::Runs {
+    if !(pen.width > 0.0 && pen.width.is_finite() && unit > 0.0 && unit.is_finite()) || area.is_empty() {
+        return crate::runs::Runs::new(area.rows.start);
+    }
+    let mut lines = polylines(elements, unit);
+    if !dash.is_empty() {
+        lines = dashed(lines, dash, offset, &polylines(&chorded(elements), 1.0));
+    }
+    let (left, top) = (area.columns.start as f64, area.rows.start as f64);
+    let total_pts: usize = lines.iter().map(|line| line.points.len()).sum();
+    let mut edges = stroke_buffer(total_pts, pen.vertices_per_point(unit));
+    outline_placed(&lines, pen, unit, place, |polygon| {
+        crate::runs::push_polygon_edges(polygon, left, top, &mut edges);
+    });
+    crate::runs::fill_edges(edges, false, area)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -892,7 +956,7 @@ mod tests {
         let line = |end| Line { points: vec![[0.0, 0.0], [end, 0.0]], is_closed: false };
         let count = |lines: &[f64], pattern: &[f64]| {
             let lines = || lines.iter().map(|&end| line(end)).collect::<Vec<_>>();
-            dashed(lines(), pattern, &lines()).len()
+            dashed(lines(), pattern, 0.0, &lines()).len()
         };
         assert_eq!(count(&[90_000.0], &[0.5, 0.5]), 90_000);
         assert_eq!(count(&[90_000.0], &[0.04, 0.04]), 1);
@@ -903,7 +967,7 @@ mod tests {
     fn strokes(elements: &[Element], cap: Cap, dash: &[f64]) -> Vec<[f64; 4]> {
         let mut lines = polylines(elements, 1.);
         if !dash.is_empty() {
-            lines = dashed(lines, dash, &polylines(&chorded(elements), 1.));
+            lines = dashed(lines, dash, 0.0, &polylines(&chorded(elements), 1.));
         }
         let pen = Pen { width: 4., cap, join: Join::Miter, miter_limit: 4. };
         let place = crate::shape::Place { a: 1., b: 0., c: 0., d: 1., tx: 0., ty: 0. };
@@ -1243,9 +1307,64 @@ mod tests {
             }
             if case % 4 == 2 {
                 let pat = if case % 8 == 2 { vec![4.0, 2.5, 1.5] } else { vec![5.0, 3.0] };
-                lines = dashed(lines, &pat, &polylines(&chorded(&elems), 1.0));
+                lines = dashed(lines, &pat, 0.0, &polylines(&chorded(&elems), 1.0));
             }
             check_case(&format!("rand_{case}_{cap:?}_{join:?}"), &lines, &pen, unit, &place);
         }
+    }
+
+    #[test]
+    fn dashed_supports_positive_and_negative_offsets() {
+        let base = vec![Line { points: vec![[0.0, 0.0], [30.0, 0.0]], is_closed: false }];
+        let spans = |offset: f64| -> Vec<(i64, i64)> {
+            dashed(base.clone(), &[10.0, 5.0], offset, &base)
+                .into_iter()
+                .map(|l| (l.points.first().unwrap()[0].round() as i64, l.points.last().unwrap()[0].round() as i64))
+                .collect()
+        };
+        assert_eq!(spans(0.0), vec![(0, 10), (15, 25)]);
+        assert_eq!(spans(3.0), vec![(0, 7), (12, 22), (27, 30)]);
+        assert_eq!(spans(10.0), vec![(5, 15), (20, 30)]);
+        assert_eq!(spans(12.0), vec![(3, 13), (18, 28)]);
+        assert_eq!(spans(-3.0), spans(12.0));
+        assert_eq!(spans(15.0), spans(0.0));
+        assert_eq!(spans(-15.0), spans(0.0));
+        assert_eq!(spans(f64::NAN), spans(0.0));
+    }
+
+    #[test]
+    fn path_and_stroke_coverage_match_canvas_rasterization() {
+        use crate::canvas::{Area, Canvas};
+        use crate::shape::Place;
+
+        let elements = [
+            Element::Move([4.0, 4.0]),
+            Element::Line([20.0, 4.0]),
+            Element::Line([20.0, 16.0]),
+            Element::Line([4.0, 16.0]),
+            Element::Close,
+        ];
+        let place = Place { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 0.0, ty: 0.0 };
+        let area = Area { columns: 0..24, rows: 0..20 };
+        let color = [0.2, 0.5, 0.8, 1.0];
+
+        let cov = path_coverage(&elements, false, &place, 1.0, &area);
+        let mut from_cov = Canvas::new(0, 0, 24, 20).unwrap();
+        from_cov.fill(color, &cov);
+        let mut direct = Canvas::new(0, 0, 24, 20).unwrap();
+        direct.fill_path(&elements, color, false, &place, 1.0);
+        assert_eq!(from_cov.bytes(), direct.bytes());
+
+        let pen = Pen { width: 2.0, cap: Cap::Butt, join: Join::Miter, miter_limit: 4.0 };
+        let scov = stroke_coverage(&elements, &pen, &[6.0, 4.0], 2.0, &place, 1.0, &area);
+        let mut from_scov = Canvas::new(0, 0, 24, 20).unwrap();
+        from_scov.fill(color, &scov);
+        let mut direct_s = Canvas::new(0, 0, 24, 20).unwrap();
+        direct_s.stroke_path_offset(&elements, color, &pen, 0.0..1.0, &[6.0, 4.0], 2.0, &place, 1.0);
+        assert_eq!(from_scov.bytes(), direct_s.bytes());
+
+        let empty_area = Area { columns: 0..0, rows: 0..0 };
+        assert!(path_coverage(&elements, false, &place, 1.0, &empty_area).is_empty());
+        assert!(stroke_coverage(&elements, &pen, &[], 0.0, &place, 0.0, &area).is_empty());
     }
 }

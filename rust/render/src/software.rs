@@ -22,7 +22,7 @@ mod shadow;
 pub mod shadow_cache;
 mod text;
 mod vector;
-pub use vector::{vector_pixels, vector_pixels_stroked};
+pub use vector::{radial_parameter, spread, vector_pixels, vector_pixels_stroked};
 pub use pictures::{Bitmap, PictureSource};
 pub use loom_pixels::EdgeWidth;
 pub use text::{Glyph, GlyphMask, GlyphPicture, GlyphSource};

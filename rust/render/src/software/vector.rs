@@ -151,23 +151,19 @@ impl crate::vector::Shade<'_> {
             let (x, y) = (px - fx, py - fy);
             let dot = x * dx + y * dy;
             let t = if g.is_radial {
-                radius_parameter(length - dr * dr, dot + r * dr, x * x + y * y - r * r, r, dr)?
+                radial_parameter(length - dr * dr, dot + r * dr, x * x + y * y - r * r, r, dr)?
             } else if length > 0. {
                 dot / length
             } else {
                 return Some(1.);
             };
-            Some(match g.spread {
-                1 => 1. - (t.rem_euclid(2.) - 1.).abs(),
-                2 => t - t.floor(),
-                _ => t,
-            })
+            Some(spread(t, u32::from(g.spread)))
         });
         Ok(())
     }
 }
 
-fn radius_parameter(a: f64, b: f64, c: f64, r: f64, dr: f64) -> Option<f64> {
+pub fn radial_parameter(a: f64, b: f64, c: f64, r: f64, dr: f64) -> Option<f64> {
     if a == 0. {
         return if b == 0. { Some(1.) } else { Some(c / (2. * b)).filter(|t| r + t * dr >= 0.) };
     }
@@ -177,4 +173,12 @@ fn radius_parameter(a: f64, b: f64, c: f64, r: f64, dr: f64) -> Option<f64> {
     }
     let root = discriminant.sqrt().copysign(a);
     [(b + root) / a, (b - root) / a].into_iter().find(|t| r + t * dr >= 0.)
+}
+
+pub fn spread(t: f64, mode: u32) -> f64 {
+    match mode {
+        1 => 1. - (t.rem_euclid(2.) - 1.).abs(),
+        2 => t - t.floor(),
+        _ => t,
+    }
 }

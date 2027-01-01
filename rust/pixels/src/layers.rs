@@ -242,6 +242,17 @@ impl Canvas {
     }
 
     pub fn fill_gradient(&mut self, gradient: &Gradient, inverse: &Place, coverage: Runs) {
+        self.fill_gradient_with(gradient, inverse, &coverage, None);
+    }
+
+    pub fn fill_gradient_masked(&mut self, gradient: &Gradient, inverse: &Place, coverage: &Runs, mask: &[u8]) {
+        if gradient.colors.is_empty() || !coverage.is_sound() || mask.len() != self.width() * self.height() {
+            return;
+        }
+        self.fill_gradient_with(gradient, inverse, coverage, Some(mask));
+    }
+
+    fn fill_gradient_with(&mut self, gradient: &Gradient, inverse: &Place, coverage: &Runs, mask: Option<&[u8]>) {
         let table = ramp_table(gradient.colors, gradient.places);
         let along: Point = std::array::from_fn(|axis| gradient.end[axis] - gradient.start[axis]);
         let (length, turn) = (along[0] * along[0] + along[1] * along[1], along[1].atan2(along[0]));
@@ -264,7 +275,9 @@ impl Canvas {
         let is_straight = gradient.spread == Spread::Axial && inverse.is_upright();
         let bounds = coverage.area();
         let all_opaque = table.iter().all(|color| color[3] == 1.0);
-        if is_straight && along.contains(&0.0)
+        if mask.is_none()
+            && is_straight
+            && along.contains(&0.0)
             && (all_opaque || self.used().shared(&bounds).is_empty())
             && coverage.runs.iter().all(|run| run.value == 1.0)
         {
@@ -274,11 +287,11 @@ impl Canvas {
                 result
             };
             if along[0] == 0.0 {
-                self.change_runs(&coverage, 0, |_, y, _, _, out| out.fill(pixel(bounds.columns.start, y)));
+                self.change_runs(coverage, 0, |_, y, _, _, out| out.fill(pixel(bounds.columns.start, y)));
             } else {
                 let Area { columns, rows } = self.whole().shared(&bounds);
                 let line: Vec<_> = columns.clone().map(|x| pixel(x, rows.start)).collect();
-                self.change_runs(&coverage, 0, |_, _, x, _, out| {
+                self.change_runs(coverage, 0, |_, _, x, _, out| {
                     let start = (x - columns.start) as usize;
                     out.copy_from_slice(&line[start..start + out.len()]);
                 });
@@ -339,7 +352,7 @@ impl Canvas {
             Spread::Radial => 4,
             Spread::Axial => 2,
         };
-        self.change_runs(&coverage, effort, |lut, row, first, value, out| {
+        let paint_span = |lut: &mut crate::canvas::Table, row: i64, first: i64, value: f32, out: &mut [Level]| {
             let base = (first - columns.start) as usize;
             if is_vertical {
                 over_color(out, times(color(columns.start, row), value), None);
@@ -389,7 +402,60 @@ impl Canvas {
                     index(first + at as i64, row)
                 });
             }
-        });
+        };
+        match mask {
+            None => {
+                self.change_runs(coverage, effort, |lut, row, first, value, out| {
+                    paint_span(lut, row, first, value, out);
+                });
+            }
+            Some(mask) => {
+                let canvas_width = self.width();
+                let whole_left = self.whole().columns.start;
+                let whole_top = self.whole().rows.start;
+                self.change_runs(coverage, effort, |lut, row, first, value, out| {
+                    let mask_start = (row - whole_top) as usize * canvas_width + (first - whole_left) as usize;
+                    let mask_row = &mask[mask_start..mask_start + out.len()];
+                    let len = mask_row.len();
+                    let mut x = 0;
+                    while x < len {
+                        while let Some(chunk) = mask_row[x..].first_chunk::<8>() {
+                            if u64::from_ne_bytes(*chunk) != 0 {
+                                break;
+                            }
+                            x += 8;
+                        }
+                        while x < len && mask_row[x] == 0 {
+                            x += 1;
+                        }
+                        if x >= len {
+                            break;
+                        }
+                        let start = x;
+                        let cov = mask_row[x];
+                        x += 1;
+                        let fill = u64::from_ne_bytes([cov; 8]);
+                        while let Some(chunk) = mask_row[x..].first_chunk::<8>() {
+                            if u64::from_ne_bytes(*chunk) != fill {
+                                break;
+                            }
+                            x += 8;
+                        }
+                        while x < len && mask_row[x] == cov {
+                            x += 1;
+                        }
+                        let eff = if cov == 255 {
+                            value
+                        } else {
+                            value * crate::canvas::BYTE_PART[usize::from(cov)]
+                        };
+                        if eff > 0.0 {
+                            paint_span(lut, row, first + start as i64, eff, &mut out[start..x]);
+                        }
+                    }
+                });
+            }
+        }
     }
 
     pub fn fill_path(&mut self, path: &[Element], color: [f32; 4], even_odd: bool, place: &Place, unit: f64) {
@@ -455,7 +521,23 @@ impl Canvas {
         unit: f64,
     ) {
         let area = self.whole().clone();
-        self.stroke_path_in(path, color, pen, kept, dash, place, unit, &area, false);
+        self.stroke_path_in(path, color, pen, kept, dash, 0.0, place, unit, &area, false);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn stroke_path_offset(
+        &mut self,
+        path: &[Element],
+        color: [f32; 4],
+        pen: &Pen,
+        kept: Range<f64>,
+        dash: &[f64],
+        offset: f64,
+        place: &Place,
+        unit: f64,
+    ) {
+        let area = self.whole().clone();
+        self.stroke_path_in(path, color, pen, kept, dash, offset, place, unit, &area, false);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -470,7 +552,7 @@ impl Canvas {
         unit: f64,
         clip: &Area,
     ) {
-        self.stroke_path_in(path, color, pen, kept, dash, place, unit, clip, true);
+        self.stroke_path_in(path, color, pen, kept, dash, 0.0, place, unit, clip, true);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -481,6 +563,7 @@ impl Canvas {
         pen: &Pen,
         kept: Range<f64>,
         dash: &[f64],
+        offset: f64,
         place: &Place,
         unit: f64,
         clip: &Area,
@@ -493,7 +576,7 @@ impl Canvas {
             }
             let mut lines = trimmed(polylines(path, unit), kept.start, kept.end);
             if !dash.is_empty() {
-                lines = dashed(lines, dash, &polylines(&chorded(path), 1.0));
+                lines = dashed(lines, dash, offset, &polylines(&chorded(path), 1.0));
             }
             let (left, top) = (area.columns.start as f64, area.rows.start as f64);
             let total_pts: usize = lines.iter().map(|line| line.points.len()).sum();
@@ -761,7 +844,7 @@ mod tests {
             got_stroke.stroke_path(&elems, color, &pen, trim.clone(), dash, &place, unit);
             let mut stroke_lines = trimmed(polylines(&elems, unit), trim.start, trim.end);
             if !dash.is_empty() {
-                stroke_lines = dashed(stroke_lines, dash, &polylines(&chorded(&elems), 1.0));
+                stroke_lines = dashed(stroke_lines, dash, 0.0, &polylines(&chorded(&elems), 1.0));
             }
             let mut stroke_polys = Vec::new();
             outline_placed(&stroke_lines, &pen, unit, &place, |poly| stroke_polys.push(poly.to_vec()));
@@ -777,7 +860,7 @@ mod tests {
             let clip_cov = crate::runs::fill(&polys, false, &area).in_levels();
             let mut ink_lines = polylines(&elems, unit);
             if !dash.is_empty() {
-                ink_lines = dashed(ink_lines, dash, &polylines(&chorded(&elems), 1.0));
+                ink_lines = dashed(ink_lines, dash, 0.0, &polylines(&chorded(&elems), 1.0));
             }
             let mut ink_polys = Vec::new();
             outline_placed(&ink_lines, &pen, unit, &place, |poly| ink_polys.push(poly.to_vec()));
@@ -911,6 +994,48 @@ mod tests {
             want.fill(color, &cov);
             assert_eq!(got.bytes(), want.bytes(), "parallel fill mismatch even_odd={even_odd}");
             assert!(!got.used().is_empty());
+        }
+    }
+
+    #[test]
+    fn fill_gradient_masked_matches_combined_runs_coverage() {
+        let colors = [[1.0, 0.2, 0.1, 0.8], [0.1, 0.6, 1.0, 1.0]];
+        let area = Area { columns: -4..28, rows: -2..22 };
+        let inverse = Place { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 4.0, ty: 2.0 };
+        let mask: Vec<u8> = (0..32 * 24)
+            .map(|i| if i % 7 == 0 { 0 } else if i % 7 == 1 { 255 } else { ((i * 29) % 255) as u8 })
+            .collect();
+        let rect = vec![[-2.0, 0.0], [26.0, 0.0], [26.0, 20.0], [-2.0, 20.0]];
+        let cov = crate::runs::fill(&[rect], false, &area);
+        let mut combined = Runs::new(-2);
+        for row in -2..22 {
+            for run in cov.row(row) {
+                for col in run.start.max(-4)..run.end.min(28) {
+                    let m = mask[(row + 2) as usize * 32 + (col + 4) as usize];
+                    if m > 0 {
+                        combined.add(col, col + 1, run.value * (f32::from(m) / 255.0));
+                    }
+                }
+            }
+            combined.end_row();
+        }
+        for spread in [Spread::Axial, Spread::Radial, Spread::Conic] {
+            let gradient = Gradient {
+                spread,
+                size: [32.0, 24.0],
+                start: [0.2, 0.2],
+                end: [0.8, 0.9],
+                colors: &colors,
+                places: None,
+            };
+            let mut got = Canvas::new(-4, -2, 32, 24).unwrap();
+            let mut want = Canvas::new(-4, -2, 32, 24).unwrap();
+            let bg: Vec<u8> = (0..32 * 24 * 4).map(|i| ((i * 17) % 251) as u8).collect();
+            got.replace_bytes(&bg);
+            want.replace_bytes(&bg);
+            got.fill_gradient_masked(&gradient, &inverse, &cov, &mask);
+            want.fill_gradient(&gradient, &inverse, combined.clone());
+            assert_eq!(got.bytes(), want.bytes(), "gradient masked mismatch for {spread:?}");
         }
     }
 }

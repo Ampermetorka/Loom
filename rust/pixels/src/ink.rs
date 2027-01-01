@@ -83,7 +83,7 @@ impl Ink {
         }
         let mut lines = polylines(path, unit);
         if !dash.is_empty() {
-            lines = dashed(lines, dash, &polylines(&chorded(path), 1.0));
+            lines = dashed(lines, dash, 0.0, &polylines(&chorded(path), 1.0));
         }
         let total_pts: usize = lines.iter().map(|line| line.points.len()).sum();
         let (left, top) = (area.columns.start as f64, area.rows.start as f64);

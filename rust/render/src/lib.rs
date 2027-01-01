@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub use loom_motion as motion;
+pub use loom_pixels as pixels;
 pub mod clip;
 pub mod geometry;
 pub mod hosted_exit;
