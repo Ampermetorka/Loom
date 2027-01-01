@@ -2973,6 +2973,26 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.byte(u8::from(turn.hold) | (u8::from(turn.clear) << 1) | (u8::from(turn.release) << 2) | (u8::from(turn.reset) << 3))?;
             if let Some(target) = turn.target { w.u32(target)?; }
         }
+        [Input::Text("stripStretch"), Input::Bool(continuing), offset, scale, now, delta, timestamp, Input::Int(phase)] => {
+            let event = loom_runtime::controls::stretch::Tick {
+                phase: loom_runtime::controls::swipe_wheel::EventPhase(phase as u64),
+                delta: number(delta)?,
+                timestamp: number(timestamp)?,
+                now: number(now)?,
+            };
+            if let Some((offset, settling)) = page.stretch_strip(event, number(offset)?, number(scale)?, continuing) {
+                w.floats(&[offset])?;
+                w.byte(settling.into())?;
+            }
+        }
+        [Input::Text("stripRelease"), offset, scale, now] => {
+            w.byte(page.release_strip(number(offset)?, number(scale)?, number(now)?)?.into())?;
+        }
+        [Input::Text("stripSettle"), offset, now] => {
+            let (offset, settling) = page.settle_strip(number(offset)?, number(now)?)?;
+            w.floats(&[offset])?;
+            w.byte(settling.into())?;
+        }
         [Input::Text("scrollInstance"), name] => {
             let at = page.scroll_instance(match name {
                 Input::Null => None,
@@ -7465,6 +7485,41 @@ fn undecided_strip_turns_release_the_native_events_on_a_vertical_move() {
     assert_eq!(strip_turn(id, 4, 0, (0., 30.), false), (CLEAR, true));
     assert_eq!(query(id, &[Input::Text("stripTurn"), Input::Text("bad")]), None);
     assert!(crate::free(id));
+}
+
+#[cfg(test)]
+fn strip_move(id: u64, query_of: &[Input<'_>]) -> Option<(f64, bool)> {
+    let reply = query(id, query_of)?;
+    Some((f64::from_le_bytes(reply.get(..8)?.try_into().ok()?), reply[8] != 0))
+}
+
+#[test]
+fn a_page_stretches_its_strip_from_the_events_delta_and_phases() {
+    let id = super::motion_tests::test_page(r#"ScrollView(.horizontal) { Rect().frame(width: 820, height: 700) }.elastic(true).id("strip")"#);
+    let stretch = |continuing, offset, delta, phase, at| strip_move(id, &[
+        Input::Text("stripStretch"), Input::Bool(continuing), Input::Double(offset), Input::Double(2.), Input::Double(at),
+        Input::Double(delta), Input::Double(at), Input::Int(phase),
+    ]);
+    let settle = |offset, now| strip_move(id, &[Input::Text("stripSettle"), Input::Double(offset), Input::Double(now)]);
+    assert_eq!(stretch(false, 0., -30., 1, 10.), None);
+    assert!(strip_turn(id, 1, 0, (-30., 0.), false).1);
+    assert_eq!(stretch(false, 0., -30., 1, 10.), Some((30., false)));
+    assert_eq!(stretch(true, 370., -20., 0, 10.02), Some((390., false)));
+    assert_eq!(settle(390., 10.03), None);
+    assert_eq!(stretch(true, 390., -20., 0, 10.04), Some((390., true)));
+    assert!(settle(390., 10.1).unwrap().0 > 400.);
+    assert_eq!(settle(400., 30.), Some((400., false)));
+    assert_eq!(stretch(false, 0., 100., 1, 31.).map(|m| (m.0 < -5., m.1)), Some((true, false)));
+    assert_eq!(query(id, &[Input::Text("stripRelease"), Input::Double(-40.), Input::Double(2.), Input::Double(31.1)]), Some(vec![1]));
+    assert!(crate::free(id));
+
+    let stiff = strip_page("");
+    assert!(strip_turn(stiff, 1, 0, (-30., 0.), false).1);
+    assert_eq!(query(stiff, &[
+        Input::Text("stripStretch"), Input::Bool(false), Input::Double(0.), Input::Double(2.), Input::Double(10.),
+        Input::Double(30.), Input::Double(10.), Input::Int(1),
+    ]), Some(Vec::new()));
+    assert!(crate::free(stiff));
 }
 
 #[test]

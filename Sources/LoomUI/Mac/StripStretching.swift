@@ -3,26 +3,25 @@ import LoomCore
 
 extension LoomView {
     func stretchStrip(_ strip: Element, with event: NSEvent) -> Bool {
-        guard strip.style.stripElastic != .none, scrollElasticity != .none, event.hasPreciseScrollingDeltas,
-              !event.phase.isEmpty || !event.momentumPhase.isEmpty else { return false }
+        guard scrollElasticity != .none, event.hasPreciseScrollingDeltas, !event.phase.isEmpty || !event.momentumPhase.isEmpty,
+              let move = rustPage?.stripMove([.string("stripStretch"), .bool(stretchedStrip === strip), .double(strip.scrollOffset.x), .double(stripScale(strip)), .double(LoomHostClock.now),
+                                              .double(event.scrollingDeltaX), .double(event.timestamp), .int(Int(bitPattern: event.phase.rawValue))]) else { return false }
         if stretchedStrip !== strip { endStripStretch() }
         stretchedStrip = strip
-        let x = stripStretch.offset(after: event, from: strip.scrollOffset.x, along: .init(strip), scale: stripScale(strip), at: LoomHostClock.now)
-        placeStrip(strip, at: x)
-        paceStrip()
+        placeStrip(strip, at: move.offset)
+        paceStrip(settling: move.settling)
         return true
     }
 
     func releaseStretchedStrip() {
-        guard let strip = stretchedStrip, strip.rendered else { return }
-        stripStretch.release(from: strip.scrollOffset.x, along: .init(strip), scale: stripScale(strip), at: LoomHostClock.now)
-        paceStrip()
+        guard let strip = stretchedStrip, strip.rendered, var reply = rustPage?.observe([.string("stripRelease"), .double(strip.scrollOffset.x), .double(stripScale(strip)), .double(LoomHostClock.now)]) else { return }
+        paceStrip(settling: reply.byte() == 1)
     }
 
     private func stripScale(_ strip: Element) -> CGFloat { max(1, (strip.renderObject as? LoomMotionLayer)?.contentsScale ?? 2) }
 
-    private func paceStrip() {
-        if !stripStretch.isSettling {
+    private func paceStrip(settling: Bool) {
+        if !settling {
             stopStripFrames?()
             stopStripFrames = nil
         } else if stopStripFrames == nil {
@@ -31,9 +30,9 @@ extension LoomView {
     }
 
     private func settleStrip() {
-        guard let strip = stretchedStrip, strip.rendered, let x = stripStretch.settledOffset(of: strip, at: LoomHostClock.now) else { return endStripStretch() }
-        placeStrip(strip, at: x)
-        if !stripStretch.isSettling { endStripStretch() }
+        guard let strip = stretchedStrip, strip.rendered, let move = rustPage?.stripMove([.string("stripSettle"), .double(strip.scrollOffset.x), .double(LoomHostClock.now)]) else { return endStripStretch() }
+        placeStrip(strip, at: move.offset)
+        if !move.settling { endStripStretch() }
     }
 
     private func placeStrip(_ strip: Element, at x: CGFloat) {
@@ -47,7 +46,6 @@ extension LoomView {
     func endStripStretch() {
         stopStripFrames?()
         stopStripFrames = nil
-        stripStretch.reset()
         stretchedStrip?.elasticOffsets = false
         stretchedStrip = nil
     }

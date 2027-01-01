@@ -1493,6 +1493,10 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
         ]), let bits = reply.byte() else { return nil }
         return (reply.count().flatMap(scrollElement), bits & 1 != 0, bits & 2 != 0, bits & 4 != 0, bits & 8 != 0)
     }
+    func stripMove(_ question: [Value]) -> (offset: CGFloat, settling: Bool)? {
+        guard isLive, var reply = observe(question), let offset = reply.double(), let settling = reply.byte() else { return nil }
+        return (offset, settling == 1)
+    }
     private struct LentRow { weak var row: Element?; var ordinal: Int? }
     private lazy var retiredSpoken = NSHashTable<Element>(options: [.weakMemory, .objectPointerPersonality])
     private var lentRows: [UInt64: LentRow] = [:], recentRows: [Element] = [], sweepAt = 32

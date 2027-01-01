@@ -3671,10 +3671,6 @@ control_calls! {
     };
 }
 
-control_calls! {
-    fn loom_stretch_advance(id:u64,tick:scroll::StretchTick) -> scroll::StretchStep = scroll::StretchStep::EMPTY, scroll::advance(id,tick);
-}
-
 #[cfg(test)]
 mod drop_rules;
 #[cfg(test)]

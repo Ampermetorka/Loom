@@ -1,29 +1,13 @@
 use crate::{LoomBridgeAnswer, REFUSED_ANSWER, find, keep, with};
-use loom_motion::Edges;
 pub use loom_runtime::controls::native_scroll::EditorScroll;
 use loom_runtime::controls::{
     paging::{self, Paging},
     Point,
     reveal::Item,
     scroll::Scroller,
-    stretch::{self, Strip},
+    swipe_wheel::EventPhase,
 };
 use std::sync::{Arc, Mutex};
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct ScrollEdges {
-    limit: f64,
-    length: f64,
-    top: bool,
-    bottom: bool,
-}
-
-impl From<ScrollEdges> for Edges {
-    fn from(e: ScrollEdges) -> Self {
-        stretch::edges(e.limit, e.length, e.top, e.bottom, false, true)
-    }
-}
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -84,81 +68,6 @@ impl From<ControlRect> for Frame {
             width: r.width,
             height: r.height,
         }
-    }
-}
-
-use loom_runtime::controls::{
-    stretch::{Stretch, Tick},
-    swipe_wheel::EventPhase,
-};
-
-#[repr(C)]
-pub struct StretchTick {
-    track: ScrollEdges,
-    offset: f64,
-    delta: f64,
-    scale: f64,
-    now: f64,
-    timestamp: f64,
-    phase: u64,
-    action: u8,
-}
-
-#[repr(C)]
-pub struct StretchStep {
-    state: LoomBridgeAnswer,
-    offset: f64,
-    settling: bool,
-}
-
-impl StretchStep {
-    pub const EMPTY: Self = Self {
-        state: REFUSED_ANSWER,
-        offset: f64::NAN,
-        settling: false,
-    };
-}
-
-pub fn advance(id: u64, input: StretchTick) -> StretchStep {
-    let mut state = with::<Stretch, _>(id, Clone::clone).unwrap_or_default();
-    let StretchTick {
-        track,
-        offset,
-        delta,
-        scale,
-        now,
-        timestamp,
-        phase,
-        action,
-    } = input;
-    let track = track.into();
-    let mut output = offset;
-    match action {
-        0 => {
-            output = state.offset(
-                Tick {
-                    phase: EventPhase(phase),
-                    delta,
-                    timestamp,
-                    now,
-                },
-                offset,
-                track,
-                scale,
-            )
-        }
-        1 => output = state.pull(offset, delta, track, scale),
-        2 => state.release(offset, track, scale, now),
-        3 => state.settle(offset, delta, track, scale, now),
-        4 => state.follow(track, delta),
-        5 => output = state.settled_offset(now).unwrap_or(f64::NAN),
-        _ => return StretchStep::EMPTY,
-    }
-    let settling = state.settling.is_some();
-    StretchStep {
-        state: keep(|_: &Stretch| 0, || Some(state)),
-        offset: output,
-        settling,
     }
 }
 

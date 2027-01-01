@@ -161,7 +161,6 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
     var usesNativeParagraphTextInteraction: Bool { nativeParagraphText != nil }
     public var pointerCursor: ((CGPoint) -> NSCursor?)?
     private var replayingWheel: NSEvent?
-    var stripStretch = LoomScrollStretch()
     weak var stretchedStrip: Element?
     var stopStripFrames: (() -> Void)?
     private(set) var bufferedStripEvents: [NSEvent] = []

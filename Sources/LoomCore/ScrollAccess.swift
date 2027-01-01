@@ -12,6 +12,8 @@ extension Element {
 
     public var overscroll: CGFloat { scrollPosition - min(max(0, scrollPosition), furthestScrollOffset) }
 
+    public var overscrollY: CGFloat { scrollOffset.y - min(max(0, scrollOffset.y), maxScrollOffset) }
+
     public var furthestScrollOffset: CGFloat { kind == .hscroll ? max(0, contentSize.width - frame.width) : maxScrollOffset }
     public var scrolledFraction: Double { furthestScrollOffset > 0 ? Double(scrollPosition) / Double(furthestScrollOffset) : 0 }
 

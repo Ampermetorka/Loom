@@ -2,15 +2,9 @@
 #define LOOM_SCROLL_H
 #include "loom_bridge.h"
 
-
-typedef struct { double limit, length; bool top, bottom; } LoomScrollEdges;
 typedef struct { int64_t selected, count; double offset, width; bool disabled, rtl; } LoomPagingFrame;
 typedef struct { LoomBridgeAnswer state; double delta; int64_t target; uint8_t kind; bool consumed, active; } LoomPagingStep;
 LoomPagingStep loom_paging_handle(uint64_t id, bool copy, uint64_t phase, uint64_t momentum, double dx, double dy, double time, bool inverted, uint8_t answer, LoomPagingFrame frame);
-
-typedef struct { LoomScrollEdges track; double offset, delta, scale, now, timestamp; uint64_t phase; uint8_t action; } LoomStretchTick;
-typedef struct { LoomBridgeAnswer state; double offset; bool settling; } LoomStretchStep;
-LoomStretchStep loom_stretch_advance(uint64_t id, LoomStretchTick tick);
 
 typedef struct { double start, track, visible, content; } LoomScrollBar;
 

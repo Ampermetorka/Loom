@@ -13,7 +13,8 @@ use crate::{
         hover::{CursorName, cursor_kind},
         page::ControlPage,
         segments_wheel::{Route as SegmentRoute, SegmentStep, SegmentsWheel, WheelEvent},
-        stretch::{Strip, StripTurn, StripWheel},
+        scroll::ScrollPosition,
+        stretch::{Policy, Stretch, Strip, StripTurn, StripWheel, Tick, edges, overscroll},
     },
     display::{Display, Exits, FoundMark, Grid, Sign},
     document::decode,
@@ -30,6 +31,7 @@ use crate::{
     session::{Event, HostRows, Input, OpenError, PendingAnimation, Session},
     values::{Error, Result},
 };
+use loom_motion::Edges;
 use std::hash::{Hash, Hasher};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -301,6 +303,8 @@ pub struct Page<'doc> {
     hosted_pagers: Vec<pager_wheel::HostedDrag>,
     segment_wheel: Option<Box<SegmentsWheel>>,
     strip_wheel: StripWheel,
+    turned_strip: Option<InstanceId>,
+    strip_stretch: Stretch,
     navigation: navigation::Navigations,
     host_focus: Option<InstanceId>,
     follows_pointer: bool,
@@ -733,6 +737,8 @@ impl<'doc> Page<'doc> {
             hosted_pagers: Vec::new(),
             segment_wheel: None,
             strip_wheel: StripWheel::default(),
+            turned_strip: None,
+            strip_stretch: Stretch::default(),
             navigation: Default::default(),
             host_focus: None,
             follows_pointer: false,
@@ -3585,14 +3591,48 @@ impl<'doc> Page<'doc> {
             reset: StripWheel::starts(event.phase) || !earlier.is_empty(),
         };
         self.strip_wheel = wheel;
+        if target.is_some() {
+            self.turned_strip = target;
+        }
         Ok(turn)
     }
 
-    fn strip(session: &Session<'_>, layout: &PageLayout, e: u32) -> Option<Strip> {
+    fn strip_parts(session: &Session<'_>, layout: &PageLayout, e: u32) -> Option<(ScrollPosition, Policy, bool)> {
         let tree = &layout.layout.tree;
         let (position, _, _) = crate::controls::page::scroll_position(tree, e);
         let policy = crate::controls::page::strip_policy(session, layout.instance(e)?, tree.is_pager(e)).ok()?;
-        Some(policy.strip(position, tree.n(e).has(crate::layout::tree::bit::RTL)))
+        Some((position, policy, tree.n(e).has(crate::layout::tree::bit::RTL)))
+    }
+
+    fn strip(session: &Session<'_>, layout: &PageLayout, e: u32) -> Option<Strip> {
+        Self::strip_parts(session, layout, e).map(|(position, policy, rtl)| policy.strip(position, rtl))
+    }
+
+    fn strip_track(&self) -> Option<Edges> {
+        let (position, policy, mirrored) = Self::strip_parts(&self.session, &self.layout, self.layout.live(self.turned_strip?)?)?;
+        Some(edges(position.furthest, position.viewport, policy.elastic_start, policy.elastic_end, mirrored, true))
+    }
+
+    pub fn stretch_strip(&mut self, event: Tick, offset: f64, scale: f64, continuing: bool) -> Option<(f64, bool)> {
+        let track = self.strip_track().filter(|t| t.bounces_at_start || t.bounces_at_end)?;
+        if !continuing {
+            self.strip_stretch.reset();
+        }
+        let next = self.strip_stretch.offset(event, offset, track, scale);
+        Some((next, self.strip_stretch.settling.is_some()))
+    }
+
+    pub fn release_strip(&mut self, offset: f64, scale: f64, now: f64) -> Option<bool> {
+        let track = self.strip_track()?;
+        self.strip_stretch.release(offset, track, scale, now);
+        Some(self.strip_stretch.settling.is_some())
+    }
+
+    pub fn settle_strip(&mut self, offset: f64, now: f64) -> Option<(f64, bool)> {
+        let track = self.strip_track()?;
+        self.strip_stretch.follow(track, overscroll(offset, track.furthest));
+        let next = self.strip_stretch.settled_offset(now)?;
+        Some((next, self.strip_stretch.settling.is_some()))
     }
 
     fn turn_segment_wheel(&mut self, id: u64, x: f64, y: f64, shift: bool) -> Option<bool> {
