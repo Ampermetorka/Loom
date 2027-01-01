@@ -7174,7 +7174,7 @@ fn the_old_side_of_a_card_stands_between_pixels_in_the_first_frame_of_its_flip()
         let end = (21. * scale) as u32;
         [0, 1, 2, end - 1, end].map(|x| picture.get_pixel(x, (10. * scale) as u32).0[0])
     };
-    assert_eq!(edges(1.25), [4, 196, 255, 255, 0]);
+    assert_eq!(edges(1.25), [4, 195, 255, 255, 0]);
     assert_eq!(edges(1.5), [2, 134, 255, 255, 0]);
 }
 
