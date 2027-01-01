@@ -67,6 +67,7 @@ struct Picture {
 struct Carried {
     picture: Option<Rc<Picture>>,
     offset: Point<Pixels>,
+    _escape: Option<gpui::Subscription>,
 }
 
 thread_local! {
@@ -205,9 +206,18 @@ pub fn layer() -> Option<AnyElement> {
         .top_0()
         .left_0()
         .size_full()
-        .on_drag(load, |_, offset, _, cx| {
+        .on_drag(load, |load, offset, window, cx| {
             let picture = PICTURE.take();
-            cx.new(|_| Carried { picture, offset })
+            let source = window.window_handle();
+            let escape = matches!(load, Load::Files(_)).then(|| cx.intercept_keystrokes(move |event, window, cx| {
+                if event.keystroke.key == "escape" && window.window_handle() == source
+                    && PRESS.get().is_some_and(|press| press.stage == Stage::Gone) && cx.stop_active_drag(window)
+                {
+                    released();
+                    cx.stop_propagation();
+                }
+            }));
+            cx.new(|_| Carried { picture, offset, _escape: escape })
         })
         .external_drag_payload(|load: &Load, _, _| Some(load.payload()));
     Some(layer.into_any_element())
@@ -397,6 +407,29 @@ mod tests {
             cx.simulate_mouse_up(point(px(130.), px(100.)), MouseButton::Left, Modifiers::default());
             assert!(!drags(cx));
             assert!(PRESS.get().is_none());
+        });
+    }
+
+    #[test]
+    fn escape_cancels_a_file_drag_before_it_leaves_the_window() {
+        with_window(|cx| {
+            press(cx);
+            assert!(ask("/tmp/a.png"));
+            cx.simulate_mouse_move(point(px(130.), px(100.)), HELD, Modifiers::default());
+            assert!(drags(cx));
+            cx.simulate_keystrokes("a");
+            assert!(drags(cx));
+            cx.simulate_keystrokes("escape");
+            assert!(!drags(cx));
+            cx.simulate_mouse_move(point(px(500.), px(100.)), HELD, Modifiers::default());
+            assert!(!drags(cx));
+            assert!(!ask("/tmp/a.png"));
+            cx.simulate_mouse_up(point(px(500.), px(100.)), MouseButton::Left, Modifiers::default());
+            press(cx);
+            assert!(ask("/tmp/b.png"));
+            cx.simulate_mouse_move(point(px(130.), px(100.)), HELD, Modifiers::default());
+            assert!(drags(cx));
+            cx.simulate_mouse_up(point(px(130.), px(100.)), MouseButton::Left, Modifiers::default());
         });
     }
 
