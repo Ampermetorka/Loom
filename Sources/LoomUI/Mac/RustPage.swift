@@ -1495,7 +1495,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
     }
     func stripMove(_ question: [Value]) -> (offset: CGFloat, settling: Bool)? {
         guard isLive, var reply = observe(question), let offset = reply.double(), let settling = reply.byte() else { return nil }
-        return (offset, settling == 1)
+        return (CGFloat(offset), settling == 1)
     }
     private struct LentRow { weak var row: Element?; var ordinal: Int? }
     private lazy var retiredSpoken = NSHashTable<Element>(options: [.weakMemory, .objectPointerPersonality])
