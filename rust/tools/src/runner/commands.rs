@@ -40,6 +40,9 @@ fn same_arguments(expected: &[Value], actual: &[Value]) -> bool {
 
 impl Screen<'_> {
     fn expect(&mut self, e: &Expr) -> Result<(), String> {
+        if loom_compiler::fixture::is_text(e) {
+            return Err(loom_compiler::fixture::TEXT_EXPECT.into());
+        }
         let resolver = super::screen::ScreenResolver(std::cell::RefCell::new(&mut *self));
         let value = evaluate(e, &resolver)?;
         if value.is_truthy() {

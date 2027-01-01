@@ -1,5 +1,5 @@
 pub mod expression;
-use crate::{CompileError, Lexer, Parser, Token, TokenKind, syntax::Expr};
+use crate::{CompileError, Lexer, Parser, Token, TokenKind, syntax::Expr, Value};
 use std::collections::HashSet;
 
 pub const COMMANDS: &[&str] = &[
@@ -183,6 +183,13 @@ fn blocks(tokens: Vec<Token>, keyword: &str) -> Result<Vec<Block>, CompileError>
     Ok(blocks)
 }
 
+pub const TEXT_EXPECT: &str =
+    "expect needs a condition, not a text; write the condition without quotes";
+
+pub fn is_text(expr: &Expr) -> bool {
+    matches!(expr, Expr::Literal(Value::String(_)) | Expr::Interpolation(_))
+}
+
 pub fn check(block: &Block) -> impl Iterator<Item = (u32, String)> + '_ {
     block.steps.iter().enumerate().filter_map(|(i, step)| {
         let name = step.name.as_str();
@@ -193,6 +200,10 @@ pub fn check(block: &Block) -> impl Iterator<Item = (u32, String)> + '_ {
                     format!("{name} must be the first step of a test"),
                 )
             })
+        } else if name == "expect"
+            && matches!(step.arguments.as_slice(), [(None, e)] if is_text(e))
+        {
+            Some((step.line, TEXT_EXPECT.into()))
         } else if !COMMANDS.contains(&name) {
             Some((
                 step.line,
