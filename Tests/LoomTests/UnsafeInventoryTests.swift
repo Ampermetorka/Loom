@@ -48,7 +48,7 @@ final class UnsafeInventoryTests: XCTestCase {
         }
     }
 
-    func testOnlyTheAtomicsAndTheMacDisplayAreWrittenInC() throws {
+    func testOnlyTheMacDisplayIsWrittenInC() throws {
         let sources = Self.packageRoot.appendingPathComponent("Sources")
         var modules: Set<String> = []
         for module in try FileManager.default.contentsOfDirectory(at: sources, includingPropertiesForKeys: nil) {
@@ -59,6 +59,6 @@ final class UnsafeInventoryTests: XCTestCase {
                 }
             }
         }
-        XCTAssertEqual(modules, ["CLoomMacDisplay", "LoomAtomic"], "Only the atomics and the display step of the Mac are written in C. Moving unsafe Swift into C, C++ or Objective-C does not remove it: see docs/unsafe.md")
+        XCTAssertEqual(modules, ["CLoomMacDisplay"], "Only the display step of the Mac is written in C. Moving unsafe Swift into C, C++ or Objective-C does not remove it: see docs/unsafe.md")
     }
 }

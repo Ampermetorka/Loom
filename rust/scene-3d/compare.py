@@ -84,8 +84,7 @@ def build_reference():
     if (products / "Loom3D.swiftmodule").exists():
         include = products
         objects = sorted(products.glob("*.o"))
-        maps = scratch / "out/Intermediates.noindex/GeneratedModuleMaps"
-        modules = [s for m in maps.glob("LoomAtomic.modulemap") for s in ("-Xcc", "-fmodule-map-file=" + str(m))]
+        modules = []
     if compare_models:
         modules.extend(["-D", "SWIFT_MODELS"])
     run_swift(["swiftc", "-O", "-package-name", "loom", "-I", include, *swift_bridge.include(target), *modules,
