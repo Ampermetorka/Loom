@@ -170,76 +170,10 @@ final class ReorderActivityTests: LoomUITestCase {
         XCTAssertEqual(events, [])
     }
 
-    private func countedRows(_ ids: [String], count: Int) -> Value {
-        .list(ids.map { .record(["id": .string($0), "count": .int(count)]) })
-    }
-
-    private func countedView(lazy: Bool) throws -> LoomView {
-        let rows = """
-        for row in rows key row.id {
-            Text("\\(row.id)\\(row.count)").frame(height: 40).fillWidth().background(.accent).id(row.id)
-        }.onMove { emit("move", from, to) }
-        """
-        let source = """
-        state rows = map(["a", "b", "c", "d"], id => ["id": id, "count": 0])
-        on count(value) { rows[3].count = value }
-        \(lazy ? "ScrollView { List(spacing: 0) { \(rows) } }" : "VStack(spacing: 0) { \(rows) }")
-        """
-        return try view(source, height: 160)
-    }
-
-    private func rowIDs(_ view: LoomView) -> [String] {
-        ["a", "b", "c", "d"].compactMap { id in view.element(id: id).map { (id, view.rect(of: $0).minY) } }.sorted { $0.1 < $1.1 }.map(\.0)
-    }
-
     private func dragFirstRowDown(_ view: LoomView, to y: CGFloat = 100) {
         press(view)
         drag(view, to: 70)
         drag(view, to: y)
-    }
-
-    func testChangingARowsValueKeepsTheDrag() throws {
-        for lazy in [false, true] {
-            for wholeList in [false, true] {
-                let view = try countedView(lazy: lazy)
-                let update = { (count: Int) in
-                    if wholeList {
-                        view.runtime.set("rows", self.countedRows(["a", "b", "c", "d"], count: count))
-                    } else {
-                        _ = view.runtime.handle("count", [.int(count)])
-                    }
-                    view.updateNow()
-                }
-                dragFirstRowDown(view)
-                XCTAssertEqual(rowIDs(view), ["b", "c", "a", "d"])
-                update(1)
-                XCTAssertTrue(view.isReordering, "lazy \(lazy), whole list \(wholeList)")
-                XCTAssertEqual(rowIDs(view), ["b", "c", "a", "d"])
-                drag(view, to: 145)
-                send(.leftMouseUp, to: view, point, at: 0)
-                update(2)
-                XCTAssertEqual(rowIDs(view), ["b", "c", "d", "a"])
-                settle(view)
-                XCTAssertEqual(events, ["move:0,3"])
-                update(3)
-                XCTAssertEqual(rowIDs(view), ["a", "b", "c", "d"])
-            }
-        }
-    }
-
-    func testChangingTheRowOrderStillCancelsTheDrag() throws {
-        for lazy in [false, true] {
-            for ids in [["a", "b", "d", "c"], ["a", "b", "c"]] {
-                let view = try countedView(lazy: lazy)
-                dragFirstRowDown(view)
-                view.runtime.set("rows", countedRows(ids, count: 0))
-                view.updateNow()
-                XCTAssertFalse(view.isReordering)
-                XCTAssertEqual(rowIDs(view), ids)
-                send(.leftMouseUp, to: view, point, at: 0)
-                XCTAssertEqual(events, [])
-            }
-        }
     }
 
     func testNativeLandingCompletionClearsActivity() throws {

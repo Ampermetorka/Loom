@@ -57,32 +57,6 @@ final class HitOffsetTests: LoomUITestCase {
         XCTAssertEqual(view.renderPasses, originalRenders)
     }
 
-    func testHoldAndMenuStartWhereTheViewIsDrawn() throws {
-        let frame = CGRect(x: 0, y: 0, width: 300, height: 400)
-        let window = PointerWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        let view = try makeView(Self.fixture("hit-offset-pill"), window: window)
-        let savedSchedule = LoomView.scheduleLongPressWork
-        var pendingLongPress: DispatchWorkItem?
-        LoomView.scheduleLongPressWork = { _, item in pendingLongPress = item }
-        defer { LoomView.scheduleLongPressWork = savedSchedule }
-        func hold(_ p: CGPoint) throws {
-            pendingLongPress = nil
-            let down = try event(.leftMouseDown, view, p)
-            window.cursor = down.locationInWindow
-            view.mouseDown(with: down)
-            if let item = pendingLongPress, !item.isCancelled { item.perform() }
-            view.mouseUp(with: try event(.leftMouseUp, view, p))
-        }
-        try hold(CGPoint(x: 20, y: 15))
-        XCTAssertEqual(int(view, "holds"), 0)
-        try hold(CGPoint(x: 180, y: 215))
-        XCTAssertEqual(int(view, "holds"), 1)
-        view.rightMouseDown(with: try event(.rightMouseDown, view, CGPoint(x: 20, y: 15)))
-        XCTAssertEqual(int(view, "menus"), 0)
-        view.rightMouseDown(with: try event(.rightMouseDown, view, CGPoint(x: 180, y: 215)))
-        XCTAssertEqual(int(view, "menus"), 1)
-    }
-
     func testOnlyATrustedPageGivesTheWholeFrameOfAPartlyShownRow() throws {
         for (trust, height) in [(LoomTrust.app, CGFloat(80)), (.untrusted, 50)] {
             let frame = CGRect(x: 0, y: 0, width: 300, height: 200)

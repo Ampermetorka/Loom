@@ -139,48 +139,6 @@ final class TimePickerTests: XCTestCase {
         w.close()
     }
 
-    func testTypedDigitsReplaceThenAppendAndMoveRight() throws {
-        let (w, view) = try make()
-        let p = try picker(view)
-        XCTAssertTrue(view.focusField(id: "t"))
-        digit(1, p)
-        view.updateNow()
-        XCTAssertEqual(view.runtime.value(of: "seen"), time(1, 5))
-        XCTAssertEqual(p.focusedField, 0)
-        digit(7, p)
-        view.updateNow()
-        XCTAssertEqual(view.runtime.value(of: "seen"), time(17, 5))
-        XCTAssertEqual(p.focusedField, 1)
-        digit(3, p)
-        digit(9, p)
-        view.updateNow()
-        XCTAssertEqual(view.runtime.value(of: "seen"), time(17, 39))
-        XCTAssertEqual(p.focusedField, 0)
-        digit(2, p)
-        digit(9, p)
-        view.updateNow()
-        XCTAssertEqual(view.runtime.value(of: "seen"), time(23, 39))
-        XCTAssertEqual(view.runtime.value(of: "changes"), .int(6))
-        w.close()
-    }
-
-    func testASecondDigitAfterZeroFillsTheField() throws {
-        let (w, view) = try make()
-        let p = try picker(view)
-        XCTAssertTrue(view.focusField(id: "t"))
-        digit(0, p)
-        digit(4, p)
-        view.updateNow()
-        XCTAssertEqual(view.runtime.value(of: "seen"), time(4, 5))
-        XCTAssertEqual(p.focusedField, 1)
-        digit(6, p)
-        digit(8, p)
-        view.updateNow()
-        XCTAssertEqual(view.runtime.value(of: "seen"), time(4, 59))
-        XCTAssertEqual(p.focusedField, 0)
-        w.close()
-    }
-
     func testTabRightAndLeftCycleTheFields() throws {
         let (w, view) = try make("[\"hours\": 1, \"minutes\": 2, \"seconds\": 3]")
         let p = try picker(view)

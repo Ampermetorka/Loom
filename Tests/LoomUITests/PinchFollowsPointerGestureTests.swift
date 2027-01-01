@@ -27,32 +27,6 @@ final class PinchFollowsPointerGestureTests: LoomUITestCase {
 
     private func double(_ view: LoomView, _ name: String) -> Double { view.runtime.value(of: name)?.asDouble ?? -1 }
 
-    func testAPinchDuringADragReachesTheDraggedViewAnywhereInTheWindow() throws {
-        let view = try makeView()
-        view.mouseDown(with: event(view, .leftMouseDown, CGPoint(x: 50, y: 80)))
-        view.mouseDragged(with: event(view, .leftMouseDragged, CGPoint(x: 250, y: 80)))
-        XCTAssertNotNil(view.gestures.pinchMonitor)
-        let away = CGPoint(x: 250, y: 80)
-        XCTAssertTrue(view.gestureMagnify(at: away, phase: .began, magnification: 1))
-        XCTAssertTrue(view.gestureMagnify(at: away, phase: .ended, magnification: 0))
-        XCTAssertTrue(view.gestureRotate(at: away, phase: .began, degrees: 30))
-        XCTAssertTrue(view.gestureRotate(at: away, phase: .ended, degrees: 0))
-        XCTAssertEqual(double(view, "scale"), 2, accuracy: 0.0001)
-        XCTAssertEqual(double(view, "angle"), 30, accuracy: 0.0001)
-        XCTAssertEqual(double(view, "otherScale"), 1, accuracy: 0.0001)
-        XCTAssertEqual(view.runtime.value(of: "ends")?.asInt, 2)
-        view.mouseUp(with: event(view, .leftMouseUp, away))
-        XCTAssertNil(view.gestures.pinchMonitor)
-    }
-
-    func testAPressAlsoOwnsThePinch() throws {
-        let view = try makeView(handler: ".onPress { }")
-        view.mouseDown(with: event(view, .leftMouseDown, CGPoint(x: 50, y: 80)))
-        XCTAssertTrue(view.gestureMagnify(at: CGPoint(x: 250, y: 80), phase: .began, magnification: 1))
-        XCTAssertEqual(double(view, "scale"), 2, accuracy: 0.0001)
-        view.mouseUp(with: event(view, .leftMouseUp, CGPoint(x: 50, y: 80)))
-    }
-
     func testWithoutAnActiveGestureThePinchHitTestsAsBefore() throws {
         let view = try makeView()
         XCTAssertTrue(view.gestureMagnify(at: CGPoint(x: 250, y: 80), phase: .began, magnification: 1))

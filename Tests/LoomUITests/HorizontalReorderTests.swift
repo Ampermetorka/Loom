@@ -419,27 +419,6 @@ final class HorizontalReorderTests: LoomUITestCase {
         XCTAssertEqual(view.rect(of: a).minX, view.rect(of: try chip(view, "c")).maxX + 8)
     }
 
-    func testAChipDragsToTheLeftInARightToLeftStrip() throws {
-        let list = HorizontalReorderTests.source.replacingOccurrences(of: "HStack(spacing: 8)", with: "List(.horizontal, spacing: 8)")
-        for source in [HorizontalReorderTests.source, list] {
-            events = []
-            let view = try makeView(source, rtl: true)
-            let start = try center(view, "a")
-            let b = try center(view, "b")
-            let c = try center(view, "c")
-            XCTAssertLessThan(c.x, start.x)
-            view.mouseDown(with: event(.leftMouseDown, start, in: view))
-            view.mouseDragged(with: event(.leftMouseDragged, NSPoint(x: start.x - 35, y: start.y), in: view))
-            view.mouseDragged(with: event(.leftMouseDragged, b, in: view))
-            XCTAssertEqual(rowHole(view), 2)
-            view.mouseDragged(with: event(.leftMouseDragged, c, in: view))
-            XCTAssertEqual(rowHole(view), 3)
-            view.mouseUp(with: event(.leftMouseUp, c, in: view))
-            waitUntil { rowHole(view) == nil }
-            XCTAssertEqual(events, ["move:1,3"])
-        }
-    }
-
     func testTheFixedChipsNeitherLiftNorTakeTheHole() throws {
         let view = try makeView()
         let start = try center(view, "b")

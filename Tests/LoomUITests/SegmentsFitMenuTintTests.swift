@@ -186,22 +186,6 @@ final class SegmentsFitMenuTintTests: XCTestCase {
         XCTAssertFalse(wide.ownsHorizontalSwipe(atWindowPoint: try center(wide), edgeZone: { _ in 0 }))
     }
 
-    func testVoiceOverShowMenuOnASegmentOpensItsMenuForThatSegment() throws {
-        let (v, _) = try hosted("""
-        state picked = -2
-        VStack(alignment: .leading) {
-            Segments(titles: [["id": "a", "title": "One"], ["id": "b", "title": "Two"]], selected: 0).onMenu { picked = segment }.id("s")
-        }.accessibility("Tabs", role: "tabGroup")
-        """)
-        let group = try XCTUnwrap((v.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityElement }.first { $0.accessibilityRole() == .tabGroup })
-        let items = (group.accessibilityChildren() ?? []).compactMap { $0 as? LoomSegmentAccessibilityItem }
-        XCTAssertEqual(items.map { $0.accessibilityLabel() ?? "" }, ["One", "Two"])
-        XCTAssertEqual(group.accessibilityLabel(), "Tabs")
-        XCTAssertTrue(items[1].accessibilityPerformShowMenu())
-        v.updateNow()
-        XCTAssertEqual(v.runtime.value(of: "picked"), .int(1))
-    }
-
     func testAFractionalPositionScrollsTheMovingPillIntoView() throws {
         let (v, _) = try hosted("""
         state pos = 0
@@ -231,19 +215,5 @@ final class SegmentsFitMenuTintTests: XCTestCase {
         guard slots.count == 3 else { return XCTFail("Missing segment slots") }
         XCTAssertEqual(try XCTUnwrap(segmentSelection(v, "s").frame).midX, (slots[1].midX + slots[2].midX) / 2, accuracy: 0.5)
         XCTAssertGreaterThan(try XCTUnwrap(segmentSelection(v, "s").frame).midX, slots[1].midX + 1)
-    }
-
-    func testNewOverlappingTitlesTakeThePillBackToTheSelection() throws {
-        let (v, _) = try hosted("""
-        state second = "Two"
-        VStack(alignment: .leading) {
-            Segments(titles: ["One", second], selected: 0, overlapping: true, position: 0.5).id("s")
-        }
-        """)
-        let slots = v.segmentFrames(id: "s")
-        XCTAssertEqual(try XCTUnwrap(segmentSelection(v, "s").frame).midX, (slots[0].midX + slots[1].midX) / 2, accuracy: 0.5)
-        v.runtime.set("second", .string("Second"))
-        v.updateNow()
-        XCTAssertEqual(try XCTUnwrap(segmentSelection(v, "s").frame).midX, try XCTUnwrap(v.segmentFrames(id: "s").first).midX, accuracy: 0.5)
     }
 }

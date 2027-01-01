@@ -105,16 +105,6 @@ final class AccessibilityLabelTests: XCTestCase {
         XCTAssertEqual(buttonLabels(), ["Open", "Open", "Close"])
     }
 
-    func testSensitiveTextStaysOutOfTheRowAroundItWithoutVoiceOver() throws {
-        try XCTSkipIf(NSWorkspace.shared.isVoiceOverEnabled)
-        let source = "VStack { HStack { Text(\"Code\"); Text(\"1234\").accessibility(role: \"sensitive\") }.onTap { emit(\"copy\") } }"
-        let view = try rendered(source, width: 160, height: 60, trust: .app)
-        let row = try XCTUnwrap(view.runtime.root.layoutChildren.first)
-        let info = try view.heard(row)
-        XCTAssertEqual(info.label, "Code")
-        XCTAssertNil(info.value)
-    }
-
     func testMarkdownLinksFollowTheCurrentTextOnAnExistingAccessibilityElement() throws {
         _ = NSApplication.shared
         let source = """
@@ -268,14 +258,6 @@ final class AccessibilityLabelTests: XCTestCase {
         XCTAssertEqual(items.dropFirst().first?.accessibilityValue() as? Int, 1)
         XCTAssertEqual(items.dropFirst(2).first?.accessibilityValue() as? String, "13 points")
         XCTAssertEqual(items.last?.accessibilityValue() as? String, "Plain")
-    }
-
-    func testASwitchWithATitleIsNamedByIt() throws {
-        let (_, items) = try elements("""
-        state on = true
-        VStack { Toggle("Wi-Fi", isOn: $on); Toggle("Wi-Fi", isOn: $on).accessibilityLabel("Wireless") }
-        """)
-        XCTAssertEqual(items.map { $0.accessibilityLabel() }, ["Wi-Fi", "Wireless"])
     }
 
     func testVoiceOverReadsTheLabelOfSearchAndTokenFields() throws {

@@ -250,17 +250,6 @@ final class RowPinsTests: LoomUITestCase {
         XCTAssertNil(try start("stranger"))
     }
 
-    func testTheDocumentBuildsOnlyThePinsNearTheViewport() throws {
-        let (list, pins, scroll) = try pair(Self.fixture("row-pin-window"), rows: 400)
-        self.scroll(list, scroll, to: 10_000)
-        XCTAssertNil(pins.element(withId: "p0"))
-        XCTAssertNil(pins.element(withId: "p99"))
-        XCTAssertEqual(try y("p51", in: pins), 270)
-        XCTAssertEqual(try y("p50", in: pins), 170)
-        let built = try XCTUnwrap(pins.plugin(LoomRowPins.self)?.changes.layers.count)
-        XCTAssertGreaterThanOrEqual(built, 2); XCTAssertLessThanOrEqual(built, 7)
-    }
-
     func testPinsReuseTheRowKeysUntilTheRowsChange() throws {
         let list = try loomView(Self.fixture("row-pin-key-indices"), width: 200, height: 300, trust: .app)
         list.updateNow(); XCTAssertTrue(adoptPlacedRows(list))

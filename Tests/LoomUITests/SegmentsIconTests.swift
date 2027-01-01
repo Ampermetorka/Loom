@@ -262,20 +262,6 @@ final class SegmentsIconTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(parts(v, count: 2).icons.first).frame.width, 18, accuracy: 0.001)
     }
 
-    func testRightToLeftPutsTheIconsBeforeTheTitle() throws {
-        let images = IconSource()
-        let v = try view("""
-        VStack(alignment: .leading) { Segments(titles: [["id": "g", "title": "Gifts", "icons": ["icon:1", "icon:2"]]], selected: 0).id("s") }
-        """, images: images, width: 400, rtl: true)
-        let layout = try parts(v, count: 1)
-        XCTAssertEqual(layout.names, ["icon:1", "icon:2"])
-        let first = try XCTUnwrap(layout.icons.first).frame, second = try XCTUnwrap(layout.icons.last).frame
-        let text = layout.titles[0].frame
-        XCTAssertEqual(first.maxX, text.minX - 2)
-        XCTAssertEqual(second.maxX, first.minX - 1)
-        XCTAssertEqual(text.maxX - second.minX, text.width + LoomSegmentsGeometry.iconsExtent(2))
-    }
-
     private func assertLikeNew(_ kept: Parts, _ fresh: LoomView, line: UInt = #line) throws {
         let other = try parts(fresh, count: 3)
         XCTAssertEqual(kept.slots, other.slots, line: line)

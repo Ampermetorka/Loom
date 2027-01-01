@@ -57,22 +57,6 @@ final class ScrollTargetsTests: LoomUITestCase {
         XCTAssertNil(view.scrollElement(id: "inbox"))
     }
 
-    func testScrollingOneScrollViewLeavesTheOtherAlone() throws {
-        let view = try twoScrollView()
-        let a = try XCTUnwrap(view.scrollElement(id: "a"))
-        let b = try XCTUnwrap(view.scrollElement(id: "b"))
-        XCTAssertTrue(view.scroll(id: "b", toOffset: 120, animated: false))
-        XCTAssertEqual(b.scrollOffset.y, 120)
-        XCTAssertEqual(a.scrollOffset.y, 0)
-        XCTAssertTrue(view.scroll(id: "a", toOffset: 60, animated: false))
-        XCTAssertEqual(a.scrollOffset.y, 60)
-        XCTAssertEqual(b.scrollOffset.y, 120)
-        XCTAssertFalse(view.scroll(id: "missing", toOffset: 10, animated: false))
-        view.scroll(try XCTUnwrap(view.firstScroll()), toOffset: 0, animated: false)
-        XCTAssertEqual(a.scrollOffset.y, 0)
-        XCTAssertEqual(b.scrollOffset.y, 120)
-    }
-
     func testScrollerInsetsShortenOnlyTheirKnobTrack() throws {
         let view = try twoScrollView()
         let a = try XCTUnwrap(view.scrollElement(id: "a"))

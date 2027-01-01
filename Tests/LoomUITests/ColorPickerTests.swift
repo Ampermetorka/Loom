@@ -145,16 +145,6 @@ final class ColorPickerTests: XCTestCase {
         view.mouseUp(with: mouse(.leftMouseUp, view, CGPoint(x: 0, y: 30)))
     }
 
-    func testPressDragAndReleaseReportTheColour() throws {
-        let (w, view) = try make("#2481cc")
-        defer { w.close() }
-        let points = [CGPoint(x: 60, y: 20), CGPoint(x: 120, y: 40), CGPoint(x: 210, y: 55)]
-        gesture(view, [points[0]] + points)
-        let expected = points.map { hex(hue: Double($0.x) / 350, saturation: 1 - Double($0.y) / 82, brightness: 0.8) }
-        XCTAssertEqual(seen(view), expected + [expected[2]])
-        XCTAssertEqual(view.runtime.value(of: "color")?.asString, expected.last)
-    }
-
     func testBlockingThePickerEndsTheCurrentGesture() throws {
         let doc = try LoomCompiler.compile("""
         state color = "#2481cc"

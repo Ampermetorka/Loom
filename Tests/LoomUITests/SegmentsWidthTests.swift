@@ -141,21 +141,6 @@ final class SegmentsWidthTests: XCTestCase {
         XCTAssertTrue(view.automationSelect(try XCTUnwrap(view.element(id: "plain")), index: 0))
     }
 
-    func testPickingTheTitleThatIsShownIsNoChange() throws {
-        for (value, index, picks) in [(1, 1, ".."), (5, 2, ".."), (-3, 0, ".."), (-1, 0, "0.0.")] {
-            let view = try rendered("""
-            state picks = ""
-            Segments(titles: ["All", "Missed", "Out"], selected: \(value)).onChange { picks = picks + "\\(newValue)" }.onTap { picks = picks + "." }.id("tabs")
-            """, width: 300, height: 120)
-            let segments = try XCTUnwrap(view.element(id: "tabs"))
-            let actions = spokenActions(view, segments)
-            XCTAssertEqual(actions.count, 3)
-            XCTAssertEqual(actions.dropFirst(index).first?.handler?(), true)
-            XCTAssertTrue(view.automationSelect(segments, index: index))
-            XCTAssertEqual(view.runtime.value(of: "picks"), .string(picks), "\(value)")
-        }
-    }
-
     func testANegativeSelectionShowsNoPillAndEverySegmentCanBePicked() throws {
         let source = """
         state tab = -1

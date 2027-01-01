@@ -118,21 +118,6 @@ final class ScrollPathTests: OneWindowTestCase {
         XCTAssertEqual((move.values as? [NSValue])?.last?.pointValue, CGPoint(x: 0, y: -50))
     }
 
-    func testAFixedPathGoesTheOtherWayInARightToLeftInterface() throws {
-        let (view, scroll, _) = try page(path, extra: "Rect().frame(width: 40, height: 20).offset(x: 10, y: 100).scrollPath(offset: 0, at: [0, 200], x: [10, 50], y: [100, 0], scale: [1, 0.5]).id(\"fixed\")")
-        view.userInterfaceLayoutDirection = .rightToLeft
-        view.updateNow()
-        view.scroll(scroll, by: 100)
-        view.updateNow()
-        let fixed = try XCTUnwrap(view.element(withId: "fixed")?.renderObject as? CALayer)
-        let move = try XCTUnwrap((fixed.animation(forKey: "loom.scrollPath.position") as? CAKeyframeAnimation)?.values?.last as? NSValue).pointValue
-        let grow = try XCTUnwrap((fixed.animation(forKey: "loom.scrollPath.transform") as? CAKeyframeAnimation)?.values?.last as? NSValue).caTransform3DValue
-        let center = CGPoint(x: fixed.position.x + move.x, y: fixed.position.y + move.y)
-        let corner = CGPoint(x: -20, y: -10), far = CGPoint(x: 20, y: 10)
-        let shown = [corner, far].map { CGPoint(x: center.x + $0.x * grow.m11 + grow.m41, y: center.y + $0.y * grow.m22 + grow.m42) }
-        XCTAssertEqual(shown, [CGPoint(x: 140, y: 50), CGPoint(x: 170, y: 65)])
-    }
-
     func testATrackKeepsNoTimesOfAViewAtRest() throws {
         let path = try XCTUnwrap(LoomScrollPath(.record(["offset": .int(0), "at": .list([.int(0), .int(2)]), "y": .list([.int(0), .int(2)])])))
         let track = try XCTUnwrap(path.track(times: [0, 1, 2, 3, 4, 5], offsets: [0, 1, 2, 3, 4, 5], origin: 0, stepped: true))

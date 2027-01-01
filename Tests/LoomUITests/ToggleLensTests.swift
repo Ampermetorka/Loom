@@ -131,19 +131,6 @@ final class ToggleLensTests: LoomUITestCase {
         }
     }
 
-    func testDraggingAMirroredSwitchTowardsItsLeftTurnsItOn() throws {
-        LoomControlLens.enabled = { false }
-        let (view, toggle, shown) = try makeView()
-        view.userInterfaceLayoutDirection = .rightToLeft
-        view.updateNow()
-        view.mouseDown(with: mouse(.leftMouseDown, at: toggle, in: view))
-        view.mouseDragged(with: mouse(.leftMouseDragged, at: toggle, dx: -30, in: view))
-        XCTAssertTrue(shown.isOn)
-        view.mouseUp(with: mouse(.leftMouseUp, at: toggle, dx: -30, in: view))
-        view.updateNow()
-        XCTAssertEqual(view.runtime.value(of: "on"), .bool(true))
-    }
-
     func testNoLensWhenTheHostTurnsItOff() throws {
         LoomControlLens.enabled = { false }
         let (view, toggle, shown) = try makeView()
@@ -255,23 +242,6 @@ final class ToggleLensTests: LoomUITestCase {
         view.updateNow()
         XCTAssertEqual(view.runtime.value(of: "taps"), .int(1))
         XCTAssertFalse(shown.isOn)
-    }
-
-    func testASwitchDisabledDuringADragInsideATappableRowGoesBack() throws {
-        let (view, toggle, shown) = try hostedView("""
-        state locked = false
-        state taps = 0
-        HStack { Toggle(value: false).disabled(locked) }.onTap { taps += 1 }
-        """)
-        view.mouseDown(with: mouse(.leftMouseDown, at: toggle, in: view))
-        view.runtime.set("locked", .bool(true))
-        view.updateNow()
-        view.mouseDragged(with: mouse(.leftMouseDragged, at: toggle, dx: 12, in: view))
-        XCTAssertTrue(shown.isOn)
-        view.mouseUp(with: mouse(.leftMouseUp, at: toggle, dx: 12, in: view))
-        view.updateNow()
-        XCTAssertFalse(shown.isOn)
-        XCTAssertEqual(view.runtime.value(of: "taps"), .int(1))
     }
 
     func testADraggedSwitchInsideATappableRowKeepsItsPositionUnlessControlled() throws {

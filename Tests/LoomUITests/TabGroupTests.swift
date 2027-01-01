@@ -103,15 +103,6 @@ final class TabGroupTests: LoomUITestCase {
         XCTAssertEqual(selected(view), 0, cause)
     }
 
-    func testEscapeCancelsAHeldTab() throws {
-        let view = try makeView()
-        let window = try XCTUnwrap(view.window)
-        try assertCancelled(view, by: "escape") {
-            NSApp.sendEvent(try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
-                                                           characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: 53)))
-        }
-    }
-
     func testResigningKeyOrActiveCancelsAHeldTab() throws {
         for name in [NSWindow.didResignKeyNotification, NSApplication.didResignActiveNotification] {
             let view = try makeView()

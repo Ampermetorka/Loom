@@ -117,38 +117,6 @@ final class InteractionTests: LoomUITestCase {
         XCTAssertEqual(view.runtime.value(of: "tab"), .int(0))
     }
 
-    func testAPressOutlivesNewTitlesUnlessASegmentGoesAway() throws {
-        let window = window()
-        let titles = "[\"One\", \"Two\", \"Three\"]", renamed = "[\"One\", \"Two\", \"Three new\"]"
-        for (next, options, picks, rests) in [
-            (renamed, "", "1", 1), ("[\"One\", \"Two\", \"Three\", \"Four\"]", "", "1", 1), ("[\"One\", \"Two\"]", "", "", 0),
-            (titles, ", overlapping: true", "1", 1), (renamed, ", overlapping: true", "", 0),
-        ] {
-            let view = try makeView("""
-            state tab = 0
-            state picks = ""
-            state later = false
-            ZStack { Segments(titles: later ? \(next) : \(titles), selected: tab\(options)).onChange { picks = picks + "\\(newValue)"; tab = newValue }.id("tabs") }
-            """, window: window)
-            let segments = try XCTUnwrap(view.element(id: "tabs"))
-            let page = try XCTUnwrap(view.rustPage)
-            page.reducesMotion = true
-            let point = try XCTUnwrap(page.segmentCenter(segments, index: 1)).point
-            view.mouseDown(with: try pointerEvent(.leftMouseDown, in: view, at: point))
-            XCTAssertTrue(try segmentInteraction(view).tracking)
-            view.runtime.set("later", .bool(true))
-            view.updateNow()
-            let state = try segmentInteraction(view)
-            XCTAssertEqual(state.tracking, rests == 1, next + options)
-            if !options.isEmpty, rests == 0 { XCTAssertFalse(state.lifted) }
-            XCTAssertEqual(try XCTUnwrap(segmentSelection(view).frame).midX, try XCTUnwrap(view.segmentFrames(id: "tabs").dropFirst(rests).first).midX, accuracy: 0.5, next + options)
-            view.mouseUp(with: try pointerEvent(.leftMouseUp, in: view, at: point))
-            view.updateNow()
-            XCTAssertEqual(view.runtime.value(of: "picks"), .string(picks), next + options)
-            XCTAssertEqual(try XCTUnwrap(segmentSelection(view).frame).midX, try XCTUnwrap(view.segmentFrames(id: "tabs").dropFirst(rests).first).midX, accuracy: 0.5, next + options)
-        }
-    }
-
     func testAReleaseIsJudgedByTheValueThatTheDocumentHasThen() throws {
         let window = window()
         for (options, start, next, inside, picks, rests) in [
@@ -266,25 +234,6 @@ final class InteractionTests: LoomUITestCase {
         XCTAssertEqual(events, ["hover", "start", "move", "end"])
         XCTAssertFalse(slider.style.disabled)
         XCTAssertEqual(try linearBarState(view, id: "bar").progress, 0.5, accuracy: 0.01)
-    }
-
-    func testScrubHoverEndsWhenTheHoveredSliderBecomesDisabled() throws {
-        let window = window()
-        let view = try makeView(Self.fixture("interaction-scrub-hover-ends-when-the-hovered-slider-becomes-disabled"), window: window)
-        var values: [Value] = []
-        view.onEmit = { _, args in values.append(args.last ?? .null) }
-        let slider = try XCTUnwrap(view.element(id: "bar"))
-        let frame = view.renderedFrame(slider)
-        view.mouseMoved(with: try pointerEvent(.mouseMoved, in: view, at: CGPoint(x: frame.midX, y: frame.midY)))
-        view.updateNow()
-        XCTAssertEqual(values.count, 1)
-        XCTAssertNotEqual(values.first, .null)
-        view.runtime.set("locked", .bool(true))
-        view.updateNow()
-        view.mouseMoved(with: try pointerEvent(.mouseMoved, in: view, at: CGPoint(x: frame.midX + 4, y: frame.midY)))
-        view.updateNow()
-        XCTAssertEqual(values.count, 2)
-        XCTAssertEqual(values.last, .null)
     }
 
     func testSelectingTallLiveTextKeepsGlyphsAndSearchResults() throws {

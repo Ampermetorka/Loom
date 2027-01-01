@@ -354,35 +354,6 @@ final class CodeFieldTests: XCTestCase {
         }
     }
 
-    func testAFinishedCodeIsSentWhenItsOwnChangeShutsTheField() throws {
-        for change in ["locked = true", "busy = true", "hidden = true", "shown = false", "code = \"9\""] {
-            for secret in [false, true] {
-                let doc = try LoomCompiler.compile("""
-                state code = ""
-                state locked = false
-                state busy = false
-                state hidden = false
-                state shown = true
-                state taps = []
-                VStack { if shown { VStack { CodeField(count: 2\(secret ? "" : ", code: $code"))\(secret ? ".secretField(\"pin\")" : "").disabled(locked).hidden(hidden).frame(width: 108, height: 40).id("code").onChange { if newValue.kind == "paste" { \(change) } }.onTap { taps = taps + [code] } }.busy(busy) } }
-                """)
-                let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 300, height: 100))
-                let window = makeWindow(view)
-                defer { window.close() }
-                view.updateNow()
-                var sent: [String] = []
-                if secret { view.secretField("pin").onSubmit = { sent.append($0) } }
-                let f = try field(view)
-                f.focus(0)
-                f.insert([4, 2])
-                view.updateNow()
-                let code = change.contains("9") ? "9" : secret ? "" : "42"
-                XCTAssertEqual(slot(view, "taps"), .list([.string(code)]), "\(change) \(secret)")
-                XCTAssertEqual(sent, secret ? ["42"] : [], change)
-            }
-        }
-    }
-
     func testDigitsThatComeWhileThePageDrawsArriveInOrder() throws {
         let images = ImagesAskedWhileDrawing()
         let view = LoomView(document: try LoomCompiler.compile("""

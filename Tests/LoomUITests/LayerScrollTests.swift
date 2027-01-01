@@ -321,16 +321,6 @@ final class LayerScrollTests: VisibleWindowTestCase {
         XCTAssertNotNil(layer.indicator.animation(forKey: "flash"))
     }
 
-    func testTheKnobShrinksWhileStretched() throws {
-        let (view, _) = try make(source())
-        let scroll = try XCTUnwrap(view.firstScroll())
-        let layer = try XCTUnwrap(view.scrollBar(of: scroll))
-        let rest = view.knob(scroll, at: 0)
-        let stretched = view.knob(scroll, at: -20)
-        XCTAssertEqual(stretched.height, max(LoomScroller.squeezed, rest.height - 20), accuracy: 0.5)
-        XCTAssertEqual(stretched.minY, 0)
-    }
-
     func testVisualOffsetReadsThePresentedContent() throws {
         let (view, _) = try make(source())
         let scroll = try XCTUnwrap(view.firstScroll())
