@@ -4,17 +4,48 @@ use crate::{
     session::Instance,
     values::{Error, Result, STATE_BYTES, Values},
 };
-use std::collections::{HashMap, VecDeque};
-use std::hash::{Hash, Hasher};
+use std::collections::{HashMap, VecDeque, hash_map::{Entry, RandomState}};
+use std::hash::{BuildHasher, BuildHasherDefault, Hash, Hasher};
 
 #[derive(Clone, Copy, Debug, Default, Hash, Eq, PartialEq)]
 pub struct InstanceId(pub u64);
 
-#[derive(Hash, Eq, PartialEq)]
-struct Address {
+#[derive(Default)]
+struct Prehashed(u64);
+
+impl Hasher for Prehashed {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        let _ = bytes;
+        debug_assert!(false);
+    }
+    fn write_u64(&mut self, value: u64) {
+        self.0 = value;
+    }
+}
+
+struct MovedEntry {
     parent: Option<InstanceId>,
     node: NodeId,
-    row: Option<Vec<u8>>,
+    row: Option<(u32, u32)>,
+    occurrences: Occurrences,
+    next: u32,
+}
+
+#[inline]
+fn hash_address(
+    hasher_state: &RandomState,
+    parent: Option<InstanceId>,
+    node: NodeId,
+    row: Option<&[u8]>,
+) -> u64 {
+    let mut hasher = hasher_state.build_hasher();
+    parent.hash(&mut hasher);
+    node.hash(&mut hasher);
+    row.hash(&mut hasher);
+    hasher.finish()
 }
 
 fn put(out: &mut Vec<u8>, bytes: &[u8], left: &mut usize) -> Result<()> {
@@ -156,7 +187,9 @@ pub(crate) struct Identities {
     known: Vec<Known>,
     keys: Vec<u8>,
     matched: usize,
-    moved: HashMap<Address, Occurrences>,
+    moved_hasher: RandomState,
+    moved_buckets: HashMap<u64, u32, BuildHasherDefault<Prehashed>>,
+    moved_entries: Vec<MovedEntry>,
     indexed: bool,
     next: u64,
     left: usize,
@@ -169,7 +202,9 @@ impl Identities {
             known: Vec::new(),
             keys: Vec::new(),
             matched: 0,
-            moved: HashMap::new(),
+            moved_hasher: RandomState::new(),
+            moved_buckets: HashMap::default(),
+            moved_entries: Vec::new(),
             indexed: false,
             next,
             left: STATE_BYTES,
@@ -202,12 +237,17 @@ impl Identities {
     }
 
     pub(crate) fn recycle(mut self) -> Option<Self> {
-        if self.known.capacity() > 4096 || self.keys.capacity() > 65536 || self.moved.capacity() > 2048 {
+        if self.known.capacity() > 4096
+            || self.keys.capacity() > 65536
+            || self.moved_buckets.capacity() > 2048
+            || self.moved_entries.capacity() > 2048
+        {
             return None;
         }
         self.known.clear();
         self.keys.clear();
-        self.moved.clear();
+        self.moved_buckets.clear();
+        self.moved_entries.clear();
         self.indexed = false;
         self.matched = 0;
         self.found = None;
@@ -297,21 +337,83 @@ impl Identities {
             .map(|(start, end)| &self.keys[start as usize..end as usize])
     }
 
-    fn moved(&mut self) -> &mut HashMap<Address, Occurrences> {
-        if !self.indexed {
-            let rest = &self.known[self.matched..];
-            self.moved.reserve(rest.len());
-            for (at, known) in rest.iter().enumerate() {
-                let address = Address {
-                    parent: known.parent.map(|p| p.1),
-                    node: known.node,
-                    row: self.row(known).map(<[u8]>::to_vec),
-                };
-                self.moved.entry(address).or_default().push((self.matched + at) as u32);
+    fn build_moved(&mut self) {
+        let rest = &self.known[self.matched..];
+        self.moved_buckets.reserve(rest.len());
+        self.moved_entries.reserve(rest.len());
+        for (at, known) in rest.iter().enumerate() {
+            let parent = known.parent.map(|p| p.1);
+            let node = known.node;
+            let row = known.row;
+            let row_bytes = row.map(|(start, end)| &self.keys[start as usize..end as usize]);
+            let hash = hash_address(&self.moved_hasher, parent, node, row_bytes);
+            let pos = (self.matched + at) as u32;
+            match self.moved_buckets.entry(hash) {
+                Entry::Vacant(slot) => {
+                    let idx = self.moved_entries.len() as u32;
+                    self.moved_entries.push(MovedEntry {
+                        parent,
+                        node,
+                        row,
+                        occurrences: Occurrences {
+                            first: Some(pos),
+                            duplicates: VecDeque::new(),
+                        },
+                        next: u32::MAX,
+                    });
+                    slot.insert(idx);
+                }
+                Entry::Occupied(mut slot) => {
+                    let head = *slot.get();
+                    let mut cur = head;
+                    let mut matched = false;
+                    while cur != u32::MAX {
+                        let entry = &mut self.moved_entries[cur as usize];
+                        if entry.parent == parent
+                            && entry.node == node
+                            && entry.row.map(|(s, e)| &self.keys[s as usize..e as usize]) == row_bytes
+                        {
+                            entry.occurrences.push(pos);
+                            matched = true;
+                            break;
+                        }
+                        cur = entry.next;
+                    }
+                    if !matched {
+                        let idx = self.moved_entries.len() as u32;
+                        self.moved_entries.push(MovedEntry {
+                            parent,
+                            node,
+                            row,
+                            occurrences: Occurrences {
+                                first: Some(pos),
+                                duplicates: VecDeque::new(),
+                            },
+                            next: head,
+                        });
+                        slot.insert(idx);
+                    }
+                }
             }
-            self.indexed = true;
         }
-        &mut self.moved
+        self.indexed = true;
+    }
+
+    fn find_moved(&self, parent: Option<InstanceId>, node: NodeId, row: Option<&[u8]>) -> Option<usize> {
+        let hash = hash_address(&self.moved_hasher, parent, node, row);
+        let mut cur = self.moved_buckets.get(&hash).copied().unwrap_or(u32::MAX);
+        while cur != u32::MAX {
+            let idx = cur as usize;
+            let entry = &self.moved_entries[idx];
+            if entry.parent == parent
+                && entry.node == node
+                && entry.row.map(|(s, e)| &self.keys[s as usize..e as usize]) == row
+            {
+                return Some(idx);
+            }
+            cur = entry.next;
+        }
+        None
     }
 
     pub(crate) fn waiting(&self, parent: InstanceId, node: NodeId) -> Waiting {
@@ -357,7 +459,8 @@ impl Identities {
     }
 
     pub(crate) fn previous(mut self, instances: &[Instance], values: Values<'_>) -> Result<Vec<InstanceId>> {
-        self.moved.clear();
+        self.moved_buckets.clear();
+        self.moved_entries.clear();
         self.indexed = false;
         self.matched = 0;
         self.left = STATE_BYTES;
@@ -377,22 +480,21 @@ impl Identities {
             if let Some(key) = i.row_key {
                 encode(values, key, &mut self.keys, &mut self.left, 0)?;
             }
-            let row = i.row_key.map(|_| &self.keys[start..]);
             let found = if !self.indexed
                 && let Some(known) = self.known.get(self.matched)
                 && known.node == i.node
                 && known.parent.map(|p| p.1) == parent
-                && self.row(known) == row
+                && self.row(known) == i.row_key.map(|_| &self.keys[start..])
             {
                 self.matched += 1;
                 Some(self.matched as u32 - 1)
             } else {
-                let address = Address {
-                    parent,
-                    node: i.node,
-                    row: row.map(<[u8]>::to_vec),
-                };
-                self.moved().get_mut(&address).and_then(Occurrences::pop)
+                if !self.indexed {
+                    self.build_moved();
+                }
+                let row = i.row_key.map(|_| &self.keys[start..]);
+                self.find_moved(parent, i.node, row)
+                    .and_then(|idx| self.moved_entries[idx].occurrences.pop())
             };
             self.keys.truncate(start);
             if let Some(at) = found {
@@ -465,15 +567,10 @@ impl Waiting {
         let idx = if let Some(idx) = self.find_entry(&self.key, hash) {
             idx
         } else if let Some((parent, node)) = self.moved {
-            let address = Address {
-                parent: Some(parent),
-                node,
-                row: Some(self.key.clone()),
-            };
             let count = ids
-                .moved
-                .get(&address)
-                .map_or(0, |ids| {
+                .find_moved(Some(parent), node, Some(&self.key))
+                .map_or(0, |idx| {
+                    let ids = &ids.moved_entries[idx].occurrences;
                     (usize::from(ids.first.is_some()) + ids.duplicates.len()) as u32
                 });
             let row = std::mem::take(&mut self.key);

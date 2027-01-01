@@ -141,7 +141,11 @@ pub(crate) fn visit_text(
             }
             _ => continue,
         };
-        if at < end_of_copy && !copied.get_or_insert_with(std::collections::HashSet::new).insert((instance, element)) {
+        if at < end_of_copy
+            && !copied
+                .get_or_insert_with(loom_runtime::hashing::Set::<u64>::default)
+                .insert((u64::from(instance) << 32) | u64::from(element))
+        {
             continue;
         }
         if last.replace((instance, element, op)) == Some((instance, element, op)) {

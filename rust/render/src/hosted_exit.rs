@@ -3,8 +3,7 @@ use crate::{
     list::{Error, Picture},
     runtime::Snapshot,
 };
-use loom_runtime::{display::Departure, page::hosted::HostedExit};
-use std::collections::HashMap;
+use loom_runtime::{display::Departure, hashing::Map, page::hosted::HostedExit};
 
 const MAX_EXITS: usize = 512;
 const MAX_FOLLOWERS: usize = 512;
@@ -90,13 +89,11 @@ impl Exits {
         if self.previous.is_empty() && self.active.is_empty() {
             return Ok(());
         }
-        let current: HashMap<_, _> = snapshot
-            .session
-            .instances()
-            .iter()
-            .enumerate()
-            .map(|(at, i)| (i.identity.0, at))
-            .collect();
+        let instances = snapshot.session.instances();
+        let mut current = Map::with_capacity_and_hasher(instances.len(), Default::default());
+        for (at, item) in instances.iter().enumerate() {
+            current.insert(item.identity.0, at);
+        }
         let is_shown = |owner: u64| {
             current.get(&owner).is_some_and(|&at| snapshot.layout.element(at).is_none_or(|e| snapshot.layout.is_in_shown_rows(e, snapshot.viewport)))
         };
