@@ -32,30 +32,7 @@ public enum EditorDesignPalette {
 
     private static func color(_ name: String, _ dark: Bool) -> ColorValue { chromeColors(dark: dark)[name] ?? ColorValue(0) }
 
-    public static func editorBackground(dark: Bool) -> ColorValue { color("editorBg", dark) }
-    public static func gutterBackground(dark: Bool) -> ColorValue { color("gutter", dark) }
     public static func canvasBackground(dark: Bool) -> ColorValue { color("groupedBackground", dark) }
-    public static func surface(dark: Bool) -> ColorValue { color("surface", dark) }
-    public static func separator(dark: Bool) -> ColorValue { color("separator", dark) }
-    public static func accent(dark: Bool) -> ColorValue { color("accent", dark) }
-    public static func text(dark: Bool) -> ColorValue { color("text", dark) }
-    public static func secondary(dark: Bool) -> ColorValue { color("secondary", dark) }
-    public static func muted(dark: Bool) -> ColorValue { color("muted", dark) }
-    public static func currentLine(dark: Bool) -> ColorValue { color("currentLine", dark) }
-    public static func bracketFill(dark: Bool) -> ColorValue { color("bracketFill", dark) }
-    public static func bracketBorder(dark: Bool) -> ColorValue { color("bracketBorder", dark) }
-    public static func error(dark: Bool) -> ColorValue { color("red", dark) }
-    public static func warning(dark: Bool) -> ColorValue { color("orange", dark) }
 
     public static func chromeColors(dark: Bool) -> [String: ColorValue] { dark ? nightChrome : dayChrome }
-
-    public static func parseHex(_ string: String) -> ColorValue? {
-        ColorRef.hexRGBA(string).map { ColorValue($0 >> 8, alpha: Double($0 & 255) / 255) }
-    }
-
-    public static func formatHex(red: Double, green: Double, blue: Double, alpha: Double = 1) -> String {
-        let byte: (Double) -> Int = { Int((min(1, max(0, $0)) * 255).rounded()) }
-        let hex = String(format: "#%02X%02X%02X", byte(red), byte(green), byte(blue))
-        return alpha < 0.995 ? "\(hex) (\(Int32(truncatingIfNeeded: Int64(exactly: (alpha * 100).rounded()) ?? .min))%)" : hex
-    }
 }

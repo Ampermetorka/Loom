@@ -34,8 +34,6 @@ import LoomCompiler
         try scenario.validate(document: document, registry: registry)
     }
 
-    public var seconds: Double { mocks.time / 1000 }
-
     public func libraries(_ registry: LoomLibraries, for document: Document) -> LoomLibraries {
         mocks.libraries(registry, document: document, responses: scenario.libraries)
     }

@@ -13,7 +13,6 @@ public final class LoomRecordingTrace<Scroll> {
         public let bytes: Int
     }
 
-    @_spi(LoomDesktop) public static var defaultDurationSeconds: Int { 30 }
     @_spi(LoomDesktop) public static var snapshotRowLimit: Int { 513 }
     @_spi(LoomDesktop) public static var detailTreeLimit: Int { 80 }
     @_spi(LoomDesktop) public static var detailTreeTokens: Int { 2400 }

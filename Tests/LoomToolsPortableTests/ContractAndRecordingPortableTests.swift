@@ -100,7 +100,7 @@ final class ContractAndRecordingPortableTests: XCTestCase {
         stubbed.callAction("demo.ping", [], LoomCall(send: { _, _ in }))
         XCTAssertFalse(fired)
 
-        let trace = try LoomRecordingTrace<Int>(document: doc, seconds: LoomRecordingTrace<Int>.defaultDurationSeconds, live: false)
+        let trace = try LoomRecordingTrace<Int>(document: doc, seconds: 30, live: false)
         let recSession = try StubTestScreen(doc, scenario: LoomScenario())
         try trace.attach(to: recSession.runtime)
         trace.capture(size: CGSize(width: 200, height: 100), slots: recSession.runtime.slots, scroll: nil, scrollKey: nil, rows: [["kind": "text", "id": "count", "text": "0", "depth": 0, "frame": [0, 0, 40, 20]]])

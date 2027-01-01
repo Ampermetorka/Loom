@@ -27,9 +27,6 @@ public struct PreviewSheetLayout {
     }
 
     public func label(_ index: Int) -> CGRect { origin(index, inset: 31).map { CGRect(x: Double($0.0), y: Double($0.1), width: Double(cellWidth), height: 18) } ?? .zero }
-    public func topDownLabel(_ index: Int) -> CGRect { topDown(label(index)) }
-    public func topDownPicture(_ index: Int) -> CGRect { topDown(picture(index)) }
-    private func topDown(_ r: CGRect) -> CGRect { CGRect(x: r.minX, y: Double(height) - r.maxY, width: r.width, height: r.height) }
 
     public func picture(_ index: Int) -> CGRect {
         guard let (x, top) = origin(index, inset: 40) else { return .zero }

@@ -30,7 +30,6 @@ fn response(request: &Value) -> Option<Value> {
     let name = request.string("name");
     let action = request.string("action")?;
     Some(match action {
-        "valid" => Value::Bool(mockups::is_valid_name(name?)),
         "presentation" | "screen" => {
             let presentation = Presentation::resolve(request.string("flag"), request.as_record()?);
             Value::string(if action == "screen" {

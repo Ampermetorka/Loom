@@ -13,8 +13,6 @@ extension EditorDesignPalette.ColorValue {
 }
 
 struct EditorDesign {
-    static let sRGBColorSpace: CGColorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
-
     static func color(_ hex: UInt32, alpha: CGFloat = 1) -> NSColor {
         NSColor(srgbRed: CGFloat((hex >> 16) & 0xff) / 255,
                 green: CGFloat((hex >> 8) & 0xff) / 255,
@@ -24,16 +22,5 @@ struct EditorDesign {
 
     static func chromeTheme(dark: Bool) -> LoomTheme {
         LoomTheme(colors: EditorDesignPalette.chromeColors(dark: dark).mapValues { LoomTheme.rgb($0.hex, CGFloat($0.alpha)) }, isDark: dark)
-    }
-
-    static func parseHexColor(_ string: String) -> NSColor? {
-        EditorDesignPalette.parseHex(string)?.color
-    }
-
-    static func hexString(_ color: CGColor) -> String {
-        guard let rgb = color.converted(to: sRGBColorSpace, intent: .defaultIntent, options: nil),
-              let comps = rgb.components, comps.count >= 3 else { return "" }
-        let a = comps.count >= 4 ? Double(comps[3]) : 1
-        return EditorDesignPalette.formatHex(red: Double(comps[0]), green: Double(comps[1]), blue: Double(comps[2]), alpha: a)
     }
 }
