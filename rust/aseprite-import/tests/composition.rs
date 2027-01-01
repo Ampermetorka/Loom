@@ -89,6 +89,39 @@ fn blend_modes_and_channel_endpoints() {
 }
 
 #[test]
+fn linked_pixels_use_the_palette_in_effect_on_each_frame() {
+    let palette = |red, green| {
+        let mut data = vec![0; 20];
+        data[0] = 2;
+        data[4] = 1;
+        data[8] = 1;
+        data.extend([0, 0, red, green, 0, 255]);
+        chunk(0x2019, &data)
+    };
+    let mut link = [0; 18];
+    link[6] = 255;
+    link[7] = 1;
+    let linked = chunk(0x2005, &link);
+    let mut bytes = file(
+        1,
+        8,
+        &[layer(0, false, 255), palette(255, 0), cel(0, 1, false, &[1])],
+    );
+    bytes[6] = 3;
+    for chunks in [vec![palette(0, 255), linked.clone()], vec![linked]] {
+        bytes.extend_from_slice(&file(1, 8, &chunks)[128..]);
+    }
+    let size = bytes.len() as u32;
+    bytes[..4].copy_from_slice(&size.to_le_bytes());
+    let mut colors = Vec::new();
+    parse(&bytes)
+        .unwrap()
+        .compose_frames(|_, pixels| colors.push(pixels[0]))
+        .unwrap();
+    assert_eq!(colors, [0xff00_00ff, 0x00ff_00ff, 0x00ff_00ff]);
+}
+
+#[test]
 fn opacity_and_group_isolation() {
     for (back, top, alpha, expected) in [
         (128, 255, 255, [92, 143, 92, 255]),

@@ -69,6 +69,7 @@ struct Draw<'a> {
 
 struct Compositor<'a> {
     doc: &'a Document<'a>,
+    palette: &'a [u32],
     tree: Tree,
     layers: Vec<Vec<Draw<'a>>>,
     active: Vec<bool>,
@@ -155,7 +156,7 @@ impl<'a> Compositor<'a> {
                         if !layer.background && Some(key) == self.doc.transparent {
                             0
                         } else {
-                            self.doc.palette.get(key as usize).copied().unwrap_or(0)
+                            self.palette.get(key as usize).copied().unwrap_or(0)
                         }
                     });
                 }
@@ -247,7 +248,7 @@ impl<'a> Compositor<'a> {
             }
         };
         if let Some(draw) = draw {
-            if self.doc.depth == 8 && self.doc.palette.is_empty() {
+            if self.doc.depth == 8 && self.palette.is_empty() {
                 return Err("aseprite indexed sprite is missing its palette chunk".into());
             }
             if let Some(dirty) = dirty
@@ -379,6 +380,7 @@ impl Document<'_> {
         }
         let mut state = Compositor {
             doc: self,
+            palette: &self.palette,
             tree,
             layers: vec![Vec::new(); self.layers.len()],
             active: vec![false; self.layers.len()],
@@ -392,7 +394,13 @@ impl Document<'_> {
         let mut current: Vec<Draw<'_>> = Vec::new();
         let mut prev_items: Vec<(i32, i16, usize, Option<Draw<'_>>)> = Vec::new();
         let mut cur_items: Vec<(i32, i16, usize, Option<Draw<'_>>)> = Vec::new();
+        let mut palettes = self.palette_changes.iter().peekable();
         for (i, frame) in self.frames.iter().enumerate() {
+            let change = palettes.next_if(|(at, _)| *at == i);
+            if let Some((_, colors)) = change {
+                state.palette = colors;
+                base_prefix.clear();
+            }
             current.clear();
             for cel in &frame.cels {
                 if !state.tree.nodes[cel.layer].shown {
@@ -404,11 +412,9 @@ impl Document<'_> {
                 current.push(Draw { cel, source });
             }
             let unchanged = i > 0
+                && change.is_none()
                 && previous.len() == current.len()
-                && previous
-                    .iter()
-                    .zip(&current)
-                    .all(|(a, b)| same_draw(a, b));
+                && previous.iter().zip(&current).all(|(a, b)| same_draw(a, b));
             if !unchanged {
                 if i > 0 {
                     state.active.fill(false);

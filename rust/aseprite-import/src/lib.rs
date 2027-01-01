@@ -72,6 +72,7 @@ pub struct Document<'a> {
     tags: Vec<Tag<'a>>,
     slices: Vec<Slice<'a>>,
     palette: Vec<u32>,
+    palette_changes: Vec<(usize, Vec<u32>)>,
 }
 
 impl<'a> Document<'a> {
@@ -448,6 +449,7 @@ pub fn parse_with<'a>(bytes: &'a [u8], unpacked: &[&'a [u8]]) -> Result<Document
         tags: Vec::new(),
         slices: Vec::new(),
         palette: Vec::new(),
+        palette_changes: Vec::new(),
     };
     let mut budget = 1 << 24;
     let mut new_palette = false;
@@ -505,6 +507,17 @@ pub fn parse_with<'a>(bytes: &'a [u8], unpacked: &[&'a [u8]]) -> Result<Document
                 }
                 0x2022 => chunk.slices(&mut doc.slices)?,
                 _ => {}
+            }
+        }
+        if depth == 8 && !doc.palette.is_empty() {
+            let colors = &doc.palette[..doc.palette.len().min(256)];
+            if doc
+                .palette_changes
+                .last()
+                .is_none_or(|(_, last)| last != colors)
+            {
+                doc.palette_changes
+                    .push((doc.frames.len(), colors.to_vec()));
             }
         }
         doc.frames.push(Frame { duration, cels });
