@@ -4016,6 +4016,69 @@ impl<'doc> Page<'doc> {
         Ok(())
     }
 
+    pub fn visit_uncovered_hits(
+        &mut self,
+        point: Point,
+        is_raised: impl Fn(InstanceId) -> bool,
+        mut visit: impl FnMut(crate::controls::hit::Hit, &Session<'doc>, &PageLayout) -> Option<()>,
+    ) -> Result<()> {
+        self.revision()?;
+        self.sync_controls()?;
+        let interaction = self.interaction.as_mut().ok_or(Error::PageFault)?;
+        let scene = interaction.view.scene().ok_or(Error::PageFault)?;
+        let instances = self.session.instances();
+        let possible = scene.tree.nodes.iter().any(|n| n.above_natives);
+        let mut cover = crate::controls::hit::NativeCover::new(possible);
+        let stopped = interaction.controls.walk.first_with_covered(&scene.tree, scene.root, point, |hit| {
+            let hidden = cover.hides(&scene.tree.nodes, scene.targets, hit.instance, |at| {
+                instances.get(at as usize).is_none_or(|i| is_raised(i.identity))
+            });
+            !hidden && visit(hit, &self.session, &self.layout).is_none()
+        });
+        if stopped.is_some() { return Err(Error::PageFault); }
+        Ok(())
+    }
+
+    pub fn stops_click_before(&mut self, point: Point, hosts: &[InstanceId]) -> Result<bool> {
+        self.revision()?;
+        self.sync_controls()?;
+        let interaction = self.interaction.as_mut().ok_or(Error::PageFault)?;
+        let scene = interaction.view.scene().ok_or(Error::PageFault)?;
+        let instances = self.session.instances();
+        let hit = interaction.controls.walk.first_with_covered(&scene.tree, scene.root, point, |hit| {
+            instances.get(hit.instance as usize).is_some_and(|i| hosts.contains(&i.identity))
+                || crate::controls::hit::stops_click(&scene.tree, scene.targets, hit.instance)
+        });
+        Ok(hit.is_some_and(|hit| !instances.get(hit.instance as usize).is_some_and(|i| hosts.contains(&i.identity))))
+    }
+
+    pub fn reaches_body(&mut self, point: Point) -> Result<bool> {
+        self.revision()?;
+        self.sync_controls()?;
+        let interaction = self.interaction.as_mut().ok_or(Error::PageFault)?;
+        let scene = interaction.view.scene().ok_or(Error::PageFault)?;
+        let has_physics = |at: u32| {
+            self.layout.element(at as usize).and_then(|e| self.layout.effects.get(&e)).is_some_and(|fx| fx.has_physics())
+        };
+        let visible = |at: u32| {
+            std::iter::successors(Some(at), |&i| scene.tree.nodes.get(i as usize).and_then(|n| n.parent))
+                .all(|i| scene.tree.nodes.get(i as usize).is_some_and(|n| !n.invisible))
+        };
+        let top = interaction.controls.walk.first_with_covered(&scene.tree, scene.root, point, |hit| {
+            has_physics(hit.instance)
+                || scene.targets.get(hit.instance as usize).is_some_and(|t| t.control.interactive())
+                || (visible(hit.instance) && scene.tree.nodes.get(hit.instance as usize).is_some_and(|n| n.paints_at(hit.point)))
+        });
+        let Some(top) = top else { return Ok(false) };
+        for at in std::iter::successors(Some(top.instance), |&i| scene.tree.nodes.get(i as usize).and_then(|n| n.parent)) {
+            if scene.targets.get(at as usize).is_some_and(|t| t.control.kind == crate::controls::widgets::Kind::Field || t.is_picker) {
+                return Ok(false);
+            }
+            if has_physics(at) { return Ok(true); }
+        }
+        Ok(false)
+    }
+
     pub fn hit_target(
         &mut self,
         point: Point,

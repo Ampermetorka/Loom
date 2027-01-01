@@ -2419,9 +2419,6 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
             !event.modifierFlags.contains(.control) && (event.clickCount == 1 || !usesTableRowPointerActivation) &&
             pointerLockState == nil && pressed == nil && (hitTestDepthContainerID == nil || trust == .app)
         let passive = rowPress && preservesResponderForSelectionOnlyMenu(at: point, passiveOnly: true)
-        func hitsRow() -> Bool {
-            hit(runtime.root, point, { $0.reorderableRow != nil || $0.stopsClick(interactive: isInteractive) })?.0.reorderableRow != nil
-        }
         func trackRowPress() {
             pagePress = .tracking
             pressHostedSubview(at: point)
@@ -2431,7 +2428,7 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
                 takeFocus(at: point)
             }
         }
-        if !passive || !hitsRow(), event.clickCount == 1 || !usesTableRowPointerActivation,
+        if !passive || rustPage?.rowPress(at: point, event: event) == nil, event.clickCount == 1 || !usesTableRowPointerActivation,
            let hit = pagePointer(0, event: event, extra: [.int(event.clickCount)], onOpenRow: onOpenRow, wantsPress: wantsPress) {
             if rowPress, isReordering { return trackRowPress() }
             pagePress = .tracking

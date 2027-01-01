@@ -969,8 +969,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func uncoveredHit(_ p: CGPoint, _ match: (Element, CGPoint) -> Bool) -> (element: Element, local: CGPoint)? {
-        var cover = LoomNativeCover(in: runtime.document, isRaised: hostRaises)
-        return hitTargets(p) { !cover.hides($0) && match($0, $1) }
+        hitTargets(p, query: "hitUncovered", match)
     }
 
     private func pressTarget(_ p: CGPoint, _ match: (Element) -> Bool) -> (element: Element, local: CGPoint)? {
@@ -992,9 +991,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return runtime.projectedElement(instance: id)
     }
 
-    private func hitTargets(_ p: CGPoint, _ match: (Element, CGPoint) -> Bool) -> (element: Element, local: CGPoint)? {
+    private func hitTargets(_ p: CGPoint, query: String = "hitTargets", _ match: (Element, CGPoint) -> Bool) -> (element: Element, local: CGPoint)? {
         if !drawing { finishOpening() }
-        guard var hits = runtime.request([.string("hitTargets"), .double(p.x), .double(p.y)], observing: true) else { return nil }
+        guard var hits = runtime.request([.string(query), .double(p.x), .double(p.y)], observing: true) else { return nil }
         while let id = hits.integer(8), let node = hits.count(), let x = hits.double(), let y = hits.double() {
             guard let element = runtime.projectedElement(instance: id), element.node == Int32(truncatingIfNeeded: node) else { continue }
             let local = CGPoint(x: x, y: y)
@@ -1684,13 +1683,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private func reachesBody(at p: CGPoint) -> Bool {
         guard painter.bodies != nil else { return false }
-        let top = hitTargets(p) { e, local in e.style.hasPhysics || Self.interactive(e) || painter.paints(e, at: local, in: runtime.root, of: hostedPage) }
-        guard let top else { return false }
-        for e in Self.chain(top.element) {
-            if Field.takes(e) || e.kind == .colorPicker || e.kind == .timePicker { return false }
-            if e.style.hasPhysics { return true }
-        }
-        return false
+        return runtime.request([.string("reachesBody"), .double(p.x), .double(p.y)], observing: true)?.firstFlag == true
     }
 
     func currentValue(_ style: ElementStyle) -> Double {

@@ -613,7 +613,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         let texts = super::shown_texts(shown)?;
         return super::recited_tree_live(live, sensitive, surface, coord(px)?, coord(py)?, focus, &words, texts);
     }
-    if matches!(request.first(), Some(Input::Text("hitIDs" | "hitRows" | "hitTargets" | "hitDrag" | "hitStrip" | "hitPager" | "hitPress" | "hitPressOrTap" | "control" | "takesClick" | "tap" | "menu" | "menuText" | "inlineAction" | "concealed" | "fieldAt" | "fieldTakesPress" | "textDrop" | "tokenAt" | "wheelTargets" | "hostTargets" | "horizontalSwipe" | "cursor" | "pointer" | "text"))) {
+    if matches!(request.first(), Some(Input::Text("hitIDs" | "hitRows" | "hitTargets" | "hitUncovered" | "stopsBefore" | "reachesBody" | "hitDrag" | "hitStrip" | "hitPager" | "hitPress" | "hitPressOrTap" | "control" | "takesClick" | "tap" | "menu" | "menuText" | "inlineAction" | "concealed" | "fieldAt" | "fieldTakesPress" | "textDrop" | "tokenAt" | "wheelTargets" | "hostTargets" | "horizontalSwipe" | "cursor" | "pointer" | "text"))) {
         live.page.follow_session(live.surface, &mut live.metrics).ok()?;
     }
     let page = &mut live.page;
@@ -2521,6 +2521,24 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 w.byte(u8::from(child.wheel) | u8::from(child.blocks) << 1 | u8::from(child.busy) << 2 | u8::from(pinned) << 3)?;
                 if pinned { w.floats(&[child.hit.point.x, child.hit.point.y])?; }
             }
+        }
+        [Input::Text("hitUncovered"), x, y] => {
+            let point = Point { x: number(x)?, y: number(y)? };
+            let unraised = &live.raised.unraised;
+            page.visit_uncovered_hits(point, |id| !unraised.contains(&id), |hit, session, _| {
+                let item = session.instances().get(hit.instance as usize)?;
+                w.u64(item.identity.0)?;
+                w.u32(item.node.0)?;
+                w.floats(&[hit.point.x, hit.point.y])?;
+                Some(())
+            }).ok()?;
+        }
+        [Input::Text("stopsBefore"), x, y, Input::List(hosts)] => {
+            let hosts = super::interaction::missed_layers(hosts)?;
+            w.byte(page.stops_click_before(Point { x: number(x)?, y: number(y)? }, &hosts).ok()?.into())?;
+        }
+        [Input::Text("reachesBody"), x, y] => {
+            w.byte(page.reaches_body(Point { x: number(x)?, y: number(y)? }).ok()?.into())?;
         }
         [Input::Text(kind @ ("hitIDs" | "hitRows" | "hitTargets")), x, y, ref rest @ ..] => {
             let transforms = hit_poses(page, rest)?;
@@ -6516,6 +6534,49 @@ fn a_press_is_the_raised_views_where_they_are_painted() {
     assert_eq!(press(id, 50., 150., Press { shaped: &shaped[..1], ..Press::default() }), [1], "once asked, it is not named again");
     assert_eq!(press(id, 220., 120., Press { shaped: &shaped, ..Press::default() }), [1], "another view decides without any shape");
     assert!(crate::free(id));
+}
+
+#[test]
+fn hit_uncovered_stops_before_and_reaches_body_queries() {
+    let (id, _) = raised_page(r##"
+        state name = ""
+        ZStack(alignment: .topLeading) {
+            TextField("Name", text: $name).frame(width: 100, height: 40).id("field")
+            Rect().fill("#ff0000").frame(width: 60, height: 40).aboveNatives().id("cover")
+            Media("slot").frame(width: 80, height: 40).margin(leading: 120).id("slot")
+            Rect().fill("#00ff00").frame(width: 40, height: 40).margin(leading: 120).id("front")
+        }.frame(width: 300, height: 200)
+    "##);
+    let field = called(id, "field") as u64;
+    let slot = called(id, "slot");
+    let has_field = |x| {
+        let bytes = query(id, &[Input::Text("hitUncovered"), Input::Double(x), Input::Double(20.)]).unwrap();
+        bytes.chunks_exact(28).any(|chunk| u64::from_le_bytes(chunk[..8].try_into().unwrap()) == field)
+    };
+    assert!(!has_field(30.), "raised cover hides input behind it");
+    assert!(has_field(80.), "uncovered part of input remains hit");
+    let stops = |x| query(id, &[Input::Text("stopsBefore"), Input::Double(x), Input::Double(20.), Input::List(&[Input::Int(slot)])]).unwrap();
+    assert_eq!(stops(140.), [1], "painted view stops click before native host");
+    assert_eq!(stops(180.), [0], "native host reached first");
+    assert!(crate::free(id));
+
+    let (phys, _) = raised_page(r##"
+        state q = ""
+        ZStack(alignment: .topLeading) {
+            Physics(gravity: [0, 0]) {
+                VStack(spacing: 0) {
+                    TextField("Search", text: $q).frame(width: 80, height: 30)
+                    Rect().fill("#ff0000").frame(width: 80, height: 40).body(.dynamic, drag: true)
+                }
+            }.frame(width: 200, height: 100)
+            Rect().fill("#0000ff").frame(width: 40, height: 30).margin(leading: 100, top: 40).onTap {}
+        }.frame(width: 200, height: 100)
+    "##);
+    let reaches = |x, y| query(phys, &[Input::Text("reachesBody"), Input::Double(x), Input::Double(y)]).unwrap();
+    assert_eq!(reaches(40., 15.), [0], "field inside physics declines body grab");
+    assert_eq!(reaches(40., 50.), [1], "body inside physics is reached");
+    assert_eq!(reaches(120., 55.), [0], "button over physics blocks body grab");
+    assert!(crate::free(phys));
 }
 
 #[test]

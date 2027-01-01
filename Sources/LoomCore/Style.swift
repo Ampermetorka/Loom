@@ -639,7 +639,6 @@ struct RareLayout: StylePart {
         guard let f = rare?.v.fx else { return false }
         return f.v.preventsCapture || f.v.flags & 1024 != 0 || Style.paints(f)
     }
-    var paintsEffects: Bool { rare?.v.fx.map(Style.paints) == true || hasBoxShape }
     static func paints(_ f: StyleBox<RareFx>) -> Bool {
         f.v.shader != .null || f.v.gradient != .null || f.v.shadowStyle != .null || f.v.blur > 0 || f.v.rotation3D != .null || (f.v.mask != .null && f.v.mask != .string("row") && f.v.mask != .string("thumb")) || f.v.cube != .null || !f.v.pathData.isEmpty || surface(f)
     }
