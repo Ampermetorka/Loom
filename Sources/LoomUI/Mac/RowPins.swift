@@ -57,7 +57,7 @@ final class LoomRowPins: LoomViewPlugin {
                                          .bool(rowSlide != nil), .list((glide?.times ?? []).map(Value.double)),
                                          .list((glide?.offsets ?? []).map { .double(Double($0)) })])
         } else if source is LoomMacPageView, let scroll = LoomPageScroll(page), var reply = page?.observe([.string("scrollInstance"), .null]), let instance = reply.count() {
-            changes.presentation = .list([.int(instance), .double(scroll.scrollOffset.y), .bool(view?.window == nil || reducesMotion), .bool(false), .list([]), .list([])])
+            changes.presentation = .list([.int(instance), .double(scroll.scrollOffset.y), .bool(view?.window == nil || reducesMotion), .bool(rowSlide != nil), .list([]), .list([])])
         } else {
             changes.presentation = .list([])
         }
@@ -68,7 +68,7 @@ final class LoomRowPins: LoomViewPlugin {
         guard !changes.holding else { return }
         transition = nil
         rowSlide = nil
-        heldOrigin = (source as? LoomView)?.rustPage?.pinScroll(changes.sourceScroll)?.element?.rowMotionOrigin
+        heldOrigin = (source as? LoomView).map { $0.rustPage?.pinScroll(changes.sourceScroll)?.element?.rowMotionOrigin } ?? LoomPageScroll(source?.rowSession?.handle)?.rowMotionOrigin
         place()
         changes.holding = true
     }

@@ -2,11 +2,54 @@ import Foundation
 import LoomCore
 import LoomCoreAnimationCA
 
-extension Element {
-    var rowMotionOrigin: CGFloat { contentInsetTop + contentLead - scrollPosition }
+typealias LoomMovingScroll = (id: AnyHashable, element: Element, layers: [CALayer], natives: [CALayer]?, origin: CGFloat)
+
+protocol LoomMovingRows: LoomRowMotionHost, LoomRowPinSource {
+    var movingScroll: LoomMovingScroll? { get }
+    func layers(of rows: [Element]) -> (Element) -> (drawn: [CALayer]?, natives: [CALayer]?)
+    func isLifted(_ element: Element) -> Bool
 }
 
-extension LoomView: LoomRowMotionHost {
+extension LoomMacPageView: LoomMovingRows {
+    package func rect(of element: Element) -> CGRect { element.frame }
+    package func nativeView(for element: Element) -> LoomPlatformView? { nil }
+    package func rowImage(of layers: [CALayer], in frame: CGRect, relativeTo root: CALayer) -> CGImage? {
+        LoomLayerSnapshot.image(of: layers, in: frame, relativeTo: root, scale: root.contentsScale)
+    }
+    func isLifted(_: Element) -> Bool { false }
+    private func natives(in target: Value) -> [CALayer] {
+        guard !slots.mounts.isEmpty, var inside = session.handle?.observe([.string("mediaInside"), target]) else { return [] }
+        var layers: [CALayer] = []
+        while let key = inside.integer(8) {
+            if let mount = slots.mounts[key], mount.pin == 0, let layer = (mount.element.renderObject as? LoomNativeControl)?.view.layer { layers.append(layer) }
+        }
+        return layers
+    }
+    var movingScroll: LoomMovingScroll? {
+        guard let page = session.handle, let scroll = LoomPageScroll(page), var reply = page.observe([.string("scrollInstance"), .null]), let instance = reply.count(),
+              var place = page.observe([.string("scrollFrame"), .int(instance), .null, .double(0)]), let frame = place.rect() else { return nil }
+        let element = Element.hostedLeaf(kind: .scroll, style: Style(), font: FontSpec(), foreground: nil, size: frame.size)
+        element.adoptSlot(frame, under: nil)
+        return (scroll.identity, element, display.layers(page: page.id, node: .max, ordinal: UInt32(instance)), natives(in: .int(Int(truncatingIfNeeded: scroll.identity))), scroll.rowMotionOrigin)
+    }
+    func layers(of rows: [Element]) -> (Element) -> (drawn: [CALayer]?, natives: [CALayer]?) {
+        { [self] row in
+            guard let page = session.handle, let row = row.renderObject as? LoomRowReference, var target = page.observe([.string("namedLayer"), .list(row.handle)]),
+                  let key = target.integer(8), let node = target.integer(4), let ordinal = target.integer(4) else { return (nil, nil) }
+            return (pins?.layers[key].map { [$0] } ?? display.layers(page: page.id, node: UInt32(node), ordinal: UInt32(ordinal)), natives(in: .int(Int(truncatingIfNeeded: key))))
+        }
+    }
+}
+
+extension LoomView: LoomMovingRows {
+    var movingScroll: LoomMovingScroll? {
+        guard rustDeferredLayout, let scroll = firstScroll(), scroll.anchorsBottom else { return nil }
+        return (ObjectIdentifier(scroll), scroll, scrollContentLayers(of: scroll), nil, scroll.rowMotionOrigin)
+    }
+    func layers(of rows: [Element]) -> (Element) -> (drawn: [CALayer]?, natives: [CALayer]?) {
+        let shown = rustPage?.layers(of: rows)
+        return { (self.captureLayers(of: $0, in: shown), nil) }
+    }
     func captureLayers(of element: Element, in batch: [ObjectIdentifier: [CALayer]]? = nil) -> [CALayer]? {
         guard let page = rustPage, page.isLive else { return nil }
         return (batch ?? page.layers(of: [element]))[ObjectIdentifier(element)] ?? page.layers(id: element.style.id)
@@ -18,13 +61,21 @@ extension LoomView: LoomRowMotionHost {
 }
 
 public extension LoomRowMotion {
-    func begin(view: LoomView?, removing: Set<AnyHashable> = [], reshaping: Set<AnyHashable> = [], rows: () -> [AnyHashable: Element]) {
+    func begin(view: (any LoomPageView)?, removing: Set<AnyHashable> = [], reshaping: Set<AnyHashable> = [], rows: () -> [AnyHashable: Element]) {
+        guard let view = view as? any LoomMovingRows else { return begin(view: LoomView?.none, removing: removing, reshaping: reshaping) { _, _ in [:] } }
+        begin(view, removing, reshaping, rows)
+    }
+    private func begin<Host: LoomMovingRows>(_ view: Host, _ removing: Set<AnyHashable>, _ reshaping: Set<AnyHashable>, _ rows: () -> [AnyHashable: Element]) {
         begin(view: view, removing: removing, reshaping: reshaping) { view, root in
             Self.targets(rows, in: view, root: root, presented: true, keys: reshaping.isEmpty ? removing : nil)
         }
     }
 
-    func end(_ motion: LoomRowMotionPlan, view: LoomView?, rows: () -> [AnyHashable: Element]) {
+    func end(_ motion: LoomRowMotionPlan, view: (any LoomPageView)?, rows: () -> [AnyHashable: Element]) {
+        guard let view = view as? any LoomMovingRows else { return end(motion, view: LoomView?.none) { _, _ in [:] } }
+        end(motion, view, rows)
+    }
+    private func end<Host: LoomMovingRows>(_ motion: LoomRowMotionPlan, _ view: Host, _ rows: () -> [AnyHashable: Element]) {
         end(motion, view: view) { view, root in
             Self.targets(rows, in: view, root: root, presented: false, keys: motion.resizes ? nil : motion.fadeIn.union(motion.enterOffset.keys),
                          slide: motion.slides && !motion.resizes && !motion.follows)
@@ -35,27 +86,27 @@ public extension LoomRowMotion {
         cancelEntrance(of: element, in: view, shownBy: view.captureLayers(of: element))
     }
 
-    private static func targets(_ rows: () -> [AnyHashable: Element], in view: LoomView, root: CALayer, presented: Bool, keys: @autoclosure () -> Set<AnyHashable>?, slide: Bool = true) -> [AnyHashable: Target] {
+    private static func targets(_ rows: () -> [AnyHashable: Element], in view: some LoomMovingRows, root: CALayer, presented: Bool, keys: @autoclosure () -> Set<AnyHashable>?, slide: Bool = true) -> [AnyHashable: Target] {
         var targets: [AnyHashable: Target] = [:]
         var wanted: Set<AnyHashable>?
-        if view.rustDeferredLayout, slide, let scroll = view.firstScroll(), scroll.anchorsBottom,
-           var content = drawnTarget(of: scroll, view: view, root: root, presented: presented, shownBy: view.scrollContentLayers(of: scroll)) {
+        if slide, let (id, scroll, layers, natives, origin) = view.movingScroll,
+           var content = drawnTarget(of: scroll, view: view, root: root, presented: presented, shownBy: layers, natives: natives) {
             (wanted, content.holdsRows) = (keys(), true)
             content.movesTogether = presented && wanted?.isEmpty == true
-            let origin = scroll.rowMotionOrigin
             content.frame.origin.y += origin
             if !presented, !view.rowPinFollowers.isEmpty {
                 content.followSlide = { slide in
                     for follower in view.rowPinFollowers { follower.view?.rowPins?.followRows(slide, at: origin) }
                 }
             }
-            targets[ObjectIdentifier(scroll)] = content
+            targets[id] = content
         }
         if wanted?.isEmpty == true { return targets }
         let selected = wanted.map { keys in rows().filter { keys.contains($0.key) } } ?? rows()
-        let shown = view.rustPage?.layers(of: Array(selected.values))
+        let layers = view.layers(of: Array(selected.values))
         for (key, element) in selected where !LoomRowMotionRuntimePlan.isRowLifted(element, isLifted: view.isLifted) {
-            targets[key] = drawnTarget(of: element, view: view, root: root, presented: presented, shownBy: view.captureLayers(of: element, in: shown))
+            let shown = layers(element)
+            targets[key] = drawnTarget(of: element, view: view, root: root, presented: presented, shownBy: shown.drawn, natives: shown.natives)
         }
         return targets
     }

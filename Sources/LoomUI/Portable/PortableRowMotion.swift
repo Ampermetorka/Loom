@@ -19,11 +19,11 @@ public final class LoomRowMotion {
 
     public var isActive: Bool { depth > 0 }
 
-    public func begin(view: LoomView?, removing: Set<AnyHashable> = [], reshaping: Set<AnyHashable> = [], rows: () -> [AnyHashable: Element]) {
+    public func begin(view: (any LoomPageView)?, removing: Set<AnyHashable> = [], reshaping: Set<AnyHashable> = [], rows: () -> [AnyHashable: Element]) {
         depth += 1
         guard depth == 1 else { return }
         forget()
-        guard let view, view.window != nil else { return }
+        guard let view = view as? LoomView, view.window != nil else { return }
         LoomHostMotion.timeline.advance(to: LoomHostMotion.now())
         let rows = rows().filter { !LoomRowMotionRuntimePlan.isRowLifted($0.value, isLifted: view.isLifted) }
         captured = Dictionary(uniqueKeysWithValues: rows.map { id, row in (id, view.rowCapture(of: row, reshapes: reshaping.contains(id))) })
@@ -35,13 +35,13 @@ public final class LoomRowMotion {
         }
     }
 
-    public func end(_ motion: LoomRowMotionPlan, view: LoomView?, rows: () -> [AnyHashable: Element]) {
+    public func end(_ motion: LoomRowMotionPlan, view: (any LoomPageView)?, rows: () -> [AnyHashable: Element]) {
         pending.merge(motion)
         depth -= 1
         guard depth == 0 else { return }
         defer { forget() }
         let motion = pending, hasFading = !fading.isEmpty || LoomHostMotion.now() < drawnGhostUntil
-        guard LoomRowMotionRuntimePlan.shouldRunEnd(hasMotion: !motion.isEmpty, hasFading: hasFading, rescaling: false), let view, view.window != nil else { return }
+        guard LoomRowMotionRuntimePlan.shouldRunEnd(hasMotion: !motion.isEmpty, hasFading: hasFading, rescaling: false), let view = view as? LoomView, view.window != nil else { return }
         let rows = rows().filter { !LoomRowMotionRuntimePlan.isRowLifted($0.value, isLifted: view.isLifted) }, surface = view.surface
         surface.removeGhosts(Set(rows.keys))
         for id in rows.keys { fading.removeValue(forKey: id)?.removeFromSuperlayer() }
@@ -176,9 +176,11 @@ public extension LoomView {
     func holdRowPins() { surface.holdRowPins() }
     func releaseRowPins(_ policy: LoomRowMotionPolicy?) { surface.releaseRowPins(duration: policy?.duration ?? 0, timing: .named(policy?.preset ?? "easeOut")) }
 
+}
+
+public extension LoomPageView {
     func slideViewport(by offset: CGFloat, duration: Double, timing: LoomTiming) {
-        guard offset != 0 else { return }
-        slideOn(by: offset, duration, timing)
+        if offset != 0 { (self as? LoomView)?.slideOn(by: offset, duration, timing) }
     }
 }
 

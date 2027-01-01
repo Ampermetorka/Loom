@@ -530,6 +530,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     package func notifyThemeListeners() { themeListeners.notify() }
     package weak var scaleController: LoomWindowScale?
     package var isRescaling: Bool { get { renderer.rescaling } set { renderer.rescaling = newValue } }
+    package var renderMargins: (create: CGFloat, keep: CGFloat) = (0, 0)
     package private(set) var renderPasses = 0
     package var isCommitted: Bool { renderPasses > 0 }
     package func prepareScale(_ metrics: LoomInterfaceScale) -> Bool {

@@ -144,10 +144,10 @@ final class RowPinsTests: LoomUITestCase {
         }
     }
 
-    private func directPins(_ pins: String, media: LoomNativeControlFactory? = nil, over direct: Bool = false) throws -> (list: any LoomRowPinSource, pins: LoomMacPageView, page: LoomApplicationPage) {
+    private func directPins(_ pins: String, media: LoomNativeControlFactory? = nil, over direct: Bool = false, list source: String? = nil) throws -> (list: any LoomRowPinSource, pins: LoomMacPageView, page: LoomApplicationPage) {
         let frame = CGRect(x: 0, y: 0, width: 200, height: 300), window = makeWindow(frame: frame)
         windows.append(window)
-        let rows = try Self.fixture("row-pin-source-list").replacingOccurrences(of: "__rows__", with: "40")
+        let rows = try source ?? Self.fixture("row-pin-source-list").replacingOccurrences(of: "__rows__", with: "40")
         let pages = try [(rows, direct), (Self.fixture(pins), true)].map { text, direct in
             var context = LoomUIContext(theme: .light, localize: { $0 })
             context.platform.directPage = direct ? nil : "off"
@@ -167,6 +167,51 @@ final class RowPinsTests: LoomUITestCase {
     private func scroll(_ list: any LoomPageView, to offset: Int) {
         list.scrollPage(to: CGFloat(offset), animated: false)
         list.updateNow()
+    }
+
+    private final class MovingList: LoomListHost {
+        let root: any LoomPageView
+        var count = 40
+        var rows: [AnyHashable: Element] { (0 ..< count).reduce(into: [:]) { $0[$1] = realizedRowElement(key: $1, forMotion: true) } }
+        init(_ root: any LoomPageView) { self.root = root }
+        func rowLocation(key: Int) -> (index: Int, count: Int, id: String)? { (key, count, "r\(key)") }
+    }
+
+    func testAnInsertedRowSlidesTheListAndItsPinsOnBothPages() throws {
+        for direct in [false, true] {
+            let (page, pins, _) = try directPins("row-pin-held-headers", over: direct, list: """
+                state rows = range(40)
+                ScrollView(anchor: .bottom) { List(spacing: 0) {
+                    for row in rows key row { Rect().fill(.accent).frame(height: 25).fillWidth().id("r\\(row)") }
+                } }.fillWidth().fillHeight()
+                """)
+            let list = MovingList(page), motion = LoomRowMotion(policy: .init(document: try LoomCompiler.compile(Self.fixture("row-motion-policy")))), moving = try XCTUnwrap(page as? any LoomMovingRows)
+            let header = try XCTUnwrap(pins.attachmentLayer(id: "d3"))
+            func top(_ layer: CALayer) -> CGFloat { layer.convert(layer.bounds, to: pins.layer).minY }
+            XCTAssertEqual(list.realizedRowRect(key: 30)?.minY, 50)
+            XCTAssertEqual(top(header), 50)
+            pins.holdRowPins()
+            motion.begin(view: page) { list.rows }
+            list.count = 41
+            page.rowSession?.set("rows", .list((0 ..< 41).map { .int($0) }))
+            page.updateNow()
+            motion.end(LoomRowMotionPlan(slides: true, fadeIn: [40]), view: page) { list.rows }
+            pins.releaseRowPins(duration: 0.2)
+            XCTAssertEqual(list.realizedRowRect(key: 30)?.minY, 25)
+            let content = try XCTUnwrap(moving.movingScroll?.layers)
+            XCTAssertFalse(content.isEmpty, "\(direct)")
+            for layer in content {
+                let slide = layer.animation(forKey: LoomRowMotion.positionKey) as? CABasicAnimation
+                XCTAssertEqual((slide?.fromValue as? NSValue)?.pointValue.y, 25, "\(direct)")
+            }
+            let added = try XCTUnwrap(list.realizedRowElement(key: 40, forMotion: true))
+            let shown = try XCTUnwrap(moving.layers(of: [added])(added).drawn)
+            XCTAssertFalse(shown.isEmpty, "\(direct)")
+            XCTAssertTrue(shown.allSatisfy { $0.animation(forKey: LoomRowMotion.fadeKey) != nil }, "\(direct)")
+            XCTAssertEqual(top(header), 25)
+            let carried = (header.animationKeys() ?? []).compactMap { header.animation(forKey: $0) as? CABasicAnimation }.first
+            XCTAssertEqual((carried?.fromValue as? NSValue)?.pointValue.y, 25, "\(direct) \(header.animationKeys() ?? [])")
+        }
     }
 
     func testDirectHeaderFollowsTheHistoryListAndReceivesClicks() throws {

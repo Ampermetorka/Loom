@@ -104,8 +104,8 @@ public enum LoomLayerConceal {
     }
 }
 
-extension LoomView {
-    public static let viewportSlidePrefix = "loom.viewportSlide."
+extension LoomPageView {
+    public static var viewportSlidePrefix: String { "loom.viewportSlide." }
 
     public func slideViewport(by offset: CGFloat, duration: Double, timing: CAMediaTimingFunction) {
         guard offset != 0, let layer else { return }

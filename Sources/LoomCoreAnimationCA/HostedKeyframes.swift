@@ -630,9 +630,9 @@ public final class LoomRowMotion {
         return node === root ? nil : node
     }
 
-    public static func drawnTarget(of element: Element, view: some LoomRowMotionHost, root: CALayer, presented: Bool, shownBy shown: [CALayer]? = nil) -> Target? {
+    public static func drawnTarget(of element: Element, view: some LoomRowMotionHost, root: CALayer, presented: Bool, shownBy shown: [CALayer]? = nil, natives hosted: [CALayer]? = nil) -> Target? {
         let layers = shown ?? renderLayers(in: element)
-        let natives = nativeLayers(in: element, view: view, rowLayers: layers)
+        let natives = hosted ?? nativeLayers(in: element, view: view, rowLayers: layers)
         let rowLayer = shown == nil ? element.renderObject as? CALayer : nil
         var frame = rowLayer.flatMap { Self.frame(of: $0, presented: presented, in: root) } ?? view.rect(of: element)
         var isClipping = false
