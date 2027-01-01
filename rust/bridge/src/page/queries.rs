@@ -7591,6 +7591,170 @@ fn a_page_stretches_its_strip_from_the_events_delta_and_phases() {
 }
 
 #[test]
+fn the_host_applies_a_strip_stretch_to_its_presented_content() {
+    use super::stage::{Stage, Reply};
+    use loom_render::{list::Surface as PaintSurface, scene_drawing::SceneDrawing, software};
+    let mut stage = Stage::open(r#"ScrollView {
+        VStack(spacing: 0) {
+            Rect().frame(height: 300).fillWidth()
+            ScrollView(.horizontal, wheel: "horizontal") {
+                for i in range(12) key i { Rect().frame(width: 90, height: 74).background(.card).id("t\(i)") }
+            }.id("strip").elastic("leading")
+            Rect().frame(height: 400).fillWidth()
+        }
+    }"#);
+    stage.size = [300., 400.];
+    stage.wear(&[("card", [0.2, 0.4, 1., 1.])]);
+    stage.draw(0., &[]);
+    let rect = |id| Reply(&query(id, &[Input::Text("drawnFrame"), Input::Text("t0")]).unwrap()).number();
+    let initial_x = rect(stage.id);
+    let alpha = |stage: &Stage, x: usize| stage.page(|live| {
+        let snapshot = live.page.snapshot().unwrap();
+        let scene = snapshot.display.drawing().unwrap();
+        let frame = loom_runtime::model::Frame { width: 300., height: 400., ..Default::default() };
+        let drawing = SceneDrawing::new(scene, frame, &(), snapshot.display).unwrap();
+        let surface = PaintSurface { width: 300., height: 400., scale: 1., effects: true };
+        let image = software::paint(surface, drawing.list(), &drawing.content).unwrap();
+        image.bgra()[(330 * 300 + x) * 4 + 3]
+    });
+    assert_eq!(alpha(&stage, 0), 255);
+    for (index, delta) in [-30., 30., 100., 100., 100., 100.].into_iter().enumerate() {
+        let phase = if index == 0 { 1 } else { 4 };
+        let now = 1. + index as f64 * 0.02;
+        let reply = query(stage.id, &[
+            Input::Text("stripTurn"), Input::Double(150.), Input::Double(330.), Input::Null,
+            Input::Double(0.), Input::Int(phase), Input::Int(0),
+            Input::Double(delta), Input::Double(0.), Input::Bool(true), Input::Bool(false)
+        ]).unwrap();
+        assert_eq!(reply.len(), 5);
+        let offset = stage.offset("strip");
+        let (target, _) = strip_move(stage.id, &[
+            Input::Text("stripStretch"), Input::Bool(index != 0), Input::Double(offset),
+            Input::Double(2.), Input::Double(now), Input::Double(delta), Input::Double(now), Input::Int(phase)
+        ]).unwrap();
+        if target != stage.offset("strip") { stage.scroll("strip", target); }
+        stage.draw(now, &[]);
+        let actual = stage.offset("strip");
+        let x = rect(stage.id);
+        eprintln!("event={index}, delta={delta}, target={target}, offset={actual}, presented x={x}, initial x={initial_x}");
+        assert_eq!(actual, target, "the host's rendered strip keeps the motion answer");
+        assert_eq!(x, initial_x - target);
+        assert_eq!(alpha(&stage, 0), if target < 0. { 0 } else { 255 });
+        assert_eq!(alpha(&stage, 100), 255);
+    }
+    let held = stage.offset("strip");
+    assert!(held < -5.);
+    stage.draw(1.11, &[]);
+    assert_eq!(stage.offset("strip"), held);
+    assert_eq!(rect(stage.id), initial_x - held);
+    stage.size = [301., 400.];
+    stage.draw(1.115, &[]);
+    assert_eq!(stage.offset("strip"), held);
+    stage.size = [300., 400.];
+
+    assert_eq!(query(stage.id, &[Input::Text("stripRelease"), Input::Double(held), Input::Double(2.), Input::Double(1.12)]), Some(vec![1]));
+    for now in [1.17, 1.22, 1.32, 1.52, 2.12, 4.12] {
+        let (target, settling) = strip_move(stage.id, &[
+            Input::Text("stripSettle"), Input::Double(stage.offset("strip")), Input::Double(now),
+        ]).unwrap();
+        if target != stage.offset("strip") { stage.scroll("strip", target); }
+        stage.draw(now, &[]);
+        assert_eq!(stage.offset("strip"), target);
+        assert_eq!(rect(stage.id), initial_x - target);
+        if !settling { break; }
+    }
+    assert_eq!(stage.offset("strip"), 0.);
+    stage.scroll("strip", 1000.);
+    stage.draw(5., &[]);
+    assert_eq!(stage.offset("strip"), 780.); // the trailing edge is stiff
+    stage.scroll("strip", -100.);
+    stage.draw(6., &[]);
+    assert_eq!(stage.offset("strip"), 0.); // ordinary host scrolls remain clamped
+}
+
+#[cfg(test)]
+fn offered_strip_pull(stage: &super::stage::Stage, y: f64, offset: f64, now: f64) -> f64 {
+    let reply = query(stage.id, &[
+        Input::Text("stripTurn"), Input::Double(80.), Input::Double(y), Input::Null,
+        Input::Double(0.), Input::Int(1), Input::Int(0),
+        Input::Double(100.), Input::Double(0.), Input::Bool(true), Input::Bool(false),
+    ]).unwrap();
+    assert_eq!(reply.len(), 5);
+    strip_move(stage.id, &[
+        Input::Text("stripStretch"), Input::Bool(false), Input::Double(offset),
+        Input::Double(2.), Input::Double(now), Input::Double(100.), Input::Double(now), Input::Int(1),
+    ]).unwrap().0
+}
+
+#[test]
+fn an_offered_strip_stretch_is_only_for_its_matching_host_delta() {
+    use super::stage::Stage;
+    let mut stage = Stage::ready(r#"VStack(spacing: 0) {
+        ScrollView(.horizontal) { Rect().frame(width: 800, height: 80) }.elastic(true).id("strip")
+        ScrollView(.horizontal) { Rect().frame(width: 800, height: 80) }.elastic(true).id("other")
+    }"#);
+    let answer = offered_strip_pull(&stage, 30., 0., 1.);
+    assert!(answer < 0.);
+    stage.scroll("other", answer);
+    stage.draw(1., &[]);
+    assert_eq!(stage.offset("other"), 0.);
+    stage.scroll("strip", answer);
+    stage.draw(1.1, &[]);
+    assert_eq!(stage.offset("strip"), 0.); // a previous render discarded the offer
+
+    let answer = offered_strip_pull(&stage, 30., 0., 2.);
+    stage.scroll("strip", answer * 2.);
+    stage.draw(2., &[]);
+    assert_eq!(stage.offset("strip"), 0.); // a different delta cannot use the offer
+    stage.scroll("strip", answer);
+    stage.draw(2.1, &[]);
+    assert_eq!(stage.offset("strip"), 0.);
+
+    let answer = offered_strip_pull(&stage, 30., -1000., 3.);
+    assert!(answer < 0.);
+    stage.scroll("strip", answer);
+    stage.draw(3., &[]);
+    assert_eq!(stage.offset("strip"), 0.); // a fabricated starting offset is not accepted
+
+    let answer = offered_strip_pull(&stage, 30., 0., 4.);
+    stage.scroll("other", answer);
+    stage.scroll("strip", answer);
+    stage.draw(4., &[]);
+    assert_eq!(stage.offset("other"), 0.);
+    assert_eq!(stage.offset("strip"), answer);
+    stage.scroll("strip", answer * 2.);
+    stage.draw(4.1, &[]);
+    assert_eq!(stage.offset("strip"), 0.); // the matching answer was consumed once
+}
+
+#[test]
+fn a_strip_stretch_cannot_move_a_replacement_or_stiff_strip_or_pager() {
+    use super::stage::Stage;
+    let mut stage = Stage::ready(r#"state replacement = 0
+        VStack(spacing: 0) {
+            for i in [replacement] key i {
+                ScrollView(.horizontal) { Rect().frame(width: 800, height: 80) }.elastic(true).id("strip")
+            }
+            ScrollView(.horizontal) { Rect().frame(width: 800, height: 80) }.id("stiff")
+        }"#);
+    let original = stage.identity("strip");
+    let answer = offered_strip_pull(&stage, 30., 0., 1.);
+    stage.draw(1., &[("replacement", Input::Int(1))]);
+    assert_ne!(stage.identity("strip"), original);
+    stage.scroll("strip", answer);
+    stage.scroll("stiff", answer);
+    stage.draw(1.1, &[]);
+    assert_eq!(stage.offset("strip"), 0.);
+    assert_eq!(stage.offset("stiff"), 0.);
+
+    let mut pager = Stage::ready(r#"state page = 0
+        Pager(selection: $page) { Rect(); Rect() }.frame(width: 200, height: 200).id("pager")"#);
+    pager.scroll("pager", answer);
+    pager.draw(1., &[]);
+    assert_eq!(pager.offset("pager"), 0.);
+}
+
+#[test]
 fn segment_wheel_replay_does_not_buffer_the_trackpad_again_in_a_strip() {
     let id = strip_page(".stripWheel()");
     assert_eq!(strip_turn(id, 1, 0, (0., 0.), true), (CLEAR | RESET, false));

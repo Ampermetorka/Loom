@@ -14,7 +14,7 @@ use crate::{
         page::ControlPage,
         segments_wheel::{Route as SegmentRoute, SegmentStep, SegmentsWheel, WheelEvent},
         scroll::ScrollPosition,
-        stretch::{Policy, Stretch, Strip, StripTurn, StripWheel, Tick, edges, overscroll},
+        stretch::{Policy, Stretch, Strip, StripTurn, StripWheel, Tick, edges, held, overscroll},
     },
     display::{Display, Exits, FoundMark, Grid, Sign},
     document::decode,
@@ -305,6 +305,7 @@ pub struct Page<'doc> {
     strip_wheel: StripWheel,
     turned_strip: Option<InstanceId>,
     strip_stretch: Stretch,
+    strip_move: Option<(InstanceId, f64, f64)>,
     navigation: navigation::Navigations,
     host_focus: Option<InstanceId>,
     follows_pointer: bool,
@@ -739,6 +740,7 @@ impl<'doc> Page<'doc> {
             strip_wheel: StripWheel::default(),
             turned_strip: None,
             strip_stretch: Stretch::default(),
+            strip_move: None,
             navigation: Default::default(),
             host_focus: None,
             follows_pointer: false,
@@ -3568,6 +3570,7 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn route_strip_wheel(&mut self, point: Point, slide: Option<Scroll>, event: WheelEvent, precise: bool, replayed: bool) -> Result<StripTurn> {
+        self.strip_move = None;
         let mut wheel = std::mem::take(&mut self.strip_wheel);
         let hit = if wheel.needs_target(event.phase, event.momentum) {
             self.wheel_hit(Some(point), true, false, slide)?
@@ -3614,25 +3617,62 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn stretch_strip(&mut self, event: Tick, offset: f64, scale: f64, continuing: bool) -> Option<(f64, bool)> {
+        self.strip_move = None;
         let track = self.strip_track().filter(|t| t.bounces_at_start || t.bounces_at_end)?;
         if !continuing {
             self.strip_stretch.reset();
         }
         let next = self.strip_stretch.offset(event, offset, track, scale);
+        self.remember_strip_move(offset, next, track);
         Some((next, self.strip_stretch.settling.is_some()))
     }
 
     pub fn release_strip(&mut self, offset: f64, scale: f64, now: f64) -> Option<bool> {
+        self.strip_move = None;
         let track = self.strip_track()?;
         self.strip_stretch.release(offset, track, scale, now);
         Some(self.strip_stretch.settling.is_some())
     }
 
     pub fn settle_strip(&mut self, offset: f64, now: f64) -> Option<(f64, bool)> {
+        self.strip_move = None;
         let track = self.strip_track()?;
         self.strip_stretch.follow(track, overscroll(offset, track.furthest));
         let next = self.strip_stretch.settled_offset(now)?;
+        self.remember_strip_move(offset, next, track);
         Some((next, self.strip_stretch.settling.is_some()))
+    }
+
+    // Only the offset this page just computed for its strip may cross an elastic edge.
+    // The host applies that answer in the next render, as an ordinary scroll delta.
+    fn remember_strip_move(&mut self, from: f64, to: f64, track: Edges) {
+        if from == to || !from.is_finite() || !to.is_finite()
+            || overscroll(from, track.furthest) == 0. && overscroll(to, track.furthest) == 0. {
+            return;
+        }
+        let Some(id) = self.turned_strip else { return };
+        let Some(e) = self.layout.live(id) else { return };
+        let tree = &self.layout.layout.tree;
+        if tree.n(e).kind == Kind::HScroll && !tree.is_pager(e) && tree.offset(e).x == from {
+            self.strip_move = Some((id, from, to));
+        }
+    }
+
+    fn apply_strip_move(&mut self, e: u32, distance: f64, (id, from, to): (InstanceId, f64, f64)) -> Option<bool> {
+        let tree = &self.layout.layout.tree;
+        if tree.n(e).kind != Kind::HScroll || tree.is_pager(e)
+            || self.layout.identity(e) != id || self.turned_strip != Some(id)
+            || tree.offset(e).x != from || distance != to - from
+            || self.session.instances().get(self.layout.instance(e)? as usize)?.identity != id
+            || self.layout.is_hidden(e) {
+            return None;
+        }
+        let track = self.strip_track()?;
+        if held(track, to) != to { return None; }
+        let state = self.layout.layout.tree.own_scroll(e);
+        state.offset.x = to;
+        state.elastic = overscroll(to, track.furthest) != 0.;
+        Some(true)
     }
 
     fn turn_segment_wheel(&mut self, id: u64, x: f64, y: f64, shift: bool) -> Option<bool> {
@@ -6310,6 +6350,7 @@ impl<'doc> Page<'doc> {
             state.edit_menus.follow(surface.now, surface.reduces_motion || surface.capturing);
         }
         self.validate_scrolls(scrolls)?;
+        let mut strip_move = self.strip_move.take();
         let captured = self
             .interaction
             .as_ref()
@@ -6384,7 +6425,17 @@ impl<'doc> Page<'doc> {
                 self.slides.stop(self.layout.identity(e));
                 distance += target - self.layout.layout.tree.offset(e).x;
             }
-            let moved = self.layout.follow_scroll(e, distance);
+            let stretch = strip_move.filter(|&(id, _, _)| self.layout.identity(e) == id)
+                .and_then(|_| strip_move.take())
+                .and_then(|motion| self.apply_strip_move(e, distance, motion));
+            let moved = stretch.unwrap_or_else(|| {
+                let moved = self.layout.follow_scroll(e, distance);
+                let tree = &mut self.layout.layout.tree;
+                if tree.n(e).kind == Kind::HScroll && tree.scroll(e).is_some_and(|s| s.elastic) {
+                    tree.own_scroll(e).elastic = false;
+                }
+                moved
+            });
             if let Some(native) = &mut self.native {
                 let tree = &self.layout.layout.tree;
                 native.followed(self.layout.identity(e), tree.offset(e).y, tree.max_offset(e));
