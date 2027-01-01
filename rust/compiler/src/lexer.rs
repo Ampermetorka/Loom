@@ -648,6 +648,10 @@ impl<'a> Lexer<'a> {
                     let message = format!("an invisible character ({code}) is here, often from pasted text: delete it");
                     return Err(self.error(message, loc));
                 }
+                "'" | "`" if self.source[self.i + 1..].lines().next().is_some_and(|line| line.contains(c)) => {
+                    let message = format!("unexpected character '{c}': write text in double quotes, as \"text\"");
+                    return Err(self.error(message, loc));
+                }
                 _ => return Err(self.error(format!("unexpected character '{c}'"), loc)),
             };
             self.i += matched.len();

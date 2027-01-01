@@ -291,6 +291,19 @@ impl Parser {
         CompileError::new(message, loc.line, loc.column)
     }
 
+    fn no_expression(&self) -> &'static str {
+        let before = self.p.checked_sub(1).and_then(|p| self.tokens.get(p)).map(|t| &t.kind);
+        match before {
+            Some(TokenKind::Symbol(x)) if *x == "==" && self.is_symbol("=") => {
+                "write == to compare; === is not an operator here"
+            }
+            Some(TokenKind::Symbol(x)) if *x == "!=" && self.is_symbol("=") => {
+                "write != to compare; !== is not an operator here"
+            }
+            _ => "expected an expression",
+        }
+    }
+
     fn error_at(message: impl Into<String>, loc: Location) -> CompileError {
         CompileError::new(message, loc.line, loc.column)
     }
@@ -2024,7 +2037,7 @@ impl Parser {
                 self.spread_record("}", l)
             }
             TokenKind::Symbol("[") => self.list_or_record(l),
-            _ => Err(self.error("expected an expression")),
+            _ => Err(self.error(self.no_expression())),
         }
     }
 
