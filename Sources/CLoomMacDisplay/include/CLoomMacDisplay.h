@@ -51,7 +51,6 @@ typedef struct { double distance; uint64_t revision; uint32_t scroll; bool slid,
 - (instancetype)initWithRoot:(CALayer *)root NS_SWIFT_NAME(init(root:));
 - (instancetype)initWithRoot:(CALayer *)root enabled:(BOOL)enabled NS_SWIFT_NAME(init(root:enabled:));
 - (instancetype)init NS_UNAVAILABLE;
-@property (nonatomic, copy, nullable) uint64_t (^decodedPicture)(NSString *name);
 @property (nonatomic, copy, nullable) void (^sceneModel)(NSString *name, void (^complete)(NSData *_Nullable payload));
 @property (nonatomic, copy, nullable) void (^sceneChanged)(void);
 @property (nonatomic, copy, nullable) void (^maskImage)(NSString *name, void (NS_NOESCAPE ^use)(CGImageRef image));

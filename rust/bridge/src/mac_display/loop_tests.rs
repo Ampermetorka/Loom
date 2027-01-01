@@ -314,6 +314,31 @@ fn a_checkbox_sends_the_two_images_and_the_target_to_the_compositor() {
 }
 
 #[test]
+fn a_fitted_path_is_sent_with_the_place_core_graphics_gave_it() {
+    use loom_vectors::geometry::{Rect, Transform};
+    let sent = |path: &str| {
+        let style = Style { kind: 20, flags: 1 | 4, frame: [7., 9., 40., 20.], ..Style::default() };
+        let node = Node { style, path: super::mac_path_rows(path.into()).unwrap(), ..Node::default() };
+        extern "C" fn keep(to: usize, _: u32, _: u64, _: u64, _: u32, style: &Style, _: *const u8, _: usize, _: *const u64, _: usize) -> bool {
+            SENT.with_borrow_mut(|sent| sent.push((to, style.args[5], style.inner)));
+            true
+        }
+        thread_local! { static SENT: std::cell::RefCell<Vec<(usize, f64, [f64; 2])>> = const { std::cell::RefCell::new(Vec::new()) }; }
+        for event in [2, 8] { assert!(super::send(keep, event as usize, event, 1, &node)); }
+        SENT.take()
+    };
+    let wanted = |x, y, width, height| {
+        let fit = Transform::fit(Rect { x, y, width, height }, 40., 20.);
+        [(2, fit.a, [fit.tx, fit.ty]), (8, 0., [0.; 2])]
+    };
+    assert_eq!(sent("M1 2L5 6M50 60"), wanted(1., 2., 49., 58.));
+    assert_eq!(sent("M1 2L5 6M50 60C70 10 90 100 60.3 61.7"), wanted(1., 2., 74.37445918782204, 69.482073763344658));
+    assert_eq!(sent("M1 2L5 6M50 60C70 10 90 100 60.3 61.7ZM-9 -9M0 0L1 1"), wanted(0., 0., 75.37445918782204, 71.482073763344658));
+    assert_eq!(sent("M3 3L9 9ZL1 20"), wanted(1., 3., 8., 17.));
+    assert_eq!(sent(""), [(2, 1., [0.; 2]), (8, 0., [0.; 2])]);
+}
+
+#[test]
 fn a_fitted_svg_becomes_compositor_paths_without_a_host_resource() {
     let page = motion_tests::test_page(
         r##"VStack { Svg("""<svg viewBox="0 0 10 10"><path d="M1 2L8 2L4 7Z" fill="#ff0000"/><path d="M1 9H9" fill="none" stroke="#ffffff" stroke-width="1"/></svg>""").frame(width: 40, height: 20) }"##,

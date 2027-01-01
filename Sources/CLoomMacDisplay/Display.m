@@ -18,15 +18,8 @@ extern uint64_t loom_ca_last(uint64_t,uint64_t,uint32_t) __attribute__((weak_imp
 extern uint64_t loom_ca_letters(uint64_t,uint64_t,uint32_t,uint32_t) __attribute__((weak_import));
 extern bool loom_bridge_free(uint64_t) __attribute__((weak_import));
 
-typedef struct { size_t count; double first[4]; } PatternFit;
-extern PatternFit loom_ca_pattern_fit(double,double,size_t,size_t,uint32_t) __attribute__((weak_import));
-
-typedef struct { double scale, x, y; } Placement;
-extern Placement loom_ca_path_fit(double,double,double,double,double,double) __attribute__((weak_import));
-
-typedef struct { size_t width, height; double center[4]; uint32_t sliced; } BitmapInfo;
-extern BitmapInfo loom_ca_bitmap_info(uint64_t,uint64_t,uint32_t,size_t,size_t) __attribute__((weak_import));
-extern bool loom_bridge_read(uint64_t,uint8_t *,size_t) __attribute__((weak_import));
+typedef struct { size_t count; double place[4]; bool stretches; } PictureFit;
+extern PictureFit loom_ca_picture_fit(uint64_t,const LayerStyle *,size_t,size_t) __attribute__((weak_import));
 
 static CGColorSpaceRef srgbSpace(void) {
     static CGColorSpaceRef space;
@@ -111,25 +104,12 @@ static CGImageRef bgraImage(NSData *data, size_t width, size_t height) {
     return image;
 }
 
-static CALayer *imageLayer(CGImageRef image, BitmapInfo b, CGFloat assetScale) {
+static CALayer *imageLayer(CGImageRef image, PictureFit fit, CGFloat assetScale) {
     CALayer *layer = CALayer.layer;
     layer.contents = (__bridge id)image;
-    if (b.sliced) layer.contentsScale = assetScale;
-    layer.contentsGravity = b.sliced ? kCAGravityResize : kCAGravityResizeAspect;
-    layer.contentsCenter = CGRectMake(b.center[0],b.center[1],b.center[2],b.center[3]);
-    return layer;
-}
-
-static CALayer *decodedLayer(uint64_t handle, uint64_t page, uint32_t element, CGFloat assetScale) {
-    if (!handle || !loom_ca_bitmap_info || !loom_bridge_read) return nil;
-    BitmapInfo b = loom_ca_bitmap_info(handle,page,element,0,0);
-    if (!b.width || !b.height || b.width > SIZE_MAX / 4 / b.height) return nil;
-    NSMutableData *data = [NSMutableData dataWithLength:b.width * b.height * 4];
-    if (!loom_bridge_read(handle,data.mutableBytes,data.length)) return nil;
-    CGImageRef image = bgraImage(data,b.width,b.height);
-    if (!image) return nil;
-    CALayer *layer = imageLayer(image,b,assetScale);
-    CGImageRelease(image);
+    if (fit.stretches) layer.contentsScale = assetScale;
+    layer.contentsGravity = fit.stretches ? kCAGravityResize : kCAGravityResizeAspect;
+    layer.contentsCenter = CGRectMake(fit.place[0],fit.place[1],fit.place[2],fit.place[3]);
     return layer;
 }
 
@@ -825,11 +805,11 @@ static const uint32_t wallpaperPattern = 42;
 static const uint32_t rowPinned = 43;
 static const uint32_t pinScroll = 52;
 static const uint32_t particleImage = 45;
-static CGPathRef displayPath(const LayerStyle *s, const uint8_t *bytes, size_t length, NSMutableArray **outDash) {
+static CGPathRef displayPath(const LayerStyle *s, const uint8_t *bytes, size_t length, const CGAffineTransform *fit, NSMutableArray **outDash) {
     const double (*rows)[7] = (const double (*)[7])bytes;
     if (length == sizeof(*rows) && rows[0][0] == 8) {
         const double *p = rows[0];
-        return CGPathCreateWithRoundedRect(CGRectMake(p[1],p[2],p[3],p[4]),p[5],p[6],NULL);
+        return CGPathCreateWithRoundedRect(CGRectMake(p[1],p[2],p[3],p[4]),p[5],p[6],fit);
     }
     CGMutablePathRef path = CGPathCreateMutable();
     CGMutablePathRef outline = NULL;
@@ -838,12 +818,12 @@ static CGPathRef displayPath(const LayerStyle *s, const uint8_t *bytes, size_t l
         const double *p = rows[i];
         if (p[0] == 7) break;
         switch ((unsigned)p[0]) {
-            case 0: CGPathMoveToPoint(path,NULL,p[1],p[2]); break;
-            case 1: CGPathAddLineToPoint(path,NULL,p[1],p[2]); break;
-            case 2: CGPathAddQuadCurveToPoint(path,NULL,p[1],p[2],p[3],p[4]); break;
-            case 3: CGPathAddCurveToPoint(path,NULL,p[1],p[2],p[3],p[4],p[5],p[6]); break;
+            case 0: CGPathMoveToPoint(path,fit,p[1],p[2]); break;
+            case 1: CGPathAddLineToPoint(path,fit,p[1],p[2]); break;
+            case 2: CGPathAddQuadCurveToPoint(path,fit,p[1],p[2],p[3],p[4]); break;
+            case 3: CGPathAddCurveToPoint(path,fit,p[1],p[2],p[3],p[4],p[5],p[6]); break;
             case 4: CGPathCloseSubpath(path); break;
-            case 9: CGPathAddArc(path,NULL,p[1],p[2],p[3],p[4],p[5],p[6] != 0); break;
+            case 9: CGPathAddArc(path,fit,p[1],p[2],p[3],p[4],p[5],p[6] != 0); break;
             case 5: if (!dash) dash = [NSMutableArray new]; [dash addObject:@(p[1])]; break;
             case 6: {
                 if (!outline) outline = CGPathCreateMutable();
@@ -889,7 +869,7 @@ static CGImageRef rasterShape(const LayerStyle *s, const uint8_t *bytes, size_t 
     if (!ctx) return NULL;
     CGContextTranslateCTM(ctx, 0, ph);
     CGContextScaleCTM(ctx, pw / width, -ph / height);
-    CGPathRef path = displayPath(s, bytes, length, NULL);
+    CGPathRef path = displayPath(s, bytes, length, NULL, NULL);
     CGContextAddPath(ctx, path);
     CGPathRelease(path);
     BOOL fill = s->flags & 4, stroke = s->flags & 8, evenOdd = s->flags & 2;
@@ -1540,7 +1520,7 @@ static CAKeyframeAnimation *loopOf(LoomMacDisplay *display, CALayer *layer, NSSt
         [times addObject:@(row[1])];
         size_t extra = shape || clip || look[1] == 22 || look[1] == 9 || look[1] == 10 ? (size_t)row[2] : 0;
         if (shape) {
-            CGPathRef frame = displayPath(&(LayerStyle){0}, (const uint8_t *)rows[at + 1], extra * sizeof(*rows), NULL);
+            CGPathRef frame = displayPath(&(LayerStyle){0}, (const uint8_t *)rows[at + 1], extra * sizeof(*rows), NULL, NULL);
             [values addObject:CFBridgingRelease(frame)];
         } else if (look[1] == 22) {
             const double *a = rows[at + 1] + 1, *b = rows[at + 2] + 1, *c = rows[at + 3] + 1;
@@ -2403,17 +2383,11 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                     }
                     content = prepared;
                 }
-                if (!content && (mask || s->kind == LoomMacResourcePicture) && display.decodedPicture) {
-                    content = decodedLayer(display.decodedPicture(name),mask ? display->_presentingPage : 0,(uint32_t)s->args[0],s->args[1]);
-                }
-                if (!content && mask && display.maskImage && loom_ca_bitmap_info) {
+                if (!content && mask && display.maskImage && loom_ca_picture_fit) {
                     __block CALayer *maskPrepared = nil;
-                    uint64_t page = display->_presentingPage;
-                    uint32_t element = (uint32_t)s->args[0];
-                    CGFloat scale = s->args[1];
                     display.maskImage(name, ^(CGImageRef image) {
-                        BitmapInfo b = loom_ca_bitmap_info(0,page,element,CGImageGetWidth(image),CGImageGetHeight(image));
-                        if (b.width && b.height) maskPrepared = imageLayer(image,b,scale);
+                        PictureFit fit = loom_ca_picture_fit(display->_presentingPage,s,CGImageGetWidth(image),CGImageGetHeight(image));
+                        if (fit.count) maskPrepared = imageLayer(image,fit,s->args[1]);
                     });
                     content = maskPrepared;
                 }
@@ -3115,27 +3089,19 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             }
             NSString *filter = s->args[1] ? @"softLightBlendMode" : nil;
             BOOL dynamic = (s->flags & 128) != 0;
-            PatternFit fit = {0};
-            NSUInteger count = 0;
-            if (image) {
+            PictureFit fit = {0};
+            if (image && loom_ca_picture_fit) {
                 CGImageRef picture = (__bridge CGImageRef)image;
-                size_t width = CGImageGetWidth(picture), height = CGImageGetHeight(picture);
-                if (dynamic && loom_ca_pattern_fit) {
-                    fit = loom_ca_pattern_fit(s->args[4], s->args[5], width, height, s->flags);
-                    count = fit.count;
-                } else if (!dynamic && loom_ca_bitmap_info && loom_ca_bitmap_info(0,display->_presentingPage,(uint32_t)s->args[2],width,height).width) {
-                    count = length / (4 * sizeof(double));
-                }
+                fit = loom_ca_picture_fit(display->_presentingPage,s,CGImageGetWidth(picture),CGImageGetHeight(picture));
             }
+            NSUInteger count = dynamic || !fit.count ? fit.count : length / (4 * sizeof(double));
             NSArray<CALayer *> *kept = wallpaperTiles(layer,YES);
             NSMutableArray<CALayer *> *tiles = [NSMutableArray arrayWithArray:wallpaperTiles(layer,NO)];
             for (NSUInteger i = 0; i < count; i++) {
                 double rect[4];
                 if (dynamic) {
-                    rect[0] = s->args[2] + fit.first[0] + i * fit.first[2];
-                    rect[1] = s->args[3] + fit.first[1];
-                    rect[2] = fit.first[2];
-                    rect[3] = fit.first[3];
+                    memcpy(rect,fit.place,sizeof(rect));
+                    rect[0] += i * rect[2];
                 } else {
                     memcpy(rect,bytes + i * sizeof(rect),sizeof(rect));
                 }
@@ -3176,21 +3142,15 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             if (dl) dl->_dirty |= LoomDirtyUnpoolable;
             else if ([layer isKindOfClass:LoomDisplayShapeLayer.class]) ((LoomDisplayShapeLayer *)layer)->_usedPath = YES;
             NSMutableArray *dash = nil;
-            CGPathRef path = displayPath(s, bytes, length, &dash);
+            CGAffineTransform fit = CGAffineTransformMake(s->args[5],0,0,s->args[5],s->inner[0],s->inner[1]);
+            CGPathRef path = displayPath(s, bytes, length, s->flags & 1 ? &fit : NULL, &dash);
             CAShapeLayer *shape = (CAShapeLayer *)layer;
             if (s->kind == 21) {
                 shape = (CAShapeLayer *)layer.mask ?: CAShapeLayer.layer;
                 shape.frame = bounds;
                 if (layer.mask != shape) layer.mask = shape;
             }
-            if ((s->flags & 1) && !CGPathIsEmpty(path)) {
-                CGRect box = CGPathGetPathBoundingBox(path);
-                Placement p = loom_ca_path_fit(box.origin.x,box.origin.y,box.size.width,box.size.height,bounds.size.width,bounds.size.height);
-                CGAffineTransform fit = CGAffineTransformMake(p.scale,0,0,p.scale,p.x,p.y);
-                CGPathRef fitted = CGPathCreateCopyByTransformingPath(path,&fit);
-                shape.path = fitted;
-                CGPathRelease(fitted);
-            } else shape.path = path;
+            shape.path = path;
             CGPathRelease(path);
             shape.fillRule = s->flags & 2 ? kCAFillRuleEvenOdd : kCAFillRuleNonZero;
             shape.fillColor = s->flags & 4 ? srgb(s->color) : NULL;

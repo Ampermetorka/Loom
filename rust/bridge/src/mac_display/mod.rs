@@ -44,6 +44,7 @@ use loom_runtime::model::{Frame, Value};
 use loom_runtime::page::Snapshot;
 use loom_runtime::session::EvaluatedProperty;
 use loom_runtime::values::Values;
+use loom_vectors::geometry::Transform;
 use loom_glass::lens_plan;
 use std::{collections::HashMap, sync::Mutex};
 
@@ -228,6 +229,25 @@ impl Tree {
 }
 
 impl Node {
+    fn fitted(&self) -> Style {
+        let (mut verbs, mut points) = (Vec::new(), Vec::new());
+        for row in self.path.as_slice().iter().take_while(|row| row[0] < 5.) {
+            if row[0] == 0. && verbs.last() == Some(&0) {
+                verbs.pop();
+                points.pop();
+            }
+            verbs.push(row[0] as u8);
+            points.extend(row[1..].chunks_exact(2).take([1, 1, 2, 3, 0][row[0] as usize]).map(|at| [at[0], at[1]]));
+        }
+        let [_, _, width, height] = self.style.frame;
+        let bounds = loom_vectors::extent::path_bounds(&verbs, points.into_iter(), true).ok().flatten();
+        let fit = bounds.map_or(Transform::IDENTITY, |bounds| Transform::fit(bounds, width, height));
+        let mut style = self.style.clone();
+        style.args[5] = fit.a;
+        style.inner = [fit.tx, fit.ty];
+        style
+    }
+
     #[cfg(test)]
     fn loop_rows(&self, track: &Loop, part: LoopPart) -> Vec<[f64; 7]> {
         let mut rows = Vec::new();
@@ -411,7 +431,7 @@ fn send(sink: Sink, context: usize, event: u32, id: u64, node: &Node) -> bool {
                     && let Ok(Some(bounds)) = loom_vectors::extent::path_bounds(&frame.verbs, points.iter().copied(), true)
                 {
                     let [_, _, width, height] = node.style.frame;
-                    let fit = loom_vectors::geometry::Transform::fit(bounds, width, height);
+                    let fit = Transform::fit(bounds, width, height);
                     for [x, y] in &mut points {
                         *x = *x * fit.a + fit.tx;
                         *y = *y * fit.d + fit.ty;
@@ -446,13 +466,14 @@ fn send(sink: Sink, context: usize, event: u32, id: u64, node: &Node) -> bool {
     } else {
         (node.name.as_ptr(), node.name.len())
     };
+    let fitted = (event == 2 && node.style.kind == 20 && node.style.flags & 1 != 0).then(|| node.fitted());
     let ok = sink(
         context,
         event,
         id,
         node.identity,
         if event == 0 && node.resource_instance != 0 { node.resource_instance } else { node.instance },
-        &node.style,
+        fitted.as_ref().unwrap_or(&node.style),
         bytes,
         length,
         node.children.as_ptr(),

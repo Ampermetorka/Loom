@@ -1,7 +1,7 @@
 #![allow(unsafe_code)]
 
 use crate::audio;
-use crate::mac_display::fits::{self, BitmapInfo, Placement};
+use crate::mac_display::fits::{self, PictureFit};
 use crate::vectors::LoomVectorPoint;
 use loom_vectors::geometry::Rect as LoomVectorRect;
 use crate::{
@@ -1012,18 +1012,8 @@ pub(crate) extern "C" fn loom_ca_present(handle: u64, page: u64, scale: f64, con
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_ca_bitmap_info(handle: u64, page: u64, element: u32, width: usize, height: usize) -> BitmapInfo {
-    guard(BitmapInfo::default(), || fits::bitmap_info(handle, page, element, [width, height]).unwrap_or_default())
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_ca_pattern_fit(width: f64, height: f64, w: usize, h: usize, flags: u32) -> fits::PatternFit {
-    guard(fits::PatternFit::default(), || fits::pattern_fit(width, height, [w, h], flags).unwrap_or_default())
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_ca_path_fit(x: f64, y: f64, width: f64, height: f64, w: f64, h: f64) -> Placement {
-    guard(Placement::default(), || fits::path_fit([x, y, width, height], [w, h]))
+extern "C" fn loom_ca_picture_fit(page: u64, style: Option<&crate::mac_display::Style>, width: usize, height: usize) -> PictureFit {
+    guard(PictureFit::default(), || style.and_then(|style| fits::picture_fit(page, style, [width, height])).unwrap_or_default())
 }
 
 #[unsafe(no_mangle)]
