@@ -42,7 +42,7 @@ final class NativeSoftTransitionTests: HostedTransitionTestCase {
         let view = try view("nativeSoftGrow@1.15/0.3|shrink@0.75/0.2/easeOut")
         open(view)
         let page = try XCTUnwrap(made["page"])
-        later += 1
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
         close(view)
         XCTAssertTrue(page.view.superview === view, Self.behaviors[2])
         let layer = try XCTUnwrap(page.view.layer)
@@ -60,7 +60,7 @@ final class NativeSoftTransitionTests: HostedTransitionTestCase {
         let view = try view("|nativeSoftShrink@0.75/0.3")
         open(view)
         let page = try XCTUnwrap(made["page"])
-        later += 1
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
         close(view)
         let layer = try XCTUnwrap(page.view.layer)
         let fade = try rows("loom.retire", layer, Self.behaviors[3]), spring = try rows("loom.retireScale", layer, Self.behaviors[3])
@@ -186,7 +186,7 @@ final class NativeSoftTransitionTests: HostedTransitionTestCase {
         for (animation, moves) in cases {
             let hosted = Moved(frame: NSRect(x: 0, y: 0, width: 50, height: 20))
             hosted.wantsLayer = true
-            let view = try hostedView("""
+            let view = try hostedPage("""
             state left = 0
             ZStack(alignment: .topLeading) {
                 Media("page").frame(width: 50, height: 20).transition("fade|fade")\(animation).margin(leading: left)

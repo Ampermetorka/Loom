@@ -200,7 +200,7 @@ package extension LoomPageHolder {
     }
 
     func hostSlots(factory: (Element) -> LoomNativeControlFactory?, child: (Element) -> LoomNativeControl?, isReleased: (Element) -> Bool,
-                   _ show: (LoomNativeControl, LoomPageSlots.Mount, CGRect, CGRect?) -> (level: Int, clips: [ObjectIdentifier])?) -> [(rank: Int, view: LoomPlatformView)]? {
+                   _ show: (LoomNativeControl, LoomPageSlots.Mount, CGRect, CGRect?, _ isNew: Bool) -> (level: Int, clips: [ObjectIdentifier])?) -> [(rank: Int, view: LoomPlatformView)]? {
         var hosted: [(rank: Int, view: LoomPlatformView)] = [], shown = placed
         placed.removeAll(keepingCapacity: true)
         for (id, mount) in slots.mounts {
@@ -235,13 +235,13 @@ package extension LoomPageHolder {
             }
             made = control
             element.renderObject = control
-            let place = element.frame, last = existing == nil ? nil : shown.removeValue(forKey: id)
+            let place = element.frame, before = shown.removeValue(forKey: id), last = existing == nil ? nil : before
             let style = isField ? element.styleCopy : nil, stamp = LoomHostedStamp(style: isField ? 0 : element.styleStamp, theme: text.theme.identity, size: place.size)
             if control.view.superview !== self, !(control.view.superview is LoomPresentationHost) { addSubview(control.view) }
             if last?.stamp != stamp || last?.style != style { control.update(element, theme: text.theme, animated: existing != nil && !isField) }
             guard page?.closed == false, element.renderObject === control else { return nil }
             let view = control.view, frame = control.frame(for: place)
-            guard let (level, clips) = show(control, mount, frame, last?.frame) else { continue }
+            guard let (level, clips) = show(control, mount, frame, last?.frame, before == nil) else { continue }
             placed[id] = (stamp, style, frame, clips)
             hosted.append((level << 32 + mount.rank, view))
         }

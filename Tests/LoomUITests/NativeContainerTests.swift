@@ -32,9 +32,9 @@ final class NativeContainerTests: XCTestCase {
     }.frame(width: 300, height: 200)
     """
 
-    private func stage(_ control: LoomNativeControl) throws -> (LoomView, LoomNativeContainer) {
+    private func stage(_ control: LoomNativeControl) throws -> (LoomMacPageView, LoomNativeContainer) {
         let container = LoomNativeContainer.wrapping(control)
-        let view = LoomView(document: try Document(data: LoomCompiler.compile(source).encoded()), frame: NSRect(x: 0, y: 0, width: 300, height: 200), trust: .app, rendersInitially: false)
+        let view = openPage(document: try Document(data: LoomCompiler.compile(source).encoded()), frame: NSRect(x: 0, y: 0, width: 300, height: 200), trust: .app, rendersInitially: false)
         view.media = { _, _ in container }
         let window = makeWindow(view)
         addTeardownBlock { window.close() }

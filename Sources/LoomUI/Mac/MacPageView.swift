@@ -1080,10 +1080,27 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         stillSlots = Set(slots.mounts.filter { isStill($0.value) }.keys)
         defer { pendingChildViews.bind(slots) }
         return slots.update(handle, [.int(Int(NodeKind.media.rawValue))], session.document, childDocuments, still: stillSlots,
-                            follows: { ($0.renderObject as? LoomNativeControl)?.followsAncestorOpacity == true }, remove: releaseSlot)
+                            follows: { ($0.renderObject as? LoomNativeControl)?.followsAncestorOpacity == true }, remove: retireSlot)
     }
     private func isStill(_ mount: LoomPageSlots.Mount) -> Bool {
         (mount.element.renderObject as? LoomNativeControl).map { !$0.followsAncestorMotion && !$0.followsAncestorTransforms } == true
+    }
+
+    private func move(_ control: LoomNativeControl, of element: Element, to frame: CGRect, isStill: Bool) {
+        let motion = isStill || isLiveResizing ? nil : element.style.hostedMotion
+        LoomNativeMotion.move(control, to: frame, curve: control is LoomNativeMotionControl ? motion?.move : motion?.glide)
+    }
+
+    private func retireSlot(_ element: Element) {
+        guard isCommitted, !isLiveResizing, let motion = element.style.hostedMotion, motion.exit != nil, let control = element.renderObject as? LoomNativeControl,
+              !(control is LoomHostFramedControl), control.view.superview === self else { return releaseSlot(element) }
+        element.renderObject = nil
+        playing.remove(ObjectIdentifier(control))
+        (control as? LoomNativePlaybackControl)?.setPlayable(false)
+        control.view.layer.map { followedTargets.release($0) }
+        motion.leave(control.view) { [weak self] view in
+            self?.slots.mounts.values.contains { ($0.element.renderObject as? LoomNativeControl)?.view === view } == true
+        }
     }
 
     private func releaseSlot(_ element: Element) {
@@ -1245,7 +1262,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         if let presented, landed.contains(presented.host), var reply = session.handle?.observe([.string("mediaInside"), .string(presented.id)]) {
             while let key = reply.integer(8) { if let element = slots.mounts[key]?.element { inside.insert(ObjectIdentifier(element)) } }
         }
-        guard let hosted = hostSlots(factory: { $0.kind == .textField ? makeHostField : media }, child: { makeChildDocumentControl($0) }, isReleased: releasedNatives.contains, { control, mount, frame, last in
+        guard let hosted = hostSlots(factory: { $0.kind == .textField ? makeHostField : media }, child: { makeChildDocumentControl($0) }, isReleased: releasedNatives.contains, { control, mount, frame, last, isNew in
             let child = control.view, element = mount.element, isField = element.kind == .textField
             if child.layer == nil { child.wantsLayer = true }
             let home = inside.contains(ObjectIdentifier(element)) ? presented?.host ?? self : self, moves = child.superview !== home
@@ -1256,7 +1273,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
             if let framed = control as? LoomHostFramedControl {
                 if last != frame || moves { framed.slotChanged(place) }
             } else {
-                if child.frame != place { child.frame = place }
+                if child.frame != place { move(control, of: element, to: place, isStill: last == nil || moves || isField) }
                 clips = HostedClipPlan.clip(control, at: frame, ancestors: element.parent, isFlipped: isFlipped) { $0.frame }
             }
             let level = mount.flags & 8 != 0 ? 2 : mount.isRaised && (display.raisesInScrolls || mount.scrolls.last?.1.isEmpty == true) ? 1 : 0
@@ -1265,6 +1282,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
             if control.followsAncestorOpacity { followedOpacity.apply(mount.level * Float(element.parent?.style.opacity ?? 1), to: child) }
             else if let opacity = mount.pathOpacity { followedOpacity.apply(Float(opacity), to: child) }
             else { followedOpacity.reset(child) }
+            if isNew, isCommitted, !isLiveResizing, !isField, !(control is LoomHostFramedControl) { element.style.hostedMotion?.appear(control) }
             let tracks = mount.tracks.filter { $0.kind != 9 || control.followsAncestorOpacity }
             if layer.mask == nil, tracks.contains(where: { $0.kind == 7 || $0.kind == 8 }) {
                 let mask = CAShapeLayer()

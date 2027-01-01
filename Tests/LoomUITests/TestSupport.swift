@@ -89,19 +89,18 @@ extension LoomUITestCase {
 }
 
 class HostedTransitionTestCase: LoomUITestCase {
-    var later = 0.0, made: [String: EmptyControl] = [:]
+    var made: [String: EmptyControl] = [:]
 
-    func view(_ transition: String) throws -> LoomView {
+    func view(_ transition: String) throws -> LoomMacPageView {
         try opening("Media(\"page\").frame(width: 120, height: 80).transition(\"\(transition)\").id(\"page\")")
     }
 
-    func opening(_ content: String, over shown: String = "") throws -> LoomView {
-        let view = try hostedView("state open = false\nZStack(alignment: .topLeading) {\n\(shown)\nif open {\n\(content)\n}\n}.frame(width: 300, height: 300)") { [unowned self] element, _ in
+    func opening(_ content: String, over shown: String = "") throws -> LoomMacPageView {
+        let view = try hostedPage("state open = false\nZStack(alignment: .topLeading) {\n\(shown)\nif open {\n\(content)\n}\n}.frame(width: 300, height: 300)") { [unowned self] element, _ in
             let control = EmptyControl(layerBacked: true)
             made[element.style.image] = control
             return control
         }
-        view.rustPage?.clock = { [unowned self] in Date().timeIntervalSince1970 + later }
         return view
     }
 
@@ -542,7 +541,7 @@ func open(_ view: any LoomPageView) {
     view.updateNow()
 }
 
-func close(_ view: LoomView) {
+func close(_ view: any LoomPageView) {
     view.runtime.set("open", .bool(false))
     view.updateNow()
 }

@@ -141,7 +141,7 @@ final class NativeMediaOrderMotionTests: LoomUITestCase {
 
     func testAMotionControlGetsTheOwnersSpring() throws {
         let control = CurvedMedia()
-        let view = try hostedView(Self.moving, media: { _, _ in control })
+        let view = try hostedPage(Self.moving, media: { _, _ in control })
         XCTAssertEqual(control.view.frame, NSRect(x: 0, y: 0, width: 50, height: 40))
         view.runtime.set("d", .double(0.2))
         view.runtime.set("x", .double(20))
