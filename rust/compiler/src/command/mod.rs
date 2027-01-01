@@ -65,6 +65,7 @@ fn compile(args: &[String], validate: Validate) -> Result<u8, Box<dyn std::error
         print(HELP)?;
         return Ok(0);
     }
+    warn_ignored(args);
     let option = |flag: &str| args.windows(2).find(|w| w[0] == flag).map(|w| Path::new(&w[1]));
     let libraries: Vec<_> = args.windows(2).filter(|w| w[0] == "--library").map(|w| Path::new(&w[1])).collect();
     let profile = profile::load(input, option("--profile"), option("--modules"), option("--prelude"), &libraries)?;
@@ -73,6 +74,22 @@ fn compile(args: &[String], validate: Validate) -> Result<u8, Box<dyn std::error
     eprint!("{}", out.stderr);
     print(&out.stdout)?;
     Ok(out.status)
+}
+
+fn warn_ignored(args: &[String]) {
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "-o" => _ = rest.next(),
+            "--profile" | "--modules" | "--prelude" | "--library" => {
+                if rest.next().is_none() {
+                    eprintln!("warning: {arg} has no value, so loomc ignores it");
+                }
+            }
+            "--dump" | "--skip-modules" | "--host-prelude" => {}
+            _ => eprintln!("warning: loomc ignores {arg}, which it does not read when it compiles a file. Run loomc help."),
+        }
+    }
 }
 
 pub fn host_profile(
