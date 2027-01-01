@@ -41,10 +41,16 @@ impl<'a> Arguments<'a> {
                 if word == "--library" {
                     parsed.libraries.push(value)
                 } else if parsed.values.insert(word, value).is_some() {
-                    return Err(format!("{word} requires one value"));
+                    return Err(format!("{word} is given twice"));
                 }
             } else if word.starts_with('-') {
-                return Err(format!("unknown option {word} for loomc {command}"));
+                let hint = match word.split_once('=') {
+                    Some((name, value)) if !value.is_empty() && allowed.contains(&name) => {
+                        format!("; write it as {name} {value}")
+                    }
+                    _ => String::new(),
+                };
+                return Err(format!("unknown option {word} for loomc {command}{hint}"));
             } else {
                 parsed.words.push(word)
             }
