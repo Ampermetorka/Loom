@@ -4,7 +4,7 @@ import HostInput
 import PlatformLinux
 import PlatformServices
 
-public final class HostPortalBus: PortalMemoryBus, PortalProxyBus, PortalScreenCastBus, @unchecked Sendable {
+public final class HostPortalBus: PortalProxyBus, PortalScreenCastBus, @unchecked Sendable {
     static let shared = HostPortalBus()
 
     private let lock = NSLock()
@@ -26,10 +26,6 @@ public final class HostPortalBus: PortalMemoryBus, PortalProxyBus, PortalScreenC
     public var uniqueName: String { lock.withLock { name } }
     public var observationCount: Int { replies.count }
     var pendingReplyCount: Int { replies.count }
-
-    public func onLowMemoryWarning(_ handler: @escaping (UInt8) -> Void) -> PlatformObservation {
-        settings.add { if $0.kind == .lowMemory { handler(UInt8(clamping: $0.code)) } }
-    }
 
     func watchNetwork(_ handler: @escaping (LoomPortalNetwork?) -> Void) -> PlatformObservation {
         guard let id = lock.withLock({ isConnected ? replies.add { _ in } : nil }) else {
@@ -96,7 +92,7 @@ public final class HostPortalBus: PortalMemoryBus, PortalProxyBus, PortalScreenC
             let failed = Self.failedEvent()
             pending.forEach { $0(failed) }
             if !pending.isEmpty { HostMainQueue.wake() }
-        case .lowMemory, .appearanceChanged, .networkChanged: settings.notify(event)
+        case .appearanceChanged, .networkChanged: settings.notify(event)
         default: break
         }
     }

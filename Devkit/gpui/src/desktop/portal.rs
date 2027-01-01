@@ -363,7 +363,7 @@ fn receive(message: &Message) {
             }
             (Some(MEMORY), Some("LowMemoryWarning")) if genuine && path == PATH => {
                 if let Ok(level) = message.body().deserialize::<u8>() {
-                    tell(Event { code: level.into(), ..Event::new(Kind::LowMemory) });
+                    super::memory::warned(level);
                 }
             }
             (Some(network::INTERFACE), Some("changed")) if genuine && path == PATH && message.body().is_empty() => {
@@ -1125,8 +1125,21 @@ mod tests {
         assert_eq!(desktop.event(), about(Kind::Answered, "/request/1"));
         desktop.signal("/session/1", SESSION, "Closed", &());
         assert_eq!(desktop.event(), about(Kind::Closed, "/session/1"));
-        desktop.signal(PATH, MEMORY, "LowMemoryWarning", &200u8);
-        assert_eq!(desktop.event(), Event { code: 200, ..Event::new(Kind::LowMemory) });
+    }
+
+    #[test]
+    fn a_warning_about_memory_goes_to_the_memory_service() {
+        static HEARD: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+        extern "C" fn told(level: u32) {
+            HEARD.lock().unwrap().push(level);
+        }
+        let desktop = Desktop::new();
+        super::super::memory::loom_memory_observe(told);
+        desktop.signal(PATH, MEMORY, "LowMemoryWarning", &255u8);
+        desktop.signal("/session/1", SESSION, "Closed", &());
+        desktop.event();
+        super::super::memory::loom_memory_stop();
+        assert!(HEARD.lock().unwrap().contains(&2));
     }
 
     #[test]

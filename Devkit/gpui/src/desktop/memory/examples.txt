@@ -1,0 +1,766 @@
+[stalls_have_a_level]
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=0.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> calm, quiet
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=4.99 avg60=0.00 avg300=0.00 total=1\nfull avg10=4.99 avg60=0.00 avg300=0.00 total=1\n
+-> calm, quiet
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=5.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> warning, again
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=80.25 avg60=0.00 avg300=0.00 total=1\nfull avg10=4.99 avg60=0.00 avg300=0.00 total=1\n
+-> warning, again
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=5.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=5.00 avg60=0.00 avg300=0.00 total=1\n
+-> critical, again
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=100.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=100.00 avg60=0.00 avg300=0.00 total=1\n
+-> critical, again
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/sys/fs/cgroup/user.slice/chat/memory.pressure = some avg10=0.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> calm, quiet
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/sys/fs/cgroup/user.slice/chat/memory.pressure = some avg10=4.99 avg60=0.00 avg300=0.00 total=1\nfull avg10=4.99 avg60=0.00 avg300=0.00 total=1\n
+-> calm, quiet
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/sys/fs/cgroup/user.slice/chat/memory.pressure = some avg10=5.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> warning, again
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/sys/fs/cgroup/user.slice/chat/memory.pressure = some avg10=80.25 avg60=0.00 avg300=0.00 total=1\nfull avg10=4.99 avg60=0.00 avg300=0.00 total=1\n
+-> warning, again
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/sys/fs/cgroup/user.slice/chat/memory.pressure = some avg10=5.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=5.00 avg60=0.00 avg300=0.00 total=1\n
+-> critical, again
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/sys/fs/cgroup/user.slice/chat/memory.pressure = some avg10=100.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=100.00 avg60=0.00 avg300=0.00 total=1\n
+-> critical, again
+
+[the_worse_of_the_system_and_the_app_counts]
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=9.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/sys/fs/cgroup/user.slice/chat/memory.pressure = some avg10=30.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=20.00 avg60=0.00 avg300=0.00 total=1\n
+-> critical, again
+/proc/pressure/memory = some avg10=30.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=20.00 avg60=0.00 avg300=0.00 total=1\n
+/sys/fs/cgroup/user.slice/chat/memory.pressure = some avg10=9.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> critical, again
+/proc/pressure/memory = some avg10=9.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/sys/fs/cgroup/user.slice/chat/memory.pressure = some avg10=0.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> warning, again
+/proc/pressure/memory = some avg10=0.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/sys/fs/cgroup/user.slice/chat/memory.pressure = some avg10=9.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> warning, again
+
+[a_stall_of_another_program_does_not_count_while_half_of_the_memory_is_available]
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 8001 kB\n
+/proc/pressure/memory = some avg10=90.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=90.00 avg60=0.00 avg300=0.00 total=1\n
+-> calm, quiet
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 8000 kB\n
+-> critical, again
+
+[the_limit_of_the_app_counts_even_when_the_system_has_memory]
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/proc/pressure/memory = some avg10=0.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/sys/fs/cgroup/user.slice/chat/memory.pressure = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> warning, again
+
+[local_limit_events_without_stall_files]
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/sys/fs/cgroup/user.slice/chat/memory.events.local = high 12\nmax 3\noom 2\noom_kill 1\n
+-> calm, quiet
+/sys/fs/cgroup/user.slice/chat/memory.events.local = high 13\nmax 3\noom 2\noom_kill 1\n
+-> warning, again
+/sys/fs/cgroup/user.slice/chat/memory.events.local = high 14\nmax 5\noom 3\noom_kill 1\n
+-> critical, again
+-> calm, quiet
+/sys/fs/cgroup/user.slice/chat/memory.events.local = max 6\nhigh 14\noom 3\noom_kill 1\n
+-> warning, again
+/sys/fs/cgroup/user.slice/chat/memory.events.local = oom_kill 2\n
+-> critical, again
+/sys/fs/cgroup/user.slice/chat/memory.events.local = oom_kill 1\n
+-> calm, quiet
+/sys/fs/cgroup/user.slice/chat/memory.events.local = low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n
+-> calm, quiet
+/sys/fs/cgroup/user.slice/chat/memory.events.local gone
+-> nothing, quiet
+
+[shared_limits_above_the_app_without_stall_files]
+/proc/self/cgroup = 0::/user.slice/session/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/sys/fs/cgroup/user.slice/memory.events.local = high 99\noom 1\n
+/sys/fs/cgroup/user.slice/session/memory.events.local = high 2\noom 5\n
+-> calm, quiet
+/sys/fs/cgroup/user.slice/session/memory.events.local = high 3\noom 5\n
+-> warning, again
+/sys/fs/cgroup/user.slice/memory.events.local = high 99\noom 2\n
+-> critical, again
+-> calm, quiet
+
+[a_shared_limit_is_visible_in_either_mount_order]
+/proc/self/cgroup = 0::/user.slice/session/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/proc/self/mountinfo = 35 31 0:34 /user.slice/session/chat /run/chat ro - cgroup2 cgroup2 rw\n36 31 0:34 /user.slice /run/groups ro - cgroup2 cgroup2 rw\n
+/run/chat/memory.events.local = high 0\noom 0\n
+/run/groups/session/chat/memory.events.local = high 0\noom 0\n
+/run/groups/session/memory.events.local = high 2\noom 5\n
+-> calm, quiet
+/run/groups/session/memory.events.local = high 3\noom 5\n
+-> warning, again
+/run/groups/session/memory.events.local = high 3\noom 6\n
+-> critical, again
+
+/proc/self/cgroup = 0::/user.slice/session/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/proc/self/mountinfo = 36 31 0:34 /user.slice /run/groups ro - cgroup2 cgroup2 rw\n35 31 0:34 /user.slice/session/chat /run/chat ro - cgroup2 cgroup2 rw\n
+/run/chat/memory.events.local = high 0\noom 0\n
+/run/groups/session/chat/memory.events.local = high 0\noom 0\n
+/run/groups/session/memory.events.local = high 2\noom 5\n
+-> calm, quiet
+/run/groups/session/memory.events.local = high 3\noom 5\n
+-> warning, again
+/run/groups/session/memory.events.local = high 3\noom 6\n
+-> critical, again
+
+[stalls_and_events_of_the_app_can_use_different_mounts]
+/proc/self/cgroup = 0::/slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/self/mountinfo = 35 31 0:34 / /run/groups ro - cgroup2 cgroup2 rw\n36 31 0:34 /slice/cha /run/other ro - cgroup2 cgroup2 rw\n37 31 0:34 /slice/chat /run/chat ro - cgroup2 cgroup2 rw
+/proc/pressure/memory = some avg10=0.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/run/groups/slice/memory.pressure = some avg10=10 avg60=0.00 avg300=0.00 total=1\nfull avg10=10 avg60=0.00 avg300=0.00 total=1\n
+/run/groups/slice/chat/memory.pressure = some avg10=0 avg60=0.00 avg300=0.00 total=1\nfull avg10=0 avg60=0.00 avg300=0.00 total=1\n
+/run/chat/memory.events.local = high 2\n
+-> calm, quiet
+/run/chat/memory.events.local = high 3\n
+-> warning, again
+/run/groups/slice/chat/memory.pressure = some avg10=10 avg60=0.00 avg300=0.00 total=1\nfull avg10=10 avg60=0.00 avg300=0.00 total=1\n
+reads /run/chat/memory.events.local | /run/chat/memory.pressure | /run/groups/memory.events.local | /run/groups/slice/chat/memory.pressure | /run/groups/slice/memory.events.local
+-> critical, again
+
+[equal_mount_roots_share_one_counter_history]
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/proc/self/mountinfo = 35 31 0:34 /user.slice /run/a ro - cgroup2 cgroup2 rw\n35 31 0:34 /user.slice /run/a ro - cgroup2 cgroup2 rw\n36 31 0:34 /user.slice /run/b ro - cgroup2 cgroup2 rw\n
+/run/b/memory.events.local = high 7\noom 1\n
+reads /run/a/chat/memory.events.local | /run/a/chat/memory.pressure | /run/a/memory.events.local | /run/b/chat/memory.events.local | /run/b/chat/memory.pressure | /run/b/memory.events.local
+-> calm, quiet
+/proc/self/mountinfo = 36 31 0:34 /user.slice /run/b ro - cgroup2 cgroup2 rw\n35 31 0:34 /user.slice /run/a ro - cgroup2 cgroup2 rw\n
+/run/a/memory.events.local = high 8\noom 1\n
+reads /run/a/chat/memory.events.local | /run/a/chat/memory.pressure | /run/a/memory.events.local | /run/b/chat/memory.events.local | /run/b/chat/memory.pressure
+-> warning, again
+/run/a/memory.events.local gone
+/run/b/memory.events.local = high 8\noom 2\n
+-> critical, again
+
+[only_local_events_through_the_visible_mount_root_count]
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/proc/self/mountinfo = 35 31 0:34 /user.slice /run/groups rw - cgroup2 cgroup2 rw\n
+/run/groups/memory.events.local = max 4\n
+/run/memory.events.local = oom 0\n
+/run/groups/memory.events = oom 0\n
+/run/groups/other/memory.events.local = oom 0\n
+-> calm, quiet
+/run/memory.events.local = oom 1\n
+/run/groups/memory.events = oom 1\n
+/run/groups/other/memory.events.local = oom 1\n
+/run/groups/memory.events.local = max 5\n
+-> warning, again
+/run/groups/chat/memory.events.local = oom 9\n
+-> calm, quiet
+/run/groups/chat/memory.events.local = oom 10\n
+-> critical, again
+
+[the_legacy_memory_controller_without_stalls]
+/proc/self/cgroup = 5:memory:/user.slice/chat:1\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/proc/self/mountinfo = 42 31 0:37 /user.slice/chat:1 /sys/fs/cgroup/memory ro master:26 - cgroup cgroup rw,memory\n
+/sys/fs/cgroup/memory/memory.oom_control = oom_kill_disable 0\nunder_oom 0\noom_kill 2\n
+/sys/fs/cgroup/memory/memory.failcnt = 8\n
+-> calm, quiet
+/sys/fs/cgroup/memory/memory.failcnt = 9\n
+-> warning, again
+/sys/fs/cgroup/memory/memory.oom_control = under_oom 0\noom_kill 3\n
+-> critical, again
+/sys/fs/cgroup/memory/memory.oom_control = under_oom 1\noom_kill 3\n
+-> critical, again
+-> critical, again
+
+[legacy_counters_follow_the_group_across_mounts]
+/proc/self/cgroup = 5:memory:/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/run/chat/memory.failcnt = 2\n
+/run/groups/user.slice/chat/memory.failcnt = 2\n
+/run/chat/memory.oom_control = under_oom 0\noom_kill 4\n
+/run/groups/user.slice/chat/memory.oom_control = under_oom 0\noom_kill 4\n
+/proc/self/mountinfo = 36 31 0:37 /user.slice/chat /run/chat ro - cgroup cgroup rw,memory\n42 31 0:37 / /run/groups ro - cgroup cgroup rw,memory\n
+-> calm, quiet
+/run/chat/memory.failcnt = 3\n
+/run/groups/user.slice/chat/memory.failcnt = 3\n
+/proc/self/mountinfo = 42 31 0:37 / /run/groups ro - cgroup cgroup rw,memory\n36 31 0:37 /user.slice/chat /run/chat ro - cgroup cgroup rw,memory\n
+reads /run/chat/memory.failcnt | /run/chat/memory.oom_control
+-> warning, again
+/proc/self/mountinfo = 42 31 0:37 / /run/groups ro - cgroup cgroup rw,memory\n
+/run/groups/user.slice/chat/memory.oom_control = under_oom 0\noom_kill 5\n
+-> critical, again
+-> calm, quiet
+
+[legacy_files_can_use_different_mounts]
+/proc/self/cgroup = 5:memory:/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/proc/self/mountinfo = 36 31 0:37 /user.slice/chat /run/chat ro - cgroup cgroup rw,memory\n42 31 0:37 / /run/groups ro - cgroup cgroup rw,memory\n
+/run/chat/memory.failcnt = 2\n
+/run/groups/user.slice/chat/memory.oom_control = under_oom 0\noom_kill 4\n
+-> calm, quiet
+/run/groups/user.slice/chat/memory.oom_control = under_oom 0\noom_kill 5\n
+reads /run/chat/memory.failcnt | /run/chat/memory.oom_control | /run/groups/user.slice/chat/memory.oom_control
+-> critical, again
+
+[legacy_counters_skip_invalid_readings_and_duplicate_paths]
+/proc/self/cgroup = 5:memory:/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/proc/self/mountinfo = 36 31 0:37 /user.slice/chat /run/chat ro - cgroup cgroup rw,memory\n36 31 0:37 /user.slice/chat /run/chat ro - cgroup cgroup rw,memory\n42 31 0:37 / /run/groups ro - cgroup cgroup rw,memory\n
+/run/chat/memory.failcnt = -1\n
+/run/chat/memory.oom_control = oom_kill_disable 0\nunder_oom x\noom_kill -1\n
+/run/groups/user.slice/chat/memory.oom_control = under_oom 1\n
+/run/groups/user.slice/chat/memory.failcnt = 2\n
+reads /run/chat/memory.failcnt | /run/chat/memory.oom_control | /run/groups/user.slice/chat/memory.failcnt | /run/groups/user.slice/chat/memory.oom_control
+-> critical, again
+/run/chat/memory.oom_control = under_oom 0\noom_kill 4\n
+-> calm, quiet
+/run/groups/user.slice/chat/memory.failcnt = 3\n
+reads /run/chat/memory.failcnt | /run/chat/memory.oom_control | /run/groups/user.slice/chat/memory.failcnt
+-> warning, again
+/run/chat/memory.oom_control = under_oom 2\noom_kill 4\n
+/run/groups/user.slice/chat/memory.oom_control gone
+-> calm, quiet
+
+[another_legacy_group_or_hierarchy_at_the_same_mount_starts_new_counters]
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/proc/self/cgroup = 5:cpu,memory:/chat:1\n
+/proc/self/mountinfo = 36 31 0:37 /chat:1 /run/chat ro - cgroup cgroup rw,cpu,memory\n
+/run/chat/memory.failcnt = 1
+-> calm, quiet
+/proc/self/cgroup = 5:cpu,memory:/chat:2\n
+/proc/self/mountinfo = 36 31 0:37 /chat:2 /run/chat ro - cgroup cgroup rw,cpu,memory\n
+/run/chat/memory.failcnt = 7
+-> calm, quiet
+/proc/self/cgroup = 6:cpu,memory:/chat:2\n
+/proc/self/mountinfo = 36 31 0:37 /chat:2 /run/chat ro - cgroup cgroup rw,cpu,memory\n
+/run/chat/memory.failcnt = 9
+-> calm, quiet
+/run/chat/memory.failcnt = 10
+-> warning, again
+
+[unified_stalls_count_beside_unchanged_legacy_counters]
+/proc/self/cgroup = 0::/user.slice/chat\n5:memory:/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/self/mountinfo = 35 31 0:34 /user.slice /sys/fs/cgroup/unified\\040mount rw - cgroup2 cgroup2 rw\n36 31 0:35 / /sys/fs/cgroup/memory rw - cgroup cgroup rw,memory
+/sys/fs/cgroup/memory/chat/memory.failcnt = 8\n
+/sys/fs/cgroup/memory/chat/memory.oom_control = under_oom 0\noom_kill 2\n
+/sys/fs/cgroup/unified mount/chat/memory.pressure = some avg10=0.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> calm, quiet
+/sys/fs/cgroup/unified mount/chat/memory.pressure = some avg10=5.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> warning, again
+
+[a_legacy_group_out_of_memory_counts_from_the_first_reading]
+/proc/self/cgroup = 0::/other\n5:memory:/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/sys/fs/cgroup/memory/chat/memory.oom_control = under_oom 1\n
+-> critical, again
+-> critical, again
+
+[another_group_starts_new_counters_and_stronger_stalls_win]
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=0.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/sys/fs/cgroup/user.slice/chat/memory.pressure = some avg10=0.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/sys/fs/cgroup/user.slice/chat/memory.events.local = high 0\n
+-> calm, quiet
+/proc/self/cgroup = 0::/other\n
+/sys/fs/cgroup/other/memory.events.local = high 9\n
+-> calm, quiet
+/proc/pressure/memory = some avg10=10.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=8.00 avg60=0.00 avg300=0.00 total=1\n
+/sys/fs/cgroup/other/memory.events.local = high 10\n
+-> critical, again
+/proc/pressure/memory = some avg10=0.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/sys/fs/cgroup/other/memory.events.local = high 11\n
+-> warning, again
+
+[an_unreadable_amount_of_memory_does_not_hide_a_stall]
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/pressure/memory = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> warning, again
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/pressure/memory = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/proc/meminfo empty
+-> warning, again
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/pressure/memory = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/proc/meminfo = MemTotal: 16000 kB\n
+-> warning, again
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/pressure/memory = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/proc/meminfo = MemAvailable: 9 kB\n
+-> warning, again
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/pressure/memory = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/proc/meminfo = MemTotal: x kB\nMemAvailable: 9 kB\n
+-> warning, again
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/pressure/memory = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/proc/meminfo = MemTotal: 0 kB\nMemAvailable: 0 kB\n
+-> warning, again
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/pressure/memory = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/proc/meminfo = MemTotal: 16000 kB\nMemAvail
+-> warning, again
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/pressure/memory = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/proc/meminfo = MemTotal: 16000 kB\nMemAvailable: 9000 kB\nMemAvailable: x kB\n
+-> warning, again
+
+[malformed_stalls_change_nothing]
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+-> nothing, quiet
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory empty
+-> nothing, quiet
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = \n\n
+-> nothing, quiet
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some
+-> nothing, quiet
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10
+-> nothing, quiet
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=
+-> nothing, quiet
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=x
+-> nothing, quiet
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=nan full
+-> nothing, quiet
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=inf
+-> nothing, quiet
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=-20.00
+-> nothing, quiet
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=100.01
+-> nothing, quiet
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=1e999
+-> nothing, quiet
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg60=90.00
+-> nothing, quiet
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = full avg10=90.00
+-> nothing, quiet
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = none avg10=90.00
+-> nothing, quiet
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = \x00\x01
+-> nothing, quiet
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = \xff\xfe avg10=90.00
+-> nothing, quiet
+
+[half_a_line_and_unusual_spacing_are_read_as_far_as_they_go]
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=20.00
+-> warning, again
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=20
+-> warning, again
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some  avg10=20.00 avg60
+-> warning, again
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=+20.00
+-> warning, again
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=2e1
+-> warning, again
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=20.
+-> warning, again
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=.5e2\nfull avg10=0x
+-> warning, again
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=20.00\nfull avg10=
+-> warning, again
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=20.00\nsome avg10=x\n
+-> warning, again
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=20.00\nsome avg10=1.00\n
+-> calm, quiet
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory =  some avg10=20.00\n
+-> warning, again
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = full avg10=20.00\nsome avg10=0.00\n
+-> critical, again
+
+[a_malformed_file_does_not_end_a_shortage]
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> warning, again
+/proc/pressure/memory = some avg10=x
+-> nothing, quiet
+-> nothing, quiet
+/proc/pressure/memory = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> warning, again
+/proc/pressure/memory = some avg10=0.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> calm, quiet
+
+[the_root_group_holds_the_stalls_of_every_program]
+/proc/self/cgroup = 0::/\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/proc/pressure/memory = some avg10=0.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/sys/fs/cgroup/memory.pressure = some avg10=90.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=90.00 avg60=0.00 avg300=0.00 total=1\n
+-> calm, quiet
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+-> critical, again
+
+[the_group_of_the_app_is_found_only_inside_the_control_groups]
+/proc/self/cgroup = 0::/\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=0.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/sys/fs/cgroup/memory.pressure = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> warning, again
+
+/proc/self/cgroup = 12:cpu:/old\n0::/a b/c:d\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=0.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/sys/fs/cgroup/a b/c:d/memory.pressure = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> warning, again
+
+/proc/self/cgroup = 0::/chat
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=0.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/sys/fs/cgroup/chat/memory.pressure = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> warning, again
+
+/proc/self/cgroup = 0::/../../etc\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=0.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/sys/fs/cgroup/../../etc/memory.pressure = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> calm, quiet
+
+/proc/self/cgroup = 0::etc\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=0.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/sys/fs/cgroupetc/memory.pressure = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> calm, quiet
+
+/proc/self/cgroup = 0::
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=0.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/sys/fs/cgroup/memory.pressure = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> calm, quiet
+
+/proc/self/cgroup = 0:cpu:/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=0.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/sys/fs/cgroup/chat/memory.pressure = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> calm, quiet
+
+/proc/self/cgroup = 4:memory:/old\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=0.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/sys/fs/cgroup/old/memory.pressure = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> calm, quiet
+
+/proc/self/cgroup empty
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=0.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/sys/fs/cgroup/memory.pressure = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> calm, quiet
+
+[the_path_of_a_mount_is_unescaped]
+/proc/self/cgroup = 0::/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/proc/self/mountinfo = 35 31 0:34 / /run/a\\040b rw - cgroup2 cgroup2 rw\n
+/run/a b/chat/memory.pressure = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> warning, again
+
+/proc/self/cgroup = 0::/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/proc/self/mountinfo = 35 31 0:34 / /run/a\\011b rw - cgroup2 cgroup2 rw\n
+/run/a\x09b/chat/memory.pressure = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> warning, again
+
+/proc/self/cgroup = 0::/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/proc/self/mountinfo = 35 31 0:34 / /run/a\\012b rw - cgroup2 cgroup2 rw\n
+/run/a\nb/chat/memory.pressure = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> warning, again
+
+/proc/self/cgroup = 0::/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/proc/self/mountinfo = 35 31 0:34 / /run/a\\134b rw - cgroup2 cgroup2 rw\n
+/run/a\\b/chat/memory.pressure = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> warning, again
+
+/proc/self/cgroup = 0::/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/proc/self/mountinfo = 35 31 0:34 / /run/a\\134040b rw - cgroup2 cgroup2 rw\n
+/run/a\\040b/chat/memory.pressure = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> warning, again
+
+/proc/self/cgroup = 0::/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/proc/self/mountinfo = 35 31 0:34 / /run/a\\1341b rw - cgroup2 cgroup2 rw\n
+/run/a\\1b/chat/memory.pressure = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> warning, again
+
+[a_mount_that_does_not_fit_is_left_out]
+/proc/self/cgroup = 0::/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/proc/self/mountinfo = 35 31 0:34 / /run/x rw - cgroup2 cgroup2\n
+/run/x/chat/memory.pressure = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/run/x/memory.pressure = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/sys/fs/cgroup/chat/memory.pressure = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> nothing, quiet
+
+/proc/self/cgroup = 0::/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/proc/self/mountinfo = 35 31 0:34 / /run/x rw - cgroup cgroup rw,memory\n
+/run/x/chat/memory.pressure = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/run/x/memory.pressure = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/sys/fs/cgroup/chat/memory.pressure = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> nothing, quiet
+
+/proc/self/cgroup = 0::/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/proc/self/mountinfo = 35 31 0:34 /cha /run/x rw - cgroup2 cgroup2 rw\n
+/run/x/chat/memory.pressure = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/run/x/memory.pressure = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/sys/fs/cgroup/chat/memory.pressure = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> nothing, quiet
+
+/proc/self/cgroup = 0::/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/proc/self/mountinfo = 35 31 0:34 /chat/room /run/x rw - cgroup2 cgroup2 rw\n
+/run/x/chat/memory.pressure = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/run/x/memory.pressure = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/sys/fs/cgroup/chat/memory.pressure = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> nothing, quiet
+
+/proc/self/cgroup = 0::/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/proc/self/mountinfo = 35 31 0:34 / /run/x rw shared:1 - cgroup2 cgroup2 rw,nsdelegate extra\n
+/run/x/chat/memory.pressure = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/run/x/memory.pressure = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/sys/fs/cgroup/chat/memory.pressure = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> nothing, quiet
+
+/proc/self/cgroup = 0::/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/proc/self/mountinfo = 35 31 0:34 / /run/x rw - cgroup2
+/run/x/chat/memory.pressure = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/run/x/memory.pressure = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/sys/fs/cgroup/chat/memory.pressure = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> nothing, quiet
+
+[counters_of_any_size_are_compared]
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/sys/fs/cgroup/user.slice/chat/memory.events.local = high 18446744073709551614\n
+-> calm, quiet
+/sys/fs/cgroup/user.slice/chat/memory.events.local = high 18446744073709551615\n
+-> warning, again
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/sys/fs/cgroup/user.slice/chat/memory.events.local = high 18446744073709551615\n
+-> calm, quiet
+/sys/fs/cgroup/user.slice/chat/memory.events.local = high 18446744073709551616\n
+-> nothing, quiet
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/sys/fs/cgroup/user.slice/chat/memory.events.local = high 0\n
+-> calm, quiet
+/sys/fs/cgroup/user.slice/chat/memory.events.local = high 18446744073709551615\n
+-> warning, again
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/sys/fs/cgroup/user.slice/chat/memory.events.local = high +7\n
+-> calm, quiet
+/sys/fs/cgroup/user.slice/chat/memory.events.local = high +8\n
+-> warning, again
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/sys/fs/cgroup/user.slice/chat/memory.events.local = high 7\n
+-> calm, quiet
+/sys/fs/cgroup/user.slice/chat/memory.events.local = high 0008\n
+-> warning, again
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/sys/fs/cgroup/user.slice/chat/memory.events.local = high 7\n
+-> calm, quiet
+/sys/fs/cgroup/user.slice/chat/memory.events.local = high 8 9\n
+-> nothing, quiet
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/sys/fs/cgroup/user.slice/chat/memory.events.local = high 7\n
+-> calm, quiet
+/sys/fs/cgroup/user.slice/chat/memory.events.local = high 8\n
+-> warning, again
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/sys/fs/cgroup/user.slice/chat/memory.events.local = high 18446744073709551615\n
+-> calm, quiet
+/sys/fs/cgroup/user.slice/chat/memory.events.local = high 0\n
+-> calm, quiet
+
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 15000 kB\n
+/sys/fs/cgroup/user.slice/chat/memory.events.local = high 1\n
+-> calm, quiet
+/sys/fs/cgroup/user.slice/chat/memory.events.local = high 2\nhigh x\n
+-> nothing, quiet
+/sys/fs/cgroup/user.slice/chat/memory.events.local = high\x093
+-> calm, quiet
+/sys/fs/cgroup/user.slice/chat/memory.events.local =   high   4  \x0d
+-> warning, again
+
+[a_warning_of_the_portal_has_a_level]
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=0.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/sys/fs/cgroup/user.slice/chat/memory.pressure = some avg10=0.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> calm, quiet
+portal 0
+-> nothing, quiet
+portal 49
+-> nothing, quiet
+portal 50
+-> warning calm, quiet
+portal 100
+-> warning calm, quiet
+portal 254
+-> warning calm, quiet
+portal 255
+-> critical calm, quiet
+
+[the_portal_and_the_files_can_report_the_same_shortage]
+/proc/self/cgroup = 0::/user.slice/chat\n
+/proc/meminfo = MemTotal: 16000 kB\nMemFree: 200 kB\nMemAvailable: 1000 kB\n
+/proc/pressure/memory = some avg10=0.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+/sys/fs/cgroup/user.slice/chat/memory.pressure = some avg10=0.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> calm, quiet
+portal 100
+-> warning calm, quiet
+/proc/pressure/memory = some avg10=20.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> warning, again
+portal 100
+-> warning calm, again
+-> warning, again
+/proc/pressure/memory = some avg10=0.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n
+-> calm, quiet

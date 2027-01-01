@@ -65,7 +65,7 @@ linuxvideo = { version = "0.3.5", optional = true }
 loom_wayland_window = { path = "wayland_window", optional = true }
 pipewire = { version = "0.10.1", features = ["v1_0_0"], optional = true }
 pulseaudio = { version = "0.3.2", default-features = false, optional = true }
-rustix = { version = "1", features = ["event", "fs"], optional = true }
+rustix = { version = "1", features = ["event", "fs", "param"], optional = true }
 serde = { version = "1", optional = true }
 wayland-client = { version = "0.31", optional = true }
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"], optional = true }
@@ -101,6 +101,7 @@ crate-type = ["staticlib", "rlib"]
 gpui_renderer_wgpu = { git = "https://github.com/TelegramMessenger/gpui", rev = "f2dfbfe5207dd36aeb3629072e26c22f655d4d7a", features = ["headless-renderer"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
+rustix = { version = "1", features = ["net"] }
 x11rb = { version = "0.13", features = ["xtest"] }
 
 [target.'cfg(target_os = "windows")'.dev-dependencies]

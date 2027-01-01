@@ -182,33 +182,33 @@ final class LinuxPlatformTests: XCTestCase {
         XCTAssertTrue(LinuxPlatform(portal: nil, notifications: nil, monitors: nil, idle: idle(), environment: [:]).screenSharing === listed)
     }
 
-    func testMemoryWarningsOfThePortalReachTheMainQueueAndWakeTheWindow() {
-        let bus = DesktopPortal(), wake = HostMainQueue.wake
+    func testAShortageOfMemoryReachesTheMainQueueAndWakesTheWindow() {
+        let wake = HostMainQueue.wake
         defer { HostMainQueue.wake = wake }
         let woken = expectation(description: "woken")
         woken.assertForOverFulfill = false
         HostMainQueue.wake = { woken.fulfill() }
-        let platform = LinuxPlatform(portal: bus, notifications: nil, monitors: nil, idle: idle())
+        let platform = LinuxPlatform(portal: nil, notifications: nil, monitors: nil, idle: idle())
         let warned = expectation(description: "warned")
         warned.assertForOverFulfill = false
         let observation = platform.memoryPressure.observe(on: .main) { _ in
             XCTAssertTrue(Thread.isMainThread)
             warned.fulfill()
         }
-        bus.warn?(255)
+        HostMemoryPressure.levels.notify(.critical)
         wait(for: [woken, warned], timeout: 5)
         observation.cancel()
-        XCTAssertNil(bus.warn)
+        XCTAssertEqual(HostMemoryPressure.levels.count, 0)
     }
 
-    func testACancelledObserverMissesAWarningThatIsOnItsWay() {
-        let bus = DesktopPortal(), wake = HostMainQueue.wake
+    func testACancelledObserverMissesAShortageThatIsOnItsWay() {
+        let wake = HostMainQueue.wake
         defer { HostMainQueue.wake = wake }
         let woken = DispatchSemaphore(value: 0)
         HostMainQueue.wake = { woken.signal() }
-        let platform = LinuxPlatform(portal: bus, notifications: nil, monitors: nil, idle: idle())
+        let platform = LinuxPlatform(portal: nil, notifications: nil, monitors: nil, idle: idle())
         let observation = platform.memoryPressure.observe(on: .main) { _ in XCTFail("cancelled") }
-        bus.warn?(255)
+        HostMemoryPressure.levels.notify(.critical)
         XCTAssertEqual(woken.wait(timeout: .now() + 5), .success)
         observation.cancel()
         settle()
@@ -554,7 +554,7 @@ final class LinuxPlatformTests: XCTestCase {
         func availableSourceTypes(reply: @escaping (UInt32?) -> Void) { reply(types) }
     }
 
-    private final class DesktopPortal: PortalInhibitBus, PortalMemoryBus, PortalProxyBus, @unchecked Sendable {
+    private final class DesktopPortal: PortalInhibitBus, PortalProxyBus, @unchecked Sendable {
         var proxies = PortalProxyReply.missing
         var lookups: [String] = []
         func lookUpProxies(for uri: String, _ reply: @escaping @Sendable (PortalProxyReply) -> Void) {
@@ -562,14 +562,9 @@ final class LinuxPlatformTests: XCTestCase {
             reply(proxies)
         }
 
-        var warn: ((UInt8) -> Void)?
         var reasons: [String] = []
         var closed: [String] = []
 
-        func onLowMemoryWarning(_ handler: @escaping (UInt8) -> Void) -> PlatformObservation {
-            warn = handler
-            return PlatformBlockObservation { [weak self] in self?.warn = nil }
-        }
         func inhibitIdle(token: String, reason: String, reply: @escaping (String?) -> Void) {
             reasons.append(reason)
             reply("/request/\(reasons.count)")

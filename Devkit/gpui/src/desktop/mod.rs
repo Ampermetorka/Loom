@@ -94,6 +94,8 @@ mod lifecycle;
 mod loom_shader;
 mod media;
 #[cfg(target_os = "linux")]
+mod memory;
+#[cfg(target_os = "linux")]
 mod microphone;
 #[cfg(target_os = "linux")]
 mod monitors;
@@ -145,6 +147,8 @@ mod proxy;
 mod preview;
 #[cfg(target_os = "windows")]
 mod processes;
+#[cfg(target_os = "linux")]
+mod process_usage;
 #[cfg(target_os = "windows")]
 mod protection;
 #[cfg(target_os = "windows")]

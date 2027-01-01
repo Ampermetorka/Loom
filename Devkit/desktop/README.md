@@ -945,7 +945,7 @@ The encoder and the editor of avatar videos are those of the platform that was i
 
 ## Linux memory
 
-`Platform.current.memoryPressure` reports a shortage of memory, so the app can empty its caches. The warnings come from the MemoryMonitor portal over the connection of the file panels, and `LinuxMemoryPressure` also reads the kernel's stall times every 10 seconds, so it works without a portal too. An observer on the main queue wakes the window. `LOOM_MEMORY_SMOKE=1` runs the native test, which waits 30 seconds for a warning of level 255.
+`Platform.current.memoryPressure` reports a shortage of memory, so the app can empty its caches. The warnings come from the MemoryMonitor portal over the connection of the file panels, and `memory.rs` in `../gpui` waits for the kernel to report a stall, so it works without a portal too. It reads the files again every 10 seconds only while memory is short or when the kernel reports no stalls. An observer on the main queue wakes the window. `LOOM_MEMORY_SMOKE=1` runs the native test, which waits 30 seconds for a warning of level 255.
 
 ## Linux appearance
 

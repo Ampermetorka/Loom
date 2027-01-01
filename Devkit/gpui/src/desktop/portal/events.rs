@@ -14,7 +14,6 @@ pub enum LoomPortalEventKind {
     Replied,
     Answered,
     Closed,
-    LowMemory,
     AppearanceChanged,
     NetworkChanged,
     Restarted,

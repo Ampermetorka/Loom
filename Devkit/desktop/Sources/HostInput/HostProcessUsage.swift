@@ -1,14 +1,16 @@
-#if os(Windows) && LOOM_PLATFORM_SERVICES
+#if LOOM_PLATFORM_SERVICES && (os(Linux) || os(Windows))
 import CLoomHost
 import PlatformServices
 
-final class HostProcessUsage: PlatformProcessUsage {
-    var cpuSeconds: Double? {
+public final class HostProcessUsage: PlatformProcessUsage {
+    public init() {}
+
+    public var cpuSeconds: Double? {
         let usage = loom_process_usage()
         return usage.timed ? usage.seconds : nil
     }
 
-    var memoryBytes: Int? {
+    public var memoryBytes: Int? {
         let usage = loom_process_usage()
         return usage.measured ? Int(exactly: usage.memory) : nil
     }
