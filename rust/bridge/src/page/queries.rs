@@ -1592,6 +1592,10 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             }
         }
         [Input::Text("takesDrops")] => w.byte(page.takes_drops().ok()?.into())?,
+        [Input::Text("takesDrops"), x, y, kinds] => {
+            let kinds = loom_runtime::controls::drops::DropKinds::from_bits(integer(kinds)?)?;
+            w.byte(page.takes_drop_at(Point { x: number(x)?, y: number(y)? }, kinds).ok()?.into())?;
+        }
         [Input::Text("hostsEmitters")] => page.set_hosts_emitters(None),
         [Input::Text("hostsEmitters"), seconds, lifetime, particles] => {
             page.set_hosts_emitters(Some(EmitterBudget { seconds: number(seconds)?, lifetime: number(lifetime)?, particles: number(particles)? }));
@@ -7153,8 +7157,28 @@ fn drop_registration_tracks_mounted_handlers() {
     for show in [false, true, false] {
         assert_eq!(super::step(id, Some(&motion_tests::packet(Some(show), None)), Output::Advance).state, crate::DONE);
         assert_eq!(query(id, &[Input::Text("takesDrops")]).unwrap(), [u8::from(show)]);
+        assert_eq!(query(id, &[Input::Text("takesDrops"), Input::Double(210.), Input::Double(680.), Input::Int(1)]).unwrap(), [u8::from(show)]);
+        assert_eq!(query(id, &[Input::Text("takesDrops"), Input::Double(50.), Input::Double(50.), Input::Int(1)]).unwrap(), [0]);
+        assert_eq!(query(id, &[Input::Text("takesDrops"), Input::Double(159.), Input::Double(680.), Input::Int(1)]).unwrap(), [0]);
     }
     assert!(crate::free(id));
+
+    let kinds = motion_tests::test_page(r#"
+        ZStack(alignment: .topLeading) { VStack(spacing: 0) {
+            ZStack {}.frame(width: 100, height: 40).onDropHover { }
+            Rect().frame(width: 100, height: 40).dropKinds("text").onDrop { }
+            Rect().frame(width: 100, height: 40).disabled(true).onDropHover { }
+            Rect().frame(width: 100, height: 40).hitThrough().onDropHover { }
+        } }.fillWidth().fillHeight()
+    "#);
+    assert_eq!(query(kinds, &[Input::Text("takesDrops"), Input::Double(50.), Input::Double(20.), Input::Int(1)]).unwrap(), [1]);
+    assert_eq!(query(kinds, &[Input::Text("takesDrops"), Input::Double(150.), Input::Double(20.), Input::Int(1)]).unwrap(), [0]);
+    assert_eq!(query(kinds, &[Input::Text("takesDrops"), Input::Double(50.), Input::Double(60.), Input::Int(1)]).unwrap(), [0]);
+    assert_eq!(query(kinds, &[Input::Text("takesDrops"), Input::Double(50.), Input::Double(60.), Input::Int(4)]).unwrap(), [1]);
+    assert_eq!(query(kinds, &[Input::Text("takesDrops"), Input::Double(50.), Input::Double(60.), Input::Int(7)]).unwrap(), [1]);
+    assert_eq!(query(kinds, &[Input::Text("takesDrops"), Input::Double(50.), Input::Double(100.), Input::Int(7)]).unwrap(), [0]);
+    assert_eq!(query(kinds, &[Input::Text("takesDrops"), Input::Double(50.), Input::Double(140.), Input::Int(1)]).unwrap(), [1]);
+    assert!(crate::free(kinds));
 }
 
 #[test]

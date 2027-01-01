@@ -5024,6 +5024,14 @@ impl<'doc> Page<'doc> {
             .is_some_and(|state| state.view.takes_drops()))
     }
 
+    pub fn takes_drop_at(&mut self, point: Point, kinds: DropKinds) -> Result<bool> {
+        self.sync_controls()?;
+        Ok(self
+            .interaction
+            .as_mut()
+            .is_some_and(|state| state.view.drop_target(point, |target| accepts(target, kinds)).is_some()))
+    }
+
     pub fn takes_dropped(&self, instance: u32, kinds: DropKinds) -> bool {
         self.interaction
             .as_ref()
