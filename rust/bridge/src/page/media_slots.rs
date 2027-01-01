@@ -1,6 +1,6 @@
 use super::{frame::Writer, host};
 use loom_motion::{Rect, Size, element_transition::{HostedSide, Moving}, modal::intersection, transforms::{Affine as Flat, Matrix}};
-use loom_runtime::{controls::field_capture::{is_protected_by_its_name_alone, protected_ancestor}, display::{Affine, Effect, LoopPart, MotionLimits, Step}, layout::{page::PageLayout, style::COORDINATE, tree::Kind}, identity::InstanceId, model::{ActionId, Frame, Value}, page::{Page, Scroll, Snapshot}, session::{Input, Session}, values::Values};
+use loom_runtime::{controls::field_capture::{is_protected_by_its_name_alone, protected_ancestor}, display::{Affine, Effect, LoopPart, MotionLimits, Step}, layout::{page::PageLayout, style::COORDINATE, tree::Kind}, identity::InstanceId, model::{ActionId, Frame, Value}, page::{Page, Scroll, ScrollMark, Snapshot}, session::{Input, Session}, values::Values};
 use loom_vectors::{geometry, keyframe_mask};
 
 #[derive(Default)]
@@ -407,6 +407,21 @@ pub(super) struct Changes {
     reads: Reads,
     scratch: Vec<u8>,
     keys: std::collections::HashMap<u64, Key>,
+    mark: Option<ScrollMark>,
+    asked: (Vec<i64>, std::collections::HashSet<u64>),
+    order: Vec<(u32, Spot)>,
+}
+
+#[derive(Clone)]
+enum Spot {
+    Still,
+    Rides(Vec<usize>),
+    Changes,
+}
+
+struct Placed {
+    frame: Option<std::ops::Range<usize>>,
+    spot: Spot,
 }
 
 #[derive(Default)]
@@ -431,6 +446,7 @@ struct Way {
     exit: Option<HostedSide>,
     frame: Frame,
     pivot: [f64; 2],
+    index: u32,
 }
 
 impl HostedViews {
@@ -475,6 +491,21 @@ impl HostedViews {
 
     pub(super) fn exits(&self, id: u64) -> bool {
         self.of.get(&id).is_some_and(HostedView::exits)
+    }
+
+    #[cfg(test)]
+    pub(super) fn places(&self) -> std::collections::HashMap<u64, Vec<f64>> {
+        let sides = |f: &Frame| [f.x, f.y, f.width, f.height].map(|side| (side * 1e6).round());
+        self.of.iter().map(|(id, view)| (*id, sides(&view.frame).into_iter().chain(view.ways.iter().flat_map(|way| sides(&way.frame).into_iter().chain(way.pivot))).collect())).collect()
+    }
+
+    fn ride(&mut self, id: u64, distance: f64, rides: impl Fn(u32) -> bool) {
+        let Some(view) = self.of.get_mut(&id) else { return };
+        view.frame.y -= distance;
+        for way in view.ways.iter_mut().filter(|way| rides(way.index)) {
+            way.frame.y -= distance;
+            way.pivot[1] -= distance;
+        }
     }
 
     fn keep(&mut self, id: u64, view: HostedView, layout: &PageLayout, now: f64) {
@@ -528,19 +559,34 @@ impl HostedView {
 
 type Reads = std::collections::HashMap<(ActionId, usize), bool>;
 
+#[cfg(test)]
+thread_local! { pub(super) static RECORDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+
 impl Changes {
+    #[cfg(test)]
+    pub(super) fn all(&self) -> Vec<(u64, Vec<u8>)> { self.records.iter().map(|(id, record)| (*id, record.clone())).collect() }
+
     pub(super) fn write(&mut self, page: &mut Page<'_>, now: f64, kinds: &[Input<'_>], since: u64, controls: bool, presented: &[Input<'_>], shields: bool, still: &[Input<'_>], mode: &str, mut hosted_views: Option<(&mut HostedViews, u64)>, w: &mut Writer) -> Option<()> {
         let moves = mode == "mediaUpdates";
         let apart = mode == "movingMedia";
         let still: std::collections::HashSet<_> = still.iter().filter_map(|id| if let Input::Int(id) = id { Some(*id as u64) } else { None }).collect();
-        let order = if apart { moving(&page.snapshot().ok()?, now)? } else { ordered(page, kinds, controls, shields)?.into_iter().map(|at| (at, Key::default())).collect() };
+        let reset = since != self.cursor;
+        let follows = !controls && !apart && !shields && presented.is_empty();
+        let asked = (kinds.iter().filter_map(|kind| if let Input::Int(kind) = kind { Some(*kind) } else { None }).collect(), still);
+        let distance = self.mark.as_ref().filter(|_| !reset && follows && self.asked == asked).and_then(|mark| page.snapshot().ok()?.scrolled_since(mark));
+        self.asked = asked;
+        let spots = std::mem::take(&mut self.order);
+        let order = if distance.is_some() { spots.iter().map(|(at, _)| (*at, Key::default())).collect() }
+            else if apart { moving(&page.snapshot().ok()?, now)? }
+            else { ordered(page, kinds, controls, shields)?.into_iter().map(|at| (at, Key::default())).collect() };
         let snapshot = page.snapshot().ok()?;
+        self.mark = if follows { snapshot.scroll_mark() } else { None };
+        let scroll = self.mark.as_ref().map(|mark| mark.scroll);
         let instances = snapshot.session.instances();
         let mut live = std::collections::HashSet::with_capacity(order.len());
         for &(at, _) in &order {
             if !live.insert(instances.get(at as usize)?.identity.0) { return None }
         }
-        let reset = since != self.cursor;
         let mut removed = 0;
         w.put(&[0; 16])?;
         if !reset {
@@ -551,13 +597,36 @@ impl Changes {
         }
         let mut scratch = Writer(std::mem::take(&mut self.scratch));
         let (mut updated, mut keys) = (Vec::new(), Vec::new());
-        let mut total = 0usize;
+        let (mut total, mut ridden) = (0usize, 0u32);
         for (rank, (at, key)) in order.into_iter().enumerate() {
             let id = page.snapshot().ok()?.session.instances().get(at as usize)?.identity.0;
             if apart && !reset && self.keys.get(&id) == Some(&key) { continue }
+            if let Some(distance) = distance && let Some((_, spot)) = spots.get(rank).filter(|(_, spot)| !matches!(spot, Spot::Changes)) {
+                if let Spot::Rides(sides) = spot && distance != 0. {
+                    let record = self.records.get_mut(&id)?;
+                    for &at in sides {
+                        let side: &mut [u8; 8] = record.get_mut(at..at + 8)?.try_into().ok()?;
+                        *side = (f64::from_le_bytes(*side) - distance).to_le_bytes();
+                    }
+                    ride(record, sides, w)?;
+                    ridden += 1;
+                    if let Some((views, _)) = &mut hosted_views {
+                        let layout = page.snapshot().ok()?.layout;
+                        views.ride(id, distance, |index| layout.element(index as usize).zip(scroll).is_some_and(|(e, scroll)| layout.is_inside(e, scroll)));
+                    }
+                }
+                self.order.push((at, spot.clone()));
+                continue;
+            }
+            #[cfg(test)]
+            RECORDS.set(RECORDS.get() + 1);
             scratch.0.clear();
             scratch.count(rank)?;
-            let frame = record(page, now, at, controls, apart, still.contains(&id), hosted_views.as_mut().map(|(all, source)| (&mut **all, *source, !self.records.contains_key(&id))), presented, &mut self.reads, &mut scratch)?;
+            let Placed { frame, spot } = record(page, now, at, controls, apart, self.asked.1.contains(&id), scroll, hosted_views.as_mut().map(|(all, source)| (&mut **all, *source, !self.records.contains_key(&id))), presented, &mut self.reads, &mut scratch)?;
+            let rode = self.records.get_mut(&id).filter(|_| !reset).and_then(|before| rode(before, &scratch.0, &spot, w));
+            ridden += u32::from(rode.is_some());
+            if follows { self.order.push((at, spot)); }
+            if rode.is_some() { continue }
             if apart { keys.push((id, key)); }
             total = total.checked_add(scratch.0.len())?;
             if total > 32 << 20 { return None }
@@ -585,7 +654,7 @@ impl Changes {
         if let Some((hosted_views, _)) = hosted_views { hosted_views.seen = page.snapshot().ok()?.session.next_identity(); }
         self.keys.extend(keys);
         self.keys.retain(|id, _| live.contains(id));
-        let count = u32::try_from(updated.len()).ok()?;
+        let count = ridden + u32::try_from(updated.len()).ok()?;
         if reset || count + removed > 0 || self.cursor == 0 {
             self.cursor = self.cursor.checked_add(1)?;
             self.records.retain(|k, _| live.contains(k));
@@ -606,11 +675,36 @@ impl Changes {
     }
 }
 
+fn side(record: &[u8], at: usize) -> Option<f64> { Some(f64::from_le_bytes(record.get(at..at + 8)?.try_into().ok()?)) }
+
+fn ride(record: &[u8], sides: &[usize], w: &mut Writer) -> Option<()> {
+    w.count(53)?;
+    w.u32(u32::MAX)?;
+    w.put(record.get(4..13)?)?;
+    w.put(record.get(sides[0] - 8..sides[0] + 24)?)?;
+    w.put(record.get(..4)?)?;
+    w.count(sides.len() - 1)
+}
+
+fn rode(before: &mut [u8], now: &[u8], spot: &Spot, w: &mut Writer) -> Option<()> {
+    let Spot::Rides(sides) = spot else { return None };
+    if before.len() != now.len() || before == now { return None }
+    let distance = side(now, sides[0])? - side(before, sides[0])?;
+    let mut from = 4;
+    for &at in sides {
+        if before[from..at] != now[from..at] || (side(now, at)? - side(before, at)? - distance).abs() > 1e-6 { return None }
+        from = at + 8;
+    }
+    if before[from..] != now[from..] { return None }
+    before.copy_from_slice(now);
+    ride(now, sides, w)
+}
+
 pub(super) fn write(page: &mut Page<'_>, now: f64, kinds: &[Input<'_>], w: &mut Writer) -> Option<()> {
     let order = ordered(page, kinds, false, false)?;
     w.count(order.len())?;
     let mut reads = Reads::new();
-    for at in order { record(page, now, at, false, false, false, None, &[], &mut reads, w)?; }
+    for at in order { record(page, now, at, false, false, false, None, None, &[], &mut reads, w)?; }
     Some(())
 }
 
@@ -834,7 +928,7 @@ fn note_transitions(page: &mut Page<'_>, hosted_views: &mut HostedViews, source:
         let exit = motion.exit.filter(|_| !is_protected);
         if exit.is_some() { handed_motion.exit = Some([source, key]); }
         let pivot = if own { [frame.x + frame.width * 0.5, frame.y + frame.height * 0.5] } else { layout.pivot(element, frame) };
-        ways.push(Way { owner, exit, frame, pivot });
+        ways.push(Way { owner, exit, frame, pivot, index });
     }
     Some((handed_motion, ways, above))
 }
@@ -873,12 +967,12 @@ fn rounded(values: &Values<'_>, (corners, radius): (Value, f64), frame: &Frame) 
     (loom_render::border::fitted_corners(*frame, radii, 0., false), is_continuous)
 }
 
-fn record(page: &mut Page<'_>, now: f64, at: u32, controls: bool, apart: bool, still: bool, mut hosted_views: Option<(&mut HostedViews, u64, bool)>, presented: &[Input<'_>], reads: &mut Reads, w: &mut Writer) -> Option<Option<std::ops::Range<usize>>> {
+fn record(page: &mut Page<'_>, now: f64, at: u32, controls: bool, apart: bool, still: bool, scroll: Option<u32>, mut hosted_views: Option<(&mut HostedViews, u64, bool)>, presented: &[Input<'_>], reads: &mut Reads, w: &mut Writer) -> Option<Placed> {
     let at = at as usize;
     let item = page.snapshot().ok()?.session.instances().get(at)?;
     let id = item.identity.0;
     w.byte(item.kind)?; w.put(&id.to_le_bytes())?;
-    if !controls && item.kind == Kind::TextField as u8 && !is_hosted_field(&page.snapshot().ok()?, at) { return Some(None) }
+    if !controls && item.kind == Kind::TextField as u8 && !is_hosted_field(&page.snapshot().ok()?, at) { return Some(Placed { frame: None, spot: Spot::Still }) }
     let mut found = ancestry_within(&page.snapshot().ok()?, at, controls, presented)?;
     let is_media = item.kind == Kind::Media as u8;
     let media = controls && is_media;
@@ -1047,6 +1141,8 @@ fn record(page: &mut Page<'_>, now: f64, at: u32, controls: bool, apart: bool, s
         rect.x -= origin[0];
         rect.y -= origin[1];
     }
+    let is_plain = transform.is_none() && matrix.is_none() && window.is_none() && tracks.is_empty() && cube.is_none() && lift.is_none()
+        && layer_scale == 1. && found.path_opacity.is_none() && found.path_scale.is_none() && !found.moves && handed_motion.enter.is_empty() && found.opacity * found.arrival == 1.;
     let window = window.map(|(mut rect, bounds, own)| {
         let mut path = String::new();
         if controls {
@@ -1060,12 +1156,14 @@ fn record(page: &mut Page<'_>, now: f64, at: u32, controls: bool, apart: bool, s
     let origin = clips.iter().zip(&found.clips).find(|(_, clip)| controls && clip.kind != 0).map_or(origin, |(rect, _)| [origin[0] + rect.x, origin[1] + rect.y]);
     frame.x -= origin[0];
     frame.y -= origin[1];
-    let session = page.snapshot().ok()?.session;
+    let Snapshot { session, layout, .. } = page.snapshot().ok()?;
     let item = &session.instances()[at];
     w.u32(item.node.0)?;
     w.put(&pin(session, at).to_le_bytes())?;
     let start = w.0.len();
     w.floats(&[frame.x, frame.y, frame.width, frame.height])?;
+    let rides = |owner: u32| layout.element(owner as usize).zip(scroll).is_some_and(|(e, scroll)| layout.is_inside(e, scroll));
+    let mut sides = vec![start + 8];
     let placement = (media && presented.is_empty() && found.own[0].to_bits() == found.own[1].to_bits()).then_some(start..w.0.len());
     w.floats(&[found.opacity * found.arrival])?;
     let slides = controls && found.shift != [0.; 2];
@@ -1102,6 +1200,7 @@ fn record(page: &mut Page<'_>, now: f64, at: u32, controls: bool, apart: bool, s
     for (clip, frame) in found.clips.iter().zip(clips) {
         w.byte(clip.kind)?;
         if !controls { w.u32(clip.depth)?; }
+        if rides(clip.owner) { sides.push(w.0.len() + 8); }
         w.floats(&[frame.x, frame.y, frame.width, frame.height])?;
         if controls {
             let (radii, is_continuous) = rounded(&session.values(), (clip.corners, clip.radius), &frame);
@@ -1141,7 +1240,8 @@ fn record(page: &mut Page<'_>, now: f64, at: u32, controls: bool, apart: bool, s
         w.floats(&[bounds.x, bounds.y, bounds.width, bounds.height])?;
         w.value(session.values(), state, 0)?;
     }
-    Some(placement)
+    let spot = if !is_plain { Spot::Changes } else if rides(at as u32) { Spot::Rides(sides) } else { Spot::Still };
+    Some(Placed { frame: placement, spot })
 }
 
 #[test]

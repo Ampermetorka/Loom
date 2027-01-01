@@ -34,7 +34,7 @@ package protocol LoomPageHolder: LoomPlatformView {
     func substitute(after typed: String)
     func beep()
     var slots: LoomPageSlots { get }
-    var placed: [UInt64: (stamp: LoomHostedStamp, style: Style?, place: CGRect, frame: CGRect, clips: [ObjectIdentifier])] { get set }
+    var placed: [UInt64: (stamp: LoomHostedStamp, style: Style?, frame: CGRect, clips: [ObjectIdentifier])] { get set }
     var reusableMedia: [String: [LoomNativeControl]] { get set }
 }
 
@@ -220,14 +220,12 @@ package extension LoomPageHolder {
             element.renderObject = control
             let place = element.frame, last = existing == nil ? nil : shown.removeValue(forKey: id)
             let style = isField ? element.styleCopy : nil, stamp = LoomHostedStamp(style: isField ? 0 : element.styleStamp, theme: text.theme.identity, size: place.size)
-            if LoomHostedRefresh(isStale: last?.stamp != stamp || last?.style != style, resizeOnly: isField).updates(place: place, last: last?.place) {
-                control.update(element, theme: text.theme, animated: existing != nil && !isField)
-            }
+            if last?.stamp != stamp || last?.style != style { control.update(element, theme: text.theme, animated: existing != nil && !isField) }
             guard page?.closed == false, element.renderObject === control else { return nil }
             let view = control.view, frame = control.frame(for: place)
             if view.superview !== self { addSubview(view) }
             guard let (level, clips) = show(control, mount, frame, last?.frame) else { continue }
-            placed[id] = (stamp, style, place, frame, clips)
+            placed[id] = (stamp, style, frame, clips)
             hosted.append((level << 32 + mount.rank, view))
         }
         return hosted

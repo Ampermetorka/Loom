@@ -1,6 +1,7 @@
 use super::{PointerPage, ask, int, list, num, text};
-use crate::{border::loom_ca_present, mac_display::{COLLECTED, open_with_controls, raise_in_scrolls, slide_tests::{keep_layers, layers_on_page}}, page::{PageHandle, queries}};
+use crate::{border::loom_ca_present, mac_display::{COLLECTED, open_with_controls, raise_in_scrolls, slide_tests::{keep_layers, layers_on_page}}, page::{PageHandle, media_slots::RECORDS, queries}};
 use loom_runtime::{layout::tree::Kind, model::SlotId, session::{Event, Input}};
+use std::collections::HashMap;
 
 const ROWS: &str = r##"
 state tall = 300
@@ -59,12 +60,12 @@ impl View {
         self.page.send_at(3, [100., 300.], &[num(0.), num(dy), int(0), int(momentum), vec![2], int(0), vec![2], num(0.), num(dy), int(1), num(self.now)], self.now);
     }
 
-    fn wheel(&mut self, dy: f64, momentum: usize) -> usize {
-        COLLECTED.set(0);
+    fn wheel(&mut self, dy: f64, momentum: usize) -> [usize; 2] {
+        (COLLECTED.set(0), RECORDS.set(0));
         self.step(dy, momentum);
         self.now += 0.001;
         self.render();
-        COLLECTED.get()
+        [COLLECTED.get(), RECORDS.get()]
     }
 
     fn set(&mut self, slot: u32, value: Input<'_>) {
@@ -75,6 +76,13 @@ impl View {
         }
         self.now += 0.01;
         self.render();
+    }
+
+    fn records(&self) -> (Vec<(u64, Vec<u8>)>, HashMap<u64, Vec<f64>>) {
+        let page = crate::find::<PageHandle>(self.page.0).unwrap();
+        let page = page.lock().unwrap();
+        let live = page.as_ref().unwrap();
+        (live.media.all(), live.hosted_views.places())
     }
 
     fn composed(&self) -> u64 {
@@ -99,6 +107,17 @@ impl View {
         }
         assert!(crate::free(fresh));
     }
+}
+
+fn is_same_record([a, b]: [&[u8]; 2], pages: [u64; 2]) -> bool {
+    let [own, other] = pages.map(u64::to_le_bytes);
+    let mut at = 0;
+    while at < a.len().max(b.len()) {
+        if a.get(at..at + 8) == Some(&own) && b.get(at..at + 8) == Some(&other) { at += 8; continue }
+        if a.get(at) != b.get(at) { return false }
+        at += 1;
+    }
+    true
 }
 
 impl Drop for View {
@@ -127,13 +146,33 @@ fn a_scroll_draws_the_scene_only_where_it_reaches_what_is_not_drawn() {
     let mut drawn = 0;
     for frame in 0..60 {
         let before = view.offset();
-        let scenes = view.wheel(-20., if frame == 0 { 1 } else { 4 });
+        let [scenes, _] = view.wheel(-20., if frame == 0 { 1 } else { 4 });
         assert_eq!(view.offset(), before + 20.);
         assert!(scenes <= 1, "frame {frame}: {scenes} scenes");
         drawn += scenes;
         view.agrees(&format!("frame {frame}"));
     }
     assert!(drawn <= 15, "{drawn} scenes in 60 frames");
+}
+
+#[test]
+fn a_scroll_writes_no_records_of_hosted_views_that_only_moved() {
+    let (mut view, mut twin) = (View::open(ROWS, 200), View::open(ROWS, 300));
+    let (mut written, mut all) = (0, 0);
+    for frame in 0..60 {
+        let momentum = if frame == 0 { 1 } else { 4 };
+        written += view.wheel(-20., momentum)[1];
+        twin.cursor = 0;
+        all += twin.wheel(-20., momentum)[1];
+        let ((records, places), (known, wanted)) = (view.records(), twin.records());
+        assert_eq!(places, wanted, "frame {frame}");
+        let known: HashMap<u64, Vec<u8>> = known.into_iter().collect();
+        assert_eq!(records.len(), known.len());
+        for (id, record) in records {
+            assert!(is_same_record([&record, &known[&id]], [view.page.0, twin.page.0]), "frame {frame}: the record of {id} differs");
+        }
+    }
+    assert!(written * 4 < all, "{written} of {all} records written");
 }
 
 #[test]

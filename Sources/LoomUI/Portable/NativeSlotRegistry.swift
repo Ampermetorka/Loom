@@ -214,7 +214,7 @@ package struct LoomPageSlots {
         let kind: Kind, outline: LoomRoundedClip, path: String?
     }
     package struct Mount {
-        let rank: Int, element: Element, ancestors: [Element], scrolls: [(Element, ArraySlice<Int>)], clips: [Clip], opacity: Double
+        var rank: Int; let element: Element, ancestors: [Element], scrolls: [(Element, ArraySlice<Int>)], clips: [Clip], opacity: Double
         let pin: UInt64, flags: UInt8, level: Float, pathOpacity: Double?, pose: LoomTransform3D?, slide: CGPoint?, cube: CubeFace?, tracks: [LoomSlotTrack]
         var isRaised: Bool { flags & 2 != 0 }
         var isAtRest: Bool { flags & 1 == 0 && pose == nil && tracks.allSatisfy { $0.kind == 9 } }
@@ -250,9 +250,11 @@ package struct LoomPageSlots {
         for _ in 0..<count {
             guard let length = data.count(), var r = data.slice(length), let rank = r.count(), let kind = r.byte().flatMap(NodeKind.init(rawValue:)), let id = r.integer(8) else { return nil }
             if rank == UInt32.max {
-                guard !reset, controls, kind == .media, let old = mounts[id], old.element.kind == kind, let frame = r.rect(), r.isAtEnd else { return nil }
+                guard !reset, let old = mounts[id], old.element.kind == kind, let frame = r.rect(), let rank = controls ? rank : r.count(), let riding = controls ? 0 : r.count(), r.isAtEnd else { return nil }
                 edits?.append(old.element)
-                old.element.moveSlot(frame, under: old.ancestors.first); continue
+                if controls { old.element.moveSlot(frame, under: old.ancestors.first); continue }
+                for e in old.ancestors.prefix(riding) { e.adoptSlot(e.frame.offsetBy(dx: 0, dy: frame.minY - old.element.frame.minY), under: e.parent) }
+                old.element.adoptSlot(frame, under: old.ancestors.first); mounts[id]?.rank = rank; continue
             }
             movesOnly = false
             stale.remove(id)

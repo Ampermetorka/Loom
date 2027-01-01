@@ -2203,6 +2203,60 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(phases.filter { $0 != "changed" }.count, 2)
     }
 
+    func testRowsAndTheirHostedViewsScrolledByTheWheelStandWhereAnOpenedPageShowsThem() throws {
+        final class Box: LoomHostedControl {
+            var updates = 0
+            init() {
+                super.init(NSView())
+                view.wantsLayer = true
+                view.layer?.backgroundColor = NSColor.systemRed.cgColor
+            }
+            override func update(_ element: Element, theme: LoomTheme, animated: Bool) { updates += 1 }
+        }
+        let document = try LoomCompiler.compile("""
+            ScrollView { List(spacing: 0) { for row in range(40) key row {
+                ZStack(alignment: .topLeading) {
+                    Rect().fill("#3388cc").frame(width: 160, height: 90)
+                    VStack { Media("film").id("film" + str(row)).frame(width: 60, height: 40) }.frame(width: 50, height: 30).cornerRadius(8).clip().margin(leading: 20, top: 15)
+                    Rect().fill("#20c040").frame(width: 10 + row * 3, height: 12).offset(x: 20, y: 60)
+                }.frame(height: 120).fillWidth()
+            } } }.id("list").scrollIndicators(false).fillWidth().fillHeight()
+            """)
+        let frame = CGRect(x: 0, y: 0, width: 200, height: 300)
+        func open(_ use: (LoomMacPageView, [Box], () throws -> Data) throws -> Void) throws {
+            var boxes: [Box] = []
+            let app = LoomApplicationPage(id: "rows", document: document, context: context(.light, "rows"), initialState: [:], frame: frame,
+                                          media: { _, _ in boxes.append(Box()); return boxes[boxes.count - 1] }, trust: .app)
+            let host = try XCTUnwrap(app.platformView as? LoomMacPageView), window = self.window(frame, host)
+            defer { app.page?.close(); window.close() }
+            app.startSources()
+            host.updateNow()
+            try use(host, boxes) {
+                let layer = try XCTUnwrap(host.layer)
+                return try XCTUnwrap(LoomLayerSnapshot.image(of: layer.sublayers ?? [], in: layer.bounds, relativeTo: layer, scale: 1)?.dataProvider?.data as Data?)
+            }
+        }
+        var shown: [CGFloat: Data] = [:]
+        try open { host, boxes, picture in
+            for step in 0 ..< 24 {
+                let updates = boxes.map(\.updates)
+                host.scrollWheel(with: wheel(dy: step < 16 ? -25 : 40, phase: step == 0 ? 1 : 2))
+                host.updateNow()
+                XCTAssertEqual(updates, boxes.map(\.updates), "step \(step)")
+                let y = try XCTUnwrap(host.pageScroll?.scrollOffset.y)
+                shown[y] = try picture()
+            }
+        }
+        XCTAssertGreaterThan(shown.count, 16)
+        for (y, picture) in shown {
+            try open { host, _, fresh in
+                host.scrollPage(to: y, animated: false)
+                host.updateNow()
+                XCTAssertEqual(try fresh(), picture, "at \(y)")
+            }
+        }
+    }
+
     func testADirectPageCanBeAnElementOfAnotherAccessibilityTree() throws {
         let app = LoomApplicationPage(id: "spoken", document: try LoomCompiler.compile("Text(\"Row\")"), context: context(.light, "spoken"), initialState: [:],
                                       frame: CGRect(x: 0, y: 0, width: 100, height: 40), trust: .app)
