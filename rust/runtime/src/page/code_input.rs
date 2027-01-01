@@ -69,8 +69,8 @@ impl Page<'_> {
         let instance = self.focus().filter(|&instance| self.is_code(instance))?;
         let entry = self.layout.typed_code(&self.session, instance).ok()?;
         let caret = offset.unwrap_or(entry.caret());
-        let frame = self.control_frame(instance).ok()?;
-        let cell = CodeCells::new(frame, entry.cells().len() as u8).frames().nth(entry.cell(caret))?;
+        let (count, at) = (entry.cells().len() as u8, entry.cell(caret));
+        let cell = self.typed_part(instance, |frame| CodeCells::new(frame, count).frames().nth(at))?;
         Some((caret, cell))
     }
 

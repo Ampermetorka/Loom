@@ -452,3 +452,16 @@ fn a_secret_code_tells_only_its_length() {
     screen.give_code(Typed::Paste("12 34"));
     assert_eq!(screen.take(), ["changed paste 4 true"]);
 }
+
+#[test]
+fn the_caret_stands_in_the_drawn_cell_of_a_scaled_field() {
+    for (modifiers, cell) in [
+        (".offset(x: 6, y: 4)", Frame { x: 64., y: 4., width: 40., height: 40. }),
+        (".scale(0.5)", Frame { x: 56., y: 10., width: 20., height: 20. }),
+        (".scale(0.5).offset(x: 6, y: 4)", Frame { x: 62., y: 14., width: 20., height: 20. }),
+    ] {
+        let mut screen = stage("4", modifiers);
+        screen.focus_code();
+        assert_eq!(screen.page.code_caret(None), Some((1, cell)), "{modifiers}");
+    }
+}

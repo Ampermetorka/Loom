@@ -93,7 +93,7 @@ impl Page<'_> {
 
     pub fn time_frame(&mut self) -> Option<Frame> {
         let instance = self.focus().filter(|&instance| self.layout.time_field(instance).is_some())?;
-        Some(self.control_frame(instance).unwrap_or_default())
+        Some(self.typed_part(instance, Some).unwrap_or_default())
     }
 
     pub(super) fn is_time(&self, instance: u32) -> bool {

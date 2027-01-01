@@ -2713,6 +2713,13 @@ impl ControlPage {
         None
     }
 
+    pub(crate) fn typed_part(&self, instance: u32, part: impl FnOnce(Frame) -> Option<Frame>) -> Option<Frame> {
+        match self.translated_frame(instance) {
+            Some(frame) => part(frame),
+            None => self.drawn_part(instance, part(self.nodes.get(instance as usize)?.frame)?),
+        }
+    }
+
     fn absolute_frame(&self, instance: u32) -> crate::model::Frame {
         absolute_frame(&self.nodes, &self.edges, &self.poses, instance, self.pin_offset)
     }
@@ -3042,7 +3049,10 @@ impl ControlPage {
                 continue;
             }
             if node.above_natives && super::drops::is_shielded(node, target, is_raised(index)) {
-                plan.cover(self.drawn_frame(index)?, target.drop_kinds);
+                let drawn = |id| self.drawn_frame(id).unwrap_or_default();
+                if let Some(shown) = super::popover::visible_anchor(&self.nodes, index, bounds, drawn) {
+                    plan.cover(shown, target.drop_kinds);
+                }
             }
             for range in [node.pinned_children, node.children] {
                 let edges = range.slice(&self.edges)?;
@@ -3150,9 +3160,9 @@ impl ControlPage {
         if !self.ready || self.nodes.is_empty() {
             return found;
         }
-        let mut stack = vec![(0u32, Point { x: 0., y: 0. }, clip, 0.)];
+        let mut stack = vec![(0u32, Point { x: 0., y: 0. }, clip, 0., false)];
         let mut budget = self.nodes.len().saturating_mul(4).max(16);
-        while let Some((index, origin, cur_clip, pinned_dy)) = stack.pop() {
+        while let Some((index, origin, cur_clip, pinned_dy, mut posed)) = stack.pop() {
             if budget == 0 {
                 break;
             }
@@ -3175,13 +3185,18 @@ impl ControlPage {
                     cur_clip,
                 )
             } else {
+                posed |= node.pose.and_then(|pose| self.poses.get(pose as usize)).is_some_and(|pose| !pose.is_translation());
                 let (dx, dy) = translation_offset(&self.poses, node);
-                let drawn = crate::model::Frame {
+                let mut drawn = crate::model::Frame {
                     x: origin.x + node.frame.x + dx,
                     y: origin.y + node.frame.y + dy + pinned_dy,
                     width: node.frame.width,
                     height: node.frame.height,
                 };
+                if posed {
+                    let slide = slide.map(|(instance, distance)| crate::page::Scroll { instance, distance });
+                    drawn = self.slid_frame(index, slide).unwrap_or(drawn);
+                }
                 let visible = intersect(drawn, cur_clip);
                 let on_screen = super::tooltip::is_visible_on_screen(visible);
                 if !on_screen && !node.escapes_frame {
@@ -3219,6 +3234,7 @@ impl ControlPage {
                             child_origin,
                             child_clip,
                             edge.pinned_shift.map_or(0., |s| s.screen(self.pin_offset)),
+                            posed,
                         ));
                     }
                 }

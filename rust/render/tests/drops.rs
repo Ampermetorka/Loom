@@ -707,3 +707,52 @@ fn a_list_scrolls_under_a_drag_over_a_row_that_refuses_it_and_over_a_gap() {
         assert_eq!(p.own_deadline(), None, "{name}");
     }
 }
+
+#[test]
+fn the_shield_ends_where_the_parent_cuts_the_raised_view() {
+    let zone = "Rect().frame(width: 40, height: 80).aboveNatives().onDrop { }";
+    for (cut, shown) in [
+        ("VStack(spacing: 0) { ZONE }.frame(width: 40, height: 30, alignment: .top)", Some(80.)),
+        ("VStack(spacing: 0) { ZONE }.frame(width: 40, height: 30, alignment: .top).clip()", Some(30.)),
+        ("ScrollView { VStack(spacing: 0) { ZONE } }.frame(width: 40, height: 30)", Some(30.)),
+        ("ScrollView { VStack(spacing: 0) { Rect().frame(width: 40, height: 50) ZONE } }.frame(width: 40, height: 30)", None),
+    ] {
+        let source = format!("ZStack(alignment: .topLeading) {{ {} }}.frame(width: 400, height: 300)", cut.replace("ZONE", zone));
+        let mut page = page(&source, Trust::App);
+        let bounds = Frame { x: 0., y: 0., width: 400., height: 300. };
+        let area = page.drop_shield(bounds).unwrap().map(|shield| shield.area);
+        assert_eq!(area, shown.map(|height| Frame { x: 0., y: 0., width: 40., height }), "{cut}");
+        let end = shown.unwrap_or(0.);
+        for y in [10., 29., 31., 60., 79.] {
+            assert_eq!(over(&mut page, 20., y, &files()), y < end, "{y} {cut}");
+        }
+    }
+}
+
+#[test]
+fn a_hint_stands_where_a_scaled_or_turned_view_is_drawn() {
+    let clip = Frame { x: 0., y: 0., width: 400., height: 300. };
+    let hint = "Rect().frame(width: 80, height: 20).tooltip(\"hint\")";
+    for (pose, expected) in [
+        (".offset(x: 30, y: 10)", [190., 150., 80., 20.]),
+        (".scale(0.5)", [180., 145., 40., 10.]),
+        (".scale(2)", [120., 130., 160., 40.]),
+        (".rotation(90)", [190., 110., 20., 80.]),
+        (".scale(0.5).offset(x: 30, y: 0)", [210., 145., 40., 10.]),
+    ] {
+        for view in [format!("{hint}{pose}"), format!("VStack {{ {hint} }}{pose}")] {
+            let mut page = page(&format!("ZStack {{ {view} }}.frame(width: 400, height: 300)"), Trust::App);
+            let regions = page.tooltip_regions(clip).unwrap();
+            assert_eq!(regions.len(), 1, "{view}");
+            let rect = regions[0].rect;
+            for (found, expected) in [rect.x, rect.y, rect.width, rect.height].into_iter().zip(expected) {
+                assert!((found - expected).abs() < 0.001, "{view}: {rect:?}");
+            }
+            let (left, top) = (rect.x + 1., rect.y + 1.);
+            let (right, bottom) = (rect.x + rect.width - 1., rect.y + rect.height - 1.);
+            for (x, y) in [(left, top), (right, bottom)] {
+                assert_eq!(page.tooltip_at(Point { x, y }).unwrap(), Some("hint"), "{view}");
+            }
+        }
+    }
+}

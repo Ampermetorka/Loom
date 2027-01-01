@@ -388,3 +388,20 @@ fn the_entry_takes_no_edit_menu() {
     assert!(matches!(screen.page.context_menu(at(30., 50.), true).unwrap(), ContextMenu::None));
     assert!(screen.log().is_empty());
 }
+
+#[test]
+fn a_scaled_entry_or_time_picker_tells_the_place_where_it_is_drawn() {
+    for (modifiers, place) in [
+        (".offset(x: 6, y: 4)", Frame { x: 6., y: 44., width: 120., height: 40. }),
+        (".scale(0.5)", Frame { x: 30., y: 50., width: 60., height: 20. }),
+    ] {
+        let open = |control: &str| {
+            let mut screen = show(&format!("VStack(spacing: 0, alignment: .leading) {{ {control}.frame(width: 120, height: 40){modifiers}.id(\"field\") }}"));
+            let field = screen.page.named_instance("field").unwrap();
+            screen.input(&[Touch::Focus(Some(field))]);
+            screen
+        };
+        assert_eq!(open(r#"KeyEntry(text: "12", selection: [0, 0])"#).page.entry_frame(), Some(place), "{modifiers}");
+        assert_eq!(open(r#"TimePicker(time: ["hours": 9, "minutes": 5])"#).page.time_frame(), Some(place), "{modifiers}");
+    }
+}

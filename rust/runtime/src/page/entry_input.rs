@@ -22,7 +22,12 @@ const MARKERS: u16 = 66;
 impl Page<'_> {
     pub fn entry_frame(&mut self) -> Option<Frame> {
         let instance = self.focus().filter(|&instance| self.is_entry(instance))?;
-        Some(self.control_frame(instance).unwrap_or_default())
+        Some(self.typed_part(instance, Some).unwrap_or_default())
+    }
+
+    pub(super) fn typed_part(&mut self, instance: u32, part: impl FnOnce(Frame) -> Option<Frame>) -> Option<Frame> {
+        self.sync_controls().ok()?;
+        self.interaction.as_ref()?.view.typed_part(instance, part)
     }
 
     pub(super) fn focus(&self) -> Option<u32> {
