@@ -119,7 +119,7 @@ impl Holder {
         self.gesture = Gesture::default();
     }
 
-    fn offer(&self, held: Inner, at: Point, inner: &impl Fn(&str) -> Option<Held>) -> Option<Offer> {
+    pub(super) fn offer(&self, held: Inner, at: Point, inner: &impl Fn(&str) -> Option<Held>) -> Option<Offer> {
         if !self.is_shown(held, inner) {
             return None;
         }

@@ -1,3 +1,4 @@
+mod drops;
 mod wheel;
 
 pub use wheel::{Offer, Roll, scroll_places};
@@ -94,6 +95,7 @@ pub struct Holder {
     keys: Keys,
     keys_to: Option<u64>,
     gesture: wheel::Gesture,
+    drag: drops::Drag,
 }
 
 fn with<T>(page: u64, work: impl FnOnce(&mut Page<'static>) -> Option<T>) -> Option<T> {
@@ -124,7 +126,7 @@ pub fn inner_slots(page: u64) -> Vec<Slot> {
 
 impl Holder {
     pub fn new(page: u64) -> Self {
-        Self { page, at: Point::default(), under: None, press: None, right: None, keys: Keys::Own, keys_to: None, gesture: Default::default() }
+        Self { page, at: Point::default(), under: None, press: None, right: None, keys: Keys::Own, keys_to: None, gesture: Default::default(), drag: Default::default() }
     }
 
     pub fn under(&self) -> Option<u64> {

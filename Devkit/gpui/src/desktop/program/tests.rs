@@ -1561,3 +1561,179 @@ fn an_inner_page_inside_an_inner_page_has_the_pointer_the_press_and_the_keys() {
     let [x, y, ..] = found.unwrap();
     assert!(x >= 15. && y >= 75., "{x} {y}");
 }
+
+const ZONE: &str = r##"
+    state hot = false
+    VStack(spacing: 0) {
+        Rect().fill(hot ? "#00ff00" : "#ff0000").frame(width: 100, height: 40)
+            .onDropHover { hot = hovering; emit("over", hovering, files) }.onDrop { emit("drop", files) }
+        Rect().fill("#0000ff").frame(width: 100, height: 40)
+    }.fillWidth().fillHeight()
+"##;
+
+const HOLDS_ZONE: &str = r##"
+    state hot = false
+    state shown = true
+    VStack(spacing: 0) {
+        Rect().fill(hot ? "#00ff00" : "#ff0000").frame(width: 100, height: 20)
+        if shown { Media("one").frame(width: 100, height: 80) }
+        Spacer()
+    }.frame(width: 100, height: 100).onDropHover { hot = hovering; emit("over", hovering, files) }.onDrop { emit("drop", files) }
+"##;
+
+fn carry_file(page: &Page, x: f32, y: f32) {
+    let paths = gpui::ExternalPaths(vec![std::path::PathBuf::from("/tmp/a")].into());
+    let position = at(x, y);
+    page.input(PlatformInput::FileDrop(gpui::FileDropEvent::Entered { position, paths }));
+    page.input(PlatformInput::FileDrop(gpui::FileDropEvent::Pending { position }));
+}
+
+fn move_file(page: &Page, x: f32, y: f32) {
+    page.input(PlatformInput::FileDrop(gpui::FileDropEvent::Pending { position: at(x, y) }));
+}
+
+fn let_file_go(page: &Page, x: f32, y: f32) {
+    page.input(PlatformInput::FileDrop(gpui::FileDropEvent::Submit { position: at(x, y) }));
+}
+
+fn carry_file_out(page: &Page) {
+    page.input(PlatformInput::FileDrop(gpui::FileDropEvent::Exited));
+}
+
+fn told(events: &[&str]) -> Vec<String> {
+    events.iter().map(|event| event.replace("yes", r#"Bool(true) List([Text("/tmp/a")])"#)
+        .replace("no", r#"Bool(false) List([Text("/tmp/a")])"#).replace("file", r#"List([Text("/tmp/a")])"#)).collect()
+}
+
+#[test]
+fn a_file_goes_to_the_inner_page_under_it_and_to_the_outer_one_where_that_takes_none() {
+    let heard = Heard::default();
+    let (outer, _) = film(HOLDS_ZONE, [100., 100.], |index, page| {
+        match index {
+            0 => _ = put_inside(page, "one", ZONE, &heard, "one"),
+            1 => carry_file(page, 50., 40.),
+            2 => (),
+            3 => move_file(page, 50., 80.),
+            4 => (),
+            5 => move_file(page, 50., 40.),
+            6 => (),
+            7 => let_file_go(page, 50., 40.),
+            8 => carry_file(page, 50., 80.),
+            9 => let_file_go(page, 50., 80.),
+            10 => carry_file(page, 50., 40.),
+            11 => carry_file_out(page),
+            _ => return false,
+        }
+        true
+    });
+    assert_eq!(heard.take(), told(&[
+        "one over yes", "one over no", "one over yes", "one drop file", "one over no", "one over yes", "one over no",
+    ]));
+    assert_eq!(outer, told(&["over yes", "over no", "over yes", "drop file", "over no"]));
+}
+
+#[test]
+fn an_inner_page_under_a_file_is_drawn_as_hovered_and_the_outer_one_is_not() {
+    let (_, picture) = film(HOLDS_ZONE, [100., 100.], |index, page| {
+        match index {
+            0 => _ = put_inside(page, "one", ZONE, &Heard::default(), "one"),
+            1 => carry_file(page, 50., 40.),
+            2 | 3 => (),
+            _ => return false,
+        }
+        true
+    });
+    assert_eq!([color(&picture, [50, 10]), color(&picture, [50, 40])], ["red", "green"]);
+}
+
+#[test]
+fn an_inner_page_taken_away_under_a_file_is_told_that_it_left() {
+    let heard = Heard::default();
+    let (outer, _) = film(HOLDS_ZONE, [100., 100.], |index, page| {
+        match index {
+            0 => _ = put_inside(page, "one", ZONE, &heard, "one"),
+            1 => carry_file(page, 50., 40.),
+            2 => _ = page.set("shown", Input::Bool(false)),
+            3 => (),
+            4 => move_file(page, 50., 40.),
+            _ => return false,
+        }
+        true
+    });
+    assert_eq!(heard.take(), told(&["one over yes", "one over Bool(false) List([])"]));
+    assert_eq!(outer, [r#"over Bool(true) List([Text("/tmp/a")])"#]);
+}
+
+#[test]
+fn a_view_of_the_outer_page_in_front_keeps_a_file_from_an_inner_page() {
+    let source = r#"
+        ZStack {
+            Media("one").frame(width: 100, height: 100)
+            Rect().frame(width: 100, height: 40).onTap {}.onDrop { emit("drop", files) }
+        }.frame(width: 100, height: 100)
+    "#;
+    let heard = Heard::default();
+    let (outer, _) = film(source, [100., 100.], |index, page| {
+        match index {
+            0 => _ = put_inside(page, "one", ZONE, &heard, "one"),
+            1 => carry_file(page, 50., 50.),
+            2 => let_file_go(page, 50., 50.),
+            _ => return false,
+        }
+        true
+    });
+    assert_eq!(outer, [r#"drop List([Text("/tmp/a")])"#]);
+    assert_eq!(heard.take(), Vec::<String>::new());
+}
+
+#[test]
+fn a_file_goes_through_two_levels_of_inner_pages() {
+    let middle = r#"
+        VStack(spacing: 0) {
+            Rect().frame(width: 100, height: 10)
+            Media("deeper").frame(width: 100, height: 70)
+        }.frame(width: 100, height: 80).onDrop { emit("drop", files) }
+    "#;
+    let heard = Heard::default();
+    let (outer, _) = film(HOLDS_ZONE, [100., 100.], |index, page| {
+        match index {
+            0 => {
+                let one = put_inside(page, "one", middle, &heard, "middle");
+                put_inside(&one, "deeper", ZONE, &heard, "deeper");
+            }
+            1 => carry_file(page, 50., 45.),
+            2 => move_file(page, 50., 25.),
+            3 => move_file(page, 50., 45.),
+            4 => let_file_go(page, 50., 45.),
+            _ => return false,
+        }
+        true
+    });
+    assert_eq!(outer, Vec::<String>::new());
+    assert_eq!(heard.take(), told(&["deeper over yes", "deeper over no", "deeper over yes", "deeper drop file", "deeper over no"]));
+}
+
+#[test]
+fn an_inner_page_that_only_watches_a_text_never_sees_it() {
+    let inner = r#"Rect().fill(.blue).fillWidth().fillHeight().onDropHover { emit("over", hovering, text) }"#;
+    let heard = Heard::default();
+    let source = r#"Media("one").frame(width: 100, height: 100).frame(width: 100, height: 100).onDrop { emit("drop", text) }"#;
+    let (outer, _) = film(source, [100., 100.], |index, page| {
+        match index {
+            0 => _ = put_inside(page, "one", inner, &heard, "one"),
+            1 => {
+                let (position, kinds) = (at(50., 50.), gpui::ExternalContentKinds { image: false, text: true });
+                page.input(PlatformInput::FileDrop(gpui::FileDropEvent::ContentEntered { position, kinds }));
+                page.input(PlatformInput::FileDrop(gpui::FileDropEvent::Pending { position }));
+            }
+            2 => {
+                let item = gpui::ClipboardItem { entries: vec![gpui::ClipboardEntry::String("abc".to_owned().into())] };
+                page.input(PlatformInput::FileDrop(gpui::FileDropEvent::ContentSubmit { position: at(50., 50.), item }));
+            }
+            _ => return false,
+        }
+        true
+    });
+    assert_eq!(outer, [r#"drop Text("abc")"#]);
+    assert_eq!(heard.take(), [r#"one over Bool(true) Text("")"#, r#"one over Bool(false) Text("")"#]);
+}

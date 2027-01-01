@@ -1,4 +1,4 @@
-use super::{super::{drops, held_keys}, Input, Page, input::{Reader, point}, running};
+use super::{super::{drops, held_keys}, Input, Page, Point, input::{Reader, point}, running};
 
 const FILES: i64 = 1;
 const IMAGE: i64 = 2;
@@ -16,18 +16,83 @@ pub(super) struct Dropped {
 
 impl Page {
     fn drag(&self, kind: u32, at: [f64; 2]) {
-        let (phase, dropped) = match kind {
-            MOVED => ("over", None),
-            LANDED => ("land", Some(self.0.hands.dropped.take())),
-            _ => ("leave", Some(self.0.hands.dropped.take())),
-        };
+        let mut told = Vec::new();
+        let taken = (kind != MOVED).then(|| self.0.hands.dropped.take());
         let held = self.0.hands.dropped.borrow();
-        let Dropped { kinds, paths, text } = dropped.as_ref().unwrap_or(&held);
+        let dropped = taken.as_ref().unwrap_or(&held);
+        match kind {
+            MOVED => _ = self.drag_over(at, dropped, &mut told),
+            LANDED => _ = self.drag_land(at, dropped, &mut told),
+            _ => self.drag_leave(dropped, &mut told),
+        }
+        drop(held);
+        told.iter().for_each(Self::changed);
+    }
+
+    fn drag_over(&self, at: [f64; 2], dropped: &Dropped, told: &mut Vec<Self>) -> bool {
+        if self.0.inner.borrow().is_empty() {
+            return self.give_drop("over", at, dropped, told);
+        }
+        let [x, y] = at;
+        let offers = self.0.holder.borrow_mut().drag(Point { x, y }, |slot| self.held_in(slot));
+        let taker = offers.into_iter().find(|offer| {
+            let at = [offer.at.x, offer.at.y];
+            if offer.page == self.0.id {
+                return self.give_drop("over", at, dropped, told);
+            }
+            self.held(offer.page).is_some_and(|page| page.drag_over(at, dropped, told))
+        }).map(|offer| offer.page);
+        let left = self.0.holder.borrow_mut().drag_taken(taker);
+        if left == Some(self.0.id) {
+            self.give_drop("leave", at, dropped, told);
+        } else if let Some(page) = left.and_then(|handle| self.held(handle)) {
+            page.drag_leave(dropped, told);
+        }
+        taker.is_some()
+    }
+
+    fn drag_land(&self, at: [f64; 2], dropped: &Dropped, told: &mut Vec<Self>) -> bool {
+        if self.0.inner.borrow().is_empty() {
+            if self.0.is_inner && !dropped.text.is_empty() {
+                self.give_drop("leave", at, &Dropped { kinds: dropped.kinds, ..Dropped::default() }, told);
+            }
+            return self.give_drop("land", at, dropped, told);
+        }
+        self.leave_lost_drag(told);
+        let [x, y] = at;
+        let offers = self.0.holder.borrow_mut().drop_offers(Point { x, y }, |slot| self.held_in(slot));
+        offers.into_iter().any(|offer| {
+            let at = [offer.at.x, offer.at.y];
+            if offer.page == self.0.id {
+                return self.give_drop("land", at, dropped, told);
+            }
+            self.held(offer.page).is_some_and(|page| page.drag_land(at, dropped, told))
+        })
+    }
+
+    fn drag_leave(&self, dropped: &Dropped, told: &mut Vec<Self>) {
+        let taker = self.0.holder.borrow_mut().drag_ended();
+        match taker.and_then(|handle| self.held(handle)) {
+            Some(page) => page.drag_leave(dropped, told),
+            None => _ = self.give_drop("leave", [0.; 2], dropped, told),
+        }
+    }
+
+    pub(super) fn leave_lost_drag(&self, told: &mut Vec<Self>) {
+        let lost = self.0.holder.borrow_mut().drag_lost(|slot| self.held_in(slot));
+        if let Some(page) = lost.and_then(|handle| self.held(handle)) {
+            page.drag_leave(&Dropped::default(), told);
+        }
+    }
+
+    fn give_drop(&self, phase: &str, at: [f64; 2], Dropped { kinds, paths, text }: &Dropped, told: &mut Vec<Self>) -> bool {
         let paths = paths.iter().map(|path| Input::Text(path)).collect::<Vec<_>>();
         let [x, y] = point(at);
-        self.command(&[Input::Text("drop"), Input::Text(phase), x, y, Input::Int(*kinds), Input::List(&paths), Input::Text(text), Input::Text("")]);
-        drop(held);
-        self.changed();
+        let command = [Input::Text("drop"), Input::Text(phase), x, y, Input::Int(*kinds), Input::List(&paths), Input::Text(text), Input::Text("")];
+        let reply = loom_bridge::command_page(self.0.id, &command);
+        self.collect();
+        told.push(self.clone());
+        reply.is_some_and(|reply| reply.last() == Some(&1))
     }
 
     fn release_key(&self, name: Input<'_>) {

@@ -341,6 +341,9 @@ impl Page {
         }
         let steps = self.0.holder.borrow_mut().settle(|slot, at| self.held_at(slot, at));
         self.give_steps(steps, 0, 0);
+        let mut told = Vec::new();
+        self.leave_lost_drag(&mut told);
+        told.iter().for_each(Self::changed);
         shown
     }
 
