@@ -319,7 +319,7 @@ impl Codegen<'_> {
                     }
                     if self.state_start(name, &scope).is_some()
                         && matches!(self.state_type(name).map(LoomType::unwrapped), Some(LoomType::List(_)))
-                        && (*op != BinaryOp::Add || matches!(e, Ast::Literal(_)))
+                        && (*op != BinaryOp::Add || matches!(e, Ast::Literal(_) | Ast::Record(..)))
                     {
                         let advice = match op {
                             BinaryOp::Add => format!("; write {name}.append(value)"),

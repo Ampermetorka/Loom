@@ -48,3 +48,10 @@ fn arithmetic_on_a_list_is_reported() {
         assert!(lints(&source, Trust::App).is_empty(), "{change}");
     }
 }
+
+#[test]
+fn an_object_added_to_a_list_is_reported() {
+    let source = format!("{SETUP}\ntype P {{ id: int }}\nstate rows: [P] = []\nButton(\"go\") {{ rows += [id: 2] }}");
+    let message = "rows is a list and this loses it; write rows.append(value)".to_owned();
+    assert_eq!(lints(&source, Trust::App), [("bad-constant", message)]);
+}
