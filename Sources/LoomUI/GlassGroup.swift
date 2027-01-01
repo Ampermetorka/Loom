@@ -318,8 +318,8 @@ extension LoomGlassHost {
 
     func placeGlassGroups(blendingOnly: Bool = false) {
         LoomLayerTransaction.begin(animated: false)
-        for group in liveGlassGroups.values where group.blends && group.membershipDirty {
-            reconcileGlassMembers(group)
+        for group in liveGlassGroups.values where group.blends && (group.membershipDirty || group.tiers.first?.size != group.layer?.bounds.size) {
+            if group.membershipDirty { reconcileGlassMembers(group) }
             mountBlendingGlassTier(group.layer)
         }
         for group in liveGlassGroups.values where !blendingOnly || group.blends { placeGlassGroup(group) }
