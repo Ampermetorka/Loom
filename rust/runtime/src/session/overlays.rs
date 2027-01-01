@@ -104,8 +104,12 @@ fn call(values: Values<'_>, function: &str, args: &[Value], is_whole: bool, name
 }
 
 impl Session<'_> {
+    pub fn leave_effects_to_host(&mut self) {
+        self.effects_to_host = true;
+    }
+
     pub(super) fn keep_overlays(&mut self) {
-        if self.frame.effects.is_empty() {
+        if self.effects_to_host || self.frame.effects.is_empty() {
             return;
         }
         let mut kept = Vec::new();

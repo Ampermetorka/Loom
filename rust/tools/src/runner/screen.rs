@@ -405,7 +405,7 @@ impl Screen<'_> {
             let environment = if simulate_mocks { environment.with_source_host(&mocks) } else { environment };
             let access = runtime_trust(p.trust);
             let _recording = p.journal.clone().map(|journal| Recording::start(journal));
-            let runtime = if access == Trust::App {
+            let mut runtime = if access == Trust::App {
                 let decoded = decode(&p.bytes, DecodeProfile::Bundled).map_err(reason)?;
                 Session::open_with_environment(decoded, access, &initial, &bindings, environment)
                     .map_err(|e| error(doc, e))?
@@ -419,6 +419,7 @@ impl Screen<'_> {
                 )
                 .map_err(reason)?
             };
+            runtime.leave_effects_to_host();
             let theme = if palette.is_some() {
                 runtime.theme(dark)
             } else {
