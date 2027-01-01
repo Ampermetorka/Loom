@@ -198,9 +198,6 @@ protocol LoomGlassHost: LoomEffectHost {
     var hostedGlassPool: LoomHostedGlassPool<LoomHostedGlassSlot> { get }
     var glassTierPool: LoomGlassTierPool<LoomGlassTier> { get }
     var liveGlassGroups: [ObjectIdentifier: LoomHostedGlassGroupSlot] { get set }
-    var glassMotionPassStart: CFTimeInterval? { get }
-    var glassPlacementClock: () -> CFTimeInterval { get }
-    var scheduleGlassPlacement: (CFTimeInterval, DispatchWorkItem) -> Void { get }
     func applyBakedGlass(_ l: LoomLayer, _ s: LoomBackdropStyle, _ v: Value)
     func dropBakedGlass(_ l: LoomLayer)
 }

@@ -58,11 +58,6 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
     var liveGlassGroups: [ObjectIdentifier: LoomHostedGlassGroupSlot] = [:]
     var materialPool: [LoomMaterialKey: [LoomMaterial]] = [:]
     private(set) lazy var followingMaterials = NSHashTable<LoomMaterial>.weakObjects()
-    var glassMotionPassStart: CFTimeInterval?
-    var glassPlacementClock: () -> CFTimeInterval = CACurrentMediaTime
-    var scheduleGlassPlacement: (CFTimeInterval, DispatchWorkItem) -> Void = { delay, work in
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
-    }
 
     var onMediaPlaybackEvent: ((Element, Value) -> Void)?
     private(set) lazy var spoilerLayers = NSHashTable<TextLayer>.weakObjects()
