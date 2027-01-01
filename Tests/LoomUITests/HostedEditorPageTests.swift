@@ -57,6 +57,31 @@ final class HostedEditorPageTests: XCTestCase {
         XCTAssertEqual(editor.string, "x under a picture")
     }
 
+    func testAWheelOverAShortEditorReachesWhatLiesBehindItBeforeAndAfterTheFirstLayout() throws {
+        final class Behind: NSView {
+            var wheels = 0
+            override func scrollWheel(with event: NSEvent) { wheels += 1 }
+        }
+        let size = CGSize(width: 200, height: 40), (_, view) = editor("short", size)
+        let behind = Behind(frame: NSRect(origin: .zero, size: size))
+        let window = makeWindow(behind, frame: behind.frame, deferred: true)
+        defer { window.close() }
+        behind.addSubview(view)
+        view.scrollWheel(with: wheel(dy: -10, phase: 1))
+        XCTAssertEqual(behind.wheels, 1)
+        behind.layoutSubtreeIfNeeded()
+        view.scrollWheel(with: wheel(dy: -10, phase: 2))
+        XCTAssertEqual(behind.wheels, 2)
+        view.frame.size = .zero
+        view.scrollWheel(with: wheel(dy: -10, phase: 2))
+        XCTAssertEqual(behind.wheels, 3)
+
+        let (_, hidden) = editor("no size yet", .zero)
+        behind.addSubview(hidden)
+        hidden.scrollWheel(with: wheel(dy: -10, phase: 1))
+        XCTAssertEqual(behind.wheels, 4)
+    }
+
     func testAVeryLongTextIsDrawnToItsEnd() throws {
         let (editor, view) = editor(Array(repeating: "a line of the long text", count: 1500).joined(separator: "\n"), CGSize(width: 200, height: 40))
         let height = editor.contentSize.height

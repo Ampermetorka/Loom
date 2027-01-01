@@ -26,8 +26,7 @@ final class TextKitEditorViewportTests: XCTestCase {
     }
 
     private func wheel(_ deltaY: Int32, phase: CGScrollPhase? = nil, momentum: CGMomentumScrollPhase? = nil, in window: NSWindow) throws -> NSEvent {
-        let source = CGEventSource(stateID: .hidSystemState)
-        let event = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 1, wheel1: deltaY, wheel2: 0, wheel3: 0))
+        let event = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: deltaY, wheel2: 0, wheel3: 0))
         event.location = window.convertPoint(toScreen: CGPoint(x: 10, y: 190))
         event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
         if let phase { event.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue)) }

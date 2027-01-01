@@ -1186,7 +1186,8 @@ package final class LoomMacPageView: LoomTextInputView, LoomRuntimeDelegate, Loo
     }
 
     @discardableResult private func pointer(_ kind: Int, _ event: NSEvent, _ extra: [LoomApp.Value], at place: NSPoint? = nil) -> Bool {
-        pointer(kind, at: convert(place ?? event.locationInWindow, from: nil), window: event.locationInWindow, flags: event.modifierFlags.rawValue, extra)
+        if !isCommitted { updateNow() }
+        return isCommitted && pointer(kind, at: convert(place ?? event.locationInWindow, from: nil), window: event.locationInWindow, flags: event.modifierFlags.rawValue, extra)
     }
     package func takeFocus() {
         if acceptsFirstResponder { window?.makeFirstResponder(self) }
