@@ -3023,7 +3023,7 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
     }
 
     func setAnchoredOffset(_ s: Element, _ y: CGFloat) {
-        if s.kind == .hscroll { s.scrollOffset.x = y } else { s.settleScroll(at: y) }
+        s.settleScroll(at: y)
         if updating || isApplyingScroll, natives.isEmpty, let page = anchoringPage, page.isScrolling(s), page.deferRowReport(s) { return }
         reportScroll(s, now: false)
     }
