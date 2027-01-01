@@ -517,6 +517,13 @@ fn order_list_focus(children: &mut [u32], instances: &[crate::session::Instance]
     });
 }
 
+fn write_depth(depths: &mut Vec<f64>, index: usize, z: f64) {
+    if z != 0. {
+        depths.resize(index + 1, 0.);
+        depths[index] = z;
+    }
+}
+
 fn prepare_control_table<T>(table: &mut Vec<T>, count: usize) {
     const MIN_GROWTH: usize = 256;
     table.clear();
@@ -1531,7 +1538,7 @@ impl ControlPage {
         prepare_control_table(&mut self.nodes, count);
         prepare_control_table(&mut self.focus, count);
         prepare_control_table(&mut self.targets, count);
-        prepare_control_table(&mut self.z, count);
+        self.z.clear();
         prepare_control_table(&mut self.edges, count);
         prepare_control_table(&mut self.logical, count);
         let tree = &page.layout.tree;
@@ -1621,7 +1628,7 @@ impl ControlPage {
                     let mut node = tpl.node;
                     node.frame = n.frame;
                     node.parent = item.parent;
-                    self.z.push(tpl.z);
+                    write_depth(&mut self.z, index, tpl.z);
                     self.targets.push(tpl.target);
                     let target = self.targets.last_mut().unwrap();
                     target.identity = item.identity;
@@ -1732,7 +1739,7 @@ impl ControlPage {
                         }
                         _ => (read_properties(values, props, n.kind, &mut sink)?, true),
                     };
-                    self.z.push(z);
+                    write_depth(&mut self.z, index, z);
                     if n.kind == Element::Scroll {
                         if props.iter().all(|p| p.key != 246) {
                             target.scroller_insets = self.scroller_insets;
@@ -1893,6 +1900,7 @@ impl ControlPage {
             self.focus.push(focus);
         }
         drop((cursors, tooltips));
+        let depth = |id: u32| self.z.get(id as usize).copied().unwrap_or(0.);
         let mut painted = Vec::new();
         for index in 0..count {
             let e = page.element(index).ok_or(Error::InvalidReference)?;
@@ -1943,7 +1951,7 @@ impl ControlPage {
                         child: id,
                         pinned_shift: None,
                     });
-                    let z = self.z[id as usize];
+                    let z = depth(id);
                     sorted &= last <= z;
                     last = z;
                 }
@@ -1956,10 +1964,9 @@ impl ControlPage {
                         self.edges.push(HitEdge { child: Self::child_instance(page, child, index)?, pinned_shift: None });
                     }
                 } else if !sorted {
-                    let z = &self.z;
                     self.edges[first..].sort_unstable_by(|a, b| {
-                        z[a.child as usize]
-                            .partial_cmp(&z[b.child as usize])
+                        depth(a.child)
+                            .partial_cmp(&depth(b.child))
                             .unwrap_or(std::cmp::Ordering::Equal)
                             .then(a.child.cmp(&b.child))
                     });
@@ -4778,6 +4785,49 @@ mod tests {
                 ("title".to_owned(), ChildValue::String("Wallet".to_owned())),
             ]))
         );
+    }
+
+    #[test]
+    fn hit_order_uses_zero_depth_in_gaps_and_after_the_last_layer() {
+        use crate::{
+            document::Document,
+            model::{Node, NodeId, NodeTable, Property, PropertyValue, StringId},
+        };
+
+        let mut controls = ControlPage::default();
+        let mut order = |depths: [f64; 6]| {
+            let mut tree = NodeTable::default();
+            tree.nodes.push(Node {
+                kind: Element::ZStack as u8, locals: 0,
+                properties: TableRange { start: 0, count: 0 },
+                children: TableRange { start: 0, count: depths.len() as u32 },
+            });
+            for z in depths {
+                tree.children.push(NodeId(tree.nodes.len() as u32));
+                tree.nodes.push(Node {
+                    kind: Element::Rect as u8, locals: 0,
+                    properties: TableRange { start: tree.properties.len() as u32, count: 1 },
+                    children: TableRange { start: 0, count: 0 },
+                });
+                tree.properties.push(Property { key: 174, value: PropertyValue::Constant(Value::Double(z)) });
+            }
+            let doc = Document {
+                title: StringId(0), slots: Vec::new(), functions: Vec::new(),
+                constants: Default::default(), program: Default::default(), tree,
+                root: NodeId(0), handlers: Vec::new(), sources: Vec::new(), meta: None,
+            };
+            let mut session = Session::open(doc, Trust::App).unwrap();
+            let mut page = PageLayout::default();
+            session.show(&mut page, &mut Measure, Size { width: 120., height: 80. }).unwrap();
+            controls.read = None;
+            controls.sync(&session, &mut page).unwrap();
+            assert_eq!(controls.logical, [1, 2, 3, 4, 5, 6]);
+            (controls.edges.iter().map(|e| e.child).collect::<Vec<_>>(), controls.z.len())
+        };
+
+        assert_eq!(order([2., 0., -1., 2., 0., -0.]), (vec![3, 2, 5, 6, 1, 4], 5));
+        assert_eq!(order([0., -1., 0., 0., 0., 0.]), (vec![2, 1, 3, 4, 5, 6], 3));
+        assert_eq!(order([0.; 6]), (vec![1, 2, 3, 4, 5, 6], 0));
     }
 
     #[test]
