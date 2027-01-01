@@ -185,6 +185,7 @@ public protocol LoomPageView: LoomDocumentHost, LoomSplitPane, LoomHostFramedCon
     var hostedLayers: LoomHostedLayerFactory? { get set }
     var childDocuments: [String: LoomChildDocument] { get set }
     var acceptsFocus: Bool { get set }
+    var usesAppKitAccessibility: Bool { get set }
     var textFieldInset: CGFloat { get set }
     var structuralAnimation: Double { get set }
     var sounds: LoomAudioAssetSource? { get set }
