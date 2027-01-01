@@ -1907,7 +1907,7 @@ pub(crate) fn open_with_facts(
                 };
                 let (backdrop, phase) = wallpaper(backdrop)?;
                 let library =
-                    std::sync::Arc::new(library::Library::hosted(asker, lookup).with_sound(access).with_drawn_texts(draws_texts));
+                    std::sync::Arc::new(library::Library::hosted(asker, lookup).with_sound(access).with_drawn_texts(draws_texts).with_only_rules(only_rules));
                 library.set_fonts(fonts)?;
                 let mut metrics = Measurements {
                     hosted: Some(Hosted { library: Some(library.clone()), ..Hosted::new(asker, lookup) }),

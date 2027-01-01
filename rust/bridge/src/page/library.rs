@@ -442,6 +442,7 @@ pub(super) struct Library {
     sound: Option<std::sync::Arc<super::audio::Seat>>,
     draws_texts: bool,
     has_own_pictures: bool,
+    only_rules: bool,
 }
 
 pub(super) fn input(w: &mut Writer, v: Input<'_>) -> Option<()> {
@@ -554,9 +555,10 @@ impl Library {
     }
 
     fn translated(&self, asker: Asker, key: &str) -> Option<String> {
-        let known = self.answers.read().ok()?.get(key.as_bytes()).cloned();
+        let known = if self.only_rules { None } else { self.answers.read().ok()?.get(key.as_bytes()).cloned() };
         let text = known.or_else(|| {
             let text = asker.ask_with(super::host::TRANSLATION, &mut key.as_bytes().to_vec(), |reply| Some(reply.to_vec()))?;
+            if self.only_rules { return Some(text); }
             let mut answers = self.answers.write().ok()?;
             if answers.len() == KEPT_TRANSLATIONS { answers.clear(); }
             answers.insert(key.into(), text.clone());
@@ -595,6 +597,11 @@ impl Library {
     pub(super) fn with_sound_files(self, trust: Trust, files: Option<u64>) -> Self {
         let seat = self.asker.map(|asker| super::audio::Seat::new(asker, trust).with_files(files));
         Self { sound: seat.map(std::sync::Arc::new), ..self }
+    }
+
+    /// Nobody tells a page of rules that the language changed, so it asks for every translation.
+    pub(super) fn with_only_rules(self, only_rules: bool) -> Self {
+        Self { only_rules, ..self }
     }
 
     pub(super) fn with_drawn_texts(self, draws_texts: bool) -> Self {

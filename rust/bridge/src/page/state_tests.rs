@@ -1241,6 +1241,28 @@ VStack { for i in [1, 2, 3] { Rect().width(n).height(l10n("ScheduleController.at
 }
 
 #[test]
+fn a_page_of_rules_takes_a_new_language_without_being_told() {
+    thread_local! {
+        static WORD: std::cell::Cell<&'static [u8]> = const { std::cell::Cell::new(b"Mon") };
+    }
+    extern "C" fn locale(_: u64, kind: u32, request: u64, _: usize) {
+        if kind == host::TRANSLATION { host::answer(request, Some(WORD.get())); }
+    }
+    let document = motion_tests::test_document(r#"state decision = ""
+on decide() { decision = l10n("Weekday.ShortMonday") }
+Text(decision)"#);
+    let config = commands(&[list(&[]), vec![7, 0, 0, 0, 0], vec![0], vec![1], text("rawInputs"), text("rule")]);
+    let page = open_hosted(Some(&document), 2, Some(&config), host::Asker::new(0, locale));
+    assert_eq!(page.state, crate::DONE);
+    for word in ["Mon", "Lunes"] {
+        WORD.set(word.as_bytes());
+        let answer = ask(page.id, &[text("rule"), int(1), text("decide"), list(&[]), int(0)]).unwrap();
+        assert_eq!(std::str::from_utf8(&answer[13..]), Ok(word));
+    }
+    assert!(crate::free(page.id));
+}
+
+#[test]
 fn raw_inputs_use_locale_fields_for_numbers_dates_and_amounts() {
     extern "C" fn locale(_: u64, kind: u32, request: u64, _: usize) {
         if kind != host::LOCALE_FIELDS { return }
