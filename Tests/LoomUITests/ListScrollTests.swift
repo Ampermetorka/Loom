@@ -57,7 +57,6 @@ final class ListScrollTests: XCTestCase {
         defer { window.close() }
         let scroll = try XCTUnwrap(view.firstScroll())
         let layer = try XCTUnwrap(scroll.renderObject as? ScrollLayer)
-        view.coalescesListScrollUpdates = true
         view.scroll(scroll, by: 77)
         let renders = view.renderer.renders
         let layers = rowLayers(view)

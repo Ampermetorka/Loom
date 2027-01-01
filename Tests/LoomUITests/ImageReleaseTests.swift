@@ -65,16 +65,13 @@ final class ImageReleaseTests: LoomUITestCase {
         let options = LoomView(document: try LoomCompiler.compile("""
         meta imageReleaseDelay = 5
         meta nativesFollowAncestorScale = true
-        meta updateNativesOnScroll = false
         Rect()
         """))
         XCTAssertEqual(options.imageReleaseDelay, 5)
         XCTAssertTrue(options.nativesFollowAncestorScale)
-        XCTAssertFalse(options.updatesNativeContentOnScroll)
         let plain = LoomView(document: try LoomCompiler.compile("Rect()"))
         XCTAssertNil(plain.imageReleaseDelay)
         XCTAssertFalse(plain.nativesFollowAncestorScale)
-        XCTAssertTrue(plain.updatesNativeContentOnScroll)
     }
 
     private func layer(_ view: LoomView, _ id: String = "photo") throws -> ImageLayer {

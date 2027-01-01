@@ -27,18 +27,7 @@ extension LoomView {
         let (container, isNew) = mediaContainers.open(ObjectIdentifier(x)) { LoomMediaScrollContainer(frame: .zero) }
         if isNew {
             addSubview(container)
-            if !rustDeferredLayout { installMediaScrollOverlay(in: container) }
         }
         return container
-    }
-
-    func installMediaScrollOverlay(in container: LoomMediaScrollContainer? = nil) {
-        guard let overlay = mediaScrollOverlay else { return }
-        let host = rustDeferredLayout ? rustPage?.overlayHost() : mediaContainers.overlayHost(opened: container)
-        guard let document = host?.document else { overlay.removeFromSuperview(); return }
-        guard overlay.superview !== document else { return }
-        document.overlay = overlay
-        document.addSubview(overlay)
-        raiseAboveNatives()
     }
 }

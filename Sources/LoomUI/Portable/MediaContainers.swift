@@ -27,6 +27,4 @@ struct LoomMediaContainers<Container: AnyObject> {
         }
         return unused
     }
-
-    func overlayHost(opened container: Container?) -> Container? { container ?? containers.values.first }
 }

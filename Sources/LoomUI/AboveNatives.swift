@@ -58,9 +58,7 @@ extension LoomView {
     func raiseAboveNatives() {
         guard let v = raisedView, v.superview === self else { return }
         let lift = rustPage?.liftHost ?? dropShield.flatMap { $0.superview === self ? $0 : nil }
-        let overlay = rustDeferredLayout ? mediaScrollOverlay?.superview?.superview as? LoomMediaScrollContainer : nil
-        if let overlay { restack(overlay, below: lift) }
-        restack(v, below: overlay ?? lift)
+        restack(v, below: lift)
     }
 
     func raisedParent(for e: Element) -> LoomRaisedView? {

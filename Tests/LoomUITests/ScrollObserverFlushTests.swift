@@ -5,7 +5,7 @@ import XCTest
 @testable import LoomUI
 
 final class ScrollObserverFlushTests: XCTestCase {
-    private func make(coalesces: Bool) throws -> LoomView {
+    private func make() throws -> LoomView {
         let view = try loomView(#"""
         state ids = range(0, 200)
         state pinned = false
@@ -23,13 +23,12 @@ final class ScrollObserverFlushTests: XCTestCase {
         }.fillWidth().fillHeight()
         """#, width: 300, height: 400, trust: .app, encoded: true)
         view.structuralAnimation = 0
-        view.coalescesListScrollUpdates = coalesces
         view.updateNow()
         return view
     }
 
-    private func verifyFlushesInsideTheObserver(coalesces: Bool) throws {
-        let view = try make(coalesces: coalesces)
+    func testAStateChangeFlushedInsideAScrollObserverIsRenderedBeforeTheScrollReturns() throws {
+        let view = try make()
         let scroll = try XCTUnwrap(view.firstScroll())
         XCTAssertNil(view.element(id: "pinned"))
         var fired = 0
@@ -45,13 +44,5 @@ final class ScrollObserverFlushTests: XCTestCase {
         XCTAssertNotNil(view.element(id: "pinned")?.renderObject)
         view.scroll(scroll, toOffset: 60, animated: false)
         XCTAssertNil(view.element(id: "pinned"))
-    }
-
-    func testAStateChangeFlushedInsideAScrollObserverIsRenderedBeforeTheScrollReturns() throws {
-        try verifyFlushesInsideTheObserver(coalesces: true)
-    }
-
-    func testTheSameHoldsWithoutListScrollCoalescing() throws {
-        try verifyFlushesInsideTheObserver(coalesces: false)
     }
 }

@@ -516,7 +516,6 @@ final class MediaFollowsScrollTests: LoomUITestCase {
 
     func testRetiredFollowedNativeClearsBothMaps() throws {
         let view = try makeView(follow: true, native: false)
-        view.retainsFollowedMedia = true
         let scroll = try XCTUnwrap(view.firstScroll())
         let (element, row) = try XCTUnwrap(rows(view).first { $0.0.style.image == "row:40" })
         let id = ObjectIdentifier(element)
@@ -529,17 +528,14 @@ final class MediaFollowsScrollTests: LoomUITestCase {
         XCTAssertNil(view.nativeView(for: element))
         XCTAssertNil(view.followFast[id])
         XCTAssertNil(view.nativeStamps[id])
-        XCTAssertTrue(row.isHidden)
-        XCTAssertTrue(row.superview is LoomMediaScrollContainer.Document)
+        XCTAssertNil(row.superview)
     }
 
-    func testRetiredFollowedNativeIsDetachedWhenTheHostDoesNotPoolIt() throws {
+    func testRetiredFollowedNativeIsDetached() throws {
         weak var retired: NSView?
         weak var retiredControl: FollowRow?
         let (view, scroll, container, id): (LoomView, Element, LoomMediaScrollContainer, ObjectIdentifier) = try autoreleasepool {
             let view = try makeView(follow: true, native: false)
-            view.retainsFollowedMedia = true
-            view.retainsFollowedMediaControl = { _ in false }
             let scroll = try XCTUnwrap(view.firstScroll())
             let container = try XCTUnwrap(view.mediaContainers[ObjectIdentifier(scroll)])
             let (element, row) = try XCTUnwrap(rows(view).first { $0.0.style.image == "row:40" })
@@ -575,7 +571,7 @@ final class MediaFollowsScrollTests: LoomUITestCase {
             XCTAssertTrue(lastRowIsHosted())
             XCTAssertEqual(container.document.subviews.count, settled)
         }
-        XCTAssertFalse(container.document.subviews.contains { $0.isHidden && $0 !== container.document.overlay })
+        XCTAssertFalse(container.document.subviews.contains(where: \.isHidden))
     }
 
     func testLayerDependentRowsKeepTheirLayers() throws {
@@ -718,27 +714,6 @@ final class MediaFollowsScrollTests: LoomUITestCase {
         let subviewCount = unfollowed.subviews.count
         XCTAssertNil(unfollowed.mountedMediaDocument(for: flatScroll))
         XCTAssertEqual(unfollowed.subviews.count, subviewCount)
-    }
-
-    func testScrollOverlayStaysAboveFollowedMediaAndMovesWithTheContent() throws {
-        for native in [false, true] {
-            let view = try makeView(follow: true, native: native)
-            let overlay = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 2000))
-            view.mediaScrollOverlay = overlay
-            let document = try XCTUnwrap(overlay.superview as? LoomMediaScrollContainer.Document)
-            XCTAssertTrue(document.subviews.last === overlay)
-            let before = overlay.convert(NSPoint(x: 10, y: 10), to: view)
-            let scroll = try XCTUnwrap(view.firstScroll())
-            view.scroll(scroll, by: -600)
-            CATransaction.flush()
-            XCTAssertTrue(document.subviews.last === overlay)
-            XCTAssertTrue(rows(view).allSatisfy { $0.1.superview === document })
-            let after = overlay.convert(NSPoint(x: 10, y: 10), to: view)
-            XCTAssertEqual(after.x, before.x)
-            XCTAssertNotEqual(after.y, before.y)
-            view.mediaScrollOverlay = nil
-            XCTAssertNil(overlay.superview)
-        }
     }
 
     func testRenderMarginsCanWidenAfterStartingNarrow() throws {

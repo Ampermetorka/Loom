@@ -543,18 +543,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
         element.adoptSlot(element.frame, under: nil)
         view.retiredSlots.append(element)
     }
-    func overlayHost() -> LoomMediaScrollContainer? {
-        guard isLive, view.mediaFollowsScroll || view.hostedViewsFollowScroll,
-              let place = places.first(where: { p in
-                  guard p.element?.kind == .scroll else { return false }
-                  return view.hostsPageMedia ? places.count == 1 || p.row != nil : mediaScrolls.values.contains { $0.first == p.instance }
-              }), let scroll = place.element, let frame = shownFrame(of: scroll) else { return nil }
-        let host = view.mediaContainer(scroll: scroll)
-        let document = CGRect(origin: CGPoint(x: -place.offset.x, y: -place.offset.y - (slid == place.instance ? shown : 0)), size: place.content)
-        if host.frame != frame { host.frame = frame }
-        if host.document.frame != document { host.document.frame = document }
-        return host
-    }
     private func isStill(_ slot: LoomPageSlots.Mount) -> Bool? { view.nativeControl(for: slot.element).map { !$0.followsAncestorMotion && !$0.followsAncestorTransforms } }
     private var asksAgain: Bool { media.mounts.contains { id, slot in isStill(slot).map { $0 ? !stillMedia.contains(id) && !slot.isAtRest : stillMedia.contains(id) } == true } }
     private func placeMediaSlots(again: Bool = false) -> Bool {
@@ -579,7 +567,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
             if slot.flags & 2 != 0, mediaScrolls[id]?.isEmpty == true || display.raisesInScrolls { mediaRaised.insert(id) }
             if slot.pin != 0 { mediaPins[id] = slot.pin }
         }
-        if view.mediaScrollOverlay != nil { view.installMediaScrollOverlay() }
         let previousOrder = mediaOrder
         mediaOrder = media.order { (drawn[$0 << 8 | UInt64(LoomMacResource.control.rawValue)]?.layer as? FieldLayer)?.owner }
         mediaHosts.removeAll(keepingCapacity: true)
@@ -1319,7 +1306,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
     }
 
     private func placeHostedLayers() {
-        if view.mediaScrollOverlay != nil { view.installMediaScrollOverlay() }
         if !sprites.isEmpty || !view.spriteViews.isEmpty { view.syncSprites() }
         if view.renderer.gradientSpaces.hasBindings { view.renderer.gradientSpaces.resample(in: view.renderer.root) }
         guard view.rustDeferredLayout else { return }
@@ -1756,13 +1742,13 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
     private var capturedMoves = false
 
     func captureMoves(_ event: [Value]) {
-        guard isLive, view.rustDeferredLayout, view.tracksListMoveRows || view.listMoveBackdrop != nil || view.animatesEnteringListMoves, view.structuralAnimation > 0, event.count == 5, case let .list(ops) = event[4], let page else { return }
+        guard isLive, view.rustDeferredLayout, view.fadesOffscreenListMoves || view.listMoveBackdrop != nil, view.structuralAnimation > 0, event.count == 5, case let .list(ops) = event[4], let page else { return }
         let keys = ops.compactMap { op -> Value? in
             if case let .list(fields) = op, fields.count >= 2, fields[0] == .int(4) { fields[1] } else { nil }
         }
         guard !keys.isEmpty else { return }
         if shown != 0 { surface = nil; sync(.scroll) }
-        guard var reply = observe([.string("captureMoves"), event[1], event[2], .list(keys), .bool(view.animatesEnteringListMoves && !view.tracksListMoveRows)]) else { return }
+        guard var reply = observe([.string("captureMoves"), event[1], event[2], .list(keys), .bool(false)]) else { return }
         while let index = reply.count(), let id = reply.integer(8) {
             if moveLayers[id] == nil { moveLayers[id] = display.layers(page: page.id, node: .max, ordinal: UInt32(index)) }
         }
@@ -1773,7 +1759,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
         guard capturedMoves, let page else { return {} }
         capturedMoves = false
         defer { moveLayers.removeAll(keepingCapacity: true) }
-        guard var reply = observe([.string("presentMoves"), .bool(view.crossfadesListMoves), .bool(view.fadesOffscreenListMoves)]) else { return {} }
+        guard var reply = observe([.string("presentMoves"), .bool(false), .bool(view.fadesOffscreenListMoves)]) else { return {} }
         let duration = view.structuralAnimation
         guard duration > 0 else { return {} }
         let curve = LoomCurve(kind: .timing("easeOut"), duration: duration, delay: 0)

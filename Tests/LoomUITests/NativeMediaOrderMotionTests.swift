@@ -27,8 +27,7 @@ final class NativeMediaOrderMotionTests: LoomUITestCase {
         "3. With nativesFollowPaintOrder, a Media view created before an existing later sibling is inserted under it",
         "4. Without the flag, hosted views keep their creation order (unchanged default)",
         "5. A LoomNativeMotionControl gets every frame move with the owner's curve: the host's fixed spring with its duration, nil (immediate) when the duration is 0",
-        "6. With nativeMovesFollowCurve, a plain hosted view moves on the owner's spring as Core Animation spring animations on position and bounds",
-        "7. With nativesFollowPaintOrder, zIndex on Media inside keyed for rows orders the hosted views across the rows, as zIndex orders layers",
+        "6. With nativesFollowPaintOrder, zIndex on Media inside keyed for rows orders the hosted views across the rows, as zIndex orders layers",
     ]
 
     func testDarkMaterialIsTheWholeSystemMaterial() throws {
@@ -113,7 +112,7 @@ final class NativeMediaOrderMotionTests: LoomUITestCase {
             made[e.style.image] = m
             return m
         })
-        XCTAssertEqual(hosted(view, made), ["c", "b", "a"], Self.behaviors[6])
+        XCTAssertEqual(hosted(view, made), ["c", "b", "a"], Self.behaviors[5])
     }
 
     func testWithoutTheFlagCreationOrderStays() throws {
@@ -158,23 +157,5 @@ final class NativeMediaOrderMotionTests: LoomUITestCase {
         let immediate = try XCTUnwrap(control.moves.last)
         XCTAssertEqual(immediate.frame.minX, 40)
         XCTAssertNil(immediate.curve, Self.behaviors[4])
-    }
-
-    func testAPlainViewSpringsWhenTheFlagIsOn() throws {
-        let control = OrderedMedia("m")
-        let view = try hostedView(Self.moving, configure: { $0.nativeMovesFollowCurve = true }, media: { _, _ in control })
-        view.runtime.set("d", .double(0.35))
-        view.runtime.set("x", .double(30))
-        view.updateNow()
-        XCTAssertEqual(control.view.frame.minX, 30, Self.behaviors[5])
-        let layer = try XCTUnwrap(control.view.layer)
-        XCTAssertTrue(layer.animation(forKey: "position") is CASpringAnimation, Self.behaviors[5])
-        XCTAssertTrue(layer.animation(forKey: "bounds") is CASpringAnimation, Self.behaviors[5])
-        view.runtime.set("d", .double(0))
-        layer.removeAllAnimations()
-        view.runtime.set("x", .double(10))
-        view.updateNow()
-        XCTAssertEqual(control.view.frame.minX, 10)
-        XCTAssertNil(layer.animation(forKey: "position"), Self.behaviors[5])
     }
 }

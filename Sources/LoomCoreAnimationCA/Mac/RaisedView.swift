@@ -51,7 +51,7 @@ package final class LoomRaisedView: NSView {
     }
 }
 
-public final class LoomMediaDocumentView: NSView, LoomMediaStackHost {
+public final class LoomMediaDocumentView: NSView {
     public override var isFlipped: Bool { true }
     public override func hitTest(_ point: NSPoint) -> NSView? {
         let view = super.hitTest(point)
@@ -59,29 +59,13 @@ public final class LoomMediaDocumentView: NSView, LoomMediaStackHost {
     }
     public override func isAccessibilityElement() -> Bool { false }
 
-    package weak var overlay: NSView?
-    private let stack = LoomMediaScrollStack()
-
-    package var stackedItems: [NSView] { subviews }
-    package var overlayItem: NSView? { overlay }
-    package func holds(_ view: NSView) -> Bool { view.superview === self }
-
-    package func place(_ view: NSView, below ceiling: NSView?) {
-        addSubview(view, positioned: ceiling == nil ? .above : .below, relativeTo: ceiling)
-    }
-
     package func addMedia(_ view: NSView) {
-        autoreleasepool { stack.add(media: view, to: self) }
+        autoreleasepool { addSubview(view) }
     }
 
     package func follow(_ content: CALayer) {
         guard let followed = LoomMediaScrollContainerPolicy.follow(contentOrigin: content.position, contentSize: content.bounds.size, currentFrame: frame) else { return }
         frame = followed
-    }
-
-    public override func didAddSubview(_ subview: NSView) {
-        super.didAddSubview(subview)
-        stack.added(to: self)
     }
 }
 

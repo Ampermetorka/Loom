@@ -177,31 +177,26 @@ final class NativeSoftTransitionTests: HostedTransitionTestCase {
     func testAHostedViewMovesOnTheTimesOfItsOwnAnimation() throws {
         let easeInOut = "0.42 0.00 0.58 1.00"
         let cases = [
-            ("", "0 0.20 \(easeInOut)", nil),
-            (".animation(0.35)", "0 0.35 \(easeInOut)", "0 0.35 \(easeInOut)"),
-            (".animation(duration: 0.35, curve: \"easeIn\")", "0 0.35 0.42 0.00 1.00 1.00", "0 0.35 0.42 0.00 1.00 1.00"),
-            (".animation(duration: 0.35, curve: [0.1, 0.2, 0.3, 0.4])", "0 0.35 0.10 0.20 0.30 0.40", "0 0.35 0.10 0.20 0.30 0.40"),
-            (".animation(mass: 3, stiffness: 1000, damping: 500, springDuration: 0.5, duration: 0.45)", "0 0.45 \(easeInOut)", "0 0.45 spring 3 1000 500"),
-        ] as [(String, String, String?)]
-        for followsCurve in [false, true] {
-            for (animation, plain, curved) in cases {
-                let hosted = Moved(frame: NSRect(x: 0, y: 0, width: 50, height: 20))
-                hosted.wantsLayer = true
-                let view = try hostedView("""
-                state left = 0
-                ZStack(alignment: .topLeading) {
-                    Media("page").frame(width: 50, height: 20).transition("fade|fade")\(animation).margin(leading: left)
-                }.frame(width: 300, height: 300, alignment: .topLeading)
-                """, configure: { $0.nativeMovesFollowCurve = followsCurve }) { _, _ in LoomHostedControl(hosted, keepsSize: true) }
-                hosted.moves = []
-                view.runtime.set("left", .int(40)); view.updateNow()
-                XCTAssertEqual(hosted.frame.minX, 40, animation)
-                if let spring = hosted.layer?.animation(forKey: "position") as? CASpringAnimation {
-                    let start = try XCTUnwrap(spring.fromValue as? NSValue).pointValue.x - (hosted.layer?.anchorPoint.x ?? 0) * 50
-                    hosted.moves.append(String(format: "%.0f %.2f spring %.0f %.0f %.0f", start, spring.duration / Double(spring.speed), spring.mass, spring.stiffness, spring.damping))
-                }
-                XCTAssertEqual(hosted.moves, (followsCurve ? curved : plain).map { [$0] } ?? [], "\(animation) \(followsCurve)")
-            }
+            ("", "0 0.20 \(easeInOut)"),
+            (".animation(0.35)", "0 0.35 \(easeInOut)"),
+            (".animation(duration: 0.35, curve: \"easeIn\")", "0 0.35 0.42 0.00 1.00 1.00"),
+            (".animation(duration: 0.35, curve: [0.1, 0.2, 0.3, 0.4])", "0 0.35 0.10 0.20 0.30 0.40"),
+            (".animation(mass: 3, stiffness: 1000, damping: 500, springDuration: 0.5, duration: 0.45)", "0 0.45 \(easeInOut)"),
+        ]
+        for (animation, moves) in cases {
+            let hosted = Moved(frame: NSRect(x: 0, y: 0, width: 50, height: 20))
+            hosted.wantsLayer = true
+            let view = try hostedView("""
+            state left = 0
+            ZStack(alignment: .topLeading) {
+                Media("page").frame(width: 50, height: 20).transition("fade|fade")\(animation).margin(leading: left)
+            }.frame(width: 300, height: 300, alignment: .topLeading)
+            """) { _, _ in LoomHostedControl(hosted, keepsSize: true) }
+            hosted.moves = []
+            view.runtime.set("left", .int(40)); view.updateNow()
+            XCTAssertEqual(hosted.frame.minX, 40, animation)
+            XCTAssertFalse(hosted.layer?.animation(forKey: "position") is CASpringAnimation, animation)
+            XCTAssertEqual(hosted.moves, [moves], animation)
         }
     }
 }

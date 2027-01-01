@@ -468,7 +468,7 @@ final class RustPageChangeTests: XCTestCase {
                 XCTAssertTrue(view.isScrollTouched(scroll))
                 let y = start - CGFloat(dy) * CGFloat(i)
                 if i == 2 {
-                    if mixed { view.animatesEnteringListMoves = true; view.wakeSwiftLayout() }
+                    if mixed { view.wakeSwiftLayout() }
                     try publish {
                         let ops = (0..<40).map { LoomListOp.insert(at: $0, record: .int((44 << 32) + 40 + $0)) }
                         XCTAssertTrue(view.runtime.applyListOps("rows", ops))
@@ -493,7 +493,6 @@ final class RustPageChangeTests: XCTestCase {
             }
             send(0, momentum: 3)
             view.stopGlide()
-            view.animatesEnteringListMoves = false
             view.runtime.set("rows", .list((80..<140).map(record)))
             view.updateNow(); flush(view); placeScroll(view, scroll, -24); flush(view)
             let top = try marker(80)
@@ -513,7 +512,7 @@ final class RustPageChangeTests: XCTestCase {
             let (view, _) = try makeHostedView(Self.fixture("rust-chat-list-batch"), state: ["rows": snapshot(40..<100)], size: CGSize(width: 240, height: 240))
             let scroll = try XCTUnwrap(view.firstScroll()), content = try XCTUnwrap(view.rustPage?.shownContent)
             scrollAndFlush(view, scroll, to: 1180)
-            if mixed { view.animatesEnteringListMoves = true; view.wakeSwiftLayout() }
+            if mixed { view.wakeSwiftLayout() }
             let row = try XCTUnwrap(pieces(content).first { $0.bounds.width == 120 && $0.backgroundColor != nil })
             func top() -> CGFloat { row.convert(CGPoint.zero, to: view.layer).y }
             let start = top()
@@ -2788,7 +2787,7 @@ final class RustPageChangeTests: XCTestCase {
         try withPageDisplay { _ in
             let scene = EmptyControl(layerBacked: true); scene.view.layer?.backgroundColor = NSColor.white.cgColor
             let (view, _) = try makeHostedView(Self.fixture("rust-raised-grid"), state: [:], size: CGSize(width: 400, height: 520), configure: {
-                $0.animatesEnteringListMoves = true; $0.aboveNativesInScrolls = true; $0.setScrollInsets(top: 56, bottom: 0)
+                $0.aboveNativesInScrolls = true; $0.setScrollInsets(top: 56, bottom: 0)
             }, media: { _, _ in scene })
             XCTAssertTrue(view.rustDeferredLayout)
             let scroll = try XCTUnwrap(view.firstScroll())

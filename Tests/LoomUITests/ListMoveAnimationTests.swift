@@ -79,17 +79,15 @@ final class ListMoveAnimationTests: XCTestCase {
         XCTAssertNotNil(cover.backgroundColor)
     }
 
-    func testARowThatStaysOnTheScreenFadesOnlyWhenTheHostAsksForIt() throws {
-        for (offscreen, always) in [(true, false), (false, true), (true, true)] {
-            let view = try view { ($0.fadesOffscreenListMoves, $0.crossfadesListMoves) = (offscreen, always) }
-            let old = try layer(view, 3)
-            move(3, to: 1, in: view)
-            let new = try layer(view, 3)
-            XCTAssertEqual((retiring(view)?.sublayers?.first ?? old) === new, !always)
-            XCTAssertEqual(retiring(view) != nil, always)
-            XCTAssertEqual(new.animation(forKey: CALayer.listMoveEntrance) != nil, always)
-            XCTAssertEqual(slide(new), always ? nil : 40)
-        }
+    func testARowThatStaysOnTheScreenSlides() throws {
+        let view = try view { $0.fadesOffscreenListMoves = true }
+        let old = try layer(view, 3)
+        move(3, to: 1, in: view)
+        let new = try layer(view, 3)
+        XCTAssertTrue(old === new)
+        XCTAssertNil(retiring(view))
+        XCTAssertNil(new.animation(forKey: CALayer.listMoveEntrance))
+        XCTAssertEqual(slide(new), 40)
     }
 
     func testAMovedRowFadesWhereAScrollThatKeepsTheOtherRowsPutsIt() throws {
@@ -106,40 +104,14 @@ final class ListMoveAnimationTests: XCTestCase {
         XCTAssertEqual(copy.convert(CGPoint.zero, to: view.layer).y + scroll.scrollOffset.y, place + 20)
     }
 
-    func testARowFromOutsideSlidesInFromTheEdgeWhenTheHostAsksForIt() throws {
-        for (key, scrolled, index, edge) in [(40, 0, 1, 100), (5, 800, 42, -20)] as [(Int, CGFloat, Int, CGFloat)] {
-            for enters in [true, false] {
-                let view = try view { ($0.listMoveBackdrop, $0.animatesEnteringListMoves) = ("card", enters) }
-                view.lazyKeep = 0.25
-                let scroll = try XCTUnwrap(view.firstScroll())
-                if scrolled > 0 { view.scroll(scroll, by: scrolled); view.updateNow() }
-                move(key, to: index, in: view)
-                XCTAssertEqual(slide(try layer(view, key)), enters ? edge + scroll.scrollOffset.y - CGFloat(index * 20) : nil, "\(key) \(enters)")
-            }
-        }
-    }
-
-    func testARowThatWasDrawnSlidesFromItsPlaceAndNotFromTheEdge() throws {
-        let view = try view { $0.animatesEnteringListMoves = true }
-        move(3, to: 1, in: view)
-        let layer = try layer(view, 3)
-        XCTAssertEqual(slide(layer), 40)
-        XCTAssertEqual((layer.animationKeys() ?? []).filter { (layer.animation(forKey: $0) as? CABasicAnimation)?.keyPath == "position" }.count, 1)
-    }
-
     func testAMovedRowIsRaisedOnItsBackdrop() throws {
-        for enters in [false, true] {
-            let view = try view { ($0.listMoveBackdrop, $0.animatesEnteringListMoves) = ("card", enters) }
-            move(3, to: 1, in: view)
-            let moved = try layer(view, 3), other = try layer(view, 1)
-            XCTAssertEqual((moved.animation(forKey: LoomView.listMoveRaiseKey) as? CABasicAnimation)?.fromValue as? CGFloat, moved.zPosition + 1)
-            XCTAssertEqual([LoomView.listMoveRaiseKey, LoomView.listMoveBackdropKey].map { moved.animation(forKey: $0)?.duration }, [0.4, 0.4])
-            XCTAssertEqual(moved.bounds.size, CGSize(width: 100, height: 20))
-            XCTAssertNil(other.animation(forKey: LoomView.listMoveRaiseKey))
-        }
-        let crossfading = try view { ($0.listMoveBackdrop, $0.crossfadesListMoves) = ("card", true) }
-        move(3, to: 1, in: crossfading)
-        XCTAssertNil(try layer(crossfading, 3).animation(forKey: LoomView.listMoveRaiseKey))
+        let view = try view { $0.listMoveBackdrop = "card" }
+        move(3, to: 1, in: view)
+        let moved = try layer(view, 3), other = try layer(view, 1)
+        XCTAssertEqual((moved.animation(forKey: LoomView.listMoveRaiseKey) as? CABasicAnimation)?.fromValue as? CGFloat, moved.zPosition + 1)
+        XCTAssertEqual([LoomView.listMoveRaiseKey, LoomView.listMoveBackdropKey].map { moved.animation(forKey: $0)?.duration }, [0.4, 0.4])
+        XCTAssertEqual(moved.bounds.size, CGSize(width: 100, height: 20))
+        XCTAssertNil(other.animation(forKey: LoomView.listMoveRaiseKey))
     }
 
     func testAMovedRowOfAHorizontalListIsRaisedToo() throws {

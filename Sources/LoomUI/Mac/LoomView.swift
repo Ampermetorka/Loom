@@ -5,7 +5,7 @@ import class LoomCoreAnimationCA.LoomRowMotion
 import LoomNavigation
 
 public struct LoomRenderCounters: Equatable {
-    public var walked = 0, painted = 0, motionPainted = 0, moved = 0, flatPlanned = 0, flatPainted = 0, textRasterized = 0, liveTextDrawn = 0, skippedRevisits = 0
+    public var walked = 0, painted = 0, motionPainted = 0, moved = 0, flatPainted = 0, textRasterized = 0, liveTextDrawn = 0, skippedRevisits = 0
 }
 
 extension LoomView: LoomHitWalkHost {}
@@ -71,7 +71,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var hostedAccessibilityList: LoomHostedAccessibilityList?
     public var structuralAnimation = 0.0 { didSet { if structuralAnimation != oldValue { runtime.pageSession?.setStructuralAnimation(structuralAnimation) } } }
     public var suppressesRowMotion = false, keepsLayoutOnResize = false
-    public var nativesFollowPaintOrder = false, nativeMovesFollowCurve = false
+    public var nativesFollowPaintOrder = false
     public var nativeAppearanceSpringPivot: ((Element, NSView) -> CGPoint?)?
     public var dragThreshold: CGFloat = LoomPressTravel.dragThreshold
     public var imageReleaseDelay: TimeInterval? = LoomView.defaultImageReleaseDelay { didSet { noteImageVisibility() } }
@@ -80,7 +80,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var hitTestRegions: [CGRect]?, allowsHitTest: ((CGPoint) -> Bool)?, hostHitTest: ((CGPoint, () -> NSView?) -> NSView?)?
     public var onHostPrimaryPointer: ((NSEvent, CGPoint) -> Bool)?, onHostSecondaryPointer: ((NSEvent, CGPoint) -> Bool)?
     public var claimsUnhandledHit: ((CGPoint) -> Bool)?, claimsHitBeforeSubviews: ((CGPoint) -> Bool)?
-    public var drawsBelow: CGFloat = 0
     public var hostedSubviewPressRegions: [LoomHostedSubviewPressRegion] = []
     private var hostedSubviewPress: LoomHostedSubviewPress?
     public var tracksPointerInActiveApp = false { didSet { if tracksPointerInActiveApp != oldValue { installPointerTrackingAreas() } } }
@@ -134,7 +133,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
     var storedOnScroll: ((Element) -> Void)?
     public var onScroll: ((Element) -> Void)? { get { storedOnScroll } set { var v = newValue; swap(&v, &storedOnScroll) } }
-    public var updatesNativeContentOnScroll = true
     var scrollObservers = LoomScrollObserverRegistry(), scrollIndex = LoomScrollIndex()
     private var rowMotion: Double?
 
@@ -160,7 +158,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
     }
     public var shouldScroll: ((NSEvent) -> Bool)?
-    public var onGlidePath: ((Element) -> Void)?
     public var nativeParagraphText: LoomCoreTextBackend.Label?
     var usesNativeParagraphTextInteraction: Bool { nativeParagraphText != nil }
     public var pointerCursor: ((CGPoint) -> NSCursor?)?
@@ -1234,7 +1231,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let t1 = CACurrentMediaTime(), size = bounds.size, contentFrame = CGRect(origin: .zero, size: size)
         var removed = result.removed
         var listMoves = LoomNotedListMoves()
-        if animatesEnteringListMoves || tracksListMoveRows { listMoves.note(result.lazyRowMoves, isDrawn: hasRowProjection) }
+        if fadesOffscreenListMoves { listMoves.note(result.lazyRowMoves, isDrawn: hasRowProjection) }
         runtime.mergeLazyRowRemovals(into: &removed)
         renderer.liveResizing = isLiveResizing
         let holdsStill: Bool = renderer.suppressesLayoutAnimations
@@ -1245,7 +1242,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let change = LoomUpdateChange(result, isForced: force, rowsChanged: result.changesChildren, fieldsChanged: fieldHeightsChanged(),
                                       holdsStill: holdsStill, requested: reorderAnimation, structuralDuration: structuralAnimation)
         let structural = change.isStructural, animation = change.duration
-        let crossfades = animation > 0 && tracksListMoveRows && !isReordering ? listMoves.crossfades(in: runtime, whenSeenThroughout: crossfadesListMoves) : []
+        let crossfades = animation > 0 && fadesOffscreenListMoves && !isReordering ? listMoves.crossfades(in: runtime, whenSeenThroughout: false) : []
         retireListMoveNatives(crossfades)
         let groupsControls = !natives.isEmpty
         if groupsControls { LoomLayerTransaction.joinRunLoopCommit() }
@@ -1263,7 +1260,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if !keyframeMirrors.isEmpty { syncKeyframeMirrors() }
         clearFocusOutsideSelection()
         if animation > 0 {
-            if tracksListMoveRows { fadeInListMoves(crossfades, duration: animation) }
+            if fadesOffscreenListMoves { fadeInListMoves(crossfades, duration: animation) }
             else { animateEnteringListMoves(listMoves.entrances(in: runtime), duration: animation) }
         }
         if inactivePaused { syncInactivePause() }
@@ -1456,7 +1453,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             let followsTransforms = control.followsAncestorTransforms && e.kind == .media && container == nil && raisedSpace == nil && raisedParent == nil
             if followsTransforms { rect = unposedFrameInRoot(e) }
             let stamp = LoomHostedStamp(style: e.styleStamp, theme: appliedTheme.identity, size: stampSize,
-                                        listRow: tracksListMoveRows ? listMoveRowOwner(e) : nil)
+                                        listRow: fadesOffscreenListMoves ? listMoveRowOwner(e) : nil)
             let refresh = LoomHostedRefresh(isStale: created || nativeStamps[id] != stamp, resizeOnly: resizeOnly)
             let placed = e.kind == .media && refresh.measuresPlace ? self.rect(of: e) : nil
             if refresh.updates(place: placed, last: mediaRects[id]) {
@@ -1497,7 +1494,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 motion.appear(control, springPivot: nativeAppearanceSpringPivot?(e, control.view))
             } else {
                 let move = LoomHostedMove.next(moved: control.view.frame != frame, created: created,
-                                               takesCurve: e.kind == .media && container == nil && (nativeMovesFollowCurve || control is LoomNativeMotionControl),
+                                               takesCurve: e.kind == .media && container == nil && control is LoomNativeMotionControl,
                                                holdsStill: renderer.tracking || holdsStill, animation: animation, flushCurve: renderer.flushCurve,
                                                transitionCurve: moveMotion?.move, transitionDuration: moveMotion?.glide?.duration)
                 if let pause = move.followPause { suppressFollow(id, for: pause) }
@@ -1554,11 +1551,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             }
             if liveNativeViews?.contains(ObjectIdentifier(n.view)) == true { continue }
             n.view.layer?.removeAnimation(forKey: LoomView.pressFollowKey)
-            let retained = retainsFollowedMedia && n.view.superview is LoomMediaScrollContainer.Document && (retainsFollowedMediaControl?(n) ?? true)
-            if !retained, let exit, LoomHostedEntrance(isCommitted: committed, isSuppressed: nativeAppearSuppressed, isQuiet: renderer.quietAppears, holdsStill: holdsStill).leaves(isShown: leavesVisibly(n.view)) {
+            if let exit, LoomHostedEntrance(isCommitted: committed, isSuppressed: nativeAppearSuppressed, isQuiet: renderer.quietAppears, holdsStill: holdsStill).leaves(isShown: leavesVisibly(n.view)) {
                 exit.leave(n.view, live: { [weak self] view in self?.natives.values.contains { $0.view === view } ?? false })
             } else {
-                if retained { n.view.isHidden = true } else { n.view.removeFromSuperview() }
+                n.view.removeFromSuperview()
                 followedOpacity.reset(n.view)
                 dropFollowMirrors(n.view, live: liveNative)
             }
@@ -3084,7 +3080,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public var lazyMargin: CGFloat = 1.5
-    public var prewarmsListText: Bool = true
     public var prefersSharedTextRasters: Bool {
         get { renderer.prefersSharedTextRasters }
         set { renderer.prefersSharedTextRasters = newValue }
@@ -3103,8 +3098,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if committed { redrawAll() }
         }
     }
-    public var retainsFollowedMedia = false
-    public var retainsFollowedMediaControl: ((LoomNativeControl) -> Bool)?
     public var liftsContentOverMedia = false {
         didSet {
             if oldValue != liftsContentOverMedia, committed { redrawAll() }
@@ -3126,13 +3119,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var inactivePaused = false
     var pressedGlass: [ObjectIdentifier: LoomPressedGlass] = [:]
     var inactivePausedLayers: NSHashTable<CALayer> { renderer.pausedLayers }
-    public var mediaScrollOverlay: NSView? {
-        didSet {
-            guard oldValue !== mediaScrollOverlay else { return }
-            oldValue?.removeFromSuperview()
-            installMediaScrollOverlay()
-        }
-    }
     var mediaContainers = LoomMediaContainers<LoomMediaScrollContainer>()
     public var renderMargins: (create: CGFloat, keep: CGFloat) {
         get { (renderer.createMargin, renderer.keepMargin) }
@@ -3143,11 +3129,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
     public var lazyRefill: CGFloat = 1
     public var lazyKeep: CGFloat = 4
-    public var coalescesListScrollUpdates = true
-    public var animatesEnteringListMoves = false
-    public var crossfadesListMoves = false
     public var fadesOffscreenListMoves = false
-    var tracksListMoveRows: Bool { crossfadesListMoves || fadesOffscreenListMoves }
     public var listMoveBackdrop: String? { didSet { if listMoveBackdrop != oldValue { configureRowMoves() } } }
     func configureRowMoves() { _ = runtime.pageSession?.request([.string("rowMoves"), .int(rigidListRows ? 4 : 0), listMoveBackdrop.map(Value.string) ?? .null]) }
 
@@ -3349,7 +3331,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         frameClock?.refresh()
     }
 
-    public var opensKeyboard: Bool?
     public weak var documentTextInput: LoomDocumentTextInput? {
         didSet {
             if let types = documentTextInput?.draggedTypes, !types.isEmpty { registerForDraggedTypes(types) }

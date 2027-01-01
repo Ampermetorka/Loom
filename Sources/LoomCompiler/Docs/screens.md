@@ -65,7 +65,6 @@ The compiler stores both lists as `meta requires` and `meta libraries`, so a doc
   - `structuralAnimation`: seconds for rows inserted, removed or moved by any update, 0.2 by default in the app's screen host and 0 in LoomDesktop; 0 shows updates at once. The engine does not read it, so motion that must work everywhere uses `withAnimation` and a row `.transition` (the `animation` topic).
   - `imageReleaseDelay`: seconds after which a hidden macOS view gives up its pictures.
   - `nativesFollowAncestorScale`: `true` scales native content with the static scale of its ancestors on macOS.
-  - `updateNativesOnScroll`: `false` moves native content with the scroll layer on macOS instead of updating it at every step.
   - `background`: the colour token under the screen, `background` by default; `"clear"` lets the view behind show through.
   - `tokens`: a record of theme token overrides for this document, read by the engine itself (the `theme` topic, Document tokens).
   - `tokensState`: the name of a state slot whose record of token overrides applies over `tokens` and follows the slot.

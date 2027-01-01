@@ -11,8 +11,6 @@ public extension LoomView {
         #if !LOOM_PORTABLE
         if let value = options["followScroll"] { hostedViewsFollowScroll = value.isTruthy }
         if let value = options["aboveNatives"] { aboveNativesInScrolls = value.isTruthy }
-        if let value = options["updateOnScroll"] { updatesNativeContentOnScroll = value.isTruthy }
-        if let value = options["prewarmText"] { prewarmsListText = value.isTruthy }
         if let value = options["liftContent"] { liftsContentOverMedia = value.isTruthy }
         #endif
         if let value = margin ?? (options["margin"]?.asFiniteDouble.map { CGFloat($0) }) { lazyMargin = value }

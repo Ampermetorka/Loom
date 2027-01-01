@@ -298,7 +298,6 @@ final class RowPinsTests: LoomUITestCase {
 
     func testAHostedViewInAPinMovesWithItWhileTheListScrollsAndLoadsRows() throws {
         let (list, pins, scroll) = try pair(Self.fixture("row-pin-hosted-view"), media: { _, _ in EmptyControl(layerBacked: true) })
-        list.coalescesListScrollUpdates = true
         func check(_ note: String) throws {
             for photo in 0 ..< 2 {
                 let view = try XCTUnwrap(pins.nativeView(for: try XCTUnwrap(pins.element(withId: "m\(photo)"))))
@@ -333,7 +332,6 @@ final class RowPinsTests: LoomUITestCase {
 
     func testPinsKeepTheListOnItsFastScrollPath() throws {
         let (list, pins, scroll) = try pair(Self.fixture("row-pin-held-headers"))
-        list.coalescesListScrollUpdates = true
         for step in 0 ..< 6 { self.scroll(list, scroll, to: 200 + CGFloat(step)) }
         XCTAssertTrue(list.scrollAppliedWithinListWindow)
         XCTAssertEqual(try y("d0", in: pins), 8)

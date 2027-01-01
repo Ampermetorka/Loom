@@ -133,7 +133,6 @@ final class HostedMediaDeclaredMoveTests: LoomUITestCase {
     func testAPooledViewLeavesItsMirrorsBehind() throws {
         let (view, clock) = try host(Self.fixture("hosted-media-pooled-mirrors"), media: { EmptyControl(layerBacked: true) })
         view.mediaFollowsScroll = true
-        view.retainsFollowedMedia = true
         view.updateNow()
         clock.advance()
         let emoji = try native("emoji_2", view)

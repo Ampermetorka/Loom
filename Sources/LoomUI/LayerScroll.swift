@@ -9,7 +9,6 @@ final class LoomLayerScrollMotion {
     private var stopFrames: (() -> Void)?
     private weak var hovered: ScrollLayer?
     private var pageThumbHeld = false
-    var prioritizesFrames = false
     weak var touchedScroll: Element?, movedUnderPointer: Element?
     private(set) weak var moving: Element?
     private(set) weak var gliding: Element?
@@ -217,7 +216,7 @@ final class LoomLayerScrollMotion {
     }
 
     private func refreshHover() {
-        guard let e = movedUnderPointer, !isMoving || !prioritizesFrames else { return }
+        guard let e = movedUnderPointer else { return }
         movedUnderPointer = nil; view?.refreshHover(scrolled: e)
     }
 
@@ -268,7 +267,6 @@ final class LoomLayerScrollMotion {
 }
 
 extension LoomView {
-    public var prioritizesScrollFrames: Bool { get { layerScroll?.prioritizesFrames ?? false } set { layerScrollMotion.prioritizesFrames = newValue } }
     var rustScrollSurface: Bool { rustDeferredLayout || rustPage?.isLive == true }
     func scrollBar(of e: Element) -> ScrollLayer? {
         rustPage.flatMap { $0.isLive ? $0.scrollBars.bar(of: e) : nil }

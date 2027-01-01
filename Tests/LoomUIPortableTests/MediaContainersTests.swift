@@ -49,13 +49,4 @@ final class MediaContainersTests: XCTestCase {
         XCTAssertEqual(containers.close(outside: []) { $0.media == 0 }.count, 1)
         XCTAssertTrue(containers.isEmpty)
     }
-
-    func testTheOverlayGoesToTheOpenedContainerOrToTheOneThatExists() {
-        var containers = LoomMediaContainers<Container>()
-        XCTAssertNil(containers.overlayHost(opened: nil))
-        let container = containers.open(id(feed)) { Container() }.container
-        XCTAssertTrue(containers.overlayHost(opened: nil) === container)
-        let opened = Container()
-        XCTAssertTrue(containers.overlayHost(opened: opened) === opened)
-    }
 }

@@ -122,7 +122,6 @@ final class TooltipTests: LoomUITestCase {
     func testCoveredNativeScrollMovesTooltipRegionsWithoutRenderingRows() throws {
         let view = try makeView(Self.list, rows: 10_000)
         view.hostedViewsFollowScroll = true
-        view.updatesNativeContentOnScroll = false
         view.renderMargins = (100, 250)
         let scroll = try XCTUnwrap(view.firstScroll())
         view.scroll(scroll, by: 120)
