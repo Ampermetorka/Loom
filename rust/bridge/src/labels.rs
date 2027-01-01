@@ -172,7 +172,13 @@ pub fn lay(
     let draws = mark.id != 0 || !buffers.placed.is_empty() || !buffers.runs.is_empty() || !blocks.wants.is_empty();
     let stacked = match blocks.options {
         Some(options) => label.flow_lines(ask, options, blocks.items, draws, mark_at).map(Some),
-        None => label.stack_lines(ask, draws, mark_at),
+        None => {
+            let Some((kept, rows)) = buffers.rows.split_at_mut_checked(ask.above as usize) else {
+                return Lay::default();
+            };
+            buffers.rows = rows;
+            label.stack_lines(ask, draws, kept, mark_at)
+        }
     };
     match stacked {
         Ok(Some(stacked)) => {

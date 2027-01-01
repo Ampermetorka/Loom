@@ -47,30 +47,34 @@ final class TextFlowTests: XCTestCase {
         return (shown, line.cut)
     }
 
-    private func wrap(_ flow: inout LoomTextFlow<LoomClusterLine>, _ breaker: LoomClusterBreaker, _ ask: LoomLabelAsk) throws {
-        let laid = try breaker.wrapped(ask, mark: self.breaker("…").rest(at: 0))
-        flow.append(laid.lines, truncated: laid.answer.truncated, source: laid.source)
+    private func wrap(_ breaker: LoomClusterBreaker, _ request: LoomLabelAsk, keeping previous: LoomClusterBreaker.Laid? = nil) throws -> LoomClusterBreaker.Laid {
+        var ask = request
+        if !ask.fixed { (ask.height, ask.spacing) = (15, 1) }
+        return try XCTUnwrap(breaker.lay(ask, rows: max(1, breaker.length), places: breaker.length + 8, keeping: previous) { _, _ in
+            self.breaker("…").rest(at: 0)
+        })
     }
 
     func testFlowWrapsIndentsAndStopsAtTheLimit() throws {
         let breaker = breaker("one two three four")
-        var flow = LoomTextFlow<LoomClusterLine>(grid: LoomLineGrid(height: 15, spacing: 1), width: 75, indent: LoomFirstLineIndent(20))
-        try wrap(&flow, breaker, .wrapped(width: 75, limit: 2, indent: 20))
+        let flow = try wrap(breaker, .wrapped(width: 75, limit: 2, indent: 20))
         XCTAssertEqual(flow.lines.map(\.characterRange), [NSRange(location: 0, length: 4), NSRange(location: 4, length: 14)])
-        XCTAssertEqual(flow.origins, [CGPoint(x: 20, y: 13), CGPoint(x: 0, y: 29)])
-        XCTAssertTrue(flow.truncated)
+        XCTAssertEqual(flow.rows.map { CGPoint(x: $0.x, y: $0.y) }, [CGPoint(x: 20, y: 13), CGPoint(x: 0, y: 29)])
+        XCTAssertTrue(flow.answer.truncated)
         XCTAssertEqual(flow.lines[1].cut, 10..<18)
-        XCTAssertEqual(flow.truncationSource?.metrics.width, 140)
-        XCTAssertEqual(flow.size, CGSize(width: 70, height: 32))
-        var clipped = LoomTextFlow<LoomClusterLine>(grid: LoomLineGrid(ascent: 12, descent: 3, fixedHeight: 20), width: 45)
-        try wrap(&clipped, breaker, .wrapped(width: 45, limit: 1, truncation: 4))
-        XCTAssertTrue(clipped.truncated)
+        XCTAssertEqual(flow.source?.metrics.width, 140)
+        XCTAssertEqual(CGSize(width: flow.answer.width, height: flow.answer.height), CGSize(width: 70, height: 32))
+        let grid = LoomLineGrid(ascent: 12, descent: 3, fixedHeight: 20)
+        var ask = LoomLabelAsk.wrapped(width: 45, limit: 1, truncation: 4)
+        (ask.fixed, ask.height, ask.fixedBaseline) = (true, Double(grid.lineHeight), Double(try XCTUnwrap(grid.fixedBaseline)))
+        let clipped = try wrap(breaker, ask)
+        XCTAssertTrue(clipped.answer.truncated)
         XCTAssertNil(clipped.lines[0].cut)
-        XCTAssertEqual(clipped.origins, [CGPoint(x: 0, y: 14.5)])
-        clipped.align(.end)
-        XCTAssertEqual(clipped.origins[0].x, 0)
-        let empty = LoomTextFlow<LoomClusterLine>(grid: LoomLineGrid(height: 15, spacing: 1), width: 45)
-        XCTAssertEqual(empty.size, CGSize(width: 0, height: 16))
+        XCTAssertEqual(clipped.rows.map { CGPoint(x: $0.x, y: $0.y) }, [CGPoint(x: 0, y: 14.5)])
+        ask.alignment = Align.end.rawValue
+        XCTAssertEqual(try wrap(breaker, ask).rows[0].x, 0)
+        let empty = try wrap(self.breaker(""), .wrapped(width: 45))
+        XCTAssertEqual(CGSize(width: empty.answer.width, height: empty.answer.height), CGSize(width: 0, height: 16))
     }
 
     func testBalancedTextIsFoundInABoxOfAnyWidth() throws {
@@ -136,21 +140,21 @@ final class TextFlowTests: XCTestCase {
 
     func testAnIndentFromTheRightMirrorsTheLines() throws {
         let breaker = breaker("one two three four")
-        func flow(_ align: Align, fromRight: Bool) throws -> LoomTextFlow<LoomClusterLine> {
-            var flow = LoomTextFlow<LoomClusterLine>(grid: LoomLineGrid(height: 15, spacing: 1), width: 95, indent: LoomFirstLineIndent(20, in: 95, fromRight: fromRight))
-            try wrap(&flow, breaker, .wrapped(width: 95, indent: 20))
-            flow.align(align)
-            return flow
+        func flow(_ align: Align, fromRight: Bool) throws -> LoomClusterBreaker.Laid {
+            var ask = LoomLabelAsk.wrapped(width: 95, indent: 20)
+            (ask.alignment, ask.indentsFromRight) = (align.rawValue, fromRight)
+            return try wrap(breaker, ask)
         }
         for (align, mirrored) in [(Align.start, Align.end), (.center, .center), (.end, .start)] {
             let left = try flow(align, fromRight: false), right = try flow(mirrored, fromRight: true)
-            XCTAssertEqual(right.size, left.size)
+            XCTAssertEqual(right.answer.width, left.answer.width)
+            XCTAssertEqual(right.answer.height, left.answer.height)
             XCTAssertEqual(right.lines.map(\.characterRange), left.lines.map(\.characterRange))
-            XCTAssertEqual(right.origins.map(\.x), zip(left.lines, left.origins).map { left.size.width - $1.x - $0.flowWidth })
+            XCTAssertEqual(right.rows.map(\.x), zip(left.lines, left.rows).map { left.answer.width - $1.x - Double($0.flowWidth) })
         }
         let left = try flow(.start, fromRight: false), trailing = try flow(.end, fromRight: false)
-        XCTAssertEqual(left.origins.map(\.x), [20, 0, 0])
-        XCTAssertEqual(trailing.origins.map(\.x), trailing.lines.map { trailing.size.width - $0.flowWidth })
+        XCTAssertEqual(left.rows.map(\.x), [20, 0, 0])
+        XCTAssertEqual(trailing.rows.map(\.x), trailing.lines.map { trailing.answer.width - Double($0.flowWidth) })
     }
 
     func testAnIndentLeavesAPointForTheLine() {
@@ -163,13 +167,13 @@ final class TextFlowTests: XCTestCase {
 
     func testReusedLineKeepsItsDirectionWhenWrappingResumes() throws {
         let text = breaker("אבhello")
-        var flow = LoomTextFlow<LoomClusterLine>(grid: LoomLineGrid(height: 15, spacing: 1), width: 75)
-        let kept = text.line(at: 0, count: 2)
-        flow.reuse([kept], widths: [kept.flowWidth], next: 2)
-        try wrap(&flow, text, .wrapped(from: flow.start, above: 1, width: 75))
-        flow.align(.start, natural: true)
+        let kept = try wrap(text, .wrapped(width: 20, limit: 1, truncation: 4))
+        var ask = LoomLabelAsk.wrapped(from: 2, above: 1, width: 75)
+        ask.natural = true
+        let flow = try wrap(text, ask, keeping: kept)
+        XCTAssertTrue(flow.lines[0] === kept.lines[0])
         XCTAssertEqual(flow.lines.map(\.characterRange), [NSRange(location: 0, length: 2), NSRange(location: 2, length: 5)])
-        XCTAssertEqual(flow.origins, [CGPoint(x: 30, y: 13), CGPoint(x: 0, y: 29)])
+        XCTAssertEqual(flow.rows.map { CGPoint(x: $0.x, y: $0.y) }, [CGPoint(x: 30, y: 13), CGPoint(x: 0, y: 29)])
     }
 
     func testAForcedBreakAdvancesByAWholeClusterEvenWithoutRoom() throws {
@@ -239,12 +243,14 @@ final class TextFlowTests: XCTestCase {
             let native = LoomTypesetter.Breaker(NSAttributedString(string: text, attributes: [.font: font]))
             let portable = LoomClusterText([.init(text, style: LoomClusterStyle(font: font))], shaper: CoreTextShaper()).breaker()
             for width in stride(from: 40, through: 400, by: 7) {
-                var left = LoomTextFlow<CTLine>(grid: LoomLineGrid(height: 15, spacing: 1), width: CGFloat(width))
-                var right = LoomTextFlow<LoomClusterLine>(grid: LoomLineGrid(height: 15, spacing: 1), width: CGFloat(width))
-                try left.append(XCTUnwrap(native.lay(.wrapped(width: CGFloat(width)))).lines, truncated: false, source: nil)
-                try wrap(&right, portable, .wrapped(width: CGFloat(width)))
+                var ask = LoomLabelAsk.wrapped(width: CGFloat(width))
+                (ask.height, ask.spacing) = (15, 1)
+                let left = try XCTUnwrap(native.lay(ask))
+                let right = try wrap(portable, ask)
                 XCTAssertEqual(right.lines.map(\.characterRange), left.lines.map(\.characterRange), "\(text) \(width)")
-                XCTAssertEqual(right.size.width, left.size.width, accuracy: 1, "\(text) \(width)")
+                XCTAssertEqual(right.rows.map(\.y), left.rows.map(\.y), "\(text) \(width)")
+                XCTAssertEqual(right.answer.height, left.found.height, "\(text) \(width)")
+                XCTAssertEqual(right.answer.width, left.found.width, accuracy: 1, "\(text) \(width)")
             }
         }
     }

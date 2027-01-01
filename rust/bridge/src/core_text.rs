@@ -2,6 +2,7 @@
 
 use crate::border::system::{Chars, Line, List, Object, Setter, Text, Typesetter};
 use loom_render::text::{
+    MeasuredLine,
     block_layout::{Backdrop, Block, Options},
     label::{
         self, Wanted,
@@ -49,7 +50,9 @@ pub struct Row {
     pub length: isize,
     pub x: f64,
     pub y: f64,
+    pub width: f64,
     pub boxed: bool,
+    pub contains_rtl: bool,
 }
 
 pub struct Known<'a> {
@@ -209,9 +212,7 @@ impl LineSource for Typeset<'_> {
     ) -> Result<Piece, Stop> {
         let (text, held) = (self.given.text, self.given.mark.ok_or(Stop::Refused)?);
         let line = (|| {
-            let overflow = text.attributes(contents_end)?.with_kern(width)?;
-            let filler = Object::<Text>::new(self.given.filler, &overflow)?;
-            let kept = text.prefix(contents_end)?.followed_by(&filler)?;
+            let kept = text.filled_prefix(contents_end, self.given.filler, width)?;
             let typesetter = Object::<Typesetter>::new(&kept)?;
             let setter = Setter::of(&typesetter, kept.len());
             let paragraph = if contents_end > start {
@@ -239,7 +240,7 @@ pub fn lay(
     let label::Ask { width, cuts_only_when_text_remains: is_page, .. } = ask.label;
     let length = given.text.len();
     let has_room = if is_page || options.is_some() { !width.is_nan() } else { width > 0. && width.is_finite() };
-    if length <= 0 || !has_room || ask.first < 0 || ask.first > length {
+    if (length <= 0 && !is_page) || !has_room || ask.first < 0 || ask.first > length {
         return None;
     }
     let mut source = Typeset {
@@ -253,7 +254,7 @@ pub fn lay(
     };
     let laid = match options {
         Some(options) => flowed(&mut source, ask.label, options, blocks, rows, boxes),
-        None => stacked(&mut source, ask),
+        None => stacked(&mut source, ask, rows),
     };
     let (lines, found) = match laid {
         Ok(laid) => laid,
@@ -278,7 +279,7 @@ fn flowed(
     flow::flow(source, options, blocks, ask.reserve, ask.truncation, &mut laid)?;
     for (slot, row) in rows.iter_mut().zip(&laid.rows) {
         let Piece { start, length, .. } = row.line;
-        *slot = Row { location: start, length, x: row.x, y: row.y, boxed: row.boxed };
+        *slot = Row { location: start, length, x: row.x, y: row.y, boxed: row.boxed, ..Row::default() };
     }
     boxes.iter_mut().zip(&laid.boxes).for_each(|(slot, found)| *slot = *found);
     let is_short = rows.len() < laid.rows.len() || boxes.len() < laid.boxes.len();
@@ -297,7 +298,7 @@ fn flowed(
     Ok((laid.rows.into_iter().map(|row| row.line).chain(laid.source.filter(|_| has_source)).collect(), found))
 }
 
-fn stacked(source: &mut Typeset, ask: Ask) -> Result<(Vec<Piece>, Found), Stop> {
+fn stacked(source: &mut Typeset, ask: Ask, rows: &mut [Row]) -> Result<(Vec<Piece>, Found), Stop> {
     let label::Ask { width, height, spacing, lift, stack, alignment, truncation, .. } = ask.label;
     let stacking = stack.stacking(alignment, height, spacing, lift);
     let balances = truncation == BALANCE;
@@ -311,14 +312,47 @@ fn stacked(source: &mut Typeset, ask: Ask) -> Result<(Vec<Piece>, Found), Stop> 
         cuts_only_when_text_remains: ask.label.cuts_only_when_text_remains,
     };
     let mut laid = Lines::default();
-    if !walk::stack(source, stacking, room, &mut laid)? || laid.lines.is_empty() {
+    if !walk::stack(source, stacking, room, &mut laid)?
+        || (laid.lines.is_empty() && !(ask.label.cuts_only_when_text_remains && ask.label.start == source.length))
+    {
         return Err(Stop::Refused);
     }
-    let widest = laid.lines.iter().fold(0f64, |widest, piece| {
-        let ink = source.measure(piece).ink();
-        widest.max(if ask.exact { ink } else { ink.ceil() })
-    });
-    let has_source = ask.label.cuts_only_when_text_remains && laid.source.is_some();
-    let found = Found { width: widest, truncated: laid.truncated, has_source, stacking, ..Found::default() };
+    let mut found = Found {
+        truncated: laid.truncated,
+        has_source: ask.label.cuts_only_when_text_remains && laid.source.is_some(),
+        stacking,
+        ..Found::default()
+    };
+    if ask.label.cuts_only_when_text_remains {
+        let above = usize::try_from(ask.label.above).map_err(|_| Stop::Refused)?;
+        let count = above.checked_add(laid.lines.len()).ok_or(Stop::Refused)?;
+        if let Some(rows) = rows.get_mut(..count) {
+            for (slot, piece) in rows[above..].iter_mut().zip(&laid.lines) {
+                *slot = Row {
+                    location: piece.start,
+                    length: piece.length,
+                    width: source.measure(piece).ink(),
+                    contains_rtl: (ask.label.natural || stack.limit == 0) && piece.line.contains_rtl(),
+                    ..Row::default()
+                };
+            }
+            let measures: Vec<_> = rows.iter().map(|row| MeasuredLine {
+                width: row.width,
+                right_to_left: row.contains_rtl,
+            }).collect();
+            (found.width, found.height) = ask.label.place(&measures, |place| {
+                let row = &mut rows[place.line];
+                (row.x, row.y) = (place.x, place.baseline);
+            });
+        } else {
+            found.is_short = true;
+        }
+    } else {
+        found.width = laid.lines.iter().fold(0f64, |widest, piece| {
+            let ink = source.measure(piece).ink();
+            widest.max(if ask.exact { ink } else { ink.ceil() })
+        });
+    }
+    let has_source = found.has_source;
     Ok((laid.lines.into_iter().chain(laid.source.filter(|_| has_source)).collect(), found))
 }

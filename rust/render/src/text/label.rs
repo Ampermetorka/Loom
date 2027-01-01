@@ -1,4 +1,5 @@
 use super::{
+    FirstLineIndent, LineGrid, MeasuredLine, PlacedLine, TextAlignment, TextFlow,
     block_layout::{Backdrop, Block, Options},
     line_fit::{self, Reading, Scalar, Shaped, index_at},
     line_geometry::{self, Laid, Paragraph, Placed, Question},
@@ -144,6 +145,29 @@ pub struct Ask {
     pub cuts_only_when_text_remains: bool,
     pub keeps_widest_line: bool,
     pub breaks_clusters: bool,
+    pub natural: bool,
+    pub indents_from_right: bool,
+    pub fixed: bool,
+    pub fixed_baseline: f64,
+}
+
+impl Ask {
+    pub fn place(&self, lines: &[MeasuredLine], put: impl FnMut(PlacedLine)) -> (f64, f64) {
+        let grid = if self.fixed {
+            LineGrid::field_line(self.height, self.fixed_baseline)
+        } else {
+            LineGrid::new(self.height, self.spacing, self.lift)
+        };
+        let indent = FirstLineIndent::new(self.indent, self.width, self.indents_from_right);
+        let flow = TextFlow::measure(lines, grid, self.width, indent, self.above == 0);
+        let alignment = match self.alignment {
+            0 => TextAlignment::Start,
+            1 => TextAlignment::Centre,
+            _ => TextAlignment::End,
+        };
+        flow.place(alignment, self.natural).for_each(put);
+        flow.size()
+    }
 }
 
 #[derive(Default)]
@@ -599,13 +623,14 @@ impl Label {
         ask: Ask,
         mark: impl FnMut(isize, bool) -> Result<Mark<'a>, Missing>,
     ) -> Result<Option<Stacked>, Missing> {
-        self.stack_lines(ask, true, mark)
+        self.stack_lines(ask, true, &mut [], mark)
     }
 
     pub fn stack_lines<'a>(
         &self,
         ask: Ask,
         draws: bool,
+        kept: &mut [Row],
         mut mark: impl FnMut(isize, bool) -> Result<Mark<'a>, Missing>,
     ) -> Result<Option<Stacked>, Missing> {
         let Ask { width, height, spacing, lift, stack, alignment, truncation, .. } = ask;
@@ -617,20 +642,23 @@ impl Label {
             }
             return Ok(Some(Stacked { width: line.row.width, lines: vec![line], truncated: true, ..Default::default() }));
         }
-        let length = self.len();
+        let stacking = stack.stacking(alignment, height, spacing, lift);
+        let page = ask.cuts_only_when_text_remains && ask.keeps_widest_line && stacking.composes;
         let has_room = if ask.cuts_only_when_text_remains { !width.is_nan() } else { width > 0. && width.is_finite() };
-        if length <= 0 || !has_room {
+        if !has_room || (self.is_empty() && !page) {
             return Ok(None);
         }
-        let stacking = stack.stacking(alignment, height, spacing, lift);
         let held = self.progress().take().filter(|held| held.ask == ask);
         let mut progress = held.unwrap_or_else(|| Progress { ask, ..Progress::default() });
         let sized = self.fill(&mut progress, stacking, draws, &mut mark).and_then(|()| {
+            if page {
+                return Ok(None);
+            }
             let widest = progress.laid.lines.iter().fold(0f64, |widest, line| widest.max(line.ink().ceil()));
             if !ask.keeps_widest_line && stack.mode != stack::SINGLE && widest > 0. {
-                self.size(&mut progress, widest, width)
+                self.size(&mut progress, widest, width).map(Some)
             } else {
-                Ok(widest)
+                Ok(Some(widest))
             }
         });
         let widest = match sized {
@@ -641,32 +669,44 @@ impl Label {
             }
         };
         let walk::Lines { mut lines, truncated, source } = progress.laid;
-        if lines.is_empty() {
+        if lines.is_empty() && !(page && ask.start == self.len()) {
             return Ok(None);
         }
-        for (index, line) in lines.iter_mut().enumerate() {
-            let turned = if index as isize + 1 == stacking.contains_at {
-                line.row.contains_rtl
-            } else {
-                line.row.starts_rtl
-            };
-            let rtl = stacking.ltr != stacking.rtl && turned;
-            let flush = if rtl { stacking.rtl } else { stacking.ltr };
-            line.row.x = if stacking.skip_leading && flush == 0. {
-                0.
-            } else {
-                ((widest - line.ink()) * flush).max(0.)
-            };
-            line.row.y = index as f64 * stacking.advance + stacking.first;
-        }
-        let height = lines.len() as f64 * stacking.advance;
+        let (width, height) = if let Some(widest) = widest {
+            for (index, line) in lines.iter_mut().enumerate() {
+                let turned = if index as isize + 1 == stacking.contains_at {
+                    line.row.contains_rtl
+                } else {
+                    line.row.starts_rtl
+                };
+                let rtl = stacking.ltr != stacking.rtl && turned;
+                let flush = if rtl { stacking.rtl } else { stacking.ltr };
+                line.row.x = if stacking.skip_leading && flush == 0. {
+                    0.
+                } else {
+                    ((widest - line.ink()) * flush).max(0.)
+                };
+                line.row.y = index as f64 * stacking.advance + stacking.first;
+            }
+            (widest, lines.len() as f64 * stacking.advance)
+        } else {
+            let measures: Vec<_> = kept.iter().chain(lines.iter().map(|line| &line.row))
+                .map(|row| MeasuredLine { width: row.width - row.trailing, right_to_left: row.contains_rtl })
+                .collect();
+            let mut rows = kept.iter_mut().chain(lines.iter_mut().map(|line| &mut line.row));
+            ask.place(&measures, |place| {
+                if let Some(row) = rows.next() {
+                    (row.x, row.y) = (place.x, place.baseline);
+                }
+            })
+        };
         let has_source = ask.cuts_only_when_text_remains && source.is_some();
         if has_source {
             if let Some(source) = source {
                 lines.push(source);
             }
         }
-        Ok(Some(Stacked { lines, width: widest, height, truncated, has_source, ..Default::default() }))
+        Ok(Some(Stacked { lines, width, height, truncated, has_source, ..Default::default() }))
     }
 
     pub fn flow<'a>(

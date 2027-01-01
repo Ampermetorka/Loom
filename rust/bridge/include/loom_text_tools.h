@@ -71,6 +71,8 @@ typedef struct {
     LoomLabelStack stack;
     uint8_t alignment, truncation;
     bool cutsOnlyWhenTextRemains, keepsWidestLine, breaksClusters;
+    bool natural, indentsFromRight, fixed;
+    double fixedBaseline;
 } LoomLabelAsk;
 typedef struct { uint64_t id; intptr_t start, length; } LoomLabelMark;
 typedef struct {
@@ -99,7 +101,7 @@ typedef struct {
     bool wantsMark, markStyled, truncated, hasSource, isShort;
     LoomLabelStacking stacking;
 } LoomStacked;
-typedef struct { intptr_t location, length; double x, y; bool boxed; } LoomStackedRow;
+typedef struct { intptr_t location, length; double x, y, width; bool boxed, containsRTL; } LoomStackedRow;
 typedef struct { intptr_t start, length; } LoomLineSpan;
 CFArrayRef _Nullable loom_label_stacked(CFAttributedStringRef _Nonnull text, CFTypeRef _Nonnull typesetter, CFStringRef _Nonnull filler, CFTypeRef _Nullable mark,
                                         CFArrayRef _Nullable known, const LoomLineSpan *_Nullable spans, size_t count, LoomStackedAsk ask,

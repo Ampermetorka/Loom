@@ -121,11 +121,11 @@ public final class TextSystem: TextMeasurer {
         let label: LoomCoreTextBackend.Label
         let width: CGFloat
         let palette: Int
-        let lines: [LoomShapedLine]
-        let widths: [CGFloat]
+        let laid: LoomTypesetter.Breaker.Laid
 
         // A line breaks the same way when the whole line after it is still the same text.
         func keptLines(for text: LoomCoreTextBackend.Label, paragraphStart: (Int) -> Int) -> Int {
+            let lines = laid.lines
             func start(_ line: Int) -> Int { lines[line].characterRange.location }
             var same = max(1, lines.count - 8)
             guard text.matches(label, from: 0, to: start(same)) else { return 0 }
@@ -1275,28 +1275,20 @@ public final class TextSystem: TextMeasurer {
             && prepared.quoteRanges.isEmpty && prepared.parsedImages.isEmpty && prepared.parsedEmojis.isEmpty
             && (isSingleParagraph || string.keepsDirection)
         let isLong = length > 1_024
-        var previous: WrappedText?
-        var fallbackPrevious: WrappedText?
-        if reusable {
-            lock.lock()
-            if revision == generation {
-                previous = isLong ? longWraps.at(width) : shortWraps.at(width)
-                if isLong { fallbackPrevious = shortWraps.at(width) }
-            }
-            lock.unlock()
-        }
-        var flow = LoomTextFlow<LoomShapedLine>(grid: prepared.grid, width: width, indent: indent)
-        func reuseLines(from candidate: WrappedText?) -> Bool {
-            guard let candidate, candidate.width == width, candidate.palette == theme.identity, candidate.lines.count >= 4 else { return false }
+        var ask = LoomLabelAsk()
+        func prefix(_ candidate: WrappedText?) -> LoomTypesetter.Breaker.Laid? {
+            guard let candidate, candidate.width == width, candidate.palette == theme.identity, candidate.laid.lines.count >= 4 else { return nil }
             let count = candidate.keptLines(for: string, paragraphStart: paragraphStart)
-            guard count > 0 else { return false }
-            flow.reuse(candidate.lines[..<count], widths: candidate.widths, next: candidate.lines[count].characterRange.location)
-            return true
+            guard count > 0 else { return nil }
+            ask.above = count
+            ask.start = candidate.laid.lines[count].characterRange.location
+            return candidate.laid
         }
-        if !reuseLines(from: previous) {
-            _ = reuseLines(from: fallbackPrevious)
+        var previous: LoomTypesetter.Breaker.Laid?
+        if reusable, let wraps = lock.withLock({ revision == generation ? (longWraps, shortWraps) : nil }) {
+            previous = (isLong ? prefix(wraps.0.at(width)) : nil) ?? prefix(wraps.1.at(width))
         }
-        let breaker = sharedBreaker(from: flow.start, paragraphStart: paragraphStart)
+        let breaker = sharedBreaker(from: ask.start, paragraphStart: paragraphStart)
         let before = prepared.quoteRanges.isEmpty && !prepared.hasImages && before?.string.isEqual(to: string.string) == true ? before : nil
         let lines: [LoomShapedLine], origins: [CGPoint], size: CGSize, truncated: Bool, truncationSource: LoomShapedLine?
         var quoteBoxes: [TextQuote] = []
@@ -1306,55 +1298,57 @@ public final class TextSystem: TextMeasurer {
             size = CGSize(width: ceil(q.width), height: lines.isEmpty ? prepared.grid.advance : q.height)
             origins = quoteBoxes.isEmpty ? LoomTextFlow.aligned(q.lines, q.origins, width: size.width, k.align, natural: k.naturalAlignment) : q.origins
         } else {
-            if flow.start < length {
-                func token(at index: Int) -> LoomShapedLine {
-                    var tokenAttributes = attrs
-                    if prepared.usesNativeFont && (!prepared.inks.isEmpty || prepared.nativeTruncationInk != nil) {
-                        var inks = prepared.inks
-                        let ink: Int
-                        if let nativeTruncationInk = prepared.nativeTruncationInk {
-                            ink = TextSystem.ink(nativeTruncationInk, "text", &inks)
-                        } else {
-                            ink = string.truncationInk(near: index)
-                        }
-                        tokenAttributes.setInk(ink, color: theme.color(inks[ink].ref, default: inks[ink].fallback))
+            func token(at index: Int) -> LoomShapedLine {
+                var tokenAttributes = attrs
+                if prepared.usesNativeFont && (!prepared.inks.isEmpty || prepared.nativeTruncationInk != nil) {
+                    var inks = prepared.inks
+                    let ink: Int
+                    if let nativeTruncationInk = prepared.nativeTruncationInk {
+                        ink = TextSystem.ink(nativeTruncationInk, "text", &inks)
+                    } else {
+                        ink = string.truncationInk(near: index)
                     }
-                    return truncationToken(font: base.0, attributes: tokenAttributes)
+                    tokenAttributes.setInk(ink, color: theme.color(inks[ink].ref, default: inks[ink].fallback))
                 }
-                var ask = LoomLabelAsk()
-                (ask.start, ask.length, ask.width, ask.indent, ask.above) = (flow.start, -1, Double(width), Double(indent.width), flow.lines.count)
-                ask.stack = LoomLabelStack(limit: prepared.limit == Int.max ? 0 : prepared.limit, mode: LoomTextLineMode.standard.rawValue, wraps: false)
-                (ask.truncation, ask.cutsOnlyWhenTextRemains, ask.keepsWidestLine) = (k.truncation, true, true)
-                #if LOOM_PORTABLE && !canImport(CoreText)
-                let rowCount = prepared.limit < Int.max ? prepared.limit : max(1, min(length, 64))
-                if let laid = breaker.lay(ask, rows: rowCount, places: length - flow.start + 8, mark: { index, _ in token(at: index) }) {
-                    flow.append(laid.lines, truncated: laid.answer.truncated, source: laid.source)
-                }
-                #else
-                var known = before.map { $0.truncated ? Array($0.lines.dropLast()) : $0.lines } ?? []
-                if let source = before?.truncationSource { known.append(source) }
-                if flow.start == 0 {
-                    if let measuredLine {
-                        known.append(measuredLine)
-                    } else if exceedsWidth, let natural, let line = natural.lines.first, natural.key.text.utf8.elementsEqual(k.text.utf8) {
-                        known.append(line)
-                    }
-                }
-                if let laid = breaker.lay(ask, known: known, makeMark: { index, _ in token(at: index) }) {
-                    flow.append(laid.lines, truncated: laid.found.truncated, source: laid.source)
-                }
-                #endif
+                return truncationToken(font: base.0, attributes: tokenAttributes)
             }
-            flow.align(k.align, natural: k.naturalAlignment)
-            (lines, origins, size, truncated, truncationSource) = (flow.lines, flow.origins, flow.size, flow.truncated, flow.truncationSource)
-        }
-        if reusable {
-            lock.lock()
-            if revision == generation {
-                let wrap = WrappedText(label: string, width: width, palette: theme.identity, lines: lines, widths: flow.widths)
-                if isLong { longWraps.keep(wrap) } else { shortWraps.keep(wrap) }
+            let grid = prepared.grid
+            (ask.length, ask.width, ask.indent) = (-1, Double(width), Double(indent.width))
+            (ask.height, ask.spacing, ask.lift) = (Double(grid.lineHeight), Double(grid.spacing), Double(grid.lift))
+            (ask.fixed, ask.fixedBaseline) = (grid.fixedBaseline != nil, Double(grid.fixedBaseline ?? 0))
+            (ask.alignment, ask.natural, ask.indentsFromRight) = (k.align.rawValue, k.naturalAlignment, k.indentsFromRight)
+            ask.stack = LoomLabelStack(limit: prepared.limit == Int.max ? 0 : prepared.limit, mode: LoomTextLineMode.standard.rawValue, wraps: false)
+            (ask.truncation, ask.cutsOnlyWhenTextRemains, ask.keepsWidestLine) = (k.truncation, true, true)
+            #if LOOM_PORTABLE && !canImport(CoreText)
+            let rowCount = prepared.limit < Int.max ? prepared.limit : max(1, min(length, 64))
+            let laid = breaker.lay(ask, rows: rowCount, places: length - ask.start + 8, keeping: previous, mark: { index, _ in token(at: index) })
+            let answer = laid?.answer
+            #else
+            var known = before.map { $0.truncated ? Array($0.lines.dropLast()) : $0.lines } ?? []
+            if let source = before?.truncationSource { known.append(source) }
+            if ask.start == 0 {
+                if let measuredLine {
+                    known.append(measuredLine)
+                } else if exceedsWidth, let natural, let line = natural.lines.first, natural.key.text.utf8.elementsEqual(k.text.utf8) {
+                    known.append(line)
+                }
             }
-            lock.unlock()
+            let laid = breaker.lay(ask, known: known, keeping: previous, makeMark: { index, _ in token(at: index) })
+            let answer = laid?.found
+            #endif
+            lines = laid?.lines ?? []
+            origins = laid?.rows.map { CGPoint(x: $0.x, y: $0.y) } ?? []
+            size = CGSize(width: answer?.width ?? 0, height: answer?.height ?? Double(grid.advance))
+            truncated = answer?.truncated ?? false
+            truncationSource = laid?.source
+            if reusable, let laid {
+                lock.lock()
+                if revision == generation {
+                    let wrap = WrappedText(label: string, width: width, palette: theme.identity, laid: laid)
+                    if isLong { longWraps.keep(wrap) } else { shortWraps.keep(wrap) }
+                }
+                lock.unlock()
+            }
         }
         if let before, width > before.width, k.truncation == 0 || !truncated && k.truncation != TextKey.balance, firstLineIndent == 0, before.shows(lines, at: origins, size: size, truncated: truncated) {
             before.widen(to: width)

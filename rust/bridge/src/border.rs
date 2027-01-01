@@ -1362,11 +1362,10 @@ pub(crate) mod system {
         fn CFRelease(object: Raw);
         fn CFAttributedStringGetLength(text: Raw) -> isize;
         fn CFAttributedStringGetString(text: Raw) -> Raw;
-        fn CFAttributedStringGetAttributes(text: Raw, at: isize, effective: *mut Span) -> Raw;
-        fn CFAttributedStringCreate(allocator: Raw, string: Raw, attributes: Raw) -> Raw;
         fn CFAttributedStringCreateWithSubstring(allocator: Raw, text: Raw, span: Span) -> Raw;
         fn CFAttributedStringCreateMutableCopy(allocator: Raw, longest: isize, text: Raw) -> Raw;
-        fn CFAttributedStringReplaceAttributedString(text: Raw, span: Span, replacement: Raw);
+        fn CFAttributedStringReplaceString(text: Raw, span: Span, replacement: Raw);
+        fn CFAttributedStringSetAttribute(text: Raw, span: Span, key: Raw, value: Raw);
         fn CFStringGetCharacters(string: Raw, span: Span, into: *mut u16);
         fn CFStringGetLineBounds(
             string: Raw,
@@ -1376,8 +1375,6 @@ pub(crate) mod system {
             contents_end: *mut isize,
         );
         fn CFStringGetRangeOfComposedCharactersAtIndex(string: Raw, at: isize) -> Span;
-        fn CFDictionaryCreateMutableCopy(allocator: Raw, capacity: isize, source: Raw) -> Raw;
-        fn CFDictionarySetValue(dictionary: Raw, key: Raw, value: Raw);
         fn CFNumberCreate(allocator: Raw, kind: isize, value: Raw) -> Raw;
         fn CFArrayCreate(
             allocator: Raw,
@@ -1404,11 +1401,12 @@ pub(crate) mod system {
             leading: *mut f64,
         ) -> f64;
         fn CTLineGetTrailingWhitespaceWidth(line: Raw) -> f64;
+        fn CTLineGetGlyphRuns(line: Raw) -> Raw;
+        fn CTRunGetStatus(run: Raw) -> u32;
     }
 
     pub enum Text {}
     pub enum Chars {}
-    pub enum Attributes {}
     pub enum Value {}
     pub enum List {}
     pub enum Typesetter {}
@@ -1497,50 +1495,24 @@ pub(crate) mod system {
             })
         }
 
-        pub fn attributes(&self, at: isize) -> Option<Object<Attributes>> {
+        pub fn filled_prefix(&self, at: isize, filler: &Object<Chars>, kern: f64) -> Option<Self> {
             if !(0..self.len()).contains(&at) {
                 return None;
             }
-            unsafe {
-                Object::retained(CFAttributedStringGetAttributes(self.raw(), at, ptr::null_mut()))
-            }
-        }
-
-        pub fn new(string: &Object<Chars>, attributes: &Object<Attributes>) -> Option<Self> {
-            Self::created(unsafe {
-                CFAttributedStringCreate(ptr::null(), string.raw(), attributes.raw())
-            })
-        }
-
-        pub fn prefix(&self, count: isize) -> Option<Self> {
-            if !(0..=self.len()).contains(&count) {
-                return None;
-            }
-            let span = Span { location: 0, length: count };
-            Self::created(unsafe {
-                CFAttributedStringCreateWithSubstring(ptr::null(), self.raw(), span)
-            })
-        }
-
-        pub fn followed_by(&self, tail: &Self) -> Option<Self> {
-            let joined = Self::created(unsafe {
-                CFAttributedStringCreateMutableCopy(ptr::null(), 0, self.raw())
+            let prefix = Span { location: 0, length: at + 1 };
+            let kept = Self::created(unsafe {
+                CFAttributedStringCreateWithSubstring(ptr::null(), self.raw(), prefix)
             })?;
-            let span = Span { location: self.len(), length: 0 };
-            unsafe { CFAttributedStringReplaceAttributedString(joined.raw(), span, tail.raw()) };
-            Some(joined)
-        }
-    }
-
-    impl Object<Attributes> {
-        pub fn with_kern(&self, kern: f64) -> Option<Self> {
+            let copy = Self::created(unsafe {
+                CFAttributedStringCreateMutableCopy(ptr::null(), 0, kept.raw())
+            })?;
             let number = Object::<Value>::created(unsafe {
                 CFNumberCreate(ptr::null(), FLOAT64, (&raw const kern).cast())
             })?;
-            let copy = Self::created(unsafe {
-                CFDictionaryCreateMutableCopy(ptr::null(), 0, self.raw())
-            })?;
-            unsafe { CFDictionarySetValue(copy.raw(), kCTKernAttributeName, number.raw()) };
+            let line_break = Span { location: at, length: 1 };
+            unsafe { CFAttributedStringReplaceString(copy.raw(), line_break, filler.raw()) };
+            let tail = Span { location: at, length: copy.len() - at };
+            unsafe { CFAttributedStringSetAttribute(copy.raw(), tail, kCTKernAttributeName, number.raw()) };
             Some(copy)
         }
     }
@@ -1618,6 +1590,14 @@ pub(crate) mod system {
 
         pub fn trailing(&self) -> f64 {
             unsafe { CTLineGetTrailingWhitespaceWidth(self.raw()) }
+        }
+
+        pub fn contains_rtl(&self) -> bool {
+            let runs = unsafe { CTLineGetGlyphRuns(self.raw()) };
+            !runs.is_null() && (0..unsafe { CFArrayGetCount(runs) }).any(|index| {
+                let run = unsafe { CFArrayGetValueAtIndex(runs, index) };
+                !run.is_null() && unsafe { CTRunGetStatus(run) } & 1 != 0
+            })
         }
     }
 }
@@ -4251,6 +4231,31 @@ fn loom_label_lay_refuses_missing_short_and_overlapping_storage() {
     assert_eq!((rows[0].cut_start, rows[0].cut_end, rows[0].width, rows[0].logical), (1, 2, 8., 1));
     assert_eq!((placed[1].style, placed[1].token, runs[0].location), (1, true, 0));
     assert!(loom_bridge_free(text.id) && loom_bridge_free(mark.id));
+}
+
+#[cfg(test)]
+#[test]
+fn loom_label_lay_places_the_prefix_but_only_returns_glyphs_for_new_lines() {
+    let text = held(&[10.; 5], &[]);
+    let ask = label::Ask {
+        start: 2, above: 1, length: -1, width: 75., height: 15., spacing: 1., natural: true,
+        cuts_only_when_text_remains: true, keeps_widest_line: true, ..Default::default()
+    };
+    let mut rows = [label::Row::default(); 2];
+    rows[0] = label::Row { length: 2, width: 20., contains_rtl: true, ..Default::default() };
+    let (mut placed, mut runs) = ([Placed::default(); 3], [Run::default(); 3]);
+    let mut lay = |rows: &mut [label::Row]| {
+        loom_label_lay(text.id, ask, labels::Marked::default(), std::ptr::null(), 0, std::ptr::null(), 0, std::ptr::null(), 0, 0, 0,
+                       std::ptr::null(), 0, rows.as_mut_ptr(), rows.len(), placed.as_mut_ptr(), placed.len(), runs.as_mut_ptr(), runs.len(),
+                       std::ptr::null_mut(), 0, std::ptr::null_mut(), 0)
+    };
+    assert!(!lay(&mut []).laid);
+    let found = lay(&mut rows);
+    assert!(found.laid && !found.short);
+    assert_eq!((found.width, found.height, found.lines, found.glyphs), (30., 32., 1, 3));
+    assert_eq!((rows[0].length, rows[0].x, rows[0].y), (2, 10., 13.));
+    assert_eq!((rows[1].location, rows[1].length, rows[1].x, rows[1].y), (2, 3, 0., 29.));
+    assert!(loom_bridge_free(text.id));
 }
 
 #[cfg(test)]

@@ -409,3 +409,72 @@ fn a_text_that_grows_after_a_bold_word_wraps_like_the_whole_text() {
         assert_eq!(line(&grown, width.into()), line(&whole, width.into()), "width {width}");
     }
 }
+
+#[test]
+fn page_text_counts_the_indent_and_caps_the_ink_inside_the_requested_width() {
+    let label = held(&[10., 10., 10., 10.], &[]);
+    let ask = Ask {
+        length: -1, width: 35., height: 15., spacing: 1., indent: 12., alignment: 2,
+        cuts_only_when_text_remains: true, keeps_widest_line: true, ..Ask::default()
+    };
+    let lay = |ask| label.stack(ask, |at, styled| Err(Missing::Mark { at, styled })).unwrap().unwrap();
+    let placed = lay(ask);
+    let rows = |answer: &Stacked| answer.lines.iter()
+        .map(|line| (line.row.location, line.row.length, line.row.x, line.row.y))
+        .collect::<Vec<_>>();
+    assert_eq!((placed.width, placed.height), (32., 32.));
+    assert_eq!(rows(&placed), [(0, 2, 12., 13.), (2, 2, 12., 29.)]);
+    let tight = lay(Ask { width: 4.25, indent: 0., ..ask });
+    assert_eq!((tight.width, tight.height), (5., 64.));
+    assert_eq!(rows(&tight)[0], (0, 1, -5., 13.));
+}
+
+#[test]
+fn a_resumed_paragraph_places_kept_rtl_rows_and_new_rows_on_the_same_fixed_grid() {
+    let label = held(&[10.; 5], &[]);
+    let ask = Ask {
+        start: 2, above: 1, length: -1, width: 75., height: 19.375, fixed: true, fixed_baseline: 14.25,
+        natural: true, cuts_only_when_text_remains: true, keeps_widest_line: true, ..Ask::default()
+    };
+    let mut kept = [Row { length: 2, width: 18., trailing: 2., contains_rtl: true, x: 90., ..Row::default() }];
+    let laid = label.stack_lines(ask, true, &mut kept, |_, _| unreachable!()).unwrap().unwrap();
+    assert_eq!((laid.width, laid.height, laid.lines.len()), (30., 38.75, 1));
+    assert_eq!((kept[0].x, kept[0].y, kept[0].width, kept[0].trailing), (14., 14.5, 18., 2.));
+    let tail = laid.lines[0].row;
+    assert_eq!((tail.location, tail.length, tail.x, tail.y), (2, 3, 0., 33.5));
+    kept[0].width = 45.25;
+    let ask = Ask { natural: false, alignment: 1, ..ask };
+    let laid = label.stack_lines(ask, true, &mut kept, |_, _| unreachable!()).unwrap().unwrap();
+    assert_eq!((laid.width, kept[0].x, laid.lines[0].row.x), (44., 0.375, 7.));
+}
+
+#[test]
+fn a_right_indent_and_a_cut_use_only_the_visible_ink() {
+    let label = held(&[10.; 8], &[]);
+    let ask = Ask {
+        length: -1, width: 45., height: 16., spacing: 2., lift: -0.5, indent: 10., indents_from_right: true,
+        alignment: 1, stack: Stack { limit: 1, ..Stack::default() },
+        cuts_only_when_text_remains: true, keeps_widest_line: true, ..Ask::default()
+    };
+    let mark = held(&[2.], &[]).line(0, 1, true).unwrap();
+    let looks = [Look::default()];
+    let laid = label.stack(ask, |_, _| Ok(Mark { line: &mark, looks: &looks })).unwrap().unwrap();
+    assert!(laid.has_source && laid.truncated);
+    assert_eq!((laid.width, laid.height, laid.lines.len()), (42., 18., 2));
+    assert_eq!((laid.lines[0].row.x, laid.lines[0].row.y, laid.lines[1].row.width), (0., 11.5, 80.));
+    let clipped = label.stack(Ask { truncation: 4, ..ask }, |_, _| unreachable!()).unwrap().unwrap();
+    assert!(clipped.truncated && !clipped.has_source);
+    assert_eq!((clipped.width, clipped.height, clipped.lines[0].row.length), (40., 18., 3));
+}
+
+#[test]
+fn an_empty_page_has_one_advance_and_no_lines() {
+    let label = held(&[], &[]);
+    let ask = Ask {
+        length: -1, width: 45., height: 15., spacing: 1.,
+        cuts_only_when_text_remains: true, keeps_widest_line: true, ..Ask::default()
+    };
+    let laid = label.stack(ask, |_, _| unreachable!()).unwrap().unwrap();
+    assert_eq!((laid.width, laid.height, laid.lines.len()), (0., 16., 0));
+    assert!(label.stack(Ask { cuts_only_when_text_remains: false, ..ask }, |_, _| unreachable!()).unwrap().is_none());
+}

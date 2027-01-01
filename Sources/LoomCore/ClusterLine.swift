@@ -321,9 +321,10 @@ public final class LoomClusterBreaker {
     }
 
     package func lay(_ ask: LoomLabelAsk, options: [LoomBlockOptions] = [], blocks: [LoomLayoutBlock] = [], wants: [LoomLabelWant] = [],
-                     rows rowCount: Int, places: Int, initialMark: LoomClusterLine? = nil,
+                     rows rowCount: Int, places: Int, initialMark: LoomClusterLine? = nil, keeping previous: Laid? = nil,
                      mark: (_ at: Int, _ styled: Bool) -> LoomClusterLine? = { _, _ in nil }) -> Laid? {
-        var rows = [LoomLabelRow](repeating: LoomLabelRow(), count: rowCount)
+        var rows = [LoomLabelRow](repeating: LoomLabelRow(), count: ask.above + rowCount)
+        if let previous { rows.replaceSubrange(0..<ask.above, with: previous.rows.prefix(ask.above)) }
         var placed = [LoomPlacedGlyph](repeating: LoomPlacedGlyph(), count: places)
         var runs = [LoomLabelRun](repeating: LoomLabelRun(), count: places)
         var boxes = [LoomBlockBackdrop](repeating: LoomBlockBackdrop(), count: blocks.count)
@@ -342,7 +343,9 @@ public final class LoomClusterBreaker {
             } else if answer.wantsMark, marked == nil, let created = mark(answer.markAt, answer.markStyled) {
                 marked = created
             } else if answer.isShort {
-                rows = [LoomLabelRow](repeating: LoomLabelRow(), count: answer.lines)
+                if rows.count < ask.above + answer.lines {
+                    rows.append(contentsOf: repeatElement(LoomLabelRow(), count: ask.above + answer.lines - rows.count))
+                }
                 if places > 0 || !wants.isEmpty || marked != nil {
                     placed = [LoomPlacedGlyph](repeating: LoomPlacedGlyph(), count: answer.glyphs)
                     runs = [LoomLabelRun](repeating: LoomLabelRun(), count: answer.runs)
@@ -356,9 +359,9 @@ public final class LoomClusterBreaker {
         guard answer.laid else { return nil }
         let styles = marked.map { text.styles + $0.styles } ?? text.styles
         var glyph = 0, run = 0
-        let found = rows.prefix(answer.lines)
+        let found = rows.prefix(ask.above + answer.lines)
         let drawn = places == 0 && wants.isEmpty && marked == nil ? found.prefix(0) : found
-        var allLines = drawn.map { row -> LoomClusterLine in
+        var allLines = drawn.dropFirst(ask.above).map { row -> LoomClusterLine in
             defer { (glyph, run) = (glyph + row.glyphs, run + row.runs) }
             if row.isMark, let marked { return marked }
             let glyphs = row.glyphs > 0 && glyph + row.glyphs <= placed.count ? placed[glyph..<glyph + row.glyphs] : []
@@ -366,6 +369,7 @@ public final class LoomClusterBreaker {
             return LoomClusterLine(row, placed: glyphs, runs: lineRuns, styles: styles, breaker: self)
         }
         let sourceLine = answer.hasSource && !allLines.isEmpty ? allLines.removeLast() : nil
+        if let previous { allLines.insert(contentsOf: previous.lines.prefix(ask.above), at: 0) }
         let shownRows = answer.hasSource ? found.dropLast() : found
         return Laid(answer: answer, rows: shownRows, lines: allLines, source: sourceLine,
                     boxes: Array(boxes.prefix(answer.boxes)), spots: Array(spots.prefix(answer.spots)))

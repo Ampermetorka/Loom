@@ -214,20 +214,25 @@ extension LoomTypesetter {
 
         package func lay(_ ask: LoomLabelAsk, exact: Bool = false, hardBreaks: Bool = true,
                          options: [LoomBlockOptions] = [], blocks: [LoomLayoutBlock] = [],
-                         known: [CTLine] = [],
+                         known: [CTLine] = [], keeping previous: Laid? = nil,
                          makeMark: (_ at: Int, _ styled: Bool) -> CTLine? = { _, _ in nil }) -> Laid? {
             guard let text else { return nil }
             let stackedAsk = LoomStackedAsk(label: ask, first: textStart, exact: exact, hardBreaks: hardBreaks, prose: letters != nil)
             var mark: CTLine?
             var knownLines = known
             var rowCount = options.isEmpty ? 0 : (options[0].limit > 0 ? options[0].limit : max(1, min(text.length, 64)))
+            if ask.cutsOnlyWhenTextRemains {
+                let remaining = max(0, text.length - ask.start)
+                rowCount = ask.above + min(remaining, ask.stack.limit > 0 ? ask.stack.limit : remaining)
+            }
+            var rows = [LoomStackedRow](repeating: LoomStackedRow(), count: rowCount)
+            if let previous { rows.replaceSubrange(0..<ask.above, with: previous.rows.prefix(ask.above)) }
             var boxCount = blocks.count
             while true {
                 let spans = knownLines.map { line -> LoomLineSpan in
                     let range = line.characterRange
                     return LoomLineSpan(start: range.location, length: range.length)
                 }
-                var rows = [LoomStackedRow](repeating: LoomStackedRow(), count: rowCount)
                 var boxes = [LoomBlockBackdrop](repeating: LoomBlockBackdrop(), count: boxCount)
                 var found = LoomStacked()
                 guard let raw = loom_label_stacked(text, typesetter, LoomTypesetter.Mark.filler, mark,
@@ -243,13 +248,16 @@ extension LoomTypesetter {
                 }
                 if found.isShort {
                     let count = made.count - (found.hasSource ? 1 : 0)
-                    rowCount = max(rowCount, count)
+                    if rows.count < ask.above + count {
+                        rows.append(contentsOf: repeatElement(LoomStackedRow(), count: ask.above + count - rows.count))
+                    }
                     boxCount = max(boxCount, found.boxes)
                     knownLines = made
                     continue
                 }
                 let source = found.hasSource && !made.isEmpty ? made.removeLast() : nil
-                return Laid(lines: made, rows: options.isEmpty ? [] : Array(rows.prefix(made.count)),
+                if let previous { made.insert(contentsOf: previous.lines.prefix(ask.above), at: 0) }
+                return Laid(lines: made, rows: Array(rows.prefix(made.count)),
                             boxes: Array(boxes.prefix(found.boxes)), source: source, found: found)
             }
         }

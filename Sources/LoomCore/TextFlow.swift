@@ -8,8 +8,8 @@ public protocol LoomFlowLine {
 public struct LoomLineGrid: Equatable {
     public let lineHeight: CGFloat
     public let spacing: CGFloat
-    private let lift: CGFloat
-    private let fixedBaseline: CGFloat?
+    package let lift: CGFloat
+    package let fixedBaseline: CGFloat?
 
     public init(font: LoomFont, height: CGFloat, spacing: CGFloat, fixedHeight: CGFloat?) {
         if let fixedHeight {
@@ -64,43 +64,6 @@ public struct LoomFirstLineIndent: Equatable {
 }
 
 public struct LoomTextFlow<Line: LoomFlowLine> {
-    public private(set) var lines: [Line] = []
-    public private(set) var origins: [CGPoint] = []
-    public private(set) var widths: [CGFloat] = []
-    public private(set) var truncated = false
-    public private(set) var truncationSource: Line?
-    public private(set) var start = 0
-    private let grid: LoomLineGrid
-    private let width: CGFloat
-    private let indent: LoomFirstLineIndent
-    private var widest: CGFloat = 0
-    private var height: CGFloat = 0
-
-    public init(grid: LoomLineGrid, width: CGFloat, indent: LoomFirstLineIndent = LoomFirstLineIndent()) {
-        self.grid = grid
-        self.width = width
-        self.indent = indent
-    }
-
-    public var size: CGSize {
-        CGSize(width: ceil(widest), height: lines.isEmpty ? grid.advance : height)
-    }
-
-    public mutating func reuse(_ known: ArraySlice<Line>, widths: [CGFloat], next: Int) {
-        for line in known.indices { append(known[line], lineWidth: widths[line], isIndented: false) }
-        start = next
-    }
-
-    public mutating func append(_ laid: [Line], truncated: Bool, source: Line?) {
-        for line in laid { append(line, lineWidth: line.flowWidth, isIndented: lines.isEmpty) }
-        if truncated { self.truncated = true }
-        if let source { truncationSource = source }
-    }
-
-    public mutating func align(_ align: Align, natural: Bool = false) {
-        origins = Self.aligned(lines, origins, width: size.width, indent: indent, align, natural: natural)
-    }
-
     public static func aligned(_ lines: [Line], _ origins: [CGPoint], width: CGFloat, indent: LoomFirstLineIndent = LoomFirstLineIndent(), _ align: Align, natural: Bool) -> [CGPoint] {
         guard align != .start || natural else { return origins }
         return zip(lines, origins).enumerated().map { index, placed in
@@ -109,14 +72,6 @@ public struct LoomTextFlow<Line: LoomFlowLine> {
             let free = indent.free(index, width - line.flowWidth - origin.x)
             return CGPoint(x: origin.x + (align == .center ? free / 2 : free), y: origin.y)
         }
-    }
-
-    private mutating func append(_ line: Line, lineWidth: CGFloat, isIndented: Bool) {
-        widest = max(widest, min(width, min(width, lineWidth) + (isIndented ? indent.width : 0)))
-        widths.append(lineWidth)
-        origins.append(CGPoint(x: isIndented ? indent.left : 0, y: grid.baseline(lines.count)))
-        lines.append(line)
-        height += grid.advance
     }
 }
 
