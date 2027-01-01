@@ -1384,7 +1384,7 @@ impl<'doc> Page<'doc> {
         self.sync_controls()?;
         let Some(at) = self.session.instances().iter().position(|item| item.identity == identity) else { return Ok(None) };
         let view = &mut self.interaction.as_mut().ok_or(Error::PageFault)?.view;
-        view.with_hit_poses(&self.layout, &[], |scene| ask(&mut Default::default(), scene, at as u32)).ok_or(Error::PageFault)
+        view.as_drawn(&self.layout, |scene| ask(&mut Default::default(), scene, at as u32)).ok_or(Error::PageFault)
     }
 
     pub fn settling_rows(&self) -> Vec<crate::display::RowSettling> {
@@ -3695,7 +3695,7 @@ impl<'doc> Page<'doc> {
     ) -> Result<Option<InstanceId>> {
         self.sync_controls()?;
         let view = &mut self.interaction.as_mut().ok_or(Error::PageFault)?.view;
-        view.with_hit_poses(&self.layout, &[], |scene| {
+        view.as_drawn(&self.layout, |scene| {
             scene.visit_host_targets(point, missed, |hit, target| visit(&self.session, &self.layout, hit, target, target.takes_press()))
         }).ok_or(Error::PageFault)
     }

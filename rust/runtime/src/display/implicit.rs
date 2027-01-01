@@ -1,4 +1,4 @@
-use super::{Blended, FRAME, Motion, Pace, Shown, Track};
+use super::{Blended, FRAME, Motion, Pace, Shown, Track, Turn};
 use crate::display::{Loop, LoopPart, finite::Tracks};
 use crate::layout::tree::Kind;
 use loom_motion::{CurveKind, Preset};
@@ -163,6 +163,18 @@ impl super::Movers {
         let mut shown = *m.shown.as_deref()?;
         m.look_in_place(&mut shown, self.read_time);
         Some(shown)
+    }
+
+    pub(crate) fn drawn_turn(&self, e: u32) -> Option<Turn> {
+        if self.runs == 0 { return None; }
+        let m = self.motions.get(&e)?;
+        if m.paint != self.paint || m.playback().is_some() || m.playing().is_some() || m.depth.is_some() { return None; }
+        m.dress.as_deref().filter(|dress| dress.turn.runs()).map(|dress| dress.turn.value(self.read_time))
+    }
+
+    pub(crate) fn drawn_turns(&self) -> impl Iterator<Item = (u32, Turn)> + '_ {
+        let moving = (self.runs > 0).then(|| self.motions.keys());
+        moving.into_iter().flatten().filter_map(|&e| Some((e, self.drawn_turn(e)?)))
     }
 }
 

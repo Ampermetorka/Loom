@@ -1100,12 +1100,14 @@ pub(crate) fn moves_content(page: &PageLayout, e: u32) -> bool {
         || kind == Element::Fits
         || tree.is_lazy(e) && page.has_pinned_views(e)
         || page.movers.projected(e).is_some()
+        || page.movers.drawn_turn(e).is_some()
         || page.pose(e) != crate::display::Pose::default()
         || page.resting_cube_side(e).is_some()
-        || !kind.transparent()
-            && page.effects.get(&e).is_some_and(|fx| {
-                fx.matrix().is_some() || fx.tilt().is_some() || fx.scroll_path().is_some()
-            })
+        || !kind.transparent() && leans(page, e)
+}
+
+fn leans(page: &PageLayout, e: u32) -> bool {
+    page.effects.get(&e).is_some_and(|fx| fx.matrix().is_some() || fx.tilt().is_some() || fx.scroll_path().is_some())
 }
 
 impl ControlPage {
@@ -1361,20 +1363,35 @@ impl ControlPage {
         }
     }
 
+    fn turn(&mut self, page: &PageLayout, e: u32, turn: crate::display::Turn, frame: Frame) {
+        let index = page.instance_of(e) as usize;
+        let Some(node) = self.nodes.get_mut(index) else { return };
+        self.projected.push((index, node.frame, node.pose));
+        node.frame = page.projected_frame(e);
+        let [x, y] = page.pivot(e, frame);
+        let [sx, sy] = turn.scale;
+        node.pose = Some(self.poses.len() as u32);
+        let pose = crate::display::Pose { offset: turn.offset, rotation: turn.angle, scale: [1., sx, sy], flips: false };
+        self.poses.push(super::pose::matrix(pose, Point { x, y }));
+    }
+
+    pub(crate) fn as_drawn<T>(&mut self, page: &PageLayout, query: impl FnOnce(&Scene<'_>) -> T) -> Option<T> {
+        let (projected, poses) = (self.projected.len(), self.poses.len());
+        for (e, turn) in page.movers.drawn_turns().filter(|&(e, _)| !leans(page, e) && !page.effects.get(&e).is_some_and(|fx| fx.has_body())) {
+            self.turn(page, e, turn, page.layout.tree.n(e).frame);
+        }
+        let result = self.with_hit_poses(page, &[], query);
+        self.poses.truncate(poses);
+        for (index, frame, pose) in self.projected.drain(projected..).rev() {
+            (self.nodes[index].frame, self.nodes[index].pose) = (frame, pose);
+        }
+        result
+    }
+
     pub(crate) fn project_motion(&mut self, page: &PageLayout) {
         self.restore_projected();
         for &e in &page.movers.projected_elements {
-            let Some(shown) = page.movers.projected(e) else { continue };
-            let index = page.instance_of(e) as usize;
-            let Some(node) = self.nodes.get_mut(index) else { continue };
-            self.projected.push((index, node.frame, node.pose));
-            node.frame = page.projected_frame(e);
-            let [x, y] = page.pivot(e, shown.frame);
-            let turn = shown.turn;
-            let [sx, sy] = turn.scale;
-            node.pose = Some(self.poses.len() as u32);
-            let pose = crate::display::Pose { offset: turn.offset, rotation: turn.angle, scale: [1., sx, sy], flips: false };
-            self.poses.push(super::pose::matrix(pose, Point { x, y }));
+            if let Some(shown) = page.movers.projected(e) { self.turn(page, e, shown.turn, shown.frame); }
         }
         let matched = page.matching.projected().map(|(e, [x, y])| (e, loom_motion::element_transition::Pose {
             opacity: 1., scale: 1., offset: loom_motion::Point { x, y }, blur_own: 1., blur_radius: 0.,

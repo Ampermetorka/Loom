@@ -615,4 +615,40 @@ mod tests {
         assert_eq!(window.send(Pointer::Release, 40., 20.), []);
         assert_eq!(window.send(HOVER, 40., 20.), [told("outer", HOVER, 40., 20.)]);
     }
+
+    fn slide(source: &str, flags: i64, times: &[f64]) -> Window {
+        use super::super::{commands, program::command_page};
+        use loom_runtime::session::Input::{Bool, Double, Int, List, Text};
+        let window = Window::open(&format!("state moved = false\n{source}"));
+        let render = |now| {
+            let surface = [Int(200), Int(200), Double(now), Int(1), Int(1), Int(flags), Int(0), Int(0)];
+            command_page(window.page.0, &[Text("render"), List(&surface), List(&[])]).unwrap();
+        };
+        render(0.);
+        let set = [Int(commands::SET), Int(0), Bool(true)];
+        command_page(window.page.0, &[Text("send"), Double(1.), List(&set), Bool(false)]).unwrap();
+        times.iter().for_each(|&now| render(now));
+        window
+    }
+
+    #[test]
+    fn a_pointer_in_the_middle_of_an_animated_offset_is_answered_where_the_view_is_drawn() {
+        const DRAWS_FRAMES: i64 = 4096;
+        let child = r#"Media("child").frame(width: 50, height: 50)"#;
+        let moves = r#".offset(x: moved ? 100 : 0).animation(duration: 1, curve: "linear")"#;
+        let within = |view: &str| format!(r#"ZStack(alignment: .topLeading) {{ {view} }}.frame(width: 200, height: 200, alignment: .topLeading)"#);
+        let itself = within(&format!("{child}{moves}"));
+        let above = within(&format!("ZStack {{ {child} }}.frame(width: 50, height: 50){moves}"));
+        for source in [&itself, &above] {
+            for flags in [0, DRAWS_FRAMES] {
+                for (times, left) in [(&[1.][..], 0.), (&[1., 1.5], 50.), (&[1., 1.25, 1.75], 75.), (&[1., 1.5, 2.1], 100.)] {
+                    let mut window = slide(source, flags, times);
+                    assert_eq!(window.lands(left + 25., 10.), ("child", [25., 10.]), "{source} {flags} {times:?}");
+                    for x in [left - 5., left + 55.] {
+                        assert_eq!(window.lands(x, 10.).0, "outer", "{source} {flags} {times:?}");
+                    }
+                }
+            }
+        }
+    }
 }
