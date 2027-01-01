@@ -5,7 +5,7 @@ use crate::grid::{Color, Image, Level, Spot, Spots, levels, times};
 use crate::number::{least, most};
 use crate::outline::{Element, Pen, Point, chorded, dashed, outline_placed, polylines, stroke_buffer, trimmed};
 use crate::round::{Round, shaped};
-use crate::runs::{Runs, fill_edges, push_placed_polygon_edges, push_polygon_edges};
+use crate::runs::{Runs, push_placed_polygon_edges, push_polygon_edges};
 use crate::sampler::sampled;
 use crate::shape::Place;
 use std::f64::consts::PI;
@@ -393,17 +393,54 @@ impl Canvas {
     }
 
     pub fn fill_path(&mut self, path: &[Element], color: [f32; 4], even_odd: bool, place: &Place, unit: f64) {
+        let area = self.whole().clone();
+        self.fill_path_in(path, color, even_odd, place, unit, &area, false);
+    }
+
+    pub fn fill_path_layered(
+        &mut self,
+        path: &[Element],
+        color: [f32; 4],
+        even_odd: bool,
+        place: &Place,
+        unit: f64,
+        clip: &Area,
+    ) {
+        self.fill_path_in(path, color, even_odd, place, unit, clip, true);
+    }
+
+    fn fill_path_in(
+        &mut self,
+        path: &[Element],
+        color: [f32; 4],
+        even_odd: bool,
+        place: &Place,
+        unit: f64,
+        clip: &Area,
+        quantized: bool,
+    ) {
         if color[3] > 0.0 && unit > 0.0 && unit.is_finite() {
+            let area = self.whole().shared(clip);
+            if area.is_empty() {
+                return;
+            }
             let lines = polylines(path, unit);
-            let area = self.whole();
             let (left, top) = (area.columns.start as f64, area.rows.start as f64);
             let total_edges: usize = lines.iter().map(|line| line.points.len()).sum();
             let mut edges = Vec::with_capacity(total_edges);
             for line in &lines {
                 push_placed_polygon_edges(&line.points, place, left, top, &mut edges);
             }
-            let coverage = fill_edges(edges, even_odd, area);
-            self.fill(color, &coverage);
+            if quantized {
+                self.fill_edges_direct::<true>(edges, even_odd, &area, color);
+            } else {
+                let whole = self.whole().clone();
+                if area == whole {
+                    self.fill_edges_direct::<false>(edges, even_odd, &whole, color);
+                } else {
+                    self.fill_edges_direct::<false>(edges, even_odd, &area, color);
+                }
+            }
         }
     }
 
@@ -417,20 +454,58 @@ impl Canvas {
         place: &Place,
         unit: f64,
     ) {
+        let area = self.whole().clone();
+        self.stroke_path_in(path, color, pen, kept, dash, place, unit, &area, false);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn stroke_path_layered(
+        &mut self,
+        path: &[Element],
+        color: [f32; 4],
+        pen: &Pen,
+        kept: Range<f64>,
+        dash: &[f64],
+        place: &Place,
+        unit: f64,
+        clip: &Area,
+    ) {
+        self.stroke_path_in(path, color, pen, kept, dash, place, unit, clip, true);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn stroke_path_in(
+        &mut self,
+        path: &[Element],
+        color: [f32; 4],
+        pen: &Pen,
+        kept: Range<f64>,
+        dash: &[f64],
+        place: &Place,
+        unit: f64,
+        clip: &Area,
+        quantized: bool,
+    ) {
         if color[3] > 0.0 && pen.width > 0.0 && unit > 0.0 && unit.is_finite() {
+            let area = self.whole().shared(clip);
+            if area.is_empty() {
+                return;
+            }
             let mut lines = trimmed(polylines(path, unit), kept.start, kept.end);
             if !dash.is_empty() {
                 lines = dashed(lines, dash, &polylines(&chorded(path), 1.0));
             }
-            let area = self.whole();
             let (left, top) = (area.columns.start as f64, area.rows.start as f64);
             let total_pts: usize = lines.iter().map(|line| line.points.len()).sum();
             let mut edges = stroke_buffer(total_pts, pen.vertices_per_point(unit));
             outline_placed(&lines, pen, unit, place, |polygon| {
                 push_polygon_edges(polygon, left, top, &mut edges);
             });
-            let coverage = fill_edges(edges, false, area);
-            self.fill(color, &coverage);
+            if quantized {
+                self.fill_edges_direct::<true>(edges, false, &area, color);
+            } else {
+                self.fill_edges_direct::<false>(edges, false, &area, color);
+            }
         }
     }
 }
@@ -709,6 +784,133 @@ mod tests {
             let ink_cov = crate::runs::fill(&ink_polys, false, &area).in_levels().masked(&clip_cov);
             ref_canvas.fill(color, &ink_cov);
             assert_eq!(ink.canvas().bytes(), ref_canvas.bytes(), "ink diff on case {case}");
+        }
+    }
+
+    #[test]
+    fn layered_path_matches_offscreen_composite_and_tight_used() {
+        let mut rng = TestRng(0xa1b2_c3d4_e5f6_0718);
+        for case in 0..48 {
+            let ox = if case % 3 == 0 { -11 } else { 0 };
+            let oy = if case % 4 == 0 { -7 } else { 0 };
+            let w = 48 + (rng.u64() % 24) as i64;
+            let h = 48 + (rng.u64() % 24) as i64;
+            let mut elems = Vec::new();
+            elems.push(Element::Move([rng.f64() * w as f64, rng.f64() * h as f64]));
+            for _ in 0..6 {
+                if rng.u64().is_multiple_of(2) {
+                    elems.push(Element::Curve(
+                        [rng.f64() * w as f64, rng.f64() * h as f64],
+                        [rng.f64() * w as f64, rng.f64() * h as f64],
+                        [rng.f64() * w as f64, rng.f64() * h as f64],
+                    ));
+                } else {
+                    elems.push(Element::Line([rng.f64() * w as f64, rng.f64() * h as f64]));
+                }
+            }
+            elems.push(Element::Close);
+            let place = Place { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: ox as f64, ty: oy as f64 };
+            let a = match case % 4 {
+                0 => 1.0_f32,
+                1 => 0.0,
+                _ => (1 + (rng.u64() % 254)) as f32 / 255.0,
+            };
+            let color = [
+                (rng.u64() % 256) as f32 / 255.0 * a,
+                (rng.u64() % 256) as f32 / 255.0 * a,
+                (rng.u64() % 256) as f32 / 255.0 * a,
+                a,
+            ];
+            let clip = Area {
+                columns: ox + 6..ox + w - 8,
+                rows: oy + 5..oy + h - 7,
+            };
+            let pen = Pen {
+                width: 2.5,
+                cap: Cap::Round,
+                join: Join::Miter,
+                miter_limit: 4.0,
+            };
+            let mut got = Canvas::new(ox, oy, w as usize, h as usize).unwrap();
+            let mut want = Canvas::new(ox, oy, w as usize, h as usize).unwrap();
+            if case % 2 == 0 {
+                let bg: Vec<u8> = (0..(w * h * 4) as usize).map(|i| ((i * 37 + case * 13) % 256) as u8).collect();
+                got.replace_bytes(&bg);
+                want.replace_bytes(&bg);
+            }
+            got.fill_path_layered(&elems, color, case % 2 == 1, &place, 1.0, &clip);
+            let mut layer = Canvas::new(
+                clip.columns.start,
+                clip.rows.start,
+                (clip.columns.end - clip.columns.start) as usize,
+                (clip.rows.end - clip.rows.start) as usize,
+            )
+            .unwrap();
+            layer.fill_path(&elems, color, case % 2 == 1, &place, 1.0);
+            want.composite(&layer, 1.0);
+            assert_eq!(got.bytes(), want.bytes(), "layered fill diff on case {case}");
+
+            let mut got_s = Canvas::new(ox, oy, w as usize, h as usize).unwrap();
+            let mut want_s = Canvas::new(ox, oy, w as usize, h as usize).unwrap();
+            if case % 2 == 0 {
+                let bg: Vec<u8> = (0..(w * h * 4) as usize).map(|i| ((i * 29 + case * 7) % 256) as u8).collect();
+                got_s.replace_bytes(&bg);
+                want_s.replace_bytes(&bg);
+            }
+            got_s.stroke_path_layered(&elems, color, &pen, 0.0..1.0, &[], &place, 1.0, &clip);
+            let mut layer_s = Canvas::new(
+                clip.columns.start,
+                clip.rows.start,
+                (clip.columns.end - clip.columns.start) as usize,
+                (clip.rows.end - clip.rows.start) as usize,
+            )
+            .unwrap();
+            layer_s.stroke_path(&elems, color, &pen, 0.0..1.0, &[], &place, 1.0);
+            want_s.composite(&layer_s, 1.0);
+            assert_eq!(got_s.bytes(), want_s.bytes(), "layered stroke diff on case {case}");
+        }
+
+        let mut c = Canvas::new(0, 0, 128, 128).unwrap();
+        let rect = [
+            Element::Move([20.0, 30.0]),
+            Element::Line([90.0, 30.0]),
+            Element::Line([90.0, 80.0]),
+            Element::Line([20.0, 80.0]),
+            Element::Close,
+        ];
+        let place = Place { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 0.0, ty: 0.0 };
+        c.fill_path(&rect, [0.5, 0.5, 0.5, 1.0], false, &place, 1.0);
+        assert_eq!(c.used(), &Area { columns: 20..90, rows: 30..80 });
+    }
+
+    #[test]
+    fn parallel_fill_path_matches_runs_fill_deterministically() {
+        let count = 900usize;
+        let height = 440.0_f64;
+        let mut elems = Vec::with_capacity(count + 2);
+        for index in 0..count {
+            let x = (index * 7919 % 641) as f64 / 2.0 - 10.0;
+            let y = (index as f64 * height / count as f64 * 4.0).round() / 4.0
+                - if index.is_multiple_of(2) { 40.0 } else { 0.0 };
+            if index == 0 {
+                elems.push(Element::Move([x, y]));
+            } else {
+                elems.push(Element::Line([x, y]));
+            }
+        }
+        elems.push(Element::Close);
+        let place = Place { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 0.0, ty: 0.0 };
+        let color = [0.2 * 0.7, 0.6 * 0.7, 0.9 * 0.7, 0.7];
+        for even_odd in [false, true] {
+            let mut got = Canvas::new(0, 0, 300, 400).unwrap();
+            let mut want = Canvas::new(0, 0, 300, 400).unwrap();
+            got.fill_path(&elems, color, even_odd, &place, 1.0);
+            let lines = polylines(&elems, 1.0);
+            let polys: Vec<Vec<Point>> = lines.iter().map(|line| line.points.clone()).collect();
+            let cov = crate::runs::fill(&polys, even_odd, want.whole());
+            want.fill(color, &cov);
+            assert_eq!(got.bytes(), want.bytes(), "parallel fill mismatch even_odd={even_odd}");
+            assert!(!got.used().is_empty());
         }
     }
 }

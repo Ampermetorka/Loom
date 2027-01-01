@@ -1,6 +1,6 @@
 use crate::blocks::{Colors, LANES, Levels, colors, in_blocks, over as over_block, padded, put_over, rounded, same};
 use crate::grid::{Color, Level, color, levels, mix, times};
-use crate::runs::{Run, Runs};
+use crate::runs::{Edge, RowSink, Run, Runs, fill_edges_into};
 use crate::strips::{AREA_PER_WORKER, share, workers};
 use std::ops::Range;
 
@@ -291,6 +291,102 @@ impl Canvas {
         });
     }
 
+    pub(crate) fn fill_edges_direct<const QUANTIZED: bool>(
+        &mut self,
+        edges: Vec<Edge>,
+        even_odd: bool,
+        clip_area: &Area,
+        source: Color,
+    ) {
+        if !(source[3] > 0.0) {
+            return;
+        }
+        let part = self.part(clip_area);
+        if part.is_empty() {
+            return;
+        }
+        let canvas_width = self.width();
+        let whole_left = self.whole.columns.start;
+        let whole_top = self.whole.rows.start;
+        let clip_left = part.columns.start;
+        let clip_right = part.columns.end;
+        let clip_top = part.rows.start;
+        let is_clear = self.used.shared(&part).is_empty();
+        let solid = if QUANTIZED {
+            let s = levels(times(source, 255.0));
+            (s[3] == 255).then_some(s)
+        } else {
+            (source[3] == 1.0).then(|| levels(times(source, 255.0)))
+        };
+        let cov_color: [Color; 9] = std::array::from_fn(|k| {
+            let c = times(source, k as f32 * 0.125);
+            if QUANTIZED { color(levels(times(c, 255.0))) } else { c }
+        });
+        let cov_solid: [Level; 9] = std::array::from_fn(|k| {
+            levels(times(times(source, k as f32 * 0.125), 255.0))
+        });
+        let pixels = &mut self.pixels;
+        let mut joined = self.used.clone();
+        fill_edges_into(
+            edges,
+            even_odd,
+            &part,
+            |ranges| {
+                let mut sinks = Vec::with_capacity(ranges.len());
+                let mut cur_row_in_part = 0i64;
+                let part_start_idx = (clip_top - whole_top) as usize * canvas_width;
+                let mut rest = &mut pixels[part_start_idx..];
+                for r in ranges {
+                    if r.start > cur_row_in_part {
+                        let skip = (r.start - cur_row_in_part) as usize * canvas_width;
+                        let (_, next) = rest.split_at_mut(skip);
+                        rest = next;
+                    }
+                    let len = (r.end - r.start) as usize * canvas_width;
+                    let (slice, next) = rest.split_at_mut(len);
+                    rest = next;
+                    cur_row_in_part = r.end;
+                    sinks.push(CanvasRowSink::<QUANTIZED> {
+                        pixels: slice,
+                        clip_top,
+                        slice_base_row: clip_top + r.start,
+                        whole_left,
+                        clip_left,
+                        clip_right,
+                        stride: canvas_width,
+                        source,
+                        solid,
+                        cov_color,
+                        cov_solid,
+                        lut: Table::default(),
+                        is_clear,
+                        min_col: clip_right,
+                        max_col: clip_left,
+                        first_row: clip_top + r.end,
+                        last_row: clip_top + r.start,
+                        cur_row: clip_top + r.start,
+                        cur_row_off: 0,
+                        track_steady: false,
+                        cur_spans: Vec::new(),
+                        last_spans: Vec::new(),
+                    });
+                }
+                sinks
+            },
+            |sinks| {
+                for s in sinks {
+                    if s.first_row < s.last_row && s.min_col < s.max_col {
+                        joined = joined.joined(&Area {
+                            columns: s.min_col..s.max_col,
+                            rows: s.first_row..s.last_row,
+                        });
+                    }
+                }
+            },
+        );
+        self.used = joined;
+    }
+
     pub fn composite(&mut self, other: &Self, opacity: f32) {
         self.change(&other.used, |row, first, line| {
             let end = first + line.len() as i64;
@@ -391,6 +487,183 @@ impl Canvas {
                 }
             }
         });
+    }
+}
+
+struct CanvasRowSink<'a, const QUANTIZED: bool> {
+    pixels: &'a mut [Level],
+    clip_top: i64,
+    slice_base_row: i64,
+    whole_left: i64,
+    clip_left: i64,
+    clip_right: i64,
+    stride: usize,
+    source: Color,
+    solid: Option<Level>,
+    cov_color: [Color; 9],
+    cov_solid: [Level; 9],
+    lut: Table,
+    is_clear: bool,
+    min_col: i64,
+    max_col: i64,
+    first_row: i64,
+    last_row: i64,
+    cur_row: i64,
+    cur_row_off: usize,
+    track_steady: bool,
+    cur_spans: Vec<(i64, i64, f32)>,
+    last_spans: Vec<(i64, i64, f32)>,
+}
+
+impl<const QUANTIZED: bool> CanvasRowSink<'_, QUANTIZED> {
+    #[inline(always)]
+    fn blend_span(&mut self, start: i64, end: i64, value: f32) {
+        let s = start.max(self.clip_left);
+        let e = end.min(self.clip_right);
+        if s >= e || !(value > 0.0) {
+            return;
+        }
+        let off = self.cur_row_off + (s - self.whole_left) as usize;
+        let len = (e - s) as usize;
+        let out = &mut self.pixels[off..off + len];
+        let drew = if value == 1.0 {
+            if let Some(filled) = self.solid {
+                out.fill(filled);
+                true
+            } else if QUANTIZED {
+                let q = self.cov_solid[8];
+                if q[3] == 0 {
+                    false
+                } else if self.is_clear || q[3] == 255 {
+                    out.fill(q);
+                    true
+                } else {
+                    over_color(out, self.cov_color[8], Some(&mut self.lut));
+                    true
+                }
+            } else if self.is_clear {
+                out.fill(self.cov_solid[8]);
+                true
+            } else {
+                over_color(out, self.source, Some(&mut self.lut));
+                true
+            }
+        } else {
+            let k = (value * 8.0) as usize;
+            if (1..=8).contains(&k) && (k as f32 * 0.125) == value {
+                let c = self.cov_color[k];
+                let q = self.cov_solid[k];
+                if QUANTIZED {
+                    if q[3] == 0 {
+                        false
+                    } else if self.is_clear || q[3] == 255 {
+                        out.fill(q);
+                        true
+                    } else if out.len() == 1 && out[0] == [0; 4] {
+                        out[0] = q;
+                        true
+                    } else {
+                        over_color(out, c, Some(&mut self.lut));
+                        true
+                    }
+                } else if self.is_clear {
+                    out.fill(q);
+                    true
+                } else if c[3] > 0.0 {
+                    if c[3] == 1.0 {
+                        out.fill(q);
+                    } else if out.len() == 1 && out[0] == [0; 4] {
+                        out[0] = q;
+                    } else {
+                        over_color(out, c, Some(&mut self.lut));
+                    }
+                    true
+                } else {
+                    false
+                }
+            } else {
+                let c = times(self.source, value);
+                if QUANTIZED {
+                    let q = levels(times(c, 255.0));
+                    if q[3] == 0 {
+                        false
+                    } else if self.is_clear || q[3] == 255 {
+                        out.fill(q);
+                        true
+                    } else if out.len() == 1 && out[0] == [0; 4] {
+                        out[0] = q;
+                        true
+                    } else {
+                        over_color(out, color(q), Some(&mut self.lut));
+                        true
+                    }
+                } else if c[3] > 0.0 {
+                    if self.is_clear || c[3] == 1.0 {
+                        out.fill(levels(times(c, 255.0)));
+                    } else if out.len() == 1 && out[0] == [0; 4] {
+                        out[0] = levels(times(c, 255.0));
+                    } else {
+                        over_color(out, c, Some(&mut self.lut));
+                    }
+                    true
+                } else {
+                    false
+                }
+            }
+        };
+        if drew {
+            if s < self.min_col {
+                self.min_col = s;
+            }
+            if e > self.max_col {
+                self.max_col = e;
+            }
+            if self.cur_row < self.first_row {
+                self.first_row = self.cur_row;
+            }
+            if self.cur_row + 1 > self.last_row {
+                self.last_row = self.cur_row + 1;
+            }
+        }
+    }
+}
+
+impl<const QUANTIZED: bool> RowSink for CanvasRowSink<'_, QUANTIZED> {
+    #[inline(always)]
+    fn start_row(&mut self, row: i64, track_steady: bool) {
+        self.cur_row = self.clip_top + row;
+        self.cur_row_off = (self.cur_row - self.slice_base_row) as usize * self.stride;
+        self.track_steady = track_steady;
+        if track_steady {
+            self.cur_spans.clear();
+        }
+    }
+
+    #[inline(always)]
+    fn span(&mut self, start: i64, end: i64, value: f32) {
+        if self.track_steady {
+            self.cur_spans.push((start, end, value));
+        }
+        self.blend_span(start, end, value);
+    }
+
+    #[inline(always)]
+    fn end_row(&mut self, _row: i64) {
+        if self.track_steady {
+            std::mem::swap(&mut self.last_spans, &mut self.cur_spans);
+            self.track_steady = false;
+        }
+    }
+
+    #[inline(always)]
+    fn repeat_row(&mut self, row: i64) {
+        self.cur_row = self.clip_top + row;
+        self.cur_row_off = (self.cur_row - self.slice_base_row) as usize * self.stride;
+        let spans = std::mem::take(&mut self.last_spans);
+        for &(s, e, v) in &spans {
+            self.blend_span(s, e, v);
+        }
+        self.last_spans = spans;
     }
 }
 
@@ -558,31 +831,35 @@ pub(crate) fn over_color(out: &mut [Level], source: Color, table: Option<&mut Ta
         if let Some(table) = table.filter(|_| out.len() >= TABLE_FROM) {
             table.prepare(source);
             let [b, g, r, a] = &table.levels;
-            let mut last = [[0; 4]; LANES];
-            let mut result = [[b[0], g[0], r[0], a[0]]; LANES];
+            let mut last_px = u32::from_ne_bytes(out[0]).wrapping_add(1);
+            let mut last_out = [0; 4];
             in_blocks(out, |_, block| {
-                if !blocks_equal(block, &last) {
-                    last = *block;
-                    if block_is_uniform(&last) {
-                        let p = last[0];
-                        result = [[
+                let first = u32::from_ne_bytes(block[0]);
+                if first == last_px && block_is_uniform(block) {
+                    *block = [last_out; LANES];
+                    return;
+                }
+                if block[LANES - 1] == block[0] && block_is_uniform(block) {
+                    let p = block[0];
+                    last_px = first;
+                    last_out = [
+                        b[usize::from(p[0])],
+                        g[usize::from(p[1])],
+                        r[usize::from(p[2])],
+                        a[usize::from(p[3])],
+                    ];
+                    *block = [last_out; LANES];
+                } else {
+                    for dst in block.iter_mut() {
+                        let p = *dst;
+                        *dst = [
                             b[usize::from(p[0])],
                             g[usize::from(p[1])],
                             r[usize::from(p[2])],
                             a[usize::from(p[3])],
-                        ]; LANES];
-                    } else {
-                        for (dst, src) in result.iter_mut().zip(last) {
-                            *dst = [
-                                b[usize::from(src[0])],
-                                g[usize::from(src[1])],
-                                r[usize::from(src[2])],
-                                a[usize::from(src[3])],
-                            ];
-                        }
+                        ];
                     }
                 }
-                *block = result;
             });
             return;
         }

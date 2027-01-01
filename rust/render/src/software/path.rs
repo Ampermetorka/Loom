@@ -10,7 +10,7 @@ use crate::{
     path::PathStyle,
     picture_layer::{CornerClip, Gradient, PictureLayer, Spread},
 };
-use loom_pixels::{Cap, Element, Join, Pen, polygon_coverage};
+use loom_pixels::{Area, Cap, Element, Join, Pen, Place, polygon_coverage};
 
 impl Painter<'_> {
     pub(super) fn path(&self, image: &mut PictureLayer, index: usize, clip: Edges) -> Result<(), PaintError> {
@@ -78,6 +78,28 @@ impl Painter<'_> {
         })
         .intersect(whole);
         if !region.positive() {
+            return Ok(());
+        }
+        let has_shade = self.shades.is_some_and(|shades| shades.paths.contains_key(&index));
+        if path.gradient.is_none() && !has_shade && clip.intersect(region) == region {
+            let region_area = Area {
+                columns: region.left as i64..region.right as i64,
+                rows: region.top as i64..region.bottom as i64,
+            };
+            let place = Place {
+                a: device.a,
+                b: device.b,
+                c: device.c,
+                d: device.d,
+                tx: device.tx,
+                ty: device.ty,
+            };
+            let unit = (device.a * device.d - device.b * device.c).abs().sqrt();
+            if is_fill {
+                image.ink().canvas_mut().fill_path_layered(&elements, fill, even_odd, &place, unit, &region_area);
+            } else {
+                image.ink().canvas_mut().stroke_path_layered(&elements, stroke, &pen, 0.0..1.0, &lengths, &place, unit, &region_area);
+            }
             return Ok(());
         }
         let mut layer = PictureLayer::covering(region.points(1.))?;
@@ -196,6 +218,29 @@ impl Painter<'_> {
         })
         .intersect(whole);
         if !region.positive() {
+            return Ok(());
+        }
+        if clip.intersect(region) == region {
+            let region_area = Area {
+                columns: region.left as i64..region.right as i64,
+                rows: region.top as i64..region.bottom as i64,
+            };
+            let place = Place {
+                a: device.a,
+                b: device.b,
+                c: device.c,
+                d: device.d,
+                tx: device.tx,
+                ty: device.ty,
+            };
+            let unit = (device.a * device.d - device.b * device.c).abs().sqrt();
+            if let Some(elems) = fill_elements {
+                image.ink().canvas_mut().fill_path_layered(&elems, bgra(quad.color), false, &place, unit, &region_area);
+            }
+            if let Some(elems) = stroke_elements {
+                let pen = Pen { width: border, cap: Cap::Butt, join: Join::Miter, miter_limit: 4. };
+                image.ink().canvas_mut().stroke_path_layered(&elems, bgra(quad.border_color), &pen, 0.0..1., &[], &place, unit, &region_area);
+            }
             return Ok(());
         }
         let mut layer = PictureLayer::covering(region.points(1.))?;

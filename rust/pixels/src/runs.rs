@@ -8,6 +8,16 @@ use std::ops::Range;
 use std::sync::Mutex;
 
 const SAMPLES: usize = 8;
+const Y_OFFSETS: [f64; SAMPLES] = [
+    0.5 / SAMPLES as f64,
+    1.5 / SAMPLES as f64,
+    2.5 / SAMPLES as f64,
+    3.5 / SAMPLES as f64,
+    4.5 / SAMPLES as f64,
+    5.5 / SAMPLES as f64,
+    6.5 / SAMPLES as f64,
+    7.5 / SAMPLES as f64,
+];
 const CHUNK: usize = 16;
 const DIRTY: u8 = u8::MAX;
 const AREA_PER_EDGE_ROW: usize = 80;
@@ -187,18 +197,57 @@ pub fn fill(polygons: &[Vec<[f64; 2]>], even_odd: bool, area: &Area) -> Runs {
     fill_edges(edges, even_odd, area)
 }
 
-pub(crate) fn fill_edges(mut edges: Vec<Edge>, even_odd: bool, area: &Area) -> Runs {
+pub(crate) trait RowSink {
+    fn start_row(&mut self, row: i64, track_steady: bool);
+    fn span(&mut self, start: i64, end: i64, value: f32);
+    fn end_row(&mut self, row: i64);
+    fn repeat_row(&mut self, row: i64);
+}
+
+impl RowSink for Runs {
+    #[inline(always)]
+    fn start_row(&mut self, _row: i64, _track_steady: bool) {}
+
+    #[inline(always)]
+    fn span(&mut self, start: i64, end: i64, value: f32) {
+        self.add(start, end, value);
+    }
+
+    #[inline(always)]
+    fn end_row(&mut self, _row: i64) {
+        Runs::end_row(self);
+    }
+
+    #[inline(always)]
+    fn repeat_row(&mut self, _row: i64) {
+        Runs::repeat_row(self);
+    }
+}
+
+struct PreparedEdges {
+    edges: Vec<Edge>,
+    bucket_starts: Vec<usize>,
+    prefix_max_bottom: Vec<f64>,
+    row_start: i64,
+    row_end: i64,
+    col_offset: usize,
+    col_len: usize,
+    all_finite: bool,
+    parallel: Option<(Vec<Range<i64>>, usize)>,
+}
+
+fn prepare_edges(mut edges: Vec<Edge>, area: &Area) -> Option<PreparedEdges> {
     let Area { columns, rows } = area;
     let height = (rows.end - rows.start).max(0);
     let width = (columns.end - columns.start).max(0);
     if edges.is_empty() || height == 0 || width == 0 {
-        return Runs::new(rows.start);
+        return None;
     }
     let height_f = height as f64;
     let width_f = width as f64;
     edges.retain(|e| e.bottom > 0.0 && e.top < height_f);
     if edges.is_empty() {
-        return Runs::new(rows.start);
+        return None;
     }
     let mut min_y = f64::INFINITY;
     let mut max_y = f64::NEG_INFINITY;
@@ -232,7 +281,7 @@ pub(crate) fn fill_edges(mut edges: Vec<Edge>, even_odd: bool, area: &Area) -> R
         let cs = ((min_x.max(0.0).floor() as i64) - 1).clamp(0, width);
         let ce = ((max_x.min(width_f).ceil() as i64) + 1).clamp(cs, width);
         if rs >= re || cs >= ce {
-            return Runs::new(rows.start);
+            return None;
         }
         (rs, re, cs as usize, (ce - cs) as usize)
     } else {
@@ -240,7 +289,7 @@ pub(crate) fn fill_edges(mut edges: Vec<Edge>, even_odd: bool, area: &Area) -> R
     };
     let active_h = (row_end - row_start) as usize;
     let use_buckets =
-        all_finite && edges.len() >= 256 && active_h <= 16_384 && edges.len() >= active_h.saturating_mul(8);
+        all_finite && edges.len() >= 256 && active_h <= 16_384 && edges.len() >= active_h.saturating_mul(4);
     let bucket_starts = if use_buckets {
         let row_start_f = row_start as f64;
         let h_max = active_h - 1;
@@ -289,53 +338,127 @@ pub(crate) fn fill_edges(mut edges: Vec<Edge>, even_odd: bool, area: &Area) -> R
         sort_by_place(&mut edges, |edge| edge.top);
         Vec::new()
     };
-    let mut result = Runs::new(rows.start);
-    if row_start > 0 {
-        result.ends.resize(row_start as usize, 0);
-    }
+    let parallel = parts_in(&edges, row_start, row_end);
     let mut prefix_max_bottom = Vec::new();
-    let Some((parts, workers)) = parts_in(&edges, row_start, row_end) else {
-        let mut scratch = RowScratch::new(columns, col_offset, col_len);
-        fill_rows(
-            &mut result,
-            &mut scratch,
-            &edges,
-            &bucket_starts,
-            &prefix_max_bottom,
-            even_odd,
-            all_finite,
-            row_start,
-            row_start..row_end,
-        );
-        return result;
-    };
-    if !bucket_starts.is_empty() {
-        prefix_max_bottom.reserve(active_h);
-        let mut run_max = f64::NEG_INFINITY;
-        for b in 0..active_h {
-            for e in &edges[bucket_starts[b]..bucket_starts[b + 1]] {
+    if parallel.is_some() {
+        if !bucket_starts.is_empty() {
+            prefix_max_bottom.reserve(active_h);
+            let mut run_max = f64::NEG_INFINITY;
+            for b in 0..active_h {
+                for e in &edges[bucket_starts[b]..bucket_starts[b + 1]] {
+                    if e.bottom > run_max {
+                        run_max = e.bottom;
+                    }
+                }
+                prefix_max_bottom.push(run_max);
+            }
+        } else {
+            prefix_max_bottom.reserve(edges.len());
+            let mut run_max = f64::NEG_INFINITY;
+            for e in &edges {
                 if e.bottom > run_max {
                     run_max = e.bottom;
                 }
+                prefix_max_bottom.push(run_max);
             }
-            prefix_max_bottom.push(run_max);
-        }
-    } else {
-        prefix_max_bottom.reserve(edges.len());
-        let mut run_max = f64::NEG_INFINITY;
-        for e in &edges {
-            if e.bottom > run_max {
-                run_max = e.bottom;
-            }
-            prefix_max_bottom.push(run_max);
         }
     }
+    Some(PreparedEdges {
+        edges,
+        bucket_starts,
+        prefix_max_bottom,
+        row_start,
+        row_end,
+        col_offset,
+        col_len,
+        all_finite,
+        parallel,
+    })
+}
+
+pub(crate) fn fill_edges_into<S: RowSink + Send>(
+    edges: Vec<Edge>,
+    even_odd: bool,
+    area: &Area,
+    split: impl FnOnce(&[Range<i64>]) -> Vec<S>,
+    finish: impl FnOnce(Vec<S>),
+) {
+    let Some(prep) = prepare_edges(edges, area) else {
+        return;
+    };
+    let columns = &area.columns;
+    let Some((parts, workers)) = prep.parallel else {
+        let mut sinks = split(&[prep.row_start..prep.row_end]);
+        let mut scratch = RowScratch::new(columns, prep.col_offset, prep.col_len);
+        fill_rows(
+            &mut sinks[0],
+            &mut scratch,
+            &prep.edges,
+            &prep.bucket_starts,
+            &prep.prefix_max_bottom,
+            even_odd,
+            prep.all_finite,
+            prep.row_start,
+            prep.row_start..prep.row_end,
+        );
+        finish(sinks);
+        return;
+    };
+    let mut sinks = split(&parts);
+    {
+        let queue = Mutex::new(sinks.iter_mut().zip(parts.iter()));
+        share(0..workers.min(parts.len()), workers, |_| {
+            let mut scratch = RowScratch::new(columns, prep.col_offset, prep.col_len);
+            loop {
+                let next = queue.lock().ok().and_then(|mut q| q.next());
+                let Some((out, part)) = next else { break };
+                fill_rows(
+                    out,
+                    &mut scratch,
+                    &prep.edges,
+                    &prep.bucket_starts,
+                    &prep.prefix_max_bottom,
+                    even_odd,
+                    prep.all_finite,
+                    prep.row_start,
+                    part.clone(),
+                );
+            }
+        });
+    }
+    finish(sinks);
+}
+
+pub(crate) fn fill_edges(edges: Vec<Edge>, even_odd: bool, area: &Area) -> Runs {
+    let mut result = Runs::new(area.rows.start);
+    let Some(prep) = prepare_edges(edges, area) else {
+        return result;
+    };
+    if prep.row_start > 0 {
+        result.ends.resize(prep.row_start as usize, 0);
+    }
+    let columns = &area.columns;
+    let Some((parts, workers)) = prep.parallel else {
+        let mut scratch = RowScratch::new(columns, prep.col_offset, prep.col_len);
+        fill_rows(
+            &mut result,
+            &mut scratch,
+            &prep.edges,
+            &prep.bucket_starts,
+            &prep.prefix_max_bottom,
+            even_odd,
+            prep.all_finite,
+            prep.row_start,
+            prep.row_start..prep.row_end,
+        );
+        return result;
+    };
     let mut buffers = vec![Runs::default(); parts.len().min(workers * 2)];
     for batch in parts.chunks(buffers.len()) {
         let drawn = &mut buffers[..batch.len()];
         let queue = Mutex::new(drawn.iter_mut().zip(batch.iter()));
         share(0..workers.min(batch.len()), workers, |_| {
-            let mut scratch = RowScratch::new(columns, col_offset, col_len);
+            let mut scratch = RowScratch::new(columns, prep.col_offset, prep.col_len);
             loop {
                 let next = queue.lock().ok().and_then(|mut q| q.next());
                 let Some((out, part)) = next else { break };
@@ -343,12 +466,12 @@ pub(crate) fn fill_edges(mut edges: Vec<Edge>, even_odd: bool, area: &Area) -> R
                 fill_rows(
                     out,
                     &mut scratch,
-                    &edges,
-                    &bucket_starts,
-                    &prefix_max_bottom,
+                    &prep.edges,
+                    &prep.bucket_starts,
+                    &prep.prefix_max_bottom,
                     even_odd,
-                    all_finite,
-                    row_start,
+                    prep.all_finite,
+                    prep.row_start,
                     part.clone(),
                 );
             }
@@ -411,7 +534,6 @@ struct RowScratch {
     spans: Spans,
     active: Vec<Edge>,
     step_crossings: [Vec<(f64, i32)>; SAMPLES],
-    pairs: Vec<(Edge, Edge)>,
 }
 
 impl RowScratch {
@@ -420,7 +542,6 @@ impl RowScratch {
             spans: Spans::new(columns, col_offset, col_len),
             active: Vec::new(),
             step_crossings: std::array::from_fn(|_| Vec::new()),
-            pairs: Vec::new(),
         }
     }
 }
@@ -470,55 +591,179 @@ fn sort_crossings(crossings: &mut [(f64, i32)], all_finite: bool) {
 }
 
 #[inline(always)]
-fn emit_single_span_row(result: &mut Runs, spans: &mut Spans, bounds: [(f64, f64); SAMPLES]) {
+fn emit_stack_runs(sink: &mut impl RowSink, left: i64, start_col: usize, vals: &[f32]) {
+    let len = vals.len();
+    let mut i = 0;
+    while i < len {
+        let v = vals[i];
+        if v > 0.0 {
+            let val = least(1.0, v);
+            let run_start = i;
+            i += 1;
+            while i < len && vals[i] > 0.0 && least(1.0, vals[i]) == val {
+                i += 1;
+            }
+            sink.span(left + (start_col + run_start) as i64, left + (start_col + i) as i64, val);
+        } else {
+            i += 1;
+        }
+    }
+}
+
+#[inline(always)]
+fn emit_single_span_edges(
+    sink: &mut impl RowSink,
+    spans: &mut Spans,
+    bounds: [(f64, f64); SAMPLES],
+) {
     let width = spans.width;
     let width_f = width as f64;
+    let mut min_from = width_f;
     let mut max_from = 0.0_f64;
     let mut min_to = width_f;
+    let mut max_to = 0.0_f64;
     let mut clamped = [(0.0_f64, 0.0_f64); SAMPLES];
     let mut all_non_empty = true;
+    let mut any_non_empty = false;
     for (slot, (from, to)) in clamped.iter_mut().zip(bounds) {
         let f = most(0.0, from);
         let t = least(width_f, to);
         *slot = (f, t);
         if t > f {
+            any_non_empty = true;
+            if f < min_from {
+                min_from = f;
+            }
             if f > max_from {
                 max_from = f;
             }
             if t < min_to {
                 min_to = t;
             }
+            if t > max_to {
+                max_to = t;
+            }
         } else {
             all_non_empty = false;
         }
     }
+    if !any_non_empty {
+        return;
+    }
     if all_non_empty {
         let inner_start = (max_from as usize) + 1;
         let inner_end = (min_to as usize).min(width);
-        if inner_end > inner_start + 32 {
+        if inner_end > inner_start {
             let is_f = inner_start as f64;
             let ie_f = inner_end as f64;
-            for &(f, _) in &clamped {
-                spans.add(f, is_f);
+            let left_start = min_from as usize;
+            let left_len = inner_start - left_start;
+            if left_len <= 16 {
+                let mut vals = [0.0_f32; 16];
+                for &(f, _) in &clamped {
+                    let head = f as usize;
+                    let h = head - left_start;
+                    if head + 1 == inner_start {
+                        vals[h] += (is_f - f) as f32 / SAMPLES as f32;
+                    } else {
+                        vals[h] += ((head + 1) as f64 - f) as f32 / SAMPLES as f32;
+                        for v in &mut vals[h + 1..left_len] {
+                            *v += 1.0 / SAMPLES as f32;
+                        }
+                    }
+                }
+                emit_stack_runs(sink, spans.left, left_start, &vals[..left_len]);
+            } else {
+                for &(f, _) in &clamped {
+                    spans.add(f, is_f);
+                }
+                spans.move_to_inner(sink);
             }
-            spans.move_to_inner(result);
-            result.add(spans.left + inner_start as i64, spans.left + inner_end as i64, 1.0);
-            for &(_, t) in &clamped {
-                spans.add(ie_f, t);
+            sink.span(spans.left + inner_start as i64, spans.left + inner_end as i64, 1.0);
+            if max_to > ie_f {
+                let right_end = ((max_to as usize) + 1).min(width);
+                let right_len = right_end - inner_end;
+                if right_len <= 16 {
+                    let mut vals = [0.0_f32; 16];
+                    for &(_, t) in &clamped {
+                        if t <= ie_f {
+                            continue;
+                        }
+                        let tail = (t as usize).min(width - 1);
+                        let ti = tail - inner_end;
+                        if ti == 0 {
+                            vals[0] += (t - ie_f) as f32 / SAMPLES as f32;
+                        } else {
+                            vals[0] += 1.0 / SAMPLES as f32;
+                            for v in &mut vals[1..ti] {
+                                *v += 1.0 / SAMPLES as f32;
+                            }
+                            let tail_part = (t - tail as f64) as f32 / SAMPLES as f32;
+                            if tail_part > 0.0 {
+                                vals[ti] += tail_part;
+                            }
+                        }
+                    }
+                    emit_stack_runs(sink, spans.left, inner_end, &vals[..right_len]);
+                } else {
+                    for &(_, t) in &clamped {
+                        spans.add(ie_f, t);
+                    }
+                    spans.move_to_inner(sink);
+                }
             }
-            spans.move_to(result);
             return;
         }
+    }
+    let min_col = min_from as usize;
+    let max_col = (max_to as usize).min(width - 1);
+    if max_col >= min_col && max_col - min_col < 16 {
+        let len = max_col - min_col + 1;
+        let mut vals = [0.0_f32; 16];
+        for (f, t) in clamped {
+            if t <= f || !f.is_finite() || !t.is_finite() {
+                continue;
+            }
+            let head = f as usize;
+            let tail = (t as usize).min(width - 1);
+            let h = head - min_col;
+            let ti = tail - min_col;
+            if h == ti {
+                vals[h] += (t - f) as f32 / SAMPLES as f32;
+            } else {
+                vals[h] += ((head + 1) as f64 - f) as f32 / SAMPLES as f32;
+                for v in &mut vals[h + 1..ti] {
+                    *v += 1.0 / SAMPLES as f32;
+                }
+                let tail_part = (t - tail as f64) as f32 / SAMPLES as f32;
+                if tail_part > 0.0 {
+                    vals[ti] += tail_part;
+                }
+            }
+        }
+        emit_stack_runs(sink, spans.left, min_col, &vals[..len]);
+        return;
     }
     for (f, t) in clamped {
         spans.add(f, t);
     }
-    spans.move_to(result);
+    spans.move_to_inner(sink);
+}
+
+#[inline(always)]
+fn emit_single_span_row(
+    sink: &mut impl RowSink,
+    spans: &mut Spans,
+    bounds: [(f64, f64); SAMPLES],
+    row_i: i64,
+) {
+    emit_single_span_edges(sink, spans, bounds);
+    sink.end_row(row_i);
 }
 
 #[allow(clippy::too_many_arguments)]
-fn fill_rows(
-    result: &mut Runs,
+fn fill_rows<S: RowSink>(
+    sink: &mut S,
     scratch: &mut RowScratch,
     edges: &[Edge],
     bucket_starts: &[usize],
@@ -528,7 +773,7 @@ fn fill_rows(
     row_origin: i64,
     rows: Range<i64>,
 ) {
-    let RowScratch { spans, active, step_crossings, pairs } = scratch;
+    let RowScratch { spans, active, step_crossings } = scratch;
     let start = rows.start as f64;
     let use_buckets = !bucket_starts.is_empty();
     let mut next = if use_buckets {
@@ -556,6 +801,7 @@ fn fill_rows(
         };
         active.extend(edges[scan_from..next].iter().filter(|e| e.bottom > start).copied());
     }
+    let width_f = spans.width as f64;
     for row_i in rows {
         let (row, count, first) = (row_i as f64, active.len(), next);
         active.retain(|edge| edge.bottom > row);
@@ -582,68 +828,163 @@ fn fill_rows(
         }
         let is_steady = active.iter().all(|edge| edge.slope == 0.0 && edge.top <= row && edge.bottom >= row + 1.0);
         if is_steady && repeats && next == first {
-            result.repeat_row();
+            sink.repeat_row(row_i);
             continue;
         }
         repeats = is_steady;
         if active.is_empty() {
-            spans.move_to(result);
+            sink.start_row(row_i, is_steady);
+            sink.end_row(row_i);
             continue;
         }
-        let ys: [f64; SAMPLES] = std::array::from_fn(|step| row + (step as f64 + 0.5) / SAMPLES as f64);
+        sink.start_row(row_i, is_steady);
+        let ys: [f64; SAMPLES] = std::array::from_fn(|step| row + Y_OFFSETS[step]);
         let y_first = ys[0];
         let y_last = ys[SAMPLES - 1];
+        if all_finite && active.len() == 2 {
+            let (e0, e1) = (active[0], active[1]);
+            if e0.top <= y_first && y_last < e0.bottom && e1.top <= y_first && y_last < e1.bottom {
+                let x0_lo = e0.x(y_first);
+                let x1_lo = e1.x(y_first);
+                let x0_hi = e0.x(y_last);
+                let x1_hi = e1.x(y_last);
+                let (el, er, lo_l, lo_r, hi_l, hi_r) = if x0_lo <= x1_lo {
+                    (e0, e1, x0_lo, x1_lo, x0_hi, x1_hi)
+                } else {
+                    (e1, e0, x1_lo, x0_lo, x1_hi, x0_hi)
+                };
+                if hi_l <= hi_r {
+                    let winding = el.way;
+                    if if even_odd { winding & 1 != 0 } else { winding != 0 } {
+                        let bounds = [
+                            (lo_l, lo_r),
+                            (el.x(ys[1]), er.x(ys[1])),
+                            (el.x(ys[2]), er.x(ys[2])),
+                            (el.x(ys[3]), er.x(ys[3])),
+                            (el.x(ys[4]), er.x(ys[4])),
+                            (el.x(ys[5]), er.x(ys[5])),
+                            (el.x(ys[6]), er.x(ys[6])),
+                            (hi_l, hi_r),
+                        ];
+                        emit_single_span_row(sink, spans, bounds, row_i);
+                    } else {
+                        sink.end_row(row_i);
+                    }
+                    continue;
+                }
+            }
+        }
         if all_finite
             && active.len() <= 24
             && active.iter().all(|edge| edge.top <= y_first && y_last < edge.bottom)
         {
-            for i in 1..active.len() {
+            let mut xs_lo = [0.0_f64; 24];
+            let n = active.len();
+            for i in 0..n {
+                xs_lo[i] = active[i].x(y_first);
+            }
+            for i in 1..n {
                 let key = active[i];
-                let kx = key.x(y_first);
+                let kx = xs_lo[i];
                 let mut j = i;
-                while j > 0 && active[j - 1].x(y_first) > kx {
+                while j > 0 && xs_lo[j - 1] > kx {
                     active[j] = active[j - 1];
+                    xs_lo[j] = xs_lo[j - 1];
                     j -= 1;
                 }
                 active[j] = key;
+                xs_lo[j] = kx;
             }
+            let mut xs_hi = [0.0_f64; 24];
             let mut monotonic = true;
-            let mut prev_hi = active[0].x(y_last);
-            for edge in &active[1..] {
-                let hi = edge.x(y_last);
-                if hi < prev_hi {
+            xs_hi[0] = active[0].x(y_last);
+            for i in 1..n {
+                let hi = active[i].x(y_last);
+                if hi < xs_hi[i - 1] {
                     monotonic = false;
                     break;
                 }
-                prev_hi = hi;
+                xs_hi[i] = hi;
             }
             if monotonic {
-                pairs.clear();
+                let mut pair_indices = [0usize; 23];
+                let mut pair_count = 0usize;
                 let mut winding = 0;
-                for pair in active.windows(2) {
-                    winding += pair[0].way;
+                for i in 0..n - 1 {
+                    winding += active[i].way;
                     if if even_odd { winding & 1 != 0 } else { winding != 0 } {
-                        pairs.push((pair[0], pair[1]));
+                        pair_indices[pair_count] = i;
+                        pair_count += 1;
                     }
                 }
-                if pairs.len() == 1 {
-                    let (el, er) = pairs[0];
-                    let bounds = std::array::from_fn(|step| (el.x(ys[step]), er.x(ys[step])));
-                    emit_single_span_row(result, spans, bounds);
+                if pair_count == 0 {
+                    sink.end_row(row_i);
+                    continue;
+                }
+                if pair_count == 1 {
+                    let i = pair_indices[0];
+                    let (el, er) = (active[i], active[i + 1]);
+                    let bounds = [
+                        (xs_lo[i], xs_lo[i + 1]),
+                        (el.x(ys[1]), er.x(ys[1])),
+                        (el.x(ys[2]), er.x(ys[2])),
+                        (el.x(ys[3]), er.x(ys[3])),
+                        (el.x(ys[4]), er.x(ys[4])),
+                        (el.x(ys[5]), er.x(ys[5])),
+                        (el.x(ys[6]), er.x(ys[6])),
+                        (xs_hi[i], xs_hi[i + 1]),
+                    ];
+                    emit_single_span_row(sink, spans, bounds, row_i);
+                    continue;
+                }
+                let mut disjoint = true;
+                let mut has_prev = false;
+                let mut prev_end_px = 0.0_f64;
+                for &i in &pair_indices[..pair_count] {
+                    let pmin = most(0.0, xs_lo[i].min(xs_hi[i]));
+                    let pmax = least(width_f, xs_lo[i + 1].max(xs_hi[i + 1]));
+                    if pmax > pmin {
+                        let tol = 1e-6 + (pmin.abs() + pmax.abs()) * 1e-12;
+                        if has_prev && prev_end_px > (pmin - tol).floor() {
+                            disjoint = false;
+                            break;
+                        }
+                        prev_end_px = (pmax + tol).ceil();
+                        has_prev = true;
+                    }
+                }
+                if disjoint {
+                    for &i in &pair_indices[..pair_count] {
+                        let (el, er) = (active[i], active[i + 1]);
+                        let bounds = [
+                            (xs_lo[i], xs_lo[i + 1]),
+                            (el.x(ys[1]), er.x(ys[1])),
+                            (el.x(ys[2]), er.x(ys[2])),
+                            (el.x(ys[3]), er.x(ys[3])),
+                            (el.x(ys[4]), er.x(ys[4])),
+                            (el.x(ys[5]), er.x(ys[5])),
+                            (el.x(ys[6]), er.x(ys[6])),
+                            (xs_hi[i], xs_hi[i + 1]),
+                        ];
+                        emit_single_span_edges(sink, spans, bounds);
+                    }
+                    sink.end_row(row_i);
                 } else {
                     for &y in &ys {
-                        for &(el, er) in pairs.iter() {
-                            spans.add(el.x(y), er.x(y));
+                        for &i in &pair_indices[..pair_count] {
+                            spans.add(active[i].x(y), active[i + 1].x(y));
                         }
                     }
-                    spans.move_to(result);
+                    spans.move_to(sink, row_i);
                 }
                 continue;
             }
         }
         if active.len() <= 24 {
             let mut buf = [(0.0_f64, 0i32); 24];
-            for &y in &ys {
+            let mut single_bounds = [(0.0_f64, 0.0_f64); SAMPLES];
+            let mut single_ok = all_finite;
+            for (step, &y) in ys.iter().enumerate() {
                 let mut n = 0usize;
                 for &edge in active.iter() {
                     if edge.top <= y && y < edge.bottom {
@@ -652,17 +993,41 @@ fn fill_rows(
                     }
                 }
                 if n >= 2 {
-                    sort_crossings(&mut buf[..n], all_finite);
+                    if n == 2 && all_finite {
+                        if buf[0].0 > buf[1].0 {
+                            buf.swap(0, 1);
+                        }
+                    } else {
+                        sort_crossings(&mut buf[..n], all_finite);
+                    }
                     let mut winding = 0;
+                    let mut emitted = false;
                     for pair in buf[..n].windows(2) {
                         winding += pair[0].1;
                         if if even_odd { winding & 1 != 0 } else { winding != 0 } {
-                            spans.add(pair[0].0, pair[1].0);
+                            if single_ok {
+                                if !emitted {
+                                    single_bounds[step] = (pair[0].0, pair[1].0);
+                                    emitted = true;
+                                } else {
+                                    single_ok = false;
+                                    for &(f, t) in &single_bounds[..=step] {
+                                        spans.add(f, t);
+                                    }
+                                    spans.add(pair[0].0, pair[1].0);
+                                }
+                            } else {
+                                spans.add(pair[0].0, pair[1].0);
+                            }
                         }
                     }
                 }
             }
-            spans.move_to(result);
+            if single_ok {
+                emit_single_span_row(sink, spans, single_bounds, row_i);
+            } else {
+                spans.move_to(sink, row_i);
+            }
             continue;
         }
         for sc in step_crossings.iter_mut() {
@@ -694,7 +1059,7 @@ fn fill_rows(
                 }
             }
         }
-        spans.move_to(result);
+        spans.move_to(sink, row_i);
     }
 }
 
@@ -713,19 +1078,26 @@ struct Spans {
 impl Spans {
     fn new(columns: &Range<i64>, col_offset: usize, col_len: usize) -> Self {
         let width = (columns.end - columns.start).max(0) as usize;
-        let chunks = col_len.div_ceil(CHUNK);
-        let words = chunks.div_ceil(64);
         Self {
             left: columns.start,
             width,
             col_offset,
             col_len,
-            state: vec![0u8; chunks],
-            dirty_words: vec![0u64; words],
-            vals: vec![0.0_f32; chunks * CHUNK],
+            state: Vec::new(),
+            dirty_words: Vec::new(),
+            vals: Vec::new(),
             min_chunk: usize::MAX,
             max_chunk: 0,
         }
+    }
+
+    #[inline(never)]
+    fn ensure_alloc(&mut self) {
+        let chunks = self.col_len.div_ceil(CHUNK);
+        let words = chunks.div_ceil(64);
+        self.state.resize(chunks, 0u8);
+        self.dirty_words.resize(words, 0u64);
+        self.vals.resize(chunks * CHUNK, 0.0_f32);
     }
 
     #[inline(always)]
@@ -771,6 +1143,9 @@ impl Spans {
         let (from, to) = (most(0.0, from), least(self.width as f64, to));
         if to <= from || !from.is_finite() || !to.is_finite() {
             return;
+        }
+        if self.vals.is_empty() {
+            self.ensure_alloc();
         }
         let head = from as usize;
         let tail = (to as usize).min(self.width - 1);
@@ -837,7 +1212,7 @@ impl Spans {
         }
     }
 
-    fn move_to_inner(&mut self, runs: &mut Runs) {
+    fn move_to_inner(&mut self, sink: &mut impl RowSink) {
         if self.min_chunk <= self.max_chunk {
             let base_col = self.left + self.col_offset as i64;
             let w0 = self.min_chunk >> 6;
@@ -862,7 +1237,7 @@ impl Spans {
                     }
                     let start = run_start * CHUNK;
                     let end = (b * CHUNK).min(self.col_len);
-                    runs.add(base_col + start as i64, base_col + end as i64, s as f32 / SAMPLES as f32);
+                    sink.span(base_col + start as i64, base_col + end as i64, s as f32 / SAMPLES as f32);
                 } else {
                     self.state[b] = 0;
                     let start = b * CHUNK;
@@ -881,7 +1256,7 @@ impl Spans {
                                 slice[i] = 0.0;
                                 i += 1;
                             }
-                            runs.add(base_col + (start + run_start) as i64, base_col + (start + i) as i64, val);
+                            sink.span(base_col + (start + run_start) as i64, base_col + (start + i) as i64, val);
                         } else {
                             i += 1;
                         }
@@ -894,9 +1269,9 @@ impl Spans {
         }
     }
 
-    fn move_to(&mut self, runs: &mut Runs) {
-        self.move_to_inner(runs);
-        runs.end_row();
+    fn move_to(&mut self, sink: &mut impl RowSink, row_i: i64) {
+        self.move_to_inner(sink);
+        sink.end_row(row_i);
     }
 }
 
