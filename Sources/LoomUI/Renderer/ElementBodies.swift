@@ -23,7 +23,6 @@ struct BodyPlacement {
 
 protocol ElementBodies: AnyObject {
     func placement(of element: Element) -> BodyPlacement?
-    func hides(_ element: Element) -> Bool
     func camera(of container: Element) -> Affine?
 }
 

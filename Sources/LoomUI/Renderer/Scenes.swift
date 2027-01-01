@@ -7,7 +7,6 @@ final class Scenes {
     unowned let screen: Screen
     private var cancelFrames: (() -> Void)?
     private let hovers: Bool
-    private var isHeld = false
     private static let outside = CGPoint(x: -1e9, y: -1e9)
     private var pointer: CGPoint?
 
@@ -43,7 +42,7 @@ final class Scenes {
                 if let screen, !screen.drawing { _ = screen.hostedPage?.advanceSlots(at: screen.clock.advanced) }
             }
         }
-        if !isHeld, let pointer, screen.hostedPage?.physicsPointer(3, pointer) == true { requestHostFrame(207) }
+        if let pointer, screen.hostedPage?.physicsPointer(3, pointer) == true { requestHostFrame(207) }
     }
 
     func hover(_ point: CGPoint?) -> Bool {

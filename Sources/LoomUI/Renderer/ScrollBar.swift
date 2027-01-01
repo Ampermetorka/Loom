@@ -12,8 +12,6 @@ final class ScrollBar {
         return !isFrozen
     }
 
-    static func scrolls(_ e: Element) -> Bool { e.kind == .scroll || e.kind == .tokenField && !e.style.disabled }
-
     func show(_ e: Element?) -> Element? {
         guard shown !== e else { return nil }
         defer { shown = e }

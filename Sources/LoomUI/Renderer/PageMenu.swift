@@ -49,19 +49,6 @@ struct PageMenu {
 extension Screen {
     var top: Screen { enclosing?.top ?? self }
 
-    public func anchorRect(id: String) -> CGRect? {
-        func find(_ e: Element) -> Element? {
-            if e.style.hidden { return nil }
-            if e.style.id == id { return e }
-            for c in e.children where e.hostsChosenAlternative(c) {
-                if let hit = find(c) { return hit }
-            }
-            return nil
-        }
-        guard let target = find(runtime.root) else { return nil }
-        return layer(target).then(placement).bounds(CGRect(origin: .zero, size: target.layerFrame.size))
-    }
-
     public func makeWay() {
         settlePress()
         hideTooltips()

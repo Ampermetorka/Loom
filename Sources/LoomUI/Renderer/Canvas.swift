@@ -13,11 +13,6 @@ public struct Radii: Equatable {
         self.isSmooth = isSmooth
     }
 
-    func clamped(_ size: CGSize) -> Radii {
-        let limit = Double(max(0, min(size.width, size.height))) / 2
-        return map { min(max(0, $0), limit) }
-    }
-
     func map(_ f: (Double) -> Double) -> Radii {
         var r = self
         r.tl = f(tl)
@@ -35,7 +30,6 @@ public struct Canvas {
 
     var t = Affine()
     var alpha = 1.0
-    var scale = 1.0
 
     func moved(_ place: Affine) -> Canvas {
         var canvas = self

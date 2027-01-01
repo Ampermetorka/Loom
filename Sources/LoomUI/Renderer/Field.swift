@@ -59,7 +59,6 @@ enum Field {
     static func multiline(_ e: Element) -> Bool { e.kind == .textField && e.style.lineLimit > 1 }
     static func wraps(_ e: Element, empty: Bool) -> Bool { multiline(e) || empty && wrapsPlaceholder(e) }
     static func wrapsPlaceholder(_ e: Element) -> Bool { e.kind == .textField && e.style.placeholderLines != 1 && !e.style.placeholder.isEmpty }
-    static let margin = 5.0
     static func sides(_ e: Element, _ type: Typesetter) -> (leading: CGFloat, trailing: CGFloat) {
         let hosted = e.kind == .textField && type.hostsTextFields
         let edge = e.kind == .textField && !multiline(e) ? type.textFieldInset + 2 : 10

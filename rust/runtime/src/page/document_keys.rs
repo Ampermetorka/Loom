@@ -433,7 +433,7 @@ impl Page<'_> {
             return Ok(false);
         };
         let original = self.session.instances()[instance as usize].identity;
-        let secret = crate::access::has_secret_name(&self.session, instance)?;
+        let secret = crate::access::is_secret(&self.session, instance)?;
         let offered = if secret { "" } else { text };
         let args = [Argument::Text(&id), Argument::Text(offered)];
         if self.offer_document_handler("paste", &args, false, surface, host)? {

@@ -826,7 +826,7 @@ final class RustHostedPageTests: XCTestCase {
         let shake: (String, Bool, Bool) -> Act = { id, whole, silent in { $0.wantShake(id, whole: whole, silent: silent) } }
         let open: Act = { screen in screen.change(0) { $0.set("open", .bool(true)) }; screen.wantFocus("note", selectAll: false) }
         let acts: [(String, Act)] = [
-            ("first field", { $0.wantFirstField() }), ("typed", type("d")), ("missing", want("gone", false)), ("still typed", type("e")), ("all", want("row", true)), ("over all", type("f")),
+            ("first field", want("row", false)), ("typed", type("d")), ("missing", want("gone", false)), ("still typed", type("e")), ("all", want("row", true)), ("over all", type("f")),
             ("shaken field", shake("row", false, false)), ("over the shaken", type("g")), ("quiet shake", shake("row", false, true)), ("after it", type("h")), ("end", { $0.endEditing() }), ("nowhere", type("i")),
             ("opens", open), ("into the new", type("j")), ("whole", shake("title", true, false)), ("off", want("off", false)), ("the new still", type("k")), ("empty cell", shake("code", false, true)), ("digit", type("5")),
             ("shaken code", shake("code", false, false)), ("last digit", type("6")), ("full code", shake("code", false, true)), ("unfocus", { $0.unfocus() }), ("nothing", type("7")), ("unknown", shake("gone", false, false)), ("again", want("note", false)), ("the end", type("l")),

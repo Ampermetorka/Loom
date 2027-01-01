@@ -4,7 +4,6 @@ import LoomGeometry
 public final class Look {
     let stamp: UInt32
     let palette: Int
-    public let hidden: Bool
     let draws: Bool
     let hasMatrix: Bool
     var fieldContent: AnyObject?
@@ -14,7 +13,6 @@ public final class Look {
         let s = e.style
         stamp = e.styleStamp
         self.palette = generation
-        hidden = s.hidden
         draws = Self.draws(e.kind)
         hasMatrix = LoomTransform3D(e) != nil
         scrollPath = LoomScrollPath(e)

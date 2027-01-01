@@ -20,7 +20,6 @@ final class TokenList {
 
     let tokens: [Token]
     fileprivate let strip: LoomChipStrip
-    var input: CGRect { strip.input.tokenRect }
     var height: CGFloat { strip.height }
     var removed: Set<UInt32> = []
     func presented() { removed.removeAll() }
@@ -68,11 +67,6 @@ final class TokenList {
     func origin(_ e: Element) -> CGPoint {
         let overflow = CGFloat.maximum(height + e.style.padding.vertical - e.frame.height, 0)
         return CGPoint(x: e.style.padding.leading, y: e.style.padding.top - min(max(e.scrollOffset.y, 0), overflow))
-    }
-
-    func area(_ e: Element) -> CGRect {
-        let origin = origin(e)
-        return input.offsetBy(dx: origin.x, dy: origin.y)
     }
 
     func hit(_ p: CGPoint, in e: Element) -> Hit? {

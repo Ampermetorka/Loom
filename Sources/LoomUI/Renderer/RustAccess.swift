@@ -8,7 +8,7 @@ extension Screen {
     func finishRustPage(at time: Double) {
         answerRustWishes()
         if Self.rustTypist == nil { publish() } else { publishRustField() }
-        if parent == nil { (GlassHost.size, GlassHost.scale) = (size, scale) }
+        if parent == nil { GlassHost.scale = scale }
         if mediaPlayed { renderPageMedia { if $0.hostedPage?.hearMedia() == true { redraw(196) } } }
         if hostedPage != nil, parent == nil, let next = describe(at: time) { RenderWindows.current.wake(after: next, reason: 105) }
     }

@@ -32,7 +32,6 @@ public enum GlassSetting {
 }
 
 public enum GlassHost {
-    static var size = CGSize.zero
     public static var scale = 2.0
     public static var capturing = false
 }

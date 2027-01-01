@@ -61,7 +61,7 @@ extension Screen {
     var asksRust: Bool { drawsRustPage && hostedPage != nil && hostFocusTarget == nil }
 
     @discardableResult
-    func findRustField(_ target: Value, _ found: Int, reveals: Bool = true) -> Bool {
+    func findRustField(_ target: Value, _ found: Int) -> Bool {
         let typing = typing
         if found == 0, typing.typist === self, let field = typing.field.identity?.asList?[1], field == target { return true }
         let last = Self.rustTypist
@@ -69,25 +69,25 @@ extension Screen {
         typing.page = self
         guard sendRust([[.int(16), target, .int(found)]]) else { if last !== self { typing.page = nil }; return false }
         release(except: self)
-        if reveals { sendRust([[.int(19)]]) }
+        sendRust([[.int(19)]])
         return true
     }
 
     private static weak var wantedInput: Element?
-    private static var wantedInputLook = (selectAll: false, reveals: true)
+    private static var wantedSelectsAll = false
     var waitsForInput: Bool { Self.wantedInput.map { e in !drawsRustPage && runtime.root.map { e.isShown(in: $0) } == true } == true }
 
     func forgetWantedInput() { Self.wantedInput = nil }
 
     @discardableResult
-    func openInput(_ e: Element, selectAll: Bool = false, reveals: Bool = true) -> Bool {
+    func openInput(_ e: Element, selectAll: Bool = false) -> Bool {
         if !drawsRustPage, Self.wantedInput === e, !selectAll { return true }
         Self.wantedInput = nil
         if rustFieldElement === e, !selectAll { return true }
         top.closeEditMenus()
-        if drawsRustPage, let id = hostedPage?.handles([e]).first?.id, findRustField(.int(id), selectAll ? 1 : 0, reveals: reveals) { return true }
+        if drawsRustPage, let id = hostedPage?.handles([e]).first?.id, findRustField(.int(id), selectAll ? 1 : 0) { return true }
         guard !e.style.disabled else { return false }
-        (Self.wantedInput, Self.wantedInputLook) = (e, (selectAll, reveals))
+        (Self.wantedInput, Self.wantedSelectsAll) = (e, selectAll)
         hostFocus?(e)
         redraw()
         return true
@@ -143,11 +143,11 @@ extension Screen {
         if leavesRust { leaveRust() }
         if let wanted = wantedFocus, asksRust, hasKeyboard() {
             wantedFocus = nil
-            if let id = wanted.id { findRustField(.string(id), wanted.selectAll ? 1 : 0) } else if !holdsKeyboard { findRustField(.string(""), 0, reveals: false) }
+            findRustField(.string(wanted.id), wanted.selectAll ? 1 : 0)
         }
         if let e = Self.wantedInput, asksRust, hasKeyboard(), fieldIsVisible(e), runtime.root.map({ e.isShown(in: $0) }) == true, let id = hostedPage?.handles([e]).first?.id {
             Self.wantedInput = nil
-            findRustField(.int(id), Self.wantedInputLook.selectAll ? 1 : 0, reveals: Self.wantedInputLook.reveals)
+            findRustField(.int(id), Self.wantedSelectsAll ? 1 : 0)
         }
         guard !wantedShakes.isEmpty, let page = hostedPage else { return }
         let wanted = wantedShakes

@@ -2262,9 +2262,15 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         }
         [Input::Text("wheelTargets"), x, y, dx, dy, ref flags @ ..] => {
             let point = Point { x: number(x)?, y: number(y)? };
+            let mut swipe = None;
             let paging = match flags {
                 [] => None,
-                &[id, Input::Bool(locked), Input::Bool(precise)] => {
+                &[id, Input::Bool(locked), Input::Bool(precise), ref row @ ..] => {
+                    swipe = match row {
+                        [] | [Input::Null] => None,
+                        &[Input::Bool(row)] => Some(row),
+                        _ => return None,
+                    };
                     let owner = match id {
                         Input::Null => None,
                         Input::Int(id) => Some(loom_runtime::identity::InstanceId(id as u64)),
@@ -2278,6 +2284,12 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let mut turn = page.wheel_targets(point, dx, dy, paging).ok()?;
             let room = super::interaction::field_room(page);
             turn.tokens |= wheel_turns_field(dx, dy) && page.wheel_is_over_field(room, point).ok()?;
+            let swiped = match swipe {
+                Some(row) if turn.pager.is_some() => {
+                    row && page.swipe_target(point, true, None).ok()?.is_some() || page.swipe_target(point, false, None).ok()?.is_some()
+                }
+                _ => false,
+            };
             let snapshot = page.snapshot().ok()?;
             let items = snapshot.session.instances();
             for target in turn.targets {
@@ -2286,7 +2298,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             }
             w.put(&[u8::from(turn.tokens)])?;
             if let Some(pager) = turn.pager {
-                w.byte(u8::from(pager.consumed) | (u8::from(pager.locked) << 1))?;
+                w.byte(u8::from(pager.consumed) | u8::from(pager.locked) << 1 | u8::from(swiped) << 2)?;
                 w.u64(pager.owner.map_or(u64::MAX, |id| id.0))?;
                 for step in pager.steps {
                     w.u64(items.get(step.instance as usize)?.identity.0)?;

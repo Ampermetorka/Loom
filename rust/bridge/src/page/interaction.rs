@@ -5271,6 +5271,21 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_paste_into_a_masked_field_tells_the_document_no_text() {
+        use Input::{Int, Text};
+        install_field_host();
+        for field in [r#"TextField("Word").secure()"#, r#"TextField("Word").secretField("word")"#] {
+            let id = open(&format!(r#"state heard = ""
+                on paste(id, text) {{ heard = id + "/" + text }}
+                VStack {{ {field}.id("word") }}"#));
+            asked(id, &[Int(16), Int(0)]);
+            asked(id, &[Int(13), Text("hunter2")]);
+            let heard = crate::with_page_snapshot(id, |s| s.session.values().text(s.session.state()[0]).unwrap().to_owned()).unwrap();
+            assert_eq!(heard, "word/", "{field}");
+        }
+    }
+
+    #[test]
     fn clearing_a_field_preedit_before_the_commit_keeps_the_selected_emoji() {
         use Input::{Int, Text};
         install_field_host();

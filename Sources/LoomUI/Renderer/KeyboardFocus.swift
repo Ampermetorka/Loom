@@ -16,17 +16,6 @@ extension Screen {
         return (frame, CGFloat(radius))
     }
 
-    public func wantFirstField() {
-        guard wantedFocus == nil, !holdsKeyboard else { return }
-        if !asksRust { wakeHostedPage() }
-        if runtime.hasPendingChanges || asksRust || !focusFirstField() { wantedFocus = (nil, false) }
-        requestHostFrame(177)
-    }
-
-    func focusFirstField() -> Bool {
-        !holdsKeyboard && focusField(nil, selectAll: false, reveals: false)
-    }
-
     public func cancelDrag() -> Bool { cancelTextDrag() || cancelReorder() || cancelToggle() }
 
     public func endsOwnStep() -> Bool { cancelDrag() || closeSwipes() || operate("escape") }

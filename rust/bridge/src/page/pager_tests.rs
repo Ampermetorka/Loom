@@ -42,6 +42,35 @@ fn a_swipe_over_a_strip_that_blocks_paging_keeps_the_page() {
 }
 
 #[test]
+fn the_wheel_ask_says_that_a_swipe_takes_the_packet() {
+    let stage = Stage::ready(r##"
+        state page = 0
+        ZStack(alignment: .topLeading) {
+        Pager(selection: $page) {
+            VStack(spacing: 0) {
+                Rect().frame(width: 200, height: 40).reveal(leading: [["id": "read", "title": "Read", "color": "#8e8e93"]]) { emit("read") }
+                Rect().frame(width: 200, height: 40).onSwipe { emit("swipe") }
+                Spacer()
+            }.fillWidth().fillHeight()
+            Rect()
+        }.frame(width: 200, height: 200)
+        }
+    "##);
+    for (y, row, taken) in [
+        (20., Input::Bool(true), true),
+        (20., Input::Bool(false), false),
+        (20., Input::Null, false),
+        (60., Input::Bool(false), true),
+        (60., Input::Null, false),
+        (150., Input::Bool(true), false),
+    ] {
+        let [x, dx, dy] = [100., -120., 0.].map(Input::Double);
+        let asked = [Input::Text("wheelTargets"), x, Input::Double(y), dx, dy, Input::Null, Input::Bool(false), Input::Bool(true), row];
+        assert_eq!(query(stage.id, &asked).unwrap()[25] & 4 != 0, taken, "{y} {row:?}");
+    }
+}
+
+#[test]
 fn a_page_that_was_left_is_not_drawn() {
     let mut stage = Stage::open(r#"
         state page = 0

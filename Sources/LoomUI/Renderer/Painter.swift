@@ -92,12 +92,10 @@ public final class Painter {
     var keyWindow: () -> Bool = { GlassHost.capturing || RenderWindows.current.isActive }
     var externalGlassPresses: [ObjectIdentifier: ExternalGlassPress] = [:]
     var glassPressesChanged = false
-    let clock: Clock
     let document: Document
 
     init(type: Typesetter, images: Images, clock: Clock = Clock(), document: Document) {
         self.document = document
-        self.clock = clock
         swipes = RowSwipes(clock: clock)
         self.type = type
         self.images = images
