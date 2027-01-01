@@ -3527,6 +3527,32 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(app.value(of: "presses"), .int(1))
     }
 
+    func testDirectPagePressesDrawnGlassOfAGroupWhereTheSystemHasNone() throws {
+        let document = try LoomCompiler.compile("""
+        ZStack(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) {
+                ZStack {}.frame(width: 40, height: 40).glass(radius: 20, pressedBy: ["voice"]).id("pane")
+            }.frame(width: 200, height: 80).glassGroup(spacing: 8)
+            ZStack { Text("A") }.frame(width: 40, height: 40).onTap { }.id("voice")
+        }.fillWidth().fillHeight()
+        """)
+        let app = LoomApplicationPage(id: "drawn", document: document, context: context(.light, nil), initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 200, height: 80), trust: .app)
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView), window = self.window(host.frame, host)
+        defer { app.page?.close(); window.close() }
+        app.startSources()
+        host.updateNow()
+        let place = host.convert(try XCTUnwrap(host.pageRect(id: "voice")), to: nil)
+        func width(_ type: NSEvent.EventType, _ take: (NSEvent) -> Void) throws -> CGFloat {
+            take(try XCTUnwrap(NSEvent.mouseEvent(with: type, location: CGPoint(x: place.midX, y: place.midY), modifierFlags: [], timestamp: 1,
+                                                  windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)))
+            host.updateNow()
+            return try XCTUnwrap(host.attachmentLayers(id: "pane").lazy.compactMap(\.rustGlassLayer).first).frame.width
+        }
+        XCTAssertEqual(try width(.leftMouseDown, host.mouseDown), 44, accuracy: 1e-6)
+        XCTAssertEqual(try width(.leftMouseUp, host.mouseUp), 40, accuracy: 1e-6)
+    }
+
     func testDirectRowsKeepTheFirstVisibleKeyWhenPagesChangeAboveAndBelow() throws {
         let document = try LoomCompiler.compile("""
         state sections = ["rest": []]
