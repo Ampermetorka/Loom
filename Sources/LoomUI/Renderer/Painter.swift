@@ -126,20 +126,6 @@ public final class Painter {
         return Cubes.Face(e)?.pose(rect) ?? Turn(e).pose(rect)
     }
 
-    static func pose(_ e: Element, _ bodies: ElementBodies?, _ paths: ScrollPaths?) -> Affine {
-        paths?.placed(e, pose(e, bodies), by: LoomScrollPath(e), in: e.frame) ?? pose(e, bodies)
-    }
-
-    static func window(_ e: Element, _ bodies: ElementBodies? = nil, _ paths: ScrollPaths? = nil) -> Affine {
-        var pose = pose(e, bodies, paths), child = e
-        while let x = child.parent {
-            pose = pose.pinned(child, in: x).inside(x, bodies)
-            if !x.kind.isTransparent { pose = pose.then(self.pose(x, bodies, paths)) }
-            child = x
-        }
-        return pose
-    }
-
     func pose(_ e: Element) -> Affine { shifted(e, Self.pose(e, bodies), in: e.frame) }
 
     func layer(_ e: Element) -> Affine {

@@ -1455,21 +1455,58 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         keep(item) { NSSpellChecker.shared.ignoreWord($0, inSpellDocumentWithTag: Self.spellDocument) }
     }
     @objc private func learnSpelling(_ item: NSMenuItem) { keep(item) { NSSpellChecker.shared.learnWord($0) } }
-    private func switchItems() -> [NSMenuItem] {
-        guard shownText(around: NSRange(location: 0, length: 0)) != nil, let switches = LoomPageChecking.app?.read() else { return [] }
-        return LoomPageChecking.menu.enumerated().map { index, entry in
-            let item = NSMenuItem(title: LoomTextKitEditor.stockTitle(entry.action, entry.title), action: #selector(toggleChecking(_:)), keyEquivalent: "")
-            (item.target, item.tag, item.state) = (self, index, switches[keyPath: entry.isOn] ? .on : .off)
-            return item
-        } + [.separator()]
+    private func allows(_ command: String) -> Bool {
+        guard let id = editing?.id else { return false }
+        var reply = session.handle?.observe([.string("editing"), id, .string(command)])
+        return reply?.byte() == 1
     }
-    @objc private func toggleChecking(_ item: NSMenuItem) {
-        guard var switches = LoomPageChecking.app?.read() else { return }
-        switches[keyPath: LoomPageChecking.menu[item.tag].isOn].toggle()
-        LoomPageChecking.app?.write(switches)
-        spellingRevision += 1
-        checkSpelling(clearing: true)
+    private func fieldText() -> NSString? { shownText(around: NSRange(location: 0, length: .max))?.text as NSString? }
+    private func wordToLookUp(_ text: NSString, _ event: NSEvent) -> NSRange? {
+        guard let window else { return nil }
+        if selectedRange().length > 0 { return selectedRange() }
+        let index = characterIndex(for: window.convertPoint(toScreen: event.locationInWindow))
+        guard index < text.length else { return nil }
+        let word = NSAttributedString(string: text as String).doubleClick(at: index)
+        return text.substring(with: word).rangeOfCharacter(from: .alphanumerics) == nil ? nil : word
     }
+    private func performsSystemCommand(_ command: String, sender: Any?) -> Bool {
+        guard Self.documentTextInputOptionalActions.contains(NSSelectorFromString(command)) || command == "lookUpInDictionary:", allows(command), let text = fieldText() else { return false }
+        let selected = selectedRange(), chosen = selected.length > 0 ? selected : NSRange(location: 0, length: text.length)
+        switch command {
+        case "startSpeaking:":
+            LoomTextKitEditor.speech = LoomTextKitEditor.speech ?? NSSpeechSynthesizer()
+            LoomTextKitEditor.speech?.startSpeaking(text.substring(with: chosen))
+        case "stopSpeaking:": LoomTextKitEditor.speech?.stopSpeaking()
+        case "orderFrontSubstitutionsPanel:": NSSpellChecker.shared.substitutionsPanel.orderFront(sender)
+        case "ignoreSpelling:": NSSpellChecker.shared.ignoreWord(text.substring(with: selected), inSpellDocumentWithTag: Self.spellDocument)
+        case "changeSpelling:":
+            guard selected.length > 0, let word = (sender as? NSControl)?.selectedCell()?.stringValue, !word.isEmpty else { return false }
+            edit(word, selected)
+        case "checkSpelling:", "showGuessPanel:":
+            if command == "showGuessPanel:" { NSSpellChecker.shared.spellingPanel.orderFront(sender) }
+            let found = check(text as String, NSTextCheckingResult.CheckingType.spelling.rawValue).map(\.range)
+            guard let next = found.first(where: { $0.location >= NSMaxRange(selected) }) ?? found.first else { break }
+            send([.int(18), .int(next.location), .int(NSMaxRange(next))], editor: editing?.id)
+            NSSpellChecker.shared.updateSpellingPanel(withMisspelledWord: text.substring(with: next))
+        case "replaceQuotesInSelection:", "replaceDashesInSelection:", "replaceTextInSelection:":
+            let kind: NSTextCheckingResult.CheckingType = command == "replaceQuotesInSelection:" ? .quote : command == "replaceDashesInSelection:" ? .dash : .replacement
+            for change in check(text as String, kind.rawValue).reversed() where NSIntersectionRange(change.range, chosen) == change.range {
+                if let replacement = change.replacementString { edit(replacement, change.range) }
+            }
+        case "lookUpInDictionary:":
+            guard let window, let range = (sender as? NSMenuItem)?.representedObject as? NSRange ?? (selected.length > 0 ? selected : nil) else { return false }
+            let place = convert(window.convertFromScreen(firstRect(forCharacterRange: range, actualRange: nil)), from: nil)
+            showDefinition(for: NSAttributedString(string: text.substring(with: range)), at: CGPoint(x: place.minX, y: place.maxY))
+        default:
+            guard let entry = LoomPageChecking.menu.first(where: { $0.action == command }), var switches = LoomPageChecking.app?.read() else { return false }
+            switches[keyPath: entry.isOn].toggle()
+            LoomPageChecking.app?.write(switches)
+            spellingRevision += 1
+            checkSpelling(clearing: true)
+        }
+        return true
+    }
+    @objc private func lookUpInDictionary(_ sender: Any?) { runCommand(#selector(lookUpInDictionary(_:)), sender: sender) }
     func link(at point: CGPoint) -> (target: String, frame: CGRect)? {
         guard var reply = session.handle?.observe([.string("textMenuAt"), .double(point.x), .double(point.y), .bool(true)]), let target = reply.text() else { return nil }
         return (target, CGRect(x: reply.double() ?? 0, y: reply.double() ?? 0, width: reply.double() ?? 0, height: reply.double() ?? 0))
@@ -1485,11 +1522,20 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         guard editing == nil || menuFromKeyboard || isOverEditedField(event) else { return nil }
         guard var reply = session.handle?.observe([.string("selectionMenu")]), let count = reply.count(), count > 0 else { return nil }
         let menu = NSMenu()
-        (spellingItems(at: event) + switchItems()).forEach(menu.addItem)
+        spellingItems(at: event).forEach(menu.addItem)
+        let stock = NSTextView.defaultMenu?.items ?? []
         for index in 0..<count {
             guard let group = reply.byte(), let label = reply.text(), let action = reply.text() else { return nil }
-            if index > 0 && group != 0 { menu.addItem(.separator()) }
-            menu.addItem(withTitle: label, action: NSSelectorFromString(action), keyEquivalent: "").target = self
+            if group != 0 && menu.items.last?.isSeparatorItem == false { menu.addItem(.separator()) }
+            let selector = NSSelectorFromString(action)
+            if let system = stock.first(where: { $0.submenu?.items.contains { $0.action == selector } == true })?.copy() as? NSMenuItem {
+                menu.addItem(system)
+            } else if action != "lookUpInDictionary:" {
+                menu.addItem(withTitle: label, action: selector, keyEquivalent: "").target = self
+            } else if let text = fieldText(), let word = wordToLookUp(text, event) {
+                let item = menu.addItem(withTitle: LoomTextKitEditor.lookUpTitle(text.substring(with: word)), action: selector, keyEquivalent: "")
+                (item.target, item.representedObject) = (self, word)
+            }
         }
         return menu
     }
@@ -1817,19 +1863,22 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextCon
 
     private static let ownActions = Set(["cut:", "paste:", "undo:", "redo:", "delete:", "ignoreSpelling:"].map(NSSelectorFromString))
     package override func responds(to action: Selector!) -> Bool {
-        documentTextInput == nil && action.map(Self.ownActions.contains) == true || super.responds(to: action)
+        documentTextInput == nil && action.map { Self.ownActions.contains($0) || session.document.has(.textField) && Self.documentTextInputOptionalActions.contains($0) } == true || super.responds(to: action)
     }
     @discardableResult override func runCommand(_ action: Selector, sender: Any?) -> Bool {
-        documentTextInput == nil ? command(action) : super.runCommand(action, sender: sender)
+        documentTextInput == nil ? performsSystemCommand(NSStringFromSelector(action), sender: sender) || command(action) : super.runCommand(action, sender: sender)
     }
     package override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
         guard documentTextInput == nil else { return super.validateUserInterfaceItem(item) }
         guard let selector = item.action else { return false }
-        guard let id = editing?.id else {
+        guard editing != nil else {
             return selector == #selector(copy(_:)) && (hostedTextSelection?.hasSelection() ?? (session.handle?.observe([.string("selectionMenu")]) != nil))
         }
-        var reply = session.handle?.observe([.string("editing"), id, .string(NSStringFromSelector(selector))])
-        return reply?.byte() == 1
+        let command = NSStringFromSelector(selector)
+        if let entry = LoomPageChecking.menu.first(where: { $0.action == command }), let switches = LoomPageChecking.app?.read() {
+            (item as? NSMenuItem)?.state = switches[keyPath: entry.isOn] ? .on : .off
+        }
+        return allows(command)
     }
     @objc func copy(_ sender: Any?) { runCommand(#selector(copy(_:)), sender: sender) }
 

@@ -50,7 +50,7 @@ pub fn decide(selector: &str, editable: bool, length: usize, selected: bool) -> 
         "showGuessPanel:" => Panel,
         "ignoreSpelling:" => Ignore,
         "learnSpelling:" => Learn,
-        "changeSpelling:" => Change,
+        "changeSpelling:" | "applySpellingGuess:" => Change,
         "toggleContinuousSpellChecking:" => Spelling,
         "toggleGrammarChecking:" => Grammar,
         "toggleAutomaticSpellingCorrection:" => Correction,

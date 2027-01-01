@@ -29,7 +29,6 @@ final class GameTests: SteppedScreenTestCase {
         let card = try element(screen, "card"), ball = try element(screen, "ball")
         XCTAssertEqual(screen.window(card).apply(CGPoint(x: 0, y: 0)), CGPoint(x: 80, y: 60))
         XCTAssertEqual(screen.window(card).apply(CGPoint(x: 20, y: 20)), CGPoint(x: 120, y: 100))
-        XCTAssertEqual(Painter.window(card, screen.painter.bodies).apply(CGPoint(x: 20, y: 20)), CGPoint(x: 120, y: 100))
         screen.click(CGPoint(x: 118, y: 98))
         XCTAssertEqual(screen.runtime.value(of: "taps"), .int(1))
         screen.click(CGPoint(x: 125, y: 98))

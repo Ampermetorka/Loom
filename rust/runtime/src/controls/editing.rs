@@ -228,6 +228,15 @@ pub struct Context<'a, C, G> {
     pub revision: u64,
 }
 
+fn capitalized(text: &str) -> String {
+    let mut starts = true;
+    text.chars().fold(String::new(), |mut out, c| {
+        if starts { out.extend(c.to_uppercase()) } else { out.extend(c.to_lowercase()) }
+        starts = !c.is_alphanumeric() && !matches!(c, '\'' | '\u{2019}');
+        out
+    })
+}
+
 fn paragraph(text: &str, at: usize) -> (usize, usize, usize) {
     let mut start = 0;
     let mut index = 0;
@@ -511,6 +520,28 @@ impl Editing {
                     ctx.revision,
                 )?;
                 return Ok(call.map_or(Answer::Pass, Answer::Clipboard));
+            }
+            "uppercaseWord:" | "lowercaseWord:" | "capitalizeWord:" => {
+                if !permissions.editable || !permissions.exports {
+                    return Ok(Answer::Pass);
+                }
+                edit.unmark(rules)?;
+                let mut words = WordMap::default();
+                words.update(rules, edit.text())?;
+                let range = if edit.selection().is_empty() { words.word_at(edit.caret()) } else { edit.selection() };
+                let old = &edit.text()[edit.byte(range.start)..edit.byte(range.end)];
+                if old.is_empty() {
+                    return Ok(Answer::Pass);
+                }
+                let new = match selector {
+                    "uppercaseWord:" => old.to_uppercase(),
+                    "lowercaseWord:" => old.to_lowercase(),
+                    _ => capitalized(old),
+                };
+                let end = range.start + new.encode_utf16().count();
+                edit.end_group();
+                edit.replace_range(rules, Some(range.clone()), &new, EditKind::Other)?;
+                edit.select(range.start, end);
             }
             "undo:" | "redo:" => {
                 if !permissions.editable {

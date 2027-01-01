@@ -1099,7 +1099,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func finishPointer(at time: Double, places: (Int, Int, Int?, Bool), drawsAgainSoon: Bool) {
         if places != drawnPlaces || places.3 {
             if places.3 || drawnPlaces.2 != nil || (places.0, places.1) != (drawnPlaces.0, drawnPlaces.1) { frameRoot?.stirred = true }
-            tooltips.follow(inside)
         }
         if places.1 != drawnPlaces.1 && document.hasScrollPaths { movesUnderPointer = true }
         drawnPlaces = places
@@ -1131,7 +1130,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if parent == nil, pointer != nil || hoveredChild != nil { RenderWindows.current.show(cursor: pointerCursorKind) }
     }
 
-    private var pointerLook: PointerLook { PointerLook(painter, at: pointer, tooltip: tooltips.current(in: runtime.root)) }
+    private var pointerLook: PointerLook { PointerLook(painter, at: pointer, tooltip: tooltips.current()) }
 
     var pointerChangesPicture: Bool {
         pointerLook != drawnPointer || (clock.next ?? .infinity) < (drawnDue ?? .infinity)

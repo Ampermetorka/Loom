@@ -4188,6 +4188,18 @@ impl<'doc> Page<'doc> {
         Ok(typing.map(|typing| EditCommand::EDITING.map(|command| command.is_offered(&typing.editor.edit, false, is_secret))))
     }
 
+    pub fn offers_writing(&mut self, command: &str) -> Result<Option<bool>> {
+        use crate::controls::editor_menu::{Checking::{Detectors, Grammar, Links, Smart}, Permission, decide};
+        let field = self.focused_identity();
+        let typing = self.interaction.as_ref().and_then(|state| state.typing.as_ref()).filter(|typing| Some(typing.identity) == field);
+        let text = typing.map(|typing| (typing.editor.edit.length(), !typing.editor.edit.selection().is_empty()));
+        let (length, selected) = text.unwrap_or_default();
+        let decision = decide(command, true, length, selected);
+        if decision.permission == Permission::Pass || matches!(decision.checking, Grammar | Smart | Links | Detectors) { return Ok(None) }
+        let allowed = matches!(decision.permission, Permission::Allow | Permission::Paste | Permission::Speaking);
+        Ok(Some(allowed && text.is_some() && !self.types_private()))
+    }
+
     pub fn show_edit_menu(&mut self, click: Point, offer: EditOffer, widest_title: f64) {
         let menu = EditMenu::new(click, offer, widest_title, self.surface.viewport, self.surface.right_to_left);
         let state = self.interaction.get_or_insert_with(Box::default);

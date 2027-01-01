@@ -9,7 +9,7 @@ extension Screen {
     private var frontCursor: UInt32? { hoveredChild?.frontCursor ?? hoveredHolders.lazy.compactMap(\.frontCursor).first ?? shownCursor ?? nil }
 
     var tooltip: (text: String, at: CGPoint, palette: Palette)? {
-        if !isUnderMenu, let tip = tooltips.current(in: runtime.root) { return (tip.text, placement.apply(tip.at), painter.palette) }
+        if !isUnderMenu, let tip = tooltips.current() { return (tip.text, placement.apply(tip.at), painter.palette) }
         return underPointer.lazy.filter(isNested).compactMap(\.tooltip).first ?? nested.values.lazy.compactMap(\.tooltip).first
     }
 

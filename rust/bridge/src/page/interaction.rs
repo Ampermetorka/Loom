@@ -361,10 +361,10 @@ pub(super) fn editing(id: u64, live: &mut super::LivePage, args: &[Input<'_>], r
         [Input::List(_), Input::Text(command)] if command.ends_with(':') => {
             let allowed = if let Some(allowed) = live.page.entry_allows(command, &field_rules(TYPING.get())).ok()? {
                 allowed
+            } else if let Some(index) = ["undo:", "redo:", "cut:", "copy:", "paste:", "delete:", "selectAll:"].iter().position(|&name| name == command) {
+                live.page.offered_edits().ok()??[index]
             } else {
-                let offered = live.page.offered_edits().ok()??;
-                let index = ["undo:", "redo:", "cut:", "copy:", "paste:", "delete:", "selectAll:"].iter().position(|&name| name == command)?;
-                offered[index]
+                live.page.offers_writing(command).ok()??
             };
             Some(vec![allowed.into()])
         }
@@ -5353,6 +5353,82 @@ pub(crate) mod tests {
             } else {
                 assert!(bytes.is_empty(), "{source}");
             }
+            assert!(crate::free(id));
+        }
+    }
+
+    #[test]
+    fn only_a_plain_field_offers_the_writing_commands() {
+        use Input::{Int, List, Text};
+        use super::super::queries::query;
+        install_field_host();
+        let writing = ["pasteAsPlainText:", "checkSpelling:", "showGuessPanel:", "uppercaseWord:", "lowercaseWord:", "capitalizeWord:", "startSpeaking:",
+            "lookUpInDictionary:", "orderFrontSubstitutionsPanel:", "replaceTextInSelection:", "toggleContinuousSpellChecking:", "ignoreSpelling:",
+            "stopSpeaking:", "learnSpelling:", "changeSpelling:", "applySpellingGuess:"];
+        for (field, plain) in [
+            (r#"TextField(text: $word)"#, true),
+            (r#"TextField(text: $word).secure()"#, false),
+            (r#"TextField("Word").secretField("secret")"#, false),
+            (r#"TextField(text: $word).contentType("password")"#, false),
+            (r#"CodeField(count: 4, code: $word)"#, false),
+        ] {
+            let id = open(&format!("state word = \"1234\"\nVStack {{ {field} }}"));
+            let [lease, owner] = focused_field(id);
+            let field_id = [Int(id as i64), Int(owner), Int(lease)];
+            for command in writing {
+                let answer = query(id, &[Text("editing"), List(&field_id), Text(command)]);
+                assert_eq!(answer == Some(vec![1]), plain, "{field} {command}");
+            }
+            for command in ["toggleGrammarChecking:", "toggleSmartInsertDelete:", "toggleAutomaticLinkDetection:", "toggleAutomaticDataDetection:", "toggleBoldface:"] {
+                assert_ne!(query(id, &[Text("editing"), List(&field_id), Text(command)]), Some(vec![1]), "{field} {command}");
+            }
+            let menu = String::from_utf8_lossy(&query(id, &[Text("selectionMenu")]).unwrap_or_default()).into_owned();
+            for command in ["pasteAsPlainText:", "lookUpInDictionary:", "showGuessPanel:", "uppercaseWord:", "startSpeaking:"] {
+                assert_eq!(menu.contains(command), plain, "{field} {command} {menu}");
+            }
+            assert!(crate::free(id));
+        }
+    }
+
+    fn focused_field(id: u64) -> [i64; 2] {
+        use Input::{Int, Text};
+        super::super::find::<super::super::PageHandle>(id).unwrap().lock().unwrap().as_mut().unwrap().display_link = true;
+        asked(id, &[Int(16), Int(0)]);
+        asked(id, &[Int(13), Text("5")]);
+        let data = super::super::queries::query(id, &[Text("editing")]).unwrap();
+        [0, 12].map(|start| i64::from_le_bytes(data[start..start + 8].try_into().unwrap()))
+    }
+
+    #[test]
+    fn a_key_entry_keeps_its_answers_to_commands() {
+        use Input::{Int, List, Text};
+        use super::super::queries::query;
+        install_field_host();
+        let id = open(r#"VStack { KeyEntry(text: "12", selection: [0, 0]) }"#);
+        let [lease, owner] = focused_field(id);
+        let field_id = [Int(id as i64), Int(owner), Int(lease)];
+        for (command, allowed) in [("startSpeaking:", 1), ("checkSpelling:", 1), ("pasteAsPlainText:", 1), ("toggleBoldface:", 1), ("copy:", 0)] {
+            assert_eq!(query(id, &[Text("editing"), List(&field_id), Text(command)]), Some(vec![allowed]), "{command}");
+        }
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn the_word_commands_change_the_case_of_the_word_or_the_selection() {
+        use Input::{Int, Text};
+        install_field_host();
+        for (secure, expected) in [("", ["one TWO three", "one two three", "one Two three", "One Two Three"]), (".secure()", ["one two three"; 4])] {
+            let id = open(&format!("state word = \"one two three\"\nTextField(text: $word){secure}"));
+            asked(id, &[Int(16), Int(0)]);
+            asked(id, &[Int(18), Int(5), Int(5)]);
+            let read = || crate::with_page_snapshot(id, |s| s.session.values().text(s.session.state()[0]).unwrap().to_owned()).unwrap();
+            for (command, word) in ["uppercaseWord:", "lowercaseWord:", "capitalizeWord:"].into_iter().zip(expected) {
+                asked(id, &[Int(11), Text(""), Text(command), Int(0)]);
+                assert_eq!(read(), word, "{secure} {command}");
+            }
+            asked(id, &[Int(18), Int(0), Int(13)]);
+            asked(id, &[Int(11), Text(""), Text("capitalizeWord:"), Int(0)]);
+            assert_eq!(read(), expected[3], "{secure}");
             assert!(crate::free(id));
         }
     }

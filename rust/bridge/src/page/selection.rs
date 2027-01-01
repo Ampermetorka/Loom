@@ -589,12 +589,31 @@ impl LivePage {
             self.selected()?;
             EditCommand::EDITING.map(|item| item == EditCommand::Copy)
         };
-        let mut w = Writer(Vec::new());
-        w.count(offered.iter().filter(|&&allow| allow).count())?;
+        let mut rows = Vec::new();
         for ((command, selector), allowed) in EditCommand::EDITING.into_iter().zip(selectors).zip(offered) {
             if !allowed { continue }
-            w.byte(command.opens_group().into())?;
-            w.string(&command.title(|_| None))?;
+            rows.push((command.opens_group(), command.title(|_| None), selector));
+            if command == EditCommand::Paste && self.page.offers_writing("pasteAsPlainText:").ok()? == Some(true) {
+                rows.push((false, "Paste and Match Style".into(), "pasteAsPlainText:"));
+            }
+        }
+        if self.page.offers_writing("lookUpInDictionary:").ok()? == Some(true) {
+            if let Some(first) = rows.first_mut() { first.0 = true }
+            rows.insert(0, (false, "Look Up".into(), "lookUpInDictionary:"));
+        }
+        if self.page.offers_writing("pasteAsPlainText:").ok()? == Some(true) {
+            rows.extend([
+                (true, "Spelling and Grammar".into(), "showGuessPanel:"),
+                (false, "Substitutions".into(), "replaceQuotesInSelection:"),
+                (false, "Transformations".into(), "uppercaseWord:"),
+                (false, "Speech".into(), "startSpeaking:"),
+            ]);
+        }
+        let mut w = Writer(Vec::new());
+        w.count(rows.len())?;
+        for (opens_group, title, selector) in rows {
+            w.byte(opens_group.into())?;
+            w.string(&title)?;
             w.string(selector)?;
         }
         Some(w.0)

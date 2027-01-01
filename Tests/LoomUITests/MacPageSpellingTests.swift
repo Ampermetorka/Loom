@@ -108,8 +108,10 @@ final class MacPageSpellingTests: XCTestCase {
             host.updateNow()
             let event = try XCTUnwrap(NSEvent.mouseEvent(with: .rightMouseDown, location: CGPoint(x: 1, y: 1), modifierFlags: [], timestamp: 0,
                                                          windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
-            let item = try XCTUnwrap(host.menu(for: event)?.items.first { $0.tag == 0 && $0.target === host && $0.state == .on })
-            XCTAssertTrue(NSApplication.shared.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
+            let menu = try XCTUnwrap(host.menu(for: event))
+            let item = try XCTUnwrap(menu.items.compactMap(\.submenu).flatMap(\.items).first { $0.action == NSSelectorFromString("toggleContinuousSpellChecking:") })
+            XCTAssertTrue(host.validateUserInterfaceItem(item) && item.state == .on && !menu.items[0].isSeparatorItem)
+            XCTAssertTrue(NSApplication.shared.sendAction(try XCTUnwrap(item.action), to: host, from: item))
             XCTAssertFalse(switches.isSpelling)
             XCTAssertTrue(switches.isDashes)
         }
