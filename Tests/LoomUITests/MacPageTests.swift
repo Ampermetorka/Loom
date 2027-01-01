@@ -1866,7 +1866,7 @@ final class MacPageTests: XCTestCase, PageEvents {
                     app.view?.rustPage?.prepareSnapshot()
                     window.displayIfNeeded()
                     for scale in [1.0, 2] {
-                        let image = try XCTUnwrap(LoomLayerSnapshot.image(of: try XCTUnwrap(root.layer), native: (scale, LoomRasterSpace.sRGB)))
+                        let image = try XCTUnwrap(LoomLayerSnapshot.image(of: try XCTUnwrap(root.layer), native: (CGFloat(scale), LoomRasterSpace.sRGB)))
                         seen.append(try XCTUnwrap(image.dataProvider?.data as Data?))
                     }
                 }
