@@ -62,6 +62,17 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     package var inputCaptureHint: String?
     var captureHintPill: LoomCaptureHintPill?
     package var routesKeys = false, routesShortcutKeys = false
+    private var storedEffectBudget: LoomEffectBudget?
+    private var focusObservers: [NSObjectProtocol] = []
+    package var effectBudget: LoomEffectBudget? {
+        get { storedEffectBudget ?? (trust == .app ? nil : .plugin) }
+        set {
+            let previous = effectBudget
+            storedEffectBudget = newValue
+            guard effectBudget != previous else { return }
+            syncEffectBudget(redraw: true)
+        }
+    }
     let display: LoomMacDisplay
     private var landed: [LoomPresentationHost] = [], routesFlights = false, presented: (id: String, host: LoomPresentationHost)?
     private var presentedKey: UInt64?, presentedOrigin = CGPoint.zero
@@ -244,10 +255,10 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
                 guard let page = session.handle, let bytes = try? loom_page_element_into(page.id, instance, &unused, 0).bytes() else { return nil }
                 var reader = LoomRustReader(bytes)
                 if resource == .control {
-                    guard bytes.first == NodeKind.particles.rawValue, let tail = reader.splitTail(), let element = reader.hostedLeaf(size: frame.size) else { return nil }
+                    guard bytes.first == NodeKind.particles.rawValue, let tail = reader.splitTail(), let element = reader.hostedLeaf(size: frame.size), let made = LoomHostedEmitter.read(tail) else { return nil }
                     let layer = LoomLayer()
                     layer.bounds.size = frame.size
-                    renderer.applyEmitter(layer, element, LoomHostedEmitter.read(tail)?.emitter)
+                    renderer.applyEmitter(layer, element, effectBudget == nil && made.isSprite ? nil : made.emitter)
                     return layer
                 }
                 if resource == .glass || resource == .glassGroup {
@@ -405,6 +416,37 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         }
     }
 
+    private func sendHostsEmitters() {
+        let budget = effectBudget.map { [$0.emitterSeconds, $0.emitterLifetime, Double($0.emitterParticles)] } ?? []
+        _ = session.handle?.observe([.string("hostsEmitters")] + budget.map(Value.double))
+    }
+
+    @discardableResult
+    package func updatePhysicsBudget(frame: Bool = false) -> Bool {
+        let focused = (!frame && window == nil) || (LoomApplicationFocus.isActive && window?.isKeyWindow == true)
+        return session.setPhysicsBudget(effectBudget, focused: focused, visible: !isHiddenOrHasHiddenAncestor && (window == nil || loomIsVisible))
+    }
+
+    private func syncEffectBudget(redraw: Bool) {
+        let budget = effectBudget
+        renderer.effectBudget = budget
+        let runs = budget?.emitters ?? LoomEffectBudget.plugin.emitters
+        if renderer.emitterGate.runsPerAction != runs {
+            renderer.emitterGate = LoomUserActionGate(runsPerAction: runs)
+        }
+        sendHostsEmitters()
+        if session.document.uses(.physics, .game) { updatePhysicsBudget() }
+        if redraw {
+            shaderGeneration &+= 1
+            resourcesChanged()
+        }
+    }
+
+    private func stopFocusObservers() {
+        focusObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        focusObservers.removeAll()
+    }
+
     private func show(_ document: Document, on page: Page, _ context: LoomUIContext) {
         watchMediaData()
         renderer.glassFactory = context.makeGlass
@@ -444,7 +486,19 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         } else {
             session.actionTimerClock = nil
         }
+        stopFocusObservers()
+        if document.uses(.physics, .game) {
+            for name in LoomApplicationFocus.gained + LoomApplicationFocus.lost {
+                focusObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    guard let self, effectBudget?.continuous != nil else { return }
+                    updatePhysicsBudget()
+                    updateNow()
+                })
+            }
+        }
+        syncEffectBudget(redraw: false)
         session.onPageRetired = { [weak self, weak page] in
+            self?.stopFocusObservers()
             self?.releasePointerLock()
             self?.hideInputCaptureHint()
             self?.setFrames(false)
@@ -502,6 +556,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     deinit {
         ownedPage?.close()
         NotificationCenter.default.removeObserver(self)
+        stopFocusObservers()
         releaseSlots()
         releaseReusableMedia()
         releaseShaders()
@@ -651,6 +706,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         guardTyping()
         refreshInlinePlayback()
         session.stepFollower?.willStep()
+        if effectBudget != nil, session.document.uses(.physics, .game) { updatePhysicsBudget() }
         renderer.setWindowInactive(loomWindowState(LoomMaterialTemplates.isInactiveWindow) ?? false)
         guard renderer.dustFrozen != freezesWindowParticles || session.document.uses(.glassWave) || selectedPageText != nil else { return }
         renderer.dustFrozen = freezesWindowParticles
@@ -705,6 +761,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         if storedFrameClock == nil { session.pauseFrames(for: .infinity) }
         refreshInlinePlayback()
         session.stepFollower?.willStep()
+        if effectBudget != nil, session.document.uses(.physics, .game) { updatePhysicsBudget() }
         onHostHide?()
     }
     package override func viewDidUnhide() {
@@ -715,6 +772,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         LoomShaderTicker.shared.wake()
         refreshInlinePlayback()
         session.stepFollower?.willStep()
+        if effectBudget != nil, session.document.uses(.physics, .game) { updatePhysicsBudget() }
         onHostUnhide?()
     }
     package override func viewDidChangeBackingProperties() {
@@ -790,6 +848,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         else {
             stopFrames = frameClock.add(maxFps: session.document.meta["framesPerSecond"]?.asFiniteDouble ?? 0, untrusted: trust == .untrusted) { [weak self] _ in
                 guard let self else { return }
+                if effectBudget != nil, session.document.uses(.physics, .game), !updatePhysicsBudget(frame: true) { return }
                 if display.advance(to: Date().timeIntervalSince1970 + frameClock.frameTarget - CACurrentMediaTime()) { needsLayout = true }
                 if landing != nil || !scrollFollowers.isEmpty { reportScroll() }
             }
@@ -1053,6 +1112,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         var theme = base
         let appearance = owesAppearance
         let t1 = CACurrentMediaTime()
+        if effectBudget != nil, session.document.uses(.physics, .game), !updatePhysicsBudget() { return }
         let applied = session.render(surface, [], theme: appearance ? (LoomRustSession.colors(theme), LoomWallpaperMode.packet((theme.wallpaper, theme.wallpaperPhase))) : nil, pins: pins?.prepare())
         guard applied, session.handle === handle else {
             return reportFailure(flush: (t1 - t0) * 1000, layout: (CACurrentMediaTime() - t1) * 1000)

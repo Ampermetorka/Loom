@@ -313,6 +313,7 @@ public protocol LoomPageView: LoomDocumentHost, LoomSplitPane, LoomHostFramedCon
     func routeGameKey(_ event: LoomInputEvent, down: Bool)
     var routesKeys: Bool { get set }
     var routesShortcutKeys: Bool { get set }
+    var effectBudget: LoomEffectBudget? { get set }
 }
 
 public extension LoomPageView {

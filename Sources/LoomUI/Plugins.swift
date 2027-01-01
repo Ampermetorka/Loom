@@ -47,6 +47,7 @@ extension LoomRustHandle {
 
 extension LoomMacPageView: LoomSceneHost {
     package func sceneCall(_ name: String, _ args: [Value], _ action: Bool) -> Value? {
+        if action, effectBudget != nil, session.document.uses(.physics, .game), !updatePhysicsBudget() { return nil }
         let answer = session.handle?.sceneCall(name, args, action)
         if action, answer != nil { resourcesChanged() }
         return answer
