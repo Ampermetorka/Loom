@@ -2480,6 +2480,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 ((LoomDisplayLayer *)removed)->_dirty |= LoomDirtyUnpoolable;
             }
             if ([removed isKindOfClass:LoomPinnedLayer.class]) unbindPin(display, (LoomPinnedLayer *)removed);
+            if ([removed isKindOfClass:LoomPinGroup.class]) [display->_pinScrolls removeObject:(LoomPinGroup *)removed];
             recycleRemovedLayer(display, removed);
             return true;
         }
