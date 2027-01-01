@@ -1,3 +1,4 @@
+use super::screen_check::Named;
 use super::shot::{
     HostedShot, PreviewRaster, check_output, output_path, prepare_source, protected_inputs, window_background,
     write_png,
@@ -14,6 +15,7 @@ use loom_code_editor::{
     preview::{Rect, Size},
     sheet::SheetGrid,
 };
+use loom_compiler::Prelude;
 use loom_render::picture_layer::PictureLayer;
 use loom_runtime::model::Frame;
 use loom_strings::characters;
@@ -94,33 +96,59 @@ pub fn command_with_host(
         inputs.extend(variant_file(variant_input).and_then(|file| file.canonicalize().ok()));
         check_output(output, &inputs)?;
     }
-    let candidates = candidates(&variants, &source, scenarios.as_ref(), &[], input::edit)?;
-    let env = &configured.env;
-    let named = target.as_deref().map(super::screen_check::Named::for_preview).transpose()?;
-    let named = named.map(Rc::new);
-    let libraries = match target {
-        Some(ref file) => super::registry(file, env)?,
-        None => std::borrow::Cow::Borrowed(&env.libraries),
-    };
+    let skins = configured.profile.map(|profile| profile.skins).unwrap_or_default();
+    let names: Vec<_> = skins.keys().map(String::as_str).collect();
+    let candidates = candidates(&variants, &source, scenarios.as_ref(), &names, input::edit)?;
+    let beside = || target.as_deref().map(Named::for_preview).transpose();
+    let mut builtin = (configured.env, beside()?.map(Rc::new));
+    let mut looks = HashMap::new();
+    for candidate in &candidates {
+        let Some(folder) = skins.get(&candidate.skin) else { continue };
+        if let Entry::Vacant(entry) = looks.entry(candidate.skin.as_str()) {
+            let folder = files::profile_path(Path::new(parsed.values["--profile"]), folder)?;
+            let mut own = parsed.clone();
+            own.values.remove("--prelude");
+            own.values.insert("--profile", folder.to_str().ok_or("Skin path must be text")?);
+            let mut look = own.environment()?;
+            if let Some(output) = &output {
+                check_output(output, &protected_inputs(None, &own, &look))?;
+            }
+            if look.env.prelude.is_none() {
+                look.env.prelude = Some(Prelude::parse("").map_err(|error| error.to_string())?);
+            }
+            look.env.themes = builtin.0.themes.clone();
+            look.env.strings = builtin.0.strings.clone();
+            look.env.modules = builtin.0.modules.clone();
+            let icons = look.profile.and_then(|profile| profile.icons);
+            entry.insert((look.env, Some(Rc::new(beside()?.unwrap_or_default().wearing(icons)))));
+        }
+    }
+    if let Some(file) = &target {
+        for (env, _) in looks.values_mut().chain([&mut builtin]) {
+            env.libraries = super::registry(file, env)?.into_owned();
+        }
+    }
     let mut remaining = PIXEL_BUDGET;
     let mut tiles = Vec::with_capacity(candidates.len());
     let mut pictures = Vec::with_capacity(candidates.len());
     let mut entries = Vec::with_capacity(candidates.len());
     let mut pages = HashMap::new();
     let [light, dark] = [false, true].map(|is_dark| {
-        let palette = super::drive::theme::preview_palette(&env.themes, is_dark);
+        let palette = super::drive::theme::preview_palette(&builtin.0.themes, is_dark);
         let background = window_background(&palette, is_dark);
         (palette, background)
     });
     for candidate in &candidates {
-        let page = match pages.entry(candidate.source.as_str()) {
+        let skin = candidate.skin.as_str();
+        let (env, named) = looks.get(skin).unwrap_or(&builtin);
+        let page = match pages.entry((skin, candidate.source.as_str())) {
             Entry::Occupied(entry) => entry.into_mut(),
             Entry::Vacant(entry) => {
                 let mut page = prepare_source(
                     target.as_deref(),
                     &candidate.source,
                     env,
-                    &libraries,
+                    &env.libraries,
                     false,
                 )?;
                 page.simulate_mocks = true;
@@ -140,7 +168,7 @@ pub fn command_with_host(
             Some(background),
             Some(palette.clone()),
         );
-        shot.pictures = named.as_ref().map(|named| named.source());
+        shot.pictures = named.as_ref().map(Named::source);
         let raster = capture(shot)?;
         let tile = Tile::from_layer(&raster.pixels)?;
         remaining = remaining
@@ -162,8 +190,10 @@ pub fn command_with_host(
     }
     let layout = SheetLayout::new(&tiles).ok_or("Empty sheet")?;
     let labels = raster_labels(&entries, &layout, &mut capture)?;
-    if let (Some(output), Some(named)) = (&output, named) {
-        check_output(output, &named.preview_inputs())?;
+    if let Some(output) = &output {
+        for named in looks.values().chain([&builtin]).filter_map(|(_, named)| named.as_ref()) {
+            check_output(output, &named.preview_inputs())?;
+        }
     }
     let png = sheet::compose(&layout, &pictures, &labels)?;
     let image = if let Some(output) = output {

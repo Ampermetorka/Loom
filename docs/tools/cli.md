@@ -126,7 +126,9 @@ A desktop-tools build of `loom-tools` can put several variants on one labeled PN
 loom-tools previews screen.loom '[{"label":"Comparison","theme":"both"}]' sheet.png --json
 ```
 
-Variant fields include `label`, `scenario`, `theme`, `width`, `height`, `scale`, and `edits`. Each variant starts from the original source. The JSON report gives the sheet path and size and compares every tile with the first. The desktop CLI uses the base profile for `builtin`. It has no named skins supplied by an embedded host, so `all` yields the base profile.
+Variant fields include `label`, `skin`, `scenario`, `theme`, `width`, `height`, `scale`, and `edits`. Each variant starts from the original source. The JSON report gives the sheet path and size and compares every tile with the first.
+
+`"skin":"builtin"` is the profile itself, with the icons beside the page. The `skins` object of its `profile.json` names other looks, as in `{"amber": "skins/amber"}`. Each is a folder inside the profile with an exported profile of its own. A skin brings its prelude, libraries and icons. It never takes a prelude or icons from beside the page. The modules, the theme with its images and the strings stay those of the project, and `--prelude` changes only `builtin`. `"skin":"all"` draws `builtin` and every named skin. `export-profile` doesn't copy `skins`.
 
 A screenshot batch requires unique PNG names on the destination volume. If a scenario named `checkout-dark` would share a filename with the automatic dark shot for `checkout`, rename one of the scenarios. The command reports the conflict before writing screenshots.
 

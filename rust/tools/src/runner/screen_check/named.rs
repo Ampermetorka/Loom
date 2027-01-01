@@ -135,6 +135,11 @@ impl Named {
         Ok(named)
     }
 
+    pub(in crate::runner) fn wearing(mut self, icons: Option<Table>) -> Self {
+        self.icons = icons.map_or(Icons::None, Icons::Set);
+        self
+    }
+
     pub(in crate::runner) fn preview_inputs(&self) -> Vec<PathBuf> {
         self.preview_inputs.as_ref().map_or_else(Vec::new, |paths| paths.borrow().iter().cloned().collect())
     }

@@ -145,6 +145,7 @@ mod tests {
             contracts,
             libraries: Vec::new(),
             theme_directory: None,
+            skins: Default::default(),
         };
         assert_eq!(
             component(Some(&profile), "Badge").unwrap(),

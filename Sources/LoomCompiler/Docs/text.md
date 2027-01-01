@@ -50,9 +50,15 @@ Tags that aren't four ASCII letters or digits are ignored, and a list with no va
 
 `selectable()` lets the user select the text (drag, double click for a word, triple click for a paragraph) and copy it with Cmd+C; `selectable("all")` selects the whole text on a double click.
 
-`selectable("page")` joins the text to one selection of the page: a drag runs over every text of the page that says so, in reading order, and Shift with the left or right arrow moves the end of the selection by one letter, also into the next text. The copy has a line break between two texts. The selection stays when a text, the width or the theme changes, as long as the selected letters and all letters on one side of them are the same; otherwise it is cleared. Texts with `preventsCapture()` are left out.
+`selectable("page")` joins the text to one selection of the page: a drag runs over every text of the page that says so, in reading order, and Shift with the left or right arrow moves the end of the selection by one letter, also into the next text.
+
+The copy has a line break between two texts. The selection stays when a text, the width or the theme changes, as long as the selected letters and all letters on one side of them are the same; otherwise it is cleared. Texts with `preventsCapture()` are left out.
 
 `selectable("never")` is for a protected text: it can't be selected, and a right click on it, also on one of its links, opens the menu of its row instead of the text menu with Copy.
+
+**Text selection.** On a direct page, pressing a button with `.preservesTextSelectionOnPress("date")` keeps a selection in text with `.id("date")`. Other selections clear as usual.
+
+**Text menu.** With `.selectionOnlyTextMenu()` the text menu of the app is about the selection in that text or the word under the pointer. Beside the words it gets an empty text instead of all of it.
 
 Letters under a closed spoiler are never copied, in any selectable text.
 

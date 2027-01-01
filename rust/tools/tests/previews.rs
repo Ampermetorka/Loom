@@ -2,7 +2,7 @@
 use loom_render::{Frame, picture_layer::PictureLayer};
 use loom_runtime::{
     display::{Effect, Step},
-    host::{NamedPicture, PictureSource},
+    host::{NamedPicture, PictureSource, TextStyles},
     layout::{
         box_model::Size,
         engine::TextAnswer,
@@ -19,6 +19,7 @@ use loom_tools::{
     },
     scenario::Scenarios,
 };
+use loom_vectors::table;
 use std::{fs, io::Write, path::Path};
 
 mod support;
@@ -875,4 +876,119 @@ fn previews_show_animated_views_at_rest() {
         },
     );
     assert_eq!(drawn, [None, Some(0.5), None]);
+}
+
+#[derive(Default)]
+struct Skinned {
+    texts: Vec<String>,
+    icons: Vec<Option<(Vec<u8>, bool)>>,
+    fonts: Vec<f64>,
+}
+
+impl TextHost for Skinned {
+    fn text(&mut self, item: TextItem<'_>, _: f64) -> TextAnswer {
+        self.texts.push(item.text.to_owned());
+        TextAnswer { size: Size { width: 40., height: 16. }, reusable: true }
+    }
+    fn image(&mut self, _: &str) -> Size {
+        Size::default()
+    }
+    fn set_text_styles(&mut self, styles: Option<&TextStyles>) {
+        self.fonts.extend(styles.map(|styles| styles["body"].0));
+    }
+    fn set_pictures(&mut self, pictures: Option<PictureSource>) {
+        if let Some(find) = pictures {
+            self.icons.push(find("bell").map(|icon| match icon {
+                NamedPicture::Vector(bytes, look) => (bytes.to_vec(), look.is_template),
+                _ => panic!("the icon is not a drawing"),
+            }));
+        }
+    }
+}
+
+fn skinned(target: &str, folder: &Path, variants: &str, output: &str, more: &[&str]) -> Result<(Vec<String>, Skinned), String> {
+    let at = |name: &str| folder.join(name).to_string_lossy().into_owned();
+    let mut args = vec![target.to_owned(), variants.into(), at(output), "--profile".into(), at(""), "--repo".into(), at("")];
+    args.extend(more.iter().map(|word| word.to_string()));
+    let mut host = Skinned::default();
+    let report = command_with_host(&args, |shot| {
+        shot.preview_raster(&mut host, |_, _| {
+            PictureLayer::covering(Frame { width: 40., height: 40., ..Frame::default() }).map_err(|error| format!("{error:?}"))
+        })
+    })?;
+    host.texts.retain(|text| text.starts_with("Look"));
+    host.texts.dedup();
+    host.icons.dedup();
+    let report = json::parse(&report).unwrap();
+    let labels = report.field("variants").as_list().unwrap().iter();
+    Ok((labels.map(|row| row.string("label").unwrap().split(" · ").next().unwrap().to_owned()).collect(), host))
+}
+
+#[test]
+fn each_skin_is_drawn_with_its_own_profile() {
+    let folder = support::Folder::new();
+    let svg = |side: u8| format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><path d="M0 0H{side}V8H0Z"/></svg>"#);
+    let icon = |side: u8| loom_svg::compile(&svg(side), &loom_svg::Limits::APP).unwrap().vector.encoded().to_vec();
+    fs::create_dir(folder.join("theme")).unwrap();
+    fs::write(folder.join("theme/themes.json"), r#"{"Day":{"isDark":false,"colors":{},"fonts":{"body":[40,"regular"]}}}"#).unwrap();
+    fs::create_dir(folder.join("icons")).unwrap();
+    fs::write(folder.join("icons/bell.svg"), svg(2)).unwrap();
+    for (path, look, side) in [("", "Look app", 0), ("skins/amber", "Look amber", 4), ("skins/zinc", "Look zinc", 6)] {
+        let path = folder.join(path);
+        fs::create_dir_all(&path).unwrap();
+        let skins = r#","contracts":"contracts.json","tooling":{"themeDirectory":"theme"},"modules":{"shop:card":"card.loom"},"skins":{"zinc":"skins/zinc","amber":"skins/amber"}"#;
+        let extra = if side == 0 { skins } else { r#","icons":"icons.lvt""# };
+        fs::write(path.join("profile.json"), format!(r#"{{"name":"Shop","libraries":[],"prelude":"prelude.loom"{extra}}}"#)).unwrap();
+        fs::write(path.join("prelude.loom"), format!("component Badge() {{ Text(\"{look}\") }}\n")).unwrap();
+        if side > 0 {
+            let picture = icon(side);
+            let entry = table::Entry { name: "bell", picture: &picture, scaling: table::Scaling::Vector };
+            fs::write(path.join("icons.lvt"), table::encode(&[entry]).unwrap()).unwrap();
+        }
+    }
+    fs::write(
+        folder.join("contracts.json"),
+        r#"{"Badge":{"family":"test","version":1,"summary":"Badge","parameters":[],"sample":""}}"#,
+    )
+    .unwrap();
+    let page = folder.join("page.loom");
+    fs::write(folder.join("card.loom"), "export component Card() { Badge() }\n").unwrap();
+    fs::write(&page, "import card from \"shop:card\"\ncard.Card()").unwrap();
+    let page = page.to_str().unwrap();
+
+    for (target, first) in [(page, Some((icon(2), false))), ("@Badge", None)] {
+        let (labels, host) = skinned(target, &folder, r#"[{"skin":"all"}]"#, "sheet.png", &[]).unwrap();
+        assert_eq!(labels, ["builtin", "amber", "zinc"]);
+        assert_eq!(host.texts, ["Look app", "Look amber", "Look zinc"]);
+        assert_eq!(host.fonts, [40.; 3]);
+        let icons: Vec<_> = host.icons.into_iter().flatten().collect();
+        let skins = [(icon(4), true), (icon(6), true)];
+        assert_eq!(icons, first.into_iter().chain(skins).collect::<Vec<_>>());
+    }
+
+    let other = folder.join("other.loom");
+    fs::write(&other, "component Badge() { Text(\"Look other\") }\n").unwrap();
+    let (_, host) = skinned(page, &folder, r#"[{"skin":"all"}]"#, "sheet.png", &["--prelude", other.to_str().unwrap()]).unwrap();
+    assert_eq!(host.texts, ["Look other", "Look amber", "Look zinc"]);
+
+    let plain = folder.join("plain.loom");
+    fs::write(&plain, "Badge()").unwrap();
+    let (labels, host) = skinned(plain.to_str().unwrap(), &folder.join("skins/amber"), r#"[{"skin":"all"}]"#, "sheet.png", &[]).unwrap();
+    assert_eq!((labels, host.texts), (vec!["builtin".to_owned()], vec!["Look amber".to_owned()]));
+    assert_eq!(host.icons.into_iter().flatten().collect::<Vec<_>>(), [(icon(2), false)]);
+
+    fs::remove_dir_all(folder.join("skins/amber")).unwrap();
+    let (labels, host) = skinned(page, &folder, r#"[{"skin":"zinc"}]"#, "sheet.png", &[]).unwrap();
+    assert_eq!((labels, host.texts), (vec!["zinc".to_owned()], vec!["Look zinc".to_owned()]));
+
+    fs::write(folder.join("skins/zinc/profile.json"), r#"{"name":"Shop","libraries":[]}"#).unwrap();
+    let missing = skinned(plain.to_str().unwrap(), &folder, r#"[{"skin":"zinc"}]"#, "sheet.png", &[]).err().unwrap();
+    assert!(missing.contains("Badge"), "{missing}");
+
+    let prelude = folder.join("skins/zinc/prelude.png");
+    fs::rename(folder.join("skins/zinc/prelude.loom"), &prelude).unwrap();
+    fs::write(folder.join("skins/zinc/profile.json"), r#"{"name":"Shop","libraries":[],"prelude":"prelude.png"}"#).unwrap();
+    let refused = skinned(page, &folder, r#"[{"skin":"zinc"}]"#, "skins/zinc/prelude.png", &[]).err().unwrap();
+    assert!(refused.ends_with("would overwrite an input file"), "{refused}");
+    assert!(fs::read_to_string(prelude).unwrap().contains("Look zinc"));
 }

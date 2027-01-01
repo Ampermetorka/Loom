@@ -18,6 +18,7 @@ pub struct Profile {
     pub contracts: crate::catalog::Catalog,
     pub libraries: Vec<Library>,
     pub theme_directory: Option<String>,
+    pub skins: BTreeMap<String, String>,
 }
 
 pub(crate) fn module_source(path: &Path) -> Result<String, String> {
@@ -111,6 +112,15 @@ impl Profile {
                 module_paths.insert(name.to_string(), path);
             }
         }
+        let mut skins = BTreeMap::new();
+        if value.field("skins") != &Value::Null {
+            for (name, path) in value.field("skins").as_record().ok_or("profile skins must be an object")?.iter() {
+                if matches!(&**name, "builtin" | "all") {
+                    return Err(format!("a skin can't be named {name}"));
+                }
+                skins.insert(name.to_string(), path.as_str().ok_or("skin path must be text")?.to_owned());
+            }
+        }
         let contracts = text("contracts")?
             .map(|raw| crate::catalog::load(&resolve(raw)?))
             .transpose()?
@@ -143,6 +153,7 @@ impl Profile {
             modules,
             module_paths,
             theme_directory,
+            skins,
         })
     }
 

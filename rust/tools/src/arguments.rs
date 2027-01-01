@@ -11,7 +11,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Arguments<'a> {
     pub words: Vec<&'a str>,
     pub values: BTreeMap<&'a str, &'a str>,

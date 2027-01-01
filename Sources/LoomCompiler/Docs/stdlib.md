@@ -95,6 +95,28 @@ copy with a `?` and an open tail with `*` or `+`. Groups can nest up to 16 level
 Collection functions share the normal expression
 budget, and string results are limited to 1 MiB.
 
+### haptic
+
+`import haptic`, then call it from an action. `haptic.tap(kind)` plays one Force Touch trackpad tap: `"generic"` (the default), `"alignment"` (a snap into place) or `"levelChange"` (a step to a new level, the strongest).
+`haptic.tap(kind, "drawCompleted")` waits for the window's next display pass, so the tap lands with the frame that shows the change.
+`haptic.pattern(steps)` plays a rhythm: strings are taps, numbers are pauses in milliseconds (taps stay at least 20 ms apart), and a new pattern replaces the one playing.
+
+```loom
+import haptic
+state level = 1
+VStack(spacing: 8) {
+    Text("Level \(level)")
+    Button("Level up") { level += 1; haptic.tap("levelChange") }
+    Button("Combo") { haptic.pattern(["generic", 60, "generic", 120, "levelChange"]) }
+}
+```
+
+Taps supplement visible feedback. They require a finger on a Force Touch trackpad and do nothing on a mouse or a Mac without one.
+Nothing plays while the view is hidden, occluded or minimised or the app is in the background.
+Untrusted and user documents (Telegram add-ons) feel it only as the result of a user action: within 2 s of a click, key or command the view handled, so an awaited reply or an `on arrive` right after the click still counts.
+They get at most 4 calls per action, 8 taps a second and patterns of 8 taps within 1 s. App documents have no action rule, 30 taps a second and patterns of 16 taps within 2 s.
+Hosts apply add-on rules with `view.hapticBudget = .plugin`. Tests substitute a recording `LoomHaptics.performer`.
+
 ## Locale and localization
 
 ```loom

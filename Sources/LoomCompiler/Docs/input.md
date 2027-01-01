@@ -154,10 +154,6 @@ Drags, presses, pinches and rotations that start over such a control leave track
 A disabled control without onTap does not count; a disabled view with onTap, a text field, a scroll view or a list still does.
 Without the modifier, the handler claims the gesture regardless of what draws above it.
 
-**Text selection.** On a direct page, pressing a button with `.preservesTextSelectionOnPress("date")` keeps a selection in text with `.id("date")`. Other selections clear as usual.
-
-**Text menu.** With `.selectionOnlyTextMenu()` the text menu of the app is about the selection in that text or the word under the pointer. Beside the words it gets an empty text instead of all of it.
-
 ### takesFocus
 
 `takesFocus(false)` keeps a click on the view from making the `LoomView` first responder, preserving focus in a text field elsewhere. A control above the view still takes focus if clicked.
@@ -264,28 +260,6 @@ A swipe that starts farther in pages the `Pager`; while a row with `edge` is ope
 ### cursor
 
 `cursor("pointingHand")`: the pointer shape over the view: `arrow`, `pointingHand`, `iBeam`, `crosshair`, `openHand`, `closedHand`, `resizeLeftRight`, `resizeUpDown`, `operationNotAllowed`, `dragCopy`, `contextualMenu` and the other `NSCursor` names. The deepest view with a cursor wins.
-
-### haptic
-
-`import haptic`, then call it from an action. `haptic.tap(kind)` plays one Force Touch trackpad tap: `"generic"` (the default), `"alignment"` (a snap into place) or `"levelChange"` (a step to a new level, the strongest).
-`haptic.tap(kind, "drawCompleted")` waits for the window's next display pass, so the tap lands with the frame that shows the change.
-`haptic.pattern(steps)` plays a rhythm: strings are taps, numbers are pauses in milliseconds (taps stay at least 20 ms apart), and a new pattern replaces the one playing.
-
-```loom
-import haptic
-state level = 1
-VStack(spacing: 8) {
-    Text("Level \(level)")
-    Button("Level up") { level += 1; haptic.tap("levelChange") }
-    Button("Combo") { haptic.pattern(["generic", 60, "generic", 120, "levelChange"]) }
-}
-```
-
-Taps supplement visible feedback. They require a finger on a Force Touch trackpad and do nothing on a mouse or a Mac without one.
-Nothing plays while the view is hidden, occluded or minimised or the app is in the background.
-Untrusted and user documents (Telegram add-ons) feel it only as the result of a user action: within 2 s of a click, key or command the view handled, so an awaited reply or an `on arrive` right after the click still counts.
-They get at most 4 calls per action, 8 taps a second and patterns of 8 taps within 1 s. App documents have no action rule, 30 taps a second and patterns of 16 taps within 2 s.
-Hosts apply add-on rules with `view.hapticBudget = .plugin`. Tests substitute a recording `LoomHaptics.performer`.
 
 ## Keys
 
