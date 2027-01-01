@@ -187,6 +187,42 @@ fn a_display_tick_measures_what_it_brings_in() {
 }
 
 #[test]
+fn what_a_display_tick_writes_reaches_the_host_with_the_next_render() {
+    use crate::mac_display::{open_with_controls, slide_tests::accept};
+    let document = motion_tests::test_document(r#"import time
+        state ms = 0 from time.frame(0, 0, true, true)
+        state pokes = 0
+        on change(name) { if name == "ms" && ms > 200 { emit("late") } }
+        on poke() { pokes = pokes + 1 }
+        Rect().frame(width: 10, height: 10)"#);
+    let page = host::tests::hosted_document(&document, 1);
+    let display = open_with_controls(true).id;
+    let show = |now| crate::border::loom_ca_present(display, page, 2., 0, Some(accept), now);
+    let told = |args: &[Vec<u8>]| ask(page, args).unwrap().windows(4).filter(|value| *value == b"late").count();
+    let render = |now| {
+        let surface = list(&[int(300), int(300), num(now), int(1), int(2), int(1 << 25), int(0), int(1)]);
+        told(&[text("render"), surface, list(&[])])
+    };
+    assert_eq!(render(0.), 0);
+    for now in [0., 0.1, 0.15] {
+        assert_ne!(show(now), 8, "{now}");
+    }
+    assert_eq!(show(0.5), 8);
+    assert_eq!(show(0.6), 8);
+    assert_eq!(render(0.5), 1);
+    let poke = [text("send"), vec![0], list(&[int(1), text("poke"), list(&[])])];
+    let pointer = |event: &[Vec<u8>]| [text("pointer"), list(event), num(5.), num(5.), int(0), num(1.), vec![1], num(3.), num(0.)];
+    let hover = pointer(&[int(2), num(5.), num(5.), vec![0], vec![1]]);
+    let wheel = pointer(&[int(3), num(5.), num(5.), num(0.), num(-5.), int(0), int(0), vec![2], int(0), vec![2], num(0.), num(-5.), int(1), num(0.9)]);
+    for (now, between) in [(0.7, &poke[..]), (0.8, &hover[..]), (0.9, &wheel[..])] {
+        assert_eq!(show(now), 8, "{now}");
+        assert_eq!(told(between) + render(now), 1, "{now}");
+    }
+    assert!(crate::free(page));
+    assert!(crate::free(display));
+}
+
+#[test]
 fn flat_tabs_do_not_enable_the_switch_lens() {
     for (flags, raised) in [(0, false), (2048, false), (1048576, true), (1048576 | 2048, true)] {
         let settings = [200, 100, 0, 1, 1, flags, 0, 0].map(Input::Int);

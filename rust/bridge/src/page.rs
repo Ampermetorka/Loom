@@ -3610,10 +3610,12 @@ pub(crate) fn advance_display(id: u64, now: f64) -> Option<bool> {
     let live = guard.as_mut()?;
     let snap = live.page.snapshot().ok()?;
     if !live.display_link || !snap.layout.follows(snap.session) { return None }
-    if snap.layout.asks_for_more() || live.page.owes_document_events(now) { return Some(false) }
+    if live.page.holds_effects() || snap.layout.asks_for_more() || live.page.owes_document_events(now) { return Some(false) }
     tick(live, now, Output::Advance)?;
     audio::follow(live);
-    Some(true)
+    let owes = !live.page.session().effects().is_empty();
+    live.page.hold_effects(owes);
+    Some(!owes)
 }
 
 fn tick(live: &mut LivePage, now: f64, output: Output) -> Option<Option<Vec<u8>>> {

@@ -566,7 +566,7 @@ pub struct Session<'a> {
     appeared: Option<(u64, u64, usize, usize)>,
     compact_at: usize,
     settled: settle::Settled,
-    projecting: bool,
+    pub(crate) projecting: bool,
     telling: bool,
     projects_changes: bool,
     pub(crate) batches_activations: bool,

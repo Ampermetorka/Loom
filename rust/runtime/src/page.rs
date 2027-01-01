@@ -803,6 +803,14 @@ impl<'doc> Page<'doc> {
         self.cancelled_row_move.take() == Some((list, from, to))
     }
 
+    pub fn holds_effects(&self) -> bool {
+        self.session.projecting
+    }
+
+    pub fn hold_effects(&mut self, holds: bool) {
+        self.session.projecting = holds;
+    }
+
     pub fn keep_measured_changes(&mut self, keeps: bool) {
         self.session.keeps_measured = keeps;
     }
