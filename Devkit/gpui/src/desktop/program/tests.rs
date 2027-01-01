@@ -1375,6 +1375,117 @@ fn an_inner_page_is_drawn_inside_the_padding_of_its_slot() {
 }
 
 #[test]
+fn a_page_shows_its_tooltip_and_loses_it_as_in_swift() {
+    let source = r##"
+        state text = ""
+        on key(name) {}
+        on fieldKey(id, key) {}
+        ZStack(alignment: .bottomLeading) {
+            HStack(spacing: 0) {
+                Rect().fill("#ff0000").frame(width: 150, height: 160).tooltip("Left")
+                Rect().fill("#ff0000").frame(width: 150, height: 160).tooltip("Right")
+            }
+            TextField("Name", text: $text).id("name").frame(width: 100, height: 40)
+        }
+    "##;
+    for (case, seen) in [(0, [true, false]), (1, [false; 2]), (2, [false; 2]), (3, [false; 2]), (4, [false; 2]), (5, [false; 2]), (6, [false, true]), (7, [false, true])] {
+        let (_, picture) = film(source, [300., 160.], |index, page| {
+            match index {
+                0 => mouse_at(page, 60., 50., false),
+                1 => page.wait(if case == 1 { 0.5 } else { 2. }),
+                3 if case == 2 => page.input(PlatformInput::MouseExited(MouseExitEvent { position: at(-5., 50.), pressed_button: None, modifiers: Modifiers::default() })),
+                3 if case == 3 || case == 6 => press(page, "down"),
+                3 if case == 4 => page.input(PlatformInput::Scroll(gpui::ScrollEvent { position: at(60., 50.), delta: gpui::ScrollDelta::Pixels(at(0., -10.)), ..Default::default() })),
+                3 if case == 5 => click(page, 60., 50.),
+                4 if case == 6 => mouse_at(page, 210., 50., false),
+                5 if case == 6 => page.wait(2.),
+                3 if case == 7 => click(page, 50., 140.),
+                4 if case == 7 => press(page, "down"),
+                5 if case == 7 => mouse_at(page, 210., 50., false),
+                6 if case == 7 => page.wait(2.),
+                _ => return index < 8,
+            }
+            true
+        });
+        assert_eq!([64, 214].map(|x| color(&picture, [x, 80]) != "red"), seen, "{case}");
+    }
+}
+
+#[test]
+fn a_window_wakes_for_a_tooltip_only_until_it_is_gone() {
+    let options = Options { trust: loom_compiler::Trust::App, prelude: None, libraries: &Libraries::standard(), resolver: None, source_id: None, lints: false, pixels: false };
+    let compiled = |source| loom_compiler::compile(source, &options).unwrap().document.encoded().unwrap();
+    let outer = compiled(r#"Media("inner").frame(width: 200, height: 100)"#);
+    let plain = compiled("Rect().fillWidth().fillHeight()");
+    let tipped = compiled(r#"Rect().fillWidth().fillHeight().tooltip("Word")"#);
+    let _guard = exclusive();
+    let environment = || Environment::new(&[], &[]).unwrap();
+    for (inner, has_tip) in [(None, false), (None, true), (Some(&plain), false), (Some(&tipped), true)] {
+        let bytes = match (inner, has_tip) { (Some(_), _) => &outer, (None, true) => &tipped, (None, false) => &plain };
+        let document = Document {
+            bytes, trust: Trust::App, is_dark: false, is_right_to_left: false, background: None, glass: None,
+            state: &[], functions: &[], environment: environment(), pictures: Rc::new(|_| None),
+            models: Vec::new(), sounds: None, fonts: None, menu: None, is_fixture: false, checks_words: false,
+        };
+        let _shown = Shown;
+        let page = Page::start(document, [200., 100.], 1., false, Box::new(Told(Heard::default()))).unwrap();
+        if let Some(inner) = inner {
+            let within = Within { bytes: inner, trust: Trust::App, state: &[], functions: &[], environment: environment(), passes_through: false };
+            page.embed("inner", within, Inner(Heard::default(), "inner")).unwrap();
+        }
+        show(&page);
+        let mut woken = Vec::new();
+        window::capture([200., 100.], 1., hooks(), |index| {
+            match index {
+                0 => mouse_at(&page, 50., 50., false),
+                2..5 => {
+                    assert!(!window::wake_is_asked(), "{index}");
+                    page.wait([0., 2., 20.][index as usize - 2]);
+                    page.frame([200., 100.], 1., page.0.view.get().now);
+                    woken.push(window::wake_is_asked());
+                }
+                _ => return index < 5,
+            }
+            true
+        }).unwrap().unwrap();
+        assert_eq!(woken, [has_tip, has_tip, false], "{}", inner.is_some());
+    }
+}
+
+#[test]
+fn an_inner_pages_tooltip_is_drawn_over_the_window_at_the_pointer() {
+    let source = r##"
+        state shown = true
+        ZStack(alignment: .topLeading) {
+            Rect().fill("#0000ff").fillWidth().fillHeight()
+            if shown { Media("inner").frame(width: 100, height: 60).padding(10).margin(leading: 40, top: 20) }
+        }.fillWidth().fillHeight()
+    "##;
+    let inner = r##"Rect().fill("#ff0000").fillWidth().fillHeight().tooltip("Inside the inner page")"##;
+    let bytes = loom_compiler::compile(inner, &Options {
+        trust: loom_compiler::Trust::App, prelude: None, libraries: &Libraries::standard(), resolver: None, source_id: None, lints: false, pixels: false,
+    }).unwrap().document.encoded().unwrap();
+    for (case, seen) in [(0, "green"), (1, "blue"), (2, "blue"), (3, "blue")] {
+        let (_, picture) = film(source, [300., 160.], |index, page| {
+            match index {
+                0 => {
+                    let environment = Environment::new(&[], &[]).unwrap().with_palette([("tooltip", [0., 1., 0., 1.])]).unwrap();
+                    let document = Within { bytes: &bytes, trust: Trust::App, state: &[], functions: &[], environment, passes_through: false };
+                    page.embed("inner", document, Inner(Heard::default(), "inner")).unwrap();
+                }
+                1 => mouse_at(page, 120., 50., false),
+                2 => page.wait(if case == 1 { 0.5 } else { 2. }),
+                4 if case == 2 => mouse_at(page, 10., 10., false),
+                4 if case == 3 => assert!(page.set("shown", Input::Bool(false))),
+                _ => return index < 7,
+            }
+            true
+        });
+        assert_eq!([color(&picture, [124, 80]), color(&picture, [200, 72])], [seen; 2], "{case}");
+    }
+}
+
+#[test]
 fn a_wheel_over_an_inner_page_scrolls_it_and_then_the_outer_one() {
     let source = r##"
         ScrollView {

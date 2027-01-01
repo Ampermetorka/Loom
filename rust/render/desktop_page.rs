@@ -32,6 +32,7 @@ pub(super) mod desktop_edit_menu;
 pub(super) mod desktop_tooltip;
 #[path = "desktop_protection.rs"]
 mod protection;
+use desktop_tooltip::LiveTooltip;
 use crate::desktop::window::loom_host_active;
 use super::{Error, Presenter, Revision, Scene, Surface, TableRange, desktop_field, faded, resources};
 use loom_render::{Frame, clip::RoundedRect, geometry::Edges,
@@ -626,7 +627,7 @@ impl NativePage {
         Self::prepare_slots(&mut self.slots, &mut self.slot_samplings, &mut self.exits, &mut self.resources.departing_pictures, &mut self.resources.departing_before, &mut self.pictures, &mut self.players, snapshot, missing, |_, _| false)?;
         Self::play_effects(&mut self.players, &mut self.pictures, &mut self.resources.departing_pictures, snapshot, self.redacting);
         Self::play_reels(&self.media, &mut self.players, &mut self.resources.text, snapshot);
-        self.prepare_overlays(snapshot).map_err(|error| format!("menus and tooltip: {error:?}"))?;
+        self.prepare_overlays(snapshot, None).map_err(|error| format!("menus and tooltip: {error:?}"))?;
         Ok(self.resources.scene(
             snapshot,
             Prepared {
@@ -639,11 +640,12 @@ impl NativePage {
         ).with_scene_generation(self.generation()))
     }
 
-    fn prepare_overlays(&mut self, snapshot: &Snapshot<'_, '_>) -> Result<(), Error> {
+    fn prepare_overlays(&mut self, snapshot: &Snapshot<'_, '_>, inner: Option<LiveTooltip<'_>>) -> Result<(), Error> {
         if self.redacting { return Ok(()); }
         let snapshot = &protection::snapshot(snapshot, self.public.as_ref());
         self.edit_menus.prepare(&mut self.resources.edit_menus, &mut self.paragraphs, snapshot)?;
-        self.tooltip.prepare(&mut self.resources.tooltip, &mut self.paragraphs, snapshot)
+        let tip = LiveTooltip::from_snapshot(snapshot).or(inner);
+        self.tooltip.prepare_live(&mut self.resources.tooltip, &mut self.paragraphs, tip)
     }
 
     pub(super) fn plays(&self) -> bool {
@@ -1966,6 +1968,35 @@ impl DesktopPage {
         true
     }
 
+    fn inner_tip(&self, handle: u64, root: &Snapshot<'_, '_>) -> Option<(String, LiveTooltip<'static>)> {
+        if self.root.public.is_some() { return None; }
+        self.children.iter().enumerate().rev().find_map(|(mut index, (name, id, page))| {
+            if page.media_only || page.redacting || page.presentation.is_some() { return None; }
+            let (text, mut tip) = loom_bridge::with_page_snapshot(*id, |s| {
+                let s = protection::snapshot(&s, tip_filter(page, &s)?);
+                let tip = LiveTooltip::from_snapshot(&s)?;
+                Some((tip.text.to_owned(), LiveTooltip { text: "", ..tip }))
+            })??;
+            let mut key = child_key(name, handle);
+            loop {
+                let corner = if key.0 == handle {
+                    slot_corner(root, key.1, &self.root.attached)?
+                } else {
+                    let (above, (_, parent, holder)) = self.children.iter().enumerate().skip(index + 1).find(|(_, child)| child.1 == key.0)?;
+                    index = above;
+                    loom_bridge::with_page_snapshot(*parent, |s| {
+                        slot_corner(&protection::snapshot(&s, tip_filter(holder, &s)?), key.1, &holder.attached)
+                    })??
+                };
+                tip.at = Point { x: tip.at.x + corner.x, y: tip.at.y + corner.y };
+                if key.0 == handle { break; }
+                key = child_key(&self.children[index].0, handle);
+            }
+            tip.viewport = root.viewport;
+            Some((text, tip))
+        })
+    }
+
     pub(crate) fn draw(&mut self, handle: u64, surface: Surface) -> Result<(), Error> {
         if self.empty.len() != self.empty_used {
             self.invalidate_slots();
@@ -2020,8 +2051,8 @@ impl DesktopPage {
             if hides >> planes::BELOW & 1 == 0 && self.root.asks_at(stamp.1) {
                 self.last = None;
             }
+            let mut tipped = false;
             if self.last == Some(stamp)
-                && self.root.tooltip.is_current(&snapshot)
                 && self.root.edit_menus.is_current(&snapshot)
                 && !self.root.scenes.refining()
                 && !self.root.scenes.assets_changed()
@@ -2029,8 +2060,16 @@ impl DesktopPage {
                 && self.root.players.waits(active)
                 && self.children.iter().enumerate().all(|(i, (_, id, page))| {
                     !self.active_children.has(i)
-                        || loom_bridge::with_page_snapshot(*id, |s| page.current(&s, window_active(&s, false))) == Some(true)
+                        || loom_bridge::with_page_snapshot(*id, |s| {
+                            tipped |= s.tooltip.is_some();
+                            page.current(&s, window_active(&s, false))
+                        }) == Some(true)
                 })
+                && {
+                    let inner = (tipped && snapshot.tooltip.is_none()).then(|| self.inner_tip(handle, &snapshot)).flatten();
+                    let inner = inner.as_ref().map(|(text, tip)| LiveTooltip { text, ..*tip });
+                    self.root.tooltip.matches(LiveTooltip::from_snapshot(&snapshot).or(inner))
+                }
             {
                 self.pending = self.presenter.scene.as_ref().map(Scene::now);
                 return Ok(());
@@ -2066,7 +2105,8 @@ impl DesktopPage {
                         || raised.iter().any(|slot| slot.0 == name)
                 })?;
                 self.protected_history |= self.root.unprotected.is_none() || self.used != 0;
-                self.root.prepare_overlays(&snapshot)?;
+                let inner = snapshot.tooltip.is_none().then(|| self.inner_tip(handle, &snapshot)).flatten();
+                self.root.prepare_overlays(&snapshot, inner.as_ref().map(|(text, tip)| LiveTooltip { text, ..*tip }))?;
                 self.ready = Some(stamp.1);
                 self.others.iter_mut().for_each(|other| other.1 = None);
             }
@@ -2470,6 +2510,22 @@ fn raised_key(key: &str) -> Option<(u64, usize, &str)> {
     let (part, source) = rest.split_once(':')?;
     let part = part.parse().ok()?;
     (1..32).contains(&part).then_some((child.parse().ok()?, part, source))
+}
+
+fn tip_filter<'a>(page: &'a NativePage, s: &Snapshot<'_, '_>) -> Option<Option<&'a loom_render::runtime::Display>> {
+    if page.resources.text.revision() == Some(s.into()) {
+        return (!page.guarded).then_some(page.public.as_ref());
+    }
+    let now = protection::inspect(s, page.empty_secret_host || s.layout.fields.empty_secret_host).ok()?;
+    (!now.guarded && now.public.is_none()).then_some(None)
+}
+
+fn slot_corner(snapshot: &Snapshot<'_, '_>, name: &str, attached: &std::collections::HashSet<u64>) -> Option<Point> {
+    let paint = PagePaint::new(snapshot.session);
+    let (layer, _) = paint.presented_media(snapshot.layout, snapshot.display).filter_map(Result::ok)
+        .find(|(layer, slot)| slot.source == name && !attached.contains(&snapshot.layout.identity(layer.element).0))?;
+    let (frame, _) = PagePaint::media_geometry(snapshot.layout, &layer).ok()?;
+    Some(Point { x: frame.x, y: frame.y })
 }
 
 fn child_key(key: &str, root: u64) -> (u64, &str) {
@@ -3329,6 +3385,109 @@ mod tests {
             assert_eq!(page.root.reported.len(), 0);
             assert_eq!(page.presenter.scene.as_ref().unwrap().items().len(), count);
             for page in children.into_iter().chain([root]) { assert!(loom_bridge::loom_bridge_free(page)); }
+        }
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn a_window_draws_the_tooltip_of_a_page_inside_a_page_at_the_sum_of_both_slot_corners() {
+        use crate::desktop::window::tests::page_config;
+        use loom_render::runtime::{PageInput, TimedInput, Tap};
+        let _guard = exclusive();
+        crate::desktop::text::tests::install_bundled();
+        let open = |source: &str| {
+            let options = loom_compiler::Options {
+                trust: loom_compiler::Trust::App, prelude: None, libraries: &loom_compiler::libraries::Libraries::standard(),
+                resolver: None, source_id: None, lints: false, pixels: false,
+            };
+            let document = loom_compiler::compile(source, &options).unwrap().document.encoded().unwrap();
+            let config = page_config(1., 0, &[]);
+            let id = loom_bridge::loom_page_open(document.as_ptr(), document.len(), 2, config.as_ptr(), config.len()).id;
+            loom_bridge::with_page(id, |page| page.set_keeps_tooltip(true)).unwrap();
+            id
+        };
+        let hover = |handle, x, y| loom_bridge::with_page(handle, |page| {
+            let surface = PageSurface { viewport: Size { width: 200., height: 100. }, ..window() };
+            let mut host = DesktopMeasurer::new(1.);
+            let input = TimedInput { time: 0., event: PageInput::Hover { point: Point { x, y }, leave_local: None, content_changed: false } };
+            page.step_inputs(&[], &[input], surface, &mut host, |_, _, _| Tap::default()).unwrap();
+            page.step(&[], &[], PageSurface { now: 2., ..surface }, &mut host).unwrap();
+        }).unwrap();
+        let root = open(r#"ZStack(alignment: .topLeading) { Media("inner").frame(width: 150, height: 80).margin(leading: 20, top: 10) }.frame(width: 200, height: 100)"#);
+        let child = open(r#"ZStack(alignment: .topLeading) { Media("deeper").frame(width: 100, height: 40).margin(leading: 5, top: 7) }.frame(width: 200, height: 100).tooltip("Near")"#);
+        let leaf = open(r#"Rect().frame(width: 200, height: 100).tooltip("Deep")"#);
+        hover(leaf, 3., 4.);
+        let mut pages = DesktopPages::default();
+        let mut drawn = |holds_leaf: bool| {
+            pages.frame();
+            pages.begin_at(0.);
+            if holds_leaf { assert!(pages.child(&format!("\u{1f}{child}:deeper"), leaf, 0, false)); }
+            assert!(pages.child(&format!("\u{1f}{root}:inner"), child, 0, false));
+            pages.draw(root, Surface { width: 200., height: 100., scale: 1., effects: false }).unwrap();
+            pages.last().unwrap().root.resources.tooltip.as_ref().map(|tip| {
+                let frame = tip.list().quads[0].shape.frame;
+                [frame.x, frame.y]
+            })
+        };
+        assert_eq!([drawn(true), drawn(true)], [Some([28., 41.]); 2]);
+        hover(child, 50., 30.);
+        assert_eq!(drawn(true), Some([70., 60.]));
+        assert_eq!(drawn(false), Some([70., 60.]));
+        for page in [leaf, child, root] { assert!(loom_bridge::loom_bridge_free(page)); }
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn a_window_draws_no_tooltip_in_the_update_that_makes_an_inner_page_secret_or_guarded() {
+        use crate::desktop::window::tests::page_config;
+        use loom_bridge::{Input, commands};
+        use loom_render::runtime::{PageInput, TimedInput, Tap};
+        let _guard = exclusive();
+        crate::desktop::text::tests::install_bundled();
+        let open = |source: &str| {
+            let options = loom_compiler::Options {
+                trust: loom_compiler::Trust::App, prelude: None, libraries: &loom_compiler::libraries::Libraries::standard(),
+                resolver: None, source_id: None, lints: false, pixels: false,
+            };
+            let document = loom_compiler::compile(source, &options).unwrap().document.encoded().unwrap();
+            let config = page_config(1., 0, &[]);
+            let id = loom_bridge::loom_page_open(document.as_ptr(), document.len(), 2, config.as_ptr(), config.len()).id;
+            loom_bridge::with_page(id, |page| page.set_keeps_tooltip(true)).unwrap();
+            id
+        };
+        let step = |handle, hover: Option<Point>| loom_bridge::with_page(handle, |page| {
+            let surface = PageSurface { viewport: Size { width: 200., height: 100. }, now: 2., ..window() };
+            let mut host = DesktopMeasurer::new(1.);
+            if let Some(point) = hover {
+                let input = TimedInput { time: 0., event: PageInput::Hover { point, leave_local: None, content_changed: false } };
+                page.step_inputs(&[], &[input], PageSurface { now: 0., ..surface }, &mut host, |_, _, _| Tap::default()).unwrap();
+            }
+            page.step(&[], &[], surface, &mut host).unwrap();
+        }).unwrap();
+        for lock in [r#"Text("x").secretText("word")"#, r#"Rect().frame(width: 1, height: 1).preventsCapture()"#] {
+            for held in [false, true] {
+                let page = |body: &str| open(&format!("state locked = false\nZStack(alignment: .topLeading) {{ {body} if locked {{ {lock} }} }}.frame(width: 200, height: 100)"));
+                let root = open(r#"ZStack { Media("inner").frame(width: 150, height: 80) }.frame(width: 200, height: 100)"#);
+                let leaf = page(r#"Rect().frame(width: 100, height: 40).tooltip(locked ? "New" : "Old")"#);
+                let holder = held.then(|| page(r#"Media("deeper").frame(width: 100, height: 40)"#));
+                step(leaf, Some(Point { x: 50., y: 20. }));
+                let mut pages = DesktopPages::default();
+                let mut drawn = || {
+                    pages.frame();
+                    pages.begin_at(0.);
+                    if let Some(holder) = holder { assert!(pages.child(&format!("\u{1f}{holder}:deeper"), leaf, 0, false)); }
+                    assert!(pages.child(&format!("\u{1f}{root}:inner"), holder.unwrap_or(leaf), 0, false));
+                    pages.draw(root, Surface { width: 200., height: 100., scale: 1., effects: false }).unwrap();
+                    pages.last().unwrap().root.resources.tooltip.is_some()
+                };
+                let before = [drawn(), drawn()];
+                let locked = holder.unwrap_or(leaf);
+                let set = [Input::Int(commands::SET), Input::Int(0), Input::Bool(true)];
+                loom_bridge::command_page(locked, &[Input::Text("send"), Input::Double(2.), Input::List(&set), Input::Bool(false)]).unwrap();
+                step(locked, None);
+                assert_eq!((before, drawn()), ([true; 2], false), "{held} {lock}");
+                for page in [Some(leaf), holder, Some(root)].into_iter().flatten() { assert!(loom_bridge::loom_bridge_free(page)); }
+            }
         }
     }
 

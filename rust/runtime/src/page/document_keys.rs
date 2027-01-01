@@ -114,9 +114,9 @@ impl Page<'_> {
         Ok(field_id(&self.session, instance)?.map(str::to_owned))
     }
 
-    fn dismiss_tooltips(&mut self) {
-        if let Some(state) = &mut self.interaction {
-            state.controls.tips = None;
+    pub fn dismiss_tooltips(&mut self) {
+        if let Some(tips) = self.interaction.as_mut().and_then(|state| state.controls.tips.as_mut()) {
+            tips.dismiss();
         }
     }
 

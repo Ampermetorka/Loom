@@ -249,6 +249,7 @@ impl Page {
             popup: RefCell::default(),
             is_inner,
         }));
+        page.with(|page| page.set_keeps_tooltip(true));
         page.tick();
         page.command(&[Input::Text("projectChanges"), Input::List(&[])]);
         page.command(&[Input::Text("resume")]);
@@ -552,6 +553,10 @@ impl Page {
         self.read(|page| page.session.next_deadline()).flatten().unwrap_or(f64::INFINITY)
     }
 
+    fn tip_due(&self) -> f64 {
+        self.with(|page| page.tooltip_due()).flatten().unwrap_or(f64::INFINITY)
+    }
+
     fn load_more(&self) {
         let Some(wanted) = self.ask(&[Input::Text("loadMore")]) else { return };
         let mut wanted = input::Reader(&wanted);
@@ -625,9 +630,9 @@ impl Page {
             self.0.id, size[0], size[1], scale, 0., 0., 1., 1., false, background, c"".into(), 0., 0., 0, 0, 0,
         );
         let within = inner.iter().flat_map(|(_, page)| {
-            page.0.timers.borrow().iter().map(|timer| timer.at).chain([page.deadline(), page.hold()]).collect::<Vec<_>>()
+            page.0.timers.borrow().iter().map(|timer| timer.at).chain([page.deadline(), page.hold(), page.tip_due()]).collect::<Vec<_>>()
         });
-        let soonest = self.0.timers.borrow().iter().map(|timer| timer.at).chain(within).fold(self.deadline().min(self.hold()).min(self.show_popup()).min(self.describe()), f64::min);
+        let soonest = self.0.timers.borrow().iter().map(|timer| timer.at).chain(within).fold(self.deadline().min(self.hold()).min(self.tip_due()).min(self.show_popup()).min(self.describe()), f64::min);
         if !view.is_capturing {
             window::loom_host_wake((soonest - now).max(0.));
         }

@@ -4155,6 +4155,10 @@ impl<'doc> Page<'doc> {
         self.tips()?.current(|id| view.tooltip_for_identity(id).map(|(text, _)| text))
     }
 
+    pub fn tooltip_due(&self) -> Option<f64> {
+        self.tips()?.next_due()
+    }
+
     fn tips(&self) -> Option<&crate::controls::tooltip::TooltipState> {
         self.interaction.as_ref()?.controls.tips.as_ref()
     }

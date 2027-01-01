@@ -684,6 +684,16 @@ impl Page {
     }
 
     pub(super) fn key(&self, name: &str, modifiers: u32) {
+        for page in self.tree() {
+            let was_shown = page.with(|page| {
+                let was_shown = page.tooltip().is_some();
+                page.dismiss_tooltips();
+                was_shown
+            });
+            if was_shown == Some(true) {
+                window::loom_host_redraw();
+            }
+        }
         if self.has_popup() {
             return self.press_popup_key(name, modifiers);
         }

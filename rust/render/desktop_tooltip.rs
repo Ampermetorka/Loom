@@ -34,7 +34,7 @@ pub(super) struct Tooltip {
 }
 
 impl<'a> LiveTooltip<'a> {
-    fn from_snapshot(snapshot: &Snapshot<'a, '_>) -> Option<Self> {
+    pub(super) fn from_snapshot(snapshot: &Snapshot<'a, '_>) -> Option<Self> {
         let tip = snapshot.tooltip.filter(|tip| !tip.text.is_empty())?;
         let theme = &snapshot.layout.theme;
         let color = |token, other| packed(theme.color_or(Ink::NONE, token, other), 1.);
@@ -66,20 +66,7 @@ impl Tooltip {
         self.generation
     }
 
-    pub fn is_current(&self, snapshot: &Snapshot<'_, '_>) -> bool {
-        self.matches(LiveTooltip::from_snapshot(snapshot))
-    }
-
-    pub fn prepare(
-        &mut self,
-        drawing: &mut Option<TooltipDrawing>,
-        paragraphs: &mut Paragraphs,
-        snapshot: &Snapshot<'_, '_>,
-    ) -> Result<(), Error> {
-        self.prepare_live(drawing, paragraphs, LiveTooltip::from_snapshot(snapshot))
-    }
-
-    fn matches(&self, tip: Option<LiveTooltip<'_>>) -> bool {
+    pub(super) fn matches(&self, tip: Option<LiveTooltip<'_>>) -> bool {
         self.shown.as_ref().map(|(text, key)| (text.as_str(), *key)) == tip.map(LiveTooltip::key)
     }
 
