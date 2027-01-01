@@ -17,8 +17,10 @@ enum Usage {
     Design,
     Transition,
     Justify,
+    ContentMode,
 }
 
+const CONTENT_MODES: &[&str] = &["fit", "fill", "stretch", "center"];
 const TIMINGS: &[&str] = &["linear", "easeIn", "easeOut", "easeInOut", "default"];
 const CURVES: &[&str] =
     &["linear", "easeIn", "easeOut", "easeInOut", "default", "spring", "smooth", "bouncy", "snappy", "interactive"];
@@ -272,6 +274,20 @@ impl Usage {
             )),
             Self::Cursor | Self::Blend | Self::Truncation | Self::Design => self.unknown(text),
             Self::Transition => Self::unknown_transition(text),
+            Self::ContentMode
+                if matches!(text, "fit" | "aspect" | "fill" | "aspectFill" | "stretch" | "resize" | "center" | "original")
+                    || ["slice", "nine", "viewport"].iter().any(|prefix| text.starts_with(prefix)) =>
+            {
+                None
+            }
+            Self::ContentMode => {
+                let hint = match text {
+                    "cover" => " (did you mean fill?)".into(),
+                    "contain" => " (did you mean fit?)".into(),
+                    _ => advice(text, CONTENT_MODES),
+                };
+                Some(format!("doesn't know the mode \"{text}\" and fits the content, as \"fit\" does{hint}"))
+            }
         }
     }
 }
@@ -388,6 +404,7 @@ impl Codegen<'_> {
             PropKey::FontDesign => Some(Usage::Design),
             PropKey::Transition => Some(Usage::Transition),
             PropKey::Justify => Some(Usage::Justify),
+            PropKey::ContentMode => Some(Usage::ContentMode),
             _ => None,
         };
         if let Some(usage) = usage {
