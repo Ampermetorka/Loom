@@ -3177,6 +3177,46 @@ fn direct_scroll_thumb_matches_the_styled_track_and_releases_hover() {
 }
 
 #[test]
+fn a_direct_scroll_bar_changes_its_width_under_the_pointer_in_a_movement() {
+    let page = PointerPage::at_size(r#"ScrollView { Rect().fill(.accent).frame(width: 90, height: 400) }.fillWidth().fillHeight()"#, 0, [100, 80], 1., (1 << 24) | (1 << 25));
+    motion_tests::hosted(page.0);
+    let bar = |now: f64| {
+        super::advance_display(page.0, now);
+        crate::mac_display::painted_scroll_bar(page.0).expect("a scroll bar")
+    };
+    let keys = |rows: &[Vec<f64>], path: f64, start: f64| -> Vec<Vec<f64>> {
+        let first = rows.iter().position(|row| row[..2] == [7., path]).expect("the width jumps");
+        assert_eq!(rows[first][3..5], [start, 0.15]);
+        rows[first + 1..].iter().take_while(|row| row[0] != 7.).cloned().collect()
+    };
+    let turn = |rows: &[Vec<f64>], start: f64| -> [[f64; 2]; 3] {
+        let [moved, corners] = [5., 18.].map(|path| {
+            let keys = keys(rows, path, start);
+            [keys[0][2], keys[1][2]]
+        });
+        let sizes = keys(rows, 20., start);
+        assert_eq!(sizes[1][4], sizes[3][4]);
+        [[sizes[1][3], sizes[3][3]], moved, corners]
+    };
+    page.send_at(3, [30., 40.], &[int(0), num(-60.), int(0), int(0), vec![2], int(0), vec![1]], 2.);
+    let (rest, rows) = bar(2.);
+    assert!(rows.iter().all(|row| row[0] != 7. || row[1] == 0.));
+    page.send_at(2, [96., 16.], &[vec![0], vec![1]], 2.5);
+    let (wide, rows) = bar(2.5);
+    assert_eq!((rest[2], wide[2], rest[0] + rest[2]), (3., 7., wide[0] + wide[2]));
+    assert_eq!(turn(&rows, 2.5), [[3., 7.], [4., 0.], [1.5, 3.5]]);
+    page.send_at(2, [97., 16.], &[vec![0], vec![1]], 2.9);
+    assert_eq!(bar(2.9), (wide, rows), "a move along the bar starts nothing");
+    page.send_at(2, [30., 40.], &[vec![0], vec![1]], 3.);
+    let (narrow, rows) = bar(3.);
+    assert_eq!(narrow[2], 3.);
+    assert_eq!(turn(&rows, 3.), [[7., 3.], [-4., 0.], [3.5, 1.5]]);
+    page.send_at(2, [96., 16.], &[vec![0], vec![1]], 3.05);
+    let [[from, to], [moved, _], _] = turn(&bar(3.05).1, 3.05);
+    assert!((from - 5.0466).abs() < 0.001 && to == 7. && moved == to - from, "a third of the way back: {from} {moved}");
+}
+
+#[test]
 fn hosted_scroll_bar_drags_use_the_displayed_thumb_at_each_scale() {
     for (native, backing, offset) in [
         (true, 1, 61.132075471698116),

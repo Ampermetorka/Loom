@@ -69,6 +69,20 @@ pub(super) fn thumb(s: &Snapshot<'_, '_>, cmd: &Command, operands: impl FnOnce()
                               8., 0., 1., 0., 0., 1., 1.,
                               8., 1., 0., 0., 0., 1., 1.]);
     }
+    if let Some(([start, duration], from)) = s.layout.scroller_turn(cmd.element) {
+        node.style.flags |= 512;
+        let [_, _, width, height] = node.style.frame;
+        for (path, from, to) in [(5., width - from, 0.), (18., from / 2., knob.radii[0])] {
+            node.operands.extend([7., path, 2., start, duration, 0., 1.,
+                                  8., 0., from, 0., 0., 0.58, 1.,
+                                  8., 1., to, 0., 0., 0.58, 1.]);
+        }
+        node.operands.extend([7., 20., 2., start, duration, 0., 1.,
+                              8., 0., 1., 0., 0., 0.58, 1.,
+                              0., 0., 0., from, height, 0., 0.,
+                              8., 1., 1., 0., 0., 0.58, 1.,
+                              0., 0., 0., width, height, 0., 0.]);
+    }
     Some(node)
 }
 

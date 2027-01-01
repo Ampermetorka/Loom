@@ -577,6 +577,15 @@ pub(crate) fn painted_tracks(page: u64) -> Vec<u32> {
     paths
 }
 
+#[cfg(test)]
+pub(crate) fn painted_scroll_bar(page: u64) -> Option<([f64; 4], Vec<Vec<f64>>)> {
+    let mut presenter = Presenter::default();
+    let tree = with_page_snapshot(page, |s| presenter.collect(s, 2., &mut None)).flatten().expect("a painted page");
+    let (at, _) = tree.places.iter().enumerate().find(|(_, (key, _))| key.1 & !PROTECTED == SCROLL_THUMB)?;
+    let node = &tree.nodes[at].1;
+    Some((node.style.frame, node.operands.chunks(7).map(<[f64]>::to_vec).collect()))
+}
+
 /// The sideways shifts of the groups that the page paints moved.
 #[cfg(test)]
 pub(crate) fn painted_shifts(page: u64) -> Vec<f64> {

@@ -9,10 +9,12 @@ use crate::layout::tree::Kind;
 use crate::model::{Frame, Value};
 use crate::session::Session;
 use crate::values::Result;
+use loom_motion::Curve;
 
 const HOLD: f64 = 1.0;
 const FADE: f64 = 0.3;
 const SHADE: f64 = 0.35;
+const TURN: f64 = 0.15;
 
 mod key {
     pub const INDICATORS: u16 = 236;
@@ -25,6 +27,13 @@ struct Shown {
     insets: [f64; 2],
     left: Option<f64>,
     style: Option<Indicator>,
+    turn: Option<Turn>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Turn {
+    from: f64,
+    start: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -84,6 +93,13 @@ impl Shown {
     }
 }
 
+impl Turn {
+    fn width(self, to: f64, now: f64) -> f64 {
+        let curve = Curve::named("easeOut", TURN, 0.);
+        self.from + (to - self.from) * curve.progress(now - self.start)
+    }
+}
+
 impl Scrollers {
     pub fn shows(&self) -> bool {
         !self.hosted && self.shown.iter().flatten().any(|bar| bar.strength(self.now) > 0.)
@@ -98,6 +114,32 @@ impl PageLayout {
         let (hold, fade) = bar.timing();
         Some((shell, color, bar.left.map(|at| [at + hold, fade])))
     }
+
+    pub fn scroller_turn(&self, element: u32) -> Option<([f64; 2], f64)> {
+        let Turn { from, start } = self.shown_scroller(element)?.turn?;
+        Some(([start, TURN], from))
+    }
+
+    fn scroller_width(&self, shown: Shown) -> f64 {
+        let expanded = shown.left.is_none();
+        match (shown.style, self.layout.tree.n(shown.element).kind == Kind::TokenField) {
+            (Some(style), _) => if expanded { style.expanded } else { style.width },
+            (None, false) => if expanded { Scroller::HOVER_WIDTH } else { Scroller::WIDTH },
+            (None, true) => if expanded { Scroller::TOKENS_HOVER_WIDTH } else { Scroller::TOKENS_WIDTH },
+        }
+    }
+
+    fn bar_turn(&self, bar: Shown, now: f64) -> Option<Turn> {
+        if !self.scrollers.hosted { return None; }
+        let before = self.shown_scroller(bar.element).or(bar.left.is_none().then_some(Shown { left: Some(now), turn: None, ..bar }))?;
+        if before.left.is_none() == bar.left.is_none() {
+            return before.turn.filter(|turn| now - turn.start < TURN);
+        }
+        let width = self.scroller_width(before);
+        let from = before.turn.map_or(width, |turn| turn.width(width, now));
+        Some(Turn { from, start: now })
+    }
+
     pub(crate) fn scroller_scale(&self) -> f64 {
         if self.native_loops { self.layout.scale.max(1.) } else { 0. }
     }
@@ -112,12 +154,12 @@ impl PageLayout {
             for (shown, (id, left)) in shown.iter_mut().zip(asked).filter_map(|(shown, asked)| Some((shown, asked?))) {
                 let Some(element) = self.live(id).filter(|&e| matches!(self.layout.tree.n(e).kind, Kind::Scroll | Kind::TokenField)) else { continue };
                 let style = self.scrollers.style.filter(|_| self.layout.tree.n(element).kind == Kind::Scroll);
-                let bar = Shown { element, insets: [0.; 2], left, style };
+                let bar = Shown { element, insets: [0.; 2], left, style, turn: None };
                 if bar.strength(time) <= 0. {
                     bars.scrolled = None;
                     continue;
                 }
-                *shown = self.scroller_insets(session, element)?.map(|insets| Shown { insets, ..bar });
+                *shown = self.scroller_insets(session, element)?.map(|insets| Shown { insets, turn: self.bar_turn(bar, time), ..bar });
             }
         }
         self.passes += u64::from(!self.scrollers.hosted && shown != self.scrollers.shown);
@@ -156,18 +198,8 @@ impl PageLayout {
         let bar = Scroller::over(&position, insets, margin)?;
         let age = shown.left.map(|left| self.scrollers.now - left);
         let expanded = age.is_none();
-        let width = match (holds_tokens, expanded) {
-            (false, false) => Scroller::WIDTH,
-            (false, true) => Scroller::HOVER_WIDTH,
-            (true, false) => Scroller::TOKENS_WIDTH,
-            (true, true) => Scroller::TOKENS_HOVER_WIDTH,
-        };
-        let (width, inset, radius) = if let Some(style) = shown.style {
-            let width = if expanded { style.expanded } else { style.width };
-            (width, style.inset, Scroller::radius(width, expanded, style.radius))
-        } else {
-            (width, Scroller::INSET, width / 2.)
-        };
+        let width = self.scroller_width(shown);
+        let (inset, radius) = shown.style.map_or((Scroller::INSET, width / 2.), |style| (style.inset, Scroller::radius(width, expanded, style.radius)));
         let (y, height) = bar.knob(position.value, self.scroller_scale());
         let knob = Frame {
             x: frame.x + frame.width - inset - width,
