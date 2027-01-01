@@ -1,5 +1,5 @@
 use super::{PointerPage, ask, int, list, motion_tests, num, text};
-use crate::{border::loom_ca_present, mac_display::{COLLECTED, open_with_controls, slide_tests::{keep_layers, layers_on_page}}, page::{PageHandle, media_slots::RECORDS, queries}};
+use crate::{border::loom_ca_present, mac_display::{COLLECTED, open_with_controls, slide_tests::{keep_layers, layers_on_page}}, page::{PageHandle, media_slots::{ORDERS, RECORDS}, queries}};
 use loom_runtime::{layout::tree::Kind, model::SlotId, session::{Event, Input}};
 use std::collections::HashMap;
 
@@ -31,13 +31,18 @@ struct View {
     context: usize,
     now: f64,
     cursor: i64,
+    controls: bool,
 }
 
 impl View {
     fn open(source: &str, context: usize) -> Self {
+        Self::hosting(source, context, false)
+    }
+
+    fn hosting(source: &str, context: usize, controls: bool) -> Self {
         let page = PointerPage::at_size(source, 0, SIZE, 1000., FLAGS);
         motion_tests::hosted(page.0);
-        let mut view = Self { page, display: open_with_controls(true).id, context, now: 1000., cursor: 0 };
+        let mut view = Self { page, display: open_with_controls(true).id, context, now: 1000., cursor: 0, controls };
         view.render();
         view
     }
@@ -52,7 +57,7 @@ impl View {
 
     fn slots(&mut self) {
         let kinds = [Input::Int(Kind::Media as i64)];
-        let sent = queries::query(self.page.0, &[Input::Text("mediaSlots"), Input::List(&kinds), Input::Int(self.cursor), Input::Bool(false), Input::List(&[]), Input::Bool(false), Input::List(&[])]).unwrap();
+        let sent = queries::query(self.page.0, &[Input::Text("mediaSlots"), Input::List(&kinds), Input::Int(self.cursor), Input::Bool(self.controls), Input::List(&[]), Input::Bool(false), Input::List(&[])]).unwrap();
         self.cursor = i64::from_le_bytes(sent[..8].try_into().unwrap());
     }
 
@@ -176,6 +181,33 @@ fn a_scroll_writes_no_records_of_hosted_views_that_only_moved() {
         }
     }
     assert!(written * 4 < all, "{written} of {all} records written");
+}
+
+#[test]
+fn a_scroll_keeps_the_order_of_the_views_of_an_app_that_hosts_its_controls() {
+    let rows = ROWS.replace(r#".transition("fade|fade")"#, "");
+    let (mut view, mut twin) = (View::hosting(&rows, 980, true), View::hosting(&rows, 981, true));
+    let mut walks = 0;
+    for frame in 0..60 {
+        if frame % 20 == 19 {
+            for view in [&mut view, &mut twin] { view.set(2, Input::Int(frame / 10)); }
+        }
+        let momentum = if frame == 0 { 1 } else { 4 };
+        ORDERS.set(0);
+        view.wheel(-20., momentum);
+        walks += ORDERS.replace(0);
+        twin.cursor = 0;
+        twin.wheel(-20., momentum);
+        assert_eq!(ORDERS.get(), 1, "frame {frame}");
+        let ((records, places), (known, wanted)) = (view.records(), twin.records());
+        assert_eq!(places, wanted, "frame {frame}");
+        let known: HashMap<u64, Vec<u8>> = known.into_iter().collect();
+        assert_eq!(records.len(), known.len(), "frame {frame}");
+        for (id, record) in records {
+            assert!(is_same_record([&record, &known[&id]], [view.page.0, twin.page.0]), "frame {frame}: the record of {id} differs");
+        }
+    }
+    assert!(walks <= 15, "{walks} walks in 60 frames");
 }
 
 #[test]

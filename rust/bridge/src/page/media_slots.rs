@@ -475,6 +475,8 @@ pub(super) fn requested(kinds: &[Input<'_>]) -> Option<[bool; 256]> {
 }
 
 fn ordered(page: &mut Page<'_>, kinds: &[Input<'_>], controls: bool, shields: bool) -> Option<Vec<u32>> {
+    #[cfg(test)]
+    ORDERS.set(ORDERS.get() + 1);
     let mut wanted = requested(kinds)?;
     if !controls { wanted[Kind::TextField as usize] = true; }
     let snapshot = page.snapshot().ok()?;
@@ -550,7 +552,7 @@ pub(super) struct Changes {
     scratch: Vec<u8>,
     keys: std::collections::HashMap<u64, Key>,
     mark: Option<ScrollMark>,
-    asked: (Vec<i64>, std::collections::HashSet<u64>),
+    asked: (Vec<i64>, std::collections::HashSet<u64>, [bool; 2]),
     order: Vec<(u32, Spot)>,
 }
 
@@ -701,7 +703,7 @@ impl HostedView {
 type Reads = std::collections::HashMap<(ActionId, usize), bool>;
 
 #[cfg(test)]
-thread_local! { pub(super) static RECORDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+thread_local! { pub(super) static RECORDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; pub(super) static ORDERS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 
 impl Changes {
     #[cfg(test)]
@@ -713,8 +715,8 @@ impl Changes {
         let still: std::collections::HashSet<_> = still.iter().filter_map(|id| if let Input::Int(id) = id { Some(*id as u64) } else { None }).collect();
         let reset = since != self.cursor;
         let follows = !controls && !apart && !shields && presented.is_empty();
-        let asked = (kinds.iter().filter_map(|kind| if let Input::Int(kind) = kind { Some(*kind) } else { None }).collect(), still);
-        let distance = self.mark.as_ref().filter(|_| !reset && follows && self.asked == asked).and_then(|mark| page.snapshot().ok()?.scrolled_since(mark));
+        let asked = (kinds.iter().filter_map(|kind| if let Input::Int(kind) = kind { Some(*kind) } else { None }).collect(), still, [controls, shields]);
+        let distance = self.mark.as_ref().filter(|_| !reset && !apart && self.asked == asked).and_then(|mark| page.snapshot().ok()?.scrolled_since(mark));
         self.asked = asked;
         let mut spots = std::mem::take(&mut self.order);
         let order = if distance.is_some() { spots.iter().map(|(at, _)| (*at, Key::default())).collect() }
@@ -722,8 +724,8 @@ impl Changes {
             else { ordered(page, kinds, controls, shields)?.into_iter().map(|at| (at, Key::default())).collect() };
         if distance.is_none() { spots.clear(); }
         let snapshot = page.snapshot().ok()?;
-        self.mark = if follows { snapshot.scroll_mark() } else { None };
-        let scroll = self.mark.as_ref().map(|mark| mark.scroll);
+        self.mark = if apart { None } else { snapshot.scroll_mark() };
+        let scroll = self.mark.as_ref().filter(|_| follows).map(|mark| mark.scroll);
         let instances = snapshot.session.instances();
         let mut live = std::collections::HashSet::with_capacity(order.len());
         let mut ids = Vec::with_capacity(order.len());
@@ -731,7 +733,7 @@ impl Changes {
             let id = instances.get(at as usize)?.identity.0;
             if !live.insert(id) { return None }
             ids.push(id);
-            if let Some(distance) = distance && let Some((_, Spot::Rides(_, Some(paced)))) = spots.get_mut(rank) {
+            if follows && let Some(distance) = distance && let Some((_, Spot::Rides(_, Some(paced)))) = spots.get_mut(rank) {
                 paced.rect.top -= distance;
                 paced.rect.bottom -= distance;
                 let held = self.playback.decide(snapshot.layout, id, paced, || false).map_or(paced.held, |plays| !plays);
@@ -751,7 +753,7 @@ impl Changes {
         let (mut total, mut ridden) = (0usize, 0u32);
         for ((rank, (at, key)), id) in order.into_iter().enumerate().zip(ids) {
             if apart && !reset && self.keys.get(&id) == Some(&key) { continue }
-            if let Some(distance) = distance && let Some((_, spot)) = spots.get_mut(rank).filter(|(_, spot)| !matches!(spot, Spot::Changes)) {
+            if follows && let Some(distance) = distance && let Some((_, spot)) = spots.get_mut(rank).filter(|(_, spot)| !matches!(spot, Spot::Changes)) {
                 if let Spot::Rides(sides, paced) = &*spot && let turned = paced.as_ref().filter(|paced| paced.turned) && (turned.is_some() || distance != 0.) {
                     let record = self.records.get_mut(&id)?;
                     for &at in sides {
@@ -778,7 +780,8 @@ impl Changes {
             let Placed { frame, spot } = record(page, now, at, controls, apart, self.asked.1.contains(&id), scroll, hosted_views.as_mut().map(|(all, source)| (&mut **all, *source, !self.records.contains_key(&id))), presented, &mut self.reads, Some(&mut self.playback), &mut scratch)?;
             let rode = self.records.get_mut(&id).filter(|_| !reset).and_then(|before| rode(before, &scratch.0, &spot, w));
             ridden += u32::from(rode.is_some());
-            if distance.is_some() { spots[rank] = (at, spot); } else if follows { spots.push((at, spot)); }
+            let spot = if follows { spot } else { Spot::Changes };
+            if distance.is_some() { spots[rank] = (at, spot); } else if !apart { spots.push((at, spot)); }
             if rode.is_some() { continue }
             if apart { keys.push((id, key)); }
             total = total.checked_add(scratch.0.len())?;
