@@ -171,6 +171,7 @@ pub(super) struct Scroll {
     tail: usize,
     held: Option<(f64, f64)>,
     is_refilled: bool,
+    is_list: bool,
 }
 
 impl super::Item {
@@ -196,7 +197,7 @@ impl Scroll {
 
     pub(super) fn translation(&self, scale: f32) -> Point<Pixels> {
         let scale = f64::from(scale);
-        let offset = |y: f64| if self.thumb.is_some() || self.held.is_none() { (y * scale).round() / scale } else { y };
+        let offset = |y: f64| if self.is_list { (y * scale).round() / scale } else { y };
         point(px(0.), px((offset(self.band.origin) - offset(self.sample.position)) as f32))
     }
 
@@ -491,8 +492,10 @@ impl Scene {
             _ if tail == band.items.end + 1 => thumb.as_ref().and_then(|_| self.list_layer(&band)).map(Rc::new),
             _ => None,
         };
+        let is_list = thumb.is_some()
+            || self.frame.as_ref().is_some_and(|frame| frame.lists.iter().any(|list| list.items.end == band.items.end));
         let is_refilled = self.scroll.as_ref().is_some_and(|old| old.is_refilled);
-        self.scroll = Some(Scroll { band: Arc::new(band), sample, thumb, panels, tail, held: None, is_refilled, layer });
+        self.scroll = Some(Scroll { band: Arc::new(band), sample, thumb, panels, tail, held: None, is_refilled, is_list, layer });
         Some(())
     }
 
