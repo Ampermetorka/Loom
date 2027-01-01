@@ -3006,7 +3006,9 @@ impl Presenter {
                             if s.layout.slides(cmd.element) {
                                 style.flags |= SLIDING_TEXT;
                             }
-                            let still = style.flags & ANIMATED_TEXT == 0 && (rich || shaped && style.flags & (1 << 14) == 0);
+                            let wraps = style.args[2] <= 0. && style.frame[3] > 2. * style.args[0]
+                                && (node.name.len() as f64 * style.args[0] > style.frame[2] || node.name.contains(['\n', '\r']));
+                            let still = style.flags & ANIMATED_TEXT == 0 && (rich || (shaped || wraps) && style.flags & (1 << 14) == 0);
                             if direct && (spans != Value::Null || still) {
                                 style.flags |= SHAPED_TEXT;
                                 node.resource = s.layout.theme.generation();
@@ -3038,6 +3040,7 @@ impl Presenter {
                                     node.resource = 0;
                                 } else if counter {
                                     style.args[2] = 1.;
+                                    if direct { style.flags |= SHAPED_TEXT; }
                                     node.resource_instance = resources.keep(crate::page::host::counter_text(&s, cmd.instance, &node.name, None)?)?;
                                 }
                             }

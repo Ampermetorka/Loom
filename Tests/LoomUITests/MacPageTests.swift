@@ -739,6 +739,15 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
+    func testACounterAndAWrappedTextStandOnTheLinesOfTheOriginalPage() throws {
+        let counters = (8 ... 20).flatMap { size in ["20%", "Explicit", "Café 2.3%"].map { #"Text("\#($0)").font(size: \#(size), weight: .medium).lineLimit(1).counter()"# } }
+        let wrapped = [11, 13, 15].map { #"Text("one two three four five six seven").font(size: \#($0)).frame(width: 120)"# }
+        for text in counters + wrapped {
+            let document = try LoomCompiler.compile("VStack(alignment: .leading) { \(text).margin(top: 0.5) }.frame(width: 180, height: 80)")
+            try assertBothPagesDrawAlike("lines", document, CGRect(x: 0, y: 0, width: 180, height: 80))
+        }
+    }
+
     func testTextsOfTheAppLookAndActTheSameOnBothPages() throws {
         let words = "Ping @alex about hidden 🤡 words", font = NSFont.systemFont(ofSize: 13)
         let string = NSMutableAttributedString(string: words, attributes: [.font: font, .foregroundColor: NSColor.systemRed])

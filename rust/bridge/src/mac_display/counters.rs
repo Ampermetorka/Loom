@@ -225,7 +225,7 @@ impl Run {
         let mut layers = self.prepared.iter().flat_map(|(_, tracks)| tracks);
         for (g, segment) in self.glyphs.iter().zip(&self.segments) {
             let mut glyph = style.clone();
-            glyph.flags = super::ANIMATED_TEXT | if animate && segment.numeric {
+            glyph.flags = super::ANIMATED_TEXT | if labels.direct { super::SHAPED_TEXT } else { 0 } | if animate && segment.numeric {
                 DIGIT | if self.decreasing != reversed { DECREASING } else { 0 }
             } else { 0 };
             glyph.args[2] = 1.;
