@@ -47,6 +47,7 @@ public final class Painter {
     var below: CGFloat = 0
     var flights: Flights?
     public var pressed: Element?
+    var dragged: Element?
     var scrub: (element: Element, fraction: Double)?
     public var presses = PressScales()
     let rowMoves = RowMoves()
@@ -67,7 +68,6 @@ public final class Painter {
     var reusesChildren = true
     public var watch: DrawingWatch?
     var toggleDrag: LoomToggleDrag.Session?
-    var toggleChoices: [ObjectIdentifier: LoomToggleChoice] = [:]
     let texts = FieldTexts()
     var menu: PageMenu?
     weak var leftPress: Element?
@@ -242,11 +242,6 @@ public final class Painter {
     }
 
     static func source(_ e: Element) -> String { e.style.image.isEmpty ? e.style.text : e.style.image }
-
-    func toggleChoice(_ e: Element) -> Bool? {
-        guard let choice = toggleChoices[ObjectIdentifier(e)], choice.toggle === e else { return nil }
-        return choice.side
-    }
 
 
     func indicator(_ e: Element) -> Double { bar.shown === e ? 1 : 0 }

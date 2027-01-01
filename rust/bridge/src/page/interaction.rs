@@ -934,6 +934,10 @@ pub(super) fn select_to(live: &mut super::LivePage, point: Point, surface: Surfa
 pub(super) fn follow_search(live: &mut super::LivePage, event: &Control<'_>, surface: Surface) -> Option<bool> {
     use loom_runtime::controls::typing::InputTarget;
     let edit = match *event {
+        Control::ClickPress { point, .. } if surface.renders_frames => {
+            live.pressed_search = live.page.search_clear_press(point, surface.grid.factor).ok()?;
+            return Some(false);
+        }
         Control::ClickPress { point, .. } => {
             let pressed = live.page.search_press(point, surface.grid.factor).ok()?;
             live.pressed_search = pressed.and_then(|(field, clears)| clears.then_some(field));
@@ -962,6 +966,16 @@ pub(super) fn follow_search(live: &mut super::LivePage, event: &Control<'_>, sur
     live.page.perform_entry_reports(&outcome, surface, &mut live.metrics).ok()?;
     track_editor(live);
     Some(true)
+}
+
+pub(super) fn new_drag_offer(live: &mut super::LivePage, revision: u64) -> Option<String> {
+    if live.drag_revision == Some(revision) && live.page.typing().is_some_and(|field| field.active_drag().is_some()) {
+        return None;
+    }
+    let offer = live.page.offered_drag();
+    let text = (live.drag_revision.is_some() != offer.is_some()).then(|| offer.map_or("", |drag| drag.text()).to_owned());
+    live.drag_revision = offer.map(|_| revision);
+    text
 }
 
 pub(super) fn pick_token(live: &mut super::LivePage, surface: Surface, report: bool) -> Option<Option<Vec<u8>>> {
@@ -1043,6 +1057,10 @@ pub(super) fn press_handler(event: Control<'_>) -> Option<Control<'static>> {
         Control::CancelPress => Some(Control::PressHandlerEnd { point: None }),
         _ => None,
     }
+}
+
+pub(super) fn hover_of_held_move(page: &loom_runtime::page::Page<'_>, point: Point) -> Option<Control<'static>> {
+    (!page.is_reordering()).then_some(Control::Hover { point, leave_local: None, content_changed: false })
 }
 
 pub(super) fn second_click(page: &loom_runtime::page::Page<'_>, row: &[Input<'_>]) -> Option<Control<'static>> {
@@ -1182,7 +1200,7 @@ pub(super) fn control(v: Input<'_>) -> Option<Control<'_>> {
             point: point(x, y)?,
             clicks: integer(clicks)?,
         },
-        &[Input::Int(control::RELEASE), x, y, local, Input::Bool(cancelled)] | &[Input::Int(control::RELEASE), x, y, local, Input::Bool(cancelled), Input::Int(_)] => Control::Release {
+        &[Input::Int(control::RELEASE), x, y, local, Input::Bool(cancelled)] | &[Input::Int(control::RELEASE), x, y, local, Input::Bool(cancelled), Input::Int(_) | Input::Bool(_)] => Control::Release {
             point: point(x, y)?,
             window_local: optional_point(local)?,
             cancelled,
@@ -1454,8 +1472,7 @@ pub(super) fn receive(id: u64, asked: Asked<'_>) -> super::LoomBridgeAnswer {
                     events.push(TimedInput { time: surface.now, event: Control::RepeatsKey });
                 }
                 events.push(TimedInput { time: surface.now, event });
-                if rows.len() == 1 && let Control::MovePress { point, .. } = event && !guard.as_ref()?.page.is_reordering() {
-                    let event = Control::Hover { point, leave_local: None, content_changed: false };
+                if rows.len() == 1 && let Control::MovePress { point, .. } = event && let Some(event) = hover_of_held_move(&guard.as_ref()?.page, point) {
                     events.push(TimedInput { time: surface.now, event });
                 }
             }
@@ -1588,13 +1605,9 @@ pub(super) fn receive(id: u64, asked: Asked<'_>) -> super::LoomBridgeAnswer {
                 live.drag_revision = None;
                 w.byte(2)?;
                 w.put(&answer[4..])?;
-            } else if live.drag_revision != Some(revision) || live.page.typing().is_none_or(|field| field.active_drag().is_none()) {
-                let offer = live.page.offered_drag();
-                if live.drag_revision.is_some() != offer.is_some() {
-                    w.byte(3)?;
-                    w.string(offer.map_or("", |drag| drag.text()))?;
-                }
-                live.drag_revision = offer.map(|_| revision);
+            } else if let Some(text) = new_drag_offer(live, revision) {
+                w.byte(3)?;
+                w.string(&text)?;
             }
             live.select_text(&events, modifiers, &mut w)?;
             if changed && live.metrics.hosted.is_some() {
@@ -7515,7 +7528,7 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         });
     }
 
-    fn press_word(id: u64) {
+    pub(crate) fn press_word(id: u64) {
         use loom_runtime::controls::{caret_places::{CaretPlaces, Letter}, typing::Row};
         type_field(id, Typed::Focus(Some(0), None));
         type_field(id, Typed::Select([0, 5]));

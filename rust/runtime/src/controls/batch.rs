@@ -1102,6 +1102,14 @@ impl Controls {
         self.drag.as_ref().or(self.removed_drag.as_ref()).is_some_and(|drag| drag.button == Some(DragButton::Right))
     }
 
+    pub(crate) fn left_drag_point(&self) -> Option<Point> {
+        self.drag.as_ref().or(self.removed_drag.as_ref()).filter(|drag| drag.button != Some(DragButton::Right))?.last()
+    }
+
+    pub(crate) fn left_dragged(&self) -> Option<u32> {
+        self.drag.as_ref().filter(|drag| drag.button != Some(DragButton::Right)).map(|drag| drag.instance)
+    }
+
     fn right_drag_hit(&mut self, scene: &Scene<'_>, point: Point) -> Option<Hit> {
         let hit = self.hit(scene, point, |_, t| {
             !t.control.disabled && (t.on_menu.is_some() || t.on_drag.is_some() && t.reads_drag_button)

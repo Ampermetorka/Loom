@@ -320,6 +320,7 @@ impl Page<'_> {
                 Input::MovePress { point, .. } => page.drag_row(point, time, surface, host, &mut changes),
                 Input::Release { cancelled: false, .. } => page.drop_row(time, surface, host),
                 Input::Release { .. } => page.cancel_row(surface, host).map(|_| ()),
+                Input::DragMove { .. } if page.lifted_row_hole().is_none() && changes[before..].iter().any(|change| matches!(change, Change::Drag { .. })) => page.cancel_row(surface, host).map(|_| ()),
                 Input::CancelPress => page.finish_row(surface, host),
                 _ => Ok(()),
             })?;

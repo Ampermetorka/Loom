@@ -150,8 +150,28 @@ impl Stage {
         Self::open_document(source, compiled(source), 2)
     }
 
+    pub(super) fn ready_raw(source: &str) -> Self {
+        let mut stage = Self::open_taking(source, compiled(source), 2, "rawInputs", 0);
+        assert_eq!(stage.draw(0., &[]), None, "{source}");
+        stage
+    }
+
     pub(super) fn open_document(source: &str, document: loom_compiler::Document, access: u32) -> Self {
-        extern "C" fn measure(_: u64, kind: u32, request: u64, _: usize) {
+        Self::open_taking(source, document, access, "drawsPins", 0)
+    }
+
+    pub(super) fn ready_linked(source: &str, hidden: bool) -> Self {
+        let mut stage = Self::open_taking(source, compiled(source), 2, "rawInputs", if hidden { 2 } else { 1 });
+        assert_eq!(stage.draw(0., &[]), None, "{source}");
+        stage
+    }
+
+    fn open_taking(source: &str, document: loom_compiler::Document, access: u32, inputs: &str, linked: u64) -> Self {
+        extern "C" fn measure(linked: u64, kind: u32, request: u64, _: usize) {
+            if kind == host::TEXT_HIT && linked != 0 {
+                let hit = packet(b"LPI1", &[Input::Bool(linked == 2), Input::Text("https://example.org/a?b=1"), Input::Null]);
+                assert!(host::answer(request, Some(&hit)));
+            }
             if matches!(kind, host::TEXT | host::PICTURE) {
                 let size = packet(b"LPI1", &[Input::Double(40.), Input::Double(16.)]);
                 assert!(host::answer(request, Some(&size)));
@@ -168,9 +188,9 @@ impl Stage {
         let bytes = document.encoded().unwrap();
         let settings = numbers([0, 0, 0, 1, 1, 0, 0, 0]);
         let config = packet(b"LPI1", &[
-            Input::List(&settings), Input::List(&[]), Input::List(&[]), Input::Record(&[]), Input::Null, Input::Bool(true), Input::Text("drawsPins"),
+            Input::List(&settings), Input::List(&[]), Input::List(&[]), Input::Record(&[]), Input::Null, Input::Bool(true), Input::Text(inputs),
         ]);
-        let page = open_hosted(Some(&bytes), access, Some(&config), host::Asker::new(0, measure));
+        let page = open_hosted(Some(&bytes), access, Some(&config), host::Asker::new(linked, measure));
         assert_eq!(page.state, crate::DONE, "{source}");
         Self { id: page.id, size: [200.; 2], reduces_motion: false, right_to_left: false, is_fixture: false, time: 0., slots, asked: None, scrolls: Vec::new() }
     }

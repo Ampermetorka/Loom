@@ -1412,6 +1412,20 @@ impl<'doc> Page<'doc> {
         self.interaction.as_ref().is_some_and(|state| state.controls.is_right_dragged())
     }
 
+    pub fn left_drag_point(&self) -> Option<Point> {
+        self.interaction.as_ref()?.controls.left_drag_point()
+    }
+
+    pub fn left_dragged(&self) -> Option<u32> {
+        self.interaction.as_ref()?.controls.left_dragged()
+    }
+
+    pub fn forget_drag(&mut self) {
+        if let Some(state) = self.interaction.as_mut() {
+            state.controls.forget_drag();
+        }
+    }
+
     pub fn held_swipe(&self) -> Option<crate::controls::swipe::Held> {
         self.interaction.as_ref()?.controls.held_swipe()
     }

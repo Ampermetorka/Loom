@@ -279,11 +279,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     }
 
     func send(_ events: [[Value]], at p: CGPoint, modifiers: UInt32, editor: Value? = nil, activation: ((Element) -> Void)? = nil) -> [UInt8]? {
-        guard settle(), let page, var surface = currentSurface else { return nil }
-        if events.first?.first == .int(0), runtime.document.meta["tabGroup"] != nil, (GlassSetting.active == .gpui && TabGroup.lensEnabled()) != (surface.flags & 2048 == 0) {
-            surface.flags ^= 2048
-            guard step(surface, [], []) else { return nil }
-        }
+        guard ready(for: events.first?.first?.asInt), let page, let surface = currentSurface else { return nil }
         let report = events.first?.first?.asInt.map { (0...7).contains($0) || (11...19).contains($0) && $0 != 17 || $0 == 21 } == true
         let at: [Value] = [.double(Double(p.x)), .double(Double(p.y)), .int(Int(modifiers))] + (report ? [.bool(true)] + (editor.map { [$0] } ?? []) : [])
         let packet = LoomRustPacket(.list([.list(surface.values(now)), .list([]), .list(at), .list(events.map { .list($0) })])).bytes
@@ -299,6 +295,14 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         if events.first?.first == .int(0) { hasLiftedRow = false }
         _ = readMotion(hover: events.first?.first == .int(2) && session?.dirty == false && !runtime.hasPendingChanges)
         return data
+    }
+
+    @discardableResult
+    func ready(for kind: Int?) -> Bool {
+        guard settle(), var surface = currentSurface else { return false }
+        guard kind == 0, runtime.document.meta["tabGroup"] != nil, (GlassSetting.active == .gpui && TabGroup.lensEnabled()) != (surface.flags & 2048 == 0) else { return true }
+        surface.flags ^= 2048
+        return step(surface, [], [])
     }
 
     typealias Position = (element: Element, place: LoomRustPlace)

@@ -67,6 +67,7 @@ package protocol LoomGestureHost: AnyObject {
     var isInWindow: Bool { get }
     var tracksPointer: Bool { get set }
     var usesDirectInput: Bool { get }
+    var heldElement: Element? { get }
 
     func hit(_ e: Element, _ p: CGPoint, _ match: (Element) -> Bool) -> (Element, CGPoint)?
     func isInteractive(_ e: Element) -> Bool
@@ -89,6 +90,7 @@ package extension LoomGestureHost {
     var heldModifiers: LoomModifierFlags { [] }
     var isInWindow: Bool { false }
     var usesDirectInput: Bool { false }
+    var heldElement: Element? { nil }
     func isBusy(_ e: Element) -> Bool { runtime.hasBusy && e.isInBusySubtree }
     func isMirrored(_ e: Element) -> Bool { false }
     func pointInElement(_ p: CGPoint, of e: Element) -> CGPoint? {

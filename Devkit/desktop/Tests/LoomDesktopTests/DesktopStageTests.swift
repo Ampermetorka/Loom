@@ -5408,6 +5408,7 @@ final class DesktopStageTests: LayerWindowTestCase {
         var time = LoomHostMotion.now(), alarms: [() -> Void] = []
         hold(LoomHostMotion.now, { time }) { LoomHostMotion.now = $0 }
         hold(LoomHostMotion.later, { alarms.append($1) }) { LoomHostMotion.later = $0 }
+        hold(LoomTabGroup.eventTime, { LoomTabGroup.now() + 60 }) { LoomTabGroup.eventTime = $0 }
         let view = try shownView(source)
         let scroll = try XCTUnwrap(view.firstScroll()), middle = CGPoint(x: size.width / 2, y: size.height / 2), edge = CGPoint(x: size.width - 4, y: size.height - 4)
         func arrange(after interval: Double = 0) {

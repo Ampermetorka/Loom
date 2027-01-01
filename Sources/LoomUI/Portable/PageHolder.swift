@@ -253,11 +253,14 @@ package extension LoomRustSession {
         return acceptInput(&data, events: [event]) ? LoomRustReader(data, start: 4) : nil
     }
 
-    func pointer(_ input: [Value], window: CGPoint, flags: UInt, time: Double, threshold: Double = LoomPressTravel.dragThreshold, age: Double = 0, external: Bool = false, opening: ((inout LoomRustReader, () -> [Int]?) -> [Int]?)? = nil) -> (changed: Bool, flags: UInt8, cursor: String, hold: Double, bar: Int, glass: LoomRustReader)? {
-        var result: (changed: Bool, flags: UInt8, cursor: String, hold: Double, bar: Int, glass: LoomRustReader)?
+    func pointer(_ input: [Value], window: CGPoint, flags: UInt, time: Double, threshold: Double = LoomPressTravel.dragThreshold, age: Double = 0, external: Bool = false, opening: ((inout LoomRustReader, () -> [Int]?) -> [Int]?)? = nil) -> (changed: Bool, flags: UInt8, cursor: String, hold: Double, bar: Int, glass: LoomRustReader, link: String?, drag: String?, dragged: UInt64?)? {
+        var result: (changed: Bool, flags: UInt8, cursor: String, hold: Double, bar: Int, glass: LoomRustReader, link: String?, drag: String?, dragged: UInt64?)?
         _ = accept([.string(opening == nil ? "pointer" : "pointerDown"), .list(input), .double(window.x), .double(window.y), .int(Int(flags)), .double(time), .bool(LoomView.buttonPointer), .double(threshold), .double(age), .bool(external)], opening: opening) {
             if let changed = $0.byte(), let flags = $0.byte(), let cursor = $0.text(), let hold = $0.double(), let bar = $0.count() {
-                result = (changed != 0, flags, cursor, hold, bar, $0)
+                let dragged = changed & 8 != 0 ? $0.integer(8) : nil
+                var rest = $0
+                if changed & 2 != 0, flags & 64 != 0 { _ = (rest.integer(8), rest.count()) }
+                result = (changed & 1 != 0, flags, cursor, hold, bar, $0, changed & 2 != 0 ? rest.text() : nil, changed & 4 != 0 ? rest.text() : nil, dragged)
             }
         }
         if result?.changed == true { dirty = true }

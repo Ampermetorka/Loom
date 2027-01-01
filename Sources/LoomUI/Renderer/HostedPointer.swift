@@ -166,7 +166,7 @@ extension Screen {
 
     func startsRightDrag(at p: CGPoint) -> Bool {
         let begin: [Value] = [.int(17), .double(p.x), .double(p.y), .bool(true)]
-        guard LoomHostPointerButtons.pressed & 1 == 0, pagePointer(begin, p, 0) == true else { return false }
+        guard LoomHostPointerButtons.pressed & 1 == 0, (pagePointer(begin, p, 0) ?? 0) & 4 != 0 else { return false }
         hideTooltips()
         (Self.rightDragged, gestures.pressedPoint) = (self, p)
         return true

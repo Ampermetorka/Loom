@@ -17,9 +17,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private var rustLook: (page: UInt64, at: CGPoint, changes: Int, scroll: Int, held: UInt32??)?
     public private(set) var drawsRustPage = false
     public var focused: Element? { drawsRustPage ? hostedPage?.keyTarget ?? hostFocusTarget : hostFocusTarget }
-    var isRustTyping: Bool { Self.rustTypist === self }
+    var isRustTyping: Bool { typing.typist === self }
     var hasMarkedInput: Bool { Self.composesInRust }
-    static weak var placingRustPage, rustTypingScreen: Screen?
+    static weak var placingRustPage: Screen?
     weak var rustDragWindow: LoomRenderWindow? {
         didSet { if let oldValue, oldValue !== rustDragWindow { oldValue.perform { oldValue.dragText("") } } }
     }
@@ -242,11 +242,24 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     @discardableResult
     func hostedPointer(_ events: [[Value]], at p: CGPoint, modifiers: UInt32, keepsFocus: Bool = false) -> Bool {
-        if rustHoldsRow || rustDragWindow != nil || events.first?.first == .int(6) && Self.rustTypist === self, runtime.hasPendingChanges { hostedPage?.follow() }
+        if rustHoldsRow || rustDragWindow != nil || events.first?.first == .int(6) && isRustTyping, runtime.hasPendingChanges { hostedPage?.follow() }
         if let kind = events.first?.first?.asInt, kind == 0 || kind == 1 { releasedRow = kind == 1 && isLiftingRow }
         let tab = rustHoldsTab, modifiers = modifiers | UInt32(Self.pointerModifiers(modifiers).rawValue)
-        if tab || events.first?.first == .int(2) && document.uses(.onTextAction) || events.first?.first != .int(0) && isLiftingRow || events.first?.first == .int(12) || picksChart && (events.first?.first == .int(1) || events.first?.first == .int(6)), let event = events.first, events.count == 1 {
-            guard pagePointer(event, p, modifiers) != nil else { return false }
+        let moves = events.first?.first == .int(6) && !Self.pressesRustField
+        if moves || [.int(0), .int(1), .int(7)].contains(events.first?.first) || tab || events.first?.first == .int(2) && document.uses(.onTextAction) || events.first?.first != .int(0) && isLiftingRow || events.first?.first == .int(12), var event = events.first, events.count == 1 {
+            let kind = event.first?.asInt ?? -1
+            if [0, 1, 7].contains(kind) { cancelLongPress() }
+            if kind == 0 { longPress = {} }
+            if kind == 0 {
+                let missed = missedLayers(p)
+                let top = hostingView?.requiresTopmostPressTarget.flatMap { check in hostedPage?.target([.string("tap"), .double(p.x), .double(p.y)]).map(check) } == true
+                if keepsFocus || top || !missed.isEmpty { event += [.bool(false), .bool(top), .bool(keepsFocus)] + (missed.isEmpty ? [] : [.list(missed)]) }
+            }
+            hostedPage?.ready(for: kind)
+            if kind == 0, let heard = hostActivation, let e = hostedPage?.target([.string("tap"), .double(p.x), .double(p.y)]) { heard(e) }
+            guard let flags = pagePointer(event, p, modifiers) else { return false }
+            if kind == 0 { swipePress = flags & 4 != 0 }
+            if kind == 0, hostedPage?.keyTarget != nil { hostedPage?.followKeys() }
             return hostedPage?.readMotion() == true && tab
         }
         guard drawsRustPage else { return false }
@@ -267,10 +280,14 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         redraw(50)
         guard data[end] == 3 else { return data[end] == 2 && receiveRust(data, at: end + 1) }
         var offer = LoomRustReader(data, start: end + 1)
-        guard let text = offer.text(), !text.isEmpty else { rustDragWindow = nil; publishRustField(); return false }
+        offerDrag(offer.text())
+        return false
+    }
+
+    private func offerDrag(_ text: String?) {
+        guard let text, !text.isEmpty else { rustDragWindow = nil; return publishRustField() }
         rustDragWindow = RenderWindows.current
         RenderWindows.current.dragText(text)
-        return false
     }
 
     func followCursor(_ p: CGPoint, scrolling: Bool = false, pressing: Bool = false) {
@@ -444,14 +461,24 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         hostedPage.followSwipes()
         RenderWindows.current.redraw(51)
     }
-    func pagePointer(_ event: [Value], _ p: CGPoint, _ modifiers: UInt32) -> Bool? {
-        let buttons = LoomView.buttonPointer
-        var handled = false
-        let time = rustHoldsRow ? clock.now : tabEventTime
-        let command: [Value] = [.string("pointer"), .list(event), .double(p.x), .double(p.y), .int(Int(modifiers)), .double(time), .bool(buttons), .double(dragThreshold), .double(0)]
-        guard runtime.accept(command, reply: { _ = $0.byte(); handled = ($0.byte() ?? 0) & 4 != 0 }) != nil else { return nil }
+    func pagePointer(_ event: [Value], _ p: CGPoint, _ modifiers: UInt32) -> UInt8? {
+        let time = rustHoldsTab && !rustHoldsRow ? tabEventTime : clock.now
+        guard let answer = runtime.pointer(event, window: p, flags: UInt(modifiers), time: time, threshold: dragThreshold) else { return nil }
         redraw(209)
-        return handled
+        painter.dragged = answer.dragged.flatMap { runtime.projectedElement(instance: $0) }
+        if let link = answer.link { open(link: link) }
+        if let drag = answer.drag { offerDrag(drag) }
+        if event.first == .int(0), answer.hold >= 0, longPress != nil {
+            let ask = { [weak self] in
+                guard let self else { return }
+                let held = self.gestures.pressedPoint, shown = self.pointerPress?.checksWindowHit != true || self.painter.pressed.flatMap { self.windowPointerHit($0, at: held) } != nil
+                self.hostedPointer([[.int(12), .double(held.x), .double(held.y), .bool(shown)]], at: held, modifiers: 0)
+            }
+            longPress = clock.schedule(answer.hold) { [weak self] in
+                if self?.rustHoldsRow == true { self?.pendingRowPress = ask } else { ask() }
+            }
+        }
+        return answer.flags
     }
 
     public let origin: AnyObject?
@@ -494,9 +521,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private var heldCursor: UInt32??
     var awaitsFrame = false
     private weak var pressedSpoiler: Element?
-    private var pressedLink: (Element, String)?, pressedTextAction: LoomTextActionHit?
     var carried = LoomDropContents(kinds: DropKinds.files)
-    private var pressStart = CGPoint.zero
     private(set) var pointerPress: LoomPointerPress?
     private var buttonPressCancelled = false
     private var pinches: [LoomEventKind: PinchRoute] = [:]
@@ -954,9 +979,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func keepElements() {
-        gestures.drag?.follow(in: runtime)
         gestures.press?.follow(in: runtime)
-        session.keptElements = [hostRow, pressedChild?.hostElement, focused, painter.selection?.element, gestures.magnifyTarget, gestures.rotateTarget, painter.pressed, gestures.press?.element, gestures.drag?.element, painter.bar.held].compactMap { $0 }
+        session.keptElements = [hostRow, pressedChild?.hostElement, focused, painter.selection?.element, gestures.magnifyTarget, gestures.rotateTarget, painter.pressed, painter.dragged, gestures.press?.element, painter.bar.held].compactMap { $0 }
             + painter.swipes.elements
     }
 
@@ -1345,7 +1369,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         exitChildren(at: p)
         if held, swipePress { return }
-        if held { scenes?.drag(to: p) } else { scenes?.cancelPress() }
         if held { gestures.pressedPoint = p }
         if bodyPointer(held ? .drag : .up, p) { return requestHostFrame(215) }
         if !held { cancelGlass() }
@@ -1356,18 +1379,11 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             painter.selection = selection
             if !selection.range.isEmpty {
                 painter.pressed = nil
-                pressedLink = nil
-                pressedTextAction = nil
             }
         }
         if held {
             pointerPress?.move(to: p, threshold: pressSlop)
-            _ = gestureMouseDragged(p, time: clock.now, modifiers: Self.pointerModifiers(modifiers))
-            if gestures.drag?.active == true, rustHoldsRow {
-                cancelReorder()
-            } else {
-                yieldToRow()
-            }
+            yieldToRow()
         }
         if let e = painter.presses.target {
             let inside = held && pressedHit(e, at: p) != nil
@@ -1396,11 +1412,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     func clearRowPress() {
         cancelLongPress()
         cancelGlass()
-        gestures.drag = nil
         painter.pressed = nil
         buttonPressCancelled = true
         endPress()
-        pressEnd(at: nil)
     }
 
     @discardableResult
@@ -1408,7 +1422,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         var cancelled = false
         for child in nested.values where child.cancelTextDrag() { cancelled = true }
         if rustDragWindow != nil {
-            if Self.rustTypist === self { rustKey("escape", modifiers: 0, window: nil) }
+            if isRustTyping { rustKey("escape", modifiers: 0, window: nil) }
             rustDragWindow = nil
             return true
         }
@@ -1432,14 +1446,14 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let lifted = isLiftingRow
         hostedPointer([[.int(7)]], at: .zero, modifiers: 0)
         guard lifted, !rustHoldsRow else { return cancelled }
-        if !buttonPressCancelled, gestures.drag?.active != true { clearRowPress() }
+        if !buttonPressCancelled { clearRowPress() }
         requestHostFrame(223)
         return true
     }
 
     func layOut() { relayout() }
 
-    var heldElement: Element? { gestures.drag?.element ?? (pointerPress?.isHeld == true ? nil : painter.pressed) }
+    package var heldElement: Element? { painter.dragged ?? painter.pressed }
 
     public func releaseCursor() { heldCursor = nil }
 
@@ -1450,24 +1464,21 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     func settlePress(at point: CGPoint?, endsScrub: Bool = true) {
         if let point {
             gestures.pressedPoint = point
-            hostedPointer([[.int(1), .double(point.x), .double(point.y), .null, .bool(true)]], at: point, modifiers: 0)
+            hostedPointer([[.int(1), .double(point.x), .double(point.y), .null, .bool(true), .bool(true)]], at: point, modifiers: 0)
         } else { hostedPointer([[.int(7), .bool(endsScrub)]], at: .zero, modifiers: 0) }
         releaseCursor()
-        scenes?.cancelPress()
         cancelLongPress()
         cancelTextDrag()
         cancelToggle()
         cancelGlass()
         cancelExternalGlassPresses()
         bodyPointer(.cancel, .zero)
-        (painter.pressed, pointerPress, pressedTextAction) = (nil, nil, nil)
+        (painter.pressed, pointerPress) = (nil, nil)
         if swipePress { swipePress = false; wakeHostedPage() }
         buttonPressCancelled = true
         endPress()
         endGlide()
         releaseBar()
-        pressEnd(at: nil)
-        if let held = gestures.drag?.last { _ = gestureMouseUp(held, time: clock.now, modifiers: []) }
         pressedSpoiler = nil
         (selectingText, selectionGrew, clearing) = (false, false, false)
         cancelReorder()
@@ -1505,10 +1516,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if button == 0, pressRustField(p, clicks: clicks, modifiers: modifiers, enabled: !swipePress && keepingFocus != true) { return focus(nil) }
         wakeHostedPage()
         cancelTextDrag()
-        if button == 0 { pressedLink = nil }
         dismissTooltips()
         if painter.menu != nil {
-            (pressStart, buttonPressCancelled) = (p, true)
+            buttonPressCancelled = true
             return tellEditMenu([.int(0), .double(Double(p.x)), .double(Double(p.y)), .int(clicks)])
         }
         guard parent != nil || CGRect(origin: .zero, size: size).contains(p) else { return }
@@ -1535,10 +1545,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             focus(nil)
             if !toText { textHost?.takePointerFocus() }
         }
-        func startPress(onText: Bool = false) {
-            resign(toText: onText)
-            if !drawsRustPage { pressBegin(at: p, replacing: false) }
-        }
+        func startPress(onText: Bool = false) { resign(toText: onText) }
         if button == 0 { _ = closeSwipes(except: pressedChild) }
         let target = button == 0 ? pressedChild : secondaryChild
         let around = button == 1 ? target.map(holders) ?? [] : []
@@ -1559,64 +1566,44 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if modifiers & 2 != 0 { return pressSecondary(at: p) }
         #endif
         if startsLook(at: p, modifiers: modifiers) { return resign() }
-        let takenByScene = modifiers & 2 == 0 && scenes?.press(at: p) == true
-        cancelLongPress()
         pointerPress = nil
         buttonPressCancelled = false
         clearing = false
         (selectingText, selectionGrew) = (false, false)
         (painter.pressed, painter.leftPress) = (nil, nil)
         endPress()
-        pressEnd(at: nil)
         gestures.pressedPoint = p
-        pressStart = p
-        if let held = gestures.drag?.last { _ = gestureMouseUp(held, time: clock.now, modifiers: Self.pointerModifiers(modifiers)) }
-        if takenByScene {
-            buttonPressCancelled = true
-            pressedSpoiler = nil
-            resign()
-            return gestureMouseDown(p, time: clock.now)
-        }
-        if reachesBody(at: p) {
-            if !drawsRustPage { pressBegin(at: p) }
-            if bodyPointer(.down, p) { return requestHostFrame(226) }
-        }
+        if reachesBody(at: p), bodyPointer(.down, p) { return requestHostFrame(226) }
         let control = pressTarget(p, Self.takesPressFirst)
-        if clicks > 1, document.meta["tableRowPointerActivation"]?.isTruthy == true, pressTarget(p, Self.outranksText) == nil { if !drawsRustPage { pressBegin(at: p, replacing: false) }; return }
+        if clicks > 1, document.meta["tableRowPointerActivation"]?.isTruthy == true, pressTarget(p, Self.outranksText) == nil { return }
         pressedSpoiler = control == nil ? spoiler(at: p) : nil
         if pressedSpoiler != nil {
             painter.selection = nil
             return startPress()
         }
-        pressedLink = control == nil ? link(at: p) : nil
-        pressedTextAction = control == nil ? textActionHit(at: p) : nil
+        let onLink = control == nil && (link(at: p) != nil || textActionHit(at: p) != nil)
         let selects = select(p, clicks: clicks, extending: modifiers & 1 != 0)
         if !keep { textHost?.pressed(onText: selectingText || selectionGrew, extending: modifiers & 1 != 0) }
         if selects { return startPress(onText: true) }
-        if control == nil, !selectingText, link(at: p) == nil {
-            gestureMouseDown(p, time: clock.now)
-        }
         guard let (e, local) = control ?? pressTarget(p, Self.interactive) else {
-            if !keep, !selectingText, pressedLink == nil, let field = inputNear(p) {
+            if !keep, !selectingText, !onLink, let field = inputNear(p) {
                 if !isRustTyping { focus(field) }
-                if !drawsRustPage { pressBegin(at: p, replacing: false) }; return
+                return
             }
             startPress(onText: selectingText)
             return
         }
         if Field.takes(e), !Field.opens(e) { return }
         if Self.textKeepsPress, selectingText, painter.selection?.element !== e { return startPress(onText: true) }
-        if e.kind == .colorPicker { gestures.drag = nil; return }
+        if e.kind == .colorPicker { return }
         if e.kind == .timePicker {
-            gestures.drag = nil
             guard !keep || rustFieldElement === e else { return }
             focus(nil)
             pressInput(e, p, clicks: clicks, modifiers: modifiers)
             return
         }
         painter.pressed = e
-        let lifted = liftToggle(e, p)
-        if lifted || Field.takes(e) || [.slider, .stepSlider, .segments, .toggle, .chartPreview].contains(e.kind) { gestures.drag = nil }
+        _ = liftToggle(e, p)
         clearing = clears(e, at: local)
         if clearing { return }
         if Field.takes(e) {
@@ -1635,32 +1622,18 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         pointerPress = LoomPointerPress(on: e, from: p, checksWindowHit: checksWindowPointer(e))
         if e.kind == .chartLegend { return }
         if LoomPointerPress.takesHold(e) {
-            if !selectingText, pressedLink == nil {
+            if !selectingText, !onLink {
                 painter.presses.begin(e, at: clock.now, reducesMotion: reducesMotion, allowed: allowsPressScaling, on: pressedHost)
                 if painter.pressed === e { pressGlass(e, p) }
             }
-            if !isUnderMenu, pressedLink == nil, let delay = LoomPointerPress.holdDelay(of: e) {
-                let fire = { [weak self, weak e] in
-                    guard let self, let e, self.painter.pressed === e, !self.isLiftingRow, let press = self.pointerPress, press.allowsHold(at: self.gestures.pressedPoint),
-                          !press.checksWindowHit || self.windowPointerHit(e, at: self.gestures.pressedPoint) != nil,
-                          let action = self.pointerPress?.hold(e, isBusy: self.isBusy(e), isShown: self.fieldIsVisible(e)) else { return }
-                    self.armDragAfterLongPress(e)
-                    self.runtime.perform(action: action, on: e, directInput: true)
-                }
-                longPress = clock.schedule(delay) { [weak self] in
-                    if self?.rustHoldsRow == true { self?.pendingRowPress = fire }
-                    else { fire() }
-                }
-            }
         }
-        if !drawsRustPage, e.style.tapOnPress, painter.pressed === e { tapOnPress { activate(e, local, p, modifiers) } }
     }
 
     public var reducesMotion: Bool { probe.map { !$0.moves } ?? (runtime.value(of: "env.reduceMotion")?.isTruthy == true || LoomStandardLibrary.reduceMotion) }
 
     private var picksChart: Bool {
         guard drawsRustPage, let e = painter.pressed, !e.style.disabled, !buttonPressCancelled else { return false }
-        return e.kind == .chartPreview || e.kind == .chartLegend || (e.kind == .pieChart || e.kind == .chart) && pointerPress?.isDrag != true && pointerPress?.isHeld != true
+        return e.kind == .chartPreview || e.kind == .chartLegend || (e.kind == .pieChart || e.kind == .chart) && pointerPress?.isDrag != true
     }
     public func up(_ p: CGPoint, button: UInt32, clicks: Int, modifiers: UInt32) {
         defer { if button == 0 { swipePress = false } }
@@ -1676,18 +1649,15 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if button == 0, liftedRow, !buttonPressCancelled { clearRowPress() }
         if drawsRustPage { painter.scrollPaths?.follow(self) }
         if button == 0, painter.menu == nil {
-            let tap = pressedChild == nil && gestures.drag?.finishes(at: p, threshold: pressSlop) != true && !buttonPressCancelled && pointerPress?.isHeld != true && pressedLink == nil && pressedTextAction == nil && pressedSpoiler == nil && (!selectingText || painter.selection?.element === painter.pressed) && !selectionGrew
+            let tap = pressedChild == nil && !buttonPressCancelled && pressedSpoiler == nil && (!selectingText || painter.pressed == nil || painter.selection?.element === painter.pressed) && !selectionGrew
             let tab = rustHoldsTab, picks = tap || tab || liftedRow || painter.pressed?.kind == .stepSlider || painter.pressed?.kind == .segments || picksChart
             let local = pointerPress?.checksWindowHit == true ? painter.pressed.flatMap { windowPointerHit($0, at: p) } : nil
-            if hostedPointer([[.int(1), .double(p.x), .double(p.y), local.map { .list([.double($0.x), .double($0.y)]) } ?? .null, .bool(!picks), .int(selectingText || swipePress ? 1 : clicks)]], at: p, modifiers: modifiers) || tab { return }
+            if hostedPointer([[.int(1), .double(p.x), .double(p.y), local.map { .list([.double($0.x), .double($0.y)]) } ?? .null, .bool(!picks || local == nil && pointerPress?.checksWindowHit == true), .int(selectingText || swipePress ? 1 : clicks)]], at: p, modifiers: modifiers) || tab { return }
         }
         wakeHostedPage()
         if button == 0, Self.pressesRustField, pressedChild == nil { publishRustField(); offerRustSelection(); return }
-        let actionOnPress = pressedTextAction
-        if button == 0 { (pressedTextAction, heldCursor) = (nil, nil) }
-        let linkOnPress = pressedLink, ended = pointerPress, dragged = ended?.isDrag == true
-        if button == 0, ended?.isHeld == true { painter.pressed = nil }
-        if button == 0 { (pressedLink, pointerPress) = (nil, nil) }
+        if button == 0 { heldCursor = nil }
+        if button == 0 { pointerPress = nil }
         if painter.bar.isPressed {
             guard button == 0 else { return }
             releaseBar()
@@ -1712,16 +1682,12 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             return
         }
         cancelLongPress()
-        if button == 0 { pressEnd(at: p) }
         if button == 0, bodyPointer(.up, p) {
             hover(p)
             return requestHostFrame(229)
         }
-        let toggle = painter.toggleDrag?.element
         if button == 0, releaseGlass(p, modifiers: modifiers) { return requestHostFrame(230) }
         guard button == 0 else { return requestHostFrame(231) }
-        scenes?.release(at: p)
-        let selectsText = Self.textKeepsPress && (selectingText || selectionGrew)
         offerSelection()
         selectingText = false
         requestHostFrame(232)
@@ -1730,30 +1696,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if spoiler(at: p) === e { uncover(e) }
             return
         }
-        let pressed = painter.pressed
-        painter.pressed = nil
-        if liftedRow || rustHoldsRow { return }
-        if gestureMouseUp(p, time: clock.now, modifiers: Self.pointerModifiers(modifiers)) || buttonPressCancelled { return }
-        if clearing {
-            clearing = false
-            return
-        }
-        let tapsText = clicks == 1 && painter.selection?.range.isEmpty != false
-        if let actionOnPress {
-            if tapsText, let now = textActionHit(at: p), now.isSame(as: actionOnPress) { now.perform("tap", in: runtime, directInput: true) }
-            return
-        }
-        if let (e, target) = linkOnPress {
-            if tapsText, hypot(p.x - pressStart.x, p.y - pressStart.y) < 4, spoiler(at: p) == nil,
-               let (now, current) = link(at: p), now === e, target.utf8.elementsEqual(current.utf8) { open(e, target) }
-            return
-        }
-        if !drawsRustPage || ended?.isHeld == true, !dragged, !selectsText, pressed.map(LoomPointerPress.keepsDoubleClick) != true { doubleTapMouseUp(p, clicks: clicks) }
-        guard let e = pressed, !Field.takes(e), e.kind != .slider, e.kind != .stepSlider, e.kind != .chartPreview else { return }
-        if dragged, e.kind != .toggle || e.style.disabled, e.kind != .chartLegend { return }
-        guard !drawsRustPage, ended?.activatesOnPress != true, LoomPointerPress.canActivate(e, isBusy: isBusy(e)),
-              let local = ended?.checksWindowHit == true ? windowPointerHit(e, at: p) : pressedHit(e, at: p) else { return }
-        activate(e, local, p, modifiers, flipping: toggle.flatMap { painter.below(e, $0) ? $0 : nil })
+        (painter.pressed, clearing) = (nil, false)
     }
 
     private func offerSelection() {
@@ -1781,7 +1724,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             let isOnText = pressed?.element === e
             if isOnText || !selection.range.isEmpty {
                 if let grown = hostedPage?.select(e, at: local, TextSelection.grow, selection.range)?.text { painter.selection = grown }
-                if isOnText { (pressedLink, selectionGrew) = (nil, true) }
+                if isOnText { selectionGrew = true }
                 return isOnText
             }
         }
@@ -1791,7 +1734,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         painter.selection = hostedPage?.select(e, at: local, max(1, clicks), link.map(type.selectable(e).span))?.text
         guard painter.selection != nil else { return false }
         selectingText = true
-        if clicks > 1 { pressedLink = nil }
         return clicks > 1
     }
 
@@ -1835,22 +1777,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let shown = LoomSegmentSelection.index(of: currentValue(e.style), count: LoomSegmentOption.read(e.style.steps).count, overlapping: e.style.overlapping)
         if index != shown { change(e, .int(index)) }
         if let action = e.style.onTap { runtime.perform(action: action, on: e, arguments: [.int(index)], directInput: true) }
-    }
-
-    public func activate(_ e: Element, _ local: CGPoint, _ p: CGPoint, _ modifiers: UInt32, turning side: Bool? = nil) {
-        guard LoomPointerPress.canActivate(e, isBusy: isBusy(e)) else { return }
-        menuPoint = p
-        let s = e.style
-        if e.kind == .segments {
-            if let at = self.local(p, in: e), let index = LoomSegmentsGeometry.slot(at: at.x, frames: segmentFrames(of: e)) { pick(e, index) }
-            return
-        }
-        if !s.disabled, [.chartLegend, .chart, .pieChart].contains(e.kind) { return }
-        hostActivation?(e)
-        guard runtime.writeToggle(e, to: side ?? (currentValue(s) == 0), directInput: modifiers & 32 == 0) else { return }
-        guard let action = s.onTap else { return }
-        let arguments: [Value] = s.tapPoint ? [.double(Double(local.x)), .double(Double(local.y)), .double(Double(p.x)), .double(Double(p.y)), Self.modifiers(modifiers)] : []
-        runtime.perform(action: action, on: e, arguments: arguments, directInput: modifiers & 32 == 0)
     }
 
     public func change(_ e: Element, _ value: Value) {
@@ -1953,7 +1879,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         hideTooltips()
         if e.style.selectable, let range, !range.isEmpty { painter.selection = TextSelection(e, placed.text, range) }
         let p = placement.apply(p)
-        top.pressStart = p
         showEditMenu(PageMenu(copied: link?.link ?? range.map { TextSelection(e, placed.text, $0).selected } ?? placed.text), at: p, link: link != nil)
         requestHostFrame(236)
         return true
@@ -1965,7 +1890,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         focus(nil)
         guard readiesEdits(e, at: p, placing: placing) else { return }
         let at = placement.apply(p)
-        top.pressStart = at
         if !spellingMenu(e, over: placing ? typedField.flatMap { index($0.session, at) } : nil, at: at) { showEditMenu(PageMenu(typed: menuField), at: at) }
         requestHostFrame(200)
     }
@@ -2401,9 +2325,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return playKey(letter, modifiers: isRepeat ? 32 : 0) != nil
     }
 
-    public func caret(_ session: UInt32, _ range: Range<Int>) -> CGRect? { Self.rustCaret(session, range) }
-    public func fieldFrame(_ session: UInt32) -> CGRect? { Self.rustCaret(session, nil) }
-    public func index(_ session: UInt32, _ p: CGPoint) -> Int? { Self.rustIndex(session, p) }
+    public func fieldFrame(_ session: UInt32) -> CGRect? { caret(session, nil) }
 
     public func paste(_ text: String) {
         top.closeEditMenus()
@@ -2589,7 +2511,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if name == "c", !editing, let screen = copyingScreen { return screen.copy(screen.painter.selection?.selected ?? "", ofSelection: true) }
         if name == "escape", closeSwipes() { return }
         if let child = keyboardChild { return child.key(name, modifiers: modifiers, window: window) }
-        if asksRust, hostHasFocus || Self.rustTypist === self || name == "tab" && hostingView?.isReachable == true { return rustKey(name, modifiers: modifiers, window: window) }
+        if asksRust, hostHasFocus || isRustTyping || name == "tab" && hostingView?.isReachable == true { return rustKey(name, modifiers: modifiers, window: window) }
         if name == "tab" { return tab(back: back) }
         if !operate(name, modifiers: modifiers) { page(name, back: back, repeats: modifiers & 32 != 0) }
     }

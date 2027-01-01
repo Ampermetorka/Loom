@@ -46,29 +46,6 @@ final class Scenes {
         if !isHeld, let pointer, screen.hostedPage?.physicsPointer(3, pointer) == true { requestHostFrame(207) }
     }
 
-    func press(at point: CGPoint) -> Bool {
-        isHeld = true
-        return screen.hostedPage?.physicsPointer(0, point) == true
-    }
-
-    func drag(to point: CGPoint) {
-        guard isHeld, screen.hostedPage?.physicsPointer(1, point) == true else { return }
-        screen.endDrag()
-        requestHostFrame(204)
-    }
-
-    func release(at point: CGPoint) {
-        guard isHeld else { return }
-        isHeld = false
-        if screen.hostedPage?.physicsPointer(2, point) == true { requestHostFrame(207) }
-    }
-
-    func cancelPress() {
-        guard isHeld else { return }
-        isHeld = false
-        if screen.hostedPage?.physicsPointer(8, .zero) == true { requestHostFrame(207) }
-    }
-
     func hover(_ point: CGPoint?) -> Bool {
         guard hovers else { return false }
         let entered = (pointer == nil || pointer == Self.outside) && point != nil

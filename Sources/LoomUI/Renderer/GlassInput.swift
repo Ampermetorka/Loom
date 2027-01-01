@@ -39,7 +39,7 @@ extension Screen {
     func releaseGlass(_ p: CGPoint, modifiers: UInt32) -> Bool {
         releaseOutsideGlass()
         endGlassPull(animated: true)
-        return releaseToggle(p, modifiers: modifiers)
+        return releaseToggle()
     }
 
     func cancelGlass() {

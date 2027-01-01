@@ -418,6 +418,7 @@ fn a_click_a_hover_a_drag_and_a_wheel_use_the_transformed_child() {
     assert_eq!(stage.hover(p), ["hover true 10 6"]);
     assert_eq!(stage.click(p), ["tap"]);
     assert_eq!(stage.wheel(p, 0., 3.), ["wheel 10 6"]);
+    stage.page(|live| (live.surface.renders_frames, live.display_link) = (false, true));
     stage.pointer(0, p, &[Int(1)]);
     assert_eq!(stage.pointer(6, q, &[Double(3.)]), ["drag 10 6 false"]);
     assert_eq!(stage.pointer(1, q, &[Null, Bool(true)]), ["drag 10 6 true"]);

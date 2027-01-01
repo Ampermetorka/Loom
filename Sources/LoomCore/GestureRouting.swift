@@ -50,7 +50,7 @@ public struct LoomViewSwipe {
 
 package extension LoomGestureHost {
     func activePointerTarget(_ handles: (Element) -> Bool) -> Element? {
-        for candidate in [gestures.drag?.follow(in: runtime), gestures.press?.follow(in: runtime)] {
+        for candidate in [gestures.drag?.follow(in: runtime), gestures.press?.follow(in: runtime), heldElement] {
             if let e = candidate, !e.style.disabled, !isBusy(e), handles(e) { return e }
         }
         return nil

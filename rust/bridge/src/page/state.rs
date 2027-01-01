@@ -550,6 +550,7 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                     };
                     let mut policy = None;
                     let mut fired = false;
+                    let mut keeps_focus = false;
                     let mut event = match *parts {
                         [Input::Int(29), x, y, _] => {
                             let point = Point { x: number(x)?, y: number(y)? };
@@ -558,11 +559,12 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                             let eligible = live.page.takes_row_press(point, surface, &mut live.metrics).ok()?;
                             let changed = live.page.snapshot().ok()?.revision != revision;
                             live.page.miss_layers(Vec::new());
-                            pointer_result = Some((changed, u8::from(eligible) << 2, String::new(), None, None, None, None, None));
+                            pointer_result = Some((changed, u8::from(eligible) << 2, String::new(), None, None, None, None, None, None::<String>, None::<String>, None));
                             break 'press;
                         }
-                        [Input::Int(0), _, _, _, Input::Bool(window), Input::Bool(topmost)] => {
+                        [Input::Int(0), _, _, _, Input::Bool(window), Input::Bool(topmost), ref kept @ ..] if matches!(kept, [] | [Input::Bool(_)]) => {
                             policy = Some((window, topmost));
+                            keeps_focus = matches!(kept, [Input::Bool(true)]);
                             super::interaction::control(Input::List(&parts[..4]))?
                         }
                         [Input::Int(12), x, y, Input::Bool(shown), ref hold @ ..] if matches!(hold, [] | [Input::Bool(true)]) => {
@@ -587,19 +589,27 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                         | Control::DragBegin { .. } | Control::RightDragBegin { .. } | Control::DragMove { .. } | Control::DragEnd { .. } => None,
                         _ => return None,
                     };
+                    let unplaced = match event {
+                        Control::ClickPress { point, .. } if live.surface.renders_frames => {
+                            let shown = live.page.snapshot().ok()?;
+                            !shown.layout.follows(shown.session) && live.page.declines_focus_at(point).is_err()
+                        }
+                        _ => false,
+                    };
                     let probe = match event {
+                        _ if unplaced => None,
                         Control::Release { point, cancelled: false, .. } if live.page.holding_text() => Some(point),
                         Control::ContextMenu { point, .. } => Some(point),
                         _ => point,
                     };
                     let (route, hit) = match probe {
-                        Some(p) => live.pointer_target(p, matches!(event, Control::ClickPress { .. }), command == "pointer" && !live.display_link)?,
+                        Some(p) => live.pointer_target(p, matches!(event, Control::ClickPress { .. }), command == "pointer" && !live.display_link && !live.surface.renders_frames)?,
                         None => (PointerRoute::Page, None),
                     };
                     if route == PointerRoute::Platform && point.is_some() {
                         return None;
                     }
-                    let glass = if let Control::ClickPress { point, .. } = event {
+                    let glass = if let Control::ClickPress { point, .. } = event && !unplaced {
                         let (glass, opening) = live.page.press_targets(point).ok()?;
                         if command == "pointerDown" {
                             if let Some(hit) = opening {
@@ -621,13 +631,14 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                     }
                     let modifiers = integer(mods)?;
                     let window = Point { x: number(wx)?, y: number(wy)? };
-                    let allows_focus = match event { Control::ClickPress { point, .. } => !live.page.declines_focus_at(point).ok()?, _ => false };
+                    let allows_focus = match event { Control::ClickPress { point, .. } => unplaced || !live.page.declines_focus_at(point).ok()?, _ => false };
                     let held_thumb = live.page.holds_scroll_thumb();
                     let revision = live.page.snapshot().ok()?.revision;
                     live.page.set_keeps_hovered(true);
-                    let mut inputs = [TimedInput { time: surface.now, event }; 5];
+                    let mut inputs = [TimedInput { time: surface.now, event }; 8];
+                    let jumping = loom_runtime::controls::keyboard::OPTION | if surface.renders_frames { loom_runtime::controls::keyboard::SHIFT } else { 0 };
                     let jumps = matches!(event, Control::ClickPress { .. } | Control::BarPress { .. })
-                        && modifiers & loom_runtime::controls::keyboard::OPTION != 0;
+                        && modifiers & jumping != 0;
                     let wheel;
                     let first = match event {
                         Control::Wheel { dx, dy, phase, momentum, precise: true, .. }
@@ -685,16 +696,36 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                     let drag = match event {
                         Control::ClickPress { point, .. } if route == PointerRoute::Drag => Some(Control::DragBegin { point }),
                         Control::MovePress { point, .. } => Some(Control::DragMove { point, threshold: number(threshold)?, modifiers }),
+                        Control::Release { .. } if matches!(parts, [Input::Int(1), _, _, _, _, Input::Bool(true)]) => {
+                            live.page.forget_drag();
+                            None
+                        }
                         Control::Release { point, .. } => Some(Control::DragEnd { point, threshold: number(threshold)?, modifiers }),
                         _ => None,
                     };
                     let sample_time = surface.now - number(age)?;
-                    let mut start = 4;
-                    for event in [jumps.then_some(Control::HoldShift), drag, second, first].into_iter().flatten() {
+                    let mut start = 6;
+                    let kept = keeps_focus.then_some(Control::HostPress { keeps_focus });
+                    let lost = match event {
+                        Control::ClickPress { .. } if surface.renders_frames => live.page.left_drag_point(),
+                        _ => None,
+                    };
+                    let lost = match lost {
+                        Some(point) => Some(Control::DragEnd { point, threshold: number(threshold)?, modifiers }),
+                        None => matches!(parts, [Input::Int(7), Input::Bool(false)]).then_some(Control::ForgetScrub),
+                    };
+                    for event in [jumps.then_some(Control::HoldShift), drag, second, first, kept, lost].into_iter().flatten() {
                         start -= 1;
                         inputs[start] = TimedInput { time: sample_time, event };
                     }
-                    let heard = if strays { &[] } else { &inputs[start..] };
+                    let mut end = 7;
+                    if surface.renders_frames && let Control::MovePress { point, .. } = event && let Some(hover) = super::interaction::hover_of_held_move(&live.page, point) {
+                        inputs[end] = TimedInput { time: surface.now, event: hover };
+                        end += 1;
+                    }
+                    let heard = if strays { &[] } else { &inputs[start..end] };
+                    let releases = matches!(event, Control::Release { .. });
+                    if releases { live.page.take_unhandled_link(); }
                     let selection = hit.as_ref().is_some_and(|h| h.selectable);
                     let shape = hit.as_ref().and_then(text_hit::TextHit::cursor).map(str::to_owned);
                     let menu = if matches!(event, Control::ContextMenu { .. }) { hit.as_ref().and_then(text_hit::TextHit::action) } else { None };
@@ -708,6 +739,7 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                         live.metrics.pointer_hit = None;
                         result.ok()?
                     };
+                    let row_took_press = surface.renders_frames && matches!(event, Control::ClickPress { .. }) && snapshot.layout.row_took_click;
                     let picked = changes.iter().find_map(|change| {
                         let Change::Pick { instance, index } = *change else { return None };
                         let item = snapshot.session.instances().get(instance as usize)?;
@@ -730,35 +762,39 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                         Control::DragMove { .. } | Control::DragEnd { .. } => changes.iter().any(|change| matches!(change, Change::Drag { .. } | Change::LeaveDragged(_))),
                         Control::ContextMenu { .. } => changes.iter().any(|change| matches!(change, Change::Consumed | Change::ContextMenu { .. })),
                         Control::BarPress { .. } | Control::PagerWheel { .. } | Control::RightDragBegin { .. } => changes.iter().any(|change| matches!(change, Change::Consumed)),
-                        _ => false,
+                        _ => row_took_press,
                     };
                     changed |= super::interaction::follow_search(live, &event, surface)?;
+                    if row_took_press { live.pressed_search = None; }
                     if live.display_link {
                         if matches!(event, Control::ClickPress { .. }) || live.selection.is_some()
                             && matches!(event, Control::MovePress { .. } | Control::Release { .. } | Control::CancelPress)
                         {
                             let had_selection = live.selection.is_some();
                             if selection || had_selection {
-                                live.update_selection(&inputs[3..], modifiers)?;
+                                live.update_selection(&inputs[5..7], modifiers)?;
                                 changed |= had_selection || live.selection.is_some();
                             }
                         }
-                        match event {
-                            Control::MovePress { point, .. } if live.pressed_search.is_none() => {
-                                changed |= live.page.typing().is_some_and(|field| field.lift_text(point))
-                                    || super::interaction::select_to(live, point, surface).is_some();
-                            }
-                            Control::Release { .. } | Control::CancelPress => {
-                                let held = ((modifiers >> 17) & 4) | ((modifiers >> 16) & 16);
-                                changed |= super::interaction::follow_press(live, &event, surface, held).is_some();
-                            }
-                            _ => {}
+                    }
+                    let follows = live.display_link || surface.renders_frames;
+                    match event {
+                        Control::MovePress { point, .. } if follows && live.pressed_search.is_none() => {
+                            changed |= live.page.typing().is_some_and(|field| field.lift_text(point))
+                                || super::interaction::select_to(live, point, surface).is_some();
                         }
+                        Control::Release { .. } | Control::CancelPress if follows => {
+                            let held = if surface.renders_frames { modifiers } else { ((modifiers >> 17) & 4) | ((modifiers >> 16) & 16) };
+                            changed |= super::interaction::follow_press(live, &event, surface, held).is_some();
+                        }
+                        _ => {}
                     }
                     if matches!(event, Control::Release { .. }) && live.page.pending_token_field().is_some() {
                         super::interaction::pick_token(live, surface, true)?;
                         changed = true;
                     }
+                    let left = if releases { live.page.take_unhandled_link() } else { None };
+                    let link = left.filter(|_| surface.renders_frames && live.calls.is_none());
                     live.page.miss_layers(Vec::new());
                     if let Some((window, topmost)) = policy {
                         live.page.check_press_target(window, topmost);
@@ -784,7 +820,17 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                         Control::Release { point, .. } if held_thumb => live.page.scroll_bar_at(point).ok()?,
                         _ => live.page.shown_scroll_bar(),
                     };
-                    pointer_result = Some((changed, flags, cursor, hold, bar, glass, picked, uncovered));
+                    let drag = if surface.renders_frames {
+                        let revision = live.page.snapshot().ok()?.revision;
+                        super::interaction::new_drag_offer(live, revision)
+                    } else {
+                        None
+                    };
+                    let dragged = match live.page.left_dragged().filter(|_| surface.renders_frames) {
+                        Some(instance) => live.page.snapshot().ok()?.session.instances().get(instance as usize).map(|item| item.identity.0),
+                        None => None,
+                    };
+                    pointer_result = Some((changed, flags, cursor, hold, bar, glass, picked, uncovered, link, drag, dragged));
                 }
                 [Input::Text("drop"), Input::Text(phase), x, y, kinds, Input::List(paths), Input::Text(content), Input::Text(board)] => {
                     use loom_runtime::controls::{Point, drops::{DropContents, DropKinds}};
@@ -1384,16 +1430,19 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                 }
                 reply.push(flags);
             }
-            if let Some((changed, flags, cursor, hold, bar, glass, picked, uncovered)) = pointer_result {
+            if let Some((changed, flags, cursor, hold, bar, glass, picked, uncovered, link, drag, dragged)) = pointer_result {
                 let mut writer = frame::Writer(reply);
-                writer.byte(changed.into())?;
+                writer.byte(u8::from(changed) | u8::from(link.is_some()) << 1 | u8::from(drag.is_some()) << 2 | u8::from(dragged.is_some()) << 3)?;
                 writer.byte(flags | u8::from(picked.is_some()) << 6)?;
                 writer.string(&cursor)?;
                 writer.floats(&[hold.unwrap_or(-1.)])?;
                 writer.u32(bar.unwrap_or(u32::MAX))?;
+                if let Some(dragged) = dragged { writer.u64(dragged)?; }
                 if let Some((id, index)) = picked { writer.u64(id)?; writer.count(index)?; }
                 if let Some(glass) = glass { writer.put(&glass)?; }
                 if let Some(name) = uncovered { writer.string(&name)?; }
+                if let Some(link) = link { writer.string(&link)?; }
+                if let Some(drag) = drag { writer.string(&drag)?; }
                 return Some(writer.0)
             }
 

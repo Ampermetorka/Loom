@@ -512,6 +512,10 @@ pub struct DragGesture {
 }
 
 impl DragGesture {
+    pub(crate) fn last(&self) -> Option<Point> {
+        self.samples.last()
+    }
+
     pub fn new(instance: u32, start: Point, grab: Point, time: Option<f64>) -> Self {
         let mut samples = DragSamples::default();
         if let Some(time) = time {
