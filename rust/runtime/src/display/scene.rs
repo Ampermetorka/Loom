@@ -5416,7 +5416,7 @@ impl Traversal<'_> {
         let below_rare;
         let below;
         let inner = if let Some(held) = &held {
-            below_rare = ScopeRare { pinned: &held.views, ..scope.rare_or_empty() };
+            below_rare = ScopeRare { pinned: held.views(), ..scope.rare_or_empty() };
             below = Scope { rare: Some(&below_rare), ..*scope };
             &below
         } else {

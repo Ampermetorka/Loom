@@ -280,15 +280,27 @@ impl PinnedViews {
     }
 }
 
-#[derive(Default)]
-pub(crate) struct HeldHeaders {
-    pub views: Vec<u32>,
-    shifts: Vec<f64>,
+pub(crate) enum HeldHeaders {
+    One(PinnedViews, f64),
+    Many(Vec<u32>, Vec<f64>),
 }
 
 impl HeldHeaders {
+    pub(crate) fn views(&self) -> &[u32] {
+        match self {
+            Self::One(views, _) => views.as_slice(),
+            Self::Many(views, _) => views,
+        }
+    }
+
     pub(crate) fn placed(&self) -> impl Iterator<Item = (u32, f64)> + '_ {
-        self.views.iter().copied().zip(self.shifts.iter().copied())
+        self.views().iter().enumerate().map(|(i, &view)| {
+            let shift = match self {
+                Self::One(_, shift) => *shift,
+                Self::Many(_, shifts) => shifts[i],
+            };
+            (view, shift)
+        })
     }
 }
 
@@ -322,24 +334,40 @@ impl PageLayout {
             return None;
         }
         let tree = &self.layout.tree;
-        let hosted = |&rows: &u32| tree.is_lazy(rows) && self.has_headers(rows) && self.header_host(rows) == host;
-        let mut lists: Vec<u32> = self.lists.iter().copied().filter(hosted).collect();
-        if lists.is_empty() {
+        let node = tree.n(host);
+        if node.kind != Kind::ForEach && node.kids.is_empty() {
             return None;
         }
+        let mut matched = self.lists.iter().copied().filter(|&rows| {
+            tree.is_lazy(rows) && self.has_headers(rows) && self.header_host(rows) == host
+        });
+        let first = matched.next()?;
         let stacks = self.stacks_rows(host);
+        let Some(second) = matched.next() else {
+            let Some((mut views, shift)) = self.pinned_views_inline(first) else {
+                return Some(HeldHeaders::Many(Vec::new(), Vec::new()));
+            };
+            if stacks && views.as_slice().iter().any(|&view| self.flattens_in_stack(view)) {
+                let mut ordered = Vec::new();
+                self.stacked_views(views.as_slice(), &mut ordered);
+                views = PinnedViews::Many(ordered);
+            }
+            return Some(HeldHeaders::One(views, shift));
+        };
+        let mut lists: Vec<u32> = [first, second].into_iter().chain(matched).collect();
         lists.sort_unstable_by_key(|&rows| self.instance_of(rows));
-        let mut held = HeldHeaders::default();
+        let mut ordered = Vec::new();
+        let mut shifts = Vec::new();
         for rows in lists {
             let Some((views, shift)) = self.pinned_views_inline(rows) else { continue };
             if stacks {
-                self.stacked_views(views.as_slice(), &mut held.views);
+                self.stacked_views(views.as_slice(), &mut ordered);
             } else {
-                held.views.extend_from_slice(views.as_slice());
+                ordered.extend_from_slice(views.as_slice());
             }
-            held.shifts.resize(held.views.len(), shift);
+            shifts.resize(ordered.len(), shift);
         }
-        Some(held)
+        Some(HeldHeaders::Many(ordered, shifts))
     }
 
     fn pinned_row(&self, rows: u32) -> Option<(&[usize], &[u32], u32, f64)> {

@@ -1063,7 +1063,7 @@ impl PageLayout {
         into.breaks += usize::from(held.is_some());
         let mut inner = Scope {
             pinned: match &held {
-                Some(held) => &held.views,
+                Some(held) => held.views(),
                 None if transparent => scope.pinned,
                 None => &[],
             },
@@ -1223,10 +1223,14 @@ impl PageLayout {
         })
     }
 
+    pub(crate) fn flattens_in_stack(&self, view: u32) -> bool {
+        self.layout.tree.n(view).kind.transparent() && self.paints[view as usize].depth == 0.0
+    }
+
     fn gather_children(&self, e: u32, level: usize, order: &mut Vec<u32>) {
         let tree = &self.layout.tree;
         for &child in tree.children(e) {
-            if level < MAX_DEPTH && tree.n(child).kind.transparent() && self.paints[child as usize].depth == 0.0 {
+            if level < MAX_DEPTH && self.flattens_in_stack(child) {
                 if !tree.style(child).has(flag::HIDDEN) && !self.concealed.holds(child) {
                     self.gather_children(child, level + 1, order);
                 }
@@ -1238,7 +1242,7 @@ impl PageLayout {
 
     pub(crate) fn stacked_views(&self, views: &[u32], order: &mut Vec<u32>) {
         for &view in views {
-            if self.layout.tree.n(view).kind.transparent() && self.paints[view as usize].depth == 0.0 {
+            if self.flattens_in_stack(view) {
                 self.gather_children(view, 0, order);
             } else {
                 order.push(view);
