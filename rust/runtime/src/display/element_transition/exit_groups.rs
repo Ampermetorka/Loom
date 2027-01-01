@@ -1802,12 +1802,11 @@ impl ExitGroups {
         if (!movers.glides || !turned) && self.slides.is_empty() {
             return;
         }
-        let keeps = !turned && self.sources.len() == self.memory.former.len()
+        let keeps = !turned && self.sources.len() == self.memory.former.len() && self.slides.fits(commands)
             && self.sources.iter_mut().zip(&self.memory.former).all(|(source, old)| {
                 source.slides = old.slides.clone();
                 old.id == source.id && old.start == source.start && old.end == source.end && old.is_carried() == source.is_carried()
             });
-        debug_assert!(!keeps || self.slides.fits(commands));
         if keeps {
             return;
         }

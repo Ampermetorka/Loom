@@ -4,6 +4,7 @@ use std::f64::consts::PI;
 pub type Point = [f64; 2];
 
 const MOST_DASHES: f64 = 1_000_000.0;
+const DOT: f64 = 1e-3;
 
 #[derive(Clone, Copy, Debug)]
 pub enum Element {
@@ -73,7 +74,7 @@ pub(crate) fn polylines(elements: &[Element], unit: f64) -> Vec<Line> {
     let (mut lines, mut current) = (Vec::new(), Line::default());
     let finish = |lines: &mut Vec<Line>, current: &mut Line| {
         let line = std::mem::take(current);
-        if line.points.len() > 1 {
+        if line.points.len() > 1 || line.is_closed {
             lines.push(line);
         }
     };
@@ -214,7 +215,8 @@ pub(crate) fn dashed(lines: Vec<Line>, pattern: &[f64], measured: &[Line]) -> Ve
                 travelled += step;
                 left -= step;
                 if is_on {
-                    dash.push(between(a, b, travelled, length));
+                    let end = if step == 0.0 { travelled + DOT } else { travelled };
+                    dash.push(between(a, b, end, length));
                 }
                 if left > 0.0 {
                     continue;
@@ -695,6 +697,11 @@ pub(crate) fn outline_placed(
             if let (Cap::Round, Some(&only), Some(disk)) = (pen.cap, points.first(), &disk_template) {
                 disk.emit(only, place, &mut disk_buf, &mut emit);
             }
+            if let (Cap::Square, Some(&only)) = (pen.cap, points.first()) {
+                let corners = [[-half, -half], [half, -half], [half, half], [-half, half]];
+                let mut square = corners.map(|corner| place.point(only[0] + corner[0], only[1] + corner[1]));
+                emit_oriented(&mut square, fixed_flip, &mut emit);
+            }
             continue;
         }
         let (head, line_tail) = (points[0], points[points.len() - 1]);
@@ -893,6 +900,41 @@ mod tests {
         assert_eq!(count(&[60_000.0, 60_000.0], &[0.05, 0.05]), 2);
     }
 
+    fn strokes(elements: &[Element], cap: Cap, dash: &[f64]) -> Vec<[f64; 4]> {
+        let mut lines = polylines(elements, 1.);
+        if !dash.is_empty() {
+            lines = dashed(lines, dash, &polylines(&chorded(elements), 1.));
+        }
+        let pen = Pen { width: 4., cap, join: Join::Miter, miter_limit: 4. };
+        let place = crate::shape::Place { a: 1., b: 0., c: 0., d: 1., tx: 0., ty: 0. };
+        let mut boxes = Vec::new();
+        outline_placed(&lines, &pen, 1., &place, |polygon| {
+            let edge = |axis: usize, pick: fn(f64, f64) -> f64| polygon.iter().map(|point| point[axis]).reduce(pick).unwrap();
+            boxes.push([edge(0, f64::min), edge(1, f64::min), edge(0, f64::max), edge(1, f64::max)].map(|side| (side * 10.).round() / 10.));
+        });
+        boxes
+    }
+
+    #[test]
+    fn dashes_without_a_length_show_their_square_ends() {
+        let across = [Element::Move([10., 10.]), Element::Line([40., 10.])];
+        assert_eq!(strokes(&across, Cap::Square, &[0., 12.]), [10., 22., 34.].map(|x| [x - 2., 8., x + 2., 12.]));
+        let slanted = [Element::Move([10., 10.]), Element::Line([18., 18.])];
+        assert_eq!(strokes(&slanted, Cap::Square, &[0., 20.]), [[7.2, 7.2, 12.8, 12.8]]);
+    }
+
+    #[test]
+    fn a_path_without_a_length_shows_its_ends() {
+        let dot = [Element::Move([10., 10.]), Element::Line([10., 10.])];
+        let closed = [Element::Move([10., 10.]), Element::Close];
+        for path in [&dot, &closed] {
+            for cap in [Cap::Square, Cap::Round] {
+                assert_eq!(strokes(path, cap, &[]), [[8., 8., 12., 12.]], "{path:?} {cap:?}");
+            }
+            assert!(strokes(path, Cap::Butt, &[]).is_empty());
+        }
+    }
+
     fn oriented_ref(mut polygon: Vec<Point>) -> Vec<Point> {
         let mut area = 0.0;
         for (index, &a) in polygon.iter().enumerate() {
@@ -943,6 +985,9 @@ mod tests {
             if points.len() < 2 {
                 if let (Cap::Round, Some(&only)) = (pen.cap, points.first()) {
                     raw.push(disk_ref(only, half, unit));
+                }
+                if let (Cap::Square, Some(&only)) = (pen.cap, points.first()) {
+                    raw.push([[-half, -half], [half, -half], [half, half], [-half, half]].map(|corner| plus(only, corner, 1.0)).to_vec());
                 }
                 continue;
             }

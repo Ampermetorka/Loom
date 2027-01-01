@@ -92,3 +92,20 @@ fn a_long_press_of_a_view_that_disappeared_does_not_run() {
         }
     }
 }
+
+#[test]
+fn a_row_arrives_among_rows_that_still_move() {
+    let source = r#"
+        state items = [1, 2, 3]
+        HStack(spacing: 3) {
+            for item in items key item { Progress(value: 0.2).frame(width: 60, height: 6).animation(.spring, value: items).transition(.scale) }
+        }.animation(.spring).transition("fade")"#;
+    for step in [0.016, 0.05, 0.12, 0.4] {
+        let mut screen = Screen::open(source, surface(200., 200.));
+        screen.frame_at(0.1);
+        screen.set("items", Input::List(&[1, 10, 2, 3].map(Input::Int)));
+        for frame in 1..20 {
+            screen.frame_at(0.1 + f64::from(frame) * step);
+        }
+    }
+}
