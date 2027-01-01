@@ -482,10 +482,11 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         live.page.follow_session(live.surface, &mut live.metrics).ok()?;
     }
     let page = &mut live.page;
-    if !matches!(request.first(), Some(Input::Text("popoverAnchor" | "pageMenu" | "menuRows" | "menuGrowth" | "motionRow" | "renderedRows" | "keyboardRow" | "rect" | "frame" | "revision" | "rowHandles" | "namedLayer" | "pinRows" | "heldRow" | "scrollView" | "scrollInstance" | "scrollFrame" | "scrollEnqueue" | "segmentTurn" | "revealLocation" | "revealReady" | "wheelHandler" | "pinchHandler" | "wheelBlocked" | "wheelHit" | "measure" | "measureHost" | "offscreen" | "physicsBudget")))
+    if !matches!(request.first(), Some(Input::Text("popoverAnchor" | "pageMenu" | "menuRows" | "menuGrowth" | "motionRow" | "renderedRows" | "keyboardRow" | "frame" | "revision" | "rowHandles" | "namedLayer" | "pinRows" | "heldRow" | "scrollView" | "scrollInstance" | "scrollFrame" | "scrollEnqueue" | "segmentTurn" | "revealLocation" | "revealReady" | "wheelHandler" | "pinchHandler" | "wheelBlocked" | "wheelHit" | "measure" | "measureHost" | "offscreen" | "physicsBudget")))
         && let Some(end) = page.motion_end()
         && let Ok(time) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-        && (live.surface.now..=end).contains(&time.as_secs_f64())
+        && time.as_secs_f64() >= live.surface.now
+        && (time.as_secs_f64() <= end || matches!(request.first(), Some(Input::Text("rect"))))
     {
         page.sample_motion(time.as_secs_f64());
     }
@@ -5272,6 +5273,46 @@ VStack { Rect().frame(width: 40, height: 30).id("row").disabled(locked) }.disabl
         assert!(names(70.).is_empty());
         assert_eq!(names(10.), ["tail"]);
         assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_named_place_follows_a_motion_the_host_draws_with_or_without_a_fill() {
+        let source = |seconds| format!(r##"state moved = 0
+            state later = 0
+            on move() {{ withAnimation({seconds}) {{ moved = 100 }} }}
+            on follow() {{ withAnimation(60) {{ later = 100 }} }}
+            VStack(alignment: .leading, spacing: 0) {{
+                ZStack {{}}.frame(width: 30, height: 20).offset(x: moved, y: 0).id("bare")
+                ZStack {{}}.frame(width: 30, height: 20).background("#ff0000").offset(x: moved, y: 0).id("filled")
+                ZStack {{}}.frame(width: 30, height: 20).offset(x: later, y: 0).id("later")
+                ZStack {{ ZStack {{}}.frame(width: 30, height: 20).id("nested") }}.offset(x: moved, y: 0)
+            }}.fillWidth().fillHeight()"##);
+        let turn = |name| [Input::Int(1), Input::Text(name), Input::List(&[])];
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64();
+        for (seconds, ended) in [(60., false), (1., true)] {
+            let id = super::super::motion_tests::hosted(test_page(&source(seconds)));
+            let handle = find::<PageHandle>(id).unwrap();
+            for call in [false, true] {
+                {
+                    let mut guard = handle.lock().unwrap();
+                    let live = guard.as_mut().unwrap();
+                    let surface = super::super::Surface { now: now - 20., ..live.surface };
+                    for name in ["follow", "move"].into_iter().take(if call { 2 } else { 0 }) {
+                        let turn = turn(name);
+                        let event = super::super::event(Input::List(&turn), &mut std::iter::empty()).unwrap();
+                        super::super::perform(live, surface, &[event], &[], super::super::Output::Advance).unwrap();
+                    }
+                    super::super::perform(live, surface, &[], &[], super::super::Output::Advance).unwrap();
+                }
+                assert!(crate::page_presented(id, crate::with_page_snapshot(id, |s| s.revision).unwrap()));
+            }
+            for name in ["bare", "filled", "nested", "later"] {
+                let rect = query(id, &[Input::Text("rect"), Input::Text(name), Input::Bool(false), Input::Null, Input::Double(0.)]).unwrap();
+                let x = f64::from_le_bytes(rect[..8].try_into().unwrap());
+                assert!(if ended && name != "later" { x == 100. } else { x > 10. && x < 90. }, "{name} {ended} {x}");
+            }
+            assert!(crate::free(id));
+        }
     }
 
     #[test]
