@@ -3643,8 +3643,6 @@ impl<'doc> Page<'doc> {
         Some((next, self.strip_stretch.settling.is_some()))
     }
 
-    // Only the offset this page just computed for its strip may cross an elastic edge.
-    // The host applies that answer in the next render, as an ordinary scroll delta.
     fn remember_strip_move(&mut self, from: f64, to: f64, track: Edges) {
         if from == to || !from.is_finite() || !to.is_finite()
             || overscroll(from, track.furthest) == 0. && overscroll(to, track.furthest) == 0. {

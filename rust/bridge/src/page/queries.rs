@@ -7636,7 +7636,6 @@ fn the_host_applies_a_strip_stretch_to_its_presented_content() {
         stage.draw(now, &[]);
         let actual = stage.offset("strip");
         let x = rect(stage.id);
-        eprintln!("event={index}, delta={delta}, target={target}, offset={actual}, presented x={x}, initial x={initial_x}");
         assert_eq!(actual, target, "the host's rendered strip keeps the motion answer");
         assert_eq!(x, initial_x - target);
         assert_eq!(alpha(&stage, 0), if target < 0. { 0 } else { 255 });

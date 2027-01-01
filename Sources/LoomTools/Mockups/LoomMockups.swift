@@ -106,8 +106,6 @@ public final class LoomMockupFolder {
             return try LoomCompiler.compile(source, prelude: prelude, libraries: LoomMockupLibrary.registry(), trust: .app,
                                             modules: LoomModules.fileResolver(root: directory), sourceID: mockup.source.path)
         } catch let error as CompileError {
-            // LoomCompiler answers with the same file/line/text diagnostics the in-process
-            // compiler used to: keep the message intact and drop only the host-side sourceID.
             if let file = error.file, file != mockup.source.path {
                 throw LoomCompilationFailure(message: "\(file):\(error)")
             }
