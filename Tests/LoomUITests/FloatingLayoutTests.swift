@@ -1,6 +1,7 @@
 import AppKit
 import XCTest
 import LoomCompiler
+import LoomCore
 @testable import LoomUI
 
 final class FloatingLayoutTests: XCTestCase {

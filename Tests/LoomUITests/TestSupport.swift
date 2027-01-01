@@ -759,7 +759,7 @@ final class TestSheet: PageEvents {
 
     func close() {
         page?.close()
-        awaitMain(after: 0.05)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
     }
 
     func action(_ page: Page, name: String, arguments: [Value]) { events.append(name == "modal" ? arguments[0].asString ?? "" : name) }
