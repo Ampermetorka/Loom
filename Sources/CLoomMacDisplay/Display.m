@@ -2400,7 +2400,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             } else if (isShader && display.shaderLayer) {
                 prepared = display.shaderLayer(identifier, instance, frame, shader);
             } else {
-                prepared = !mask && display.resourceContent ? display.resourceContent(resource,identity,instance,frame,resource == LoomMacResourceText ? ((s->flags >> 8) & 1) | ((s->flags >> 10) & 30) : 0, shader) : nil;
+                prepared = !mask && display.resourceContent ? display.resourceContent(resource,identity,instance,frame,resource == LoomMacResourceText ? ((s->flags >> 8) & 1) | ((s->flags >> 10) & 30) | ((s->flags >> 13) & 32) : 0, shader) : nil;
             }
             CALayer *content = [prepared isKindOfClass:CALayer.class] ? prepared : nil;
             NSString *name = isShader ? @"shader" : nil;
@@ -2411,7 +2411,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 BOOL surface = !display.resourceContent && (resource == LoomMacResourceGlass || resource == LoomMacResourceGlassGroup || resource == LoomMacResourceControl);
                 if ((surface || picture || label || (resource == LoomMacResourcePicture && instance == UINT32_MAX && [name hasPrefix:@"swipe:"])) && display.resourceLayer) {
                     BOOL paint = (label || resource == LoomMacResourcePicture) && (s->flags & 128);
-                    prepared = display.resourceLayer(resource,identity,instance,name ?: @"",frame,paint,label ? ((s->flags >> 8) & 1) | ((s->flags >> 10) & 30) : 0);
+                    prepared = display.resourceLayer(resource,identity,instance,name ?: @"",frame,paint,label ? ((s->flags >> 8) & 1) | ((s->flags >> 10) & 30) | ((s->flags >> 13) & 32) : 0);
                     if ((surface || label) && !prepared) return false;
                     if (paint && prepared) {
                         setObj(display->_prepared, identifier, prepared);

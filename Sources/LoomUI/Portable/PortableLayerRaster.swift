@@ -132,7 +132,7 @@ final class LoomLayerRaster {
         }
         if let image = layer.picture {
             n.hasPicture = true
-            n.picture = layer.source(image)
+            n.picture = LoomLayerImage(width: Double(image.width), height: Double(image.height), scale: layer.contentsScale, gravity: layer.contentsGravity.rawValue, minifyNearest: layer.minificationFilter == .nearest, magnifyNearest: layer.magnificationFilter == .nearest)
         }
         if let look = (layer as? LoomShapeLayer)?.look {
             n.hasPath = true

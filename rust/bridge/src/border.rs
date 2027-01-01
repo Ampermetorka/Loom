@@ -820,13 +820,6 @@ use crate::text_morph::{
 numbers!(LoomTextMorphLine LoomTextMorphLetter LoomTextMorphCell LoomTextMorphFill LoomTextMorphLayer);
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_page_text_slides(id: u64, instance: u32) -> bool {
-    guard(false, || crate::with_page_snapshot(id, |s| {
-        s.layout.element(instance as usize).is_some_and(|e| s.layout.slides(e))
-    }).unwrap_or(false))
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn loom_text_morph_edit(
     units: *const u16,
     count: usize,
@@ -3644,52 +3637,6 @@ mod picture_tests {
     }
 }
 
-const EMPTY_HOST_RECT: crate::picture_layer::Rect = crate::picture_layer::Rect {
-    x: 0., y: 0., width: 0., height: 0.,
-};
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_picture_host_frame(
-    frame: crate::picture_layer::Rect,
-    ax: f64,
-    ay: f64,
-    transform: crate::picture_layer::Transform,
-    dx: f64,
-    dy: f64,
-    played: crate::picture_layer::Rect,
-) -> crate::picture_layer::Rect {
-    guard(EMPTY_HOST_RECT, || {
-        loom_render::picture_layer::host::motion(frame.into(), [ax, ay], transform.into(), [dx, dy], played.into()).1.into()
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_picture_host_view(
-    own: crate::picture_layer::Rect,
-    frame: crate::picture_layer::Rect,
-    ax: f64,
-    ay: f64,
-    transform: crate::picture_layer::Transform,
-    transforms: bool,
-    played: crate::picture_layer::Rect,
-    pressed: crate::picture_layer::Rect,
-    slot: crate::picture_layer::Transform,
-    follows: bool,
-) -> crate::picture_layer::Rect {
-    guard(crate::picture_layer::Rect { width: 1., height: 1., ..EMPTY_HOST_RECT }, || {
-        loom_render::picture_layer::host::HostPose {
-            own: own.into(),
-            frame: frame.into(),
-            anchor: [ax, ay],
-            transform: transform.into(),
-            transforms,
-            played: played.into(),
-            pressed: pressed.into(),
-            slot: follows.then(|| slot.into()),
-        }.offset_and_scale().into()
-    })
-}
-
 #[unsafe(no_mangle)]
 extern "C" fn loom_picture_host_area(
     host: u64,
@@ -4608,7 +4555,6 @@ control_calls! {
     };
 }
 
-use loom_render::text::glyph_reuse;
 use loom_render::text::label;
 use crate::labels;
 use loom_render::text::line_geometry::{Placed, Run};
@@ -4630,13 +4576,6 @@ fn apart(inputs: &[std::ops::Range<usize>], outputs: &[std::ops::Range<usize>]) 
     outputs.iter().enumerate().all(|(i, output)| {
         inputs.iter().chain(&outputs[..i]).all(|other| other.start.max(output.start) >= other.end.min(output.end))
     })
-}
-
-control_calls! {
-    fn loom_glyph_reuse(text:*const u8, length:usize, borders:*const isize, count:usize) -> bool = false,
-        lend(text, length, |bytes| lend(borders, count, |edges| {
-            bytes.zip(edges).is_some_and(|(bytes, edges)| glyph_reuse::keeps_glyphs(bytes, edges))
-        }));
 }
 
 #[cfg(test)]

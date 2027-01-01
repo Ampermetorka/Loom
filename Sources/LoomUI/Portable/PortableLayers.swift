@@ -1,5 +1,4 @@
 #if LOOM_PORTABLE
-import CLoomBridge
 import Foundation
 import LoomApp; import LoomCore
 import LoomCoreAnimation
@@ -179,11 +178,6 @@ open class SimpleLayer: LoomHostLayer {
         #endif
     }
 
-    func source(_ picture: LoomPixelImage) -> LoomLayerImage {
-        LoomLayerImage(width: Double(picture.width), height: Double(picture.height), scale: contentsScale, gravity: contentsGravity.rawValue,
-                       minifyNearest: minificationFilter == .nearest, magnifyNearest: magnificationFilter == .nearest)
-    }
-
     private func placement(_ picture: LoomPixelImage) -> (frame: CGRect, nearest: Bool) {
         let size = runFrame.size, unit = contentsScale > 0 ? contentsScale : 1, w = CGFloat(picture.width) / unit, h = CGFloat(picture.height) / unit
         let k = contentsGravity == .center ? 1 : contentsGravity == .resizeAspect ? CGFloat.minimum(size.width / w, size.height / h) : CGFloat.maximum(size.width / w, size.height / h)
@@ -301,10 +295,17 @@ open class SimpleLayer: LoomHostLayer {
         return CGSize(width: hypot(t.a, t.b) * played.width, height: hypot(t.c, t.d) * played.height)
     }
 
+    static func transformed(_ frame: CGRect, anchor: CGPoint, _ t: LoomTransform) -> CGRect {
+        if t.isIdentity { return frame }
+        let w = frame.width, h = frame.height, dx = (0.5 - anchor.x) * w, dy = (0.5 - anchor.y) * h, width = w * hypot(t.a, t.b), height = h * hypot(t.c, t.d)
+        return CGRect(x: frame.minX + anchor.x * w + t.a * dx + t.c * dy + t.tx - width / 2, y: frame.minY + anchor.y * h + t.b * dx + t.d * dy + t.ty - height / 2, width: width, height: height)
+    }
+
     public var shownFrame: CGRect {
-        let slide = slid ?? .zero
-        return loom_picture_host_frame(LoomPictureRect(runFrame), anchorPoint.x, anchorPoint.y, LoomPictureTransform(placedTransform),
-                                       slide.x, slide.y, LoomPictureRect(keyframes)).rect
+        let rest = Self.transformed(runFrame, anchor: anchorPoint, placedTransform), slide = slid ?? .zero, origin = rest.offsetBy(dx: slide.x, dy: slide.y)
+        guard let played = keyframes?.pose, played.offset != .zero || played.scale != CGSize(width: 1, height: 1) else { return origin }
+        let w = rest.width * played.scale.width, h = rest.height * played.scale.height
+        return CGRect(x: origin.minX + origin.width / 2 + played.offset.x - w / 2, y: origin.minY + origin.height / 2 + played.offset.y - h / 2, width: w, height: h)
     }
 
     public func apply(_ curve: LoomCurve, keyPath: String, from: Any? = nil, to: Any, key: String? = nil, removeOnCompletion: Bool = true, additive: Bool = false, completion: ((Bool) -> Void)? = nil) {

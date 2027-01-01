@@ -753,7 +753,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
     }
 
     private let keptSpans = LoomRustSpans()
-    static func directLeaf(_ text: TextSystem, _ renderer: LoomPageLayers, page: LoomRustPage? = nil, _ kind: LoomMacResource, _ s: borrowing Style, _ font: FontSpec, _ foreground: ColorRef?, _ size: CGSize, _ textFlags: UInt32, slides: @autoclosure () -> Bool, always: Bool = false) -> Any? {
+    static func directLeaf(_ text: TextSystem, _ renderer: LoomPageLayers, page: LoomRustPage? = nil, _ kind: LoomMacResource, _ s: borrowing Style, _ font: FontSpec, _ foreground: ColorRef?, _ size: CGSize, _ textFlags: UInt32, always: Bool = false) -> Any? {
         let scale = text.scale, theme = text.theme
         if kind == .text {
             guard always || s.isDirectText else { return nil }
@@ -764,7 +764,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
             let box = entry.flatMap { text.reuse($0.boxes, maxWidth: size.width) } ?? text.box(s, font: font, foreground: foreground, maxWidth: size.width)
             entry?.keep(box)
             guard TextRasterizer.tallBitmap(size: size, scale: scale, outset: box.outset) == nil else { return nil }
-            let keepsText = s.keepsShownText, morphs = s.morphsText, slides = morphs && slides(), align = s.pageTextFlow.align, curve = s.motionCurve
+            let keepsText = s.keepsShownText, morphs = s.morphsText, slides = morphs && textFlags & 32 != 0, align = s.pageTextFlow.align, curve = s.motionCurve
             func attached(_ paint: Any) -> Any {
                 let ink: Any
                 if textFlags & 16 != 0 {
@@ -961,7 +961,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
         }
         var fast = reader, style = Style()
         if kind == .text || kind == .picture, let leaf = fast.readLeaf(into: &style, keeping: keptSpans) {
-            if let paint = Self.directLeaf(view.pipeline.textSystem, view.renderer, page: self, kind, style, leaf.font, leaf.foreground, frame.size, textFlags, slides: loom_page_text_slides(page.id, instance)) {
+            if let paint = Self.directLeaf(view.pipeline.textSystem, view.renderer, page: self, kind, style, leaf.font, leaf.foreground, frame.size, textFlags) {
                 if let old { drawn[id] = nil; clear(old) }
                 return paint
             }
@@ -2932,7 +2932,7 @@ final class LoomRustLayerPage {
             parts[key] = (layer, element); return layer
         }
         if kind == .text || kind == .picture, let leaf = reader.readLeaf(into: &style),
-           let paint = LoomRustPage.directLeaf(pipeline.textSystem, pipeline.renderer, kind, style, leaf.font, leaf.foreground, frame.size, textFlags, slides: loom_page_text_slides(page.id, instance)) { return paint }
+           let paint = LoomRustPage.directLeaf(pipeline.textSystem, pipeline.renderer, kind, style, leaf.font, leaf.foreground, frame.size, textFlags) { return paint }
         host.runtime.document.refused("draw.layer.\(kind)", "resource", String(instance))
         return nil
     }

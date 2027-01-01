@@ -45,10 +45,6 @@ typedef struct {
 typedef LoomPictureHostLayer (*LoomPictureHostRead)(uint64_t host, size_t index, bool measuring);
 typedef void (*LoomPictureHostDraw)(uint64_t host, size_t index, LoomPictureHostPaint paint);
 
-LoomPictureRect loom_picture_host_frame(LoomPictureRect frame, double ax, double ay, LoomPictureTransform transform,
-                                        double dx, double dy, LoomPictureRect played);
-LoomPictureRect loom_picture_host_view(LoomPictureRect own, LoomPictureRect frame, double ax, double ay, LoomPictureTransform transform,
-                                       bool transforms, LoomPictureRect played, LoomPictureRect pressed, LoomPictureTransform slot, bool follows);
 LoomPictureHostArea loom_picture_host_area(uint64_t host, LoomPictureHostRead _Nonnull read, bool snapshot, LoomPictureRect visible, double scale);
 bool loom_picture_host_draw(uint64_t host, LoomPictureHostRead _Nonnull read, LoomPictureHostDraw _Nonnull draw, uint64_t canvas, LoomPictureRect placement, double scale, float opacity, bool capture, bool snapshot);
 typedef struct { uint64_t key; LoomPictureRect device, frame; size_t width, height; uint32_t kind; bool stale; } LoomPictureTile;

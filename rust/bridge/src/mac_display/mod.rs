@@ -860,6 +860,7 @@ const SHAPED_TEXT: u32 = 1 << 7;
 const ANIMATED_TEXT: u32 = 1 << 11;
 const FIXED_LETTERS: u32 = 1 << 16;
 const FIXED_DIGITS: u32 = 1 << 17;
+const SLIDING_TEXT: u32 = 1 << 18;
 const TEXT_EDITS: u32 = 12;
 const LIFT_ROOT: u64 = u64::MAX - 130;
 const LOWER_ROOT: u64 = u64::MAX;
@@ -2999,6 +3000,9 @@ impl Presenter {
                                 }
                             } else if counter || rolls || shown_letters.is_some() {
                                 style.flags |= ANIMATED_TEXT;
+                            }
+                            if s.layout.slides(cmd.element) {
+                                style.flags |= SLIDING_TEXT;
                             }
                             let still = style.flags & ANIMATED_TEXT == 0 && (rich || shaped && style.flags & (1 << 14) == 0);
                             if direct && (spans != Value::Null || still) {

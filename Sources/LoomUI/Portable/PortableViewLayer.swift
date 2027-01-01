@@ -1,5 +1,4 @@
 #if LOOM_PORTABLE
-import CLoomBridge
 import Foundation
 import LoomApp; import LoomCore
 import LoomCoreAnimation
@@ -21,12 +20,15 @@ public final class LoomViewLayer: SimpleLayer {
         view.pose = { [weak self] in
             guard let self, self.slotPose != nil || self.runs != nil || self.keyframes != nil || self.press != nil || self.isConcealed || self.isBackfaceHidden || !self.placedTransform.isIdentity else { return nil }
             let transforms = self.cullsBackface || self.runs?.pose.shows("transform") == true
-            let own = self.restingFrame, frame = self.runFrame, slot = self.placedSlot
-            let pose = loom_picture_host_view(LoomPictureRect(own), LoomPictureRect(frame), self.anchorPoint.x, self.anchorPoint.y,
-                                              LoomPictureTransform(self.placedTransform), transforms, LoomPictureRect(self.keyframes),
-                                              LoomPictureRect(self.press), LoomPictureTransform(slot ?? .identity), slot != nil).rect
+            let own = self.restingFrame, frame = self.runFrame, t = self.placedTransform
+            let played = self.keyframes?.pose ?? .init(), pressed = self.press?.pose ?? .init()
+            let moved = Self.transformed(frame, anchor: transforms ? self.anchorPoint : .zero, t)
+            let cx = own.minX + own.width / 2, cy = own.minY + own.height / 2
+            var x = moved.minX + moved.width / 2 - cx + played.offset.x + pressed.offset.x, y = moved.minY + moved.height / 2 - cy + played.offset.y + pressed.offset.y
+            var sx = (transforms ? hypot(t.a, t.b) : 1) * played.scale.width * pressed.scale.width, sy = (transforms ? hypot(t.c, t.d) : 1) * played.scale.height * pressed.scale.height
+            if let slot = self.placedSlot { (x, y) = (slot.a * (cx + x) + slot.c * (cy + y) + slot.tx - cx, slot.b * (cx + x) + slot.d * (cy + y) + slot.ty - cy); (sx, sy) = (sx * abs(slot.a), sy * abs(slot.d)) }
             let opacity = self.isConcealed || self.isBackfaceHidden ? 0 : self.playedOpacity, content = self.shownContent
-            return LoomHostViewPose(opacity: opacity, offset: pose.origin, scale: pose.size, size: content == nil ? nil : frame.size, content: content)
+            return LoomHostViewPose(opacity: opacity, offset: CGPoint(x: x, y: y), scale: CGSize(width: sx, height: sy), size: content == nil ? nil : frame.size, content: content)
         }
         view.windowChanged = { [weak self] in self?.syncHost() }
         view.sizeChanged = { [weak self] in self?.resizeSublayers(from: $0) }

@@ -240,8 +240,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
                             return letters
                         }
                     }
-                    return LoomRustPage.directLeaf(text, renderer, resource, style, leaf.font, leaf.foreground, frame.size,
-                                                   textFlags, slides: loom_page_text_slides(page.id, instance), always: true)
+                    return LoomRustPage.directLeaf(text, renderer, resource, style, leaf.font, leaf.foreground, frame.size, textFlags, always: true)
                 }
                 return nil
             }
