@@ -57,6 +57,34 @@ Text("")"#,
 }
 
 #[test]
+fn a_lambda_cannot_bind_two_parameters_with_the_same_name() {
+    for (source, name, column) in [
+        ("state result = map([10, 20], (item, item) => item)\nText(str(result))", "item", 37),
+        ("state result = reduce([10, 20], 0, (a, x, a) => a)\nText(str(result))", "a", 43),
+    ] {
+        let error = match compiled(source) {
+            Ok(page) => panic!("accepted repeated parameter {name}: {:?}", page.document.state[0].initial),
+            Err(error) => error,
+        };
+        assert_eq!(error.message, format!("duplicate parameter {name}"));
+        assert_eq!((error.line, error.column), (1, column));
+    }
+}
+
+#[test]
+fn lambda_parameters_can_shadow_names_in_an_enclosing_scope() {
+    use loom_compiler::Value;
+    for (expression, values) in [
+        ("map([10, 20], (item, i) => item + i)", vec![Value::Int(10), Value::Int(21)]),
+        ("map([10, 20], item => map([1], item => item)[0] + item)", vec![Value::Int(11), Value::Int(21)]),
+    ] {
+        let source = format!("state result = {expression}\nText(str(result))");
+        let page = compiled(&source).unwrap();
+        assert_eq!(page.document.state[0].initial, Value::list(values));
+    }
+}
+
+#[test]
 fn action_function_in_expression_produces_expected_diagnostic() {
     let sync_source = r#"state n = 0
 func bump() { n = n + 1 }

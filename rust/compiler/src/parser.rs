@@ -2160,7 +2160,12 @@ impl Parser {
         self.next();
         let mut params = Vec::new();
         while !self.is_symbol(")") {
-            params.push(self.ident()?);
+            let at = self.loc();
+            let parameter = self.ident()?;
+            if params.contains(&parameter) {
+                return Err(Self::error_at(format!("duplicate parameter {parameter}"), at));
+            }
+            params.push(parameter);
             if self.is_symbol(",") {
                 self.next();
             }
