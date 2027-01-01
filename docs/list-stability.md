@@ -16,7 +16,7 @@ Grids share the lazy list machinery. During reflow they keep the first surviving
 
 ## The rule
 
-Before an update is applied, the engine picks an anchor for every vertical scroll view. It applies the update and lays it out, then corrects the scroll offset so that the anchor is back where it was. The correction happens in the same pass and the same Core Animation transaction as the layout, so no frame ever shows the uncorrected state.
+Before an update is applied, the engine picks an anchor for every vertical scroll view with a `List`. It applies the update and lays it out, then corrects the scroll offset so that the anchor is back where it was. The correction happens in the same pass and the same Core Animation transaction as the layout, so no frame ever shows the uncorrected state.
 
 Which anchor is picked depends on where the scroll view is:
 

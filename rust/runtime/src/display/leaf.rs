@@ -14,8 +14,7 @@ pub struct LeafLoop {
     pub(super) kind: Kind,
     pub(super) rest: Frame,
     pub(super) origin: [f64; 2],
-    pub(super) anchor: [f64; 2],
-    pub(super) moves_anchor: bool,
+    pub(super) kept: [f64; 2],
     pub(super) is_mirrored: bool,
     pub(super) shown: Shown,
     pub(super) now: f64,
@@ -85,8 +84,8 @@ impl LeafLoop {
 
     fn step(&self, width: Option<f64>, height: Option<f64>) -> Step {
         let Step::Fill { color, .. } = self.step else { return self.step };
-        let (x, width) = held(self.rest.x, self.rest.width, width, self.anchor[0], self.moves_anchor);
-        let (y, height) = held(self.rest.y, self.rest.height, height, self.anchor[1], self.moves_anchor);
+        let (x, width) = held(self.rest.x, self.rest.width, width, self.kept[0]);
+        let (y, height) = held(self.rest.y, self.rest.height, height, self.kept[1]);
         let frame = Frame { x: x + self.origin[0], y: y + self.origin[1], width, height };
         let half = width.min(height) / 2.;
         let Radii { values, smooth } = self.shown.corners();

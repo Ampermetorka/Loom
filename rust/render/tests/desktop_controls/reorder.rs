@@ -86,7 +86,7 @@ fn drag_first_row(to: f64) -> Screen {
 }
 
 #[test]
-fn a_row_follows_the_pointer_and_moves_once_when_it_lands() {
+fn a_row_follows_the_pointer_and_moves_once_when_it_is_released() {
     let mut screen = open(LIST);
     screen.down(100., 10.);
     screen.pull(100., 60.);
@@ -95,9 +95,8 @@ fn a_row_follows_the_pointer_and_moves_once_when_it_lands() {
     screen.pull(130., 110.);
     assert_eq!(screen.column(), "bcad");
     screen.up(130., 110.);
-    assert!(screen.events.is_empty());
-    screen.settles();
     assert_eq!(screen.events, ["move 0 2"]);
+    screen.settles();
     assert!(!screen.page.is_reordering());
     screen.settles();
     assert_eq!(screen.events, ["move 0 2"]);
@@ -462,17 +461,21 @@ fn removing_the_dragged_row_before_the_next_input_keeps_the_scroll_anchor() {
 }
 
 #[test]
-fn changing_the_list_order_while_the_row_lands_discards_the_move() {
-    let mut screen = scrolled(60., 150.);
-    screen.up(100., 150.);
-    assert!(screen.lifts());
-    assert!(screen.events.is_empty(), "{:?}", screen.events);
-    screen.numbers("rows", (1..100).chain([0]));
-    screen.settles();
-    assert!(!screen.page.is_reordering());
-    assert_eq!(screen.offset("scroll").y, 760.);
-    assert_eq!(screen.ids(&[(100., 20.), (100., 60.)]), "2021");
-    assert!(screen.events.is_empty(), "{:?}", screen.events);
+fn changing_the_list_while_the_row_lands_keeps_the_move() {
+    let turned = || (1..100).chain([0]).collect::<Vec<_>>();
+    let without_the_row = || (0..100).filter(|&row| row != 21).collect();
+    for (rows, offset, shown) in [(turned(), 760., "2021"), (without_the_row(), 800., "2022")] {
+        let mut screen = scrolled(60., 150.);
+        screen.up(100., 150.);
+        assert!(screen.lifts());
+        assert_eq!(screen.events, ["move 21 23"]);
+        screen.numbers("rows", rows);
+        screen.settles();
+        assert!(!screen.page.is_reordering());
+        assert_eq!(screen.offset("scroll").y, offset);
+        assert_eq!(screen.ids(&[(100., 20.), (100., 60.)]), shown);
+        assert_eq!(screen.events, ["move 21 23"]);
+    }
 }
 
 fn count(screen: &mut Screen, ids: &[&str], count: i64) {

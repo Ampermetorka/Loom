@@ -193,6 +193,24 @@ fn a_list_that_changes_during_a_drag_keeps_the_page() {
 }
 
 #[test]
+fn a_dropped_row_is_told_at_once_and_lands_on_a_list_that_changes() {
+    let bytes = page();
+    let mut list = Dragged::open(&bytes, 300., 300.);
+    list.hold(200., 26.);
+    list.drag(200., 88.);
+    list.wait(0.3);
+    list.hear(Input::Release { point: Point { x: 200., y: 88. }, window_local: None, cancelled: false });
+    assert_eq!(list.host.log, "held 0>2 ");
+    let lands = list.held();
+    assert!(lands != places(&["2ba5a5", "a54f7b", "8a5bd1"]), "{lands:?}");
+    let order = ["2ba5a5", "a54f7b", "8a5bd1", "d94a4a", "101112"];
+    list.show(&order.map(|row| format!("#{row}")).each_ref().map(|row| &**row));
+    assert_eq!(list.held()[..3], lands);
+    list.wait(1.);
+    assert_eq!((list.held(), &*list.host.log), (places(&order), "held 0>2 "));
+}
+
+#[test]
 fn escape_and_a_lost_release_put_a_dragged_row_back() {
     let bytes = page();
     let away = Input::Hover { point: Point { x: 200., y: 94. }, leave_local: None, content_changed: false };
@@ -331,6 +349,8 @@ fn rows_dragged_to_a_new_place_match_swift() {
         };
         let mut host = Host::default();
         let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+        let logs: Vec<_> = expected.split(';').map(|step| step.rsplit_once(',').unwrap().1).collect();
+        let mut told = "";
         for (index, (step, expected)) in steps.split(';').zip(expected.split(';')).enumerate() {
             let words: Vec<_> = step.split(' ').collect();
             let n = |i: usize| words[i].parse::<f64>().unwrap();
@@ -365,7 +385,10 @@ fn rows_dragged_to_a_new_place_match_swift() {
             }
             let place = format!("rtl {rtl}, {steps}, step {index} {step}");
             let (parts, log) = expected.rsplit_once(',').unwrap();
-            assert_eq!(host.log, log, "{place}");
+            if words[0] == "release" {
+                told = logs[index..].iter().find(|&&later| later != log).unwrap_or(&log);
+            }
+            assert_eq!(host.log, if told.len() > log.len() { told } else { log }, "{place}");
             let expected: Vec<Part> = parts
                 .split(',')
                 .map(|part| {

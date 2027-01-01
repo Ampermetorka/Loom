@@ -249,6 +249,11 @@ impl PageLayout {
         if self.paints[e as usize].insets { inset(frame, self.insets(e)) } else { frame }
     }
 
+    pub(super) fn grown_before_content(&self, e: u32, shown: Option<Frame>) -> f64 {
+        let node = self.layout.tree.n(e);
+        shown.filter(|_| node.has(bit::RTL)).map_or(0., |shown| shown.width - self.layer(e, node.frame).width)
+    }
+
     pub fn asked_size(&self, e: u32) -> Option<[f64; 2]> {
         let shown = self.movers.shown(e)?.frame;
         let rest = self.layer(e, self.layout.tree.n(e).frame);

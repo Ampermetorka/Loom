@@ -14,7 +14,7 @@ Lazy lists and grids, keys, scroll views and their offset, scrolling from an act
 5. One loop iteration may produce several views. The row's top element is the outermost view an iteration produces; `.sticky`, `.section`, `.reveal`, `.moveDisabled` and the row's `.id` go on it.
 6. Section headers come from comparing an item with the previous one (`i == 0 || key(item) != key(list[i - 1])`) or from header records in the data; either takes `.sticky()`.
 7. `ScrollView(offset: $y)` and `.geometry($g)` read the scroll position; `scroll.to`, `scroll.toOffset` and `scroll.by` change it. Writing `y` does not scroll.
-8. On every update the scroll view keeps an anchor row where it was, so content on screen does not jump.
+8. On every update a scroll view with a `List` keeps an anchor row where it was, so content on screen does not jump.
 9. Inserted, removed and moved rows animate when the change is made in `withAnimation` and the row has a `.transition`, such as `"grow@0.9|shrink@0.9"` (the `animation` topic, Lists and structure). Rows that appear by scrolling never animate.
 10. Large data comes from the host or from `"state"` in the mock file, not from a `state` initialiser.
 11. `.onAppear { … }` and `.onDisappear { … }` in a row run once when its key is realised (scrolled near, prefetched, inserted) and once when it is released or its item removed; re-renders and recycled rows with the same key run neither, and keys never realised run nothing. Start and stop per-item loading there: `for it in items key it.id { Tile(it).onAppear { emit("load", it.id) } }`.
@@ -284,7 +284,7 @@ For a short, eager section, `.clip()` and `.animation` on the card animate its h
 
 ## What stays put when a list changes
 
-Before an update, every vertical scroll view picks an anchor and keeps it where it was:
+Before an update, a vertical scroll view with a `List` picks an anchor and keeps it where it was. A page without a `List` holds no row: once it is scrolled, what is added or grows above pushes down what is on screen. A page that needs to hold its place uses a `List`.
 
 | Before the update | Anchor | Effect |
 |---|---|---|

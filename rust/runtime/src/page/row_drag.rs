@@ -791,6 +791,7 @@ impl Page<'_> {
             return self.cancel_row(surface, host).map(|_| ());
         };
         let captured = self.captured()?;
+        let mut lands = false;
         if let Some(place) = self.place(&drag) {
             let at = self.position(&drag, &place, time)?;
             drag.row.drag.land();
@@ -799,24 +800,19 @@ impl Page<'_> {
             if let Some(slide) = drag.settling && !surface.reduces_motion {
                 if drag.hosted {
                     self.slide_row_views(place.row, slide);
-                    return self.land_row(*drag, surface, host, captured);
+                } else {
+                    drag.due = Some(time + curve.duration);
+                    lands = true;
                 }
-                drag.due = Some(time + curve.duration);
-                self.layout.row_drag = Some(drag);
-                return self.show_rows(surface, host, captured);
             }
         }
-        self.land_row(*drag, surface, host, captured)
+        self.tell_move(&drag)?;
+        self.layout.row_drag = lands.then_some(drag);
+        self.show_rows(surface, host, captured)
     }
 
-    fn land_row(
-        &mut self,
-        drag: RowDrag,
-        surface: Surface,
-        host: &mut (impl TextHost + AccessHost),
-        captured: CapturedInstances,
-    ) -> Result<()> {
-        let (list, is_current) = (self.layout.live(drag.list), self.is_current(&drag));
+    fn tell_move(&mut self, drag: &RowDrag) -> Result<()> {
+        let (list, is_current) = (self.layout.live(drag.list), self.is_current(drag));
         self.session.release_order();
         if let Some((from, to)) = drag.row.finish(true, is_current)
             && let Some(list) = list
@@ -824,7 +820,7 @@ impl Page<'_> {
             let instance = self.layout.instance_of(list);
             self.session.step(&[Event::Moved { instance, from: from as u32, to: to as u32 }])?;
         }
-        self.show_rows(surface, host, captured)
+        Ok(())
     }
 
     pub(super) fn cancel_row(&mut self, surface: Surface, host: &mut (impl TextHost + AccessHost)) -> Result<bool> {
@@ -852,9 +848,9 @@ impl Page<'_> {
     fn finish_row(&mut self, surface: Surface, host: &mut (impl TextHost + AccessHost)) -> Result<()> {
         match self.layout.row_drag.take_if(|drag| drag.row.drag.phase() == Phase::Landing) {
             None => self.cancel_row(surface, host).map(|_| ()),
-            Some(drag) => {
+            Some(_) => {
                 let captured = self.captured()?;
-                self.land_row(*drag, surface, host, captured)
+                self.show_rows(surface, host, captured)
             }
         }
     }
@@ -895,7 +891,9 @@ impl Page<'_> {
         let Some(drag) = self.layout.row_drag.as_deref() else { return Ok(()) };
         let row = self.layout.live(drag.id).map(|row| self.layout.instance_of(row));
         let is_busy = row.map_or(Ok(false), |row| access::waits(&self.session, row))?;
-        match drag.row.drag.fate(is_busy, self.is_current(drag)) {
+        let is_landing = drag.row.drag.phase() == Phase::Landing;
+        let is_current = if is_landing { self.place(drag).is_some() } else { self.is_current(drag) };
+        match drag.row.drag.fate(is_busy, is_current) {
             Fate::Continue => Ok(()),
             Fate::Revert => self.cancel_row(surface, host).map(|_| ()),
             Fate::End => {

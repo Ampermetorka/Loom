@@ -7046,7 +7046,7 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     #[test]
-    fn ending_the_press_after_release_commits_the_row_before_its_landing_deadline() {
+    fn ending_the_press_after_release_ends_the_landing_of_a_row_that_has_moved() {
         use Input::{Bool, Int, Null};
         let document = MOVE_ROWS.replace("emit(\"move\", from, to)", "destination = to");
         let id = hosted(&format!("state destination = -1\n{document}"));
@@ -7054,7 +7054,7 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         row_input(id, 0., &[Int(6), Int(100), Int(100), Int(4)]);
         row_input(id, 0.1, &[Int(1), Int(100), Int(100), Null, Bool(false)]);
         assert!(lifted_frames(id).is_some());
-        assert_eq!(slot(id, 0), "-1");
+        assert_eq!(slot(id, 0), "2");
         row_input(id, 0.1, &[Int(7)]);
         assert_eq!(slot(id, 0), "2");
         assert!(lifted_frames(id).is_none());

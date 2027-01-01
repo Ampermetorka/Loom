@@ -4183,7 +4183,8 @@ fn a_mark_that_plays_on_its_own_shows_what_a_page_drawn_at_that_moment_shows() {
         .keyframes(x: [-40, 60, 60], times: [0, 0.8, 1], duration: 2, repeat: true, curves: ["easeOut", "linear"])"##;
     let glow = r##"Circle().frame(width: 20, height: 20).gradient(type: "radial", colors: ["#ffffff", "#ff0000"]).keyframes(opacity: [1, 0.4], duration: 0.8, repeat: true, autoreverse: true)"##;
     let dot = r##"Spacer().frame(width: 8, height: 8).background("#ff0000").cornerRadius(4).keyframes(opacity: [1, 0.3, 1], duration: 1.5, repeat: true)"##;
-    let marks = [arc, bar, jump, &level.replace("ANCHOR", ".anchor(.center)"), &level.replace("ANCHOR", ""), light, sweep, glow, dot];
+    let grown = r##"Rect().fill("#ff0000").frame(width: 20, height: 5).margin(leading: 30).keyframes(width: [20, 4, 36, 20], duration: 1.9, repeat: true)"##;
+    let marks = [arc, bar, jump, &level.replace("ANCHOR", ".anchor(.center)"), &level.replace("ANCHOR", ""), light, sweep, glow, dot, grown];
     for (mark, is_mirrored) in marks.into_iter().flat_map(|mark| [(mark, false), (mark, true)]) {
         let source = format!("ZStack(alignment: .topLeading) {{ {mark} }}.fillWidth().fillHeight()");
         let bytes = compiled(&source);
@@ -11493,6 +11494,24 @@ fn keyframes_of_a_part_go_on_while_its_view_leaves() {
             assert!(sides(whole).iter().zip(sides(expected)).all(|(side, goal)| (side - goal).abs() < 1e-6), "{keys} {look}: {whole:?} {expected:?}");
             assert!(slid.growth.iter().zip(growth).all(|(side, goal)| (side - goal).abs() < 1e-6), "{keys} {look}: {:?}", slid.growth);
         });
+    }
+}
+
+#[test]
+fn what_a_growing_view_holds_keeps_its_side_while_the_view_leaves() {
+    use loom_runtime::{display::Step, page::Surface};
+    for (anchor, across) in [("", 0.), (".anchor(.leading)", 0.), (".anchor(.trailing)", -5.)] {
+        let held = "ZStack(alignment: .topLeading) { Rect().fill(\"#0000ff\").frame(width: 10, height: 10) }.frame(width: 40, height: 20)";
+        let view = format!("ZStack {{ {held}{anchor}.keyframes(width: [20, 60], duration: 2, curve: \"linear\") }}.frame(width: 100, height: 60)");
+        for (right_to_left, across) in [(false, across), (true, -across)] {
+            leaving(&view, Surface { right_to_left, ..Default::default() }, |scene| {
+                let slides = &scene.exits.slides;
+                let is_box = |at: usize| matches!(scene.commands[at].step, Step::Fill { color, .. } if color[2] == 1.);
+                let by = slides.places(scene.exits.sources[0].slides.clone()).find(|(_, at)| is_box(*at))
+                    .map_or([0.; 2], |(part, _)| slides.at(part, scene.exits.time, 1.5).by);
+                assert!((by[0] - across).abs() < 1e-6 && by[1] == 0., "{anchor} {right_to_left}: {by:?}");
+            });
+        }
     }
 }
 

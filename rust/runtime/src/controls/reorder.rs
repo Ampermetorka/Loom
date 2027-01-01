@@ -326,7 +326,7 @@ impl Row {
             self.order = None
         }
     }
-    pub fn finish(self, emit: bool, current: bool) -> Option<(usize, usize)> {
+    pub fn finish(&self, emit: bool, current: bool) -> Option<(usize, usize)> {
         (emit && current && self.drag.moved()).then_some((self.drag.from, self.drag.hole))
     }
 }

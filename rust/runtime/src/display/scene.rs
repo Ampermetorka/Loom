@@ -17,7 +17,7 @@ use super::affine::Affine;
 use super::effects::{Cap, Corners, Effects, key, Join, MaskKind, Mixing, Shades, Shape};
 use super::loops::LoopPart;
 use keep::Place;
-use super::motion::{FRAME, Radii, Shown, ShownShadow, Stage, Tone, Turn};
+use super::motion::{FRAME, kept_edge, Radii, Shown, ShownShadow, Stage, Tone, Turn};
 use super::list::{Grid, MAX_DEPTH, MAX_LAYERS, Op, Reach, crossing, empty};
 use super::defaults::Named;
 use super::paint::Paint;
@@ -3303,7 +3303,8 @@ impl Traversal<'_> {
                     inner_clip = self.seen_through(child, scope.clip, frame);
                 }
                 let offset = self.layout.tree.offset(child);
-                inner_origin = [frame.x + own.x - layer.x - offset.x, frame.y + own.y - layer.y - offset.y];
+                let before = self.grown_before_content(child, shown.map(|shown| shown.frame));
+                inner_origin = [frame.x + before + own.x - layer.x - offset.x, frame.y + own.y - layer.y - offset.y];
                 rare.pinned = &[];
             }
             let inner = Scope { clip: inner_clip, origin: inner_origin, rare: Some(&rare), ..*scope };
@@ -3385,6 +3386,7 @@ impl Traversal<'_> {
         let [x, y] = scope.origin;
         let around = |f: Frame| Frame { x: f.x + x, y: f.y + y, ..f };
         let arrival = self.matching.arriving_frame(e);
+        let before = self.grown_before_content(e, shown.filter(|_| arrival.is_none()).map(|shown| shown.frame));
         let content = arrival.unwrap_or_else(|| around(match shown {
             Some(Shown { frame, .. }) => Frame {
                 x: own.x + frame.x - layer.x,
@@ -3418,7 +3420,7 @@ impl Traversal<'_> {
         let rare = ScopeRare { chosen: inner_chosen, cube: None, ..scope.rare_or_empty() };
         let inner = Scope {
             clip: if clips { Frame::default() } else { scope.clip },
-            origin: [content.x - offset.x - slide[0], content.y - offset.y - slide[1]],
+            origin: [content.x + before - offset.x - slide[0], content.y - offset.y - slide[1]],
             rare: Some(&rare),
             ..*scope
         };
@@ -3453,7 +3455,8 @@ impl Traversal<'_> {
         let motion = self.movers.motions.get(&e).filter(|motion| !motion.has_running_tracks())?;
         let (speed, left) = motion.playing()?.steady_width(scope.stage()?.time)?;
         let pixels = scope.grid().density().max(1.);
-        let edge = (shell.frame.x + shell.frame.width + self.scroll_slack(e, scope.grid())[0]) * pixels;
+        let slack = self.scroll_slack(e, scope.grid())[0];
+        let edge = pixels * if self.layout.tree.n(e).has(bit::RTL) { -shell.frame.x - slack } else { shell.frame.x + shell.frame.width + slack };
         let way = if speed > 0. {
             (edge - 1.5 * PIXEL_TOLERANCE).ceil() + 2. * PIXEL_TOLERANCE - edge
         } else {
@@ -3724,8 +3727,7 @@ impl Traversal<'_> {
             kind: node.kind,
             rest: node.frame,
             origin: scope.origin,
-            anchor: anchor.map_or([0.5; 2], |anchor| anchor.unit(node.has(bit::RTL))),
-            moves_anchor: anchor.is_none(),
+            kept: kept_edge(anchor, node.has(bit::RTL)),
             is_mirrored: node.has(bit::MIRRORED),
             shown,
             now,
@@ -3866,6 +3868,7 @@ impl Traversal<'_> {
             into.wake = Some(into.wake.map_or(next, |wake| wake.min(next)));
         }
         let arrival = if transforms { self.matching.arriving_frame(e) } else { None };
+        let before = self.grown_before_content(e, shown.filter(|_| arrival.is_none()).map(|shown| shown.frame));
         let mut content = arrival.unwrap_or_else(|| around(match shown {
             Some(Shown { frame, .. }) => Frame {
                 x: own.x + frame.x - layer.x,
@@ -4019,7 +4022,7 @@ impl Traversal<'_> {
             if !leaf && enters && (self.movers.lending && self.native_loops || is_awaited) {
                 let clip = if self.clips_children_with(e, kind, effects) { self.seen_through(e, clip, frame) } else { clip };
                 let offset = self.layout.tree.offset(e);
-                let origin = [content.x - offset.x, content.y - offset.y];
+                let origin = [content.x + before - offset.x, content.y - offset.y];
                 let rare = ScopeRare { cube: None, pinned: &[], ..scope.rare_or_empty() };
                 let inner = Scope { clip, origin, rare: Some(&rare), ..*scope };
                 self.move_inside(e, &inner, into.depth + 1, into);
@@ -4611,7 +4614,7 @@ impl Traversal<'_> {
             };
             let inner = Scope {
                 clip: Frame::default(),
-                origin: if transparent { scope.origin } else { [content.x - offset.x - slide[0], content.y - offset.y - slide[1]] },
+                origin: if transparent { scope.origin } else { [content.x + before - offset.x - slide[0], content.y - offset.y - slide[1]] },
                 rare: Some(&rare),
                 ..*scope
             };
@@ -4644,7 +4647,7 @@ impl Traversal<'_> {
                 None
             };
             if self.tabs.element() == Some(e) {
-                self.mark_inside(e, [content.x, content.y], pen.into);
+                self.mark_inside(e, [content.x + before, content.y], pen.into);
             }
             let copies = effects.and_then(|e| e.replicas()).filter(|r| r.count > 1);
             let delayed = copies.filter(|r| r.delay != 0. && scope.stage().is_some());
@@ -4721,7 +4724,7 @@ impl Traversal<'_> {
                 },
                 rare: inner_rare.as_ref(),
                 clip: next,
-                origin: if transparent { scope.origin } else { [content.x - offset.x - slide[0], content.y - offset.y - slide[1]] },
+                origin: if transparent { scope.origin } else { [content.x + before - offset.x - slide[0], content.y - offset.y - slide[1]] },
                 ink,
             };
             pen.into.depth += 1;

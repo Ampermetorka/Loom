@@ -913,6 +913,30 @@ fn the_sides_of_a_border_move_with_their_view() {
 }
 
 #[test]
+fn a_moving_width_keeps_the_start_or_the_anchor_of_its_view() {
+    let text = include_str!("fixtures/moving-width.txt");
+    let data = bytes(text.trim_end().strip_prefix("page ").unwrap());
+    for right_to_left in [false, true] {
+        let mut session = Session::open(decode(&data, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+        let mut page = PageLayout::default();
+        page.layout.right_to_left = right_to_left;
+        let mut scene = Scene::default();
+        for time in [1.0, 1.25] {
+            page.show(&mut session, &mut Cells, VIEWPORT).unwrap();
+            page.scene_at(Stage::at(time), VIEWPORT, Grid::default(), &mut scene);
+        }
+        let shown: Vec<_> = scene.commands.iter().filter_map(|command| match command.step {
+            Step::Group { effect: Effect::Clip(shell), .. } | Step::Fill { shell, .. } => Some(shell.frame),
+            _ => None,
+        }).map(|frame| {
+            let edges = [frame.x, frame.x + frame.width];
+            if right_to_left { [VIEWPORT.width - edges[1], VIEWPORT.width - edges[0]] } else { edges }.map(f64::round)
+        }).collect();
+        assert_eq!(shown, [[0., 80.], [0., 100.], [0., 80.], [0., 100.], [-20., 60.], [-20., 80.]], "{right_to_left}");
+    }
+}
+
+#[test]
 fn a_moving_outline_keeps_the_place_of_its_resting_shape() {
     let data = bytes(include_str!("fixtures/moving-outline.txt").trim_end());
     let mut session = Session::open(decode(&data, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();

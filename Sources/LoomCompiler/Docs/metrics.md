@@ -104,7 +104,7 @@ every settle runs on Core Animation as keyframes (simulated once per input on th
 `for … key … { … }.onMove { emit("move", from, to) }` lets the user drag the loop's rows to reorder them. `onMove` is the only modifier a `for` takes.
 - **Drag:** the drag starts when the pointer leaves the pressed row vertically, and that press does not tap. The row follows the pointer in y above everything, unclipped, with the background and corners it will have where it lands, and its `Divider`s hidden. The slot it will land in shows the colour behind the card, and the other rows slide (0.25 s).
   The scroll view autoscrolls on drag events past its edges.
-- **Drop:** the row lands (0.25 s), then `onMove` runs with `from` and `to`, indexes into the loop's list. It does not run when the row lands where it started.
+- **Drop:** `onMove` runs at once with `from` and `to`, indexes into the loop's list, while the row lands (0.25 s). It does not run when the row is dropped where it started.
 - **Order:** the new order and the rows' `index` hold until the list changes, so set the reordered list from the handler and nothing moves again: `func moved(l, from, to) = …` built from `slice` and `+`, then `.onMove { items = moved(items, from, to) }`, or a library action that saves it.
 - **Separators:** draw a row's separator inside the row, after its content (`if i < count(list) - 1`), so it moves with the row.
 - **Fixed rows:** `.moveDisabled(cond)` on a row's top element keeps that row from lifting, and the dragged row's drop stops at the contiguous run of movable rows around it, so it never lands in or across fixed rows. Keep every row in one loop and bind the condition, so a row that becomes movable updates in place.

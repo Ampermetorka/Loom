@@ -663,19 +663,10 @@ impl PageLayout {
         if fades && curve.is_some() { WayOut::Own } else { WayOut::Timed }
     }
 
-    fn placed_frame_with(&self, element: u32, own: Frame, shown: Option<(Frame, Turn)>) -> Frame {
-        match shown {
-            Some((shown_frame, _)) => {
-                let layer = self.layer(element, own);
-                Frame {
-                    x: own.x + shown_frame.x - layer.x,
-                    y: own.y + shown_frame.y - layer.y,
-                    width: own.width + shown_frame.width - layer.width,
-                    height: own.height + shown_frame.height - layer.height,
-                }
-            }
-            None => own,
-        }
+    fn placed_origin_with(&self, element: u32, own: Frame, shown: Option<(Frame, Turn)>) -> [f64; 2] {
+        let Some((shown, _)) = shown else { return [own.x, own.y] };
+        let layer = self.layer(element, own);
+        [own.x + shown.x - layer.x + self.grown_before_content(element, Some(shown)), own.y + shown.y - layer.y]
     }
 
     pub(in crate::display) fn still_place(&self, e: u32) -> [f64; 2] {
@@ -712,7 +703,7 @@ impl PageLayout {
         } else {
             None
         };
-        let frame = arrival.unwrap_or_else(|| self.placed_frame_with(element, node.frame, shown));
+        let [x, y] = arrival.map_or_else(|| self.placed_origin_with(element, node.frame, shown), |frame| [frame.x, frame.y]);
         let offset = if include_offsets {
             match shown {
                 Some((_, turn)) => turn.offset,
@@ -728,7 +719,7 @@ impl PageLayout {
         } else {
             [0.; 2]
         };
-        let mut delta = [frame.x + offset[0], frame.y + offset[1]];
+        let mut delta = [x + offset[0], y + offset[1]];
         if matches!(node.kind, Kind::Scroll | Kind::HScroll) {
             let scroll = tree.offset(element);
             let slide = self.movers.updates.slide(element);
@@ -2071,7 +2062,7 @@ impl ExitGroups {
                     base[0] += delta[0];
                     base[1] += delta[1];
                 } else {
-                    let frame = arrival.unwrap_or_else(|| page.placed_frame_with(node_id, node.frame, shown));
+                    let [x, y] = arrival.map_or_else(|| page.placed_origin_with(node_id, node.frame, shown), |frame| [frame.x, frame.y]);
                     let offset = match shown {
                         Some((_, turn)) => turn.offset,
                         None if !has_poses => [0.; 2],
@@ -2083,7 +2074,7 @@ impl ExitGroups {
                             None => [0.; 2],
                         },
                     };
-                    let mut delta = [frame.x + offset[0], frame.y + offset[1]];
+                    let mut delta = [x + offset[0], y + offset[1]];
                     if matches!(node.kind, Kind::Scroll | Kind::HScroll) {
                         let scroll = tree.offset(node_id);
                         let slide = if has_slides { page.movers.updates.slide(node_id) } else { [0.0; 2] };

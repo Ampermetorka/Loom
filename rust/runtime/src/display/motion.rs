@@ -1,6 +1,6 @@
 use super::affine::Affine;
 use super::depth::Depth;
-use super::effects::Effects;
+use super::effects::{Anchor, Effects};
 use super::keyframes::{Channel, Keyframes, Playing, Settling, TextReveal};
 use super::letters::{Moment, ShownLetters, Timeline};
 use super::list::Grid;
@@ -686,7 +686,7 @@ struct Keyed {
     resting_path: Option<Arc<str>>,
     flips: bool,
     mirrored: bool,
-    moves_anchor: bool,
+    kept: [f64; 2],
     way: Option<Uneven>,
     trim: FlatTrack<[f64; 2]>,
     phase: f64,
@@ -704,6 +704,7 @@ struct GlideDress {
 #[derive(Clone, Copy)]
 struct Glide {
     is_owner: bool,
+    is_right_to_left: bool,
     center: FlatTrack<[f64; 2]>,
     size: FlatTrack<Lengths<2>>,
     radii: FlatTrack<Radii>,
@@ -742,7 +743,7 @@ impl Glide {
         let [(x, width), (y, height)] = [Channel::Width, Channel::Height].map(|channel| {
             let axis = usize::from(channel == Channel::Height);
             let shown = keyed.playing.value(channel, progress);
-            held(center[axis] - size[axis] / 2., size[axis], shown, self.anchor[axis], keyed.moves_anchor)
+            held(center[axis] - size[axis] / 2., size[axis], shown, keyed.kept[axis])
         });
         ([x + width / 2., y + height / 2.], [width, height])
     }
@@ -1172,7 +1173,9 @@ impl ExitSlides {
         slid.turn = glide.and_then(turned);
         for &glide in &self.above[first as usize..last as usize] {
             let glide = &self.glides[glide as usize].1;
-            let above = glide.placed(dresses, keyed, glide.since(keyed, since, now), since, now);
+            let mut above = glide.since(keyed, since, now);
+            if glide.is_right_to_left { above.by[0] += above.growth[0]; }
+            let above = glide.placed(dresses, keyed, above, since, now);
             match &mut slid.turn {
                 Some(turn) => *turn = turn.then(Affine::moved(above.by[0], above.by[1])),
                 None => slid.by = std::array::from_fn(|axis| slid.by[axis] + above.by[axis]),
@@ -1325,6 +1328,7 @@ impl ExitSlides {
         let whole = around(&page.layout.tree, e, &scratch.turns);
         let mut glide = Glide {
             is_owner: e == owner,
+            is_right_to_left: page.layout.tree.n(e).has(bit::RTL),
             center: FlatTrack::from_track(&motion.center),
             size: FlatTrack::from_track(&motion.size),
             radii: FlatTrack::from_track(&motion.radii),
@@ -1357,7 +1361,7 @@ impl ExitSlides {
             let is_right_to_left = node.has(bit::RTL);
             let flips = is_right_to_left && !page.poses.is_empty() && page.poses.get(&e).is_some_and(|pose| pose.flips);
             let mirrored = node.has(bit::MIRRORED);
-            let moves_anchor = effects.and_then(|effects| effects.anchor).is_none();
+            let kept = kept_edge(effects.and_then(|effects| effects.anchor), is_right_to_left);
             let line = effects.map(Effects::line);
             let trim = motion.dress.as_deref().map_or_else(
                 || FlatTrack::new(line.and_then(|line| line.trim).unwrap_or(WHOLE)),
@@ -1375,7 +1379,7 @@ impl ExitSlides {
             };
             self.has_lines |= moves_line || resting_path.is_some();
             let way = glide.way(&self.dresses, playing, flips);
-            self.keyed.push(Keyed { playing: playing.clone(), resting_path, flips, mirrored, moves_anchor, way, trim, phase, shade });
+            self.keyed.push(Keyed { playing: playing.clone(), resting_path, flips, mirrored, kept, way, trim, phase, shade });
             glide.keyed = self.keyed.len() as u32 - 1;
         }
         if !self.is_turned {
@@ -2523,7 +2527,7 @@ pub(crate) struct Traits<'a> {
     pub is_mirrored: bool,
     pub flips: bool,
     pub anchor: [f64; 2],
-    pub moves_anchor: bool,
+    pub kept: [f64; 2],
     pub blur: f64,
     pub spacing: f64,
     pub trim: [f64; 2],
@@ -2542,11 +2546,14 @@ impl Traits<'_> {
     }
 }
 
-pub(super) fn held(origin: f64, length: f64, shown: Option<f64>, anchor: f64, moves_anchor: bool) -> (f64, f64) {
+pub(super) fn kept_edge(anchor: Option<Anchor>, is_right_to_left: bool) -> [f64; 2] {
+    anchor.map_or([f64::from(is_right_to_left), 0.], |anchor| anchor.unit(is_right_to_left))
+}
+
+pub(super) fn held(origin: f64, length: f64, shown: Option<f64>, kept: f64) -> (f64, f64) {
     let Some(shown) = shown else { return (origin, length) };
     let shown = shown.max(0.0);
-    let shift = if moves_anchor { (shown - length) * anchor } else { 0.0 };
-    (origin + (length - shown) * anchor + shift, shown)
+    (origin + (length - shown) * kept, shown)
 }
 
 pub(super) fn keyframe_turn(turn: &mut Turn, sample: impl Fn(Channel) -> Option<f64>, flips: bool, mirrored: bool) {
@@ -2690,8 +2697,8 @@ fn play(playing: &Playing, traits: &Traits<'_>, shown: &mut Shown, theme: &Theme
     playing.slide_with_matrix(&mut shown.turn, progress);
     if width.is_some() || height.is_some() {
         let Frame { x, y, .. } = shown.frame;
-        let (x, across) = held(x, shown.frame.width, width, traits.anchor[0], traits.moves_anchor);
-        let (y, down) = held(y, shown.frame.height, height, traits.anchor[1], traits.moves_anchor);
+        let (x, across) = held(x, shown.frame.width, width, traits.kept[0]);
+        let (y, down) = held(y, shown.frame.height, height, traits.kept[1]);
         shown.frame = Frame { x, y, width: across, height: down };
     }
     if has_colors && let Some(color) = playing.color(traits.is_shape, progress, theme) {
@@ -2776,7 +2783,7 @@ fn traits_of<'a>(
         is_mirrored: node.has(bit::MIRRORED),
         flips: is_right_to_left && !poses.is_empty() && poses.get(&e).is_some_and(|pose| pose.flips),
         anchor: anchor.map_or([0.5; 2], |anchor| anchor.unit(is_right_to_left)),
-        moves_anchor: anchor.is_none(),
+        kept: kept_edge(anchor, is_right_to_left),
         blur: effects.map_or(0.0, |effects| effects.blur),
         spacing: effects.and_then(Effects::glass_group).unwrap_or(0.0),
         trim: line.filter(|_| is_line).and_then(|line| line.trim).unwrap_or(WHOLE),
@@ -3746,7 +3753,7 @@ fn movers_flags_match_motions_and_left_across_lifecycle() {
         is_mirrored: false,
         flips: false,
         anchor: [0.5; 2],
-        moves_anchor: false,
+        kept: [0.5; 2],
         blur: 0.0,
         spacing: 0.0,
         trim: WHOLE,
@@ -3842,7 +3849,7 @@ fn aim_in_place_resting_unchanged_fast_path_updates_theme_tones_and_breaks_on_ch
         is_mirrored: false,
         flips: false,
         anchor: [0.5; 2],
-        moves_anchor: false,
+        kept: [0.5; 2],
         blur: 0.0,
         spacing: 0.0,
         trim: WHOLE,
@@ -3931,18 +3938,20 @@ fn a_turn_settles_from_the_angle_on_screen() {
 
 #[test]
 fn keyframes_of_a_size_keep_the_edge_or_the_anchor_of_the_view() {
-    let frame = |width: Option<f64>, height: Option<f64>, [across, down]: [f64; 2], moves_anchor: bool| {
-        let (x, width) = held(10., 40., width, across, moves_anchor);
-        let (y, height) = held(20., 30., height, down, moves_anchor);
+    let frame = |width: Option<f64>, height: Option<f64>, [across, down]: [f64; 2]| {
+        let (x, width) = held(10., 40., width, across);
+        let (y, height) = held(20., 30., height, down);
         [x, y, width, height]
     };
-    assert_eq!(frame(Some(100.), None, [0.5, 0.5], true), [10., 20., 100., 30.]);
-    assert_eq!(frame(Some(0.), Some(10.), [0.5, 0.5], true), [10., 20., 0., 10.]);
-    assert_eq!(frame(Some(100.), Some(10.), [0.5, 1.], false), [-20., 40., 100., 10.]);
-    assert_eq!(frame(None, Some(0.), [0., 0.], false), [10., 20., 40., 0.]);
-    assert_eq!(frame(Some(-8.), None, [0.5, 0.5], true), [10., 20., 0., 30.]);
-    let edge_offset = |value, anchor| held(10., 40., Some(value), anchor, true).0 - held(10., 40., Some(value), anchor, false).0;
+    assert_eq!(frame(Some(100.), None, [0., 0.]), [10., 20., 100., 30.]);
+    assert_eq!(frame(Some(0.), Some(10.), [0., 0.]), [10., 20., 0., 10.]);
+    assert_eq!(frame(Some(100.), Some(10.), [0.5, 1.]), [-20., 40., 100., 10.]);
+    assert_eq!(frame(None, Some(0.), [0., 0.]), [10., 20., 40., 0.]);
+    assert_eq!(frame(Some(-8.), None, [0., 0.]), [10., 20., 0., 30.]);
+    let edge_offset = |value, anchor| held(10., 40., Some(value), 0.).0 - held(10., 40., Some(value), anchor).0;
     assert_eq!([edge_offset(40., 0.5), edge_offset(60., 0.5), edge_offset(60., 0.)], [0., 10., 0.]);
+    assert_eq!([false, true].map(|is_right_to_left| kept_edge(None, is_right_to_left)), [[0., 0.], [1., 0.]]);
+    assert_eq!(frame(Some(100.), Some(10.), kept_edge(None, true)), [-50., 20., 100., 10.]);
 }
 
 #[test]
@@ -4097,13 +4106,13 @@ fn a_spring_of_an_untrusted_document_stops_at_ten_seconds() {
 
 #[test]
 fn keyframe_sizes_grow_from_edge_or_around_anchor() {
-    assert_eq!(held(10., 40., Some(100.), 0.5, true), (10., 100.));
-    assert_eq!(held(20., 30., None, 0.5, true), (20., 30.));
-    assert_eq!(held(10., 40., Some(0.), 0.5, true), (10., 0.));
-    assert_eq!(held(20., 30., Some(10.), 0.5, true), (20., 10.));
-    assert_eq!(held(10., 40., Some(100.), 0.5, false), (-20., 100.));
-    assert_eq!(held(20., 30., Some(10.), 1.0, false), (40., 10.));
-    assert_eq!(held(10., 40., None, 0.0, false), (10., 40.));
-    assert_eq!(held(20., 30., Some(0.), 0.0, false), (20., 0.));
-    assert_eq!(held(10., 40., Some(-8.), 0.5, true), (10., 0.));
+    assert_eq!(held(10., 40., Some(100.), 0.), (10., 100.));
+    assert_eq!(held(20., 30., None, 0.), (20., 30.));
+    assert_eq!(held(10., 40., Some(0.), 0.), (10., 0.));
+    assert_eq!(held(20., 30., Some(10.), 0.), (20., 10.));
+    assert_eq!(held(10., 40., Some(100.), 0.5), (-20., 100.));
+    assert_eq!(held(20., 30., Some(10.), 1.0), (40., 10.));
+    assert_eq!(held(10., 40., None, 0.0), (10., 40.));
+    assert_eq!(held(20., 30., Some(0.), 0.0), (20., 0.));
+    assert_eq!(held(10., 40., Some(-8.), 0.), (10., 0.));
 }
