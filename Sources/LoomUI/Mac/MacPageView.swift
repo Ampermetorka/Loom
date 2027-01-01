@@ -8,7 +8,7 @@ import LoomCore
 import LoomCoreAnimationCA
 import LoomNavigation
 
-package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage, LoomChildHost {
+package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage, LoomChildHost, LoomRowPinSource {
     private weak var page: Page?
     private(set) var session: LoomRustSession
     package var windowAttachment: UInt64 = 0, windowOverlays: [LoomWindowOverlay] = []
@@ -44,6 +44,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     let display: LoomMacDisplay
     private var landed: [LoomPresentationHost] = [], routesFlights = false
     private(set) var pins: LoomRowPins?
+    var rowPinFollowers: [LoomRowPinFollower] = []
     let renderer: LoomPageLayers
     private var imageSource: LoomImageSource?
     private var deliveredImages: LoomImageSource?
@@ -811,6 +812,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
                 artworks[id] = nil
             }
             pins?.show(on: display)
+            notePinnedRowsRendered()
             followFades()
         }
         if mounted, !opened, window != nil { opened = true; session.setStructuralAnimation(structuralAnimation) }

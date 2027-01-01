@@ -274,14 +274,14 @@ public struct LoomRenderedRow {
 }
 
 public struct LoomListLayout {
-    fileprivate let view: LoomView, list: Element?, pins: LoomPinRows?
+    fileprivate let view: LoomView?, list: Element?, pins: LoomPinRows?
     public var originY: CGFloat { pins?.origin ?? list?.listPlace?.top ?? 0 }
     public var rowOffsets: [CGFloat] { pins?.offsets ?? list?.rowOffsets ?? [] }
     public var rowHeightList: [CGFloat] { pins?.heights ?? list?.rowHeightList ?? [] }
     public var count: Int? { pins?.offsets.count ?? list?.lazyRows?.count }
     public func index(of key: Value, hint: Int? = nil) -> Int? {
         if let pins { return pins.index(of: key) }
-        return list.flatMap { view.rowIndex(of: key, in: $0, hint: hint) }
+        return list.flatMap { view?.rowIndex(of: key, in: $0, hint: hint) }
     }
     public var displayedKeys: [Int: Value] { pins?.displayed ?? [:] }
 }
@@ -370,6 +370,13 @@ public extension LoomPageView {
               var reader = page.observe([.string("keyboardRow"), .string(scope), .string(key), .double(topInset), direction.map(Value.int) ?? .null, previous.map(Value.string) ?? .null]),
               let y = reader.double(), reader.isAtEnd else { return }
         scrollRows(in: scope, to: y, animated: false)
+    }
+
+    func rowLayout(in scope: String) -> LoomListLayout? {
+        if let view = self as? LoomView { return view.scrollElement(id: scope).flatMap(view.listLayout) }
+        guard let page = rowSession?.handle, var scroll = page.observe([.string("scrollInstance"), .string(scope)]), let instance = scroll.count(),
+              let rows = LoomPinRows(page.observe([.string("pinRows"), .int(instance), .string("mounted")])) else { return nil }
+        return LoomListLayout(view: nil, list: nil, pins: rows)
     }
 
     func renderedRows(presentation: Bool = false) -> [LoomRenderedRow] { rows(nil, presentation, []) }

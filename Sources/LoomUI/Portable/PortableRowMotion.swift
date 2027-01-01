@@ -165,7 +165,8 @@ private extension LoomView {
 }
 
 public extension LoomView {
-    func pinRows(to source: LoomView?) {
+    func pinRows(to page: (any LoomPageView)?) {
+        let source = page as? LoomView
         rowPinSource?.rowPinFollowers.remove(self)
         rowPinSource = source
         source?.rowPinFollowers.insert(self)

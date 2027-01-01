@@ -5,7 +5,7 @@ import LoomCoreAnimationCA
 
 final class LoomRowPins: LoomViewPlugin {
     private weak var view: (any LoomPageView)?
-    weak var source: LoomView?
+    weak var source: (any LoomRowPinSource)?
     var layers: [UInt64: CALayer] = [:]
     let changes = LoomPinLayers()
     let follower = LoomGlideFollower(key: "loom.rowPin.glide")
@@ -19,7 +19,7 @@ final class LoomRowPins: LoomViewPlugin {
     }
     private(set) var transition: (duration: Double, timing: CAMediaTimingFunction)?
 
-    init(view: any LoomPageView, source: LoomView? = nil) { self.view = view; self.source = source }
+    init(view: any LoomPageView, source: (any LoomRowPinSource)? = nil) { self.view = view; self.source = source }
 
     var needs: LoomPluginNeeds { [.transforms, .hitMapping] }
     var blocksScrollFastPath: Bool { false }
@@ -47,16 +47,18 @@ final class LoomRowPins: LoomViewPlugin {
 
     func prepare() -> LoomPinLayers? {
         guard source != nil || changes.source != 0 else { return nil }
-        let id = source?.runtime.pageSession?.handle?.id ?? 0
+        let page = source?.rowSession?.handle, id = page?.id ?? 0
         let selected = changes.source == id ? changes.sourceScroll : nil
         changes.source = id
-        if let source, let place = source.rustPage?.pinScroll(selected), let scroll = place.element {
+        glide = nil
+        if let source = source as? LoomView, let place = source.rustPage?.pinScroll(selected), let scroll = place.element {
             glide = Self.flightPath(of: scroll, page: source.rustPage)
             changes.presentation = .list([.int(place.instance), .double(Double(scroll.scrollPosition)), .bool(view?.window == nil || reducesMotion || source.isGliding(scroll)),
                                          .bool(rowSlide != nil), .list((glide?.times ?? []).map(Value.double)),
                                          .list((glide?.offsets ?? []).map { .double(Double($0)) })])
+        } else if source is LoomMacPageView, let scroll = LoomPageScroll(page), var reply = page?.observe([.string("scrollInstance"), .null]), let instance = reply.count() {
+            changes.presentation = .list([.int(instance), .double(scroll.scrollOffset.y), .bool(view?.window == nil || reducesMotion), .bool(false), .list([]), .list([])])
         } else {
-            glide = nil
             changes.presentation = .list([])
         }
         return changes
@@ -66,7 +68,7 @@ final class LoomRowPins: LoomViewPlugin {
         guard !changes.holding else { return }
         transition = nil
         rowSlide = nil
-        heldOrigin = source?.rustPage?.pinScroll(changes.sourceScroll)?.element?.rowMotionOrigin
+        heldOrigin = (source as? LoomView)?.rustPage?.pinScroll(changes.sourceScroll)?.element?.rowMotionOrigin
         place()
         changes.holding = true
     }
@@ -159,14 +161,23 @@ final class LoomRowPins: LoomViewPlugin {
 
 struct LoomRowPinFollower { weak var view: (any LoomPageView)? }
 
+protocol LoomRowPinSource: LoomPageView { var rowPinFollowers: [LoomRowPinFollower] { get set } }
+
+extension LoomRowPinSource {
+    func notePinnedRowsRendered() { rowPinFollowers.forEach { $0.view?.rowPins?.place() } }
+}
+
+extension LoomView: LoomRowPinSource {}
+
 extension LoomPageView {
     var rowPins: LoomRowPins? {
         if let view = self as? LoomView { return view.plugin(LoomRowPins.self) }
         return (self as? LoomMacPageView)?.pins
     }
-    var rowPinSource: LoomView? { rowPins?.source }
+    var rowPinSource: (any LoomRowPinSource)? { rowPins?.source }
 
-    public func pinRows(to source: LoomView?) {
+    public func pinRows(to page: (any LoomPageView)?) {
+        let source = page as? any LoomRowPinSource
         guard let rowPins, rowPins.source !== source else { return }
         rowPins.source?.rowPinFollowers.removeAll { $0.view == nil || $0.view === self }
         rowPins.source = source
@@ -179,9 +190,4 @@ extension LoomPageView {
     public func releaseRowPins(duration: Double = 0, timing: CAMediaTimingFunction = CAMediaTimingFunction(name: .easeOut)) {
         rowPins?.release(duration: duration, timing: timing)
     }
-}
-
-extension LoomView {
-    func notePinnedRowsRendered() { rowPinFollowers.forEach { $0.view?.rowPins?.place() } }
-    func notePinnedRowsGlide() { notePinnedRowsRendered() }
 }

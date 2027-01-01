@@ -2731,6 +2731,12 @@ final class MacPageTests: XCTestCase, PageEvents {
         view.onUpdate = { [weak view] _ in moved = view?.rowViewport(in: "")?.offset }
         view.scrollRows(in: "rows", to: 173, animated: false)
         XCTAssertEqual(moved, 173)
+        let layout = try XCTUnwrap(view.rowLayout(in: "rows"))
+        XCTAssertEqual(layout.rowOffsets, (0..<20).map { CGFloat($0 * 40) })
+        XCTAssertEqual(layout.rowHeightList, Array(repeating: 40, count: 20))
+        XCTAssertEqual(layout.originY, 0)
+        XCTAssertEqual(layout.index(of: .string("r7")), 7)
+        XCTAssertNil(view.rowLayout(in: "missing"))
         let first = try XCTUnwrap(view.visibleRows(within: "rows").first)
         XCTAssertEqual(first.key, .string("r4"))
         XCTAssertEqual(first.rect.minY, -13, accuracy: 0.01)
