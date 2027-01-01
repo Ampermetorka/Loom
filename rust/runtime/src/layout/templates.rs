@@ -5,7 +5,7 @@ use super::page::{
 };
 use super::style::{Input, LayoutStyle, flag};
 use super::tree::{EMPTY_REVEAL, Kind, NIL, Tree};
-use crate::display::{Effects, Ink, MotionLimits, Paint, Pose, Theme};
+use crate::display::{ConstInks, Effects, MotionLimits, Paint, Pose, Theme};
 use crate::hashing::WordHasher;
 use crate::template_slots::TemplateSlots;
 use crate::model::{NodeId, PropertyValue, StringId, Value};
@@ -172,7 +172,7 @@ impl NodeTemplates {
         &mut self,
         session: &Session<'_>,
         theme: &mut Theme,
-        const_inks: &mut Vec<[Ink; 2]>,
+        const_inks: &mut ConstInks,
         tree: &mut Tree,
         node_id: NodeId,
         kind: Kind,
@@ -211,7 +211,7 @@ impl NodeTemplates {
         &mut self,
         session: &Session<'_>,
         theme: &mut Theme,
-        const_inks: &mut Vec<[Ink; 2]>,
+        const_inks: &mut ConstInks,
         tree: &mut Tree,
         node_id: NodeId,
         kind: Kind,
@@ -304,7 +304,7 @@ fn pose_bit(key: u16) -> u8 {
 fn build_template(
     session: &Session<'_>,
     theme: &mut Theme,
-    const_inks: &mut Vec<[Ink; 2]>,
+    const_inks: &mut ConstInks,
     tree: &mut Tree,
     node_id: NodeId,
     kind: Kind,
@@ -904,7 +904,7 @@ fn read_template_effects(
 fn eval_template(
     session: &Session<'_>,
     theme: &mut Theme,
-    const_inks: &mut Vec<[Ink; 2]>,
+    const_inks: &mut ConstInks,
     t: &mut NodeTemplate,
     dyn_indices: &[u16],
     fx_dyn_indices: &[u16],
@@ -1196,7 +1196,7 @@ mod tests {
             let mut props = session.instances()[0].properties.slice(session.properties()).unwrap().to_vec();
             assert_eq!((props.len(), props[0].key), (1, FLIPS));
             props[0].value = Value::Bool(false);
-            let (mut theme, mut inks) = (Theme::standard(false), Vec::new());
+            let (mut theme, mut inks) = (Theme::standard(false), ConstInks::default());
             let limits = &MotionLimits::TRUSTED;
             let slow = describe(0, &session, &mut theme, &mut inks, kind, &props, limits).unwrap();
             let (mut tree, mut templates) = (Tree::default(), NodeTemplates::default());
@@ -1247,8 +1247,8 @@ mod tests {
             for dark in [false, true] {
                 let mut theme_fast = Theme::standard(dark);
                 let mut theme_slow = Theme::standard(dark);
-                let mut inks_fast = Vec::new();
-                let mut inks_slow = Vec::new();
+                let mut inks_fast = ConstInks::default();
+                let mut inks_slow = ConstInks::default();
                 templates.clear(&mut tree);
                 for (inst_index, inst) in session.instances().iter().enumerate() {
                     let kind = Kind::from_code(inst.kind).unwrap_or(Kind::Group);
@@ -1342,7 +1342,7 @@ mod tests {
         };
         let session = Session::open(doc, Trust::App).unwrap();
         let props0 = session.instances()[0].properties.slice(session.properties()).unwrap();
-        let (mut theme, mut inks) = (Theme::standard(false), Vec::new());
+        let (mut theme, mut inks) = (Theme::standard(false), ConstInks::default());
         let (mut tree, mut templates) = (Tree::default(), NodeTemplates::default());
 
         let first = templates
@@ -1414,7 +1414,7 @@ mod tests {
             ],
         };
         let session = Session::open(doc, Trust::App).unwrap();
-        let (mut theme, mut inks) = (Theme::standard(false), Vec::new());
+        let (mut theme, mut inks) = (Theme::standard(false), ConstInks::default());
         let (mut tree, mut templates) = (Tree::default(), NodeTemplates::default());
 
         let props_id_a = [
@@ -1485,7 +1485,7 @@ mod tests {
             }],
         };
         let mut session = Session::open(doc, Trust::App).unwrap();
-        let (mut theme, mut inks) = (Theme::standard(false), Vec::new());
+        let (mut theme, mut inks) = (Theme::standard(false), ConstInks::default());
         let (mut tree, mut templates) = (Tree::default(), NodeTemplates::default());
         let limits = &MotionLimits::TRUSTED;
         let mut read = |angle: usize, color: &str| {
@@ -1597,7 +1597,7 @@ mod tests {
             ],
         };
         let session = Session::open(doc, Trust::App).unwrap();
-        let (mut theme, mut inks) = (Theme::standard(false), Vec::new());
+        let (mut theme, mut inks) = (Theme::standard(false), ConstInks::default());
         let (mut tree, mut templates) = (Tree::default(), NodeTemplates::default());
         let limits = &MotionLimits::TRUSTED;
         let plain_props = [EvaluatedProperty { key: TEXT, value: Value::Null, action: None, binding: None }];

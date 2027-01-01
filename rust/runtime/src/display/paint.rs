@@ -213,9 +213,11 @@ fn or(value: f64, default: f64) -> f64 {
     if value.is_nan() { default } else { value }
 }
 
+pub(crate) type ConstInks = crate::hashing::Map<crate::model::StringId, [Ink; 2]>;
+
 fn cached_ink(
     theme: &mut Theme,
-    cache: &mut Vec<[Ink; 2]>,
+    cache: &mut ConstInks,
     values: Values<'_>,
     raw: Value,
     clears: bool,
@@ -223,24 +225,53 @@ fn cached_ink(
     let Value::String(id) = raw else {
         return Ok(Ink::NONE);
     };
-    if id.0 < DYNAMIC {
-        let idx = id.0 as usize;
-        if idx < cache.len() {
-            let found = cache[idx][clears as usize];
-            if found != Ink::UNSET {
-                return Ok(found);
-            }
-        }
-        let name = values.string(id)?;
-        let ink = theme.ink(name, clears);
-        if idx >= cache.len() {
-            cache.resize(idx + 1, [Ink::UNSET; 2]);
-        }
-        cache[idx][clears as usize] = ink;
-        return Ok(ink);
+    if id.0 >= DYNAMIC {
+        return Ok(theme.ink(values.string(id)?, clears));
     }
-    Ok(theme.ink(values.string(id)?, clears))
+    let at = clears as usize;
+    if let Some(pair) = cache.get(&id)
+        && pair[at] != Ink::UNSET
+    {
+        return Ok(pair[at]);
+    }
+    let ink = theme.ink(values.string(id)?, clears);
+    cache.entry(id).or_insert([Ink::UNSET; 2])[at] = ink;
+    Ok(ink)
 }
+
+#[test]
+fn a_sparse_color_keeps_both_clear_modes_and_never_caches_dynamic_text() {
+    use crate::binary::Constants;
+    use crate::model::StringId;
+    use crate::values::Arena;
+
+    let mut texts = vec!["unrelated"; 4096];
+    texts.push("clear");
+    let constants = Constants::of_texts(&texts);
+    let mut arena = Arena::default();
+    let dynamic = arena.push_text("#00ff00").unwrap();
+    let values = Values { constants: &constants, arena: &arena };
+    let mut theme = Theme::standard(false);
+    let mut cache = ConstInks::default();
+    let color = Value::String(StringId(4096));
+    for clears in [true, false, false, true] {
+        let ink = cached_ink(&mut theme, &mut cache, values, color, clears).unwrap();
+        assert_eq!(ink, theme.ink("clear", clears));
+    }
+    let green = cached_ink(&mut theme, &mut cache, values, dynamic, false).unwrap();
+    assert_eq!(green, theme.ink("#00ff00", false));
+    let missing = Value::String(StringId(4097));
+    assert!(cached_ink(&mut theme, &mut cache, values, missing, false).is_err());
+    assert_eq!(cache.len(), 1);
+    assert!(cache.capacity() < 4096);
+
+    cache.clear();
+    theme.forget_inks();
+    theme.ink("#ff0000", false);
+    let fresh = cached_ink(&mut theme, &mut cache, values, color, true).unwrap();
+    assert_eq!(theme.rgba(fresh), [0.; 4]);
+}
+
 
 impl Paint {
     #[inline(always)]
@@ -273,7 +304,7 @@ impl Paint {
     pub(crate) fn apply_color(
         &mut self,
         theme: &mut Theme,
-        cache: &mut Vec<[Ink; 2]>,
+        cache: &mut ConstInks,
         values: Values<'_>,
         key: u16,
         raw: Value,
