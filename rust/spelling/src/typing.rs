@@ -54,6 +54,7 @@ pub fn quotes<'a>(letters: &[u16], marks: impl Fn(Option<Script>) -> QuoteMarks<
     }
     let mut opened: Vec<(bool, QuoteMarks<'a>)> = Vec::new();
     let mut script = None;
+    let mut last_close = None;
     for (at, &letter) in letters.iter().enumerate() {
         script = Script::of(letter).or(script);
         if is_newline(letter) {
@@ -67,6 +68,7 @@ pub fn quotes<'a>(letters: &[u16], marks: impl Fn(Option<Script>) -> QuoteMarks<
             }) {
                 if !inside {
                     opened.truncate(place);
+                    last_close = Some(at);
                 }
             } else if marks.open == [letter] || marks.inner_open == [letter] {
                 opened.push((marks.open != [letter], marks));
@@ -81,7 +83,12 @@ pub fn quotes<'a>(letters: &[u16], marks: impl Fn(Option<Script>) -> QuoteMarks<
         let closed = opened.iter().rposition(|&(inner, pair)| {
             if letter == QUOTE { inner } else { pair.nests_doubles() || !inner }
         }).filter(|_| !inside);
-        if before.is_none_or(|before| marks.opens_after(before) || closed.is_none() && JOINERS.contains(&before)) {
+        let closes_outer = closed.is_some() && last_close.is_some_and(|last| last + 1 == at);
+        if !closes_outer
+            && before.is_none_or(|before| {
+                marks.opens_after(before) || closed.is_none() && JOINERS.contains(&before)
+            })
+        {
             let is_inner = letter == QUOTE || marks.nests_doubles() && !opened.is_empty();
             add(if is_inner { marks.inner_open } else { marks.open });
             opened.push((is_inner, marks));

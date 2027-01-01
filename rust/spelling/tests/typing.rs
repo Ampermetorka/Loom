@@ -80,6 +80,15 @@ fn quotes_around_a_foreign_name_close_in_the_opening_style() {
 }
 
 #[test]
+fn the_quote_after_a_russian_inner_close_still_closes_the_outer_pair() {
+    let typed = "Он сказал «Нажми „OK“\"";
+    let selected = "Он сказал \"Нажми \"OK\"\"";
+    let wanted = "Он сказал «Нажми „OK“»";
+    assert_eq!(applied(selected, "en", true, false), wanted);
+    assert_eq!(applied(typed, "en", true, false), wanted);
+}
+
+#[test]
 fn quotes_open_after_spanish_and_full_width_marks_and_a_slash() {
     for (text, wanted) in [
         ("¿\"Qué\" dices?", "¿“Qué” dices?"),
