@@ -385,3 +385,14 @@ fn tab_moves_between_fields_inside_a_tappable_view() {
         assert_eq!(screen.page.focused_identity(), Some(screen.page.session().instances()[named as usize].identity), "{expected}");
     }
 }
+
+#[test]
+fn opposite_turns_leave_the_ring_the_size_of_the_button() {
+    let mut screen = show(
+        r#"ZStack { Button("Go") { }.frame(width: 80, height: 20).rotation(-45).id("go") }.frame(width: 120, height: 120).rotation(45)"#,
+    );
+    screen.input(&[Touch::Traverse { forward: true }]);
+    screen.frame();
+    let ring = screen.ring("go").unwrap();
+    assert!((ring.width - 86.).abs() < 0.01 && (ring.height - 26.).abs() < 0.01, "{ring:?}");
+}

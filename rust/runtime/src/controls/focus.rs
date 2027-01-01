@@ -207,11 +207,20 @@ impl Scene<'_> {
     }
 
     pub(crate) fn placed_focus_frame(&self, id: u32, drawn: bool) -> Option<Frame> {
-        let place = |node: &HitNode, frame| {
-            if drawn { Some(node.place(self.tree.poses, frame)?.bounds(frame)) } else { Some(frame) }
-        };
         let node = self.tree.nodes.get(id as usize)?;
-        let mut frame = place(node, node.frame)?;
+        let original = node.frame;
+        let mut placed = crate::display::Affine::moved(0., 0.);
+        let mut place = |node: Option<&HitNode>, frame: Frame, moved: Point| {
+            if !drawn {
+                return Some(Frame { x: frame.x + moved.x, y: frame.y + moved.y, ..frame });
+            }
+            placed = placed.then(crate::display::Affine::moved(moved.x, moved.y));
+            if let Some(node) = node {
+                placed = placed.then(node.place(self.tree.poses, placed.bounds(original))?);
+            }
+            Some(placed.bounds(original))
+        };
+        let mut frame = place(Some(node), original, Point::default())?;
         let mut parent = node.parent;
         let mut child = id;
         while let Some(id) = parent {
@@ -219,20 +228,21 @@ impl Scene<'_> {
                 return None;
             }
             let n = self.tree.nodes.get(id as usize)?;
+            let mut moved = Point::default();
             if let Some(edge) = n
                 .pinned_children
                 .slice(self.tree.edges)?
                 .iter()
                 .find(|e| e.child == child)
             {
-                frame.y += edge.pinned_shift.map_or(0., |s| s.screen(self.tree.pin_offset));
+                moved.y += edge.pinned_shift.map_or(0., |s| s.screen(self.tree.pin_offset));
             }
             if !n.transparent {
                 let offset = n.scroll_offset.unwrap_or_default();
-                frame.x += n.frame.x - offset.x;
-                frame.y += n.frame.y - offset.y;
-                frame = place(n, frame)?;
+                moved.x += n.frame.x - offset.x;
+                moved.y += n.frame.y - offset.y;
             }
+            frame = place((!n.transparent).then_some(n), frame, moved)?;
             child = id;
             parent = n.parent;
         }
