@@ -330,13 +330,21 @@ impl MenuKeyboard {
             if !typed.is_empty() {
                 let old_len = self.query.len();
                 self.query.push_str(typed);
-                let repeats = self.submenus && self.query.split(typed).all(str::is_empty);
-                let query = if repeats { typed } else { &self.query };
+                let query = change_case::<false>(&self.query);
+                let repeats = self.submenus && query.split(&*change_case::<false>(typed)).all(str::is_empty);
                 let start = selected.filter(|&row| repeats && row < entries.len()).map_or(0, |row| row + 1);
-                let found = match rules.find(&entries[start..], query, self.submenus) {
+                let search = |query: &str| match rules.find(&entries[start..], query, self.submenus) {
                     Ok(None) if start > 0 => rules.find(entries, query, self.submenus),
                     found => found.map(|row| row.map(|row| start + row)),
                 };
+                let mut found = search(if repeats { typed } else { &self.query });
+                if self.submenus && !repeats && found == Ok(None) {
+                    let letter = query.chars().next().unwrap_or_default();
+                    let extra = query.len() - query.trim_start_matches(letter).len() - letter.len_utf8();
+                    if extra > 0 {
+                        found = search(&query[extra..]);
+                    }
+                }
                 match found {
                     Ok(i) => return Ok(MenuAction::Search(i)),
                     Err(error) => {
@@ -567,6 +575,30 @@ mod visibility_tests {
         let mut kb = MenuKeyboard::new(false);
         for clock in [0., 1.] {
             assert_eq!(kb.type_text(&UnicodeMenuText, "d", clock, &rows, Some(0)), Ok(MenuAction::Search(Some(0))));
+        }
+    }
+
+    #[test]
+    fn releasing_shift_does_not_stop_cycling_through_menu_rows() {
+        let rows = [item("Copy", false), item("Cut", false), item("Удалить", false), item("Убрать", false)];
+        for (upper, lower, first, next) in [("C", "c", 0, 1), ("У", "у", 2, 3)] {
+            let mut kb = MenuKeyboard::new(true);
+            assert_eq!(kb.type_text(&UnicodeMenuText, upper, 1., &rows, None), Ok(MenuAction::Search(Some(first))));
+            assert_eq!(kb.type_text(&UnicodeMenuText, lower, 1.1, &rows, Some(first)), Ok(MenuAction::Search(Some(next))));
+        }
+    }
+
+    #[test]
+    fn typing_after_cycling_extends_the_letter_that_found_the_row() {
+        let rows = [item("Copy", false), item("Cut", false), item("Clear", false)];
+        let mut kb = MenuKeyboard::new(true);
+        for (letter, selected, row) in [("c", None, 0), ("c", Some(0), 1), ("l", Some(1), 2)] {
+            assert_eq!(kb.type_text(&UnicodeMenuText, letter, 1., &rows, selected), Ok(MenuAction::Search(Some(row))));
+        }
+        let rows = [item("Abel", false), item("Aaron", false), item("Archive", false)];
+        let mut kb = MenuKeyboard::new(true);
+        for (letter, selected, row) in [("a", None, 0), ("a", Some(0), 1), ("r", Some(1), 1)] {
+            assert_eq!(kb.type_text(&UnicodeMenuText, letter, 1., &rows, selected), Ok(MenuAction::Search(Some(row))));
         }
     }
 
