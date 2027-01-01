@@ -49,8 +49,8 @@ impl FieldHost {
         }
     }
 
-    pub(super) fn centers_lines(self, height: f64) -> bool {
-        self.stands_for_app_fields() && height <= Self::CENTERED_HEIGHT
+    pub(super) fn centers_lines(self, height: f64, is_measured: bool) -> bool {
+        self.stands_for_app_fields() && (is_measured || height <= Self::CENTERED_HEIGHT)
     }
 }
 

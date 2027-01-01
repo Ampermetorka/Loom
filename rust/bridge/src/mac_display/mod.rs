@@ -5172,7 +5172,8 @@ fn a_field_that_stands_for_one_of_the_app_wraps_its_text_and_centers_it_in_a_low
         VStack(spacing: 0) { TextField("Auto", text: $name).frame(width: 100, height: 64)
             TextField("Limited", text: $name).lineLimit(1).frame(width: 100, height: 33)
             TextField("Empty", text: $none).lineLimit(3).frame(width: 100, height: 33)
-            TextField("Secret", text: $name).secure().frame(width: 100, height: 33) }
+            TextField("Secret", text: $name).secure().frame(width: 100, height: 33)
+            TextField("Measured", text: $name).lineLimit(3).font(size: 8).frame(width: 100).frame(minHeight: 48) }
     "#), 1));
     assert_eq!(step(page, Some(&motion_tests::packet(None, None)), Output::Advance).state, crate::DONE);
     let shown = || {
@@ -5186,10 +5187,10 @@ fn a_field_that_stands_for_one_of_the_app_wraps_its_text_and_centers_it_in_a_low
             .map(|(_, n)| (n.style.args[2] == 0., n.style.flags & SHAPED_TEXT != 0, n.style.frame[2], n.resource_instance)).collect::<Vec<_>>()
     };
     let wraps: Vec<_> = shown().iter().map(|text| text.0).collect();
-    assert_eq!(wraps, [false, false, true, false]);
+    assert_eq!(wraps, [false, false, true, false, true]);
     motion_tests::use_app_fields(page, true, false);
     let texts = shown();
-    assert_eq!(texts.iter().map(|text| (text.0, text.1)).collect::<Vec<_>>(), [(true, false), (true, true), (false, false), (false, false)]);
+    assert_eq!(texts.iter().map(|text| (text.0, text.1)).collect::<Vec<_>>(), [(true, false), (true, true), (false, false), (false, false), (true, true)]);
     assert_eq!((texts[0].2, texts[1].2), (92., 92.));
     let mut bytes = [0; 512];
     let answer = element_into(page, texts[1].3, &mut bytes);

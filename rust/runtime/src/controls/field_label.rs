@@ -505,7 +505,7 @@ impl FieldLabel {
             },
             align,
             hint,
-            centers_lines: plain && limit > 1 && layout.fields.centers_lines(layer.frame.height),
+            centers_lines: plain && limit > 1 && layout.fields.centers_lines(layer.frame.height, layout.layout.tree.style(layer.element).height.is_nan()),
         }))
     }
 }
