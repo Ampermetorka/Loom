@@ -56,7 +56,9 @@ fn material(name: &str, dark: bool) -> Option<Material> {
         "light" => Material { tone: rgb(0xffffff, 0.3), darken: rgb(0xf0f0f0, 1.0), ..solid(0xf0f0f0, 0.0) },
         "dark" => solid(0x1e1e1e, 0.6),
         "ultraDark" => solid(0x0d0d0d, 0.7),
-        "menu" | "selection" => solid(if dark { 0x282828 } else { 0xf6f6f6 }, 0.6),
+        "menu" => solid(if dark { 0x282828 } else { 0xf6f6f6 }, 0.6),
+        "selection" if dark => solid(0x525252, 0.6),
+        "selection" => Material { tone: rgb(0xcccccc, 0.6), ..solid(0xdddddd, 0.0) },
         _ => return None,
     })
 }

@@ -143,8 +143,13 @@ fn backdrop_plate_keeps_the_tone_of_its_material() {
             1e-6,
         );
 
-        let (sel, _) = backdrop_filter(r#"material: "selection", appearance: "dark""#, dark, Trust::App);
-        assert_rgba_near(sel.unwrap().plate().unwrap(), rgb(0x282828, 1.), 1e-6);
+        for (look, tone, plate) in [("light", 0xcccccc, 0xdddddd), ("dark", 0x525252, 0x525252)] {
+            let fields = format!(r#"material: "selection", appearance: "{look}""#);
+            let (selection, _) = backdrop_filter(&fields, dark, Trust::App);
+            let selection = selection.unwrap();
+            assert_rgba_near(selection.tone, rgb(tone, 0.6), 1e-6);
+            assert_rgba_near(selection.plate().unwrap(), rgb(plate, 1.), 1e-6);
+        }
 
         let (clear_f, theme) = backdrop_filter(r#"material: "window", tint: "clear""#, dark, Trust::App);
         let clear = clear_f.unwrap().plate().unwrap();
