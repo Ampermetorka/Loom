@@ -1293,6 +1293,10 @@ impl Codegen<'_> {
                 if self.lints {
                     self.lint_value(k, e, format_args!(".{}", m.name), scope, loc);
                 }
+                if k == PropKey::Gradient && matches!(e, Ast::List(_) | Ast::Literal(Value::String(_))) {
+                    let message = ".gradient takes colors:, so this draws no gradient; write .gradient(colors: [.red, .blue])";
+                    self.report_input(message.into(), loc, scope, true);
+                }
                 props.push(Prop::new(k, value));
             }
         }
