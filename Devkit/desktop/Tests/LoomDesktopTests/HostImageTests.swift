@@ -1085,6 +1085,12 @@ final class HostImageTests: LayerWindowTestCase {
         }
     }
 
+    func testAPictureThatComesAfterAnEmptyAnswerIsShown() throws {
+        for inRow in [false, true] {
+            XCTAssertEqual(try shown(inRow: inRow, after: [.passes(0), .arrives("peer:1", nil), .passes(0), .arrives("peer:1", "red")]).color, "red")
+        }
+    }
+
     func testANewPictureIsNotComparedWithEveryOtherPicture() throws {
         func compared(among count: Int) throws -> Int {
             let window = LoomViewWindow(size: size), peers = Peers(), red = try solid([20, 30, 220, 255])

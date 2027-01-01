@@ -853,7 +853,12 @@ public final class DesktopStage: LoomWindowSystem {
             if let image, image === picture?.shown { return }
             if answered != nil, image == nil, picture == nil { return }
             var replaced = false
-            defer { if !isRequesting { loom_host_page_registered_image_changed(); if !replaced { RenderWindows.current.redraw(59) } } }
+            defer {
+                if !isRequesting {
+                    if picture == nil || picture?.id != told { loom_host_page_registered_image_changed() }
+                    if !replaced { RenderWindows.current.redraw(59) }
+                }
+            }
             answered = turn
             guard let image else {
                 (picture, previous) = (nil, nil)
@@ -865,6 +870,11 @@ public final class DesktopStage: LoomWindowSystem {
             if !isRequesting && !self.animated { replaced = PicturePixels.show(image, as: next.id, change: .zero); next.shown = image }
             else { next.show(image) }
             picture = next
+        }
+
+        func wait() -> UInt32 {
+            told = slot.id
+            return slot.id
         }
 
         func take() -> Picture? {
@@ -1913,7 +1923,7 @@ public final class DesktopStage: LoomWindowSystem {
 
     func loads(_ name: String, _ size: CGSize, mode: String, of view: LoomView, as number: UInt64) -> HostPicture? {
         load(name, size, mode: mode, of: view, as: number).map { entry in
-            var picture = HostPicture(id: entry.waiting ?? 0)
+            var picture = HostPicture(id: entry.waiting == nil ? 0 : entry.wait())
             picture.source = entry.identity
             return picture
         }
@@ -1923,7 +1933,7 @@ public final class DesktopStage: LoomWindowSystem {
 
     static func sign(_ image: inout LoomPageImage, as number: UInt64) {
         guard let entry = stages.live.lazy.compactMap({ $0.loaded[number] }).first else { return }
-        image.source = entry.identity
+        (image.source, image.waiting) = (entry.identity, entry.picture == nil ? entry.wait() : 0)
         if entry.waiting == nil && entry.picture == nil { image.miss = UInt8(LoomPictureFailed.rawValue) }
     }
 

@@ -49,6 +49,7 @@ pub struct HostPicture {
     pub arrival_rate: f64,
     pub animated: bool,
     pub source: u64,
+    pub waiting: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -208,6 +209,7 @@ impl Registration {
 struct CheckedPicture {
     image: HostPicture,
     number: u64,
+    pixels: hosted_pictures::Pixels,
     registration: Option<Registration>,
     epoch: u64,
 }
@@ -311,6 +313,7 @@ struct HostRequest {
     slot: bool,
     answer: HostPicture,
     number: u64,
+    pixels: hosted_pictures::Pixels,
     checked: Cell<Option<u64>>,
     registration: Cell<Option<Registration>>,
     stamp: u32,
@@ -323,7 +326,7 @@ impl HostRequest {
     }
 
     fn current_registration(&self) -> Option<Registration> {
-        let previous = self.registration.get()?;
+        let previous = self.registration.get().filter(|_| self.pixels.are_shown())?;
         let version = previous.current(self.name.as_ref())?;
         if version.epoch != previous.epoch { self.registration.set(Some(version)); }
         Some(version)
@@ -331,7 +334,7 @@ impl HostRequest {
 
     fn registered(&self) -> Option<CheckedPicture> {
         let version = self.current_registration()?;
-        Some(CheckedPicture { image: self.answer, number: self.number, registration: Some(version), epoch: version.epoch })
+        Some(CheckedPicture { image: self.answer, number: self.number, pixels: self.pixels, registration: Some(version), epoch: version.epoch })
     }
 
     fn poll(&self, hosted: &mut hosted_pictures::HostedPictures, now: (u64, f64)) -> CheckedPicture {
@@ -341,14 +344,14 @@ impl HostRequest {
     fn query(&self, hosted: &mut hosted_pictures::HostedPictures, now: (u64, f64)) -> CheckedPicture {
         let epoch = ASSET_EPOCH.get();
         let own = own_pictures::answer(self.name.to_str(), self.mode.to_str(), self.size, self.scale, self.current);
-        hosted.last = 0;
+        (hosted.last, hosted.answered) = Default::default();
         let image = own.or_else(|| MEDIA.get().filter(|_| self.slot).or_else(|| RESOLVE.get()).map(|resolve| {
             hosted.ask(resolve, self.name.to_str(), self.mode.to_str(), self.size, self.scale, self.current, now)
         })).unwrap_or_default();
         let registration = if image.registered && image.ticket == 0 && ASSET_EPOCH.get() == epoch {
             Registration::read(self.name.as_ref(), image)
         } else { None };
-        CheckedPicture { image, number: hosted.last, registration, epoch }
+        CheckedPicture { image, number: hosted.last, pixels: hosted.answered, registration, epoch }
     }
 }
 
@@ -421,7 +424,7 @@ impl NamedPictures {
             self.checked_answers.clear();
             for (key, request) in self.asked.extract_if(|key, _| all || key.slot) {
                 if let Some(answer) = request.checked.take().map(|epoch| CheckedPicture {
-                    image: request.answer, number: request.number, registration: request.registration.get(), epoch,
+                    image: request.answer, number: request.number, pixels: request.pixels, registration: request.registration.get(), epoch,
                 }).or_else(|| request.registered()) {
                     self.checked_answers.insert(key, answer);
                 }
@@ -529,15 +532,15 @@ impl NamedPictures {
         } else { None };
         let name = char_p::Box::try_from(name.to_string()).ok()?;
         let mode = char_p::Box::try_from(mode.to_string()).ok()?;
-        let mut request = HostRequest { name, mode, size, scale, current, slot, answer: HostPicture::default(), number: 0, checked: Cell::new(None), registration: Cell::new(None), stamp: 0, used: Cell::new(self.frame) };
+        let mut request = HostRequest { name, mode, size, scale, current, slot, answer: HostPicture::default(), number: 0, pixels: Default::default(), checked: Cell::new(None), registration: Cell::new(None), stamp: 0, used: Cell::new(self.frame) };
         let checked = checked.or_else(|| {
-            let mut seen = self.checked_answers.remove(&key)?;
+            let mut seen = self.checked_answers.remove(&key).filter(|seen| seen.pixels.are_shown())?;
             if let Some(version) = seen.registration {
                 seen.registration = Some(version.current(request.name.as_ref())?);
             } else if seen.epoch != ASSET_EPOCH.get() { return None; }
             Some(seen)
         }).unwrap_or_else(|| request.query(&mut self.hosted.borrow_mut(), (self.frame, self.time)));
-        (request.answer, request.number) = (checked.image, checked.number);
+        (request.answer, request.number, request.pixels) = (checked.image, checked.number, checked.pixels);
         request.registration.set(checked.registration);
         request.stamp = super::loom_image_stamp(request.answer.id);
         if self.proof_appearance.is_some() {

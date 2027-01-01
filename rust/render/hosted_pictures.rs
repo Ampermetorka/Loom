@@ -116,17 +116,31 @@ impl Drop for Entry {
     }
 }
 
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(super) struct Pixels(u32, u32);
+
+impl Pixels {
+    pub(super) fn of(id: u32) -> Self {
+        Self(id, super::super::loom_image_stamp(id))
+    }
+
+    pub(super) fn are_shown(self) -> bool {
+        self.0 == 0 || self == Self::of(self.0)
+    }
+}
+
 #[derive(Default)]
 pub(super) struct HostedPictures {
     entries: HashMap<Key, Entry>,
     pub(super) last: u64,
+    pub(super) answered: Pixels,
 }
 
 impl HostedPictures {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn ask(&mut self, resolve: Resolve, name: &str, mode: &str, size: [f64; 2], scale: f64, current: u32,
                       (turn, time): (u64, f64)) -> HostPicture {
-        self.last = 0;
+        (self.last, self.answered) = (0, Pixels::default());
         if name.is_empty() {
             return HostPicture::default();
         }
@@ -136,7 +150,7 @@ impl HostedPictures {
             None => NUMBERS.replace(NUMBERS.get() + 1) + 1,
         };
         let Some(answer) = call(resolve, &key, size, scale, current, number) else { return HostPicture::default() };
-        self.last = number;
+        (self.last, self.answered) = (number, Pixels::of(if answer.id == 0 { answer.waiting } else { answer.id }));
         let known = self.entries.get(&key).map(|known| known.source);
         if known.is_none() {
             self.entries.insert(key.clone(), Entry { number, resolve, source: 0, turn, drawn: 0, answered: 0, shown: None, lent: None, fade: None, resamples: false });
@@ -631,6 +645,73 @@ mod tests {
             page.hosted.borrow_mut().ask(closing, "peer:1", "fill", [40.; 2], 1., 0, (0, 0.));
         })).join().unwrap();
         assert!(LET_GO.load(Ordering::Relaxed) <= 1);
+    }
+
+    #[test]
+    fn an_arrival_asks_only_for_the_picture_whose_pixels_came() {
+        with_app(|| {
+            extern "C" fn version(_: char_p::Raw) -> RegisteredAsset { RegisteredAsset { version: u64::MAX, handle: 0 } }
+            let previous = RESOLVE.replace(Some(app));
+            loom_host_page_image_versions(Some(version));
+            for (slot, lends) in [(false, false), (false, true), (true, false)] {
+                APP.take();
+                let mut pictures = NamedPictures::default();
+                pictures.session = super::super::loom_image_session();
+                named("peer");
+                if lends {
+                    answers("peer 9@1", HostPicture { registered: true, ..picture(9) });
+                    pictures.request("peer", "fill", [9.; 2], 1., 0, slot).unwrap();
+                }
+                let sides = [40., 41., 42.];
+                let waiting = sides.map(|side| {
+                    let answer = HostPicture { miss: 3, registered: true, ..picture(0) };
+                    answers(&format!("peer {side}@1"), answer);
+                    answer
+                });
+                let all = |pictures: &mut NamedPictures| sides.map(|side| pictures.request("peer", "fill", [side; 2], 1., 0, slot).unwrap().answer);
+                assert!(all(&mut pictures).iter().all(|answer| answer.is_lent == lends));
+                let asked = || APP.with_borrow_mut(|app| std::mem::take(&mut app.asked)).into_iter().map(|(name, _)| name).collect::<Vec<_>>();
+                pictures.has_arrived();
+                asked();
+                assert!(!pictures.has_arrived());
+                assert!(loom_image_push(waiting[1].id, 2, 2, Some([7; 16].as_slice().into())));
+                answers("peer 41@1", HostPicture { miss: 0, ..waiting[1] });
+                assert!(pictures.has_arrived());
+                let shown = all(&mut pictures);
+                assert_eq!(asked(), ["peer 41@1"], "slot {slot} lends {lends}");
+                assert_eq!(shown.map(|answer| answer.id == waiting[1].id), [false, true, false]);
+                assert!(!pictures.has_arrived());
+                assert_eq!(asked(), [""; 0]);
+            }
+            loom_host_page_image_versions(None);
+            RESOLVE.set(previous);
+        });
+    }
+
+    #[test]
+    fn an_empty_slot_asks_again_when_the_picture_it_waits_for_comes() {
+        with_app(|| {
+            let previous = RESOLVE.replace(Some(app));
+            let mut pictures = NamedPictures::default();
+            pictures.session = super::super::loom_image_session();
+            named("peer");
+            let waiting = loom_image_create();
+            answers("peer 40@1", HostPicture { waiting, ..absent(1) });
+            let ask = |pictures: &mut NamedPictures| pictures.request("peer", "fill", [40.; 2], 1., 0, true).unwrap().answer;
+            let calls = || APP.with_borrow(|app| app.asked.len());
+            assert_eq!(ask(&mut pictures).state(), PictureState::Absent);
+            assert!(!pictures.has_arrived());
+            pictures.begin_slots();
+            let before = calls();
+            assert_eq!(ask(&mut pictures).state(), PictureState::Absent);
+            assert_eq!(calls(), before);
+            assert!(!pictures.has_arrived());
+            pictures.begin_slots();
+            assert!(loom_image_push(waiting, 2, 2, Some([7; 16].as_slice().into())));
+            answers("peer 40@1", HostPicture { id: waiting, width: 2., height: 2., source: 1, is_hosted: true, ..Default::default() });
+            assert_eq!(ask(&mut pictures).id, waiting);
+            RESOLVE.set(previous);
+        });
     }
 
     #[test]
