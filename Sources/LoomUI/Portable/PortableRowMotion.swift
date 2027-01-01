@@ -164,21 +164,19 @@ private extension LoomView {
     }
 }
 
-public extension LoomView {
+public extension LoomPageView {
     func pinRows(to page: (any LoomPageView)?) {
+        guard let view = self as? LoomView else { return }
         let source = page as? LoomView
-        rowPinSource?.rowPinFollowers.remove(self)
-        rowPinSource = source
-        source?.rowPinFollowers.insert(self)
-        surface.pinRows(of: source?.surface)
+        view.rowPinSource?.rowPinFollowers.remove(view)
+        view.rowPinSource = source
+        source?.rowPinFollowers.insert(view)
+        view.surface.pinRows(of: source?.surface)
     }
 
-    func holdRowPins() { surface.holdRowPins() }
-    func releaseRowPins(_ policy: LoomRowMotionPolicy?) { surface.releaseRowPins(duration: policy?.duration ?? 0, timing: .named(policy?.preset ?? "easeOut")) }
+    func holdRowPins() { (self as? LoomView)?.surface.holdRowPins() }
+    func releaseRowPins(_ policy: LoomRowMotionPolicy?) { (self as? LoomView)?.surface.releaseRowPins(duration: policy?.duration ?? 0, timing: .named(policy?.preset ?? "easeOut")) }
 
-}
-
-public extension LoomPageView {
     func slideViewport(by offset: CGFloat, duration: Double, timing: LoomTiming) {
         if offset != 0 { (self as? LoomView)?.slideOn(by: offset, duration, timing) }
     }
