@@ -348,8 +348,9 @@ pub(crate) fn jump_rows(handle: u64, page: u64, scroll: u32) -> (HashMap<i64, u6
     let layers = slide::inside_layers(handle, page, u32::MAX, scroll).unwrap();
     let state = crate::find::<Mutex<Presenter>>(handle).unwrap();
     let state = state.lock().unwrap();
+    let slid = state.slide.as_ref().and_then(|plan| plan.slid).unwrap_or(0.);
     let rows = state.previous.nodes.iter().filter_map(|(id, n)| {
-        (n.style.frame[2..] == [300., 56.]).then_some((n.style.frame[1].round() as i64, *id))
+        (n.style.frame[2..] == [300., 56.]).then_some(((n.style.frame[1] - slid).round() as i64, *id))
     }).collect();
     (rows, WRITTEN.take(), layers.len())
 }

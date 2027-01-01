@@ -1,6 +1,6 @@
 use super::{PointerPage, ask, int, list, num, text};
-use crate::{border::loom_ca_present, mac_display::{open_with_controls, slide_tests::{keep_layers, layers_on_page}}, page::queries};
-use loom_runtime::{layout::tree::Kind, session::Input};
+use crate::{border::loom_ca_present, mac_display::{COLLECTED, open_with_controls, raise_in_scrolls, slide_tests::{keep_layers, layers_on_page}}, page::{PageHandle, queries}};
+use loom_runtime::{layout::tree::Kind, model::SlotId, session::{Event, Input}};
 
 const ROWS: &str = r##"
 state tall = 300
@@ -59,9 +59,21 @@ impl View {
         self.page.send_at(3, [100., 300.], &[num(0.), num(dy), int(0), int(momentum), vec![2], int(0), vec![2], num(0.), num(dy), int(1), num(self.now)], self.now);
     }
 
-    fn wheel(&mut self, dy: f64, momentum: usize) {
+    fn wheel(&mut self, dy: f64, momentum: usize) -> usize {
+        COLLECTED.set(0);
         self.step(dy, momentum);
         self.now += 0.001;
+        self.render();
+        COLLECTED.get()
+    }
+
+    fn set(&mut self, slot: u32, value: Input<'_>) {
+        {
+            let page = crate::find::<PageHandle>(self.page.0).unwrap();
+            let mut page = page.lock().unwrap();
+            page.as_mut().unwrap().page.with_session(|s| s.step(&[Event::Set(SlotId(slot), value)])).unwrap();
+        }
+        self.now += 0.01;
         self.render();
     }
 
@@ -106,5 +118,66 @@ fn wheel_steps_between_two_frames_compose_one_scene_also_when_the_document_hears
         assert_eq!(view.offset(), offset + 30.);
         assert_eq!(view.composed() - before, 1, "frame {frame}");
         view.agrees(&format!("frame {frame}"));
+    }
+}
+
+#[test]
+fn a_scroll_draws_the_scene_only_where_it_reaches_what_is_not_drawn() {
+    let mut view = View::open(ROWS, 100);
+    let mut drawn = 0;
+    for frame in 0..60 {
+        let before = view.offset();
+        let scenes = view.wheel(-20., if frame == 0 { 1 } else { 4 });
+        assert_eq!(view.offset(), before + 20.);
+        assert!(scenes <= 1, "frame {frame}: {scenes} scenes");
+        drawn += scenes;
+        view.agrees(&format!("frame {frame}"));
+    }
+    assert!(drawn <= 15, "{drawn} scenes in 60 frames");
+}
+
+#[test]
+fn a_page_that_changes_while_it_scrolls_is_drawn_again() {
+    let mut view = View::open(ROWS, 400);
+    for frame in 0..6 { view.wheel(-20., if frame == 0 { 1 } else { 4 }); }
+    for step in 0..12 {
+        COLLECTED.set(0);
+        match step % 3 {
+            0 => view.set(1, Input::Text(if step % 2 == 0 { "b" } else { "c" })),
+            1 => view.set(0, Input::Int(300 + step * 10)),
+            _ => { view.wheel(-15., 4); }
+        }
+        assert!(step % 3 == 2 || COLLECTED.get() == 1, "step {step}");
+        view.agrees(&format!("step {step}"));
+    }
+}
+
+#[test]
+fn a_view_that_leaves_after_a_scroll_stays_where_it_stood() {
+    let (mut view, mut twin) = (View::open(ROWS, 600), View::open(ROWS, 700));
+    for frame in 0..4 {
+        for view in [&mut view, &mut twin] { view.wheel(-20., if frame == 0 { 1 } else { 4 }); }
+        for raised in [true, false] { raise_in_scrolls(twin.display, raised).unwrap(); }
+        twin.render();
+    }
+    COLLECTED.set(0);
+    for view in [&mut view, &mut twin] { view.set(2, Input::Int(1)); }
+    assert_eq!(COLLECTED.get(), 2);
+    let (shown, wanted) = (layers_on_page(view.display, 600), layers_on_page(twin.display, 700));
+    let left: Vec<_> = wanted.iter().filter(|(key, _)| key.0 == 1 << 63).map(|(_, place)| *place).collect();
+    assert!(left.contains(&[130., 350., 50., 30.]), "{left:?}");
+    for (key, place) in &wanted {
+        let at = shown.get(key).unwrap_or_else(|| panic!("{key:?} at {place:?} is not shown"));
+        assert!(at.iter().zip(place).all(|(a, b)| (a - b).abs() < 1e-6), "{key:?} stands at {at:?}, not {place:?}");
+    }
+}
+
+#[test]
+fn a_scroll_to_and_past_both_ends_keeps_every_layer_in_place() {
+    let source = ROWS.replace("range(60)", "range(4)");
+    let mut view = View::open(&source, 500);
+    for frame in 0..60 {
+        view.wheel(if (15..45).contains(&frame) { 60. } else { -60. }, if frame == 0 { 1 } else { 4 });
+        view.agrees(&format!("frame {frame} at {}", view.offset()));
     }
 }

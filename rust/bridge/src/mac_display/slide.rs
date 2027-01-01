@@ -1,5 +1,5 @@
-use super::{Presenter, Sink, Style, Tree, find, is_root, send, send_style};
-use loom_runtime::{hashing::Map, page::Snapshot};
+use super::{Node, Presenter, SCROLL_THUMB, PROTECTED, Sink, Style, Tree, find, is_root, send, send_style};
+use loom_runtime::{display::{Command, Effect, Step}, hashing::Map, layout::tree::Kind, page::{ScrollMark, Snapshot}};
 use std::{collections::HashSet, sync::Mutex};
 
 const FIXED: usize = 24;
@@ -8,7 +8,7 @@ pub(super) struct Plan {
     scroll: u32,
     planes: Vec<Plane>,
     range: [f64; 2],
-    is_used: bool,
+    pub(super) slid: Option<f64>,
 }
 
 struct Plane {
@@ -17,21 +17,133 @@ struct Plane {
     fixed: Vec<(u64, usize)>,
 }
 
-impl Plan {
-    pub(super) fn moved(&self, id: u64) -> bool {
-        self.is_used && self.planes.iter().any(|p| p.parent == id || p.fixed.iter().any(|&(fixed, _)| fixed == id))
+pub(super) struct Slid<'a> {
+    plan: Option<&'a Plan>,
+    inside: &'a Map<u64, bool>,
+}
+
+impl<'a> Slid<'a> {
+    pub(super) fn of(plan: Option<&'a Plan>, inside: &'a Map<u64, bool>) -> Self { Self { plan: plan.filter(|plan| plan.slid.is_some()), inside } }
+
+    pub(super) fn distance(&self, id: u64) -> f64 {
+        self.plan.filter(|_| self.inside.get(&id) == Some(&true)).and_then(|plan| plan.slid).unwrap_or(0.)
     }
 }
 
-fn plan(tree: &Tree, s: &Snapshot<'_, '_>, scroll: u32, distance: f64, inside: &mut Map<u64, bool>) -> Option<Plan> {
+impl Plan {
+    pub(super) fn moved(&self, id: u64) -> bool {
+        self.slid.is_some() && self.planes.iter().any(|p| p.parent == id || p.fixed.iter().any(|&(fixed, _)| fixed == id))
+    }
+}
+
+type Free = (Vec<u32>, [f64; 2]);
+
+pub(super) struct Drawn {
+    mark: ScrollMark,
+    free: Free,
+}
+
+impl Drawn {
+    pub(super) fn of(s: &Snapshot<'_, '_>) -> Option<Self> {
+        let mark = s.scroll_mark()?;
+        let free = s.layout.slides_freely(s.session, mark.scroll, s.display.surface()?.0)?;
+        Some(Self { mark, free })
+    }
+}
+
+pub(super) struct Scrolled {
+    distance: f64,
+    thumbs: Vec<(usize, Node)>,
+}
+
+pub(super) fn thumb(s: &Snapshot<'_, '_>, cmd: &Command, operands: impl FnOnce() -> Vec<f64>) -> Option<Node> {
+    let Step::Group { effect: Effect::Clip(shell), .. } = cmd.step else { return None };
+    let item = s.session.instances().get(cmd.instance as usize).filter(|item| item.kind == Kind::Scroll as u8)?;
+    let (knob, color, clock) = s.layout.native_scroller(cmd.element, shell.frame)?;
+    let mut node = Node { identity: item.identity.0, instance: cmd.instance, style: Style { kind: 4, color, ..Style::default() }, operands: operands(), ..Node::default() };
+    node.style.shell(knob);
+    node.style.flags |= 2;
+    if let Some([start, duration]) = clock {
+        node.style.flags |= 512 | 64;
+        node.operands.extend([7., 0., 2., start, duration, 0., 1.,
+                              8., 0., 1., 0., 0., 1., 1.,
+                              8., 1., 0., 0., 0., 1., 1.]);
+    }
+    Some(node)
+}
+
+impl Presenter {
+    pub(super) fn scrolled(&mut self, s: &Snapshot<'_, '_>, scale: f64) -> Option<Scrolled> {
+        let drawn = self.drawn.as_ref()?;
+        if !s.effects.is_empty() || !self.routes.is_empty() { return None }
+        let distance = s.scrolled_since(&drawn.mark)?;
+        if distance < drawn.free.1[0] || distance > drawn.free.1[1] || ((distance * scale).round() - distance * scale).abs() > 1e-3 {
+            return None;
+        }
+        let scroll = s.layout.instance(drawn.mark.scroll)?;
+        if self.slide.is_none() {
+            super::recycle(&mut self.inside);
+            self.slide = plan(&self.previous, s, scroll, &drawn.free, &mut self.inside);
+        }
+        let plan = self.slide.as_ref().filter(|plan| plan.scroll == scroll)?;
+        let mut left = self.previous.places.iter().filter(|(key, _)| key.1 & !PROTECTED == SCROLL_THUMB).count();
+        let mut thumbs = Vec::new();
+        for cmd in &s.display.drawing()?.commands {
+            let Some(mut next) = thumb(s, cmd, Vec::new) else { continue };
+            let at = self.previous.places.iter().position(|(key, _)| key.0 == next.identity && key.1 & !PROTECTED == SCROLL_THUMB)?;
+            let (id, before) = &self.previous.nodes[at];
+            (next.style.shift, next.style.inner) = (before.style.shift, before.style.inner);
+            left = left.checked_sub(1)?;
+            if next != *before {
+                if cmd.instance != scroll || plan.planes.iter().any(|plane| plane.fixed.iter().any(|fixed| fixed.0 == *id)) { return None }
+                thumbs.push((at, next));
+            }
+        }
+        (left == 0).then_some(Scrolled { distance, thumbs })
+    }
+
+    pub(super) fn show(&mut self, Scrolled { distance, thumbs }: Scrolled, ctx: usize, sink: Sink) {
+        for (at, node) in &thumbs { send(sink, ctx, 0, self.previous.nodes[*at].0, node); }
+        send_style(sink, ctx, 1, 0, &Style::default());
+        for (at, node) in thumbs {
+            send(sink, ctx, 2, self.previous.nodes[at].0, &node);
+            self.previous.nodes[at].1 = node;
+        }
+        self.move_planes(distance, ctx, sink);
+        send_style(sink, ctx, 5, 0, &Style::default());
+    }
+
+    fn move_planes(&mut self, distance: f64, ctx: usize, sink: Sink) {
+        let Some(plan) = &mut self.slide else { return };
+        plan.slid = Some(distance);
+        for plane in &plan.planes {
+            let inner = if let Some((id, node)) = self.previous.nodes.get_mut(plane.parent_at) {
+                let old = node.style.inner;
+                node.style.inner[1] += distance;
+                let inner = node.style.inner;
+                send_style(sink, ctx, if is_root(*id) { 9 } else { 8 }, *id, &node.style);
+                node.style.inner = old;
+                inner
+            } else {
+                [0.; 2]
+            };
+            for &(_, at) in &plane.fixed {
+                if let Some((id, node)) = self.previous.nodes.get_mut(at) {
+                    let old = node.style.shift;
+                    node.style.shift = inner;
+                    send_style(sink, ctx, 8, *id, &node.style);
+                    node.style.shift = old;
+                }
+            }
+        }
+    }
+}
+
+fn plan(tree: &Tree, s: &Snapshot<'_, '_>, scroll: u32, (pinned, range): &Free, inside: &mut Map<u64, bool>) -> Option<Plan> {
     if tree.viewport_effects {
         return None;
     }
     let element = s.layout.element(scroll as usize)?;
-    let (pinned, range) = s.layout.slides_freely(s.session, element, s.display.surface()?.0)?;
-    if distance < range[0] || distance > range[1] {
-        return None;
-    }
     inside.extend(tree
         .nodes
         .iter()
@@ -75,7 +187,7 @@ fn plan(tree: &Tree, s: &Snapshot<'_, '_>, scroll: u32, distance: f64, inside: &
         }
         planes.push(Plane { parent: *parent, parent_at, fixed });
     }
-    (!planes.is_empty()).then_some(Plan { scroll, planes, range, is_used: false })
+    (!planes.is_empty()).then_some(Plan { scroll, planes, range: *range, slid: None })
 }
 
 pub(crate) fn slide(handle: u64, page: u64, scroll: u32, distance: f64, scale: f64, ctx: usize, sink: Sink) -> Option<bool> {
@@ -87,43 +199,24 @@ pub(crate) fn slide(handle: u64, page: u64, scroll: u32, distance: f64, scale: f
         return Some(false);
     }
     if state.slide.as_ref().is_none_or(|plan| plan.scroll != scroll) {
-        if state.slide.as_ref().is_some_and(|plan| plan.is_used) {
+        if state.slide.as_ref().is_some_and(|plan| plan.slid.is_some()) {
             return Some(false);
         }
         let previous = &state.previous;
         state.slide = crate::with_page_snapshot(page, |s| {
-            ((s.session_id, s.revision) == (stamp.0, stamp.1)).then(|| plan(previous, &s, scroll, distance, &mut state.inside)).flatten()
+            if (s.session_id, s.revision) != (stamp.0, stamp.1) { return None }
+            let free = s.layout.slides_freely(s.session, s.layout.element(scroll as usize)?, s.display.surface()?.0)?;
+            plan(previous, &s, scroll, &free, &mut state.inside)
         })?;
         super::recycle(&mut state.inside);
     }
-    let Some(plan) = &mut state.slide else { return Some(false) };
+    let Some(plan) = &state.slide else { return Some(false) };
     if distance < plan.range[0] || distance > plan.range[1] {
         return Some(false);
     }
-    plan.is_used = true;
-    let empty = Style::default();
-    send_style(sink, ctx, 1, 0, &empty);
-    for plane in &plan.planes {
-        let inner = if let Some((id, node)) = state.previous.nodes.get_mut(plane.parent_at) {
-            let old = node.style.inner;
-            node.style.inner[1] += distance;
-            let inner = node.style.inner;
-            send_style(sink, ctx, if is_root(*id) { 9 } else { 8 }, *id, &node.style);
-            node.style.inner = old;
-            inner
-        } else {
-            [0.; 2]
-        };
-        for &(_, at) in &plane.fixed {
-            if let Some((id, node)) = state.previous.nodes.get_mut(at) {
-                let old = node.style.shift;
-                node.style.shift = inner;
-                send_style(sink, ctx, 8, *id, &node.style);
-                node.style.shift = old;
-            }
-        }
-    }
-    send_style(sink, ctx, 5, 0, &empty);
+    send_style(sink, ctx, 1, 0, &Style::default());
+    state.move_planes(distance, ctx, sink);
+    send_style(sink, ctx, 5, 0, &Style::default());
     Some(true)
 }
 

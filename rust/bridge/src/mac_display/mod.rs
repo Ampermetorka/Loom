@@ -289,6 +289,7 @@ struct Presenter {
     next: u64,
     previous: Tree,
     slide: Option<slide::Plan>,
+    drawn: Option<slide::Drawn>,
     pictures: loom_render::scene_pictures::ScenePictures,
     scenes: scenes::Scenes,
     files: loom_render::scene_files::Files<crate::scene_files::Ticket>,
@@ -334,6 +335,9 @@ fn recycle<K, V, S: Default>(map: &mut HashMap<K, V, S>) {
         map.clear();
     }
 }
+
+#[cfg(test)]
+thread_local! { pub(crate) static COLLECTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 
 type SceneBuffers = (Vec<(u64, Node)>, Vec<Place>, Vec<loom_runtime::display::Command>);
 
@@ -1257,6 +1261,8 @@ impl Presenter {
         command: &mut Option<(usize, u32, u32)>,
         mut labels: Option<&mut crate::page::ControlResources<'_>>,
     ) -> Option<Tree> {
+        #[cfg(test)]
+        COLLECTED.set(COLLECTED.get() + 1);
         self.failures.begin(&s);
         let (size, grid) = s.display.surface()?;
         let scene = s.layout.native_display_scene(s.display, &mut self.scene)?;
@@ -1378,7 +1384,8 @@ impl Presenter {
         let marked = if scene.exits.sources.is_empty() { 0 } else { scene.body() };
         let blank = Tree::default();
         let known = if initial { &blank } else { &self.previous };
-        let mut leaving = leaving::Leaving::of(scene, known, if self.keys.planes || s.layout.lifts_over_media && s.session.document().has_media() || !self.routes.is_empty() { tree.nodes.len() } else { 1 });
+        let slid = slide::Slid::of(self.slide.as_ref(), &self.inside);
+        let mut leaving = leaving::Leaving::of(scene, known, &slid, if self.keys.planes || s.layout.lifts_over_media && s.session.document().has_media() || !self.routes.is_empty() { tree.nodes.len() } else { 1 });
         let failure = std::cell::Cell::new("invalid display operands");
         let mut draw = |i: usize, cmd: &loom_runtime::display::Command, omitted: bool| -> Option<()> {
             if marked > 0 && i <= marked {
@@ -3629,22 +3636,10 @@ impl Presenter {
                 tree.add(fill_id, fill, fill_place);
             }
             if let Some(end) = end {
-                if item.kind == Kind::Scroll as u8 && let Step::Group { effect: Effect::Clip(shell), .. } = cmd.step
-                    && let Some((knob, color, clock)) = s.layout.native_scroller(cmd.element, shell.frame)
-                {
+                if let Some(thumb) = slide::thumb(&s, cmd, || tree.take_operands()) {
                     let (site, id) = reserve(node.identity, SCROLL_THUMB)?;
-                    let mut style = Style { kind: 4, color, ..Style::default() };
-                    style.shell(knob);
-                    style.flags |= 2;
-                    let mut operands = tree.take_operands();
-                    if let Some([start, duration]) = clock {
-                        style.flags |= 512 | 64;
-                        operands.extend([7., 0., 2., start, duration, 0., 1.,
-                                         8., 0., 1., 0., 0., 1., 1.,
-                                         8., 1., 0., 0., 0., 1., 1.]);
-                    }
                     tree.push_child(parent, id)?;
-                    tree.add(id, Node { identity: node.identity, instance: node.instance, style, operands, ..Node::default() }, site);
+                    tree.add(id, thumb, site);
                 }
                 if node.style.kind == 4 && item.kind == Kind::Scroll as u8 && s.layout.groups_scrolled_rows(cmd.element) {
                     let (site, content) = reserve(node.identity, LIST_CONTENT)?;
@@ -3702,7 +3697,7 @@ impl Presenter {
         tree.remember(scene, &marks);
         recycle_vec(&mut marks, 4096);
         self.marks = marks;
-        leaving.fill(scene, known, &mut tree, |view| labels.as_ref().is_some_and(|labels| labels.hands_exit(view)));
+        leaving.fill(scene, known, &slid, &mut tree, |view| labels.as_ref().is_some_and(|labels| labels.hands_exit(view)));
         let shield = (capture_end > 0).then_some(canvas);
         let _ = effects::mount(s.effects, s.seconds, s.resources, shield, &mut tree, &mut reserve, &protected);
         recycle(&mut first_child);
@@ -3873,6 +3868,7 @@ pub(crate) fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink
     state.reason.clear();
     let mut command = None;
     let mut next_frame = 0;
+    let mut scrolled = None;
     let tick = crate::page::host::DISPLAY_TICK.get();
     const PENDING_IMAGE: u32 = 1 << 31;
     let snapshot = crate::page::with_display(page, |s, labels| {
@@ -3886,6 +3882,14 @@ pub(crate) fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink
             return Some((stamp, None));
         }
         let state = &mut *state;
+        let only_revision = state.stamp.is_some_and(|old| (old.0, old.2, old.3, old.4) == (stamp.0, stamp.2, stamp.3, stamp.4));
+        if only_revision && (tick || !state.pending_images) && !state.files.is_refused
+            && state.media_fades.iter().all(|&(e, level)| s.layout.moving_opacity(e) == Some(level))
+        {
+            scrolled = state.scrolled(&s, scale);
+            if scrolled.is_some() { return Some((stamp, None)); }
+        }
+        let drawn = slide::Drawn::of(&s);
         if state.stamp.is_none_or(|stamp| stamp.0 != s.session_id) { state.panels = Default::default(); }
         let kept = state.files.prepare(std::time::Instant::now(), &s, &mut state.pictures, true,
             || send(sink, ctx, 20, 0, &Node::default()),
@@ -3910,6 +3914,7 @@ pub(crate) fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink
         if frame.is_none() { labels.native_rolls = None; }
         if labels.native_rolls.as_ref().is_some_and(Vec::is_empty) { state.counters.retire_rolls(); }
         let frame = frame?;
+        state.drawn = drawn;
         state.charts.end();
         Some((stamp, Some(frame)))
     });
@@ -3926,6 +3931,12 @@ pub(crate) fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink
         send(sink, ctx, 7, 0, &Node { name, ..Node::default() });
         return None;
     };
+    if let Some(scrolled) = scrolled {
+        state.show(scrolled, ctx, sink);
+        state.stamp = Some(stamp);
+        crate::page_presented(page, stamp.1);
+        return Some(1 | next_frame | (u32::from(state.pending_images) << 3));
+    }
     let Some(mut next) = next else { return Some(next_frame | (u32::from(state.pending_images) << 3)) };
     let mut pending_images = false;
     state.panels.submit(ctx, sink);

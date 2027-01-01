@@ -885,6 +885,22 @@ impl Tree {
         hasher.finish()
     }
 
+    pub fn scroll_places(&self) -> impl ExactSizeIterator<Item = [f64; 5]> + '_ {
+        self.scrolls.items.iter().map(|s| [s.offset.x, s.offset.y, s.content.width, s.content.height, s.lead])
+    }
+
+    pub fn distance_alone(&self, e: u32, before: &[[f64; 5]]) -> Option<f64> {
+        let own = self.n(e).scroll as usize;
+        let now = self.scroll_places();
+        if now.len() != before.len() { return None }
+        let mut distance = 0.;
+        for (at, (mut now, before)) in now.zip(before).enumerate() {
+            if at == own { distance = now[1] - before[1]; now[1] = before[1]; }
+            if now != *before { return None }
+        }
+        Some(distance)
+    }
+
     pub fn offset(&self, e: u32) -> Point {
         self.scroll(e).map_or(Point::default(), |s| s.offset)
     }

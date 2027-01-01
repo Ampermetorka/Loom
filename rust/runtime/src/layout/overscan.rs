@@ -78,6 +78,8 @@ impl PageLayout {
         self.overscan.filter(|over| Some(over.scroll) == scroll).map_or(0., |over| over.travel)
     }
 
+    pub fn scrolled(&self) -> Option<u32> { self.overscan.map(|over| over.scroll).filter(|&e| self.layout.tree.is_live(e)) }
+
     pub(super) fn scrolled_sides(&self) -> Option<(u32, [f64; 2])> {
         self.overscan.map(|over| (over.scroll, over.sides()))
     }

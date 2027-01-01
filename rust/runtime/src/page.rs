@@ -164,12 +164,32 @@ pub enum AccessAction {
     MoveForward,
 }
 
+pub struct ScrollMark {
+    pub scroll: u32,
+    places: Vec<[f64; 5]>,
+    session: [u64; 2],
+    turn: u64,
+}
+
 fn only_wheel<'i>(inputs: &[TimedInput<'i>]) -> Option<crate::controls::batch::Input<'i>> {
     use crate::controls::batch::Input;
     let (last, rules) = inputs.split_last()?;
     let is_rule = |input: &TimedInput<'_>| matches!(input.event, Input::WheelRules { .. }
         | Input::SwipeRules { .. } | Input::HostRests(_) | Input::HostBounces(_) | Input::HostTrackpad(_));
     (matches!(last.event, Input::Wheel { .. }) && rules.iter().all(is_rule)).then_some(last.event)
+}
+
+impl Snapshot<'_, '_> {
+    pub fn scroll_mark(&self) -> Option<ScrollMark> {
+        let turn = self.display.drawing()?.turn();
+        Some(ScrollMark { scroll: self.layout.scrolled()?, places: self.layout.layout.tree.scroll_places().collect(), session: [self.session_id, self.session.revision()], turn })
+    }
+
+    pub fn scrolled_since(&self, mark: &ScrollMark) -> Option<f64> {
+        let is_still = mark.session == [self.session_id, self.session.revision()] && !self.session.scene_moving()
+            && self.display.drawing()?.only_scrolled_since(mark.turn);
+        is_still.then(|| self.layout.layout.tree.distance_alone(mark.scroll, &mark.places)).flatten()
+    }
 }
 
 pub struct Snapshot<'s, 'doc> {

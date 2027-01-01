@@ -467,6 +467,8 @@ impl Scene {
         self.turn
     }
 
+    pub fn only_scrolled_since(&self, turn: u64) -> bool { (self.scrolls_since..=self.turn).contains(&turn) }
+
     pub fn is_rolling(&self) -> bool { self.rolling.is_some() }
 
     pub fn scroll_coverage(&self, body: &std::ops::Range<usize>) -> Option<crate::model::Frame> {

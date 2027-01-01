@@ -476,6 +476,7 @@ pub struct Scene {
     pictures: usize,
     theme_gen: u64,
     turn: u64,
+    scrolls_since: u64,
     #[cfg(test)]
     pub(crate) skip_keep: bool,
     #[cfg(test)]
@@ -1887,6 +1888,8 @@ impl PageLayout {
             && into.pictures == self.pictures
             && into.turn == self.scene_turn;
         let renumbered = into.shown.is_none_or(|(old, ..)| old[1] != stamp[1]);
+        let only_scrolls = same && !renumbered && now < into.due && !into.exits.is_leaving() && !self.effects.has_scroll_paths()
+            && into.shown.is_some_and(|(old, size, ..)| (old[4], size) == (stamp[4], viewport));
         if into.shown.is_none_or(|(old, size, ..)| (old, size) != (stamp, viewport)) {
             into.still_since = now;
         }
@@ -1956,6 +1959,7 @@ impl PageLayout {
         into.glass_tints = self.theme.glass_tints();
         self.scene_turn += 1;
         into.turn = self.scene_turn;
+        if !only_scrolls { into.scrolls_since = into.turn; }
         into.begin_wallpapers();
         into.swaps.begin();
         keep_drawn(&mut into.sprites, |item| &mut item.drawn);

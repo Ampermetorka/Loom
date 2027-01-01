@@ -98,7 +98,7 @@ fn plane_of(root: u64, planes: usize) -> usize {
     if plane < planes { plane } else { 0 }
 }
 
-fn parts(id: u64, former: &Tree, planes: usize, parents: &mut Map<u64, u64>, samples: &[ExitSample], carried: &mut Set<u64>) -> Vec<Part> {
+fn parts(id: u64, former: &Tree, slid: &super::slide::Slid<'_>, planes: usize, parents: &mut Map<u64, u64>, samples: &[ExitSample], carried: &mut Set<u64>) -> Vec<Part> {
     let left = former.left.iter().filter(|left| left.id == id);
     let mut parts: Vec<_> = left
         .map(|left| Part { plane: left.plane, around: left.around, nodes: left.nodes.clone().collect(), is_new: false, holder: None })
@@ -137,7 +137,9 @@ fn parts(id: u64, former: &Tree, planes: usize, parents: &mut Map<u64, u64>, sam
             None => {
                 let around = outer().filter(|id| !own.contains(id)).filter_map(|id| styles.get(&id));
                 let around = around.fold(Affine::moved(0., 0.), |inner, style| inner.then(turn_of(style)));
-                parts.push(Part { plane, around: around.then(back), nodes: vec![at], is_new: true, holder: None });
+                let down = slid.distance(id);
+                let around = Affine::moved(0., down).then(around).then(back).then(Affine::moved(0., -down));
+                parts.push(Part { plane, around, nodes: vec![at], is_new: true, holder: None });
             }
         }
     }
@@ -145,7 +147,7 @@ fn parts(id: u64, former: &Tree, planes: usize, parents: &mut Map<u64, u64>, sam
 }
 
 impl<'a> Leaving<'a> {
-    pub(super) fn of(scene: &'a Scene, former: &Tree, planes: usize) -> Self {
+    pub(super) fn of(scene: &'a Scene, former: &Tree, slid: &super::slide::Slid<'_>, planes: usize) -> Self {
         let (mut parents, mut carried) = (Map::default(), Set::default());
         let spaces = if scene.exits.samples.is_empty() { Vec::new() } else { scene.exits.spaces(&scene.commands[..scene.body()]) };
         let mut leaves: Vec<_> = scene
@@ -153,7 +155,7 @@ impl<'a> Leaving<'a> {
             .samples
             .iter()
             .filter_map(|sample| {
-                let parts = parts(sample.id, former, planes, &mut parents, &scene.exits.samples, &mut carried);
+                let parts = parts(sample.id, former, slid, planes, &mut parents, &scene.exits.samples, &mut carried);
                 let (at, spot, space) = spot(sample, scene, &spaces);
                 let entered = former.entered.iter().find(|entered| entered.0 == sample.id).map(|entered| entered.1);
                 (!parts.is_empty()).then_some(Leaf { at, spot, space, sample, entered, parts, exits: &scene.exits })
@@ -244,7 +246,7 @@ impl<'a> Leaving<'a> {
         Some(())
     }
 
-    pub(super) fn fill(self, scene: &Scene, former: &Tree, tree: &mut Tree, hands_exit: impl Fn(u64) -> bool) {
+    pub(super) fn fill(self, scene: &Scene, former: &Tree, slid: &super::slide::Slid<'_>, tree: &mut Tree, hands_exit: impl Fn(u64) -> bool) {
         let parts = self.leaves.into_iter().flat_map(|leaf| {
             let id = leaf.sample.id;
             leaf.parts.into_iter().filter_map(move |part| Some((id, part.holder?, part)))
@@ -274,9 +276,10 @@ impl<'a> Leaving<'a> {
                     node.looped = None;
                 }
                 node.children.retain(|child| own.contains(child));
+                node.style.frame[1] -= slid.distance(*id);
                 let protected = former.protected(at);
+                if inner.contains(id) || !protected { node.style.shift = [0.; 2]; }
                 if !inner.contains(id) && !protected {
-                    node.style.shift = [0.; 2];
                     let _ = tree.push_child(holder, *id);
                 }
                 let kind = if protected { KEPT | super::PROTECTED } else { KEPT };
