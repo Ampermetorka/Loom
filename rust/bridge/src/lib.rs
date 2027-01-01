@@ -8,7 +8,6 @@ mod compiler;
 mod context;
 #[cfg(target_os = "macos")]
 mod core_text;
-mod editor_history;
 mod labels;
 mod language_server;
 mod mac_display;

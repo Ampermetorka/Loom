@@ -69,7 +69,6 @@ public class LoomTextEditor: NSObject {
 
     let lines: TextEditorLines
     let historyIdentity = NSObject()
-    var historyOwner: UInt64 { UInt64(UInt(bitPattern: ObjectIdentifier(historyIdentity))) }
     let history: TextEditorHistory
     var sharedHistories = LoomWeakSet<TextEditorUndoStack>()
     var anchor = 0

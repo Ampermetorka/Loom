@@ -4736,19 +4736,6 @@ control_calls! {
     fn loom_course_time(id:u64,from:f64,v:f64,top:f64,bottom:f64,height:f64,now:f64) -> f64 = f64::INFINITY, scroll::course(id,from,v,top,bottom,height,now);
 }
 
-use crate::editor_history::{self, State as HistoryState};
-
-control_calls! {
-    fn loom_history_group(id:u64,limit:usize,begin:bool) -> HistoryState = HistoryState::default(), editor_history::update(editor_history::opened(id,limit), |s| s.group(begin));
-    fn loom_history_add(id:u64,limit:usize,owner:u64,action:u64,edit:editor_history::Edit,text:*const u8,bytes:usize,runs:*const usize,count:usize)
-        -> HistoryState = HistoryState::default(), lend_optional(text, bytes, |text| lend_optional(runs, count, |runs| {
-            let (Some(text), Some(runs)) = (text, runs) else { return HistoryState::default() };
-            editor_history::update(editor_history::opened(id,limit), |s| s.add(owner,action,edit,text,runs))
-        }));
-    fn loom_history_remove(id:u64,owner:u64) -> HistoryState = HistoryState::default(), editor_history::update(id, |s| s.remove(owner));
-    fn loom_history_next(id:u64,undo:bool) -> HistoryState = HistoryState::default(), editor_history::update(id, |s| s.next(undo));
-}
-
 control_calls! {
     fn loom_scroll_jump_displacement(ticket:navigation::Ticket,current:f64,limit:f64) -> navigation::Frame = navigation::Frame::default(), navigation::displacement(ticket,current,limit);
 }

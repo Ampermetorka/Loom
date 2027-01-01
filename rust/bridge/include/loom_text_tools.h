@@ -172,21 +172,6 @@ size_t loom_text_piece_spans(const LoomPieceGlyph *_Nonnull glyphs, size_t count
 typedef struct { double x, y, width, height; } LoomPieceClip;
 LoomPieceClip loom_text_piece_clip(double left, double right, double edge, double origin, double scale, double offset, double inverse, bool underline, double y, double height);
 
-typedef struct { size_t start, inserted, anchor, selected; } LoomHistoryEdit;
-typedef struct {
-    uint64_t stack, action, discarded;
-    size_t released, level;
-    bool applying, undo, redo;
-    LoomHistoryEdit edit;
-    uint64_t text;
-    size_t bytes;
-} LoomHistoryState;
-LoomHistoryState loom_history_group(uint64_t id, size_t limit, bool begin);
-LoomHistoryState loom_history_add(uint64_t id, size_t limit, uint64_t owner, uint64_t action, LoomHistoryEdit edit,
-                                  const char *_Nullable text, size_t bytes, const size_t *_Nonnull runs, size_t count);
-LoomHistoryState loom_history_remove(uint64_t id, uint64_t owner);
-LoomHistoryState loom_history_next(uint64_t id, bool undo);
-
 typedef struct { size_t old_start, old_end, new_start, new_end; } LoomTextWindow;
 
 typedef struct { size_t start, end; double x, baseline, ascent, descent; bool mixed; } LoomTextMorphLine;

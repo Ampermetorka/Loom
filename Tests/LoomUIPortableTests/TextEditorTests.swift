@@ -403,4 +403,23 @@ final class TextEditorTests: XCTestCase {
         editor.setAttributedText(NSAttributedString(string: ""))
         XCTAssertEqual(editor.accessibility.lines, [NSRange(0)])
     }
+
+    func testUndoStackGroupingLimitsAndInverseSteps() {
+        let stack = TextEditorUndoStack()
+        stack.endUndoGrouping(); stack.beginUndoGrouping(); stack.endUndoGrouping()
+        XCTAssertFalse(stack.canUndo || stack.canRedo || stack.isApplying || stack.groupingLevel != 0)
+        var log: [Int] = []
+        stack.beginUndoGrouping()
+        stack.register { log.append(1); XCTAssertTrue(stack.isApplying && stack.groupingLevel == 1); stack.undo(); stack.redo(); stack.register { log.append(10) } }
+        stack.beginUndoGrouping(); stack.register { log.append(2); stack.register { log.append(20) } }
+        stack.endUndoGrouping(); XCTAssertEqual(stack.groupingLevel, 1); stack.endUndoGrouping()
+        stack.undo(); XCTAssertEqual(log, [2, 1]); XCTAssertTrue(stack.canRedo && !stack.canUndo && !stack.isApplying && stack.groupingLevel == 0)
+        stack.redo(); XCTAssertEqual(log, [2, 1, 10, 20]); XCTAssertFalse(stack.canRedo)
+        stack.register { stack.register {} }; stack.undo(); XCTAssertTrue(stack.canRedo); stack.register {}; XCTAssertFalse(stack.canRedo)
+        weak var oldest: NSObject?
+        autoreleasepool { let held = NSObject(); oldest = held; stack.removeAllActions(); stack.register { _ = held } }
+        for i in 1...TextEditorUndoStack.limit { stack.register { log.append(i) } }
+        XCTAssertNil(oldest)
+        var steps = 0; while stack.canUndo { stack.undo(); steps += 1 }; XCTAssertEqual(steps, TextEditorUndoStack.limit)
+    }
 }
