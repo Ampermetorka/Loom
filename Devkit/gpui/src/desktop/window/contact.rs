@@ -531,6 +531,31 @@ pub(in crate::desktop) fn move_scene(scene: stage::Scene, at: Point<Pixels>) -> 
         assert_eq!(LIFTS.get(), 2);
         assert_eq!(PRESSES.get(), 0);
         assert_eq!(SHOWN.with_borrow(|s| s.as_ref().unwrap().scene.indicator_offset()), Some(before));
+        extern "C" fn slow(x: f32, y: f32, dx: f32, dy: f32) -> bool {
+            TEST_TIME.set(TEST_TIME.get().map(|time| time + 0.01));
+            glided(x, y, dx, dy)
+        }
+        super::STEP.set(Some(slow));
+        for (down, limited) in [(false, 0.), (true, base.scroll_limit().unwrap())] {
+            SHOWN.with_borrow_mut(|s| s.as_mut().unwrap().scene = base.clone());
+            ROUTE.set(Some(Route { at, started: -1., initial: Some(862.) }));
+            TEST_TIME.set(Some(2.));
+            let speed = if down { 60000. } else { -60000. };
+            let (flight, scene, _) = flight::launch(at, speed, 0., 2., loom_render::presentation::FlingCurve::Android).unwrap();
+            flight::present(flight, scene);
+            let (start, target, end, impact) = flight.landing();
+            assert_eq!(target, limited);
+            assert!(impact * speed > 0. && impact.abs() < speed.abs());
+            MOVES.set((0, 0.));
+            TEST_TIME.set(Some(end));
+            flight::restage(end);
+            assert!(flight::FLIGHT.get().is_none());
+            let (count, moved) = MOVES.replace((0, 0.));
+            assert_eq!(count, 3);
+            let past = -f64::from(moved) - (target - start);
+            assert!((past - impact * 0.01).abs() < 0.011, "{past} {impact}");
+        }
+        super::STEP.set(Some(glided));
         pictures
     }).unwrap();
     cx.platform().window(handle).unwrap().simulate_system_layers(true);

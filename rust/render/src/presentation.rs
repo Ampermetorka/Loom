@@ -153,6 +153,20 @@ impl Motion {
 
     pub fn target(&self) -> f64 { self.target }
 
+    pub fn within(&self, edges: Edges, scale: f64) -> Option<Self> {
+        match self.travel {
+            Travel::Spline { .. } => Self::fling(self.start, self.position, self.velocity, edges, scale, FlingCurve::Android),
+            _ => Some(*self),
+        }
+    }
+
+    pub fn impact(&self) -> f64 {
+        match self.travel {
+            Travel::Spline { duration, .. } if self.settle.is_none() && self.end < self.start + duration => self.moving(self.end - self.start).velocity,
+            _ => 0.,
+        }
+    }
+
     pub fn sample(&self, time: f64) -> Sample {
         if time >= self.end {
             return Sample { position: self.target, velocity: 0., finished: true };
@@ -241,6 +255,24 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_flight_keeps_the_speed_it_reaches_an_edge_with_and_follows_a_moved_edge() {
+        let track = bounds(false);
+        for (from, velocity, edge) in [(300., -3600., 0.), (5700., 3600., 6000.)] {
+            let flight = Motion::fling(4., from, velocity, track, 2., FlingCurve::Android).unwrap();
+            assert_eq!(flight.target(), edge);
+            let before = flight.sample(flight.end_time() - 1e-6);
+            assert!((flight.impact() - before.velocity).abs() < 1.);
+            assert!(flight.impact() * velocity > 0. && flight.impact().abs() < velocity.abs());
+        }
+        let near = Motion::fling(4., 5700., 3600., track, 2., FlingCurve::Android).unwrap();
+        let far = near.within(Edges { furthest: 9000., ..track }, 2.).unwrap();
+        assert_eq!(far.impact(), 0.);
+        assert!(far.target() > 6000.);
+        assert_eq!(far.sample(4.05), near.sample(4.05));
+        assert_eq!(far.within(track, 2.).unwrap().target(), 6000.);
     }
 
     #[test]

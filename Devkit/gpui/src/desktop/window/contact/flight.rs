@@ -35,7 +35,15 @@ pub(in super::super) struct Catch {
     vertical: Option<bool>,
 }
 
-fn launch(at: Point<Pixels>, speed: f64, dy: f32, time: f64, curve: FlingCurve) -> Option<(Flight, stage::Scene, f32)> {
+const SHORTEST_STEP: f64 = 1. / 240.;
+const LONGEST_STEP: f64 = 0.1;
+const BEFORE_EDGE: f64 = 0.01;
+
+fn edges(furthest: f64, viewport: gpui::Size<Pixels>) -> Edges {
+    Edges { furthest, length: f64::from(f32::from(viewport.height)), bounces_at_start: false, bounces_at_end: false }
+}
+
+pub(super) fn launch(at: Point<Pixels>, speed: f64, dy: f32, time: f64, curve: FlingCurve) -> Option<(Flight, stage::Scene, f32)> {
     if STEP.get().is_none() || LIFT.get().is_none() { return None; }
     let generation = GLIDE_GENERATION.get().wrapping_add(1).max(1);
     let mut shown = NEXT.with_borrow(Option::clone).or_else(|| SHOWN.with_borrow(Option::clone))
@@ -44,10 +52,10 @@ fn launch(at: Point<Pixels>, speed: f64, dy: f32, time: f64, curve: FlingCurve) 
     let mut position = 0.;
     let band = shown.scene.strip(at, generation, |start| {
         position = start - f64::from(dy);
-        let edges = Edges { furthest: limit, length: f64::from(f32::from(shown.viewport.height)), bounces_at_start: false, bounces_at_end: false };
-        Motion::fling(time, position, speed, edges, f64::from(shown.scale), curve)
+        Motion::fling(time, position, speed, edges(limit, shown.viewport), f64::from(shown.scale), curve)
     })?;
-    if (curve == FlingCurve::Android && !follows(at, &band)) || position <= 0. || position >= limit || band.motion.target() <= 0. || band.motion.target() >= limit { return None; }
+    if (curve == FlingCurve::Android && !follows(at, &band)) || position <= 0. || position >= limit
+        || curve == FlingCurve::Loom && (band.motion.target() <= 0. || band.motion.target() >= limit) { return None; }
     let motion = band.motion;
     shown.scene.carry(band, time)?;
     Some((Flight { at, generation, position, motion, placing: None, curve, pending: false }, shown.scene, dy))
@@ -116,7 +124,7 @@ pub(in super::super) fn stop_trackpad() -> bool {
     FLIGHT.get().is_some_and(|flight| flight.curve == FlingCurve::Loom) && interrupt()
 }
 
-fn present(flight: Flight, scene: stage::Scene) {
+pub(super) fn present(flight: Flight, scene: stage::Scene) {
     super::frame_log::moving(super::frame_log::Work::Retained);
     GLIDE_GENERATION.set(flight.generation);
     FLIGHT.set(Some(flight));
@@ -145,8 +153,15 @@ pub(in super::super) fn covered(time: f64, window: &Window) -> bool {
 }
 
 pub(in super::super) fn attach(scene: &mut stage::Scene, time: f64, covered: bool) -> bool {
-    let Some(flight) = FLIGHT.get() else { return true };
-    if scene.scroll_limit().is_some_and(|limit| limit <= flight.motion.target().max(flight.position))
+    let Some(mut flight) = FLIGHT.get() else { return true };
+    if let Some(limit) = scene.scroll_limit().filter(|limit| *limit > flight.position)
+        && let Some((viewport, scale)) = SHOWN.with_borrow(|s| s.as_ref().map(|s| (s.viewport, f64::from(s.scale))))
+        && let Some(motion) = flight.motion.within(edges(limit, viewport), scale)
+    {
+        flight.motion = motion;
+        FLIGHT.set(Some(flight));
+    }
+    if scene.scroll_limit().is_some_and(|limit| limit < flight.motion.target() || limit <= flight.position)
         || scene.indicator_offset().is_some_and(|position| (position - flight.position).abs() > 0.5)
         || scene.strip(flight.at, flight.generation, |_| Some(flight.motion))
             .and_then(|band| scene.carry(band, time)).is_none()
@@ -175,11 +190,18 @@ fn end(flight: Flight) {
     step(flight.at.x.into(), flight.at.y.into(), 0., 0.);
 }
 
-fn update(mut flight: Flight, position: f64, finished: bool) {
+fn update(mut flight: Flight, position: f64, ended: Option<f64>) {
     FLIGHT.take();
-    let dy = (flight.position - position) as f32;
+    let impact = ended.filter(|speed| speed.abs() * SHORTEST_STEP > BEFORE_EDGE);
+    let rest = impact.map_or(position, |speed| position - BEFORE_EDGE.copysign(speed));
+    let started = now();
+    let dy = (flight.position - rest) as f32;
     if dy != 0. && !step(flight.at.x.into(), flight.at.y.into(), 0., dy) { return report(flight); }
-    if finished { return end(flight); }
+    if let Some(speed) = impact {
+        let elapsed = (now() - started).clamp(SHORTEST_STEP, LONGEST_STEP);
+        step(flight.at.x.into(), flight.at.y.into(), 0., (-speed * elapsed) as f32);
+    }
+    if ended.is_some() { return end(flight); }
     flight.position = position;
     flight.placing = None;
     FLIGHT.set(Some(flight));
@@ -200,7 +222,7 @@ pub(in super::super) fn restage(time: f64) {
         let sample = flight.motion.sample(time);
         let pending = super::super::PENDING.with_borrow(|p| (p.redraw, p.redraw_alone));
         if pending.0 || pending.1 { super::frame_log::source(116); }
-        super::super::collecting_rows(true, || update(Flight { pending: false, ..flight }, sample.position, sample.finished));
+        super::super::collecting_rows(true, || update(Flight { pending: false, ..flight }, sample.position, sample.finished.then(|| flight.motion.impact())));
         super::super::PENDING.with_borrow_mut(|p| (p.redraw, p.redraw_alone) = pending);
     }
 }
@@ -212,7 +234,7 @@ pub(super) fn stationary(at: Point<Pixels>) -> bool {
 pub(in super::super) fn presented() {
     let Some(flight) = FLIGHT.get() else { return };
     if let Some(sample) = super::super::scroll_sample(flight.generation).filter(|s| s.finished) {
-        update(flight, sample.position, true);
+        update(flight, sample.position, Some(flight.motion.impact()));
     }
 }
 
@@ -220,7 +242,7 @@ pub(in super::super) fn interrupt() -> bool {
     let Some(flight) = FLIGHT.take() else { return false };
     NEXT.with_borrow_mut(|next| { next.take_if(|s| s.scene.scroll_sample(flight.generation).is_some()); });
     let sample = SHOWN.with_borrow_mut(|shown| shown.as_mut()?.scene.stop(flight.generation, now()));
-    update(flight, sample.map_or(flight.position, |s| s.position), true);
+    update(flight, sample.map_or(flight.position, |s| s.position), Some(0.));
     true
 }
 
@@ -257,5 +279,9 @@ pub(in crate::desktop) fn catch(event: &gpui::TouchDragEvent, window: &mut Windo
 
 #[cfg(all(test, feature = "capture"))]
 impl Flight {
+    pub(super) fn landing(self) -> (f64, f64, f64, f64) {
+        (self.position, self.motion.target(), self.motion.end_time(), self.motion.impact())
+    }
+
     pub(super) fn position_at(self, time: f64) -> f64 { self.motion.sample(time).position }
 }
