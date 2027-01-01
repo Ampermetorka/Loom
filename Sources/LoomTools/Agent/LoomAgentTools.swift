@@ -9,7 +9,7 @@ public final class LoomAgentTools {
 
     public var previewSkins: (() -> [String: () throws -> LoomPreviewSkin])?
     public var previewContracts = LoomHostProfile.current.previewContracts
-    public var recordingView: ((String) throws -> LoomView?)?
+    public var recordingView: ((String) throws -> (any LoomPageView)?)?
     var recordings: [String: LoomRecording] = [:]
 
     public init(host: LoomDirectoryHost, contracts: Set<String> = LoomHostProfile.current.contractNames) {
@@ -147,11 +147,10 @@ public final class LoomAgentTools {
         var notes: [String] = []
         for action in (args["actions"] as? [[String: Any]]) ?? [] {
             if let target = action["tap"] as? String {
-                guard let e = view.findTappable(target) else {
+                guard view.automationTap(target) else {
                     notes.append("nothing tappable matches \"\(target)\"")
                     continue
                 }
-                view.tap(e)
             } else if let values = action["set"] as? [String: Any] {
                 for (k, v) in values { view.runtime.set(k, Value(json: v)) }
             } else if let dy = (action["scroll"] as? NSNumber)?.doubleValue, let scroll = view.firstScroll() {

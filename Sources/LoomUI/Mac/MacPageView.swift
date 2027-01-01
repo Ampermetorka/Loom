@@ -804,6 +804,13 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         }
     }
 
+    package var traceFrame: ((LoomMacPageView) -> Void)?
+
+    package func snapshotImage(scale: CGFloat) -> LoomPixelImage? {
+        updateNow()
+        return layer.flatMap { LoomLayerSnapshot.image(of: $0.sublayers ?? [], in: bounds, relativeTo: $0, scale: scale) }
+    }
+
     package func artworkImage(source: String, scale: CGFloat) -> LoomPixelImage? {
         updateNow()
         guard scale > 0, let layer, let frame = pageRect(id: source, skipHidden: false), let layers = namedLayers(id: source), let plane = layers.first?.superlayer else { return nil }
@@ -945,6 +952,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
             if let awaited { revealWhenReady(id: awaited.id, flash: awaited.flash) }
             onUpdate?(LoomMetrics())
         }
+        if mounted { traceFrame?(self) }
     }
 
     var isLive: Bool { page?.closed == false }

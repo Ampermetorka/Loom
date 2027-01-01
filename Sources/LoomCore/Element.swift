@@ -305,7 +305,7 @@ public final class Element {
     }
 
     private var storedParent: UnownedElement?
-    public internal(set) var children: [Element] {
+    public package(set) var children: [Element] {
         get { childStorage }
         set {
             revise()

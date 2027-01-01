@@ -28,9 +28,9 @@ extension LoomHeldRow {
 }
 
 public extension LoomPageView {
-    func rowPosition(in scope: String) -> LoomScrollPosition? {
-        if let view = self as? LoomView { return view.scrollPosition(id: scope) }
-        guard let page = rowSession?.handle, var reply = page.observe([.string("heldRow"), .string(scope), .double(0)]),
+    func rowPosition(in scope: String? = nil) -> LoomScrollPosition? {
+        if let view = self as? LoomView { return scope.map(view.scrollPosition) ?? view.scrollPosition() }
+        guard let page = rowSession?.handle, var reply = page.observe([.string("heldRow"), scope.map(Value.string) ?? .int(-1), .double(0)]),
               let offset = reply.double(), let key = reply.value() else { return nil }
         return .init(key: key, offset: offset)
     }

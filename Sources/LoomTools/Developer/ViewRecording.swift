@@ -8,9 +8,9 @@ final class LoomRecording {
     private let trust: LoomTrust
     private let context: LoomUIContext
     private let scenario: LoomScenario
-    private weak var view: LoomView?
+    private weak var view: (any LoomPageView)?
     private var rtl = false
-    var allowed: ((LoomView) -> Bool)?
+    var allowed: ((any LoomPageView) -> Bool)?
 
     init(document: Document, context: LoomUIContext, registry: LoomLibraries, trust: LoomTrust,
          scenario: LoomScenario, seconds: Int, live: Bool, clock: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime }) throws {
@@ -21,8 +21,8 @@ final class LoomRecording {
         self.scenario = scenario
     }
 
-    private func start(_ target: LoomView) throws {
-        guard target.traceFrame == nil else {
+    private func start(_ target: any LoomPageView) throws {
+        guard (target as? LoomView)?.traceFrame == nil, (target as? LoomMacPageView)?.traceFrame == nil else {
             throw LoomToolError("Cannot record a secure or already recorded view")
         }
         try trace.attach(to: target.runtime)
@@ -30,24 +30,26 @@ final class LoomRecording {
         rtl = target.userInterfaceLayoutDirection == .rightToLeft
     }
 
-    func attach(_ target: LoomView) throws {
+    func attach(_ target: any LoomPageView) throws {
         try start(target)
-        target.traceFrame = { [weak self] in self?.capture($0) }
+        (target as? LoomView)?.traceFrame = { [weak self] in self?.capture($0) }
+        (target as? LoomMacPageView)?.traceFrame = { [weak self] in self?.capture($0) }
         if trace.live { capture(target) }
     }
 
-    private func capture(_ view: LoomView) {
+    private func capture(_ view: any LoomPageView) {
         guard trace.isAttached(to: view.runtime), allowed?(view) != false, view.runtime.secretSlots.isEmpty else {
             detach(discard: true)
             return
         }
-        let scroll = view.scrollPosition()
+        let scroll = view.rowPosition()
         trace.capture(size: view.bounds.size, slots: view.runtime.slots, scroll: scroll, scrollKey: scroll?.key,
                       rows: view.agentTree(limit: LoomRecordingTrace<LoomScrollPosition>.snapshotRowLimit))
     }
 
     func detach(discard: Bool = false) {
-        view?.traceFrame = nil
+        (view as? LoomView)?.traceFrame = nil
+        (view as? LoomMacPageView)?.traceFrame = nil
         view = nil
         if discard { trace.reset() } else { trace.detach() }
     }

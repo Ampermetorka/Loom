@@ -43,6 +43,65 @@ extension Document {
     }
 }
 
+@_spi(LoomTools) extension LoomPageView {
+    public func automationTap(_ query: String) -> Bool {
+        if let view = self as? LoomView { return view.findTappable(query).map { view.tap($0) } != nil }
+        guard let root = automationElements else { return false }
+        return withExtendedLifetime(root) { AutomationInspectionPolicy.findTappable(in: root, query: query, isInteractive: takesTap).map { automationTap($0) } == true }
+    }
+
+    public func automationType(_ text: String, into id: String) -> Bool {
+        if let view = self as? LoomView { return view.element(id: id).map { view.automationType(text, into: $0) } == true }
+        guard let root = automationElements else { return false }
+        return withExtendedLifetime(root) { automationElement(id, in: root).map { automationType(text, into: $0) } == true }
+    }
+}
+
+@_spi(LoomTools) extension LoomPageView {
+    package var automationElements: Element? {
+        guard let session = rowSession else { return nil }
+        if hasPendingUpdate { updateNow() }
+        var branch: [Element] = []
+        session.document.inspect(true, { session.handle?.observe($0) }) { _, element, depth, _ in
+            branch.removeLast(max(0, branch.count - depth))
+            element.adoptSlot(element.frame, under: branch.last)
+            branch.last?.children.append(element)
+            branch.append(element)
+            return true
+        }
+        return branch.first
+    }
+
+    package func automationElement(_ id: String, in root: Element) -> Element? {
+        let found = RenderedInspection.elements(in: root, limit: 64) { $0.style.id == id }
+        return found.first { !$0.frame.isEmpty } ?? found.first
+    }
+
+    private func takesTap(_ element: Element) -> Bool { element.isInteractive(nativeKinds: []) }
+
+    package func automationReach(_ element: Element) -> LoomElementReach { LoomElementReach(element, in: bounds, frame: \.frame) }
+
+    package func automationTap(_ element: Element, at local: CGPoint? = nil) -> Bool {
+        guard let session = rowSession, automationReach(element).isVisible else { return false }
+        if element.style.disabled && element.kind == .button { return true }
+        guard takesTap(element) else { return element.style.disabled }
+        guard LoomPointerPress.canActivate(element, isBusy: session.hasBusy && element.isInBusySubtree) else { return false }
+        guard session.writeToggle(element, to: element.style.value == 0), let action = element.style.onTap else { return true }
+        let frame = element.frame, point = local ?? CGPoint(x: frame.width / 2, y: frame.height / 2)
+        let place = [point.x, point.y, frame.minX + point.x, frame.minY + point.y].map { Value.double(Double($0)) }
+        session.perform(action: action, on: element, arguments: element.style.tapPoint ? place + [LoomPlatformView.keyModifiers([])] : [])
+        return true
+    }
+
+    package func automationType(_ text: String, into element: Element) -> Bool {
+        guard element.style.secretField.isEmpty,
+              AutomationActionPolicy.canType(visible: automationReach(element).isVisible, disabled: element.style.disabled,
+                                             isTextField: element.kind == .textField || element.kind == .searchField,
+                                             hasBindingOrChange: element.style.binding != nil || element.style.onChange != nil) else { return false }
+        return rowSession?.write(.string(element.style.text + text), to: element) == true
+    }
+}
+
 typealias LoomViewInspection = LoomElementInspector
 
 extension LoomElementInspector {
