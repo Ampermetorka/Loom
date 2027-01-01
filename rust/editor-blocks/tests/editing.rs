@@ -1002,3 +1002,15 @@ fn a_selected_part_of_a_caption_comes_back_when_pasted() {
     assert_eq!(shape(&all.copy(ClipMedia::Withheld).expect("a selection").blocks), "'ab' 'cap' 'c'");
     assert_eq!(shape(&all.copy(ClipMedia::Allowed).expect("a selection").blocks), "'ab' media('cap') 'c'");
 }
+
+#[test]
+fn paragraph_back_stops_inside_a_multiline_list_item() {
+    for separator in ["\n", "\r\n", "\u{2029}", "\r"] {
+        let text = format!("one{separator}two");
+        let end = 1 + text.encode_utf16().count();
+        let mut editor = editor(vec![item("p", &text, 1)], end, end);
+        editor.execute(Command::Move { movement: Movement::ParagraphBackward, extending: true });
+        assert_eq!(editor.selection(), (end, end - 3), "{separator:?}");
+        assert_eq!(move_by(&mut editor, Movement::ParagraphBackward), 1);
+    }
+}

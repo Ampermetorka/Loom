@@ -126,11 +126,12 @@ impl Editor {
     /// the start of the next one.
     fn line(&self, region: &Text, local: usize) -> (usize, usize, usize) {
         let text: Vec<u16> = self.text_of(region).encode_utf16().collect();
-        let breaks = |unit: &u16| *unit == 10 || *unit == 0x2029;
+        let breaks = |&at: &usize| matches!(text[at], 10 | 0x2029) || text[at] == 13 && text.get(at + 1) != Some(&10);
         let local = local.min(text.len());
-        let start = text[..local].iter().rposition(breaks).map_or(0, |at| at + 1);
-        match text[local..].iter().position(breaks) {
-            Some(at) => (start, local + at, local + at + 1),
+        let start = (0..local).rfind(breaks).map_or(0, |at| at + 1);
+        match (local..text.len()).find(breaks) {
+            Some(at) if text[at] == 13 => (start, at + 1, at + 1),
+            Some(at) => (start, at, at + 1),
             None => (start, text.len(), text.len()),
         }
     }
