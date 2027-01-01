@@ -855,7 +855,13 @@ impl Codegen<'_> {
                 props.push(Prop::new(PropKey::OnChangeOf, PropValue::Action(action)));
                 return Ok(());
             }
-            "italic" => return Ok(()),
+            "italic" => {
+                if self.lints {
+                    let message = ".italic() does nothing on a view, because only a span can be italic; write Text { Span(text).italic() }";
+                    self.push_input(message.into(), m.loc, scope, false, Some("bad-constant"));
+                }
+                return Ok(());
+            }
             "stroke" => {
                 let mut positional = m.args.iter().filter(|a| a.label.is_none());
                 let first = positional.next().map(|a| &a.value);
