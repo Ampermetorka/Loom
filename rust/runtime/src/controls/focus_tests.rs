@@ -228,6 +228,34 @@ fn revealing_nested_focus_preserves_fractional_scroll_geometry() {
 }
 
 #[test]
+fn a_held_key_presses_a_button_or_a_switch_once() {
+    for (kind, key, held) in [
+        (Kind::Button, "space", 0),
+        (Kind::Toggle, "space", 0),
+        (Kind::Toggle, "return", 0),
+        (Kind::Toggle, "enter", 0),
+        (Kind::Button, "return", 1),
+        (Kind::Button, "enter", 1),
+    ] {
+        let mut fixture = Fixture::default();
+        fixture.targets[1].control.kind = kind;
+        let mut scene = fixture.scene();
+        let mut controls = Controls::default();
+        controls.set_focus(Some(1));
+        let mut press = |events: &[Input<'static>]| {
+            let events: Vec<_> = events.iter().map(|&event| TimedInput { time: 0., event }).collect();
+            let changes = controls.batch(&mut scene, &events);
+            changes.iter().filter(|change| matches!(change, Change::Activate { instance: 1, .. })).count()
+        };
+        assert_eq!(press(&[Input::Key(key)]), 1, "{kind:?} {key}");
+        for _ in 0..3 {
+            assert_eq!(press(&[Input::RepeatsKey, Input::Key(key)]), held, "{kind:?} {key} held");
+        }
+        assert_eq!(press(&[Input::Key(key)]), 1, "{kind:?} {key} again");
+    }
+}
+
+#[test]
 fn a_key_moves_the_outer_list_when_the_one_under_the_pointer_is_at_its_edge() {
     use super::scroll::ScrollPosition;
 

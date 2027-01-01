@@ -2289,6 +2289,9 @@ impl Controls {
                                     && t.control.kind == Kind::Field => {}
                             KeyResult::Clear => self.set_focus(None),
                             KeyResult::Consume => self.changes.push(Change::Consumed),
+                            KeyResult::Activate if self.repeats_key && (key == "space" || t.control.kind == Kind::Toggle) => {
+                                self.changes.push(Change::Consumed);
+                            }
                             KeyResult::Activate => self.changes.push(Change::Activate {
                                 instance,
                                 local: None,
