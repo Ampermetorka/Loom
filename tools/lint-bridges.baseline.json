@@ -26,7 +26,6 @@
     "loom_clock_window",
     "loom_code_chrome",
     "loom_code_literal",
-    "loom_color_parse",
     "loom_color_transform",
     "loom_compiler_highlight",
     "loom_compiler_run",
@@ -164,7 +163,6 @@
     "loom_spans_parse",
     "loom_spelling_accept",
     "loom_split_tell",
-    "loom_split_tokens",
     "loom_stack_back",
     "loom_stack_finish",
     "loom_stack_insert",
@@ -224,7 +222,6 @@
     "loom_clock_window",
     "loom_code_chrome",
     "loom_code_literal",
-    "loom_color_parse",
     "loom_color_transform",
     "loom_compiler_highlight",
     "loom_compiler_run",
@@ -337,7 +334,6 @@
     "loom_spans_parse",
     "loom_spelling_accept",
     "loom_split_tell",
-    "loom_split_tokens",
     "loom_stack_back",
     "loom_stack_finish",
     "loom_stack_insert",
@@ -424,7 +420,6 @@
     "proc_pid_rusage"
   ],
   "selectors": [
-    "loom_color_parse.mode",
     "loom_screen_inputs.mode"
   ]
 }

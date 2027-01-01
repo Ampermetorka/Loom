@@ -31,7 +31,7 @@ impl Window {
     fn open(now: f64) -> Self {
         let mut window = Self { id: 0, stage: Stage::open(SPLIT), now };
         window.stage.size = [1000., 300.];
-        let plan = split::tell(0, window.stage.id, LoomSplitHost { now, ..split::tests::host(false) }, LoomSplitAsk::default(), None);
+        let plan = split::tell(0, window.stage.id, LoomSplitHost { now, ..split::tests::host(false) }, LoomSplitAsk::default(), None, None);
         let _ = split::decode_acts(plan.acts);
         window.id = plan.state.id;
         for (index, min) in [300., 0.].into_iter().enumerate() {
@@ -43,7 +43,7 @@ impl Window {
 
     fn tell(&self, ask: LoomSplitAsk) -> (LoomSplitPlan, Vec<u32>) {
         let host = LoomSplitHost { now: self.now, ..split::tests::host(false) };
-        let plan = split::tell(self.id, self.stage.id, host, ask, Some(&[LIVE; 2]));
+        let plan = split::tell(self.id, self.stage.id, host, ask, Some(&[LIVE; 2]), None);
         let acts = split::decode_acts(plan.acts);
         (plan, acts.iter().map(|act| act.kind).collect())
     }

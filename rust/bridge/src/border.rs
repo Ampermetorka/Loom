@@ -261,7 +261,6 @@ pub extern "C" fn loom_bridge_free(id: u64) -> bool {
 }
 
 crate::border! {
-    fill loom_color_parse = crate::page::color::parse;
     fill loom_markdown_parse = crate::markdown::parse;
 }
 
@@ -4442,10 +4441,13 @@ extern "C" fn loom_selection_lines(input:*const find_text::Line,count:usize,widt
 numbers!(split::LoomSplitInsets);
 
 control_calls! {
-    fn loom_split_tokens(id:u64,names:*const u8,length:usize,sizes:*const usize,values:*const f64,count:usize) -> () = (),
-        lend(names, length, |names| lend(sizes, count, |sizes| lend(values, count, |values| split::set_tokens(id, names, sizes, values))));
-    fn loom_split_tell(id:u64,page:u64,host:split::LoomSplitHost,ask:split::LoomSplitAsk,panes:*const split::LoomSplitInsets,count:usize) -> split::LoomSplitPlan = Default::default(),
-        lend(panes, count, |panes| split::tell(id, page, host, ask, panes));
+    fn loom_split_tell(id:u64,page:u64,host:split::LoomSplitHost,ask:split::LoomSplitAsk,panes:*const split::LoomSplitInsets,count:usize,
+        tokens_changed:bool,names:*const u8,length:usize,sizes:*const usize,values:*const f64,token_count:usize) -> split::LoomSplitPlan = Default::default(), {
+        let tokens = tokens_changed.then(|| lend(names, length, |names| lend(sizes, token_count, |sizes| {
+            lend(values, token_count, |values| split::theme(names, sizes, values))
+        })));
+        lend(panes, count, |panes| split::tell(id, page, host, ask, panes, tokens))
+    };
 }
 
 #[cfg(test)]

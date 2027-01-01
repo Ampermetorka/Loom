@@ -41,10 +41,10 @@ public enum ColorRef: Hashable {
     private static let lock = NSLock()
     private static var colors = [(String, ColorRef)](repeating: ("", .rgba(0)), count: 12 * (maxMixedLength + 1))
 
-    @inline(__always) private static func parse(_ text: String, _ mode: UInt64) -> ColorRef? {
+    @inline(__always) private static func parse(_ text: String, _ mode: Int) -> ColorRef? {
         let size = text.utf8.count
         guard size > 0, size <= maxMixedLength else { return nil }
-        let index = (3 * size + Int(mode)) * 4
+        let index = (3 * size + mode) * 4
         lock.lock()
         for i in index..<(index + 4) where colors[i].0 == text {
             let hit = colors[i].1
@@ -52,10 +52,7 @@ public enum ColorRef: Hashable {
             return hit
         }
         lock.unlock()
-        var bytes = [UInt8](repeating: 0, count: 8 * size + 8)
-        guard loom_color_parse(mode, text, size, &bytes, bytes.count) == LOOM_BRIDGE_DONE else { return nil }
-        var reader = LoomRustReader(bytes)
-        guard let value = read(&reader) else { return nil }
+        guard let value = transform(["color", "operand", "hex"][mode], .string(text)) else { return nil }
         if text.utf8.allSatisfy({ $0 < 128 }) {
             lock.withLock {
                 for i in (index + 1...index + 3).reversed() { colors[i] = colors[i - 1] }

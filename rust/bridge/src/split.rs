@@ -370,21 +370,19 @@ impl Shown {
     }
 }
 
-pub fn set_tokens(id: u64, names: Option<&[u8]>, sizes: Option<&[usize]>, values: Option<&[f64]>) {
-    with(id, |split| {
-        let tokens = split.tokens_mut();
-        *tokens = Tokens::default();
-        let mut rest = names.unwrap_or_default();
-        for (&size, &value) in sizes.unwrap_or_default().iter().zip(values.unwrap_or_default()) {
-            let Some((name, after)) = rest.split_at_checked(size) else {
-                return;
-            };
-            rest = after;
-            if let Ok(name) = str::from_utf8(name) {
-                tokens.set(name, value);
-            }
+pub fn theme(names: Option<&[u8]>, sizes: Option<&[usize]>, values: Option<&[f64]>) -> Tokens {
+    let mut tokens = Tokens::default();
+    let mut rest = names.unwrap_or_default();
+    for (&size, &value) in sizes.unwrap_or_default().iter().zip(values.unwrap_or_default()) {
+        let Some((name, after)) = rest.split_at_checked(size) else {
+            break;
+        };
+        rest = after;
+        if let Ok(name) = str::from_utf8(name) {
+            tokens.set(name, value);
         }
-    });
+    }
+    tokens
 }
 
 pub fn tell(
@@ -393,6 +391,7 @@ pub fn tell(
     host: LoomSplitHost,
     ask: LoomSplitAsk,
     panes: Option<&[LoomSplitInsets]>,
+    tokens: Option<Tokens>,
 ) -> LoomSplitPlan {
     let panes: Vec<_> = panes.unwrap_or_default().iter().map(|&item| item.is_live.then(|| item.into())).collect();
     let (state, handle) = if id == 0 {
@@ -409,6 +408,9 @@ pub fn tell(
         held.is_timed = host.now.is_finite();
         if !held.is_timed {
             host.now = now();
+        }
+        if let Some(tokens) = tokens {
+            *held.split.tokens_mut() = tokens;
         }
         held.split.tell(host, ask.into(), &panes);
         plan(&mut held.split)
@@ -517,23 +519,26 @@ pub(crate) mod tests {
 
     #[test]
     fn the_tokens_of_a_theme_arrive_in_one_call() {
-        let first = tell(0, 0, host(false), LoomSplitAsk::default(), None);
+        let names = b"navigationCornerRadiussplitHandleWidth";
+        let initial = theme(Some(names), Some(&[22, 16]), Some(&[16., 12.]));
+        let first = tell(0, 0, host(false), LoomSplitAsk::default(), None, Some(initial));
         let _ = decode_acts(first.acts);
         let id = first.state.id;
         assert_ne!(id, 0);
-        let names = b"navigationCornerRadiussplitHandleWidth";
-        set_tokens(id, Some(names), Some(&[22, 16]), Some(&[16., 12.]));
+        assert_eq!(first.corner, 16.);
+        let update = |tokens| decode_acts(tell(id, 0, host(false), LoomSplitAsk::default(), None, tokens).acts);
+        update(None);
         assert_eq!(tokens(id), Tokens { corner: 16., handle_width: 12., ..Tokens::default() });
-        set_tokens(id, Some(b"splitDim"), Some(&[8]), Some(&[50.]));
+        update(Some(theme(Some(b"splitDim"), Some(&[8]), Some(&[50.]))));
         assert_eq!(tokens(id), Tokens { dim: 0.5, ..Tokens::default() }, "a new list replaces the old one");
-        set_tokens(id, Some(b"\xffsplitDim"), Some(&[1, 8]), Some(&[1., 40.]));
+        update(Some(theme(Some(b"\xffsplitDim"), Some(&[1, 8]), Some(&[1., 40.]))));
         assert_eq!(tokens(id), Tokens { dim: 0.4, ..Tokens::default() }, "a broken name is passed over");
-        set_tokens(id, Some(b"splitDimsplitSlide"), Some(&[8, 99]), Some(&[30., 7.]));
+        update(Some(theme(Some(b"splitDimsplitSlide"), Some(&[8, 99]), Some(&[30., 7.]))));
         assert_eq!(tokens(id), Tokens { dim: 0.3, ..Tokens::default() }, "a size past the end stops the list");
-        set_tokens(id, Some(b"splitDim"), Some(&[8]), None);
+        update(Some(theme(Some(&[]), Some(&[]), Some(&[]))));
         assert_eq!(tokens(id), Tokens::default());
-        set_tokens(id, None, None, None);
-        assert_eq!(tokens(id), Tokens::default());
+        assert_eq!(theme(Some(b"splitDim"), Some(&[8]), None), Tokens::default());
+        assert_eq!(theme(None, None, None), Tokens::default());
     }
 
     pub(crate) fn host(list_trails: bool) -> LoomSplitHost {
@@ -565,7 +570,7 @@ pub(crate) mod tests {
         for (pane, min) in [(1, 300.), (2, 0.)] {
             let index = usize::from(pane == 2);
             let ask = LoomSplitAsk { kind: 1, pane, index, min, max: min, ..Default::default() };
-            let plan = tell(id, 0, host(false), ask, Some(&[LIVE; 2][..=index]));
+            let plan = tell(id, 0, host(false), ask, Some(&[LIVE; 2][..=index]), None);
             if plan.state.id != 0 {
                 id = plan.state.id;
             }
@@ -577,12 +582,12 @@ pub(crate) mod tests {
     #[test]
     fn the_plan_tells_the_resize_point_of_its_handle() {
         let id = two_panes();
-        let left = tell(id, 0, host(false), LoomSplitAsk { kind: 9, ..Default::default() }, Some(&[LIVE; 2]));
+        let left = tell(id, 0, host(false), LoomSplitAsk { kind: 9, ..Default::default() }, Some(&[LIVE; 2]), None);
         let _ = decode_acts(left.acts);
         let middle = Point { x: left.handle.x + left.handle.width / 2., y: left.handle.y + left.handle.height / 2. };
         assert_eq!([left.resize_x, left.resize_y], [middle.x, middle.y]);
         assert_eq!(left.available, 700.);
-        let right = tell(id, 0, host(true), LoomSplitAsk::default(), Some(&[LIVE; 2]));
+        let right = tell(id, 0, host(true), LoomSplitAsk::default(), Some(&[LIVE; 2]), None);
         let _ = decode_acts(right.acts);
         let middle =
             Point { x: right.handle.x + right.handle.width / 2., y: right.handle.y + right.handle.height / 2. };
@@ -594,22 +599,22 @@ pub(crate) mod tests {
     #[test]
     fn the_list_of_one_step_is_taken_whole_and_once() {
         let id = two_panes();
-        assert_eq!(tell(id, 0, host(false), LoomSplitAsk::default(), Some(&[LIVE; 2])).acts.length, 0);
-        let plan = tell(id, 0, host(false), LoomSplitAsk { kind: 9, ..Default::default() }, Some(&[LIVE; 2]));
+        assert_eq!(tell(id, 0, host(false), LoomSplitAsk::default(), Some(&[LIVE; 2]), None).acts.length, 0);
+        let plan = tell(id, 0, host(false), LoomSplitAsk { kind: 9, ..Default::default() }, Some(&[LIVE; 2]), None);
         let kinds: Vec<_> = decode_acts(plan.acts).iter().map(|act| (act.kind, act.pane)).collect();
         assert_eq!(kinds, [(16, 1), (16, 2), (19, 0)], "slots, then the page");
-        assert_eq!(tell(id, 0, host(false), LoomSplitAsk::default(), Some(&[LIVE; 2])).acts.length, 0);
+        assert_eq!(tell(id, 0, host(false), LoomSplitAsk::default(), Some(&[LIVE; 2]), None).acts.length, 0);
     }
 
     #[test]
     fn a_lost_pane_gives_its_width_back_before_the_answer() {
         let id = two_panes();
         let fix = || LoomSplitAsk { kind: 3, pane: 1, is_on: true, ..Default::default() };
-        let first = tell(id, 0, host(false), fix(), Some(&[LIVE; 2]));
+        let first = tell(id, 0, host(false), fix(), Some(&[LIVE; 2]), None);
         let _ = decode_acts(first.acts);
         assert_eq!(first.fixed_count, 1);
         let gone = LoomSplitInsets { is_live: false, ..LIVE };
-        let second = tell(id, 0, host(false), LoomSplitAsk::default(), Some(&[gone, LIVE]));
+        let second = tell(id, 0, host(false), LoomSplitAsk::default(), Some(&[gone, LIVE]), None);
         let _ = decode_acts(second.acts);
         assert_eq!(second.fixed_count, 0);
     }

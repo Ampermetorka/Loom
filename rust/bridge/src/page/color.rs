@@ -46,21 +46,6 @@ fn encode(out: &mut impl Write, color: &Color<'_>) -> io::Result<()> {
     }
 }
 
-pub(crate) fn parse(mode: u64, input: &[u8], mut output: &mut [u8]) -> bool {
-    let Ok(text) = str::from_utf8(input) else {
-        return false;
-    };
-    let color = match (mode, text) {
-        (2, _) => text.strip_prefix('#')
-            .filter(|s| matches!(s.len(), 6 | 8) && s.as_bytes()[0].is_ascii_hexdigit())
-            .and_then(Color::packed)
-            .map(Color::Rgba),
-        (1, "clear" | "none") => Some(Color::Rgba(0)),
-        _ => Color::parse(text),
-    };
-    color.is_some_and(|color| encode(&mut output, &color).is_ok())
-}
-
 fn unpack<'a>(value: Input<'a>) -> Option<Color<'a>> {
     use Color::*;
     Some(match value {
@@ -104,6 +89,15 @@ pub(crate) fn transform(_: u64, input: &[u8]) -> LoomBridgeAnswer {
                     unpack(*color)?.write(&mut text);
                     return Some(text.into_bytes());
                 }
+                [Input::Text("hex"), Input::Text(s)] => {
+                    let digits = s.strip_prefix('#')?;
+                    if !matches!(digits.len(), 6 | 8) || !digits.as_bytes()[0].is_ascii_hexdigit() {
+                        return None;
+                    }
+                    Color::Rgba(Color::packed(digits)?)
+                }
+                [Input::Text("operand"), Input::Text("clear" | "none")] => Color::Rgba(0),
+                [Input::Text("color" | "operand"), Input::Text(s)] => Color::parse(s)?,
                 [op, a, n] => unpack(*a)?.adjust(adjustment(*op)?, number(*n)?)?,
                 [op, a, b, n] => unpack(*a)?.blend(unpack(*b)?, blend(*op)?, number(*n)?)?,
                 [op, h, s, l, a] if text(*op)? == "hsl" => {
