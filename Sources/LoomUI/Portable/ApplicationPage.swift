@@ -213,6 +213,7 @@ public protocol LoomPageView: LoomDocumentHost, LoomSplitPane, LoomHostFramedCon
     func followPageScroll(_ report: @escaping (any LoomScrollMetrics) -> Void)
     var selectedPageText: (id: String, range: NSRange, text: String)? { get }
     func clearTextSelection(inID id: String)
+    var hostedTextSelection: LoomHostedTextSelection? { get set }
     var focusedFieldId: String? { get }
     var hasEnteredText: Bool { get }
     @discardableResult func paste(_ text: String) -> Bool

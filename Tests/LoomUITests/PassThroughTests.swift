@@ -128,6 +128,23 @@ final class PassThroughTests: LoomUITestCase {
         XCTAssertEqual(clears, 1)
     }
 
+    func testHostedSelectionOfADirectPageUsesOwnerCopyAndClearActions() throws {
+        var context = LoomUIContext(theme: .light, localize: { $0 }), selected = false, copies = 0, clears = 0
+        context.platform.directPage = "hosted"
+        let app = LoomApplicationPage(id: "hosted", document: try LoomCompiler.compile("Rect().fillWidth().fillHeight()"), context: context, initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 100, height: 60), trust: .app)
+        let view = try XCTUnwrap(app.platformView), item = NSMenuItem(title: "Copy", action: NSSelectorFromString("copy:"), keyEquivalent: "c")
+        XCTAssertNil(app.view)
+        view.hostedTextSelection = LoomHostedTextSelection(hasSelection: { selected }, copy: { copies += 1 }, clear: { clears += 1 })
+        XCTAssertEqual((view as? NSUserInterfaceValidations)?.validateUserInterfaceItem(item), false)
+        selected = true
+        XCTAssertEqual((view as? NSUserInterfaceValidations)?.validateUserInterfaceItem(item), true)
+        XCTAssertTrue(view.tryToPerform(try XCTUnwrap(item.action), with: nil))
+        XCTAssertEqual(copies, 1)
+        _ = view.resignFirstResponder()
+        XCTAssertEqual(clears, 1)
+    }
+
     func testUnpaintedPointsPassThrough() throws {
         var native: Box?
         let (view, below, container) = try makeView(Self.shapes, media: { _, _ in

@@ -1066,6 +1066,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     }
 
     package private(set) var menuEvent: NSEvent?
+    package var hostedTextSelection: LoomHostedTextSelection?
     package var onHostPointerMove: ((CGPoint?) -> Void)?
     package var pointerCursor: ((CGPoint) -> NSCursor?)?
     private var showsHostCursor = false
@@ -1537,6 +1538,7 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextInp
     }
 
     package override func resignFirstResponder() -> Bool {
+        hostedTextSelection?.clear()
         guard super.resignFirstResponder() else { return false }
         guardTyping(focused: false)
         _ = releaseKeys(nil)
@@ -1568,7 +1570,10 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextInp
         return send([.int(11), .int(Int(event.keyCode)), letter, .int(Int(event.eventModifiers.rawValue))], editor: edit.id) || super.performKeyEquivalent(with: event)
     }
 
-    @discardableResult private func command(_ selector: Selector) -> Bool { command(NSStringFromSelector(selector)) { LoomHostPasteboard.text } }
+    @discardableResult private func command(_ selector: Selector) -> Bool {
+        if selector == #selector(copy(_:)), editing == nil, let hostedTextSelection { hostedTextSelection.copy(); return true }
+        return command(NSStringFromSelector(selector)) { LoomHostPasteboard.text }
+    }
     package func copySelection(_ text: String, of instance: Int, from start: Int) {
         if let copyAttributedText, let shown = shownText(instance),
            let part = session.resolvingLinks(shown.attributed(NSRange(location: start, length: text.utf16.count)), spans: shown.key.spans), copyAttributedText(part) { return }
@@ -1580,7 +1585,7 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextInp
     package func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
         guard let selector = item.action else { return false }
         guard let id = editing?.id else {
-            return selector == #selector(copy(_:)) && session.handle?.observe([.string("selectionMenu")]) != nil
+            return selector == #selector(copy(_:)) && (hostedTextSelection?.hasSelection() ?? (session.handle?.observe([.string("selectionMenu")]) != nil))
         }
         var reply = session.handle?.observe([.string("editing"), id, .string(NSStringFromSelector(selector))])
         return reply?.byte() == 1
