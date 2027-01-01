@@ -195,7 +195,6 @@ pub struct ControlPage {
     logical: Vec<u32>,
     edges: Vec<HitEdge>,
     z: Vec<f64>,
-    by_element: Vec<u32>,
     order: FocusOrder,
     ready: bool,
     has_text_actions: bool,
@@ -1504,8 +1503,6 @@ impl ControlPage {
         self.has_embed_state = false;
         self.read = None;
         let instances = session.instances();
-        self.by_element.clear();
-        self.by_element.resize(page.layout.tree.nodes.len(), NIL);
         self.poses.clear();
         self.content_poses.clear();
         self.paths.clear();
@@ -1565,14 +1562,13 @@ impl ControlPage {
                 .ok_or(Error::InvalidReference)?;
             let n = tree.n(e);
             if n.kind as u8 != item.kind
-                || self.by_element[e as usize] != NIL
+                || page.instance(e) != Some(index as u32)
                 || item.parent.map_or(index != 0, |p| {
                     p as usize >= index || page.element(p as usize) != Some(n.parent)
                 })
             {
                 return Err(Error::InvalidReference);
             }
-            self.by_element[e as usize] = index as u32;
             if tree.is_lazy(e) {
                 self.lists.push(e);
             }
@@ -1915,12 +1911,12 @@ impl ControlPage {
                     tree.n(e).choice as usize
                 };
                 for i in 0..laid.len() {
-                    let child = tree.id(laid, i);
-                    let id = self.instance(child, index)?;
+                    let child = page.layout.tree.id(laid, i);
+                    let id = Self::child_instance(page, child, index)?;
                     if i == choice {
                         self.logical.push(id);
                     }
-                    if i == choice || pager && tree.page_attached(e, child) {
+                    if i == choice || pager && page.layout.tree.page_attached(e, child) {
                         self.edges.push(HitEdge {
                             child: id,
                             pinned_shift: None,
@@ -1928,8 +1924,8 @@ impl ControlPage {
                     }
                 }
             } else {
-                for &child in tree.children(e) {
-                    let id = self.instance(child, index)?;
+                for &child in page.layout.tree.children(e) {
+                    let id = Self::child_instance(page, child, index)?;
                     self.logical.push(id);
                     self.edges.push(HitEdge {
                         child: id,
@@ -1945,7 +1941,7 @@ impl ControlPage {
                     page.stack_children(e, None, &mut painted);
                     self.edges.truncate(first);
                     for child in painted.drain(..) {
-                        self.edges.push(HitEdge { child: self.instance(child, index)?, pinned_shift: None });
+                        self.edges.push(HitEdge { child: Self::child_instance(page, child, index)?, pinned_shift: None });
                     }
                 } else if !sorted {
                     let z = &self.z;
@@ -2051,10 +2047,10 @@ impl ControlPage {
             let top = if stacks { list } else { host };
             let shift = PinPosition::Viewport(shift);
             for &view in views.as_slice() {
-                self.nodes[self.by_element[view as usize] as usize].is_header = true;
+                self.nodes[page.instance_of(view) as usize].is_header = true;
                 let (mut child, mut own) = (view, Some(shift));
                 while child != top {
-                    self.pin(self.by_element[child as usize], own.take())?;
+                    self.pin(page.instance_of(child), own.take())?;
                     child = page.layout.tree.n(child).parent;
                 }
             }
@@ -2062,9 +2058,9 @@ impl ControlPage {
                 let mut stacked = Vec::new();
                 page.stacked_views(views.as_slice(), &mut stacked);
                 for view in stacked {
-                    let header = self.by_element[view as usize];
+                    let header = page.instance_of(view);
                     self.nodes[header as usize].is_header = true;
-                    self.pin_in(self.by_element[host as usize], header, Some(shift))?;
+                    self.pin_in(page.instance_of(host), header, Some(shift))?;
                 }
             }
         }
@@ -2125,7 +2121,7 @@ impl ControlPage {
 
     #[cfg(test)]
     pub(crate) fn written(&self) -> String {
-        let tree = (&self.nodes, &self.poses, &self.edges, &self.by_element);
+        let tree = (&self.nodes, &self.poses, &self.edges);
         let focus = (&self.focus, &self.logical, self.order.items());
         let read = (&self.targets, &self.cursors, &self.tooltips, &self.allows, &self.embed_states, &self.sliders, &self.choices, &self.z);
         format!("{:?}", (self.revision, tree, focus, read))
@@ -2488,11 +2484,9 @@ impl ControlPage {
         }
     }
 
-    fn instance(&self, e: u32, parent: usize) -> Result<u32> {
-        self.by_element
-            .get(e as usize)
-            .copied()
-            .filter(|&i| i != NIL && i as usize > parent)
+    fn child_instance(page: &PageLayout, e: u32, parent: usize) -> Result<u32> {
+        page.instance(e)
+            .filter(|&i| i as usize > parent && page.element(i as usize) == Some(e))
             .ok_or(Error::InvalidReference)
     }
 
@@ -3845,6 +3839,33 @@ mod tests {
             view.sync(&session, &mut page).unwrap();
             let scene = view.scene().unwrap();
             assert_eq!(scene.targets[scene.root as usize].has_token_fields, Some(expected));
+        }
+    }
+
+    #[test]
+    fn control_children_only_use_live_bindings_after_their_parent() {
+        let bytes = swipe_fixture();
+        let mut session = Session::open(decode(&bytes, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+        let mut page = PageLayout::default();
+        let mut view = ControlPage::default();
+        for height in [700., 180., 700.] {
+            session.show(&mut page, &mut Measure, Size { width: 420., height }).unwrap();
+            view.sync(&session, &mut page).unwrap();
+            let root = page.root();
+            assert!(ControlPage::child_instance(&page, root, 0).is_err());
+            assert!(ControlPage::child_instance(&page, NIL, 0).is_err());
+            for (i, item) in session.instances().iter().enumerate().skip(1) {
+                let child = page.element(i).unwrap();
+                let parent = item.parent.unwrap() as usize;
+                assert_eq!(ControlPage::child_instance(&page, child, parent).unwrap(), i as u32);
+                assert!(ControlPage::child_instance(&page, child, i).is_err());
+            }
+            for (parent, node) in view.nodes.iter().enumerate() {
+                for edge in node.children.slice(&view.edges).unwrap() {
+                    let e = page.element(edge.child as usize).unwrap();
+                    assert_eq!(ControlPage::child_instance(&page, e, parent).unwrap(), edge.child);
+                }
+            }
         }
     }
 
