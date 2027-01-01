@@ -220,6 +220,37 @@ fn a_chip_drags_along_its_line_only() {
 }
 
 #[test]
+fn chips_keep_their_widths_when_an_action_moves_them() {
+    use crate::desktop_input::Host;
+    use loom_runtime::{controls::actions::Tap, page::AccessAction};
+
+    let mut screen = open(r#"
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
+                for chip in [["id": "a", "width": 30], ["id": "b", "width": 60], ["id": "c", "width": 90]] key chip.id {
+                    Rect().frame(width: chip.width, height: 40).id(chip.id).accessibility(chip.id)
+                }.onMove { emit("move", from, to) }
+            }
+            Spacer()
+        }.frame(width: 200)
+    "#);
+    let points = [10., 55., 65., 85., 95., 175.].map(|x| (x, 20.));
+    assert_eq!(screen.ids(&points), "abbbcc");
+    for (event, order) in [("move 0 1", "bbaacc"), ("move 1 2", "bbccca")] {
+        let (revision, row) = {
+            let shown = screen.page.snapshot().unwrap();
+            let row = shown.access.iter().position(|node| node.label == "a").unwrap();
+            (shown.revision, row as u32)
+        };
+        assert!(screen.page.accessibility_action(revision, row, AccessAction::MoveForward, Tap::default(), &mut Host).unwrap());
+        screen.hear();
+        screen.settles();
+        assert_eq!(screen.take(), [event]);
+        assert_eq!(screen.ids(&points), order);
+    }
+}
+
+#[test]
 fn a_chip_drags_to_the_left_in_a_right_to_left_line() {
     let mut screen = Screen::open(CHIPS, Surface { right_to_left: true, ..surface(200., 200.) });
     assert_eq!(screen.across(), "dcba");

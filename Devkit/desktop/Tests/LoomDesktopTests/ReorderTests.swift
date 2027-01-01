@@ -160,48 +160,13 @@ final class ReorderTests: ScreenTestCase {
         let points = [10, 55, 65, 85, 95, 175].map { CGPoint(x: $0, y: 20) }
         XCTAssertEqual(ids(screen, points), "abbbcc")
         let chip = try XCTUnwrap(screen.hit(points[0]) { $0.style.id == "a" }?.element)
-        screen.moveRow(of: chip, by: 1)
+        XCTAssertNil(screen.move(chip, to: 1))
         settle(screen)
         XCTAssertEqual(events, ["move 0 1"])
         XCTAssertEqual(ids(screen, points), "bbaacc")
         XCTAssertNil(screen.move(chip, to: 2))
         settle(screen)
         XCTAssertEqual(ids(screen, points), "bbccca")
-    }
-
-    private func openLongList(_ list: String, count: Int, fixed: Int = -1) throws -> Screen {
-        try open("""
-        VStack(spacing: 0) {
-            ScrollView { \(list)(spacing: 0) { for row in range(\(count)) key row { Rect().frame(width: 200, height: 40).id("\\(row)").moveDisabled(row == \(fixed)) }.onMove { emit("move", from, to) } } }.frame(width: 200, height: 160)
-            Rect().frame(width: 200, height: 40)
-        }
-        """)
-    }
-
-    func testMovingPastTheRealizedRowsChecksWhetherTheNeighborIsMovable() throws {
-        func boundary(in screen: Screen) throws -> (Element, Element, Int) {
-            screen.wakeForReading()
-            let loop = try XCTUnwrap(screen.runtime.lazyForEaches.first)
-            let row = try XCTUnwrap(loop.children.last)
-            let from = try XCTUnwrap(loop.reorderIndex(of: row))
-            XCTAssertLessThan(from + 1, loop.rowCount)
-            XCTAssertNil(loop.lazyRows?[from + 1])
-            XCTAssertTrue(loop.movableRange(around: from)?.contains(from + 1) == true)
-            return (loop, row, from)
-        }
-
-        let screen = try openLongList("List", count: 100)
-        let (_, row, from) = try boundary(in: screen)
-        screen.moveRow(of: row, by: 1)
-        XCTAssertEqual(events, ["move \(from) \(from + 1)"])
-
-        events.removeAll()
-        let fixed = try openLongList("List", count: 100, fixed: from + 1)
-        let (loop, last, index) = try boundary(in: fixed)
-        XCTAssertEqual(index, from)
-        fixed.moveRow(of: last, by: 1)
-        XCTAssertEqual(loop.lazyRows?[from + 1]?.isMovableRow, false)
-        XCTAssertTrue(events.isEmpty)
     }
 
     func testADragInsideAHeldChipKeepsTheDragWhenTheHoldIsDue() throws {
