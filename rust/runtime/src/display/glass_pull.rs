@@ -136,6 +136,15 @@ impl GlassPulls {
         self.direct.iter().any(|pull| pull.start.is_some())
     }
 
+    pub fn follows_pointer(&self) -> bool {
+        !self.direct.is_empty()
+    }
+
+    pub fn stop(&mut self) {
+        self.direct.clear();
+        self.carried.clear();
+    }
+
     pub fn forget(&mut self, glass: u32) {
         self.direct.retain(|pull| pull.glass != glass);
         self.carried.retain(|&(element, by)| element != glass && by != glass);

@@ -870,6 +870,38 @@ fn glass_pull_reduced_motion_keeps_glass_still() {
 }
 
 #[test]
+fn glass_pull_stops_when_reduced_motion_turns_on() {
+    let source = format!(
+        "ZStack(alignment: .topLeading) {{\n{}\n}}.frame(width: 400, height: 300)",
+        button_source(40., 40., 100., 120., "icon")
+    );
+    for flat in [false, true] {
+        for released in [false, true] {
+            let mut screen = Screen::open(&source, 400., 300.);
+            screen.surface.reduces_transparency = flat;
+            screen.step_at(0.);
+            let resting = screen.icons();
+            screen.down(0., 120., 140.);
+            screen.drag(0., 160., 140.);
+            screen.step_at(1.);
+            if released {
+                screen.up(1., 160., 140.);
+                screen.step_at(1.02);
+            }
+            assert_ne!(screen.icons(), resting, "flat {flat}, released {released}");
+            screen.surface.reduces_motion = true;
+            screen.step_at(1.03);
+            assert_eq!(screen.icons(), resting, "flat {flat}, released {released}");
+            if !released {
+                screen.drag(1.04, 170., 140.);
+                screen.step_at(1.05);
+                assert_eq!(screen.icons(), resting, "flat {flat}, dragged");
+            }
+        }
+    }
+}
+
+#[test]
 fn glass_pull_ends_when_release_is_lost() {
     let source = format!(
         "ZStack(alignment: .topLeading) {{\n{}\n}}.frame(width: 400, height: 300)",

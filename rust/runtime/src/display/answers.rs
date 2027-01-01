@@ -271,6 +271,9 @@ impl Answers {
             scale.change.to != 1.0 || scale.change.is_moving(time - scale.start)
         });
         self.ripples.retain(|ripple| ripple.wave.opacity(time) > 0.0);
+        if stage.reduces_motion {
+            self.pulls.stop();
+        }
         self.pulls.settle(time);
     }
 
@@ -599,7 +602,9 @@ impl PageLayout {
     pub(super) fn tick_answers(&mut self, stage: &Stage) -> bool {
         self.answers.now = stage.time;
         if !self.answers.is_paused && !self.answers.is_empty() {
-            if std::mem::take(&mut self.answers.is_due) || self.answers.native && self.answers.pulls.ends(stage.time) {
+            if std::mem::take(&mut self.answers.is_due) || self.answers.native && self.answers.pulls.ends(stage.time)
+                || stage.reduces_motion && self.answers.pulls.follows_pointer()
+            {
                 self.forget_answers();
                 self.passes += 1;
             }
