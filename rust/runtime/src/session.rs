@@ -691,8 +691,8 @@ impl<'a> Turn<'a, '_> {
         let _probe = crate::probe::evaluation(expr);
         #[cfg(test)]
         TEST_EVALS.with(|c| c.set(c.get() + 1));
-        if let Some(plan) = self.doc.program.expr_plan(expr)
-            && let Some(value) = crate::vm::try_eval::<false>(
+        if let Some(plan) = self.doc.program.expr_plan(expr) {
+            match crate::vm::try_eval::<false>(
                 self.doc,
                 &mut self.state.arena,
                 self.hosts,
@@ -701,12 +701,14 @@ impl<'a> Turn<'a, '_> {
                 &mut self.budget,
                 &mut self.state.reads,
                 plan,
-            )?
-        {
-            return Ok(value);
+            ) {
+                Ok(Some(value)) => return Ok(value),
+                Ok(None) => {}
+                Err(error) => return self.over_limit(error),
+            }
         }
         let mark = self.state.arena.mark();
-        let value = Machine {
+        let result = Machine {
             hosts: self.hosts,
             document: self.doc,
             arena: &mut self.state.arena,
@@ -716,14 +718,26 @@ impl<'a> Turn<'a, '_> {
             reads: &mut self.state.reads,
             stack: &mut self.state.stack,
         }
-        .eval_slow(expr, locals)
-        .or_else(|error| match error {
-            Error::Limit("instruction limit") if self.trust == Trust::App => Ok(Value::Null),
-            error => Err(error),
-        })?;
+        .eval_slow(expr, locals);
+        let value = match result {
+            Ok(value) => value,
+            Err(error) => self.over_limit(error)?,
+        };
         self.state
             .arena
             .reclaim_since(&self.doc.constants, mark, value)
+    }
+
+    fn over_limit(&self, error: Error) -> Result<Value> {
+        match error {
+            Error::Limit("instruction limit")
+                if self.trust == Trust::App
+                    || !self.budget.in_action() && self.budget.left() > 0 =>
+            {
+                Ok(Value::Null)
+            }
+            error => Err(error),
+        }
     }
 
     fn eval_prefix(
@@ -762,7 +776,7 @@ impl<'a> Turn<'a, '_> {
         held: &[Value],
     ) -> Result<Value> {
         let _probe = crate::probe::resumed(expr);
-        Machine {
+        let result = Machine {
             hosts: self.hosts,
             document: self.doc,
             arena: &mut self.state.arena,
@@ -772,7 +786,8 @@ impl<'a> Turn<'a, '_> {
             reads: &mut self.state.reads,
             stack: &mut self.state.stack,
         }
-        .eval_resume(expr, locals, start, held)
+        .eval_resume(expr, locals, start, held);
+        result.or_else(|error| self.over_limit(error))
     }
 
     fn arguments(&mut self, range: TableRange, locals: &[Value]) -> Result<Vec<Value>> {

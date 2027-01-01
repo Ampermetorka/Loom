@@ -324,7 +324,10 @@ impl Plan {
                 count = read.depth;
             } else {
                 let before = turn.budget.left();
-                count = turn.eval_prefix(read.expression, scope, read.prefix, &mut values)?;
+                count = match turn.eval_prefix(read.expression, scope, read.prefix, &mut values) {
+                    Ok(count) => count,
+                    Err(error) => return turn.over_limit(error),
+                };
                 let plain = values[..count].iter().all(|v| {
                     matches!(
                         v,
@@ -588,6 +591,14 @@ mod tests {
         assert_eq!(scroll(&mut session, 5), ints([5, 105, 205]));
         show(&mut session, 40..43);
         assert_eq!(scroll(&mut session, 6), ints([4006, 4106, 4206]));
+    }
+
+    #[test]
+    fn a_tile_whose_kept_start_is_over_the_step_limit_is_nil() {
+        let steps = (0..2_000_000).flat_map(|_| [Push(Value::Int(1)), Binary(0)]);
+        let tile = std::iter::once(Local(1)).chain(steps).chain([Local(0), Binary(0)]).collect();
+        let mut session = open(tile, 2);
+        assert_eq!(scroll(&mut session, 5), [Value::Null; 2]);
     }
 
     #[test]

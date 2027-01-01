@@ -360,9 +360,7 @@ VStack {
         let start = Instant::now();
         assert_eq!(Page::trusted(source).texts(), shown);
         assert!(start.elapsed() < Duration::from_secs(10));
-        let bytes = compile(source).encoded().unwrap();
-        let opened = Session::open_restricted(&bytes, Trust::Untrusted, &[], &[]);
-        assert!(matches!(opened, Err(OpenError::Runtime(Error::Limit("instruction limit")))));
+        assert_eq!(texts(source), shown);
     }
 }
 
