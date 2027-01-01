@@ -87,6 +87,12 @@ fn page_motion_keeps_a_goal_in_the_row_and_clamps_to_the_used_height() {
     assert_eq!(vertical_goal(changed, goal, true, true, metrics), (Point { x: 15., y: 59. }, true));
     let last = Frame { y: 50., ..caret };
     assert_eq!(vertical_goal(last, None, true, true, metrics), (Point { x: 7., y: 61. }, false));
+    let small = Frame { height: 0.5, y: 0.5, ..caret };
+    let metrics = PageMetrics { line_height: 0.5, visible_height: 4., used_height: 1.5 };
+    assert_eq!(vertical_goal(small, None, true, true, metrics), (Point { x: 7., y: 1.25 }, true));
+    assert_eq!(vertical_goal(small, None, false, false, metrics), (Point { x: 7., y: 0.25 }, true));
+    let hidden = Frame { height: 0., y: 0., ..caret };
+    assert_eq!(vertical_goal(hidden, None, false, false, metrics), (Point { x: 7., y: -1. }, false));
 }
 
 struct Lines;

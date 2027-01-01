@@ -98,15 +98,48 @@ impl Rows {
         self.rows.get(i).map(|r| (i, r))
     }
 
-    fn is_laid_for(&self, edit: &TextEdit) -> bool {
-        self.rows.last().is_some_and(|row| row.units.end == edit.length())
+    fn is_laid_for(&self, edit: &TextEdit, page: bool) -> bool {
+        let Some(last) = self.rows.last() else { return false };
+        if !edit.multiline {
+            return last.units.end == edit.length();
+        }
+        let (from, to) = if page {
+            (0, last.units.end)
+        } else {
+            let selection = edit.selection();
+            let first = self.rows.partition_point(|row| row.units.end < selection.start);
+            let after = self.rows.partition_point(|row| row.units.start <= selection.end);
+            let from = first.checked_sub(2).map_or(0, |i| self.rows[i].units.end);
+            let to = self.rows.get(after + 1).map_or(last.units.end, |row| row.units.start);
+            (from, to)
+        };
+        let within = |end| from < end && end <= to;
+        let mut gaps = self.rows.windows(2)
+            .map(|pair| pair[0].units.end..pair[1].units.start)
+            .filter(|gap| !gap.is_empty() && within(gap.end));
+        let mut chars = edit.text().chars().peekable();
+        let mut units = 0;
+        while let Some(ch) = chars.next() {
+            let start = units;
+            units += ch.len_utf16();
+            if super::field_label::LINE_BREAKS.contains(&ch) {
+                if ch == '\r' && chars.next_if_eq(&'\n').is_some() {
+                    units += 1;
+                }
+                if within(units) && !gaps.next().is_some_and(|gap| gap.end == units && (start..units).contains(&gap.start)) {
+                    return false;
+                }
+            }
+        }
+        units == last.units.end && gaps.next().is_none()
     }
 
     fn rebroken(&self, rules: &impl Characters, edit: &TextEdit) -> Result<Self, FieldError> {
-        let (tail, laid) = (edit.length() - edit.caret(), self.rows.last().map_or(0, |row| row.units.end));
+        let length = edit.length();
+        let (tail, laid) = (length - edit.caret(), self.rows.last().map_or(0, |row| row.units.end));
         let wraps = self.rows.windows(2).filter(|pair| pair[0].units.end == pair[1].units.start).map(|pair| {
             let (start, after) = (pair[1].units.start, laid - pair[1].units.start);
-            if after <= tail { edit.length() - after } else { start.min(edit.caret()) }
+            if after <= tail { length - after } else { start.min(edit.caret()) }
         });
         let (mut wraps, height) = (wraps.peekable(), self.rows.first().map_or(1., |row| row.height));
         let (mut rows, mut letters, mut start, mut at) = (Vec::new(), Vec::<Letter>::new(), 0, 0);
@@ -117,7 +150,7 @@ impl Rows {
         };
         for (text, cluster) in Clusters::new(rules, edit.text())? {
             let next = at + text.encode_utf16().count();
-            if wraps.next_if(|&wrap| wrap <= at).is_some() && start < at {
+            if wraps.next_if(|&wrap| wrap <= at).is_some() && start < at && !cluster.newline {
                 close(start..at, &mut letters, true);
                 start = at;
             }
@@ -720,6 +753,10 @@ impl Typing {
                     }
                     return Ok(out);
                 }
+                let motion = Motion::line_command(command, edit.marked().is_some());
+                if !secure && motion.is_some() && edit.marked().is_some() {
+                    edit.unmark(rules)?;
+                }
                 let hidden;
                 let mut is_rebroken = false;
                 let geometry = if secure {
@@ -731,7 +768,7 @@ impl Typing {
                         ..Default::default()
                     };
                     &hidden
-                } else if rows.is_laid_for(edit) || Motion::selector(command).is_some_and(|motion| motion.visual) {
+                } else if motion.is_none_or(|m| rows.is_laid_for(edit, m.page)) {
                     rows
                 } else {
                     is_rebroken = true;
@@ -833,10 +870,59 @@ mod tests {
         let (home, end, up, down) = (key("home"), key("end"), key("up"), key("down"));
         let typed = [Typed::Text("abc"), home, key("right"), key("delete"), end, line_break, Typed::Text("d"), up, down, end];
         assert_eq!(run(&Rows::default(), "", 0, &typed), ("ac\nd".to_owned(), vec![3, 0, 1, 1, 2, 3, 4, 1, 4, 4]));
+        assert_eq!(run(&Rows::default(), "ab\ncd\nef", 1, &[down, down, up, up]).1, [4, 7, 4, 1]);
+        let replace = [Typed::Select([1, 2]), line_break, home, Typed::Text("X")];
+        assert_eq!(run(&one, "abc", 0, &replace), ("a\nXc".to_owned(), vec![2, 2, 2, 3]));
+        let join = [Typed::Select([1, 2]), Typed::Text("b"), home];
+        let split = Rows { rows: vec![line(0..1, 0.), line(2..3, 16.)], area };
+        assert_eq!(run(&split, "a\nc", 0, &join), ("abc".to_owned(), vec![2, 2, 0]));
+        let at_wrap = [Typed::Select([4, 5]), line_break, up];
+        assert_eq!(run(&wrapped, "one two ", 0, &at_wrap).1, [5, 5, 0]);
         assert_eq!(run(&one, "one", 1, &[Typed::Text("XY"), end, home]), ("oXYne".to_owned(), vec![3, 5, 0]));
         assert_eq!(run(&one, "one", 3, &[key("backspace"), home, end]), ("on".to_owned(), vec![2, 0, 2]));
         assert_eq!(run(&wrapped, "one two ", 1, &[Typed::Text("X"), end, home]), ("oXne two ".to_owned(), vec![2, 5, 0]));
         assert_eq!(run(&wrapped, "one two ", 6, &[Typed::Text("X"), end, home]), ("one twXo ".to_owned(), vec![7, 9, 4]));
+    }
+
+    #[test]
+    fn measured_rows_keep_soft_wraps_and_match_hard_breaks_in_utf16() {
+        let rows = Rows { rows: vec![row(0..2, 0.), row(2..3, 16.), row(5..6, 32.)], ..Rows::default() };
+        let fits = |text| rows.is_laid_for(&super::TextEdit::new(text, 0, true), true);
+        assert!(fits("🙂a\r\nb"));
+        let with_return = Rows { rows: vec![row(0..4, 0.), row(5..6, 16.)], ..Rows::default() };
+        assert!(with_return.is_laid_for(&super::TextEdit::new("🙂a\r\nb", 0, true), true));
+        assert!(!fits("🙂\r\nab"));
+        assert!(!fits("🙂a\n\nb"));
+        assert!(!fits("🙂a\r\nbc"));
+    }
+
+    #[test]
+    fn line_deletion_uses_the_text_restored_after_a_refused_composition() {
+        let lines = Rows { rows: vec![row(0..1, 0.), row(2..3, 16.)], ..Rows::default() };
+        let mut field = Typing::new(InstanceId(1), "1\n2", true, 0, System::Windows);
+        field.editor.edit.allow = "[0-9]".to_owned();
+        field.editor.edit.select(1, 1);
+        let draft = Typed::Replace { range: [1, 2], text: "x", marked: Some([1, 1]) };
+        let delete = Typed::Key { code: u16::MAX, letter: Some("deleteToEndOfLine:"), flags: 0 };
+        for input in [draft, delete] {
+            field.apply(&AsciiCharacters, &lines, System::Windows, input).unwrap();
+        }
+        assert_eq!(field.editor.edit.text(), "1\n2");
+    }
+
+    #[test]
+    fn a_new_break_below_the_target_keeps_the_measured_rtl_line() {
+        let lines = Rows {
+            rows: vec![row(0..3, 0.), Row { y: 16., height: 16., ..rtl_row(4..7, false) }, row(8..11, 32.)],
+            ..Rows::default()
+        };
+        let rules = super::Segmented { clusters: |s| s.char_indices().map(|(i, c)| i + c.len_utf8()).collect(), words: |_| vec![] };
+        let mut field = Typing::new(InstanceId(1), "abc\nאבג\nxyz", true, 0, System::Windows);
+        let down = Typed::Key { code: 125, letter: None, flags: 0 };
+        for input in [Typed::Select([9, 10]), Typed::Text("\n"), Typed::Select([0, 0]), down] {
+            field.apply(&rules, &lines, System::Windows, input).unwrap();
+        }
+        assert_eq!(field.editor.edit.caret(), 7);
     }
 
     #[test]

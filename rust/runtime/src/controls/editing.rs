@@ -141,6 +141,17 @@ impl Motion {
         Self::new(unit, name != base)
     }
 
+    fn command(selector: &str) -> Option<Self> {
+        Self::selector(selector.strip_prefix("move").filter(|s| s.starts_with("page")).unwrap_or(selector))
+    }
+
+    pub(super) fn line_command(selector: &str, marked: bool) -> Option<Self> {
+        if let Some((Unit::Line, backward)) = Unit::erased_by(selector) {
+            return (!marked || !backward).then_some(Self { kind: MotionKind::Line, forward: !backward, ..Self::default() });
+        }
+        Self::command(selector).filter(|m| !m.visual && matches!(m.kind, MotionKind::Line | MotionKind::Vertical))
+    }
+
     fn new(unit: &str, extending: bool) -> Option<Self> {
         let (kind, forward, visual) = match unit {
             "Left" | "Right" => (MotionKind::Character, unit == "Right", true),
@@ -277,7 +288,8 @@ pub fn vertical_goal(
     page: bool,
     metrics: PageMetrics,
 ) -> (Point, bool) {
-    let next = if down { caret.y + caret.height + 1. } else { caret.y - 1. };
+    let inset = if caret.height > 0. { (caret.height * 0.5).min(1.) } else { 1. };
+    let next = if down { caret.y + caret.height + inset } else { caret.y - inset };
     let mut point = Point { x: goal.map_or(caret.x, |p| p.x), y: next };
     let inside = (0. ..metrics.used_height).contains(&next);
     if page && inside {
@@ -286,7 +298,7 @@ pub fn vertical_goal(
             .filter(|p| p.y >= caret.y && p.y < caret.y + caret.height)
             .map_or(caret.y + caret.height * 0.5, |p| p.y);
         point.y = if down {
-            (metrics.used_height - 1.).min(next.max(start + distance))
+            (metrics.used_height - inset).min(next.max(start + distance))
         } else {
             0_f64.max(next.min(start - distance))
         };
@@ -484,8 +496,7 @@ impl Editing {
     ) -> Result<Answer, FieldError> {
         let rules = ctx.rules;
         let permissions = ctx.permissions;
-        let movement = selector.strip_prefix("move").filter(|s| s.starts_with("page")).unwrap_or(selector);
-        if let Some(motion) = Motion::selector(movement) {
+        if let Some(motion) = Motion::command(selector) {
             edit.unmark(rules)?;
             self.moved(edit, rules, ctx.geometry, motion)?;
             return Ok(Answer::Handled);

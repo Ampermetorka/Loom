@@ -358,6 +358,19 @@ test "movement preserves graphemes and explicit lines" {
     key("forwardDelete")
     expect(draft == "b\nc")
 }
+test "down moves one line and shift down selects to the next line" {
+    type("draft", "ab\ncd\nef")
+    focus("draft")
+    key("ctrl+home")
+    key("right")
+    key("down")
+    key("forwardDelete")
+    expect(draft == "ab\nc\nef")
+    key("up")
+    key("shift+down")
+    key("delete")
+    expect(draft == "a\nef")
+}
 test "editing aliases and undo belong to the focused field" {
     type("draft", "abc")
     focus("draft")
@@ -411,7 +424,7 @@ VStack {
     .unwrap();
     let report = runner::run(&dir, &Environment::default(), None, None).unwrap();
     fs::remove_dir_all(dir).unwrap();
-    assert_eq!(report.summary(), "12 passed, 0 failed", "{}", report.json());
+    assert_eq!(report.summary(), "13 passed, 0 failed", "{}", report.json());
 }
 
 #[test]
