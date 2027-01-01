@@ -2418,9 +2418,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public static var longPressDelay = LoomPointerPress.holdDelay
-    static var scheduleLongPressWork: (TimeInterval, DispatchWorkItem) -> Void = { delay, item in
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
-    }
 
     func cancelPressForReorder() {
         windowPointerPress = nil

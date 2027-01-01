@@ -25,6 +25,9 @@ public extension LoomView {
     static var buttonHoverFallback = true
     package static var buttonFeedbackFlags: Int { (buttonFeedback ? 16384 | (buttonHoverFallback ? 32768 : 0) : 0) | (allowsPressScaling ? 0 : 2097152) }
     static var allowsPressScaling = true
+    package static var scheduleLongPressWork: (TimeInterval, DispatchWorkItem) -> Void = { delay, item in
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+    }
     static var showsRedraws = LoomRedrawMarks.shownAtStart { didSet { if showsRedraws != oldValue { LoomRedrawMarks.show(showsRedraws) } } }
     static var glideActive: Bool { LoomTraceClock.glideActive }
     static let scrollTiming = LoomTiming.bezier(0.5, 1.0 + 0.4 / 3.0, 1, 1)

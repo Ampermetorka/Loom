@@ -230,23 +230,6 @@ extension LoomRustSession {
             return LoomTheme.srgbComponents(color).map { .list($0.map { .double(min(1, max(0, $0))) }) }
         }.merging(theme.compactSegmentStyle.map { ["segments.compact": .list([$0.height, $0.fontSize, $0.minimumSlotWidth, $0.titleInset, $0.selectionInset, CGFloat($0.springDuration), $0.rightToLeft ? 1 : 0].map { .double(Double($0)) })] } ?? [:]) { $1 })
     }
-
-    func pointer(_ input: [Value], window: CGPoint, flags: UInt, time: Double, threshold: Double = LoomPressTravel.dragThreshold, age: Double = 0, down: NSEvent? = nil, external: Bool = false) -> (changed: Bool, flags: UInt8, cursor: String, hold: Double, bar: Int, glass: LoomRustReader)? {
-        var result: (changed: Bool, flags: UInt8, cursor: String, hold: Double, bar: Int, glass: LoomRustReader)?
-        let opening = down.map { event in
-            { (anchor: inout LoomRustReader, deliver: () -> [Int]?) -> [Int]? in
-                guard let page = self.owner as? LoomRustPage, let (identity, target) = page.readPressHit(&anchor) else { return nil }
-                return page.dispatchOpening(event, identity, target, deliver)
-            }
-        }
-        _ = accept([.string(down == nil ? "pointer" : "pointerDown"), .list(input), .double(window.x), .double(window.y), .int(Int(flags)), .double(time), .bool(LoomView.buttonPointer), .double(threshold), .double(age), .bool(external)], opening: opening) {
-            if let changed = $0.byte(), let flags = $0.byte(), let cursor = $0.text(), let hold = $0.double(), let bar = $0.count() {
-                result = (changed != 0, flags, cursor, hold, bar, $0)
-            }
-        }
-        if result?.changed == true { dirty = true }
-        return result
-    }
 }
 
 extension LoomMacDisplay {
@@ -2388,7 +2371,13 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
     private var openingAnchor: Element? { openingTarget?.element }
     func openingIdentity(_ id: String) -> UInt64? { openingAnchor?.style.id == id ? openingTarget?.identity : nil }
     private func openingFrame(_ id: String) -> CGRect? { openingAnchor?.style.id == id && !id.isEmpty ? openingAnchor?.frame : nil }
-    fileprivate func dispatchOpening(_ event: NSEvent, _ identity: UInt64, _ target: Element, _ perform: () -> [Int]?) -> [Int]? {
+    private func opening(_ event: NSEvent) -> (inout LoomRustReader, () -> [Int]?) -> [Int]? {
+        { anchor, deliver in
+            guard let (identity, target) = self.readPressHit(&anchor) else { return nil }
+            return self.dispatchOpening(event, identity, target, deliver)
+        }
+    }
+    private func dispatchOpening(_ event: NSEvent, _ identity: UInt64, _ target: Element, _ perform: () -> [Int]?) -> [Int]? {
         let previous = openingTarget
         view.activeElement = lendRow([.int(Int(truncatingIfNeeded: identity))]) ?? target
         var result: [Int]?
@@ -2411,7 +2400,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
         return (hit.0, lentRows[hit.0]?.row ?? hit.1)
     }
 
-    fileprivate func readPressHit(_ r: inout LoomRustReader) -> (UInt64, Element)? { view.readPressHit(&r) }
+    private func readPressHit(_ r: inout LoomRustReader) -> (UInt64, Element)? { view.readPressHit(&r) }
 
     func pressTarget(at point: CGPoint, includingTaps: Bool) -> (style: ElementStyle, layer: CALayer?)? {
         guard let page, var reply = hits(includingTaps ? "hitPressOrTap" : "hitPress", at: point),
@@ -2500,7 +2489,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
         settleSlide()
         let point = view.projectedPoint(fromView: p), missed = missedLayers(at: p)
         let input: [Value] = [.int(29), .double(point.x), .double(point.y), .int(event.clickCount), missed]
-        guard let reply = session.pointer(input, window: point, flags: event.modifierFlags.rawValue, time: frameTime, down: event),
+        guard let reply = session.pointer(input, window: point, flags: event.modifierFlags.rawValue, time: frameTime, opening: opening(event)),
               reply.flags & 4 != 0 else { return nil }
         return missed
     }
@@ -2519,7 +2508,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
             input += [.bool(view.usesWindowPointerForPressTarget?(target) == true), .bool(view.requiresTopmostPressTarget?(target) == true)]
         }
         if kind == 0 { input.append(missed ?? missedLayers(at: p)) }
-        guard let result = session.pointer(input, window: point, flags: flags, time: time ?? frameTime, threshold: view.dragThreshold, age: age, down: down, external: view.externalGlassPress != nil) else { return nil }
+        guard let result = session.pointer(input, window: point, flags: flags, time: time ?? frameTime, threshold: view.dragThreshold, age: age, external: view.externalGlassPress != nil, opening: down.map(opening)) else { return nil }
         barUnderPointer = result.bar
         if (kind == 0 || kind == 1 || kind == 7), view.runtime.document.uses(.onMove) { _ = readMotion() }
         if result.changed { surface = nil; view.updateIfPending(); sync(.update) }

@@ -8,9 +8,9 @@ import LoomCore
 import LoomCoreAnimationCA
 import LoomNavigation
 
-package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage, LoomChildHost, LoomRowPinSource {
-    private weak var page: Page?
-    private(set) var session: LoomRustSession
+package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage, LoomChildHost, LoomRowPinSource, LoomPageHolder {
+    package private(set) weak var page: Page?
+    package private(set) var session: LoomRustSession
     package var windowAttachment: UInt64 = 0, windowOverlays: [LoomWindowOverlay] = []
     package var onUpdate: ((LoomMetrics) -> Void)?, onWindowChange: ((LoomWindowChange) -> Void)?
     package var onFrameSizeChange: ((CGSize, CGSize) -> Void)?
@@ -23,7 +23,8 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         get { super.needsLayout }
         set { super.needsLayout = newValue; if newValue, presenting { asked = true } }
     }
-    private var held: (work: DispatchWorkItem, point: CGPoint)?, windowPress: CGPoint?, pressesEntry = false, hoverPlace: NSPoint?
+    package var held: (work: DispatchWorkItem, point: CGPoint)?, windowPress: CGPoint?, pressesEntry = false
+    private var hoverPlace: NSPoint?
     static var switchSecureEntry: (Bool) -> Void = { _ = $0 ? EnableSecureEventInput() : DisableSecureEventInput() }
     static var readsSensitive: () -> Bool = { NSWorkspace.shared.isVoiceOverEnabled }
     private var guardsTyping = false
@@ -33,13 +34,10 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     package var makeRevealIcon: LoomRevealIconFactory?
     package var allowsRevealDirection: ((CGFloat) -> Bool)?
     package var onRevealChange: ((String?) -> Void)?
-    private var rowIcons: [String: (holder: CALayer, icon: LoomRevealIcon)] = [:]
-    private var rowIconSerial = 0
-    private var reveal: (flags: UInt8, id: String)?
-    package var isRevealActive: Bool { (reveal?.flags ?? 0) & 2 != 0 }
-    package var isRevealOpen: Bool { (reveal?.flags ?? 0) & 4 != 0 }
-    package var isTrackingReveal: Bool { (reveal?.flags ?? 0) & 8 != 0 }
-    private let text: TextSystem
+    package var rowIcons: [String: (holder: CALayer, icon: LoomRevealIcon)] = [:]
+    package var rowIconSerial = 0
+    package var reveal: (flags: UInt8, id: String)?
+    package let text: TextSystem
     private let content = CALayer()
     let display: LoomMacDisplay
     private var landed: [LoomPresentationHost] = [], routesFlights = false
@@ -87,7 +85,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
             needsLayout = true
         }
     }
-    var reducedMotion = false { didSet { if reducedMotion != oldValue { needsLayout = true } } }
+    package var reducedMotion = false { didSet { if reducedMotion != oldValue { needsLayout = true } } }
     private lazy var frameClock = LoomFrameClock(view: self)
     private var stopFrames: (() -> Void)?
     private var composition: LoomApp.Value?
@@ -1155,62 +1153,15 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     }
 
     @discardableResult private func pointer(_ kind: Int, _ event: NSEvent, _ extra: [LoomApp.Value], at place: NSPoint? = nil) -> Bool {
-        guard page?.closed == false else { return false }
-        var p = convert(place ?? event.locationInWindow, from: nil)
-        if kind == 3, !bounds.contains(p) { p = CGPoint(x: bounds.midX, y: bounds.midY) }
-        let input: [LoomApp.Value] = kind == 7 ? [.int(kind)] : [.int(kind), .double(p.x), .double(p.y)] + extra
-        guard let answer = session.pointer(input, window: event.locationInWindow, flags: event.modifierFlags.rawValue, time: Date().timeIntervalSince1970, threshold: dragThreshold) else {
-            page?.sourceFailed(PageFailure(.refused, .action))
-            return true
-        }
-        if kind < 2 { held?.work.cancel(); held = nil } else if kind == 6 { held?.point = p }
-        if answer.hold >= 0 {
-            let work = DispatchWorkItem { [weak self, window = event.locationInWindow, flags = event.modifierFlags.rawValue] in
-                guard let self, let point = held?.point, self.window != nil else { return }
-                if session.pointer([.int(12), .double(point.x), .double(point.y), .bool(windowPress == nil || pressReachesWindow(nil))], window: window, flags: flags, time: Date().timeIntervalSince1970)?.changed == true { needsLayout = true }
-            }
-            held = (work, p)
-            LoomView.scheduleLongPressWork(answer.hold, work)
-        }
-        if kind == 0 { pressesEntry = false }
-        if kind == 0 { windowPress = answer.flags & 16 == 0 ? nil : window?.frame.origin }
-        if answer.flags & 1 != 0 {
-            if answer.flags & 32 != 0 {
-                pressesEntry = kind == 0 && session.document.has(.keyEntry)
-                send([.int(16), .null, .double(p.x), .double(p.y), .int(event.clickCount), .bool(event.modifierFlags.contains(.shift))])
-            }
-            if acceptsFirstResponder { window?.makeFirstResponder(self) }
-            guardTyping()
-        }
-        if reveal != nil || (kind == 3 && event.scrollingDeltaX != 0 && answer.changed) { noteReveal() }
-        LoomHostCursor.named(answer.cursor)?.set()
-        if answer.changed { needsLayout = true }
-        var uncovered = answer.glass
-        if kind == 1, answer.flags & 64 == 0, let name = uncovered.text() { text.hostRegistry.entry(name)?.layout.onSpoilerReveal?() }
-        return answer.flags & 4 != 0
+        pointer(kind, at: convert(place ?? event.locationInWindow, from: nil), window: event.locationInWindow, flags: event.modifierFlags.rawValue, extra)
     }
+    package func takeFocus() {
+        if acceptsFirstResponder { window?.makeFirstResponder(self) }
+        guardTyping()
+    }
+    package func showCursor(_ name: String) { LoomHostCursor.named(name)?.set() }
+    package func tickReveal() { LoomSystemHapticPerformer().perform(.alignment, timing: .now) }
 
-    private func dropReveal() {
-        for entry in rowIcons.values { entry.icon.setPlaying(false) }
-        rowIcons.removeAll()
-        if reveal != nil { reveal = nil; onRevealChange?(nil) }
-    }
-    private func noteReveal() {
-        guard var reply = session.handle?.observe([.string("openRow"), .bool(makeRevealIcon != nil)]),
-              let flags = reply.byte(), flags & 1 != 0, let id = reply.text() else { dropReveal(); return }
-        if flags & 16 != 0 { LoomSystemHapticPerformer().perform(.alignment, timing: .now) }
-        if let icons = LoomRevealIcon.buttons(&reply, makeRevealIcon, text.scale, &rowIcons, &rowIconSerial) {
-            _ = session.accept([.string("rowIcons"), .list(icons)])
-        }
-        let previous = reveal?.id
-        reveal = (flags, id)
-        if previous != id { onRevealChange?(id) }
-    }
-    package func closeReveal(animated: Bool) {
-        guard reveal != nil, session.accept([.string("closeRows"), .double(Date().timeIntervalSince1970), .bool(animated && !reducedMotion), .bool(false)]) != nil else { return }
-        noteReveal()
-        needsLayout = true
-    }
     package override func mouseDown(with event: NSEvent) {
         if hostTakes(event) { return }
         guard event.modifierFlags.contains(.control), !goesToField(event) else { pointer(0, event, [.int(event.clickCount)]); return }
@@ -1348,7 +1299,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         }
         return menu
     }
-    private func pressReachesWindow(_ cursor: CGPoint?) -> Bool {
+    package func pressReachesWindow(_ cursor: CGPoint?) -> Bool {
         guard let window, window.frame.origin == windowPress, let content = window.contentView else { return false }
         let cursor = cursor ?? window.mouseLocationOutsideOfEventStream
         return visibleRect.contains(convert(cursor, from: nil)) && content.hitTest(content.superview?.convert(cursor, from: nil) ?? cursor) === self
@@ -1549,7 +1500,7 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextInp
         return window.makeFirstResponder(self)
     }
 
-    @discardableResult func send(_ event: [LoomApp.Value], editor: LoomApp.Value? = nil) -> Bool {
+    @discardableResult package func send(_ event: [LoomApp.Value], editor: LoomApp.Value? = nil) -> Bool {
         guard page?.closed == false, var reply = session.input(event, surface: surface, editor: editor, telling: secretInputs.isEmpty ? nil : tellSecrets),
               let flags = reply.byte() else { return false }
         needsLayout = true
