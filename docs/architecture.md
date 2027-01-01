@@ -59,8 +59,6 @@ A host that ships compiled documents separately from its app, such as a screen-u
 | `LoomRenderer` | Draws documents and views through the C display list of `CLoomHost`, on Linux and Windows and in LoomDesktop on the Mac (`Sources/LoomUI/Renderer`). `LoomUI` does not depend on it. A program gives it one `LoomRenderWindow` per window. |
 | `LoomNavigation` | `LoomNavigationController`, a generic stack of screens over `LoomNavigationStage`. |
 | `LoomTools` | The code view, the preview pane, the Demo gallery, developer commands and the `loom_*` agent tools. |
-| `LoomCommandLine`, `loomc` | The command line ([tools/cli.md](tools/cli.md)). |
-| `LoomLanguageServer` | Passes the command and host profile to the Rust [language server](tools/lsp.md) and fuzz runner. Only command line programs link this target. |
 | `Loom2D` | Hands `Physics { }` its input; the bodies live in the Rust page ([physics.md](physics.md), [loom2d.md](loom2d.md)). |
 | `Loom3D`, `LoomGLTF`, `LoomModelPayload` | Hands `Scene3D { }` its input and models; the scene lives in the Rust page ([loom3d.md](loom3d.md), [loom3d-physics.md](loom3d-physics.md)). glTF import and the model payload ([3d-models.md](3d-models.md)). |
 | `LoomSpelling` | Checks words and suggests corrections with Hunspell dictionaries or through a `LoomSpellingService`, such as the spell checker of Windows in LoomDesktop; the dictionaries are read by the Rust crate `loom-spelling` |
@@ -91,7 +89,7 @@ Before you write something for one platform, look for it in LoomUI and in the Ma
 - `docs`: extra documentation topics by name, such as a host's UI guidelines. `loomc docs`, `loom docs` and the `loom_docs` agent tool list them after the engine's topics, serve `<topic> <heading>` sections and include them in `search`; `export-profile` writes them to `docs/<topic>.md`;
 - `tooling` (`LoomHostTooling`) tells the developer tools where to find the host's sources and strings in a checkout (`sourceDirectories`, `localizationDirectory`, `stringsPath`, `themeOverridePath`) and supplies the library the Demo gallery's message finder reads.
 
-`LoomHostProfile.engine` is the default: no prelude, only engine libraries, and tooling that names no host. `loomc` runs it unless a host wraps `loomc` with its own profile or passes `--profile <dir>`; `loomc export-profile <dir>` and `LoomHostProfileFile` write and read a profile as data, and `profile.with(tooling:)` keeps a loaded profile's tooling separate from its prelude and libraries.
+`LoomHostProfile.engine` is the default: no prelude, only engine libraries, and tooling that names no host. `loomc` runs it unless it gets `--profile <dir>`; `loomc export-profile <dir>` and `LoomHostProfileFile` write and read a profile as data, and `profile.with(tooling:)` keeps a loaded profile's tooling separate from its prelude and libraries.
 
 ## Embedding a view
 
