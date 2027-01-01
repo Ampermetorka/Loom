@@ -429,6 +429,7 @@ final class MacPageTests: XCTestCase, PageEvents {
         let saved = LoomScrollIndicator.style
         defer { LoomScrollIndicator.style = saved }
         LoomScrollIndicator.style = .init(width: 4, radius: 2, inset: 2, day: nil, night: nil, hold: 0.4, fade: 0.6)
+        var looks: [[CGFloat]] = []
         let document = try LoomCompiler.compile(#"ScrollView { List(spacing: 0) { for i in range(60) key i { Rect().fill(.accent).frame(width: 90, height: 40) }.rowHeight(40) } }.fillWidth().fillHeight()"#)
         for original in [true, false] {
             let app = LoomApplicationPage(id: "bar", document: document, context: context(.light, original ? "off" : "bar"), initialState: [:],
@@ -469,9 +470,12 @@ final class MacPageTests: XCTestCase, PageEvents {
                 XCTAssertLessThanOrEqual(shown, level, "\(original)")
                 XCTAssertLessThan(CACurrentMediaTime() - start, 2, "\(original)")
             }
-            fades(from: try scroll(), to: 0.7)
+            let start = try scroll(), shown = try XCTUnwrap(bar())
+            looks.append([shown.convert(shown.bounds, to: host.layer)].flatMap { [$0.minX, $0.minY, $0.width, $0.height] } + (try XCTUnwrap(shown.backgroundColor?.components, "\(original)")))
+            fades(from: start, to: 0.7)
             fades(from: try scroll(), to: 0)
         }
+        for (old, new) in zip(looks[0], looks[1]) { XCTAssertEqual(old, new, accuracy: 0.01, "\(looks)") }
     }
 
     func testBothPagesMeasureRunsInTheFontOfTheirFirstRun() throws {

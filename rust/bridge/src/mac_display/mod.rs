@@ -3597,8 +3597,9 @@ impl Presenter {
                     && let Some((knob, color, clock)) = s.layout.native_scroller(cmd.element, shell.frame)
                 {
                     let (site, id) = reserve(node.identity, SCROLL_THUMB)?;
-                    let mut style = Style { kind: 4, flags: 2, color, ..Style::default() };
+                    let mut style = Style { kind: 4, color, ..Style::default() };
                     style.shell(knob);
+                    style.flags |= 2;
                     let mut operands = tree.take_operands();
                     if let Some([start, duration]) = clock {
                         style.flags |= 512 | 64;
