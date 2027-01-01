@@ -154,12 +154,54 @@ fn has_empty_comma_component(raw: &str) -> bool {
     comma && !value
 }
 
-fn fill_rule(raw: &str) -> Option<bool> {
+pub(crate) fn fill_rule(raw: &str) -> Option<bool> {
     match keyword(raw).as_str() {
         "nonzero" | "initial" => Some(false),
         "evenodd" => Some(true),
         _ => None,
     }
+}
+
+pub(crate) fn stroke_length(raw: &str) -> Option<f64> {
+    match text::trimmed(raw).strip_suffix('%') {
+        Some(number) => text::finite(number),
+        None => absolute_length(raw, 16.0, 16.0),
+    }
+}
+
+fn dash_tokens(raw: &str) -> Vec<&str> {
+    text::split(raw, |c| {
+        matches!(c, "," | " " | "\t" | "\n" | "\r" | "\r\n")
+    })
+}
+
+pub(crate) fn is_dash_array(raw: &str) -> bool {
+    let tokens = dash_tokens(raw);
+    keyword(raw) == "none"
+        || !tokens.is_empty()
+            && !has_empty_comma_component(raw)
+            && tokens
+                .iter()
+                .all(|token| stroke_length(token).is_some_and(|length| length >= 0.0))
+}
+
+pub(crate) fn paint_order(raw: &str) -> Option<(bool, usize)> {
+    let lower = text::lowercased(raw);
+    let order = text::words(&lower);
+    if order == ["normal"] || order == ["initial"] {
+        return Some((false, 2));
+    }
+    let valid = !order.is_empty()
+        && order.len() <= 3
+        && order
+            .iter()
+            .enumerate()
+            .all(|(i, o)| matches!(*o, "fill" | "stroke" | "markers") && !order[..i].contains(o));
+    valid.then(|| {
+        let first = order.iter().find(|o| matches!(**o, "fill" | "stroke"));
+        let markers = order.iter().position(|o| *o == "markers");
+        (first == Some(&"stroke"), markers.unwrap_or(2))
+    })
 }
 
 impl<'a> Builder<'a> {
@@ -181,7 +223,9 @@ impl<'a> Builder<'a> {
             s.font_size = size;
         }
         self.font_size = s.font_size;
-        if let Some(color) = p
+        if p.get(Name::Color).is_some_and(|v| keyword(v) == "initial") {
+            s.color = None;
+        } else if let Some(color) = p
             .get(Name::Color)
             .filter(|v| !is_inherit(v))
             .and_then(|v| color(v, parent.color))
@@ -234,25 +278,8 @@ impl<'a> Builder<'a> {
                 self.warn("a negative stroke-width is ignored");
             }
         }
-        if let Some(v) = p.get(Name::PaintOrder).filter(|v| !is_inherit(v)) {
-            let lower = text::lowercased(v);
-            let order = text::words(&lower);
-            if order == ["normal"] || order == ["initial"] {
-                (s.stroke_first, s.marker_index) = (false, 2);
-            } else if !order.is_empty()
-                && order.len() <= 3
-                && order
-                    .iter()
-                    .enumerate()
-                    .all(|(i, o)| !order[..i].contains(o))
-                && order
-                    .iter()
-                    .all(|o| matches!(*o, "fill" | "stroke" | "markers"))
-            {
-                s.stroke_first =
-                    order.iter().find(|o| matches!(**o, "fill" | "stroke")) == Some(&"stroke");
-                s.marker_index = order.iter().position(|o| *o == "markers").unwrap_or(2);
-            }
+        if let Some(order) = p.get(Name::PaintOrder).and_then(paint_order) {
+            (s.stroke_first, s.marker_index) = order;
         }
         if let Some(v) = p.get(Name::StrokeLinecap) {
             match keyword(v).as_str() {
@@ -273,9 +300,10 @@ impl<'a> Builder<'a> {
         if let Some(f) = p
             .get(Name::StrokeMiterlimit)
             .and_then(|v| text::double(text::trimmed(v)).or_else(|| initial(v).then_some(4.0)))
-            && (1.0..1e4).contains(&f)
+            && f.is_finite()
+            && f >= 1.0
         {
-            s.miter = f as f32;
+            s.miter = f.min(9999.0) as f32;
         }
         if let Some(v) = p.get(Name::StrokeDasharray).filter(|v| !is_inherit(v)) {
             self.dashes(v, &mut s);
@@ -315,7 +343,7 @@ impl<'a> Builder<'a> {
         let mut parsed: Vec<f32> = Vec::new();
         let mut valid = !has_empty_comma_component(v);
         let mut nonzero = false;
-        for token in text::split(v, |c| matches!(c, "," | " " | "\t" | "\n" | "\r" | "\r\n")) {
+        for token in dash_tokens(v) {
             let Some(length) = self.length(token, 2).filter(|&l| l >= 0.0) else {
                 valid = false;
                 break;

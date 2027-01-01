@@ -5,6 +5,7 @@ use std::rc::Rc;
 use crate::attributes::{Attributes, Name, Text};
 use crate::color::color;
 use crate::numbers;
+use crate::style;
 use crate::xml::Element;
 use crate::{Error, WORK_LIMIT, error, text};
 
@@ -47,6 +48,41 @@ const PROPERTIES: [&str; 37] = [
     "marker-mid",
     "marker-end",
 ];
+const DISPLAY_KEYWORDS: [&str; 33] = [
+    "none",
+    "contents",
+    "inline",
+    "block",
+    "run-in",
+    "flow",
+    "flow-root",
+    "list-item",
+    "flex",
+    "grid",
+    "table",
+    "math",
+    "ruby",
+    "ruby-base",
+    "ruby-text",
+    "ruby-base-container",
+    "ruby-text-container",
+    "inline-block",
+    "inline-flex",
+    "inline-grid",
+    "inline-table",
+    "table-row",
+    "table-cell",
+    "table-column",
+    "table-caption",
+    "table-row-group",
+    "table-column-group",
+    "table-header-group",
+    "table-footer-group",
+    "compact",
+    "marker",
+    "-webkit-box",
+    "-webkit-inline-box",
+];
 const MAXIMUM_COMPOUNDS: usize = 16;
 const MAXIMUM_NESTING: usize = 8;
 
@@ -77,24 +113,37 @@ fn is_paint(value: &str) -> bool {
         || color(value, Some(0)).is_some()
 }
 
-fn valid_filter_value(name: &str, value: &str) -> bool {
+fn is_valid(name: &str, value: &str) -> bool {
     let valid = match name {
         "flood-color" => color(value, Some(0)).is_some(),
-        "flood-opacity" => crate::style::fraction(value).is_some(),
+        "opacity" | "fill-opacity" | "stroke-opacity" | "stop-opacity" | "flood-opacity" => {
+            style::fraction(value).is_some()
+        }
         "color-interpolation-filters" => crate::filters::linear_interpolation(value).is_some(),
+        "stroke-width" => style::stroke_length(value).is_some_and(|length| length >= 0.0),
+        "stroke-dashoffset" => style::stroke_length(value).is_some(),
+        "stroke-dasharray" => style::is_dash_array(value),
+        "stroke-miterlimit" => text::double(value).is_some_and(|limit| limit >= 0.0),
+        "fill-rule" | "clip-rule" => style::fill_rule(value).is_some(),
+        "stroke-linecap" => is_one_of(value, &["butt", "round", "square"]),
+        "stroke-linejoin" => is_one_of(value, &["miter", "miter-clip", "arcs", "round", "bevel"]),
+        "visibility" => is_one_of(value, &["visible", "hidden", "collapse"]),
+        "display" => text::words(value)
+            .iter()
+            .all(|word| is_one_of(word, &DISPLAY_KEYWORDS)),
+        "paint-order" => style::paint_order(value).is_some(),
         _ => return true,
     };
     valid
-        || value.eq_ignore_ascii_case("inherit")
-        || value.eq_ignore_ascii_case("initial")
-        || value.eq_ignore_ascii_case("unset")
+        || is_one_of(
+            value,
+            &["inherit", "initial", "unset", "revert", "revert-layer"],
+        )
+        || text::starts_with(&text::lowercased(value), "var(")
 }
 
-fn is_stroke_linejoin(value: &str) -> bool {
-    matches!(
-        value.trim_matches([' ', '\t', '\n', '\r', '\u{c}']).to_ascii_lowercase().as_str(),
-        "miter" | "miter-clip" | "arcs" | "round" | "bevel" | "inherit" | "initial"
-    )
+fn is_one_of(value: &str, keywords: &[&str]) -> bool {
+    keywords.iter().any(|word| value.eq_ignore_ascii_case(word))
 }
 
 fn is_space(byte: u8) -> bool {
@@ -298,10 +347,7 @@ fn apply_cleaned<'s>(
             warnings.push(format!("unknown paint {}", text::prefix(value, 32)));
             continue;
         }
-        if !valid_filter_value(&lower, value) {
-            continue;
-        }
-        if lower == "stroke-linejoin" && !is_stroke_linejoin(value) {
+        if !is_valid(&lower, value) {
             continue;
         }
         let lower: Text<'s> = match lower {
@@ -696,14 +742,11 @@ impl Sheet {
                     "transform in style sheets is ignored; use the transform attribute".into(),
                 );
             }
-            if !is_property(&name) || value.is_empty() || !valid_filter_value(&name, value) {
+            if !is_property(&name) || value.is_empty() || !is_valid(&name, value) {
                 continue;
             }
             if is_paint_property(&name) && !is_paint(value) {
                 self.note(format!("unknown paint {}", text::prefix(value, 32)));
-                continue;
-            }
-            if name == "stroke-linejoin" && !is_stroke_linejoin(value) {
                 continue;
             }
             let name: Rc<str> = name.into();
@@ -891,10 +934,7 @@ fn write(winners: &[(Rc<[Declaration]>, usize)], element: &mut Element) {
             let name = declaration[..colon]
                 .trim_matches([' ', '\t', '\n', '\r', '\u{c}'])
                 .to_ascii_lowercase();
-            if (is_paint_property(&name) && !is_paint(value))
-                || !valid_filter_value(&name, value)
-                || (name == "stroke-linejoin" && !is_stroke_linejoin(value))
-            {
+            if (is_paint_property(&name) && !is_paint(value)) || !is_valid(&name, value) {
                 return None;
             }
             Some(name)

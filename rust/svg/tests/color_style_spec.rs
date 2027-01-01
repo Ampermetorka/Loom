@@ -1,6 +1,6 @@
 use loom_svg::{
     Limits, compile,
-    vector::{Node, Paint::Color},
+    vector::{Node, Paint::{Color, Current}},
 };
 
 fn rect(css: &str, attrs: &str) -> Node {
@@ -398,4 +398,34 @@ fn paint_unset_inherits_or_resets_without_warnings() {
         wrong.push(format!("url_fallback_unset: warnings={:?}", bad.warnings));
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn initial_color_resets_the_inherited_color() {
+    let fill = |color: &str| {
+        let svg = format!(
+            "<svg viewBox='0 0 10 10'><g color='red'><rect width='4' height='4' {color} fill='currentColor'/></g></svg>"
+        );
+        compile(&svg, &Limits::APP)
+            .unwrap()
+            .vector
+            .nodes
+            .into_iter()
+            .find(|n| !n.group)
+            .unwrap()
+            .fill
+    };
+    assert_eq!(fill("color='initial'"), Current);
+    assert_eq!(fill("style='color:initial'"), Current);
+    assert_eq!(fill("color='unset'"), Color(0xff00_00ff));
+    assert_eq!(fill("color='inherit'"), Color(0xff00_00ff));
+}
+
+#[test]
+fn a_large_miter_limit_keeps_a_sharp_corner() {
+    for limit in ["10000", "1e6"] {
+        let attrs = format!("stroke='red' stroke-miterlimit='{limit}'");
+        assert_eq!(rect("", &attrs).miter, 9999.0, "{limit}");
+    }
+    assert_eq!(rect("", "stroke='red' stroke-miterlimit='.5'").miter, 4.0);
 }
