@@ -61,7 +61,7 @@ extension LoomTextKitEditor: NSDraggingSource {
 
 extension LoomTextKitEditor {
     public var draggedTypes: [NSPasteboard.PasteboardType] {
-        isEditable ? [.rtf, .string] : []
+        isEditable ? Self.serviceTypes : []
     }
 
     public func dragOperation(_ info: NSDraggingInfo, at point: NSPoint) -> NSDragOperation? {
@@ -86,7 +86,8 @@ extension LoomTextKitEditor {
     }
 
     private func dropAction(pasteboard: NSPasteboard, at point: NSPoint, fromSelf: Bool, allowed: NSDragOperation) -> LoomTextDropAction? {
-        guard isEditable, pasteboard.availableType(from: [.rtf, .string]) != nil else { return nil }
+        guard isEditable, pasteboard.availableType(from: [.fileURL, LoomDropContents.filenames]) == nil,
+              pasteboard.availableType(from: Self.serviceTypes) != nil else { return nil }
         let offer = LoomDropOffer(copy: allowed.contains(.copy), move: allowed.contains(.move), generic: allowed.contains(.generic))
         return dropAction(at: point, offer: offer, fromSelf: fromSelf)
     }
