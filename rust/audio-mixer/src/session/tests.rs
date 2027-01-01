@@ -325,6 +325,37 @@ fn pan_moves_a_sound_to_one_side() {
 }
 
 #[test]
+fn small_moves_to_the_pan_and_range_limits_reach_silence() {
+    let mut stage = Stage::new();
+    let moving = Sound {
+        target: Some(1),
+        place: Some(Place::Flat([499.8, 0.0])),
+        range: 1000.0,
+        ..keyed("engine", true)
+    };
+    assert!(stage.page().play(&flat(1.0), moving));
+    stage.render(0.05);
+    assert!(peak(&stage.render(0.05).left) > 0.0);
+    stage.page().follow(1, Place::Flat([500.0, 0.0]));
+    stage.render(0.05);
+    let panned = stage.render(0.05);
+    assert_eq!(peak(&panned.left), 0.0);
+    assert!(peak(&panned.right) > 0.0);
+    stage.page().follow(1, Place::Flat([990.0, 0.0]));
+    stage.render(0.05);
+    assert!(peak(&stage.render(0.05).right) > 0.0);
+    stage.page().follow(1, Place::Flat([1000.0, 0.0]));
+    stage.render(0.05);
+    assert_eq!(peak(&stage.render(0.05).right), 0.0);
+    stage.page().follow(1, Place::Flat([990.0, 0.0]));
+    stage.render(0.05);
+    assert!(peak(&stage.render(0.05).right) > 0.0);
+    stage.page().follow(1, Place::Flat([499.8, 0.0]));
+    stage.render(0.05);
+    assert!(peak(&stage.render(0.05).left) > 0.0);
+}
+
+#[test]
 fn a_placed_sound_follows_the_listener() {
     let mut stage = Stage::new();
     stage.page().set_listener(Listener::default());

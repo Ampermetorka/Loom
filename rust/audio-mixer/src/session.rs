@@ -223,13 +223,15 @@ impl Voice {
             let placement = Placement::new(self.sound.pan, offset, range, room.settings.rolloff);
             if self.kind == Kind::Spatial {
                 self.point_at(output, placement.point(&room.listener));
-            } else if (self.pan - placement.pan).abs() > HEARD {
+            } else if (self.pan - placement.pan).abs() > HEARD
+                || (self.pan.abs() == 1.0) != (placement.pan.abs() == 1.0)
+            {
                 self.pan = placement.pan;
                 output.control.set_pan(self.player, placement.pan);
             }
             level *= placement.attenuation;
         }
-        if (self.volume - level).abs() > HEARD {
+        if (self.volume - level).abs() > HEARD || (self.volume == 0.0) != (level == 0.0) {
             self.volume = level;
             output.control.set_volume(self.player, level);
         }
