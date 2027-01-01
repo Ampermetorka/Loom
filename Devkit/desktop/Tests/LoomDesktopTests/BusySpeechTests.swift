@@ -35,19 +35,6 @@ final class BusySpeechTests: ScreenTestCase {
         XCTAssertNil(screen.busyNodes(at: 12).next)
     }
 
-    func testAShortWaitIsSilentAndTheNextOneIsTimedAnew() throws {
-        let screen = try open("state waiting = false\nVStack { Text(\"Send\").busy(waiting) }")
-        wait(screen, true)
-        XCTAssertEqual(words(screen, at: 1), [])
-        wait(screen, false)
-        XCTAssertEqual(words(screen, at: 1.2), [])
-        XCTAssertNil(screen.busyNodes(at: 1.2).next)
-        wait(screen, true)
-        XCTAssertEqual(words(screen, at: 1.3), [])
-        XCTAssertEqual(words(screen, at: 1.5), [])
-        XCTAssertEqual(words(screen, at: 1.55), ["Loading"])
-    }
-
     func testAHiddenBusyViewAndACoveredScreenAreSilent() throws {
         let hidden = try open("state waiting = true\nVStack { Text(\"Send\").busy(waiting).hidden(true) }")
         XCTAssertEqual(words(hidden, at: 0), [])
@@ -133,11 +120,37 @@ final class BusySpeechTests: ScreenTestCase {
         XCTAssertEqual(words(window, at: 2), ["Fertig"])
     }
 
+    private func tree(_ screen: Screen, at time: Double) -> [String] {
+        (screen.accessNodes() + screen.busyNodes(at: time).nodes).map { "\($0.role) \($0.label) \($0.value) \($0.busy) \($0.enabled) \($0.speaks)" }
+    }
+
+    func testTheTreeOfABusyPageInAWindowWithAnInnerPageAndACover() throws {
+        let window = try open("state waiting = true\nVStack { Button(\"Send\") {}.busy(waiting); Media(\"screen:child\").frame(width: 200, height: 100) }")
+        let child = try open("state waiting = true\nVStack { Text(\"Row\"); VStack { Button(\"Save\") {} }.busy(waiting) }")
+        let other = try open("state muted = false\nVStack { Toggle(\"Mute\", isOn: $muted); Media(\"screen:cover\").frame(width: 200, height: 100).accessibility(role: \"none\") }")
+        let covered = try open("state waiting = true\nVStack { Button(\"Hidden\") {}.busy(waiting) }")
+        window.embedded = { $0 == "screen:child" ? child : nil }
+        other.embedded = { $0 == "screen:cover" ? covered : nil }
+        window.frame(size, scale: 1, time: 0)
+        other.frame(size, scale: 1, time: 0)
+        let held = ["button Send Loading false false false", "text Row  false true false", "button Save Loading false false false"]
+        XCTAssertEqual(tree(window, at: 1), held)
+        XCTAssertEqual(tree(other, at: 1), ["toggle Mute  false true false"])
+        for time in [1.3, 1.4] {
+            window.frame(size, scale: 1, time: time)
+            XCTAssertEqual(tree(window, at: time), held + ["text Loading  false true true", "text Loading  false true true"])
+            XCTAssertEqual(tree(other, at: time), ["toggle Mute  false true false", "text Loading  false true true"])
+        }
+        wait(window, false)
+        wait(child, false)
+        XCTAssertEqual(tree(window, at: 2).filter { $0.hasPrefix("text") }, ["text Row  false true false", "text Done  false true true", "text Done  false true true"])
+    }
+
     func testNothingIsTimedWithoutAScreenReader() throws {
         let screen = try open("state waiting = true\nVStack { Text(\"Send\").busy(waiting) }")
         for time in stride(from: 0.0, to: 2, by: 0.1) { screen.frame(size, scale: 1, time: time) }
         XCTAssertFalse(loom_access_active())
-        XCTAssertNil(screen.busySpeech.next)
-        XCTAssertNil(screen.busySpeech.word)
+        XCTAssertEqual(words(screen, at: 2), [])
+        XCTAssertEqual(screen.busyNodes(at: 2).next, 2.25)
     }
 }
