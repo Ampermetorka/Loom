@@ -70,7 +70,7 @@ pub(crate) fn document(source: &str, lints: bool, record_spans: bool) -> Result<
         }
     }
     warnings.append(&mut parser.warnings);
-    Ok((result.map_err(|e| parser.explained(e))?, warnings, parser.tokens.len(), parser.completing))
+    Ok((result.map_err(|e| parser.unit_named(parser.explained(e)))?, warnings, parser.tokens.len(), parser.completing))
 }
 
 pub fn syntax_errors(source: &str, in_prelude: bool) -> Vec<CompileError> {
@@ -335,6 +335,20 @@ impl Parser {
         if let Some(keyword) = found {
             self.misspelled.push((self.p, keyword));
         }
+    }
+
+    fn unit_named(&self, mut error: CompileError) -> CompileError {
+        let place = (error.line, error.column);
+        let found = self.tokens.windows(2).find(|pair| (pair[1].loc.line, pair[1].loc.column) == place);
+        if let Some([number, unit]) = found
+            && let TokenKind::Number(value, _) = number.kind
+            && let TokenKind::Ident(name) = &unit.kind
+            && matches!(name.as_str(), "pt" | "dp" | "sp" | "em" | "rem")
+            && number.end + name.len() as u64 == unit.end
+        {
+            error.message = format!("a number takes no unit: write {value} instead of {value}{name}");
+        }
+        error
     }
 
     fn misspelling(&self, index: usize, keyword: &str) -> (Location, String, String) {

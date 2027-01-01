@@ -1169,3 +1169,19 @@ fn a_condition_with_one_equals_sign_says_to_write_two() {
         assert_eq!((error.line, error.column), at, "{source}");
     }
 }
+
+#[test]
+fn a_length_unit_after_a_number_is_named() {
+    for (source, unit, value, at) in [
+        ("Rect().padding(8pt)", "pt", "8", (1, 17)),
+        ("Rect().frame(width: 40dp, height: 8)", "dp", "40", (1, 23)),
+        ("Rect().padding(1.5em)", "em", "1.5", (1, 19)),
+        ("VStack(spacing: 2rem) {\n    Text(\"a\")\n}", "rem", "2", (1, 18)),
+    ] {
+        let error = compiled(source).err().expect(source);
+        assert_eq!(error.message, format!("a number takes no unit: write {value} instead of {value}{unit}"), "{source}");
+        assert_eq!((error.line, error.column), at, "{source}");
+        assert!(compiled(&source.replacen(unit, "", 1)).is_ok(), "{source}");
+    }
+    assert_eq!(compiled("Rect().padding(8 pt)").err().unwrap().message, "expected ',' or ')'");
+}
