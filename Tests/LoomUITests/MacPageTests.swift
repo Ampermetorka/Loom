@@ -806,6 +806,30 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
+    func testEscapeTakesTheKeyboardFocusAwayAsOnTheOriginalPage() throws {
+        let document = try LoomCompiler.compile("""
+            HStack(spacing: 20) {
+                Rect().fill("#3388ff").frame(width: 40, height: 30).id("first").accessibility("First", role: "button").onTap { }
+                Rect().fill("#ff8833").frame(width: 40, height: 30).id("second").accessibility("Second", role: "button").onTap { }
+            }.frame(width: 160, height: 80).background(.background)
+            """)
+        let frame = CGRect(x: 0, y: 0, width: 160, height: 80)
+        try assertBothPagesDrawAlike("escape-focus", document, frame) { app in
+            let window = self.window(frame, app.platformView)
+            defer { window.close() }
+            window.makeFirstResponder(app.platformView)
+            func key(_ code: UInt16, _ letter: String) throws -> Data {
+                app.platformView.keyDown(with: try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                                                                             context: nil, characters: letter, charactersIgnoringModifiers: letter, isARepeat: false, keyCode: code)))
+                return try self.pixels(app)
+            }
+            let plain = try self.pixels(app), focused = try key(48, "\t"), left = try key(53, "\u{1b}")
+            XCTAssertNotEqual(plain, focused)
+            XCTAssertEqual(plain, left)
+            return [plain, focused, left]
+        }
+    }
+
     func testACounterAndAWrappedTextStandOnTheLinesOfTheOriginalPage() throws {
         let counters = (8 ... 20).flatMap { size in ["20%", "Explicit", "Café 2.3%"].map { #"Text("\#($0)").font(size: \#(size), weight: .medium).lineLimit(1).counter()"# } }
         let wrapped = [11, 13, 15].map { #"Text("one two three four five six seven").font(size: \#($0)).frame(width: 120)"# }
