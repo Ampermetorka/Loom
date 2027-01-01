@@ -2745,11 +2745,12 @@ fn draw_path(map: &mut PixelCanvas, drawn: &Contours, bounds: &Bounds<Pixels>, a
         PathStyleKey::Fill(even_odd) => path_coverage(elements, even_odd, &place, unit, &clip_area),
         PathStyleKey::Stroke { width, cap, join, miter } => {
             let pen = path_pen(f32::from_bits(width), f32::from_bits(miter), cap, join);
+            let stroke_unit = if cap == 1 || join == 1 { unit * 4. } else { unit };
             if drawn.dash.is_empty() {
-                stroke_coverage(elements, &pen, &[], 0., &place, unit, &clip_area)
+                stroke_coverage(elements, &pen, &[], 0., &place, stroke_unit, &clip_area)
             } else {
                 let dash: Vec<f64> = drawn.dash.iter().copied().map(f64::from).collect();
-                stroke_coverage(elements, &pen, &dash, 0., &place, unit, &clip_area)
+                stroke_coverage(elements, &pen, &dash, 0., &place, stroke_unit, &clip_area)
             }
         }
     };
