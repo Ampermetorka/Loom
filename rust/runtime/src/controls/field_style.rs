@@ -24,6 +24,7 @@ pub struct FieldHost {
     pub hosts_text_fields: bool,
     pub empty_secret_host: bool,
     pub aligns_by_writing_direction: bool,
+    pub is_bare: bool,
 }
 
 impl FieldHost {
@@ -32,8 +33,13 @@ impl FieldHost {
         hosts_text_fields: false,
         empty_secret_host: false,
         aligns_by_writing_direction: false,
+        is_bare: false,
     };
     const CENTERED_HEIGHT: f64 = 33.0;
+
+    pub(crate) fn omits_plate(self) -> bool {
+        self.hosts_text_fields || self.is_bare
+    }
 
     pub(super) fn stands_for_app_fields(self) -> bool {
         self.text_field_inset <= -2.0
@@ -83,7 +89,7 @@ impl FieldStyle {
     pub fn plain_area(self, size: Size, host: FieldHost) -> Frame {
         let hinted = self.has_placeholder && host.stands_for_app_fields() && self.align != Align::Start;
         let bare = self.multiline() && host.stands_for_app_fields();
-        let hosted = bare || hinted || self.kind == Kind::TextField && host.hosts_text_fields;
+        let hosted = bare || hinted || self.kind == Kind::TextField && host.omits_plate();
         let margin = if bare { 5.0 } else { 0.0 };
         let edge = if self.kind == Kind::TextField && !self.multiline() {
             host.text_field_inset + 2.0

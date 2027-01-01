@@ -18,3 +18,6 @@ pub use desktop::runtime_render;
 
 #[cfg(feature = "desktop")]
 pub use desktop::program;
+
+#[cfg(feature = "desktop")]
+pub use loom_bridge::set_bare_fields;

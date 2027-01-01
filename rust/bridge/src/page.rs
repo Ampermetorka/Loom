@@ -428,8 +428,16 @@ fn looks_ahead(value: Input<'_>) -> bool {
     list(value).and_then(|all| integer::<u32>(*all.get(5)?)).is_some_and(|flags| flags & 16 != 0)
 }
 
+thread_local! {
+    static BARE_FIELDS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub fn set_bare_fields(are_bare: bool) {
+    BARE_FIELDS.set(are_bare);
+}
+
 fn fields(value: Input<'_>, hosts_text_fields: bool) -> Option<FieldHost> {
-    let host = FieldHost { hosts_text_fields, ..FieldHost::PLAIN };
+    let host = FieldHost { hosts_text_fields, is_bare: BARE_FIELDS.get(), ..FieldHost::PLAIN };
     let Some(&own) = list(value)?.get(11).filter(|own| !matches!(own, Input::Null)) else {
         return Some(host);
     };

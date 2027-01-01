@@ -34,6 +34,7 @@ pub use page::{
     with_detached_page, with_page_snapshot, with_painted_page, with_presented_page,
 };
 pub use page::commands;
+pub use page::set_bare_fields;
 pub use page::spelling::{Spelled, spell_page};
 pub use page::program::{
     CallKind, Opening, PageCall, SpokenItem, View, act_on_spoken, ask_page, command_page, input_page, menu_rows, open_page, page_calls, selected_text, set_page_pictures, spoken_items, with_page,

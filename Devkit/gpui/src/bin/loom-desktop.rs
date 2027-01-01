@@ -472,6 +472,7 @@ fn load(mut options: Options) -> Result<Ready, String> {
     let mut steps = if options.is_fixture { fixture_steps(&loaded.scenario)? } else { Vec::new() };
     steps.append(&mut options.steps);
     let (title, size) = (loaded.title.clone(), loaded.size);
+    loom_gpui::set_bare_fields(options.prelude.as_deref().and_then(Path::parent).is_some_and(|root| root.join("TelegramLibraries.json").is_file()));
     let mut measurer = DesktopMeasurer::new(options.scale);
     let mut live = loaded.open(&options, &mut measurer)?;
     if options.is_fixture {

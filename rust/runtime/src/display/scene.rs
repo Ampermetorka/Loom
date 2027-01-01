@@ -2108,7 +2108,7 @@ impl PageLayout {
         let shown = |ink: Ink| (ink, ink.shown().map(|ink| theme.rgba(ink)));
         match kind {
             _ if paint.has_state => shown(paint.background),
-            Kind::TextField if self.fields.hosts_text_fields => (Ink::NONE, None),
+            Kind::TextField if self.fields.omits_plate() => (Ink::NONE, None),
             Kind::Circle | Kind::Rect => shown(paint.background.or(paint.foreground)),
             Kind::TextField | Kind::SearchField | Kind::TokenField => {
                 (paint.background, crate::controls::field_display::surface(kind, paint.background, theme))
