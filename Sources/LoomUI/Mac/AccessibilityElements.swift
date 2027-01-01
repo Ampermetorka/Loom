@@ -72,10 +72,18 @@ extension LoomMacPageView {
         return true
     }
 
-    package override func accessibilityChildren() -> [Any]? { documentTextInput == nil ? spoken(at: nil) : super.accessibilityChildren() }
+    private var hostedList: LoomHostedAccessibilityList? { documentTextInput == nil ? hostedAccessibilityList.flatMap { $0.isEnabled() ? $0 : nil } : nil }
+    package override func accessibilityChildren() -> [Any]? { hostedList?.children ?? (documentTextInput == nil ? spoken(at: nil) : super.accessibilityChildren()) }
+    package override func isAccessibilityElement() -> Bool { hostedList != nil || super.isAccessibilityElement() }
+    package override func accessibilityRole() -> NSAccessibility.Role? { hostedList == nil ? super.accessibilityRole() : .list }
+    package override func accessibilityRows() -> [Any]? { hostedList?.spokenRows ?? super.accessibilityRows() }
+    package override func accessibilityVisibleRows() -> [Any]? { hostedList?.spokenRows ?? super.accessibilityVisibleRows() }
+    package override func accessibilitySelectedRows() -> [Any]? { hostedList == nil ? super.accessibilitySelectedRows() : [] }
+    package override func accessibilityParent() -> Any? { documentTextInput == nil && hostedAccessibilityList?.isEnabled() == false ? nil : super.accessibilityParent() }
     package override func accessibilityHitTest(_ point: NSPoint) -> Any? {
         guard documentTextInput == nil else { return super.accessibilityHitTest(point) }
-        guard let window, let node = spoken(at: convert(window.convertPoint(fromScreen: point), from: nil)).first as? LoomAccessibilityElement else { return nil }
+        if let target = hostedList?.supplementary(at: point) { return target }
+        guard let window, let node = spoken(at: convert(window.convertPoint(fromScreen: point), from: nil)).first as? LoomAccessibilityElement else { return hostedList == nil ? nil : self }
         if let item = node.rustItem, let view = hostedView(item) { return view.accessibilityHitTest(point) }
         return (node.groupChildren as? [LoomAccessibilityElement])?.first { $0.link != nil && $0.hitTestFrame().contains(point) } ?? node
     }
@@ -480,6 +488,15 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
     }
 }
 
+extension LoomHostedAccessibilityList {
+    var children: [Any] { rows() + NSAccessibility.unignoredChildren(from: supplementaryViews()) }
+    var spokenRows: [Any] { rows().compactMap { $0 as? NSAccessibilityRow } }
+    func supplementary(at point: NSPoint) -> Any? {
+        supplementaryViews().reversed().lazy.filter { !$0.isHiddenOrHasHiddenAncestor && $0.accessibilityFrame().contains(point) }
+            .compactMap { $0.accessibilityHitTest(point) as? NSAccessibilityProtocol }.first { $0.isAccessibilityElement() }
+    }
+}
+
 extension LoomAccessibilityRole {
     private static let nativeRoles: [NSAccessibility.Role] = [
         .button, .checkBox, .radioButton, .checkBox, .staticText, .link, .image, .slider,
@@ -516,11 +533,11 @@ extension LoomView {
     public override func accessibilityChildren() -> [Any]? { if let hostAccessibilityChildren { return hostAccessibilityChildren(defaultAccessibilityChildren) }; return defaultAccessibilityChildren() }
     private func defaultAccessibilityChildren() -> [Any]? {
         if usesAppKitAccessibility || documentTextInput != nil { return super.accessibilityChildren() }
-        if let list = activeHostedAccessibilityList { return list.rows() + NSAccessibility.unignoredChildren(from: list.supplementaryViews()) }
+        if let list = activeHostedAccessibilityList { return list.children }
         return spokenChildren()
     }
     public override func accessibilityRole() -> NSAccessibility.Role? { documentTextInput != nil || activeHostedAccessibilityList == nil ? super.accessibilityRole() : .list }
-    public override func accessibilityRows() -> [Any]? { activeHostedAccessibilityList.map { $0.rows().compactMap { $0 as? NSAccessibilityRow } } ?? super.accessibilityRows() }
+    public override func accessibilityRows() -> [Any]? { activeHostedAccessibilityList?.spokenRows ?? super.accessibilityRows() }
     public override func accessibilityVisibleRows() -> [Any]? { activeHostedAccessibilityList == nil ? super.accessibilityVisibleRows() : accessibilityRows() }
     public override func accessibilitySelectedRows() -> [Any]? { activeHostedAccessibilityList == nil ? super.accessibilitySelectedRows() : [] }
     public override func accessibilityParent() -> Any? { if let hostAccessibilityParent { return hostAccessibilityParent(defaultAccessibilityParent) }; return defaultAccessibilityParent() }
@@ -644,11 +661,7 @@ extension LoomView {
     private func defaultAccessibilityHitTest(_ point: NSPoint) -> Any? {
         if usesAppKitAccessibility || documentTextInput != nil { return super.accessibilityHitTest(point) }
         guard let window else { return self }
-        if let list = activeHostedAccessibilityList {
-            for view in list.supplementaryViews().reversed() where !view.isHiddenOrHasHiddenAncestor && view.accessibilityFrame().contains(point) {
-                if let target = view.accessibilityHitTest(point) as? NSAccessibilityProtocol, target.isAccessibilityElement() { return target }
-            }
-        }
+        if let target = activeHostedAccessibilityList?.supplementary(at: point) { return target }
         let hit = spokenChildren(at: convert(window.convertPoint(fromScreen: point), from: nil)).first
         guard let ax = hit as? LoomAccessibilityElement, let element = ax.element else { return hit ?? accessibilityHitFallback?(point) ?? self }
         let parts = ownParts(of: element)

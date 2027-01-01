@@ -31,6 +31,17 @@ final class LoomHostedSubviewPress {
     }
 }
 
+public extension LoomPageView {
+    @discardableResult
+    func pressRow(_ e: Element, on: Bool) -> Bool {
+        if let view = self as? LoomView { return view.pressScale(e, on: on) }
+        guard let page = self as? LoomMacPageView, let layer else { return false }
+        let scaling = LoomPressFeedback.scaling(of: e, pressed: on, allowed: LoomView.allowsPressScaling), scale = on ? e.style.pressScale : 1
+        let scaled = scaling == .animated && page.layers(of: [e])(e).drawn?.press(frame: e.frame, in: layer, CATransform3DMakeScale(scale, scale, 1), by: CASpringAnimation.press("transform", on: on), forKey: LoomView.pressScaleKey, spring: .pressScale) == true
+        return scaled || scaling == .switchedOff
+    }
+}
+
 extension LoomView {
     @discardableResult
     public func pressScale(_ e: Element, on: Bool) -> Bool {

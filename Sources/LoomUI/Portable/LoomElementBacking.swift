@@ -2,7 +2,11 @@ import LoomApp; import LoomCore
 import LoomGeometry
 
 public final class LoomElementBacking {
+    #if LOOM_PORTABLE
     private weak var view: LoomView?
+    #else
+    private weak var view: (any LoomPageView)?
+    #endif
     private weak var element: Element?
     private let target: LoomBackingTarget
     private var isHidden = false
@@ -10,7 +14,12 @@ public final class LoomElementBacking {
     private var hideGeneration = 0
     #endif
 
-    public init(_ element: Element, in view: LoomView, withHosted: Bool = false) {
+    public init(_ element: Element, in page: any LoomPageView, withHosted: Bool = false) {
+        #if LOOM_PORTABLE
+        let view = page as! LoomView
+        #else
+        let view = page
+        #endif
         self.view = view
         self.element = element
         target = LoomBackingTarget(element, in: view, withHosted: withHosted)

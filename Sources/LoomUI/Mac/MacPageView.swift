@@ -533,6 +533,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     package var renderMargins: (create: CGFloat, keep: CGFloat) = (0, 0)
     package private(set) var renderPasses = 0
     package var isCommitted: Bool { renderPasses > 0 }
+    package var hostedAccessibilityList: LoomHostedAccessibilityList?
     package func prepareScale(_ metrics: LoomInterfaceScale) -> Bool {
         renderer.interfaceScale = metrics.factor
         guard text.scale != metrics.density else { return false }
@@ -609,8 +610,20 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     package var onHostLayout: (() -> Void)?, onWindowWillChange: ((NSWindow?) -> Void)?, onHostScrollWheel: ((LoomPlatformEvent) -> Bool)?, onUnconsumedScrollWheel: ((LoomPlatformEvent) -> Bool)?, onHostMagnify: ((LoomPlatformEvent) -> Bool)?
     package override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
-        if content.bounds.size != newSize { needsLayout = true }
+        guard content.bounds.size != newSize else { return }
+        needsLayout = true
+        if isCommitted, !bounds.isEmpty { resizePlanes() }
     }
+    private func resizePlanes() {
+        let previous = content.bounds.size
+        for plane in planes { plane.bounds.size = bounds.size }
+        onFrameSizeChange?(previous, bounds.size)
+        session.publishViewSize(bounds.size)
+    }
+    package var onLiveResize: ((LoomLiveResizeEvent) -> Void)?
+    package var isLiveResizing: Bool { inLiveResize || window?.inLiveResize == true }
+    package override func viewWillStartLiveResize() { super.viewWillStartLiveResize(); onLiveResize?(.began) }
+    package override func viewDidEndLiveResize() { super.viewDidEndLiveResize(); onLiveResize?(.ended) }
 
     package override func layout() {
         super.layout()
@@ -651,7 +664,17 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     }
     package func loomFrames(maxFps: Double, _ tick: @escaping (Double) -> Void) -> () -> Void { frameClock.add(maxFps: maxFps, untrusted: trust == .untrusted, tick) }
     package var hasPendingUpdate: Bool { needsLayout || session.hasPendingChanges }
+    package var isUpdating: Bool { presenting }
+    private var gathers = false, owesUpdate = false
+    package func performPresentationUpdate(_ changes: () -> Void) {
+        guard !gathers else { return changes() }
+        (gathers, owesUpdate) = (true, false)
+        changes()
+        gathers = false
+        if owesUpdate { updateNow() }
+    }
     package func updateNow() {
+        if gathers { return owesUpdate = true }
         if placing {
             guard asked || session.hasPendingChanges else { return }
             asked = false
@@ -850,12 +873,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
             return
         }
         if let window, prepareScale((scaleController ?? .shared).metrics(for: window)) { notifyThemeListeners() }
-        if content.bounds.size != bounds.size {
-            let previous = content.bounds.size
-            for plane in planes { plane.bounds.size = bounds.size }
-            onFrameSizeChange?(previous, bounds.size)
-            session.publishViewSize(bounds.size)
-        }
+        if content.bounds.size != bounds.size { resizePlanes() }
         let changed = session.hasPendingChanges || session.dirty
         session.deferFlushForRust()
         if tokens.isStale(in: session) { dress(base) }

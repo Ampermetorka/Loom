@@ -108,7 +108,12 @@ enum LoomElementCapture {
         var onPage: Bool { pageCount != nil }
         private let key = "loom.elementBacking." + UUID().uuidString
 
-        init(_ parts: some Sequence<LoomHostLayer>, of element: Element, in view: LoomView, withHosted: Bool) {
+        init(_ parts: some Sequence<LoomHostLayer>, of element: Element, in view: any LoomPageView, withHosted: Bool) {
+            guard let view = view as? LoomView else {
+                let shown = (view as? LoomMacPageView)?.layers(of: [element])(element)
+                (layers, pageCount) = ((shown?.drawn ?? []) + (withHosted ? shown?.natives ?? [] : []), shown?.drawn?.count ?? 0)
+                return
+            }
             let page = view.captureLayers(of: element)
             pageCount = page?.count
             var layers = page ?? parts.compactMap { $0.appKitLayer }
@@ -123,18 +128,22 @@ enum LoomElementCapture {
             self.layers = layers
         }
 
-        func isAttached(_ element: Element, in view: LoomView) -> Bool {
+        func isAttached(_ element: Element, in view: any LoomPageView) -> Bool {
+            guard let view = view as? LoomView else {
+                let shown = (view as? LoomMacPageView)?.layers(of: [element])(element).drawn
+                return shown?.isEmpty == false && shown.map { layers.prefix(pageCount ?? 0).elementsEqual($0, by: ===) } == true
+            }
             guard let count = pageCount, !layers.isEmpty, let root = view.layer, var current = view.captureLayers(of: element), current.count == count else { return false }
             if count < layers.count, let page = view.rustPage { current += page.mediaLayers(in: page.mediaTarget(element), outside: current) }
             return layers.elementsEqual(current, by: ===) && current.allSatisfy { $0.isDescendant(of: root) }
         }
 
-        func picture(_ element: Element, in view: LoomView, frame: CGRect, scale: CGFloat) -> LoomPixelImage? {
+        func picture(_ element: Element, in view: any LoomPageView, frame: CGRect, scale: CGFloat) -> LoomPixelImage? {
             guard let root = view.layer, isAttached(element, in: view) else { return nil }
             return LoomLayerSnapshot.image(of: layers, in: frame, relativeTo: root, scale: scale)
         }
 
-        func displayed(in frame: CGRect, view: LoomView) -> (frame: CGRect, image: LoomPixelImage)? {
+        func displayed(in frame: CGRect, view: any LoomPageView) -> (frame: CGRect, image: LoomPixelImage)? {
             guard let window = view.window, let root = view.layer,
                   let reference = layers.first(where: { LoomLayerSnapshot.opacity(of: $0, relativeTo: root) > 0 }) else { return nil }
             let model = reference.convert(reference.bounds, to: root), shown = LoomLayerSnapshot.frame(of: reference, relativeTo: root)

@@ -208,6 +208,10 @@ public extension LoomHostView {
     }
 }
 
+public extension LoomPageView {
+    @discardableResult func pressRow(_ element: Element, on: Bool) -> Bool { (self as? LoomView)?.pressScale(element, on: on) == true }
+}
+
 public extension LoomView {
     @discardableResult
     func pressScale(_ element: Element, on: Bool) -> Bool {

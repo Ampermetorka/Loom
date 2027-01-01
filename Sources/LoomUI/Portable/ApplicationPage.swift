@@ -166,6 +166,12 @@ public protocol LoomPageView: LoomDocumentHost, LoomSplitPane, LoomHostFramedCon
     var onWindowChange: ((LoomWindowChange) -> Void)? { get set }
     var firstMouse: ((LoomPlatformEvent?) -> Bool)? { get set }
     var onFrameSizeChange: ((CGSize, CGSize) -> Void)? { get set }
+    var onLiveResize: ((LoomLiveResizeEvent) -> Void)? { get set }
+    var isLiveResizing: Bool { get }
+    var renderPasses: Int { get }
+    var isUpdating: Bool { get }
+    func performPresentationUpdate(_ changes: () -> Void)
+    var hostedAccessibilityList: LoomHostedAccessibilityList? { get set }
     var onHostHide: (() -> Void)? { get set }
     var onHostUnhide: (() -> Void)? { get set }
     var shouldScroll: ((LoomPlatformEvent) -> Bool)? { get set }
@@ -332,7 +338,7 @@ public final class LoomApplicationPage: PageEvents {
         }
     }
 
-    private func reload(_ host: LoomMacPageView, context: LoomUIContext, document: Document) {
+    private func reload(_ host: LoomMacPageView, context: LoomUIContext, document: Document, _ bindRows: ((any LoomPageView) -> Void)?) {
         guard let old = page?.session, old.document != document else { return update(context: context) }
         guard context.platform.opensDirectly(document, id: id) else { onFailure?(PageFailure(.refused, .update)); return }
         let destination = Destination { [self] page, _, values, _ in
@@ -341,6 +347,7 @@ public final class LoomApplicationPage: PageEvents {
             try host.replace(document, on: page, context: next, values: values, images: delivery(page, document))
             base = next
             try attach(host, to: page)
+            bindRows?(host)
         }
         perform {
             let typing = host.hostedTyping
@@ -392,9 +399,9 @@ public final class LoomApplicationPage: PageEvents {
         }
     }
 
-    public func reload(context: LoomUIContext, document: Document, preservingInteraction: Bool = true, bindLazyRowResources: ((LoomView) -> Void)? = nil) {
+    public func reload(context: LoomUIContext, document: Document, preservingInteraction: Bool = true, bindLazyRowResources: ((any LoomPageView) -> Void)? = nil) {
         #if os(macOS) && !LOOM_PORTABLE
-        if let host = platformView as? LoomMacPageView { return reload(host, context: context, document: document) }
+        if let host = platformView as? LoomMacPageView { return reload(host, context: context, document: document, bindLazyRowResources) }
         #endif
         guard let view else { onFailure?(PageFailure(.unavailable, .update)); return }
         let old = view.runtime

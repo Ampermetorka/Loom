@@ -59,40 +59,19 @@ extension CALayer {
     var rustGlassLayer: LoomLayer? { sublayers?.first as? LoomLayer }
 }
 
-extension LoomView {
-    private static let still: CABasicAnimation = {
+private enum LoomPressMotion {
+    static let still: CABasicAnimation = {
         let a = CABasicAnimation(keyPath: "transform")
         a.duration = 0.001
         return a
     }()
+}
 
+extension [CALayer] {
     @discardableResult
-    func pressRustGlass(_ layers: [CALayer], target: Value?, frame: CGRect, press: CATransform3D?, spring: LoomSpring?) -> Bool {
-        let pane = layers.lazy.compactMap(\.rustGlassLayer).first, rest = CATransform3DIdentity
-        if let pane { followMedia(in: target, on: pane, press: press, spring: spring) }
-        return pressRustLayers(pane == nil ? layers + (rustPage?.mediaLayers(in: target, outside: layers) ?? []) : layers, frame: frame, press ?? rest, by: spring?.press(from: rest, to: rest), forKey: LoomGlassTouch.key, spring: spring)
-    }
-
-    func dimRustLayers(of e: Element, _ on: Bool) {
-        for layer in rustPage?.layers(of: [e])[ObjectIdentifier(e)] ?? [] {
-            let a = CABasicAnimation(keyPath: "opacity")
-            a.duration = LoomPressFeedback.fadeDuration(pressed: on)
-            a.fromValue = layer.presentation()?.opacity ?? layer.opacity
-            a.toValue = on ? layer.opacity * Float(e.style.pressOpacity) : layer.opacity
-            (a.fillMode, a.isRemovedOnCompletion) = (.both, !on)
-            layer.add(a, forKey: "loom.pressDim")
-        }
-    }
-
-    @discardableResult
-    func pressRustLayers(of e: Element, _ press: CATransform3D, by motion: CAAnimation?, forKey key: String, spring: LoomSpring? = .pressScale) -> Bool {
-        guard let shown = rustPage?.layers(of: [e])[ObjectIdentifier(e)] else { return false }
-        return pressRustLayers(shown, frame: rect(of: e), press, by: motion, forKey: key, spring: spring)
-    }
-
-    private func pressRustLayers(_ shown: [CALayer], frame: CGRect, _ press: CATransform3D, by motion: CAAnimation?, forKey key: String, spring: LoomSpring?) -> Bool {
-        for layer in shown {
-            guard let space = layer.superlayer, let a = (motion ?? Self.still).copy() as? CABasicAnimation else { continue }
+    func press(frame: CGRect, in content: CALayer, _ press: CATransform3D, by motion: CAAnimation?, forKey key: String, spring: LoomSpring?) -> Bool {
+        for layer in self {
+            guard let space = layer.superlayer, let a = (motion ?? LoomPressMotion.still).copy() as? CABasicAnimation else { continue }
             let glass = layer.rustGlassLayer
             let position = glass?.surface?.hostedGlass?.group == nil ? layer.position : CGPoint(x: layer.frame.midX, y: layer.frame.midY)
             let shift = LoomGlassPressGeometry.translation(position: position, center: space.convert(CGPoint(x: frame.midX, y: frame.midY), from: content), offset: CGPoint(x: press.m41, y: press.m42), scaleX: press.m11, scaleY: press.m22)
@@ -112,7 +91,33 @@ extension LoomView {
             (a.isAdditive, a.fillMode, a.isRemovedOnCompletion) = (true, .both, CATransform3DIsIdentity(press))
             layer.add(a, forKey: key)
         }
-        return !shown.isEmpty
+        return !isEmpty
+    }
+}
+
+extension LoomView {
+    @discardableResult
+    func pressRustGlass(_ layers: [CALayer], target: Value?, frame: CGRect, press: CATransform3D?, spring: LoomSpring?) -> Bool {
+        let pane = layers.lazy.compactMap(\.rustGlassLayer).first, rest = CATransform3DIdentity
+        if let pane { followMedia(in: target, on: pane, press: press, spring: spring) }
+        return (pane == nil ? layers + (rustPage?.mediaLayers(in: target, outside: layers) ?? []) : layers).press(frame: frame, in: contentLayer, press ?? rest, by: spring?.press(from: rest, to: rest), forKey: LoomGlassTouch.key, spring: spring)
+    }
+
+    func dimRustLayers(of e: Element, _ on: Bool) {
+        for layer in rustPage?.layers(of: [e])[ObjectIdentifier(e)] ?? [] {
+            let a = CABasicAnimation(keyPath: "opacity")
+            a.duration = LoomPressFeedback.fadeDuration(pressed: on)
+            a.fromValue = layer.presentation()?.opacity ?? layer.opacity
+            a.toValue = on ? layer.opacity * Float(e.style.pressOpacity) : layer.opacity
+            (a.fillMode, a.isRemovedOnCompletion) = (.both, !on)
+            layer.add(a, forKey: "loom.pressDim")
+        }
+    }
+
+    @discardableResult
+    func pressRustLayers(of e: Element, _ press: CATransform3D, by motion: CAAnimation?, forKey key: String, spring: LoomSpring? = .pressScale) -> Bool {
+        guard let shown = rustPage?.layers(of: [e])[ObjectIdentifier(e)] else { return false }
+        return shown.press(frame: rect(of: e), in: contentLayer, press, by: motion, forKey: key, spring: spring)
     }
 
     func followGlassPress(_ glass: Element, press: CATransform3D?, spring: LoomSpring?) {
