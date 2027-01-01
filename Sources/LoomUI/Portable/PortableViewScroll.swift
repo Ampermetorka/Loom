@@ -9,7 +9,6 @@ final class LoomViewScrolling {
     typealias Watched = (link: ElementLink, offset: CGPoint?)
     var watched: [Watched] = []
     var generation = -1
-    var isNotifying = false
     var jumpClockOffset: Double?
 
     deinit {
@@ -207,9 +206,9 @@ public extension LoomView {
             next += 1
             guard let element = scrolling.watched[index].link.element, element.scrollOffset != scrolling.watched[index].offset else { continue }
             scrolling.watched[index].offset = element.scrollOffset
-            let outer = (scrolling.isNotifying, isPlacingMinimalReveal)
-            (scrolling.isNotifying, isPlacingMinimalReveal) = (true, outer.1 || runtime.pageSession?.movedByReveal(element) == true)
-            defer { (scrolling.isNotifying, isPlacingMinimalReveal) = outer }
+            let outer = isPlacingMinimalReveal
+            isPlacingMinimalReveal = outer || runtime.pageSession?.movedByReveal(element) == true
+            defer { isPlacingMinimalReveal = outer }
             notifyScrollObservers(element)
         }
     }

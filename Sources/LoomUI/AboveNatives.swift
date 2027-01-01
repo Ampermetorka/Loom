@@ -6,8 +6,6 @@ extension LoomView: LoomRaisedOwner {
 }
 
 extension LoomView {
-    public func mountedMediaDocument(for _: Element) -> LoomPlatformView? { nil }
-
     func raisedLayerHost(forLift: Bool = false) -> LoomRaisedView {
         if !forLift, let raisedView { return raisedView }
         let v = LoomRaisedView(frame: bounds)

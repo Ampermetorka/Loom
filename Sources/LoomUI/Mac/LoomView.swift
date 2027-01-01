@@ -3072,7 +3072,7 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
         moveScroll(e, by: dy)
     }
 
-    public var isApplyingScroll: Bool { applyingScrollDepth > 0 }
+    var isApplyingScroll: Bool { applyingScrollDepth > 0 }
     private var applyingScrollDepth = 0
     public var scrollAppliedWithinListWindow: Bool { false }
 

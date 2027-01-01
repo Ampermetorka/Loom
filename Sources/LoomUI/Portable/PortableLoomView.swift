@@ -419,7 +419,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var shapesOffMain = true
     public var coalescesListScrollUpdates = true
     var hostRules = LoomView.defaultHostRules { didSet { surface.session.hostRules = hostRules } }
-    weak var scrollContentHost: LoomHostView?
     weak var rowPinSource: LoomView?
     var rowPinFollowers = LoomWeakSet<LoomView>()
     public override var needsLayout: Bool { didSet { if needsLayout { enqueue() } } }

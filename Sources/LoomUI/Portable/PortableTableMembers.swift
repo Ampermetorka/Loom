@@ -3,19 +3,7 @@ import Foundation
 import LoomCore
 
 public extension LoomView {
-    var isApplyingScroll: Bool { scrolling.isNotifying }
-    var scrollAppliedWithinListWindow: Bool { false }
     func isAccessibilityElement() -> Bool { hostAccessibilityIsElement?() ?? !isAccessibilityHidden }
-    func mountedMediaDocument(for scroll: Element) -> LoomHostView? {
-        let host = scrollContentHost ?? LoomHostView(frame: .zero), place = rect(of: scroll)
-        let frame = CGRect(x: place.minX - scroll.scrollOffset.x, y: place.minY - scroll.scrollOffset.y, width: place.width, height: place.height + scroll.maxScrollOffset)
-        if host.frame != frame {
-            host.collectingPlacement = host.subviews.isEmpty && host.frame.size == frame.size
-            host.frame = frame
-        }
-        if host.superview !== self { host.isEventLess = true; addSubview(host); scrollContentHost = host }
-        return host
-    }
 
     var pointerCursor: ((CGPoint) -> String?)? {
         get { surface.pointerCursor }
