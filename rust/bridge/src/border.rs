@@ -1267,26 +1267,6 @@ pub(super) extern "C" fn loom_shader_glyph_plan(
     })
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn loom_shader_program(
-    words: *const u64,
-    count: usize,
-    name: *const u8,
-    length: usize,
-) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || {
-        let named = name.is_null()
-            || lend(name, length, |name| {
-                name.and_then(|name| str::from_utf8(name).ok())
-                    .is_some_and(loom_shader_program::Program::valid_name)
-            });
-        if !named {
-            return crate::bytes(|| None);
-        }
-        lend(words, count, shader::program)
-    })
-}
-
 fn edit<I: Number, O: Number>(
     input: *const I,
     count: usize,
@@ -1836,46 +1816,34 @@ mod tests {
     }
 
     #[test]
-    fn shader_handles_are_typed_and_a_run_is_bounded_before_execution() {
-        const L: u64 = 1 << 32;
-        let words = [
-            3,
-            L,
-            L,
-            L + 1,
-            2 * L + 5,
-            0,
-            L,
-            48,
-            L + 1,
-            L + 2,
-            3,
-            L + 3,
-            13,
-            48,
-            L + 2,
-            0,
-            1,
-        ];
-        let program = |words: *const u64, count| loom_shader_program(words, count, null(), 0);
-        assert_eq!(program(null(), 1).state, REFUSED);
-        for n in 0..words.len() {
-            assert_eq!(program(words.as_ptr(), n).state, REFUSED);
-        }
-        for name in [&b""[..], b"1s", b"a b", &[0xff]] {
-            let refused = loom_shader_program(words.as_ptr(), words.len(), name.as_ptr(), name.len());
-            assert_eq!((refused.state, refused.length), (REFUSED, 0));
-        }
-        let named = loom_shader_program(words.as_ptr(), words.len(), b"s".as_ptr(), 1);
-        assert_eq!((named.state, named.length), (DONE, 0));
-        assert!(free(named.id));
-        let p = program(words.as_ptr(), words.len());
-        assert_eq!((p.state, p.length), (DONE, 0));
+    fn shader_source_validates_portable_blocks_and_refuses_bad_packets() {
         let text = |s: &str| [&[5], &(s.len() as u32).to_le_bytes()[..], s.as_bytes()].concat();
+        let key = |s: &str| [&(s.len() as u32).to_le_bytes()[..], s.as_bytes()].concat();
         let int = |n: u64| [&[3], &n.to_le_bytes()[..]].concat();
         let list = |items: &[Vec<u8>]| {
             [&[6], &(items.len() as u32).to_le_bytes()[..], &items.concat()].concat()
         };
+        let record = |fields: &[(&str, Vec<u8>)]| {
+            let mut body = Vec::new();
+            for (k, v) in fields {
+                body.extend(key(k));
+                body.extend(v);
+            }
+            [&[7], &(fields.len() as u32).to_le_bytes()[..], &body].concat()
+        };
+        let body = list(&[list(&[
+            int(3),
+            list(&[int(13), int(48), list(&[int(0), int(1)])]),
+        ])]);
+        let func = record(&[("p", int(0)), ("l", list(&[])), ("r", int(48)), ("b", body)]);
+        let fill = record(&[
+            ("v", int(1)),
+            ("kind", text("fill")),
+            ("g", list(&[])),
+            ("gv", list(&[])),
+            ("f", list(&[func])),
+        ]);
+        assert_eq!(loom_shader_source(0, null(), 1).state, REFUSED);
         let library = |blocks: &[Vec<u8>]| {
             let input = [b"LPI1".to_vec(), list(&[text("a.loom"), list(blocks)])].concat();
             let answer = loom_shader_source(0, input.as_ptr(), input.len());
@@ -1883,23 +1851,22 @@ mod tests {
             assert!(free(answer.id));
             bytes
         };
-        let block = |id: u64, name: &str| list(&[int(3), int(id), text(name)]);
+        let block = |name: &str, kind: &str, prog: Vec<u8>| {
+            list(&[int(3), text(name), text(kind), prog])
+        };
         let empty = library(&[]);
-        let made = library(&[block(p.id, "s")]);
+        let made = library(&[block("s", "fill", fill.clone())]);
         let line = b"#line 3 \"a.loom\"\n";
         assert!(made[empty.len()..].starts_with(line));
         let source = str::from_utf8(&made[empty.len() + line.len()..]).unwrap();
         assert!(source.starts_with("LOOM_FILL(s)"));
         let given = list(&[int(3), text(source.strip_suffix('\n').unwrap())]);
         assert_eq!(library(&[given]), made);
-        assert_eq!(library(&[block(p.id, "a b"), block(0, "s")]), empty);
-        let source_bytes = bytes(|| Some(made));
-        assert_eq!(source_bytes.state, DONE);
-        assert_eq!(library(&[block(source_bytes.id, "s")]), empty);
-        assert!(free(source_bytes.id));
-        assert!(free(p.id));
-        assert_eq!(library(&[block(p.id, "s")]), empty);
-        assert!(!free(p.id));
+        for bad_name in ["", "1s", "a b"] {
+            assert_eq!(library(&[block(bad_name, "fill", fill.clone())]), empty);
+        }
+        assert_eq!(library(&[block("s", "color", fill)]), empty);
+        assert_eq!(library(&[block("s", "fill", vec![0])]), empty);
     }
 
     #[test]

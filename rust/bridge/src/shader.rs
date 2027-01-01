@@ -1,9 +1,8 @@
 #![forbid(unsafe_code)]
 
-use crate::{LoomBridgeAnswer, bytes, find, keep};
-use loom_shader_program::{Kind, Program, Value};
+use crate::{LoomBridgeAnswer, bytes};
+use loom_shader_program::{Program, Value};
 use std::borrow::Cow;
-use std::sync::{Arc, Mutex, Weak};
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -81,11 +80,34 @@ pub(crate) fn glyph_plan(
     })
 }
 
+fn shader_value<'a>(input: loom_runtime::session::Input<'a>) -> Value<'a> {
+    use loom_runtime::session::Input;
+    match input {
+        Input::Null | Input::Rows(_) => Value::Null,
+        Input::Bool(b) => Value::Bool(b),
+        Input::Int(i) => Value::Int(i),
+        Input::Double(d) => Value::Double(d),
+        Input::Text(s) => Value::String(s),
+        Input::List(items) => Value::List(items.iter().copied().map(shader_value).collect()),
+        Input::Record(fields) => {
+            Value::Record(fields.iter().map(|&(k, v)| (k, shader_value(v))).collect())
+        }
+    }
+}
+
+fn lower_portable(name: &str, kind: &str, value: loom_runtime::session::Input<'_>) -> Option<String> {
+    if !Program::valid_name(name) {
+        return None;
+    }
+    let program = Program::from_value(&shader_value(value)).ok()?;
+    (program.kind.name() == kind).then(|| program.metal_source(name).ok())?
+}
+
 pub(crate) fn metal_source(build: u64, input: &[u8]) -> LoomBridgeAnswer {
     use loom_compiler::shader;
     use loom_runtime::session::{Input, packet};
     bytes(|| {
-        packet::unpacked(input, 1 << 20, |request| {
+        packet::unpacked(input, 2_000_000, |request| {
             let Input::List([Input::Text(file), Input::List(items)]) = request else {
                 return None;
             };
@@ -95,13 +117,9 @@ pub(crate) fn metal_source(build: u64, input: &[u8]) -> LoomBridgeAnswer {
                     Input::List([Input::Int(line), Input::Text(source)]) => {
                         Some(Some((*line, Cow::Borrowed(*source))))
                     }
-                    Input::List([Input::Int(line), Input::Int(program), Input::Text(name)]) => Some(
-                        u64::try_from(*program)
-                            .ok()
-                            .and_then(find::<Shader>)
-                            .and_then(|shader| shader.metal_source(name).ok())
-                            .map(|source| (*line, Cow::Owned(source))),
-                    ),
+                    Input::List([Input::Int(line), Input::Text(name), Input::Text(kind), value]) => {
+                        Some(lower_portable(name, kind, *value).map(|source| (*line, Cow::Owned(source))))
+                    }
                     _ => None,
                 })
                 .collect::<Option<Vec<_>>>()?;
@@ -123,115 +141,10 @@ pub(crate) fn metal_source(build: u64, input: &[u8]) -> LoomBridgeAnswer {
     })
 }
 
-type Shader = Arc<Program>;
-
-const MAX_WORDS: usize = 2 << 20;
-
-struct Words<'a>(&'a [u64]);
-
-impl Words<'_> {
-    fn take(&mut self) -> Option<u64> {
-        let (word, tail) = self.0.split_first()?;
-        self.0 = tail;
-        Some(*word)
-    }
-
-    fn value(&mut self, depth: usize) -> Option<Value<'static>> {
-        if depth > 264 {
-            return None;
-        }
-        let tag = self.take()?;
-        Some(match tag {
-            0..=0xffff_ffff => Value::Int(tag as i64),
-            0x1_0000_0000..=0x1_0010_0000 => {
-                let n = tag as u32 as usize;
-                if n > self.0.len() {
-                    return None;
-                }
-                let mut list = Vec::with_capacity(n.min(1024));
-                for _ in 0..n {
-                    list.push(self.value(depth + 1)?);
-                }
-                Value::List(list)
-            }
-            0x2_0000_0000 => Value::Int(self.take()? as i64),
-            0x2_0000_0001 => Value::Double(f64::from_bits(self.take()?)),
-            0x2_0000_0002 => Value::Bool(false),
-            0x2_0000_0003 => Value::Bool(true),
-            0x2_0000_0004 => Value::Null,
-            0x2_0000_0005 if depth == 1 => Value::Record(vec![
-                ("p", self.value(2)?),
-                ("l", self.value(2)?),
-                ("r", self.value(2)?),
-                ("b", self.value(2)?),
-            ]),
-            _ => return None,
-        })
-    }
-
-    fn program(&mut self) -> Option<Value<'static>> {
-        let name = Kind::ALL.get(usize::try_from(self.take()?).ok()?)?.name();
-        let value = Value::Record(vec![
-            ("v", Value::Int(Program::VERSION)),
-            ("kind", Value::String(name)),
-            ("g", self.value(0)?),
-            ("gv", self.value(0)?),
-            ("f", self.value(0)?),
-        ]);
-        self.0.is_empty().then_some(value)
-    }
-}
-
-struct Entry {
-    words: Box<[u64]>,
-    shader: Weak<Program>,
-}
-
-fn share(words: &[u64], new: Option<Shader>) -> Option<Shader> {
-    static RECENT: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
-    if words.len() > 4096 {
-        return new;
-    }
-    let mut recent = RECENT.lock().unwrap_or_else(|e| e.into_inner());
-    recent.retain(|e| e.shader.strong_count() != 0);
-    for entry in recent.iter().rev() {
-        if entry.words.as_ref() == words
-            && let Some(shader) = entry.shader.upgrade()
-        {
-            return Some(shader);
-        }
-    }
-    new.inspect(|shader| {
-        if recent.len() == 8 {
-            recent.remove(0);
-        }
-        recent.push(Entry {
-            words: words.into(),
-            shader: Arc::downgrade(shader),
-        });
-    })
-}
-
-pub(crate) fn program(words: Option<&[u64]>) -> LoomBridgeAnswer {
-    let Some(words) = words.filter(|w| w.len() <= MAX_WORDS) else {
-        return bytes(|| None);
-    };
-    if let Some(shader) = share(words, None) {
-        return keep(|_| 0, || Some(shader));
-    }
-    let Some(value) = Words(words).program() else {
-        return bytes(|| None);
-    };
-    match Program::from_value(&value) {
-        Ok(program) => keep(|_| 0, || share(words, Some(Arc::new(program)))),
-        Err(reason) => bytes(|| Some(reason.into_bytes())),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::free;
+    use crate::{find, free};
 
     #[test]
     fn glyph_plan_returns_original_indices_after_skipping_empty_paths() {
@@ -278,39 +191,53 @@ mod tests {
     }
 
     #[test]
-    fn identical_live_records_share_code_but_never_own_the_last_reference() {
-        const L: u64 = 1 << 32;
-        let words = [
-            3,
-            L,
-            L,
-            L + 1,
-            2 * L + 5,
-            0,
-            L,
-            48,
-            L + 1,
-            L + 2,
-            3,
-            L + 3,
-            13,
-            48,
-            L + 2,
-            0,
-            22,
-        ];
-        let first = program(Some(&words));
-        let second = program(Some(&words));
-        let a = find::<Shader>(first.id).unwrap();
-        let b = find::<Shader>(second.id).unwrap();
-        assert!(Arc::ptr_eq(a.as_ref(), b.as_ref()));
-        assert!(a.words().is_ok_and(|code| !code.is_empty()));
-        let weak = Arc::downgrade(a.as_ref());
-        drop((a, b));
-        assert!(free(first.id));
-        assert!(weak.upgrade().is_some());
-        assert!(free(second.id));
-        assert!(weak.upgrade().is_none());
+    fn metal_source_validates_and_lowers_portable_programs() {
+        let text = |s: &str| [&[5], &(s.len() as u32).to_le_bytes()[..], s.as_bytes()].concat();
+        let key = |s: &str| [&(s.len() as u32).to_le_bytes()[..], s.as_bytes()].concat();
+        let int = |n: i64| [&[3], &n.to_le_bytes()[..]].concat();
+        let double = |n: f64| [&[4], &n.to_bits().to_le_bytes()[..]].concat();
+        let list = |items: &[Vec<u8>]| {
+            [&[6], &(items.len() as u32).to_le_bytes()[..], &items.concat()].concat()
+        };
+        let record = |fields: &[(&str, Vec<u8>)]| {
+            let mut body = Vec::new();
+            for (k, v) in fields {
+                body.extend(key(k));
+                body.extend(v);
+            }
+            [&[7], &(fields.len() as u32).to_le_bytes()[..], &body].concat()
+        };
+        let body = list(&[list(&[
+            int(3),
+            list(&[int(13), int(48), list(&[int(0), double(1.0)])]),
+        ])]);
+        let func = record(&[("p", int(0)), ("l", list(&[])), ("r", int(48)), ("b", body)]);
+        let fill_program = record(&[
+            ("v", int(1)),
+            ("kind", text("fill")),
+            ("g", list(&[])),
+            ("gv", list(&[])),
+            ("f", list(&[func])),
+        ]);
+        let library = |blocks: &[Vec<u8>]| {
+            let input = [b"LPI1".to_vec(), list(&[text("a.loom"), list(blocks)])].concat();
+            let answer = metal_source(0, &input);
+            let data = find::<Vec<u8>>(answer.id).unwrap().to_vec();
+            assert!(free(answer.id));
+            data
+        };
+        let block = |name: &str, kind: &str, prog: Vec<u8>| {
+            list(&[int(3), text(name), text(kind), prog])
+        };
+        let empty = library(&[]);
+        let made = library(&[block("s", "fill", fill_program.clone())]);
+        let line = b"#line 3 \"a.loom\"\n";
+        assert!(made[empty.len()..].starts_with(line));
+        let emitted = str::from_utf8(&made[empty.len() + line.len()..]).unwrap();
+        assert!(emitted.starts_with("LOOM_FILL(s)"));
+        assert_eq!(library(&[block("a b", "fill", fill_program.clone())]), empty);
+        assert_eq!(library(&[block("s", "color", fill_program)]), empty);
+        assert_eq!(library(&[block("s", "fill", vec![0])]), empty);
     }
 
     #[test]

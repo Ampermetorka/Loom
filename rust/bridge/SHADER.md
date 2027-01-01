@@ -1,21 +1,12 @@
 # Shader programs
 
-LoomCore gives a document program to loom_shader_program, which rejects nonfinite literals. A document shader also gives its name, and a name that can't be a shader function is refused before the program is read. An error message is a bytes answer. Success keeps a checked Program. Swift owns the handle in LoomBridgeObject and shares it between copies. The syntax tree stays in Rust.
+LoomCore passes shader blocks to `loom_shader_source` in a `LoomRustPacket` (`LPI1` framing) containing `[file, blocks]`.
 
-The bridge compares exact words for up to eight recent records of at most 4,096 words each. The index uses weak references. Every live handle keeps the checked code alive. Larger programs reuse their own handle without a second copy of the input.
+Each block is either:
 
-## Program data
+- `[line, source]` for trusted Metal source, or
+- `[line, name, kind, program]` for a portable shader program record (`v`, `kind`, `g`, `gv`, `f`).
 
-Swift extracts version 1 and the kind from the Loom record. It resolves text numbers with Swift's numeric conversions. Remaining fields occupy at most 2,097,152 native u64 words. The first word is the kind index in LoomShaderKind.allCases, followed by g, gv and f. The value tags are
-
-| Word | Value |
-| --- | --- |
-| 0 through 0xffffffff | unsigned immediate integer |
-| 0x100000000 + n | list of n values, with n at most 1,048,576 |
-| 0x200000000 | signed integer bits in the next word |
-| 0x200000001 | binary64 bits in the next word |
-| 0x200000002 or 0x200000003 | false or true |
-| 0x200000004 | null or unsupported value |
-| 0x200000005 | function followed by p, l, r and b |
+For a portable block, Rust checks `Program::valid_name(name)`, validates `program` with `loom_shader_program::Program::from_value` (including rejecting nonfinite literals and checking limits), verifies that `program.kind.name() == kind`, and lowers it with `Program::metal_source(name)`. Invalid portable blocks are omitted.
 
 The Metal answer is UTF-8 bytes, capped at 16 MiB. The portable language lexer limits source to 256 KiB.

@@ -56,4 +56,26 @@ final class ShaderCodeTests: XCTestCase {
             XCTAssertEqual(LoomShaderCode.shaders(in: document.meta), [expected], number)
         }
     }
+
+    func testPortableValidationAndLoweringRunInRust() throws {
+        let source = "shader solid \"\"\"\nLOOM_FILL(solid) {\n    return loom_color(u.args[0]);\n}\n\"\"\"\nMetalView(\"solid\", \"red\")"
+        let doc = try LoomCompiler.compile(source)
+        let original = try XCTUnwrap(LoomShaderCode.shaders(in: doc.meta).first)
+        var tampered = original
+        tampered.source = "LOOM_FILL(solid) { return half4(0, 1, 0, 1); }"
+        let portable = try XCTUnwrap(LoomShaderCode.portable(tampered))
+        XCTAssertEqual(LoomShaderCode.program([portable]), LoomShaderCode.program([original]))
+        var badName = original
+        badName.name = "solid) { } fragment half4 x("
+        XCTAssertNil(LoomShaderCode.portable(badName))
+        var wrongKind = original
+        wrongKind.kind = "color"
+        XCTAssertNil(LoomShaderCode.portable(wrongKind))
+        var missingProgram = original
+        missingProgram.program = nil
+        XCTAssertNil(LoomShaderCode.portable(missingProgram))
+        var badProgram = original
+        badProgram.program = .record(["v": .int(2)])
+        XCTAssertNil(LoomShaderCode.portable(badProgram))
+    }
 }

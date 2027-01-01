@@ -10,7 +10,7 @@ public struct LoomShaderInfo: Equatable {
     public var source: String
     public var line: Int
     public var program: Value?
-    package var checked: LoomShaderProgram?
+    package var isPortable = false
 
     public init(name: String, kind: String, argCount: Int, colorArgs: [Int], source: String, line: Int) {
         (self.name, self.kind, self.argCount, self.colorArgs, self.source, self.line) = (name, kind, argCount, colorArgs, source, line)
@@ -33,15 +33,11 @@ public enum LoomShaderCode {
     public static let curated: Set<String> = ["identity", "grayscale", "tint", "shimmer", "wave", "pixellate", "mosaic", "ripple", "aurora", "meshGradient", "blob", "glow", "noise", "gradient", "atlas", "quad", "scatter"]
     public static let scattered: Set<String> = ["scatter"]
 
-    public static func program(_ info: LoomShaderInfo) -> LoomShaderProgram? {
-        guard let value = info.program, let program = try? LoomShaderProgram(value: value, name: info.name), program.kind.rawValue == info.kind else { return nil }
-        return program
-    }
-
     public static func portable(_ info: LoomShaderInfo) -> LoomShaderInfo? {
-        guard let program = program(info) else { return nil }
+        guard info.program != nil else { return nil }
         var shown = info
-        shown.checked = program
+        shown.isPortable = true
+        guard let bytes = try? metal([shown], file: "", build: false), bytes.count > empty.count else { return nil }
         return shown
     }
 
@@ -53,9 +49,13 @@ public enum LoomShaderCode {
     }
 
     package static func metal(_ shaders: [LoomShaderInfo], file: String, build: Bool) throws -> [UInt8] {
-        let blocks = shaders.map { $0.checked?.block(line: $0.line, name: $0.name) ?? Value.list([.int($0.line), .string($0.source)]) }
+        let blocks = shaders.map {
+            $0.isPortable
+                ? Value.list([.int($0.line), .string($0.name), .string($0.kind), $0.program ?? .null])
+                : Value.list([.int($0.line), .string($0.source)])
+        }
         let input = LoomRustPacket(.list([.string(file), .list(blocks)])).bytes
-        return try withExtendedLifetime(shaders) { try loom_shader_source(build ? 1 : 0, input, input.count).bytes() }
+        return try loom_shader_source(build ? 1 : 0, input, input.count).bytes()
     }
 
     public static func program(_ shaders: [LoomShaderInfo], file: String = "screen.loom") -> String {
@@ -75,5 +75,6 @@ public enum LoomShaderCode {
         return nil
     }
 
-    public static let header = String(program([]).dropLast())
+    private static let empty = (try? metal([], file: "screen.loom", build: false)) ?? []
+    public static let header = String(decoding: empty.dropLast(), as: UTF8.self)
 }
