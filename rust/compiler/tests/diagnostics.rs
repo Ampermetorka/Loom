@@ -1142,3 +1142,17 @@ fn a_misspelled_modifier_with_a_value_is_named_with_its_near_name() {
         assert_eq!(compiled(source).err().unwrap().to_string(), expected, "{source}");
     }
 }
+
+#[test]
+fn a_string_that_swallows_the_next_one_is_reported_where_it_opens() {
+    for (source, at) in [
+        ("VStack {\n  Text(\"Settings)\n  Rect().fill(\"#ff4040\")\n}", (2, 8)),
+        ("VStack {\n  Text(\"a)\n  Text(\"\\(1) is\")\n}", (2, 8)),
+    ] {
+        let error = compiled(source).err().expect(source);
+        assert_eq!((error.message.as_str(), (error.line, error.column)), ("unterminated string", at), "{source}");
+    }
+    for source in ["Text(\"a\nb\") #", "Text(\"a\")#"] {
+        assert_eq!(compiled(source).err().expect(source).message, "unexpected character '#'", "{source}");
+    }
+}

@@ -317,12 +317,16 @@ impl<'a> Lexer<'a> {
     }
 
     pub(crate) fn read_tokens(&mut self, document: bool) -> Result<Vec<Token>, CompileError> {
-        let mut produced = Vec::with_capacity(self.source.len() / 3 + 1);
+        let mut produced: Vec<Token> = Vec::with_capacity(self.source.len() / 3 + 1);
         loop {
             let token = match self.token() {
                 Ok(token) => token,
                 Err(error) if document && !self.spanning_strings.is_empty() => {
                     let end = Location { line: self.line, column: self.col, offset: self.u16 };
+                    let opened = produced
+                        .last()
+                        .filter(|t| t.end == end.offset && matches!(t.kind, TokenKind::String(_)))
+                        .and_then(|t| self.spanning_strings.last().filter(|s| s.offset == t.loc.offset).copied());
                     produced.push(Token::new(TokenKind::Eof, end, end.offset));
                     let mut parser = crate::Parser::new(produced, false);
                     if let Err(failure) = parser.file(false)
@@ -339,7 +343,7 @@ impl<'a> Lexer<'a> {
                         }
                         return Err(failure);
                     }
-                    return Err(error);
+                    return Err(opened.map_or(error, |at| self.error("unterminated string".into(), at)));
                 }
                 Err(error) => return Err(error),
             };
@@ -397,7 +401,7 @@ impl<'a> Lexer<'a> {
         }
         (self.i, self.line, self.col, self.u16) = start;
         self.one_line_strings = true;
-        let mut produced = Vec::with_capacity(self.source.len() / 3 + 1);
+        let mut produced: Vec<Token> = Vec::with_capacity(self.source.len() / 3 + 1);
         let mut errors = Vec::new();
         loop {
             let c = self.skip_trivia(|_| {});
