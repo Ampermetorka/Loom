@@ -130,7 +130,9 @@ pub fn cut_pie(
         if total > 0.0 && share > 0.0 {
             let fraction = share / total;
             let (start_angle, end_angle) = (angle, angle + fraction * PI * 2.0);
-            let percent = (fraction * 100.0).round() as i64;
+            let scaled = share * 100.0;
+            let percent = if scaled.is_finite() { scaled / total } else { fraction * 100.0 };
+            let percent = percent.round() as i64;
             output[written] = PieSlice { series, sum, fraction, start_angle, end_angle, percent };
             angle = end_angle;
             written += 1;

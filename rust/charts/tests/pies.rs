@@ -72,6 +72,19 @@ fn a_zoomed_pie_shows_the_day_it_was_opened_on() {
 }
 
 #[test]
+fn a_day_opened_as_a_pie_keeps_the_percentages_of_its_tooltip() {
+    for (a, b, expected) in [
+        (29.0, 171.0, [15, 86]),
+        (57.0, 143.0, [29, 72]),
+        (28.999, 171.001, [14, 86]),
+        (1e307, 3e307, [25, 75]),
+    ] {
+        let day = data(&[1.0], &[&[a], &[b]]);
+        assert_eq!(percents(&pie_slices(&day, &[true, true], None, WHOLE, Some(0))), expected);
+    }
+}
+
+#[test]
 fn sums_that_leave_the_numbers_keep_their_shares() {
     let pair = pie_slices(&data(&[0.0], &[&[1e308], &[1e308]]), &[true, true], None, WHOLE, None);
     assert_eq!(percents(&pair), [50, 50]);
