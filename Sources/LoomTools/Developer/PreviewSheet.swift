@@ -25,7 +25,7 @@ extension LoomAgentTools {
         let skins = previewSkins?() ?? LoomHostProfile.current.previewSkins.mapValues { load in
             { LoomPreviewSkin(prelude: try load().prelude ?? "") { $0 } }
         }
-        let file = id.flatMap { (host as? LoomDirectoryHost)?.screenURL($0) }
+        let file = id.flatMap(host.screenURL)
         let candidates = try LoomPreviewSheet.candidates(variants, source: source, file: file, skins: Array(skins.keys))
         var loaded = [String: LoomPreviewSkin](), documents = [String: [String: Document]]()
         return try LoomPreviewSheet.render(candidates) { candidate in

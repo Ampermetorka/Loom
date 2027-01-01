@@ -3,36 +3,6 @@ import LoomCompiler
 import LoomCore
 @_spi(LoomTools) import LoomUI
 
-public protocol LoomReadingHost: AnyObject {
-    var context: LoomUIContext { get }
-    var prelude: String? { get }
-    var vocabulary: LoomDocs.HostVocabulary { get }
-    func screens() -> [(id: String, origin: String)]
-    func source(of id: String) -> String?
-    func bundledDocument(of id: String) -> Document?
-    func moduleContext(for id: String?, useCurrentSource: Bool) -> (resolver: LoomModuleResolver?, sourceID: String?)
-    func components() -> String
-    func strings(matching query: String, limit: Int) -> [(key: String, value: String)]
-    var libraries: LoomLibraries { get }
-    var overrideLibraries: LoomLibraries { get }
-    var overrideTrust: LoomTrust { get }
-    func changeRefusal(id: String) -> String?
-    func draft(of id: String) -> String?
-    func moduleImporters(of id: String) -> [String]?
-    func checkModule(id: String, source: String) -> [String: Any]
-}
-
-extension LoomReadingHost {
-    public var libraries: LoomLibraries { context.libraries }
-    public var overrideLibraries: LoomLibraries { libraries.refusingSensitive() }
-    public var overrideTrust: LoomTrust { .user }
-    public func changeRefusal(id: String) -> String? { nil }
-    public func draft(of id: String) -> String? { nil }
-    public func moduleContext(for id: String?, useCurrentSource: Bool) -> (resolver: LoomModuleResolver?, sourceID: String?) { (nil, nil) }
-    public func moduleImporters(of id: String) -> [String]? { nil }
-    public func checkModule(id: String, source: String) -> [String: Any] { ["errors": [["line": 0, "column": 0, "message": "this host can't change modules"]]] }
-}
-
 public struct LoomToolSpec {
     public let name: String
     public let description: String
@@ -83,10 +53,10 @@ public struct LoomToolSpec {
 }
 
 public class LoomReadingTools {
-    private let host: LoomReadingHost
+    private let host: LoomReadingDirectoryHost
     let contracts: Set<String>
 
-    init(reading host: LoomReadingHost, contracts: Set<String> = LoomHostProfile.current.contractNames) {
+    init(reading host: LoomReadingDirectoryHost, contracts: Set<String> = LoomHostProfile.current.contractNames) {
         self.host = host
         self.contracts = contracts
     }
@@ -190,7 +160,7 @@ public class LoomReadingTools {
         return id
     }
 
-    static func docsText(_ topic: String, host: LoomReadingHost) -> String? {
+    static func docsText(_ topic: String, host: LoomReadingDirectoryHost) -> String? {
         LoomDocs.answer(topic, prelude: host.prelude, components: host.components(), host: host.vocabulary, libraries: host.libraries)
     }
 

@@ -4,12 +4,12 @@
 use super::{
     decoders::is_valid_screen_id,
     policy::{Candidate, MAX_OVERRIDES, Outcome, ReconciliationPolicy, SOURCE_UNAVAILABLE},
-    record::{MAX_REASON, OverrideRecord, State, bounded, sha256_hex},
-    rules::is_template,
+    record::{MAX_REASON, OverrideRecord, State, bounded, sha256_hex, sha256_text},
+    rules::{is_template, screen_id_of_file},
     signing::OverrideError,
     storage::Folder,
 };
-use std::{fs, path::PathBuf};
+use std::{collections::BTreeMap, fs, path::PathBuf};
 
 /// The answer for a change, or the merged source that has to pass the checks first.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,21 +27,48 @@ impl Folder {
         self.directory.as_ref().map(|directory| directory.join(format!("{id}.loom")))
     }
 
-    /// The changed screens in the folder, sorted, at most 64.
-    pub fn override_ids(&self) -> Vec<String> {
-        let Some(entries) = self.directory.as_ref().and_then(|directory| fs::read_dir(directory).ok()) else {
-            return Vec::new();
-        };
-        let mut ids: Vec<String> = entries
-            .flatten()
-            .filter_map(|entry| entry.file_name().into_string().ok())
+    fn names(&self) -> Vec<String> {
+        let entries = self.directory.as_ref().and_then(|directory| fs::read_dir(directory).ok());
+        let mut names: Vec<String> =
+            entries.into_iter().flatten().flatten().filter_map(|entry| entry.file_name().into_string().ok()).collect();
+        names.sort();
+        names
+    }
+
+    /// The changed screens in the folder, sorted.
+    pub fn changed_ids(&self) -> Vec<String> {
+        let mut ids: Vec<String> = self
+            .names()
+            .iter()
             .filter(|name| !is_template(name))
-            .filter_map(|name| name.strip_suffix(".loom").map(str::to_owned))
+            .filter_map(|name| name.strip_suffix(".loom"))
             .filter(|id| is_valid_screen_id(id))
+            .map(str::to_owned)
             .collect();
         ids.sort();
+        ids
+    }
+
+    /// The changed screens that follow an update, at most 64.
+    pub fn override_ids(&self) -> Vec<String> {
+        let mut ids = self.changed_ids();
         ids.truncate(MAX_OVERRIDES);
         ids
+    }
+
+    /// The files that belong to a screen or to the components, and one hash for each of these over all its files.
+    pub fn stamps(&self) -> (Vec<String>, BTreeMap<String, String>) {
+        let (mut files, mut stamps) = (Vec::new(), BTreeMap::<String, String>::new());
+        for name in self.names() {
+            let Some(id) = screen_id_of_file(&name) else { continue };
+            let Some(data) = self.directory.as_ref().and_then(|directory| fs::read(directory.join(&name)).ok()) else {
+                continue;
+            };
+            let stamp = stamps.entry(id).or_default();
+            *stamp = sha256_text(&format!("{stamp}{name}\n{}", sha256_hex(&data)));
+            files.push(name);
+        }
+        (files, stamps)
     }
 
     fn policy(&self, id: &str, data: &[u8]) -> ReconciliationPolicy {

@@ -100,6 +100,9 @@ final class PortableAgentToolsTests: XCTestCase {
                                             context: { LoomUIContext(theme: .light, localize: { $0 }) }, strings: { [:] })
         XCTAssertEqual(host.source(of: "shop.empty"), "Text(\"Nothing here\")\n")
         XCTAssertEqual(host.screens().map(\.origin), ["override, not used", "override, not used"])
+        let rows = (100 ..< 170).map { "row.\($0)" }
+        for row in rows { try Data("Text(1)".utf8).write(to: overrides.appendingPathComponent("\(row).loom")) }
+        XCTAssertEqual(host.screens().map(\.id).filter { $0.hasPrefix("row.") }, rows, "more than the 64 that follow an update")
         #endif
     }
 

@@ -281,7 +281,6 @@ fn run(script: &[Step], root: &Path) -> Vec<String> {
                     State::Current,
                 )
                 .map_err(|e| e.to_string())),
-            "binary" => ok(resolver.write_override_binary(id, &[1])),
             "raw" => {
                 let hexed = get("hex").unwrap();
                 let bytes: Vec<u8> = (0..hexed.len() / 2)

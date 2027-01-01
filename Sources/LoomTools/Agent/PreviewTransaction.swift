@@ -25,7 +25,7 @@ extension LoomAgentTools {
         let candidate = try compile(after, id: id, useCurrentSource: false)
         old.symbols?.assignRootFile(id + ".loom")
         candidate.symbols?.assignRootFile(id + ".loom")
-        let file = (host as? LoomDirectoryHost)?.screenURL(id)
+        let file = host.screenURL(id)
         let scenario = try file.map { try LoomScenarioFile.load(beside: $0).resolve(nil) } ?? LoomScenario()
         let registry = host.overrideLibraries
         let tools = LoomDeveloperTools(trust: host.overrideTrust)

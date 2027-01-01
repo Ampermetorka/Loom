@@ -136,8 +136,8 @@ final class ModuleOverrideTests: XCTestCase {
         XCTAssertEqual(catalog.moduleIDs, ["locked.parts", "news.list", "news.post", "vault.parts"])
         XCTAssertEqual(catalog.closure(of: "news.home"), ["news.list", "news.post"])
         XCTAssertEqual(catalog.importers(of: "news.post"), ["news.home"])
-        XCTAssertEqual(LoomScreenResolver.moduleDependents(["news.post"], among: ["news.home", "vault"]), ["news.home"])
-        XCTAssertEqual(LoomScreenResolver.moduleDependents(["news.home"], among: ["news.home", "vault"]), [])
+        XCTAssertEqual(LoomSourceCatalog.moduleDependents(["news.post"], among: ["news.home", "vault"], catalog: LoomScreenResolver.sources), ["news.home"])
+        XCTAssertEqual(LoomSourceCatalog.moduleDependents(["news.home"], among: ["news.home", "vault"], catalog: LoomScreenResolver.sources), [])
         XCTAssertEqual(LoomSourceCatalog.localImports(in: "import parts from \"./parts.loom\"\nimport \"./a.loom\"\nimport ui\nimport \"./x/y.loom\"\nText(\"import \\\"./no.loom\\\"\")"), ["parts", "a"])
     }
 
@@ -211,7 +211,7 @@ final class ModuleOverrideTests: XCTestCase {
 
         XCTAssertEqual(try importedText(), custom)
         let waiting = try XCTUnwrap(resolver.record(id: "news.post")).json.merging(["state": "pending"]) { $1 }
-        let recordURL = resolver.recordURL(id: "news.post"), data = try JSONSerialization.data(withJSONObject: waiting, options: [.sortedKeys])
+        let recordURL = try XCTUnwrap(resolver.directory).appendingPathComponent("news.post.loom.record"), data = try JSONSerialization.data(withJSONObject: waiting, options: [.sortedKeys])
         try data.write(to: recordURL)
         if let signature = resolver.signer?.signature(fileName: recordURL.lastPathComponent, data: data) {
             try LoomOverrideSigner.encode(signature).write(to: LoomScreenResolver.signatureURL(recordURL))

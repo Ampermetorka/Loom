@@ -236,6 +236,27 @@ final class OverrideWatcherTests: XCTestCase {
         withExtendedLifetime(subscription) {}
     }
 
+    func testAReloadOutrunsAPageThatIsStillBeingPrepared() {
+        let watcher = LoomOverrideWatcher.shared(directory)
+        let started = DispatchSemaphore(value: 0), finish = DispatchSemaphore(value: 0)
+        var pages = ["third", "first"], shown: [String] = []
+        let subscription = watcher.observe(id: "demo.screen", prepare: { () -> String in
+            if Thread.isMainThread { return "second" }
+            started.signal()
+            finish.wait()
+            return pages.removeLast()
+        }, apply: { shown.append($0) })
+        watcher.notify(["demo.screen"])
+        started.wait()
+        watcher.reloadAll()
+        finish.signal()
+        finish.signal()
+        watcher.notify(["demo.screen"])
+        wait { shown.count > 1 }
+        XCTAssertEqual(shown, ["second", "third"])
+        withExtendedLifetime(subscription) {}
+    }
+
     func testAReleasedSubscriptionStopsListening() throws {
         let watcher = LoomOverrideWatcher.shared(directory)
         watcher.coalescing = 10
@@ -245,15 +266,5 @@ final class OverrideWatcherTests: XCTestCase {
         subscription = nil
         XCTAssertNil(subscription)
         XCTAssertEqual(watcher.subscriberCount, 0)
-    }
-
-    func testOnlyScreenFilesCount() {
-        XCTAssertEqual(LoomOverrideWatcher.screenId(ofFile: "a.b.loom"), "a.b")
-        XCTAssertEqual(LoomOverrideWatcher.screenId(ofFile: "a.b.loomb"), "a.b")
-        XCTAssertEqual(LoomOverrideWatcher.screenId(ofFile: "a.b.loom.sig"), "a.b")
-        XCTAssertNil(LoomOverrideWatcher.screenId(ofFile: "a.b.default.loom"))
-        XCTAssertNil(LoomOverrideWatcher.screenId(ofFile: "a.b.default.loom.sig"))
-        XCTAssertNil(LoomOverrideWatcher.screenId(ofFile: ".a.b.loom.swp"))
-        XCTAssertNil(LoomOverrideWatcher.screenId(ofFile: "notes.txt"))
     }
 }

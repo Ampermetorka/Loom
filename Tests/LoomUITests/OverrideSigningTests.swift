@@ -96,7 +96,6 @@ final class OverrideSigningTests: XCTestCase {
         let url = dir.appendingPathComponent("a.loomb")
         let strict = LoomScreenResolver(directory: dir, prelude: nil, signer: signingKey, requireSignatures: true)
         let permissive = LoomScreenResolver(directory: dir, prelude: nil)
-        XCTAssertThrowsError(try strict.writeOverride(id: "a", binary: binary))
         try binary.write(to: url)
         let signature = try XCTUnwrap(signingKey.signature(fileName: url.lastPathComponent, data: binary))
         try LoomOverrideSigner.encode(signature).write(to: LoomScreenResolver.signatureURL(url))

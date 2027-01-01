@@ -1,18 +1,6 @@
 import Foundation
 import LoomCore
 
-public struct LoomOverrideBase: Equatable {
-    public var flavour: String
-    public var build: String
-    public var revision: Int64
-    public var abi: String
-    public var screen: String
-
-    public var json: [String: Any] {
-        ["flavour": flavour, "build": build, "revision": NSNumber(value: revision), "abi": abi, "screen": screen]
-    }
-}
-
 public struct LoomOverrideVersioning {
     public var flavour: String
     public var build: String
@@ -30,8 +18,8 @@ public struct LoomOverrideVersioning {
         self.screen = screen
     }
 
-    public func base(id: String) -> LoomOverrideBase {
-        LoomOverrideBase(flavour: flavour, build: build, revision: revision(), abi: abi, screen: screen(id))
+    public func base(id: String) -> [String: Any] {
+        ["flavour": flavour, "build": build, "revision": NSNumber(value: revision()), "abi": abi, "screen": screen(id)]
     }
 }
 
@@ -44,8 +32,6 @@ public struct LoomOverrideRecord {
 
         public var isActive: Bool { self == .current || self == .reapplied }
     }
-
-    public static let fileExtension = "record"
 
     public let json: [String: Any]
     public let report: [String: Any]

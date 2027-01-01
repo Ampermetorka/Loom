@@ -46,13 +46,6 @@ final class OverrideVersioningTests: XCTestCase {
         XCTAssertEqual(LoomOverrideSigner { [key] in key }.verify(fileName: "s.loom", data: Data(), sidecar: sidecar), .mismatch)
     }
 
-    func testWatcherMapsRecordFilesToTheirScreen() {
-        XCTAssertEqual(LoomOverrideWatcher.screenId(ofFile: "main.split.loom.record"), "main.split")
-        XCTAssertEqual(LoomOverrideWatcher.screenId(ofFile: "main.split.loom.record.sig"), "main.split")
-        XCTAssertEqual(LoomOverrideWatcher.screenId(ofFile: "main.split.loom"), "main.split")
-        XCTAssertNil(LoomOverrideWatcher.screenId(ofFile: "main.split.record"))
-    }
-
     func testAgentWriteReloadsWithBaselineImportsAndHonoursSignedSibling() throws {
         let dir = tempDir()
         let screens = tempDir()

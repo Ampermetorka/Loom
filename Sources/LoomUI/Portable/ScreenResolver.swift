@@ -77,10 +77,6 @@ public struct LoomScreenResolver {
             isLocked(id) || isProtected(id) || LoomScreenResolver.lockedScreen?(id) == true
         }
 
-        public func prelude(for id: String, base: String) -> String? {
-            takesOnlyProtectedComponents(id) ? protectedPrelude : base
-        }
-
         func preludeText(for id: String) -> (text: LoomPreludeText, protected: Bool)? {
             if takesOnlyProtectedComponents(id) { return protectedPreludeText.map { ($0, true) } }
             return preludeText.map { ($0, false) }
@@ -168,14 +164,14 @@ public struct LoomScreenResolver {
 
     public static func signatureURL(_ url: URL) -> URL { url.appendingPathExtension("sig") }
 
-    public func signature(of url: URL, data: Data) -> LoomOverrideSignature {
+    public func signature(of url: URL) -> LoomOverrideSignature {
+        guard let data = try? Data(contentsOf: url) else { return .unsigned }
         let answer = try? edit("signature", id: LoomOverrideHistory.componentsID, ["path": url.path, "data": data.base64EncodedString()])
         return (answer?["signature"] as? String).flatMap(LoomOverrideSignature.init) ?? .mismatch
     }
 
-    public func signature(of url: URL) -> LoomOverrideSignature {
-        guard let data = try? Data(contentsOf: url) else { return .unsigned }
-        return signature(of: url, data: data)
+    package func changedIDs() -> [String] {
+        (try? edit("changed", id: LoomOverrideHistory.componentsID, signs: false))?["ids"] as? [String] ?? []
     }
 
     public func rejection(of url: URL, data: Data) -> String? {
@@ -201,13 +197,9 @@ public struct LoomScreenResolver {
         overrideTrust != .app && LoomScreenResolver.versioning != nil
     }
 
-    public func currentBase(id: String) -> LoomOverrideBase? {
+    public func currentBase(id: String) -> [String: Any]? {
         guard overrideTrust != .app else { return nil }
         return LoomScreenResolver.versioning?.base(id: id)
-    }
-
-    public func recordURL(id: String) -> URL {
-        (directory ?? URL(fileURLWithPath: "/nonexistent")).appendingPathComponent("\(id).loom.\(LoomOverrideRecord.fileExtension)")
     }
 
     public func record(id: String) -> LoomOverrideRecord? {
@@ -251,10 +243,6 @@ public struct LoomScreenResolver {
             return "\(id) takes only the protected components of an official skin"
         }
         return nil
-    }
-
-    public func writeOverride(id: String, binary: Data) throws {
-        throw LoomOverrideError("only .loom source files are accepted")
     }
 
     public func removeOverride(id: String) throws {

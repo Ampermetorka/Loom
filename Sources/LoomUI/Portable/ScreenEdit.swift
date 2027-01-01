@@ -9,7 +9,7 @@ extension LoomScreenResolver {
         let screen: [String: Any?] = [
             "op": op, "folder": directory?.path, "signed": requireSignatures, "now": Date().timeIntervalSince1970,
             "id": isComponents ? nil : id, "components": isComponents, "locked": !isComponents && isLocked(id),
-            "base": isComponents ? nil : currentBase(id: id)?.json, "key": signs ? signer?.signingKey?.base64EncodedString() : nil,
+            "base": isComponents ? nil : currentBase(id: id), "key": signs ? signer?.signingKey?.base64EncodedString() : nil,
         ]
         return try Self.answer(screen.merging(fields) { $1 })
     }

@@ -100,7 +100,7 @@ extension LoomAgentTools {
             if live && target == nil { throw LoomToolError("Live capture needs an unlocked, visible Debug screen and recording enabled") }
             guard let source = host.source(of: id) else { throw LoomToolError("Missing screen") }
             let document = try target?.runtime.document ?? compile(source, id: id, useCurrentSource: true)
-            let file = (host as? LoomDirectoryHost)?.screenURL(id)
+            let file = host.screenURL(id)
             let scenario = try live ? LoomScenario() : file.map { try LoomScenarioFile.load(beside: $0).resolve(args["scenario"] as? String) } ?? LoomScenario()
             let context = LoomUIContext(theme: target?.theme ?? host.context.theme, localize: host.context.localize)
             let trace = try LoomRecording(document: document, context: context, registry: host.overrideLibraries, trust: host.overrideTrust,

@@ -13,7 +13,6 @@ use crate::{
         decoders::is_valid_screen_id,
         history::{COMPONENTS_ID, summary},
         record::{MAX_REASON, bounded},
-        rules::is_template,
     },
     protocol::{Fields, object},
 };
@@ -23,7 +22,6 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-const MAX_OVERRIDES: usize = 64;
 const MAX_REPORTED_TEXT: usize = 64 * 1024;
 
 fn reported_text(text: &str) -> Value {
@@ -403,32 +401,6 @@ impl Host {
         object([("tracked", Value::Bool(false))])
     }
 
-    fn override_ids(&self) -> Vec<String> {
-        let Ok(entries) = std::fs::read_dir(&self.overrides) else {
-            return Vec::new();
-        };
-        let mut ids = entries
-            .flatten()
-            .filter_map(|entry| entry.file_name().into_string().ok())
-            .filter(|name| {
-                name.ends_with(".loom") && !is_template(name) && name != "components.loom"
-            })
-            .map(|name| name[..name.len() - ".loom".len()].to_owned())
-            .filter(|id| is_valid_screen_id(id))
-            .collect::<Vec<_>>();
-        ids.sort();
-        ids.truncate(MAX_OVERRIDES);
-        ids
-    }
-
-    fn records(&self) -> Vec<crate::overrides::OverrideRecord> {
-        let folder = self.store().folder;
-        self.override_ids()
-            .iter()
-            .filter_map(|id| folder.record(id))
-            .collect()
-    }
-
     /// `loom_pending_changes`: the changes that could not follow a newer screen; `failed` and `retry` move one on.
     pub(super) fn pending(&self, args: &Value) -> Result<Value> {
         let folder = self.store().folder;
@@ -465,7 +437,7 @@ impl Host {
             record.updated = now();
             folder.write_record(&record).map_err(failure)?;
         }
-        let changes = self
+        let changes = folder
             .records()
             .into_iter()
             .filter(|record| !record.state.is_active())

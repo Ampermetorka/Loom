@@ -3,7 +3,7 @@ import LoomCompiler
 import LoomCore
 @_spi(LoomTools) import LoomUI
 
-public class LoomEditingDirectoryHost: LoomReadingDirectoryHost, LoomEditingHost {
+public class LoomEditingDirectoryHost: LoomReadingDirectoryHost {
     public func writeDraft(id: String, source: String) -> Bool { false }
 
     private func edit(_ op: String, id: String, _ fields: [String: Any?] = [:], signs: Bool = true) throws -> [String: Any] {

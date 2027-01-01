@@ -4,14 +4,11 @@ import LoomCore
 import XCTest
 
 final class OverrideCatalogPortableTests: XCTestCase {
-    func testScreenIDAndOverrideFileRules() {
+    func testScreenIDRules() {
         XCTAssertTrue(LoomScreenID.isValid("news.home"))
         XCTAssertFalse(LoomScreenID.isValid("../news"))
         XCTAssertFalse(LoomScreenID.isValid("components"))
-        XCTAssertEqual(LoomOverrideFileRules.screenId(ofFile: "news.home.loom"), "news.home")
-        XCTAssertEqual(LoomOverrideFileRules.screenId(ofFile: "news.home.loom.record.sig"), "news.home")
-        XCTAssertNil(LoomOverrideFileRules.screenId(ofFile: "news.home.default.loom"))
-        XCTAssertEqual(LoomOverrideFileRules.defaultCoalescing, 0.15)
+        XCTAssertEqual(["news.default.loom", "news.default.loom.sig", "news.loom"].map(LoomOverrideWatcher.isTemplate), [true, true, false])
     }
 
     func testLocalImportGraphAndSensitivityRules() {

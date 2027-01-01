@@ -11,7 +11,6 @@ pub mod module_catalog;
 pub mod module_overrides;
 pub mod reconciler;
 pub mod resolver;
-pub mod watcher_policy;
 
 pub use loom_compiler::changes::*;
 pub use loom_compiler_host::LoomCompiler;

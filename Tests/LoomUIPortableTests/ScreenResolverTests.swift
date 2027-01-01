@@ -128,12 +128,12 @@ final class ScreenResolverTests: XCTestCase {
         XCTAssertNil(resolver.activeOverrideSource(id: "news"))
         screen = "1"
         let waiting = record.json.merging(["state": "pending"]) { $1 }
-        let url = resolver.recordURL(id: "news"), data = try JSONSerialization.data(withJSONObject: waiting, options: [.sortedKeys])
+        let url = overrides.appendingPathComponent("news.loom.record"), data = try JSONSerialization.data(withJSONObject: waiting, options: [.sortedKeys])
         try data.write(to: url)
         let signature = try XCTUnwrap(resolver.signer?.signature(fileName: url.lastPathComponent, data: data))
         try LoomOverrideSigner.encode(signature).write(to: LoomScreenResolver.signatureURL(url))
         XCTAssertEqual(try origin(resolver), .rejectedOverride(change, "outdated: the change is waiting to be redone (pending)"))
-        try FileManager.default.removeItem(at: resolver.recordURL(id: "news"))
+        try FileManager.default.removeItem(at: url)
         XCTAssertEqual(try origin(resolver), .rejectedOverride(change, "outdated: the change has no version record, so its base is unknown"))
         XCTAssertFalse(LoomScreenResolver.isOutdated(.rejectedOverride(change, "not signed")))
     }
@@ -187,8 +187,9 @@ final class ScreenResolverTests: XCTestCase {
         let skin = LoomScreenResolver.Skin(prelude: "a", protectedPrelude: "b", source: source, isLocked: { _ in false }, isProtected: { $0 == "news" },
                                            replacement: { _ in replacement }, failed: { _ in false }, official: true)
         LoomScreenResolver.activeSkin = { skin }
-        XCTAssertEqual(skin.prelude(for: "news", base: "a"), "b")
-        XCTAssertEqual(skin.prelude(for: "chat", base: "a"), "a")
+        XCTAssertTrue(skin.takesOnlyProtectedComponents("news"))
+        XCTAssertFalse(skin.takesOnlyProtectedComponents("chat"))
+        XCTAssertEqual(["news", "chat"].map { skin.preludeText(for: $0)?.text.text }, ["b", "a"])
         XCTAssertEqual(try origin(resolver()), .bundled)
         XCTAssertEqual(prelude.asked, ["news"])
         XCTAssertTrue(LoomScreenOrigin.userPrelude(source).isOfficialSkin)
@@ -245,7 +246,7 @@ final class ScreenResolverTests: XCTestCase {
         guard case .rejectedOverride(module, _) = rejected else { return XCTFail("\(rejected)") }
         try changeRow(nil, at: 3000, resolver)
         XCTAssertEqual(resolver.resolve(id: "news", bundled: bundled).1, .bundled)
-        XCTAssertEqual(LoomScreenResolver.moduleDependents(["row"], among: ["news", "chat"]), ["news"])
+        XCTAssertEqual(LoomSourceCatalog.moduleDependents(["row"], among: ["news", "chat"], catalog: LoomScreenResolver.sources), ["news"])
     }
 
     func testAModuleIsCheckedWithTheScreensThatImportIt() throws {

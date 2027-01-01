@@ -262,9 +262,17 @@ impl<'a> Edit<'a> {
         Ok(object(vec![("records", Value::list(records))]))
     }
 
-    fn ids(&self) -> Reply {
-        let ids = self.folder().override_ids().iter().map(|id| Value::string(id)).collect();
+    fn ids(ids: &[String]) -> Reply {
+        let ids = ids.iter().map(|id| Value::string(id)).collect();
         Ok(object(vec![("ids", Value::list(ids))]))
+    }
+
+    /// What the folder holds now: two answers differ for a screen when any of its files does.
+    fn scan(&self) -> Reply {
+        let (files, stamps) = self.folder().stamps();
+        let screens = Record::from_pairs(stamps.iter().map(|(id, stamp)| (id.as_str().into(), Value::string(stamp))));
+        let files = files.iter().map(|name| Value::string(name)).collect();
+        Ok(object(vec![("files", Value::list(files)), ("screens", Value::Record(screens))]))
     }
 
     fn stale(&self) -> Reply {
@@ -340,7 +348,9 @@ impl<'a> Edit<'a> {
             }
             "record" => self.record(),
             "records" => self.records(),
-            "ids" => self.ids(),
+            "ids" => Self::ids(&self.folder().override_ids()),
+            "changed" => Self::ids(&self.folder().changed_ids()),
+            "scan" => self.scan(),
             "stale" => self.stale(),
             "history" => self.history(),
             "diff" => {

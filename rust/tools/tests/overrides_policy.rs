@@ -1,12 +1,10 @@
-//! Ports of `OverrideReconciliationPolicyTests` and `OverrideWatcherPolicyTests`.
+//! Port of `OverrideReconciliationPolicyTests`.
 
 use loom_tools::overrides::{
     Base, OverrideRecord, State, merge,
     policy::{Candidate, Outcome, ReconciliationPolicy, SOURCE_UNAVAILABLE},
     record::sha256_text,
-    watcher_policy::{RevisionTracker, SnapshotTracker},
 };
-use std::collections::{BTreeMap, BTreeSet};
 
 fn base() -> Base {
     Base {
@@ -20,10 +18,6 @@ fn base() -> Base {
 
 const OLD: &str = "a\nb\nc";
 const TEXT: &str = "A\nb\nc";
-
-fn set(items: &[&str]) -> BTreeSet<String> {
-    items.iter().map(|item| item.to_string()).collect()
-}
 
 #[test]
 fn matching_record_and_changed_source() {
@@ -96,42 +90,5 @@ fn merge_requires_verified_base() {
     assert_eq!(
         mismatch.candidate(TEXT, OLD),
         Candidate::Pending("the change's base is unknown, so it can't be merged".into())
-    );
-}
-
-#[test]
-fn revision_tracks_reloads_and_rejects_stale_versions() {
-    let mut tracker = RevisionTracker::new();
-    let initial = tracker.current();
-    assert!(tracker.is_latest(initial));
-    tracker.reload();
-    assert!(!tracker.is_latest(initial));
-    assert!(tracker.is_latest(tracker.current()));
-    let mut wrapping = RevisionTracker::default();
-    for _ in 0..3 {
-        wrapping.reload();
-    }
-    assert_eq!(wrapping.current(), 3);
-}
-
-#[test]
-fn snapshot_diffs_changed_screens_and_filters_components_warm() {
-    let files =
-        |name: &str, text: &str| BTreeMap::from([(name.to_owned(), text.as_bytes().to_vec())]);
-    let mut tracker = SnapshotTracker::new();
-    let first = files("screen.loom", "one");
-    assert_eq!(tracker.changed(first.clone()), set(&["screen"]));
-    assert!(tracker.changed(first).is_empty());
-    assert_eq!(
-        tracker.changed(files("screen.loom", "two")),
-        set(&["screen"])
-    );
-    assert_eq!(
-        tracker.changed(files("components.loom", "one")),
-        set(&["screen", "components"])
-    );
-    assert_eq!(
-        SnapshotTracker::warm_ids(&set(&["screen", "components"])),
-        set(&["screen"])
     );
 }

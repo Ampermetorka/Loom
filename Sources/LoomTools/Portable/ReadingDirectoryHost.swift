@@ -3,7 +3,7 @@ import LoomCompiler
 import LoomCore
 import LoomUI
 
-public class LoomReadingDirectoryHost: LoomReadingHost {
+public class LoomReadingDirectoryHost {
     public let resolver: LoomScreenResolver
     public var vocabulary: LoomDocs.HostVocabulary
     let bundled: () -> [String: URL]
@@ -44,6 +44,7 @@ public class LoomReadingDirectoryHost: LoomReadingHost {
     }
 
     public var context: LoomUIContext { makeContext() }
+    public var libraries: LoomLibraries { context.libraries }
     public var overrideLibraries: LoomLibraries { resolver.overrideLibraries }
     public var overrideTrust: LoomTrust { resolver.documentTrust }
 
@@ -88,15 +89,8 @@ public class LoomReadingDirectoryHost: LoomReadingHost {
 
     public var prelude: String? { resolver.prelude }
 
-    private func overrideFiles() -> [String] {
-        ((try? FileManager.default.contentsOfDirectory(atPath: overrides.path)) ?? [])
-            .filter { $0.hasSuffix(".loom") && !$0.hasSuffix(".default.loom") && $0 != "components.loom" }
-            .map { ($0 as NSString).deletingPathExtension }
-            .filter { LoomScreenResolver.isValidScreenId($0) }
-    }
-
     public func screens() -> [(id: String, origin: String)] {
-        let overridden = Set(overrideFiles())
+        let overridden = Set(resolver.changedIDs())
         let ids = Set(bundled().keys).union(overridden)
         let refused = resolver.tracksVersions ? "bundled, change waiting to be redone" : "override, not used"
         return ids.sorted().map { id in

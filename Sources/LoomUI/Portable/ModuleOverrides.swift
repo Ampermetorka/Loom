@@ -2,10 +2,6 @@ import Foundation
 import LoomCore
 
 extension LoomScreenResolver {
-    public static func moduleDependents(_ ids: Set<String>, among screens: Set<String>) -> Set<String> {
-        LoomSourceCatalog.moduleDependents(ids, among: screens, catalog: LoomScreenResolver.sources)
-    }
-
     public static var sources: LoomSourceCatalog?
 
     public func isModule(_ id: String) -> Bool {
@@ -30,7 +26,7 @@ extension LoomScreenResolver {
             return cached.ids
         }
         let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
-        let ids = names.filter { $0.hasSuffix(".loom") && !LoomOverrideFileRules.isTemplate($0) && $0 != "components.loom" }
+        let ids = names.filter { $0.hasSuffix(".loom") && !LoomOverrideWatcher.isTemplate($0) && $0 != "components.loom" }
             .map { String($0.dropLast(".loom".count)) }
             .filter { catalog.isModule($0) }
             .sorted()

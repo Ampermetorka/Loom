@@ -151,8 +151,6 @@ func runScript(_ script: [[String: String]], _ index: Int) -> [String] {
                 try resolver.writeOverride(id: id, source: step["source"]!, request: step["request"] ?? "", baseSource: step["base"])
                 line = "ok"
             } catch { line = "err \(hex("\(error)"))" }
-        case "binary":
-            do { try resolver.writeOverride(id: id, binary: Data([1])); line = "ok" } catch { line = "err \(hex("\(error)"))" }
         case "raw":
             try? unhex(step["hex"]!).write(to: overrides.appendingPathComponent(step["name"]!))
             line = "raw"

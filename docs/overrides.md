@@ -31,7 +31,7 @@ let (document, origin) = resolver.resolve(id: "settings.main", bundled: bundledD
 - it does not compile, or calls a library function above `overrideTrust` (default `.user`);
 - it breaks the state contract.
 
-`writeOverride(id:source:)`, `removeOverride(id:)`, `writeComponents(_:)` and `removeComponents()` write and remove files (and their signatures). `writeOverride(id:binary:)` always throws. `exportDefault(id:source:)` writes `<id>.default.loom` only when its content differs from what is there.
+`writeOverride(id:source:)`, `removeOverride(id:)`, `writeComponents(_:)` and `removeComponents()` write and remove files (and their signatures). `exportDefault(id:source:)` writes `<id>.default.loom` only when its content differs from what is there.
 
 ## User prelude
 

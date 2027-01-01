@@ -68,11 +68,6 @@ impl<C: Compiler> ScreenResolver<C> {
         self.folder.version_problem(id, data)
     }
 
-    /// `writeOverride(id:binary:)`: only source files are kept.
-    pub fn write_override_binary(&self, _id: &str, _data: &[u8]) -> Result<(), String> {
-        Err("only .loom source files are accepted".into())
-    }
-
     /// `Skin.takesOnlyProtectedComponents`
     pub fn takes_only_protected_components(&self, skin: &Skin<C::Doc>, id: &str) -> bool {
         (skin.is_locked)(id)

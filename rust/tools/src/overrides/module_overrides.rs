@@ -515,25 +515,8 @@ impl<C: Compiler> ScreenResolver<C> {
                 }
             }
         }
-        let names: Vec<String> = fs::read_dir(dir)
-            .map(|entries| {
-                entries
-                    .flatten()
-                    .filter_map(|entry| entry.file_name().into_string().ok())
-                    .collect()
-            })
-            .unwrap_or_default();
-        let mut ids: Vec<String> = names
-            .into_iter()
-            .filter(|name| {
-                name.ends_with(".loom")
-                    && !super::rules::is_template(name)
-                    && name != "components.loom"
-            })
-            .map(|name| name[..name.len() - ".loom".len()].to_owned())
-            .filter(|id| catalog.is_module(id))
-            .collect();
-        ids.sort();
+        let mut ids = self.folder.changed_ids();
+        ids.retain(|id| catalog.is_module(id));
         if let Some(stamp) = stamp {
             LISTINGS
                 .lock()

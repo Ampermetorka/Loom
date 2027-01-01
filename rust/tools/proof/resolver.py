@@ -81,8 +81,6 @@ def step(rng):
         return line("refusal", id=ident, bundled=rng.choice(BUNDLED))
     if roll < 0.75:
         return line("components", source=rng.choice(COMPONENTS + [None]))
-    if roll < 0.78:
-        return line("binary", id=ident)
     if roll < 0.82:
         return line("raw", name=rng.choice(["news.loomb", "news.loom", "news.loom.record", "components.loom"]), hex=rng.choice(["01", h("Text(\"x\")"), h("state query = \"\"\nText(\"raw\")"), "ff"]))
     if roll < 0.87:

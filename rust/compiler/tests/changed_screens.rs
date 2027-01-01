@@ -573,6 +573,66 @@ fn the_changed_screens_are_listed_with_what_has_to_follow_the_app() {
     assert!(stale(&[]), "the record is of another text");
 }
 
+/// The hash of each screen and the files that the app follows.
+fn scanned(folder: &Folder) -> (BTreeMap<String, Value>, Vec<Value>) {
+    let answer = folder.run("scan", &[]).unwrap();
+    let screens = answer.get("screens").and_then(Value::as_record).unwrap();
+    let screens = screens.iter().map(|(id, stamp)| (id.to_string(), stamp.clone())).collect();
+    (screens, answer.get("files").and_then(Value::as_list).unwrap().to_vec())
+}
+
+#[test]
+fn a_screen_has_another_hash_when_any_of_its_files_changes() {
+    let folder = Folder::new();
+    assert_eq!(scanned(&folder), (BTreeMap::new(), vec![]));
+    folder.write("Text(1)");
+    folder.sign("components.loom", b"let pad = 1");
+    let (first, files) = scanned(&folder);
+    assert_eq!(first.keys().collect::<Vec<_>>(), ["components", "home"]);
+    let followed = [
+        "components.loom",
+        "components.loom.sig",
+        "home.loom",
+        "home.loom.record",
+        "home.loom.record.sig",
+        "home.loom.sig",
+    ];
+    assert_eq!(files, followed.map(text), "the history is not among them");
+    for name in ["home.default.loom", ".home.loom.swp", "notes.txt"] {
+        fs::write(folder.0.join(name), "Text(3)").unwrap();
+    }
+    assert_eq!(scanned(&folder), (first.clone(), files), "nothing that a screen shows has changed");
+    let kept = folder.files();
+    for name in followed {
+        let id = name.split('.').next().unwrap();
+        let changed = |now: &BTreeMap<String, Value>| {
+            first.keys().filter(|id| now.get(*id) != first.get(*id)).cloned().collect::<Vec<_>>()
+        };
+        fs::write(folder.0.join(name), "other").unwrap();
+        assert_eq!(changed(&scanned(&folder).0), [id], "{name} has other bytes");
+        fs::remove_file(folder.0.join(name)).unwrap();
+        assert_eq!(changed(&scanned(&folder).0), [id], "{name} is gone");
+        folder.restore(&kept);
+        assert_eq!(scanned(&folder).0, first);
+    }
+}
+
+#[test]
+fn every_changed_screen_is_listed_and_the_first_sixty_four_follow_an_update() {
+    let folder = Folder::new();
+    let names: Vec<String> = (100..170).map(|number| format!("row.{number}")).collect();
+    for name in names.iter().rev() {
+        fs::write(folder.0.join(format!("{name}.loom")), "Text(1)").unwrap();
+    }
+    for name in ["components.loom", "row.default.loom", "row.200.loomb", "row.200.loom.sig", "bad id.loom"] {
+        fs::write(folder.0.join(name), "Text(1)").unwrap();
+    }
+    let listed = |op: &str| folder.run(op, &components()).unwrap().get("ids").unwrap().clone();
+    let expected: Vec<Value> = names.iter().map(|name| text(name)).collect();
+    assert_eq!(listed("ids"), Value::list(expected[..64].to_vec()));
+    assert_eq!(listed("changed"), Value::list(expected));
+}
+
 fn compared(before: &str, after: &str, limit: Value) -> Result<Record, String> {
     let texts = [("before", before), ("after", after), ("name", "home.loom"), ("op", "diff")];
     let mut fields = Record::from_pairs(texts.map(|(name, value)| (name.into(), text(value))));

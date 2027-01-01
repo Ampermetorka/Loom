@@ -261,7 +261,6 @@ final class ResolverTests: LoomUITestCase {
         let (doc, origin) = try resolver.resolve(id: "b", bundled: bundled)
         XCTAssertEqual(origin, .rejectedOverride(dir.appendingPathComponent("b.loomb"), "only .loom source files are accepted"))
         XCTAssertEqual(doc.state.map { $0.name }, ["on"])
-        XCTAssertThrowsError(try resolver.writeOverride(id: "b", binary: Data()))
         resolver.exportDefault(id: "b", source: bundled)
         XCTAssertEqual(try String(contentsOf: dir.appendingPathComponent("b.default.loom"), encoding: .utf8), bundled)
     }

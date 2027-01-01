@@ -3,32 +3,15 @@ import LoomCompiler
 @_spi(LoomTools) import LoomUI
 import LoomCore
 
-public protocol LoomAgentHost: LoomEditingHost {
-    var themes: [(name: String, theme: LoomTheme)] { get }
-    var renderDirectory: URL { get }
-    func versionReport() -> [String: Any]?
-    func pendingChanges() -> [[String: Any]]
-    func markChangeFailed(id: String, reason: String) throws
-    func retryChange(id: String) throws
-    func demo(source: String, title: String, id: String?)
-}
-
-extension LoomAgentHost {
-    public func versionReport() -> [String: Any]? { nil }
-    public func pendingChanges() -> [[String: Any]] { [] }
-    public func markChangeFailed(id: String, reason: String) throws { throw LoomToolError("this host does not keep change records") }
-    public func retryChange(id: String) throws { throw LoomToolError("this host does not keep change records") }
-}
-
 public final class LoomAgentTools: LoomEditingTools {
-    public let host: LoomAgentHost
+    public let host: LoomDirectoryHost
 
     public var previewSkins: (() -> [String: () throws -> LoomPreviewSkin])?
     public var previewContracts = LoomHostProfile.current.previewContracts
     public var recordingView: ((String) throws -> LoomView?)?
     var recordings: [String: LoomRecording] = [:]
 
-    public init(host: LoomAgentHost, contracts: Set<String> = LoomHostProfile.current.contractNames) {
+    public init(host: LoomDirectoryHost, contracts: Set<String> = LoomHostProfile.current.contractNames) {
         self.host = host
         super.init(editing: host, contracts: contracts)
     }
@@ -60,7 +43,7 @@ public final class LoomAgentTools: LoomEditingTools {
         case "loom_budget":
             let id = try screenId(["id": string(args, "screen")])
             guard let source = host.source(of: id) else { throw LoomToolError("Screen unavailable") }
-            let file = (host as? LoomDirectoryHost)?.screenURL(id) ?? screenPlace(id)
+            let file = host.screenURL(id) ?? screenPlace(id)
             return try LoomDeveloperTools(trust: host.overrideTrust).runnerBudget(screen: file, source: source, registry: host.overrideLibraries, trust: host.overrideTrust, prelude: fullPrelude, context: { _ in self.host.context })
         case "loom_diff":
             let id = try screenId(args)

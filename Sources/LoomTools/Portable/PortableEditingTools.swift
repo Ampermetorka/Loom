@@ -5,21 +5,10 @@ import LoomCore
 
 public typealias LoomScreenChange = (cursor: [String: Any], diff: String)
 
-public protocol LoomEditingHost: LoomReadingHost {
-    func bundledSource(of id: String) -> String?
-    func writeScreen(id: String, source: String, request: String, from: String?) throws -> LoomScreenChange
-    func revertScreen(id: String) throws -> LoomScreenChange
-    func writeComponents(_ source: String, request: String) throws -> LoomScreenChange
-    func revertComponents() throws -> LoomScreenChange
-    func writeDraft(id: String, source: String) -> Bool
-    func history(id: String) throws -> LoomOverrideHistory
-    func moveHistory(id: String, _ move: LoomOverrideHistory.Move) throws -> LoomScreenChange
-}
-
 public class LoomEditingTools: LoomReadingTools {
-    private let editingHost: LoomEditingHost
+    private let editingHost: LoomEditingDirectoryHost
 
-    public init(editing host: LoomEditingHost, contracts: Set<String> = LoomHostProfile.current.contractNames) {
+    public init(editing host: LoomEditingDirectoryHost, contracts: Set<String> = LoomHostProfile.current.contractNames) {
         self.editingHost = host
         super.init(reading: host, contracts: contracts)
     }
@@ -102,7 +91,7 @@ public class LoomEditingTools: LoomReadingTools {
     }
 
     private var refusedComponents: [String: Any] {
-        (editingHost as? LoomReadingDirectoryHost)?.resolver.componentsProblem.map { ["problem": $0] } ?? [:]
+        editingHost.resolver.componentsProblem.map { ["problem": $0] } ?? [:]
     }
 
     func applied(_ change: LoomScreenChange) -> [String: Any] {
@@ -124,7 +113,7 @@ public class LoomEditingTools: LoomReadingTools {
         return screen
     }
 
-    public static func componentsProblem(_ source: String, host: LoomReadingHost) -> String? {
+    public static func componentsProblem(_ source: String, host: LoomReadingDirectoryHost) -> String? {
         do {
             let libraries = host.overrideLibraries
             let document = try LoomCompilation.document(source + "\nText(\"\")", prelude: host.prelude, libraries: libraries, trust: host.overrideTrust)

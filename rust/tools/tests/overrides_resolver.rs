@@ -220,10 +220,6 @@ fn a_broken_change_keeps_the_served_screen_and_says_why() {
         origin(&resolver),
         rejected(&binary, "only .loom source files are accepted")
     );
-    assert_eq!(
-        resolver.write_override_binary("news", &[1]),
-        Err("only .loom source files are accepted".into())
-    );
     assert!(
         resolver
             .folder

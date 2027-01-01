@@ -9,7 +9,7 @@ extension LoomAgentTools {
             throw LoomToolError("Save any draft first and select a screen with source")
         }
         var fields: [String: Any] = ["screen": id, "goal": goal, "budget": attempts, "tokens": tokens]
-        fields["path"] = ((host as? LoomDirectoryHost)?.screenURL(id) ?? screenPlace(id)).path
+        fields["path"] = (host.screenURL(id) ?? screenPlace(id)).path
         fields["element"] = args["element"] as? String
         fields["variants"] = args["variants"] as? [[String: Any]]
         var result = try LoomDeveloperTools(trust: host.overrideTrust).runnerTask(fields, source: original, registry: host.overrideLibraries, trust: host.overrideTrust, prelude: fullPrelude, context: previewContext)
