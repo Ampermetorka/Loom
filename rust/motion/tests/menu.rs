@@ -228,6 +228,20 @@ fn a_submenu_opens_beside_its_row_on_the_whole_screen() {
     }
 }
 #[test]
+fn a_full_screen_submenu_keeps_its_rows_visible_when_neither_side_fits() {
+    for (rtl, x) in [(false, 180.), (true, 380.)] {
+        let submenu = Place {
+            full: true,
+            rtl,
+            parent: frame(280., 280.),
+            row: r(300., 370., 200., 30.),
+            row_size: s(200., 30.),
+            ..menu()
+        }.placed();
+        assert_eq!(submenu.frame, frame(x, 280.));
+    }
+}
+#[test]
 fn a_shown_menu_keeps_its_top_left_corner_and_only_a_submenu_turns() {
     let grown = Place { shown: r(700., 500., 240., 140.), content: s(300., 200.), ..menu() };
     assert_eq!(grown.placed().frame, r(560., 400., 340., 240.));

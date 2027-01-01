@@ -163,7 +163,7 @@ impl Place {
                 return constrained(wanted, visible.inset(shade, shade), false);
             }
             let turned = adjusted(wanted, visible, self.full, parent, self.rtl);
-            if self.full { turned } else { constrained(turned, visible.inset(-INSET, -INSET), false) }
+            constrained(turned, visible.inset(-INSET, -INSET), false)
         });
         let above = top_panel_frame(frame, self.panel, self.extra, self.outer);
         let panel = visible.map_or(above, |visible| constrained(above, visible, true));
