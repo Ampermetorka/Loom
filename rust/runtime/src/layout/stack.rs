@@ -317,9 +317,13 @@ impl<M: Measurer> Pass<'_, M> {
             self.flags.resize(shrinkable + count, false);
             let mut shrinks = 0;
             let mut only = 0;
+            let mut spacer_minimum = 0.0;
             for i in 0..count {
                 let c = self.id(kids, i);
                 if self.is_flexible(c, false) {
+                    if self.n(c).kind == Kind::Spacer {
+                        spacer_minimum += max(0.0, self.flex(c, false).floor);
+                    }
                     self.indices.push(i as u32);
                 } else if self.is_rigid(c) {
                     let offered = self.percent_main(c, false, main_avail);
@@ -334,7 +338,7 @@ impl<M: Measurer> Pass<'_, M> {
                 }
             }
             let narrows = narrows && self.indices.len() == flexible && !percent_fill;
-            let left = max(0.0, main_avail - used);
+            let left = max(0.0, main_avail - used - spacer_minimum);
             let fits = |ideal: f64, used: f64| {
                 ideal <= left || (ideal - left <= ulp(main_avail) * 4.0 && used != used.round())
             };

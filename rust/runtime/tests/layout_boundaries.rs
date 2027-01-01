@@ -79,6 +79,45 @@ fn minimum_lengths() {
 }
 
 #[test]
+fn a_row_reserves_the_spacer_minimum_before_shrinking_labels() {
+    use loom_runtime::layout::{
+        engine::{Layout, Measurer},
+        style::LayoutStyle,
+        tree::Tree,
+    };
+
+    struct Labels(u32);
+    impl Measurer for Labels {
+        fn text(&mut self, _: &Tree, element: u32, limit: f64) -> TextAnswer {
+            let ideal: f64 = if element == self.0 { 56.0 } else { 182.0 };
+            TextAnswer { size: size(ideal.min(limit), 17.0), reusable: false }
+        }
+
+        fn image(&mut self, _: &Tree, _: u32) -> Size {
+            unreachable!()
+        }
+    }
+
+    for rtl in [false, true] {
+        let mut layout = Layout::default();
+        layout.right_to_left = rtl;
+        let row = layout.create(Kind::HStack, LayoutStyle { spacing: 0.0, ..Default::default() });
+        let title = layout.create_default(Kind::Text);
+        let gap = layout.create(Kind::Spacer, LayoutStyle { min_width: 10.0, ..Default::default() });
+        let value = layout.create_default(Kind::Text);
+        layout.set_children(row, &[title, gap, value]);
+        for (width, space) in [(240.0, 10.0), (300.0, 62.0), (200.0, 10.0)] {
+            layout.layout(&mut Labels(title), row, size(width, 40.0));
+            assert_eq!(layout.n(gap).frame.width, space);
+            let a = layout.n(title).frame;
+            let b = layout.n(value).frame;
+            assert_eq!(a.width + space + b.width, width);
+            assert_eq!(if rtl { b.x } else { a.x }, 0.0);
+        }
+    }
+}
+
+#[test]
 fn changing_minimum() {
     let data = bytes(CHANGING_MINIMUM_PAGE);
     let mut session = open(&data, &[], Trust::App);
