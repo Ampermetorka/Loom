@@ -197,6 +197,26 @@ fn differences(page: &str, swift: &'static str) -> Vec<(&'static str, String)> {
 }
 
 #[test]
+fn a_view_that_was_busy_needs_a_fresh_long_press() {
+    let data = bytes(PAGE);
+    let mut pointer = Pointer::open(&data);
+    let busy = |pointer: &mut Pointer<'_>, value| {
+        pointer.page.step(&[Event::Set(SlotId(4), Input::Bool(value))], &[], pointer.surface, &mut Host).unwrap();
+    };
+    busy(&mut pointer, false);
+    pointer.play("down 210 60");
+    busy(&mut pointer, true);
+    busy(&mut pointer, false);
+    pointer.play("wait 0.5");
+    pointer.play("up 210 60");
+    assert_eq!(pointer.log(), " hover(true) press(true,30,20) press(false,30,20)");
+    pointer.play("down 210 60");
+    pointer.play("wait 0.5");
+    pointer.play("up 210 60");
+    assert_eq!(pointer.log().matches(" hold").count(), 1);
+}
+
+#[test]
 fn a_press_runs_what_it_runs_in_swift() {
     let different = differences(PAGE, SWIFT);
     assert!(different.is_empty(), "{different:#?}");

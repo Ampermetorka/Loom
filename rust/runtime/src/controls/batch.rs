@@ -4300,8 +4300,9 @@ impl Controls {
             slide.stopped |= hidden(*instance)
                 || slide.knob && !crate::access::can_adjust(session, *instance).unwrap_or(false);
         }
-        if let Some(Press { instance, tracking, state, .. }) = &self.press
-            && ((matches!(tracking, Tracking::Color | Tracking::Titles(_)) || state.ends_with_button)
+        if let Some(Press { instance, tracking, state, due }) = &self.press
+            && ((matches!(tracking, Tracking::Color | Tracking::Titles(_)) || state.ends_with_button
+                || matches!(tracking, Tracking::None) && due.is_some())
                 && !crate::access::can_adjust(session, *instance).unwrap_or(false)
                 || matches!(tracking, Tracking::Color | Tracking::Titles(_) | Tracking::None) && hidden(*instance))
         {
