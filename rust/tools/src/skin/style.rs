@@ -258,27 +258,28 @@ pub(super) fn validate(s: &Value, catalog: &Value) -> Result<(), String> {
     let allowed = strings(catalog, "paletteKeys");
     let alpha = strings(catalog, "translucentThemeKeys");
     for side in ["day", "night"] {
-        if entries(s.field("palette").field(side))
-            .any(|(key, v)| !allowed.contains(&key.as_ref()) || !v.as_str().is_some_and(color))
+        if let Some((key, _)) = entries(s.field("palette").field(side))
+            .find(|(key, v)| !allowed.contains(&key.as_ref()) || !v.as_str().is_some_and(color))
         {
-            return Err(
-                "Use palette keys from loom_docs telegram-skins with #RRGGBB or #RRGGBBAA colours."
-                    .into(),
-            );
+            return Err(format!(
+                "Use palette keys from loom_docs telegram-skins with #RRGGBB or #RRGGBBAA colours. Fix the {side} colour of native key {key}."
+            ));
         }
     }
     for side in ["day", "night"] {
         let colors = s.field(side);
-        if count(colors) > 96
-            || entries(colors).any(|(key, v)| {
-                !valid_id(key)
-                    || !v.as_str().is_some_and(|c| {
-                        color(c) && (c.len() == 7 || alpha.contains(&key.as_ref()))
-                    })
-            })
-        {
+        let bad = entries(colors).find(|(key, v)| {
+            !valid_id(key)
+                || !v
+                    .as_str()
+                    .is_some_and(|c| color(c) && (c.len() == 7 || alpha.contains(&key.as_ref())))
+        });
+        if count(colors) > 96 || bad.is_some() {
+            let named = bad
+                .map(|(key, _)| format!(" Fix the {side} colour of theme key {key}."))
+                .unwrap_or_default();
             return Err(format!(
-                "Use up to 96 theme keys per theme with #RRGGBB colours; only {} take #RRGGBBAA.",
+                "Use up to 96 theme keys per theme with #RRGGBB colours; only {} take #RRGGBBAA.{named}",
                 alpha.join(", ")
             ));
         }

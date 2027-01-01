@@ -422,6 +422,26 @@ mod tests {
         }
     }
     #[test]
+    fn a_refused_colour_is_named_with_its_side() {
+        for (style, named) in [
+            (
+                r##"{"day":{"text":"#000000","accent":"blue"}}"##,
+                "Fix the day colour of theme key accent.",
+            ),
+            (
+                r##"{"night":{"card":"#000000FF"}}"##,
+                "Fix the night colour of theme key card.",
+            ),
+            (
+                r##"{"palette":{"night":{"nope":"#000000"}}}"##,
+                "Fix the night colour of native key nope.",
+            ),
+        ] {
+            let error = validate(style).unwrap_err();
+            assert!(error.ends_with(named), "{error}");
+        }
+    }
+    #[test]
     fn style_and_version_boundaries() {
         for style in [
             r#"{"motion":{"curve":"custom"}}"#,
