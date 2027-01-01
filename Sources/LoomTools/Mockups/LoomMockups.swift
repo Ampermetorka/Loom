@@ -218,7 +218,7 @@ public final class LoomMockupImages: LoomImageSource {
             }
             images.removeObject(forKey: key)
         }
-        let data = mockupQuery(String.self, "image-data", ["directory": folder.directory.path, "name": name]).flatMap(Data.init(base64Encoded:))
+        let data = mockupQuery(String.self, "image-data", ["directory": folder.directory.path, "name": name]).flatMap { Data(base64Encoded: $0) }
         let image = data.flatMap { LoomImage(data: $0)?.cgImage }
         if let image, let stamp {
             let bytes = image.bytesPerRow.multipliedReportingOverflow(by: image.height)
