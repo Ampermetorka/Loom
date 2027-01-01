@@ -30,14 +30,14 @@ final class ScreenTimersTests: DocumentsCase {
     }
 
     private func show(keeps: Bool, every interval: Double = 0.02) throws -> Screen {
-        Desktop.screen = try Desktop.start(with: timed(keeps: keeps, every: interval))
+        Desktop.screen = try Desktop.open(timed(keeps: keeps, every: interval))
         draw()
         let page = try XCTUnwrap(page)
         XCTAssertTrue(page.runtime.handle("run", []))
         return page
     }
 
-    private func openWindow(_ screen: Screen) throws -> HostWindow { try Desktop.makeWindow { $0.screen = try Desktop.start(with: screen) } }
+    private func openWindow(_ screen: Screen) throws -> HostWindow { try Desktop.makeWindow { $0.screen = try Desktop.open(screen) } }
 
     override func draw(after seconds: Double = 0.01) {
         LoomHostMotion.now = { [unowned self] in time }
