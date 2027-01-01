@@ -3175,6 +3175,22 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(host.session.value(of: "query"), .string("language"))
     }
 
+    func testTheHostSetsTheInsetOfPlainFields() throws {
+        let document = try LoomCompiler.compile("""
+            state name = "language"
+            TextField("", text: $name).id("name").frame(width: 230, height: 28)
+            """)
+        let app = LoomApplicationPage(id: "edit", document: document, context: context(.light, "edit"), initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 230, height: 28), trust: .app)
+        let field = try XCTUnwrap(app.platformView as? LoomMacPageView), window = self.window(field.frame, field)
+        defer { app.page?.close(); window.close() }
+        app.startSources()
+        func left() throws -> CGFloat { ink(try picture(field)) { pixel, _ in pixel.last! > 128 && pixel.dropLast().allSatisfy { $0 < 128 } }.minX }
+        let usual = try left()
+        field.textFieldInset = 0
+        XCTAssertEqual(try left(), usual - 8)
+    }
+
     func testTheCaretOfAPlainFieldStandsWhereItsTextIsDrawn() throws {
         let cases: [(name: String, text: String, look: String, isMirrored: Bool)] = [
             ("left", "language", "", false), ("mirrored", "language", "", true), ("number", "1.23", "", true),

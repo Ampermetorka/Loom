@@ -166,7 +166,7 @@ package extension LoomPageHolder {
         (page, session) = (next, opening)
     }
 
-    func surface(flags platform: Int, isRightToLeft: Bool, insets: (top: CGFloat, bottom: CGFloat)?, resources: Int, hostsFields: Bool, showsFields: Bool) -> [LoomApp.Value] {
+    func surface(flags platform: Int, isRightToLeft: Bool, insets: (top: CGFloat, bottom: CGFloat)?, resources: Int, hostsFields: Bool, showsFields: Bool, fieldInset: CGFloat) -> [LoomApp.Value] {
         var flags = 16 | 16777216 | (1 << 25) | platform
         if text.theme.isDark { flags |= 1 }
         if isRightToLeft { flags |= 2 }
@@ -176,7 +176,7 @@ package extension LoomPageHolder {
         var values: [LoomApp.Value] = [.double(bounds.width), .double(bounds.height), .double(Date().timeIntervalSince1970), .int(1),
                                        .double(text.scale), .int(flags), .null, .int((text.theme.identity &+ resources) & Int.max)]
         values += [insets.map { .double($0.top) } ?? .null, insets.map { .double($0.bottom) } ?? .null, .list([]),
-                   showsFields ? .list([.double(-2), .bool(true)]) : .null]
+                   .list([.double(showsFields ? -2 : fieldInset), .bool(showsFields)])]
         if let style = LoomScrollIndicator.pageStyle(dark: text.theme.isDark) { values += [.null, .null, style] }
         return values
     }
