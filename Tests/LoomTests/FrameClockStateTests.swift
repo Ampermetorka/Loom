@@ -134,4 +134,14 @@ final class FrameClockStateTests: XCTestCase {
         XCTAssertEqual(passed.first ?? 0, 0.08, accuracy: 1e-9)
         XCTAssertEqual(passed.last ?? 0, 0.1, accuracy: 1e-9)
     }
+
+    func testIntervalsRespectTrustAndNonFiniteRates() {
+        let cases: [(Double, Bool, Double)] = [(0, false, 0), (0, true, 1 / 30), (-1, false, 0), (-1, true, 1 / 30), (24, false, 1 / 24), (24, true, 1 / 24), (60, false, 1 / 60), (60, true, 1 / 30), (.nan, false, 0), (.nan, true, 1 / 30), (.infinity, false, 0), (.infinity, true, 1 / 30), (-.infinity, false, 0), (-.infinity, true, 1 / 30)]
+        for (fps, untrusted, expected) in cases {
+            XCTAssertEqual(LoomFrameClockRegistry.interval(maxFps: fps, untrusted: untrusted), expected)
+            let registry = LoomFrameClockRegistry()
+            _ = registry.add(maxFps: fps, initialTimestamp: 0, untrusted: untrusted) { _ in }
+            XCTAssertEqual(registry.nextTick(after: 0), expected * 0.9)
+        }
+    }
 }
