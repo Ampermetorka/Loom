@@ -38,6 +38,15 @@ final class CoreEfficiencyTests: XCTestCase {
         XCTAssertEqual(DropKinds.parse("files, images"), 3)
         XCTAssertEqual(DropKinds.parse(.list(["file", "string", 42])), 5)
         XCTAssertEqual(DropKinds.parse(.list(["file,image"])), 7)
+        for (k, v) in [(PropKey.opacity, Value.double(.nan)), (.scaleY, .double(.infinity)), (.maxValue, .double(.infinity)), (.kerning, -230), (.longPressDelay, 20), (.knob, -1), (.dragThreshold, -3), (.zIndex, .double(.nan)), (.fontSize, 2000), (.firstLineIndent, -4), (.padding, 8), (.paddingH, 4), (.paddingTop, .double(.nan))] { style.apply(k, v) }
+        XCTAssertTrue(style.opacity == 1 && style.scaleY == 1 && style.maxValue == .infinity && style.kerning == -100 && style.longPressDelay == 10 && style.knob == nil && style.dragThreshold == 0 && style.zIndex == 1000 && style.font.size == 1000 && style.firstLineIndent == 0 && style.padding == Insets(top: 0, leading: 4, bottom: 8, trailing: 4))
+        for (k, v) in [(PropKey.opacity, Value.double(0)), (.maxValue, .double(.nan)), (.longPressDelay, .double(.nan)), (.knob, 12), (.zIndex, .null), (.fontSize, .double(.nan))] { style.apply(k, v) }
+        XCTAssertTrue(style.opacity == 0 && style.maxValue == 1 && style.longPressDelay == nil && style.knob == 12 && style.zIndex == 0 && style.font.size == nil)
+        XCTAssertEqual(["default", "rounded", "serif", "mono", "monospaced", "app", "x"].map { FontSpec.designCode(.string($0)) }, [1, 2, 3, 4, 4, 5, 0])
+        XCTAssertEqual(["middle", "head", "start", "balance", "clip", "tail"].map { var s = Style(); s.apply(.truncation, .string($0)); return s.truncation }, [1, 2, 2, 3, 4, 0] as [UInt8])
+        XCTAssertEqual(["textMorph", "", "morph"].map { var s = Style(); s.apply(.contentTransition, .string($0)); return "\(s.morphsText),\(s.keepsShownText)" }, ["true,true", "false,true", "false,false"])
+        for (k, v) in [(PropKey.monospaced, "digits"), (.strikeStyle, "legacy"), (.selectable, "all"), (.renderingMode, "original"), (.hitShape, "circle"), (.stripWheel, "pass")] { style.apply(k, .string(v)) }
+        XCTAssertTrue(style.font.digits == true && style.font.monospaced == false && style.legacyStrike && style.selectWhole && style.originalColors && style.roundHit && style.stripPassesWheel)
     }
 
     func testElementTraitsFollowDirectionAndStyleChanges() {

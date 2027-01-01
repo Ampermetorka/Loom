@@ -3,10 +3,6 @@ import LoomBridge
 import Foundation
 import LoomGeometry
 
-@inline(__always) private func choice(_ key: PropKey, _ text: String) -> UInt8 {
-    loom_style_choice(key.rawValue, text, text.utf8.count)
-}
-
 public enum ColorRef: Hashable {
     case token(String)
     case rgba(UInt32)
@@ -162,14 +158,14 @@ public enum ColorRef: Hashable {
 public enum Align: UInt8 {
     case start, center, end, stretch
 
-    static func code(_ value: Value) -> UInt8 {
-        guard !value.isNull else { return 0 }
-        return choice(.align, value.text)
-    }
-
     init(_ value: Value, axis: Int) {
-        let code = Align.code(value)
-        self = code == 0 ? .center : Align(rawValue: (code >> (axis == 0 ? 0 : 2)) & 3) ?? .center
+        guard !value.isNull else { self = .center; return }
+        let raw = value.text, t = raw.utf8.contains(where: { $0 >= 128 || ($0 >= 65 && $0 <= 90) }) ? raw.lowercased() : raw
+        if t.isEmpty { self = .start }
+        else if t == "center" || t == "middle" { self = .center }
+        else if t == "stretch" || t == "fill" { self = .stretch }
+        else if axis == 0 { self = t.contains("leading") || t.contains("start") || t.contains("left") ? .start : t.contains("trailing") || t.contains("end") || t.contains("right") ? .end : .center }
+        else { self = t.contains("top") ? .start : t.contains("bottom") ? .end : .center }
     }
 
     func rtl(_ natural: Bool) -> Align { natural ? self : self == .start ? .end : self == .end ? .start : self }
@@ -248,7 +244,7 @@ public struct FontSpec: Hashable {
     public static let designNames = ["default", "rounded", "serif", "monospaced", "app"]
 
     public static func designCode(_ v: Value) -> UInt8 {
-        choice(.fontDesign, v.asString ?? "")
+        v.asString.map { $0 == "default" ? 1 : $0 == "rounded" ? 2 : $0 == "serif" ? 3 : $0 == "monospaced" || $0 == "mono" ? 4 : $0 == "app" ? 5 : 0 } ?? 0
     }
 
     public var designName: String? {
@@ -492,7 +488,6 @@ struct RareControl: StylePart {
     var knob: CGFloat? = nil
     var origin: Double? = nil
     var chart: StyleBox<RareChart>?
-
     static let defaults = RareControl()
 }
 
@@ -586,11 +581,8 @@ struct RareLayout: StylePart {
         rare.v[keyPath: part] = own
         return own
     }
-    private mutating func ownFx() -> StyleBox<RareFx> { own(\.fx) }
-    private mutating func ownText() -> StyleBox<RareText> { own(\.text) }
-    private mutating func ownControl() -> StyleBox<RareControl> { own(\.control) }
     private mutating func ownChart() -> StyleBox<RareChart> {
-        let control = ownControl()
+        let control = own(\.control)
         var chart: StyleBox<RareChart>?
         swap(&chart, &control.v.chart)
         let own = uniqueBox(&chart)
@@ -604,15 +596,15 @@ struct RareLayout: StylePart {
     }
     subscript<T: Equatable>(dynamicMember part: WritableKeyPath<RareFx, T>) -> T {
         @inline(__always) get { rare?.v.fx?.v[keyPath: part] ?? RareFx.defaults[keyPath: part] }
-        @inline(__always) set { if rare?.v.fx != nil || newValue != RareFx.defaults[keyPath: part] { ownFx().v[keyPath: part] = newValue } }
+        @inline(__always) set { if rare?.v.fx != nil || newValue != RareFx.defaults[keyPath: part] { own(\.fx).v[keyPath: part] = newValue } }
     }
     subscript<T: Equatable>(dynamicMember part: WritableKeyPath<RareText, T>) -> T {
         @inline(__always) get { rare?.v.text?.v[keyPath: part] ?? RareText.defaults[keyPath: part] }
-        @inline(__always) set { if rare?.v.text != nil || newValue != RareText.defaults[keyPath: part] { ownText().v[keyPath: part] = newValue } }
+        @inline(__always) set { if rare?.v.text != nil || newValue != RareText.defaults[keyPath: part] { own(\.text).v[keyPath: part] = newValue } }
     }
     subscript<T: Equatable>(dynamicMember part: WritableKeyPath<RareControl, T>) -> T {
         @inline(__always) get { rare?.v.control?.v[keyPath: part] ?? RareControl.defaults[keyPath: part] }
-        @inline(__always) set { if rare?.v.control != nil || newValue != RareControl.defaults[keyPath: part] { ownControl().v[keyPath: part] = newValue } }
+        @inline(__always) set { if rare?.v.control != nil || newValue != RareControl.defaults[keyPath: part] { own(\.control).v[keyPath: part] = newValue } }
     }
     subscript<T: Equatable>(dynamicMember part: WritableKeyPath<RareAccess, T>) -> T {
         @inline(__always) get { rare?.v.access?.v[keyPath: part] ?? RareAccess.defaults[keyPath: part] }
@@ -678,14 +670,9 @@ struct RareLayout: StylePart {
     public var morphsText: Bool { (rare?.v.fx?.v.textTransitionFlags ?? 0) & 2 != 0 }
     public var keepsShownText: Bool { (rare?.v.fx?.v.textTransitionFlags ?? 0) & 1 != 0 }
     public var motionCurve: LoomCurve? { self[dynamicMember: \Rare.animation] > 0 ? self[dynamicMember: \RareMotion.animationCurve] : nil }
-    public var pushesContent: Bool {
-        guard let f = rare?.v.fx, !f.v.contentTransition.isEmpty else { return false }
-        return f.v.contentTransition.hasPrefix("push")
-    }
-
+    public var pushesContent: Bool { rare?.v.fx?.v.contentTransition.hasPrefix("push") == true }
     public var hasStateContent: Bool {
-        guard let i = rare?.v.interact else { return false }
-        return !i.v.hoverImage.isEmpty || !i.v.pressImage.isEmpty || i.v.hoverTint != nil || i.v.pressTint != nil
+        rare?.v.interact.map { !$0.v.hoverImage.isEmpty || !$0.v.pressImage.isEmpty || $0.v.hoverTint != nil || $0.v.pressTint != nil } ?? false
     }
     public static let rightToLeftDirection: UInt8 = 2
     public var hasBoxShape: Bool {
@@ -693,18 +680,13 @@ struct RareLayout: StylePart {
         if let l = b.v.layout, l.v.corners != .null || l.v.borderSides != .null { return true }
         guard b.v.borderWidth > 0, let f = b.v.fx else { return false }
         return f.v.dash != .null && f.v.pathData.isEmpty
-
     }
     public var elastic: LoomElastic {
         get { rare?.v.control?.v.elastic ?? .both }
-        set { ownControl().v.elastic = newValue }
+        set { own(\.control).v.elastic = newValue }
     }
     public var stripElastic: LoomElastic { rare?.v.control?.v.elastic ?? .none }
-
-    public var hasEffects: Bool {
-        guard rare != nil else { return false }
-        return hasNonShapeEffects || hasBoxShape
-    }
+    public var hasEffects: Bool { rare != nil && (hasNonShapeEffects || hasBoxShape) }
 
     public var hasNonShapeEffects: Bool {
         guard let f = rare?.v.fx else { return false }
@@ -789,13 +771,13 @@ struct RareLayout: StylePart {
         switch key {
         case .foreground: foreground = ColorRef.operand(v); return
         case .font:
-            if let size = v.asDouble, v.asString == nil { font.size = dimension(loom_style_scalar(key.rawValue, size)) } else { font.style = v == .null ? nil : v.text }
-        case .fontSize: font.size = dimension(scalar(key, v))
+            if let size = v.asDouble, v.asString == nil { font.size = size.isFinite ? CGFloat(min(max(size, 0), 1000)) : nil } else { font.style = v == .null ? nil : v.text }
+        case .fontSize: font.size = finite(v).map { min(max($0, 0), 1000) }
         case .fontWeight: font.weight = v == .null ? nil : v.text
         case .fontDesign: font.design = FontSpec.designCode(v)
         case .fontFeatures: font.featureSet = LoomFontFeatures.set(of: v)
         case .monospaced:
-            if choice(key, v.asString ?? "") != 0 { font.monospaced = false; font.digits = true }
+            if v.asString == "digits" { font.monospaced = false; font.digits = true }
             else { font.monospaced = v == .null ? nil : v.isTruthy; font.digits = nil }
         case .lineHeight, .lineHeightPoints:
             font.lineHeightBits = FontSpec.encodeLineHeight(v.asDouble ?? .nan, points: key == .lineHeightPoints, positive: true)
@@ -805,28 +787,35 @@ struct RareLayout: StylePart {
     }
 
     private static func edges(_ key: PropKey, _ v: Value, _ current: Insets) -> Insets {
-        let e = loom_style_edges(key.rawValue, v.asDouble ?? .nan, .init(top: current.top, leading: current.leading, bottom: current.bottom, trailing: current.trailing))
-        return Insets(top: e.top, leading: e.leading, bottom: e.bottom, trailing: e.trailing)
+        let n = finite(v) ?? 0
+        var e = current
+        switch key {
+        case .padding, .margin: return Insets(top: n, leading: n, bottom: n, trailing: n)
+        case .paddingH, .marginH: (e.leading, e.trailing) = (n, n)
+        case .paddingV, .marginV: (e.top, e.bottom) = (n, n)
+        case .paddingTop, .marginTop: e.top = n
+        case .paddingBottom, .marginBottom: e.bottom = n
+        case .paddingLeading, .marginLeading: e.leading = n
+        case .paddingTrailing, .marginTrailing: e.trailing = n
+        default: break
+        }
+        return e
     }
 
     private static func count(_ key: PropKey, _ v: Value) -> Int {
         key == .columns ? min(max(v.asInt ?? 2, 1), 64) : max(v.asInt ?? (key == .placeholderLines ? 1 : 0), 0)
     }
 
-    private static func scalar(_ key: PropKey, _ v: Value) -> Double {
-        loom_style_scalar(key.rawValue, v.asDouble ?? .nan)
-    }
-
-    fileprivate static func dimension(_ n: Double) -> CGFloat? { n.isNaN ? nil : CGFloat(n) }
-
     private static func coordinate(_ v: Double, length: Bool) -> CGFloat? {
         v.isFinite ? CGFloat(min(max(v, -1e7), 1e7)) : length && !v.isNaN ? (v > 0 ? .infinity : -1e7) : nil
     }
 
     private static func extent(_ v: Value) -> (CGFloat?, CGFloat?) {
-        guard case let .string(text) = v else { return (v.asDouble.flatMap { coordinate($0, length: true) }, nil) }
-        let size = loom_style_extent(text, text.utf8.count)
-        return (dimension(size.length), dimension(size.percent))
+        if case let .string(text) = v {
+            if text.hasSuffix("%"), let n = Double(text.dropLast()), n.isFinite, n >= 0 { return (nil, CGFloat(min(n, 1000) / 100)) }
+            if text == "infinity" || text == "fill" || text == "inf" { return (.infinity, nil) }
+        }
+        return (v.asDouble.flatMap { coordinate($0, length: true) }, nil)
     }
 
     static func percent(_ v: Value) -> CGFloat? { extent(v).1 }
@@ -850,22 +839,22 @@ struct RareLayout: StylePart {
         case .grow: grow = Style.finite(v) ?? (v.isTruthy ? 1 : 0)
         case .background: background = ColorRef(v)
         case .tint: self.tint = ColorRef(v)
-        case .cornerRadius: cornerRadius = Style.scalar(key, v)
+        case .cornerRadius: cornerRadius = Style.finite(v) ?? 0
         case .borderColor: self.borderColor = ColorRef.operand(v)
-        case .borderWidth: self.borderWidth = Style.scalar(key, v)
-        case .opacity: opacity = Style.scalar(key, v)
-        case .shadow: self.shadow = Style.scalar(key, v)
+        case .borderWidth: self.borderWidth = Style.finite(v) ?? 0
+        case .opacity: opacity = Style.finite(v) ?? 1
+        case .shadow: self.shadow = Style.finite(v) ?? 0
         case .foreground, .font, .fontSize, .fontWeight, .monospaced, .fontDesign, .fontFeatures, .lineHeight, .lineHeightPoints:
             Style.applyInherited(key, v, font: &font, fontSet: &fontSet, foreground: &foreground)
         case .lineLimit: lineLimit = Style.count(key, v)
         case .textAlign:
-            let code = choice(key, v.text)
-            textAlign = Align(rawValue: code & 3) ?? .start
-            naturalTextAlignment = code & 4 != 0
+            let name = v.text
+            textAlign = name == "center" || name == "middle" ? .center : name == "trailing" || name == "bottom" || name == "end" ? .end : name == "stretch" || name == "fill" ? .stretch : .start
+            naturalTextAlignment = name == "natural"
         case .image: image = v.text
-        case .value: value = Style.scalar(key, v)
-        case .minValue: self.minValue = Style.scalar(key, v)
-        case .maxValue: self.maxValue = Style.scalar(key, v)
+        case .value: value = Style.number(v) ?? 0
+        case .minValue: self.minValue = Style.number(v) ?? 0
+        case .maxValue: self.maxValue = Style.number(v) ?? 1
         case .placeholder: self.placeholder = v.text
         case .columns: self.columns = Style.count(key, v)
         case .hidden: hidden = v.isTruthy
@@ -874,22 +863,22 @@ struct RareLayout: StylePart {
             let (duration, curve) = LoomCurve.parse(v)
             self.animation = duration
             if curve != nil || self.animationCurve != nil { self.animationCurve = curve }
-        case .offsetX: uniqueBox(&rare).v.offsetX = Style.scalar(key, v)
-        case .offsetY: uniqueBox(&rare).v.offsetY = Style.scalar(key, v)
-        case .scale: uniqueBox(&rare).v.scale = Style.scalar(key, v)
-        case .scaleX: uniqueBox(&rare).v.scaleX = Style.scalar(key, v)
-        case .scaleY: uniqueBox(&rare).v.scaleY = Style.scalar(key, v)
-        case .rotation: uniqueBox(&rare).v.rotation = Style.scalar(key, v)
+        case .offsetX: uniqueBox(&rare).v.offsetX = Style.finite(v) ?? 0
+        case .offsetY: uniqueBox(&rare).v.offsetY = Style.finite(v) ?? 0
+        case .scale: uniqueBox(&rare).v.scale = Style.finite(v) ?? 1
+        case .scaleX: uniqueBox(&rare).v.scaleX = Style.finite(v) ?? 1
+        case .scaleY: uniqueBox(&rare).v.scaleY = Style.finite(v) ?? 1
+        case .rotation: uniqueBox(&rare).v.rotation = Style.finite(v) ?? 0
         case .colorAnimation:
             let (duration, curve) = LoomCurve.parse(v)
             self.colorCurve = duration > 0 ? (curve ?? LoomCurve(kind: .timing("default"), duration: duration, delay: 0)) : nil
         case .contentTransition:
-            let name = v.text, fx = ownFx()
+            let name = v.text, fx = own(\.fx)
             fx.v.contentTransition = name
-            fx.v.textTransitionFlags = choice(key, name)
+            fx.v.textTransitionFlags = name.isEmpty ? 1 : name == "textMorph" ? 3 : 0
         case .placeholderLines: self.placeholderLines = Style.count(key, v)
         case .rich: self.rich = v
-        case .glassGroup: self.glassGroup = v == .null || v == .bool(false) ? -1 : Style.scalar(key, v)
+        case .glassGroup: self.glassGroup = v == .null || v == .bool(false) ? -1 : max(Style.finite(v) ?? 0, 0)
         case .linear: self.linear = v
         case .playback: self.playback = v
         case .id: self.id = v.text
@@ -902,22 +891,22 @@ struct RareLayout: StylePart {
         case .keyframes: self.keyframes = LoomKeyframes.parse(v)
         case .matchedGeometry: self.matchedGeometry = v.text
         case .transition: self.transition = v.text
-        case .zIndex: self.zIndex = loom_style_scalar(key.rawValue, v.asDouble ?? 0)
+        case .zIndex: self.zIndex = Double.maximum(-1000, Double.minimum(v.asDouble ?? 0, 1000))
         case .aspect: self.aspect = Style.finite(v)
         case .strikethrough: self.strikethrough = v.isTruthy
         case .underline: self.underline = v.isTruthy
-        case .strikeStyle: self.legacyStrike = choice(key, v.asString ?? "") != 0
+        case .strikeStyle: self.legacyStrike = v.asString == "legacy"
         case .selectable:
             self.selectable = v.isTruthy
-            self.selectWhole = choice(key, v.asString ?? "") != 0
+            self.selectWhole = v.asString == "all"
         case .disabled: disabled = v.isTruthy
         case .pressColor: self.pressColor = ColorRef(v)
         case .tapOnPress: self.tapOnPress = v.isTruthy
         case .moveDisabled: self.moveDisabled = v.isTruthy
-        case .pressScale: self.pressScale = Style.scalar(key, v)
+        case .pressScale: self.pressScale = Style.finite(v) ?? 1
         case .hoverColor: self.hoverColor = ColorRef(v)
         case .ripple: self.ripple = ColorRef(v)
-        case .pressOpacity: self.pressOpacity = Style.scalar(key, v)
+        case .pressOpacity: self.pressOpacity = Style.finite(v) ?? 0.6
         case .markdown:
             let options: LoomRecord?, custom: Value?, enabled: Bool
             switch v {
@@ -929,7 +918,7 @@ struct RareLayout: StylePart {
             let ink = options?["color"].flatMap(ColorRef.init), link = options?["link"]?.text ?? ""
             let linkInk = options?["linkColor"].flatMap(ColorRef.init)
             if !name.isEmpty || ink != nil || !link.isEmpty || linkInk != nil || rare?.v.text != nil {
-                let text = ownText()
+                let text = own(\.text)
                 (text.v.markdown, text.v.markdownInk) = (name, ink)
                 (text.v.markdownLink, text.v.markdownLinkInk) = (link, linkInk)
             }
@@ -937,7 +926,7 @@ struct RareLayout: StylePart {
         case .markers: self.markers = v
         case .gradient: self.gradient = v
         case .shadowStyle: self.shadowStyle = v
-        case .blur: self.blur = Style.scalar(key, v)
+        case .blur: self.blur = Style.finite(v) ?? 0
         case .alphaMorphology: self.alphaMorphology = v
         case .pointerTransform: self.pointerTransform = v
         case .rotation3D: self.rotation3D = v
@@ -951,7 +940,7 @@ struct RareLayout: StylePart {
         case .sampling: self.sampling = v.text
         case .pixelSnap: self.fractionalFrame = v == .bool(false)
         case .layoutDirection:
-            self.layoutDirection = choice(key, v.text)
+            let d = v.text; self.layoutDirection = d == "leftToRight" || d == "ltr" ? 1 : d == "rightToLeft" || d == "rtl" ? 2 : 0
         case .flipsForRightToLeft: self.flipsForRightToLeft = v.isTruthy
         case .backdrop: self.backdrop = v
         case .stroke: self.stroke = v
@@ -959,14 +948,14 @@ struct RareLayout: StylePart {
         case .lineCap: self.lineCap = v.text
         case .lineJoin: self.lineJoin = v.text
         case .fillRule: self.fillRule = v.text
-        case .speed: self.speed = Style.scalar(key, v)
-        case .timeOffset: self.timeOffset = Style.scalar(key, v)
-        case .beginTime: self.beginTime = Style.scalar(key, v)
+        case .speed: self.speed = Style.finite(v) ?? 1
+        case .timeOffset: self.timeOffset = Style.finite(v) ?? 0
+        case .beginTime: self.beginTime = Style.finite(v) ?? 0
         case .scrub:
             switch v {
             case .null: self.scrub = nil
             case let .record(r): self.scrub = (r["by"] ?? r["value"]).flatMap(Style.length) ?? 0
-            default: self.scrub = Style.scalar(key, v)
+            default: self.scrub = Style.finite(v) ?? 0
             }
         case .maskContent: self.maskContent = v.isTruthy
         case .preventsCapture: self.preventsCapture = v.isTruthy
@@ -979,7 +968,7 @@ struct RareLayout: StylePart {
         case .pager: self.pager = v.isTruthy
         case .elastic: elastic = LoomElastic(v)
         case .lineWidth: self.lineWidth = v.asCoordinate
-        case .knob: self.knob = Style.dimension(Style.scalar(key, v))
+        case .knob: self.knob = Style.finite(v).flatMap { $0 > 0 ? $0 : nil }
         case .origin: self.origin = Style.finite(v).map { Double($0) }
         case .step: self.step = Style.number(v)
         case .accessibilityAction: self.accessibilityAction = v.asList.map { $0.first?.text ?? "" } ?? v.text
@@ -999,8 +988,8 @@ struct RareLayout: StylePart {
         case .bendsBottom: self.bendsBottom = v.isTruthy
         case .yieldsToControls: self.yieldsToControls = v.isTruthy
         case .takesFocus: self.declinesFocus = !v.isNull && !v.isTruthy
-        case .dragThreshold: self.dragThreshold = Style.dimension(Style.scalar(key, v))
-        case .longPressDelay: self.longPressDelay = Style.dimension(Style.scalar(key, v)).map { Double($0) }
+        case .dragThreshold: self.dragThreshold = Style.finite(v).map { max($0, 0) }
+        case .longPressDelay: self.longPressDelay = Style.finite(v).map { Double(min(max($0, 0), 10)) }
         case .focusable: self.skipsTab = !v.isNull && !v.isTruthy
         case .busy: if v.isTruthy || self.busy { self.busy = v.isTruthy }
         case .hitThrough: self.hitThrough = v.isTruthy
@@ -1018,14 +1007,14 @@ struct RareLayout: StylePart {
         case .windowPointerPress:
             let enabled = v.isNull || v.isTruthy
             if enabled || self.windowPointerPress { self.windowPointerPress = enabled }
-        case .renderingMode: self.originalColors = choice(key, v.asString ?? "") != 0
+        case .renderingMode: self.originalColors = v.asString == "original"
         case .holdsFirst:
             let holds = v.isNull || v.isTruthy
             if holds || self.holdsFirst { self.holdsFirst = holds }
-        case .hitShape: self.roundHit = choice(key, v.asString ?? "") != 0
+        case .hitShape: self.roundHit = v.asString == "circle"
         case .stripWheel:
             self.stripWheel = v.isTruthy
-            self.stripPassesWheel = choice(key, v.asString ?? "") != 0
+            self.stripPassesWheel = v.asString == "pass"
         case .blocksPaging: self.blocksPaging = v.isTruthy
         case .swallowsScroll: self.swallowsScroll = v.isTruthy
         case .controlled: self.controlled = v.isTruthy
@@ -1056,7 +1045,7 @@ struct RareLayout: StylePart {
             if case .bool = seconds { boolean = true } else { boolean = false }
             let duration = n.map { boolean ? ($0 != 0 ? 0.2 : 0) : Double.maximum($0, 0) } ?? 0.2
             if duration != 0 || hosted || rare?.v.text != nil {
-                let text = ownText()
+                let text = own(\.text)
                 text.v.crossfade = duration
                 text.v.crossfadesHosted = hosted
             }
@@ -1077,11 +1066,11 @@ struct RareLayout: StylePart {
         case .audio: self.audio = v
         case .snapshotSource: break
         case .reveal: self.reveal = v
-        case .firstLineIndent: self.firstLineIndent = Style.scalar(key, v)
-        case .kerning: self.kerning = Style.scalar(key, v)
+        case .firstLineIndent: self.firstLineIndent = max(Style.finite(v) ?? 0, 0)
+        case .kerning: self.kerning = min(max(Style.finite(v) ?? 0, -100), 100)
         case .glyphRange: self.glyphRange = v
         case .truncation:
-            self.truncation = choice(key, v.text)
+            let t = v.text; self.truncation = t == "middle" ? 1 : t == "head" || t == "start" ? 2 : t == "balance" ? 3 : t == "clip" ? 4 : 0
         case .checkmark: self.checkmark = v.asString ?? ""
         case .hoverImage: self.hoverImage = v.text
         case .pressImage: self.pressImage = v.text
@@ -1147,7 +1136,7 @@ public enum LoomElastic: UInt8, Hashable {
     case both, top, bottom, none
 
     public init(_ v: Value) {
-        self = LoomElastic(rawValue: choice(.elastic, v.text)) ?? .both
+        let s = v.text; self = s == "none" || s == "off" || s == "false" ? .none : s == "top" || s == "leading" ? .top : s == "bottom" || s == "trailing" ? .bottom : .both
     }
 
     public var top: Bool { self == .both || self == .top }

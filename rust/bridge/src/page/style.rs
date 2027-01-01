@@ -1,44 +1,11 @@
 use loom_compiler::{NodeKind, PropKey};
 use loom_runtime::{
-    controls::page::elastic_edges,
     environment::Color,
-    layout::{
-        page::affects_layout,
-        style::{Align, AlignCode, Input},
-        tree::Kind,
-    },
+    layout::{page::affects_layout, tree::Kind},
     model::Value,
     session::{Instance, Session},
     values::Values,
 };
-
-#[repr(C)]
-pub(crate) struct Extent {
-    length: f64,
-    percent: f64,
-}
-
-impl Default for Extent {
-    fn default() -> Self {
-        Self {
-            length: f64::NAN,
-            percent: f64::NAN,
-        }
-    }
-}
-
-pub(crate) fn extent(text: &str) -> Extent {
-    let value = Input::Text(text);
-    let percent = value.percent();
-    Extent {
-        length: if percent.is_nan() {
-            value.length()
-        } else {
-            f64::NAN
-        },
-        percent,
-    }
-}
 
 pub(crate) fn node(text: &str) -> u8 {
     NodeKind::named(text).map_or(u8::MAX, |kind| kind as u8)
@@ -63,112 +30,12 @@ fn property_key(id: u16) -> Option<PropKey> {
     KEYS.get(id as usize).copied().flatten()
 }
 
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct Edges {
-    top: f64,
-    leading: f64,
-    bottom: f64,
-    trailing: f64,
-}
-
-pub(crate) fn edges(id: u16, value: f64, sides: Edges) -> Edges {
-    use loom_runtime::layout::box_model::Insets;
-    let Edges {
-        top,
-        leading,
-        bottom,
-        trailing,
-    } = sides;
-    let Insets {
-        top,
-        leading,
-        bottom,
-        trailing,
-    } = Input::Double(value).insets(
-        id,
-        Insets {
-            top,
-            leading,
-            bottom,
-            trailing,
-        },
-    );
-    Edges {
-        top,
-        leading,
-        bottom,
-        trailing,
-    }
-}
-
-pub(crate) fn scalar(id: u16, n: f64) -> f64 {
-    use PropKey::*;
-    use loom_runtime::layout::style::or;
-    let Some(key) = property_key(id) else {
-        return f64::NAN;
-    };
-    let value = Input::Double(n).finite();
-    match key {
-        Value | MinValue => or(n, 0.),
-        MaxValue => or(n, 1.),
-        Opacity | Speed | Scale | ScaleX | ScaleY | PressScale => or(value, 1.),
-        PressOpacity => or(value, 0.6),
-        MinCellWidth | CellHeight | FirstLineIndent | GlassGroup => value.max(0.),
-        Kerning => or(value, 0.).clamp(-100., 100.),
-        ZIndex => n.min(1000.).max(-1000.),
-        FontSize | Font => value.clamp(0., 1000.),
-        Knob if value > 0. => value,
-        Knob => f64::NAN,
-        DragThreshold => value.clamp(0., f64::INFINITY),
-        LongPressDelay => value.clamp(0., 10.),
-        _ => or(value, 0.),
-    }
-}
-
-#[inline]
-pub(crate) fn choice(id: u16, name: &str) -> u8 {
-    let Some(key) = property_key(id) else {
-        return 0;
-    };
-    match key {
-        PropKey::ContentTransition => match name {
-            "" => 1,
-            "textMorph" => 3,
-            _ => 0,
-        },
-        PropKey::Align => alignment(name),
-        PropKey::TextAlign => text_alignment(name),
-        PropKey::LayoutDirection => loom_runtime::layout::style::direction(name),
-        PropKey::Elastic => elastic(name),
-        PropKey::Truncation => truncation(name),
-        PropKey::FontDesign => design(name),
-        PropKey::Monospaced => u8::from(name == "digits"),
-        PropKey::StrikeStyle => u8::from(name == "legacy"),
-        PropKey::Selectable => u8::from(name == "all"),
-        PropKey::RenderingMode => u8::from(name == "original"),
-        PropKey::HitShape => u8::from(name == "circle"),
-        PropKey::StripWheel => u8::from(name == "pass"),
-        _ => 0,
-    }
-}
-
 fn markdown(enabled: bool, links: bool, custom: bool) -> u8 {
     match (enabled, links, custom) {
         (false, _, _) => 0,
         (_, true, _) => 1,
         (_, _, true) => 2,
         _ => 3,
-    }
-}
-
-fn truncation(text: &str) -> u8 {
-    match text {
-        "middle" => 1,
-        "head" | "start" => 2,
-        "balance" => 3,
-        "clip" => 4,
-        _ => 0,
     }
 }
 
@@ -223,46 +90,12 @@ pub(crate) fn kind_flags(id: u8) -> u16 {
         | u16::from(kind == StepSlider) << 12
 }
 
-fn text_alignment(text: &str) -> u8 {
-    Align::text(text) as u8 | u8::from(text == "natural") << 2
-}
-
-fn elastic(text: &str) -> u8 {
-    let (top, bottom) = elastic_edges(text);
-    u8::from(!top) << 1 | u8::from(!bottom)
-}
-
-fn alignment(text: &str) -> u8 {
-    AlignCode::new(Input::Text(text)).bits()
-}
-
-fn design(name: &str) -> u8 {
-    match name {
-        "default" => 1,
-        "rounded" => 2,
-        "serif" => 3,
-        "monospaced" | "mono" => 4,
-        "app" => 5,
-        _ => 0,
-    }
-}
-
 #[test]
-fn property_rules_distinguish_missing_zero_and_unbounded_values() {
-    use PropKey::*;
+fn property_keys_resolve_every_known_id() {
     for &key in PropKey::ALL {
         assert_eq!(property_key(key as u16), Some(key));
     }
     assert_eq!(property_key(u16::MAX), None);
-    assert_eq!(scalar(Opacity as u16, f64::NAN), 1.);
-    assert_eq!(scalar(Opacity as u16, 0.), 0.);
-    assert_eq!(scalar(ScaleY as u16, f64::INFINITY), 1.);
-    assert_eq!(scalar(MaxValue as u16, f64::INFINITY), f64::INFINITY);
-    assert_eq!(scalar(MaxValue as u16, f64::NAN), 1.);
-    assert_eq!(scalar(Kerning as u16, -230.), -100.);
-    assert_eq!(scalar(LongPressDelay as u16, 20.), 10.);
-    assert!(scalar(LongPressDelay as u16, f64::NAN).is_nan());
-    assert!(scalar(Knob as u16, -1.).is_nan());
 }
 
 pub(super) fn scrolls(kind: u8, pager: bool, disabled: bool, width: f64, height: f64, content_width: f64, content_height: f64) -> bool {
@@ -378,14 +211,6 @@ fn pointers_separate_text_flags_from_view_actions() {
 }
 
 #[test]
-fn optional_modifiers_distinguish_missing_and_false() {
-    use PropKey::*;
-    assert_eq!(choice(ContentTransition as u16, "textMorph"), 3);
-    assert_eq!(choice(ContentTransition as u16, ""), 1);
-    assert_eq!(choice(ContentTransition as u16, "morph"), 0);
-}
-
-#[test]
 fn the_flags_of_kinds_and_properties_match_the_language() {
     let kinds = |bit: u32| -> Vec<_> {
         NodeKind::ALL.iter().copied().filter(|&kind| (kind as u16) < 200 && kind_flags(kind as u8) & 1 << bit != 0).collect()
@@ -401,17 +226,7 @@ fn the_flags_of_kinds_and_properties_match_the_language() {
 }
 
 #[test]
-fn style_names_have_one_meaning() {
-    for (name, align) in [("fill", Align::Stretch), ("bottom", Align::End), ("middle", Align::Center), ("natural", Align::Start), ("top", Align::Start)] {
-        let code = choice(PropKey::TextAlign as u16, name);
-        assert_eq!((code & 3, code & 4 != 0), (align as u8, name == "natural"), "{name}");
-    }
-    let direction = |name| choice(PropKey::LayoutDirection as u16, name);
-    assert_eq!(["ltr", "rightToLeft", "automatic"].map(direction), [1, 2, 0]);
-    assert_eq!(["off", "leading", "bottom"].map(|name| choice(PropKey::Elastic as u16, name)), [3, 1, 2]);
-    assert_eq!(extent("1100%").percent, 10.);
-    assert!(extent("-1%").percent.is_nan());
-    assert_eq!(extent("fill").length, f64::INFINITY);
+fn drop_kinds_parse_names_and_lists() {
     use loom_runtime::{controls::drops::DropKinds, session::Input::{Int, List, Text}};
     for (kinds, bits) in [(Text("files, images"), 3), (List(&[Text("file"), Text("string"), Int(42)]), 5), (List(&[Text("file,image")]), 7)] {
         assert_eq!(DropKinds::parse(kinds).bits(), bits);
