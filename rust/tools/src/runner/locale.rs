@@ -48,6 +48,34 @@ enum English {
     British,
     World,
     Russia,
+    Germany,
+    Ukraine,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Region {
+    Us,
+    Gb,
+    De,
+    Ru,
+    Ua,
+}
+
+impl Region {
+    pub(super) fn named(name: &str) -> Option<Self> {
+        Some(match name {
+            "US" => Self::Us,
+            "GB" => Self::Gb,
+            "DE" => Self::De,
+            "RU" => Self::Ru,
+            "UA" => Self::Ua,
+            _ => return None,
+        })
+    }
+
+    pub(super) fn half_day(self) -> bool {
+        self == Self::Us
+    }
 }
 
 fn refused<T>() -> Result<T> {
@@ -81,6 +109,8 @@ impl English {
             "en_GB" | "en-GB" => Some(Self::British),
             "en_001" | "en-001" | "en_CY" | "en-CY" | "en_MY" | "en-MY" => Some(Self::World),
             "en_RU" | "en-RU" => Some(Self::Russia),
+            "en_DE" | "en-DE" => Some(Self::Germany),
+            "en_UA" | "en-UA" => Some(Self::Ukraine),
             _ => None,
         }
     }

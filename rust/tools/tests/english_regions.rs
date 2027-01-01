@@ -59,7 +59,7 @@ fn english_with_an_unmeasured_region_is_refused() {
     let output = shown(
         "unmeasured",
         &[(
-            r#"formatDate(1710498030, ["style": "medium"], "en-DE", "UTC")"#,
+            r#"formatDate(1710498030, ["style": "medium"], "en-FR", "UTC")"#,
             "15 Mar 2024",
         )],
     );

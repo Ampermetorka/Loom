@@ -1,5 +1,5 @@
 use super::{
-    English,
+    English, Region,
     languages::{LANGUAGES, Names},
     numbers::{Decimal, NumberSeparators},
     refused,
@@ -41,7 +41,7 @@ const GREGORIAN: i64 = -141_427;
 #[derive(Clone, Copy)]
 pub(super) enum Language {
     English(English),
-    Other(&'static Names),
+    Other(&'static Names, Option<Region>),
 }
 
 #[derive(Clone, Copy)]
@@ -57,7 +57,7 @@ impl RelativeLanguage {
     pub(super) fn named(language: Language) -> Option<Self> {
         match language {
             Language::English(_) => Some(Self::English),
-            Language::Other(names) => match names.code {
+            Language::Other(names, _) => match names.code {
                 "ru" => Some(Self::Russian),
                 "de" => Some(Self::German),
                 "fr" => Some(Self::French),
@@ -78,35 +78,35 @@ impl Language {
     pub(super) fn named(name: &str) -> Option<Self> {
         English::named(name)
             .map(Self::English)
-            .or_else(|| Names::named(name).map(Self::Other))
+            .or_else(|| Names::named(name).map(|(names, region)| Self::Other(names, region)))
     }
 
     pub(super) fn code(self) -> &'static str {
         match self {
             Self::English(_) => "en",
-            Self::Other(names) => names.code,
+            Self::Other(names, _) => names.code,
         }
     }
 
     pub(super) fn style(self, name: &str) -> Option<String> {
         match self {
             Self::English(english) => style(name, english),
-            Self::Other(names) => names.style(name),
+            Self::Other(names, region) => names.style(name, region),
         }
     }
 
     pub(super) fn template(self, text: &str) -> Result<String> {
         match self {
             Self::English(english) => template(text, english),
-            Self::Other(names)
+            Self::Other(names, _)
                 if text.contains('Y') && matches!(names.code, "fr" | "ko" | "sv" | "zh" | "en") =>
             {
                 refused()
             }
-            Self::Other(names) => names.template(
-                &Fields::read(text, names.prefers_half_day())?,
-                text.contains('L'),
-            ),
+            Self::Other(names, region) => {
+                let half = region.map_or_else(|| names.prefers_half_day(), Region::half_day);
+                names.template(&Fields::read(text, half)?, text.contains('L'), region)
+            }
         }
     }
 
@@ -118,7 +118,7 @@ impl Language {
 }
 
 impl Names {
-    fn named(name: &str) -> Option<&'static Self> {
+    fn named(name: &str) -> Option<(&'static Self, Option<Region>)> {
         let name = name
             .strip_suffix(".UTF-8")
             .or_else(|| name.strip_suffix(".utf8"))
@@ -132,26 +132,66 @@ impl Names {
         } else {
             region
         };
-        LANGUAGES.iter().find(|names| {
+        if let Some(names) = LANGUAGES.iter().find(|names| {
             names.code == code && (region == names.region || name == code && code != "en")
-        })
+        }) {
+            return Some((names, None));
+        }
+        let names = LANGUAGES.iter().find(|names| names.code == code)?;
+        if code == "en" {
+            return None;
+        }
+        Region::named(region).map(|region| (names, Some(region)))
     }
 
     fn prefers_half_day(&self) -> bool {
         matches!((self.code, self.region), ("ko", "KR") | ("en", "CA"))
     }
 
-    fn style(&self, name: &str) -> Option<String> {
+    fn clocks(&self, region: Option<Region>) -> (&'static str, [&'static str; 2]) {
+        match (self.code, region) {
+            ("zh", Some(Region::Gb)) => ("H時", ["ah時", "ah:mm"]),
+            ("zh", Some(_)) | ("ja", Some(Region::Us)) => {
+                let half = if self.code == "ja" { "ah時" } else { "ah时" };
+                (self.hour, [half, "ah:mm"])
+            }
+            ("es", Some(Region::Us)) => ("HH", self.half),
+            _ => (self.hour, self.half),
+        }
+    }
+
+    fn short_for(&self, region: Region) -> &'static str {
+        match region {
+            Region::Us => "M/d/yy",
+            Region::Gb => "dd/MM/y",
+            Region::De => "dd.MM.yy",
+            Region::Ru => "dd.MM.y",
+            Region::Ua if matches!(self.code, "en" | "ru") => "dd.MM.y",
+            Region::Ua => "dd.MM.yy",
+        }
+    }
+
+    fn style(&self, name: &str, region: Option<Region>) -> Option<String> {
         let (date, time) = parts(name)?;
+        if region.is_some() && (date == "full" || !date.is_empty() && !time.is_empty()) {
+            return None;
+        }
+        let short = region.map_or(self.short, |region| self.short_for(region));
         let day = match date {
-            "short" => self.short,
-            "medium" => self.medium,
+            "short" => short,
+            "medium" => match region {
+                Some(Region::De) => "dd.MM.y",
+                Some(region) if matches!(self.code, "de" | "ja" | "ko") => self.short_for(region),
+                Some(Region::Us) if self.code == "es" => "MMM d, y",
+                _ => self.medium,
+            },
             "long" => self.dates[2],
             "full" => self.weekday_dates[2][1],
             _ => "",
         };
-        let clock = if self.prefers_half_day() {
-            self.half[1]
+        let half = region.map_or_else(|| self.prefers_half_day(), Region::half_day);
+        let clock = if half {
+            self.clocks(region).1[1]
         } else {
             self.clock
         };
@@ -169,7 +209,7 @@ impl Names {
         Some(format!("{day}{between}{clock}"))
     }
 
-    fn date(&self, fields: &Fields, alone: bool) -> Result<String> {
+    fn date(&self, fields: &Fields, alone: bool, region: Option<Region>) -> Result<String> {
         let month = match fields.month {
             0 => None,
             1 => Some(0),
@@ -181,6 +221,15 @@ impl Names {
             3 | 4 => Some(fields.weekday - 3),
             _ => return refused(),
         };
+        if region == Some(Region::Us) && self.code == "es" && weekday.is_none() && fields.month == 3
+        {
+            let day = "d".repeat(fields.day);
+            return Ok(if fields.year > 0 {
+                format!("MMM {day}, {}", "y".repeat(fields.year))
+            } else {
+                format!("MMM {day}")
+            });
+        }
         let base = match (weekday, fields.year > 0, month, fields.day > 0) {
             (None, false, None, false) => return Ok(String::new()),
             (None, false, Some(month), false) => self.months[month],
@@ -206,16 +255,26 @@ impl Names {
         Ok(made)
     }
 
-    fn template(&self, fields: &Fields, alone: bool) -> Result<String> {
-        let date = self.date(fields, alone)?;
+    fn template(&self, fields: &Fields, alone: bool, region: Option<Region>) -> Result<String> {
+        let date = match region {
+            Some(region) if fields.month <= 2 => {
+                let english = match region {
+                    Region::Us => English::American,
+                    Region::Gb => English::British,
+                    Region::De => English::Germany,
+                    Region::Ru | Region::Ua => English::Russia,
+                };
+                fields.date(english)?
+            }
+            _ => self.date(fields, alone, region)?,
+        };
+        let (hour, half) = self.clocks(region);
         let time = match (fields.hour > 0, fields.minute > 0, fields.second > 0) {
             _ if fields.marker > 0 => return refused(),
             (true, false, true) => return refused(),
-            (true, false, false) if fields.half && fields.hour == 3 => {
-                self.half[0].replace('a', "aaaa")
-            }
-            (true, false, false) if fields.half => self.half[0].to_owned(),
-            (true, false, false) => self.hour.to_owned(),
+            (true, false, false) if fields.half && fields.hour == 3 => half[0].replace('a', "aaaa"),
+            (true, false, false) if fields.half => half[0].to_owned(),
+            (true, false, false) => hour.to_owned(),
             (true, true, true) if self.code == "ko" && !fields.half => {
                 match (fields.hour, fields.minute, fields.second) {
                     (1, 1, _) | (1, _, 1) | (_, 1, 1) => "H시 m분 s초".to_owned(),
@@ -224,9 +283,12 @@ impl Names {
             }
             (true, true, second) => {
                 let clock = if fields.half {
-                    self.half[1]
+                    half[1]
                 } else {
-                    self.clock
+                    match region {
+                        Some(Region::Us) if self.code == "es" => "HH:mm",
+                        _ => self.clock,
+                    }
                 };
                 clock.replace("mm", if second { "mm:ss" } else { "mm" })
             }
@@ -244,7 +306,13 @@ impl Names {
         Ok(format!("{date}{between}{time}"))
     }
 
-    fn word(&self, letter: char, width: usize, moment: &Moment) -> Result<Option<&'static str>> {
+    fn word(
+        &self,
+        letter: char,
+        width: usize,
+        moment: &Moment,
+        region: Option<Region>,
+    ) -> Result<Option<&'static str>> {
         let words = if matches!(letter, 'L' | 'c') {
             &self.alone
         } else {
@@ -259,7 +327,15 @@ impl Names {
             ('E', 1..=3) | ('e' | 'c', 3) => weekday(words.short_days),
             ('E' | 'e' | 'c', 4) => weekday(words.days),
             ('a', 1..=4) if width < 4 || self.prefers_half_day() => {
-                Some(self.markers[usize::from(moment.second >= 43_200)])
+                if self.code == "es" && region == Some(Region::Us) {
+                    Some(if moment.second >= 43_200 {
+                        "p.m."
+                    } else {
+                        "a.m."
+                    })
+                } else {
+                    Some(self.markers[usize::from(moment.second >= 43_200)])
+                }
             }
             ('B', 1) if self.code == "zh" => Some(match moment.second / 3600 {
                 0..=4 => "凌晨",
@@ -387,8 +463,8 @@ impl Moment {
     fn field(&self, letter: char, width: usize, language: Language) -> Result<String> {
         let (english, first) = match language {
             Language::English(english) => (english, i64::from(english.day_first())),
-            Language::Other(names) => {
-                if let Some(word) = names.word(letter, width, self)? {
+            Language::Other(names, region) => {
+                if let Some(word) = names.word(letter, width, self, region)? {
                     return Ok(word.to_owned());
                 }
                 (English::World, names.first_day)
@@ -501,16 +577,28 @@ fn parts(name: &str) -> Option<(&'static str, &'static str)> {
 
 fn style(name: &str, english: English) -> Option<String> {
     let (date, time) = parts(name)?;
-    let day = match (date, english.day_first()) {
-        ("short", _) if english == English::Russia => "dd.MM.y",
-        ("short", false) => "M/d/yy",
-        ("medium", false) => "MMM d, y",
-        ("long", false) => "MMMM d, y",
-        ("full", false) => "EEEE, MMMM d, y",
-        ("short", true) => "dd/MM/y",
-        ("medium", true) => "d MMM y",
-        ("long", true) => "d MMMM y",
-        ("full", true) => "EEEE, d MMMM y",
+    let day = match date {
+        "short" => match english {
+            English::American => "M/d/yy",
+            English::Germany => "dd.MM.yy",
+            English::Russia | English::Ukraine => "dd.MM.y",
+            _ => "dd/MM/y",
+        },
+        "medium" => match english {
+            English::American => "MMM d, y",
+            English::Germany => "d. MMM y",
+            _ => "d MMM y",
+        },
+        "long" => match english {
+            English::American => "MMMM d, y",
+            English::Germany => "d. MMMM y",
+            _ => "d MMMM y",
+        },
+        "full" => match english {
+            English::American => "EEEE, MMMM d, y",
+            English::Germany => "EEEE, d. MMMM y",
+            _ => "EEEE, d MMMM y",
+        },
         _ => "",
     };
     let clock = match (time, english.half_day()) {
@@ -594,11 +682,16 @@ impl Fields {
             (_, 0, 0) => year,
             (_, 0, _) => return refused(),
             (0, _, 0) => month.replace('M', "L"),
+            (_, _, 0) if named && english == English::Germany => format!("{month}.{year}"),
             (_, _, 0) if named => format!("{month} {year}"),
+            (_, _, 0) if english == English::Germany => format!("{month}.{year}"),
+            (_, _, 0) if english == English::Ukraine => format!("{month}/{year}"),
             (_, _, 0) if first => format!("MM/{year}"),
             (_, _, 0) => format!("{month}/{year}"),
+            (0, _, _) if named && english == English::Germany => format!("{day}. {month}"),
             (0, _, _) if named && first => format!("{day} {month}"),
             (0, _, _) if named => format!("{month} {day}"),
+            _ if named && english == English::Germany => format!("{day}. {month} {year}"),
             _ if named && first => format!("{day} {month} {year}"),
             _ if named => format!("{month} {day}, {year}"),
             _ if first && self.weekday == 0 && self.month != self.day => return refused(),
@@ -608,9 +701,13 @@ impl Fields {
             {
                 "dd.MM".to_owned()
             }
+            (0, _, _) if english == English::Germany => format!("{day}.{month}."),
+            (0, _, _) if english == English::Ukraine => format!("{day}/{month}"),
             (0, _, _) if first => "dd/MM".to_owned(),
             (0, _, _) => format!("{month}/{day}"),
             _ if english == English::Russia => format!("dd.MM.{year}"),
+            _ if english == English::Germany => format!("{day}.{month}.{year}"),
+            _ if english == English::Ukraine => format!("{day}/{month}/{year}"),
             _ if first => format!("dd/MM/{year}"),
             _ => format!("{month}/{day}/{year}"),
         };

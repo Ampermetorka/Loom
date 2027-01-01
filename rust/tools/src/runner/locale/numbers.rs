@@ -1,4 +1,4 @@
-use super::{English, russian_locale};
+use super::{English, Region, russian_locale};
 
 const SYMBOLS: [(&str, &str); 21] = [
     ("AUD", "A$"),
@@ -138,8 +138,35 @@ impl NumberSeparators {
             | "zh" | "zh_CN" | "zh-CN" | "zh_Hans" | "zh-Hans" | "zh_Hans_CN"
             | "zh-Hans-CN" => Some(Self::ENGLISH),
             "uk" | "uk_UA" | "uk-UA" => Some(Self::NONBREAKING_SPACE_GROUPING),
+            "sv" | "sv_SE" | "sv-SE" => {
+                Some(Self::NONBREAKING_SPACE_GROUPING.with_percent_suffix("\u{a0}%"))
+            }
             "en_RU" | "en-RU" => Some(Self::NONBREAKING_SPACE_GROUPING.with_percent_suffix("\u{a0}%")),
+            "en_DE" | "en-DE" => Some(Self::DOT_GROUPING.with_percent_suffix("\u{a0}%")),
+            "en_UA" | "en-UA" => Some(Self::NONBREAKING_SPACE_GROUPING),
             _ if russian_locale(name) => Some(Self::NONBREAKING_SPACE_GROUPING.with_percent_suffix("\u{a0}%")),
+            _ if identifier.split_once(['_', '-']).is_some() => {
+                let (code, region) = identifier.split_once(['_', '-'])?;
+                if code == "en" {
+                    return English::named(name).map(|_| Self::ENGLISH);
+                }
+                let region = Region::named(region)?;
+                let base = Self::named(code)?;
+                let (decimal, grouping) = match region {
+                    Region::Us | Region::Gb => (".", ","),
+                    Region::De => (",", "."),
+                    Region::Ru | Region::Ua => (",", "\u{a0}"),
+                };
+                let mut made = Self { decimal, grouping, ..base };
+                if code == "es" && region == Region::Us {
+                    made.percent_suffix = "%";
+                    made.min_grouped_digits = 4;
+                }
+                if code == "ru" && region == Region::Ua {
+                    made.min_grouped_digits = 5;
+                }
+                Some(made)
+            }
             _ => English::named(name).map(|_| Self::ENGLISH),
         }
     }
