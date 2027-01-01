@@ -1117,13 +1117,13 @@ final class TextLayer: LoomLayer {
         set {
             dropBands()
             if newValue != nil, rectangularSelectionLayer != nil, glyphs == nil { liftGlyphs(true) }
-            if glyphs != nil || !sampledContents { (glyphs ?? self).contents = newValue }
+            (glyphs ?? self).contents = newValue
             setDisplayedBox(newValue == nil ? nil : box)
         }
     }
 
     private func liftGlyphs(_ requested: Bool) {
-        let lift = requested || textTrack != nil || (rectangularSelectionLayer != nil && glyphs != nil)
+        let lift = requested || (rectangularSelectionLayer != nil && glyphs != nil)
         guard lift != (glyphs != nil) else { return }
         if lift {
             let g = LoomLayer()
@@ -1194,7 +1194,7 @@ final class TextLayer: LoomLayer {
     private var gravityMode: UInt8 = 0
 
     private func applyGravity(_ mode: UInt8) {
-        guard !textTrackOnSelf, !sampledContents, mode != gravityMode else { return }
+        guard mode != gravityMode else { return }
         gravityMode = mode
         (glyphs ?? self).contentsGravity = TextRasterizer.Plan.gravity(mode)
     }
@@ -1272,7 +1272,7 @@ final class TextLayer: LoomLayer {
     }
 
     private func usesLiveBacking(_ box: TextBox) -> Bool {
-        guard glyphs == nil, shader == nil, !textTrackOnSelf, !sampledContents else { return false }
+        guard glyphs == nil, shader == nil else { return false }
         return box.piece != nil || TextLayer.drawsLive(box, color: color, space: rasterSpace) || (renderer?.prefersSharedTextRasters != true && storesLive(box))
     }
 
@@ -1325,8 +1325,6 @@ final class TextLayer: LoomLayer {
     }
 
     func reset() {
-        endTextTrack()
-        sampledContents = false
         dropStream()
         dropLive()
         dropTiles()
@@ -1409,32 +1407,6 @@ final class TextLayer: LoomLayer {
         if let g = glyphs, g.frame != bounds { g.frame = bounds }
         updateRectangularSelection()
         if pathSpec != nil || pathLetters != nil { updatePathLetters() }
-    }
-
-    private(set) var textTrack: CALayer?
-    static let textTrackKey = "loom.kf.text"
-
-    private(set) var textTrackOnSelf = false
-
-    var textTrackLayer: CALayer? { textTrackOnSelf || sampledContents ? self : textTrack }
-
-    private(set) var sampledContents = false
-
-    func endTextTrack() {
-        guard textTrackOnSelf || textTrack != nil else { return }
-        LoomLayerTransaction.begin(animated: false)
-        defer { LoomLayerTransaction.commit() }
-        if textTrackOnSelf {
-            textTrackOnSelf = false
-            removeAnimation(forKey: TextLayer.textTrackKey)
-            gravityMode = .max
-            return
-        }
-        let track = textTrack
-        textTrack = nil
-        track?.removeFromSuperlayer()
-        glyphs?.removeAnimation(forKey: TextLayer.textTrackKey)
-        liftGlyphs(pathLetters != nil)
     }
 
     private(set) var pathLetters: TextPathLetters?
@@ -1531,7 +1503,7 @@ final class TextLayer: LoomLayer {
     }
 
     private func bandOrigin(_ box: TextBox, _ plan: TextRasterizer.Plan) -> CGPoint? {
-        guard glyphs == nil, shader == nil, !textTrackOnSelf, !sampledContents else { return nil }
+        guard glyphs == nil, shader == nil else { return nil }
         return StreamedText.origin(box, plan, in: bounds.size)
     }
 
@@ -1544,7 +1516,7 @@ final class TextLayer: LoomLayer {
 
     private func canTileParagraph(_ box: TextBox, height: Int) -> Bool {
         renderer?.trust == .app && height <= 8 * TextRasterizer.tileHeight &&
-            glyphs == nil && shader == nil && !textTrackOnSelf && !sampledContents &&
+            glyphs == nil && shader == nil &&
             !box.key.secret && box.key.spans.isNull && box.key.markdown.isEmpty && !box.themed &&
             box.piece == nil && !box.rastersOnMain && Self.storable(box)
     }

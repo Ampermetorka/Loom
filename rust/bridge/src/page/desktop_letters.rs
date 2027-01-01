@@ -1,5 +1,5 @@
 use super::stage::{Stage, within};
-use loom_runtime::{display::ShownLetters, session::Input::{Double, List, Record}};
+use loom_runtime::{display::{ShownLetters, Step}, session::Input::{Double, List, Record, Text}};
 
 fn page(source: &str) -> Stage {
     let mut stage = Stage::open(source);
@@ -178,4 +178,79 @@ fn copies_draw_what_separate_texts_draw() {
     let mut plain = page(&source(false));
     plain.draw(1.25, &[]);
     assert_eq!(letters(&plain).unwrap().copies.len(), 0);
+}
+
+fn drawn(stage: &Stage) -> Option<(String, [f64; 4])> {
+    stage.page(|live| {
+        let scene = live.page.snapshot().unwrap().display.drawing().unwrap();
+        scene.commands.iter().find_map(|command| match command.step {
+            Step::Letters { text, color, .. } => Some((scene.letters[text as usize].to_string(), color)),
+            _ => None,
+        })
+    })
+}
+
+#[test]
+fn a_running_track_takes_new_strings_a_new_duration_and_its_end_from_the_page() {
+    let mut stage = page(r#"state strings = ["A", "B"]
+        state length = 1
+        ZStack(alignment: .topLeading) {
+            Text("x").keyframes(text: strings, y: [0, 8], duration: length, curve: "linear", since: 1).id("t")
+        }.fillWidth().fillHeight()"#);
+    stage.draw(1.6, &[]);
+    assert_eq!(&*letters(&stage).unwrap().text, "B");
+    stage.draw(1.6, &[("strings", List(&[Text("A"), Text("C")]))]);
+    assert_eq!(&*letters(&stage).unwrap().text, "C");
+    for (time, text, y) in [(1.6, "A", 1.2), (2.9, "A", 3.8), (3.1, "C", 4.2)] {
+        stage.draw(time, &[("length", Double(4.))]);
+        assert_eq!(&*letters(&stage).unwrap().text, text, "{time}");
+        within(stage.look("t").offset[1], y, 1e-6);
+    }
+    stage.draw(3.2, &[("strings", List(&[]))]);
+    assert_eq!(letters(&stage), None);
+    within(stage.look("t").offset[1], 4.4, 1e-6);
+}
+
+#[test]
+fn a_new_theme_colours_the_shown_string_at_once() {
+    let (day, night) = ([0., 0., 1., 1.], [1., 1., 0., 1.]);
+    let mut stage = page(r#"ZStack(alignment: .topLeading) {
+        Text("x").color(.accent).keyframes(text: ["A", "B"], duration: 1, since: 1).id("t")
+    }.fillWidth().fillHeight()"#);
+    for color in [day, night] {
+        stage.wear(&[("accent", color)]);
+        stage.draw(1.2, &[]);
+        assert_eq!(drawn(&stage), Some(("A".into(), color)));
+    }
+}
+
+#[test]
+fn an_empty_text_shows_its_track_once_it_has_a_size() {
+    let mut stage = page(r#"state width = 0
+        ZStack(alignment: .topLeading) {
+            Text("").frame(width: width, height: 30).keyframes(text: ["A", "B"], duration: 1, since: 1, repeat: true).id("t")
+        }.fillWidth().fillHeight()"#);
+    stage.draw(1.2, &[]);
+    assert_eq!(drawn(&stage), None);
+    stage.draw(1.6, &[("width", Double(60.))]);
+    assert_eq!(drawn(&stage).unwrap().0, "B");
+}
+
+#[test]
+fn letters_scramble_until_the_whole_text_takes_their_place() {
+    let mut stage = page(r#"let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+        func glyph(i, tick) = bitAnd(bitXor(bitXor(wrapMul(i, 2654435761), wrapMul(tick, 40503)), wrapMul(3, 97)), 2147483647) % 62
+        ZStack(alignment: .topLeading) {
+            Text("").frame(width: 12, height: 18)
+                .keyframes(text: map(range(8), t => substring(alphabet, glyph(1, t), glyph(1, t) + 1)), duration: 0.4, since: 1).id("t")
+            Text("Kowalski").glyphRange(1, 2).keyframes(opacity: [0, 0, 1], times: [0, 0.99, 1], duration: 0.4, since: 1).id("whole")
+        }.fillWidth().fillHeight()"#);
+    for (time, text) in [(1.01, "W"), (1.12, "U"), (1.37, "P")] {
+        stage.draw(time, &[]);
+        assert_eq!(&*letters(&stage).unwrap().text, text, "{time}");
+        within(stage.look("whole").opacity, 0., 1e-6);
+    }
+    stage.draw(1.41, &[]);
+    assert_eq!(letters(&stage), None);
+    within(stage.look("whole").opacity, 1., 1e-6);
 }

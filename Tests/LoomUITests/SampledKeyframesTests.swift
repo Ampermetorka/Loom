@@ -38,10 +38,7 @@ final class SampledKeyframesTests: LoomUITestCase {
         TextLayer.reducesMotion = { true }
         let (view, clock) = try make(pair(rain))
         let sampled = try layer(view, "s")
-        for _ in 0 ..< 20 {
-            clock.advance()
-            XCTAssertFalse((sampled as? TextLayer)?.sampledContents ?? true)
-        }
+        for _ in 0 ..< 20 { clock.advance() }
         XCTAssertNil(sampled.animation(forKey: "loom.kf.text"))
     }
 
