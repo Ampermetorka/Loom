@@ -15,7 +15,6 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
     var imagesReleased = false
     let root: CALayer
     var scale: CGFloat = 2, interfaceScale: CGFloat = 1
-    var fractionalLayerFrameIDs: Set<String> = []
     var fractionalFrames = false
     var timePickersCount = 0, codeFieldsCount = 0, keyEntriesCount = 0
     var space = LoomRasterSpace.of(nil)
@@ -160,8 +159,6 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
         for s in sublayers where s !== hosted { dismantle(s) }
         layer.sublayers = nil
     }
-
-    func snap(_ r: CGRect) -> CGRect { loomSnapPixels(r, scale: scale) }
 
     func resizeRoot(_ frame: CGRect) {
         guard root.frame != frame else { return }

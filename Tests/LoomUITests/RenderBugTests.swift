@@ -19,7 +19,7 @@ final class RenderBugTests: XCTestCase {
             if let frame = view.renderer.layerFrameInRoot(e) {
                 var expected = view.absoluteFrame(e)
                 if e.kind == .divider || e.kind == .image || e.kind == .spinner { expected = expected.inset(by: e.style.padding) }
-                expected = view.renderer.snap(expected)
+                expected = loomSnapPixels(expected, scale: view.renderer.scale)
                 XCTAssertEqual(frame.minX, expected.minX, accuracy: 0.01, "\(label): \(e.kind) \(e.style.id) x", file: file, line: line)
                 XCTAssertEqual(frame.minY, expected.minY, accuracy: 0.01, "\(label): \(e.kind) \(e.style.id) \(e.style.text.prefix(20)) y", file: file, line: line)
                 XCTAssertEqual(frame.height, expected.height, accuracy: 0.01, "\(label): \(e.kind) \(e.style.id) height", file: file, line: line)

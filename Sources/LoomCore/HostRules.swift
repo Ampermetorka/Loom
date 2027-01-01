@@ -8,7 +8,6 @@ public struct LoomHostRules {
     public var suppressesRowMotion = false
     public var fadesOffscreenMoves = false
     public var moveBackdrop: String?
-    public var fractionalFrameIDs: Set<String> = []
 
     public init() {}
 }

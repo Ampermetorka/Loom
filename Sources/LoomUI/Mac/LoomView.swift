@@ -541,23 +541,6 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
         }
         return media?(e, changed)
     }
-    public var fractionalLayerFrameIDs: Set<String> {
-        get { renderer.fractionalLayerFrameIDs }
-        set {
-            let changed = renderer.fractionalLayerFrameIDs.symmetricDifference(newValue)
-            guard !changed.isEmpty else { return }
-            renderer.fractionalLayerFrameIDs = newValue
-            guard committed else { return }
-            var affected = false
-            runtime.root.forEachDescendant { element in
-                guard changed.contains(element.style.id) else { return }
-                element.invalidateLayout()
-                element.dirty.insert(.layout)
-                affected = true
-            }
-            if affected { update(force: true) }
-        }
-    }
 
     public var usesAccessibilityRowProxy: ((Element) -> Bool)?
     var storedAccessibilityRowProxyPolicy: (() -> (id: String, includes: Bool, model: AnyObject?))?

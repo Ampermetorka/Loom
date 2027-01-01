@@ -33,14 +33,5 @@ public extension LoomView {
         get { hostRules.moveBackdrop }
         set { hostRules.moveBackdrop = newValue }
     }
-
-    var fractionalLayerFrameIDs: Set<String> {
-        get { hostRules.fractionalFrameIDs }
-        set {
-            guard hostRules.fractionalFrameIDs != newValue else { return }
-            hostRules.fractionalFrameIDs = newValue
-            LoomHostMotion.requestFrame(in: window, reason: 142)
-        }
-    }
 }
 #endif

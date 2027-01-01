@@ -290,7 +290,7 @@ LoomDesktop gets the same filter from the Rust page (`rust/runtime/src/display/m
 
 ## Fractional frames
 
-Layer frames are rounded to backing pixels and centred children to whole points by default. `.pixelSnap(false)` keeps the element's layout frame exactly as computed, both in the layer and in the parent's centring offset, which matches a native view placed at fractional coordinates. It is the document form of the host's `LoomView.fractionalLayerFrameIDs`. LoomDesktop places such a view the same way and blends its edges and contents with the neighbouring pixels; the contents of a scroll view, glass, patterns and inset shadows still start on whole pixels there. A host layer with an empty `edgeAntialiasingMask` keeps hard edges on whole pixels, as on the Mac, so that layers side by side meet without a line; LoomDesktop knows only the empty mask and `.all`. See the [layout reference](../Sources/LoomCompiler/Docs/layout.md#pixelsnap).
+Layer frames are rounded to backing pixels and centred children to whole points by default. `.pixelSnap(false)` keeps the element's layout frame exactly as computed, both in the layer and in the parent's centring offset, which matches a native view placed at fractional coordinates. LoomDesktop places such a view the same way and blends its edges and contents with the neighbouring pixels; the contents of a scroll view, glass, patterns and inset shadows still start on whole pixels there. A host layer with an empty `edgeAntialiasingMask` keeps hard edges on whole pixels, as on the Mac, so that layers side by side meet without a line; LoomDesktop knows only the empty mask and `.all`. See the [layout reference](../Sources/LoomCompiler/Docs/layout.md#pixelsnap).
 
 ## Per-view drag threshold
 

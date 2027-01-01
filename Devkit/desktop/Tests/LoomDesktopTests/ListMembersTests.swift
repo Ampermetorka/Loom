@@ -178,14 +178,4 @@ final class ListMembersTests: OpenStageTestCase {
             XCTAssertEqual(at, rigid ? 25 : 5, "\(rigid)")
         }
     }
-
-    func testAListedFrameIsNotRoundedToPixels() throws {
-        let source = "ZStack(alignment: .topLeading) { Rect().fill(\"#000000\").frame(width: 10, height: 10).offset(x: 10.5).id(\"dot\") }.fillWidth().fillHeight().background(\"#ffffff\")"
-        for ids in [[], ["dot"]] as [Set<String>] {
-            let view = try view(source)
-            view.fractionalLayerFrameIDs = ids
-            let edge = color(try picture(view, at: 1), 10, 5)[0]
-            XCTAssertEqual(edge == 0 || edge == 255, ids.isEmpty, "\(ids) \(edge)")
-        }
-    }
 }

@@ -54,7 +54,6 @@ final class PortableListMembersTests: HeldMotionTestCase {
         XCTAssertFalse(view.rigidListRows)
         XCTAssertFalse(view.fadesOffscreenListMoves)
         XCTAssertNil(view.listMoveBackdrop)
-        XCTAssertEqual(view.fractionalLayerFrameIDs, [])
     }
 
     func testMembersKeepWhatTheyAreGivenWithinTheLimitsOfTheMac() throws {
@@ -75,7 +74,6 @@ final class PortableListMembersTests: HeldMotionTestCase {
         view.rigidListRows = true
         view.fadesOffscreenListMoves = true
         view.listMoveBackdrop = "card"
-        view.fractionalLayerFrameIDs = ["-card"]
         XCTAssertEqual(view.lazyKeep, 10)
         XCTAssertFalse(view.prewarmsListText)
         XCTAssertFalse(view.shapesOffMain)
@@ -83,7 +81,6 @@ final class PortableListMembersTests: HeldMotionTestCase {
         XCTAssertTrue(view.rigidListRows)
         XCTAssertTrue(view.fadesOffscreenListMoves)
         XCTAssertEqual(view.listMoveBackdrop, "card")
-        XCTAssertEqual(view.fractionalLayerFrameIDs, ["-card"])
     }
 
     func testAnotherDocumentKeepsTheMembers() throws {
