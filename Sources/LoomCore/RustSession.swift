@@ -1196,7 +1196,6 @@ public final class LoomRustSession {
     private var awaitingReply = false
     package weak var text: TextMeasurer?
     var measuring: [Element]?
-    var measuringLeaf = false
     private var projection: (environment: LoomFindEnvironment, text: TextMeasurer?)?
     package var onRendered: (() -> Void)?
     package func searchRows(_ request: [Value], environment: LoomFindEnvironment, text: TextMeasurer?) -> LoomRustReader? {
@@ -1239,7 +1238,7 @@ public final class LoomRustSession {
     package static let initialSurface: Value = .list([.int(0), .int(0), .int(0), .int(1), .int(1), .int(0), .null, .int(0)])
 
     func prepareLayout(_ layout: LoomHostLayout) -> Bool {
-        guard thread == ObjectIdentifier(Thread.current), !measuringLeaf, handle != nil, permitsPageSession else { return false }
+        guard thread == ObjectIdentifier(Thread.current), handle != nil, permitsPageSession else { return false }
         if owner == nil, layout.hostedSession !== self, text !== layout.measurer { text = layout.measurer; layoutRevision &+= 1 }
         giveFonts()
         if root.subtreeInvalidated {
@@ -1435,20 +1434,6 @@ public final class LoomRustSession {
             value.append(text == nil ? 0 : 1)
             for shift in stride(from: 0, to: 64, by: 8) { value.append(UInt8(truncatingIfNeeded: page &>> shift)) }
             answer = value
-        case 23:
-            guard let session, let runtime, let measurer = session.text, !(measurer is LoomRustMeasurer),
-                  let index = reader.count(), let node = reader.count(), let row = reader.count(), let operation = reader.byte(),
-                  let frame = reader.rect(), let width = reader.double(), reader.isAtEnd else { return }
-            guard let element = runtime.measuredElement(index, node, frame, row: row) else { return }
-            session.measuringLeaf = true
-            defer { session.measuringLeaf = false }
-            if operation == 1 {
-                answer = LoomRustPacket.size(measurer.imageSize(element))
-            } else {
-                var out = LoomRustPacket.size(measurer.measureText(element, maxWidth: width))
-                if operation == 0 { out[5] = 3; out.append(measurer.textBrokeLines(element).map { $0 ? 2 : 1 } ?? 0) }
-                answer = out
-            }
         case 21:
             guard let key = reader.text(), let args = reader.values(), reader.isAtEnd else { return }
             answer = environment?.formatted(key, args).map { Array($0.utf8) }

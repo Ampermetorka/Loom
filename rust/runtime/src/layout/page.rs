@@ -337,10 +337,6 @@ pub trait TextHost {
         None
     }
 
-    fn projected_leaf(&mut self, _session: &Session<'_>, _instance: u32, _frame: Frame, _text: Option<(f64, bool)>) -> Option<Size> {
-        None
-    }
-
     fn media_time(&mut self) -> Option<f64> { None }
     fn segment_width(&mut self, _label: &str, _size: f32) -> Option<f64> { None }
     fn marker_width(&mut self, _size: f32) -> Option<f64> { None }
@@ -3602,11 +3598,6 @@ impl<'a, H: TextHost> PageMeasurer<'a, '_, H> {
             style.reuses_text_width()
                 && (style.accepts_width_range(true) || style.max_width == f64::INFINITY && tree.memo(e).is_some())
         });
-        if let Some(breaks) = line_breaks
-            && let Some(size) = self.host.projected_leaf(self.session, instance, tree.n(e).frame, Some((max_width, breaks)))
-        {
-            return Ok(TextAnswer { size, reusable: true });
-        }
         let values = self.session.values();
         let line_limit = last(props, &[LINE_LIMIT]).and_then(|v| values.integer(v));
         if self.host.page_text_uses_session() {
@@ -3631,7 +3622,7 @@ impl<'a, H: TextHost> PageMeasurer<'a, '_, H> {
                 line_limit: line_limit.unwrap_or(0),
                 instance,
             },
-            max_width, self.session, props, spans, None,
+            max_width, self.session, props, spans, line_breaks,
         ))
     }
 }
@@ -3724,9 +3715,6 @@ impl<H: TextHost> Measurer for PageMeasurer<'_, '_, H> {
 
     fn image(&mut self, tree: &Tree, e: u32) -> Size {
         let (instance, props) = self.properties(e);
-        if self.frames_only && let Some(size) = self.host.projected_leaf(self.session, instance, tree.n(e).frame, None) {
-            return size;
-        }
         let style = tree.style(e);
         let given = |side: f64| side.is_finite().then_some(side);
         if self.host.page_image_uses_session() {
