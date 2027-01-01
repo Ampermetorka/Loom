@@ -442,7 +442,7 @@ fn before_mask(items: &[Item], at: usize) -> usize {
     match items.get(start..start + 3) {
         Some([
             Item { shape: Shape::Group(Group::Keep { clears: true }, kept), .. },
-            Item { shape: Shape::Quad(..), clip, .. },
+            Item { shape: Shape::Quad(_, _, Fill::Solid(_), ..), clip, .. },
             Item { shape: Shape::Group(Group::Mask, masked), .. },
         ]) if kept == clip && masked == clip => start,
         _ => at,
@@ -2527,6 +2527,7 @@ mod diff_tests {
         let record = |count: usize, color| {
             let mut elems = vec![Elem::RoundOpen];
             elems.extend((0..count).map(|i| Elem::Quad([(i % 12) as f32 * 10., (i / 12) as f32 * 10., 10., 10.], 0., color)));
+            elems.push(Elem::Line([5., 5., 18., 18.], color));
             elems.push(Elem::RoundClose([6., 6., 108., 78.], 8.));
             record_scene(&elems, 1.)
         };
