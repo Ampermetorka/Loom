@@ -32,7 +32,7 @@ fn scene(test: impl FnOnce(&mut Controls, &mut Scene<'_>)) {
     let mut targets = [Target::default(); 3];
     targets[1].on_magnify = Some(ActionId(1));
     targets[1].on_rotate = Some(ActionId(2));
-    let edges = [1, 2].map(HitEdge::new);
+    let edges = [1, 2].map(HitEdge::Child);
     let mut scene = Scene {
         tree: HitTree {
             pin_offset: 0.,

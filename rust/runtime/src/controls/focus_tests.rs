@@ -113,7 +113,7 @@ impl Default for Fixture {
         }
         Self {
             nodes,
-            edges: [1, 2, 3].map(HitEdge::new),
+            edges: [1, 2, 3].map(HitEdge::Child),
             targets,
             controls: Controls::default(),
         }
@@ -839,7 +839,7 @@ fn press_look_tracks_exit_return_cancellation_and_busy_controls() {
 fn nested_buttons_own_their_state_images() {
     let mut nodes = [HitNode::default(); 4];
     let mut targets = [Target::default(); 4];
-    let edges = [1, 2, 3].map(HitEdge::new);
+    let edges = [1, 2, 3].map(HitEdge::Child);
     for i in 0..3 {
         nodes[i].children = TableRange {
             start: i as u32,
@@ -1381,7 +1381,7 @@ fn field_near_skips_hidden_and_unselected_fields() {
         targets[index].control.kind = Kind::Field;
     }
     nodes[3].hidden = true;
-    let edges = [1, 2, 3, 4, 5].map(HitEdge::new);
+    let edges = [1, 2, 3, 4, 5].map(HitEdge::Child);
     let scene = Scene {
         targets: &mut targets,
         sliders: &mut [],
@@ -1472,8 +1472,8 @@ fn pager_wheel_respects_blocks_paging_blockers_disabled_and_swallows_scroll() {
         targets[2].reveal_edge = open_edge_row.then_some(24.);
         targets[2].reveal_has_edge = open_edge_row;
         let edges = [
-            HitEdge::new(1),
-            HitEdge::new(2),
+            HitEdge::Child(1),
+            HitEdge::Child(2),
         ];
         (nodes, targets, edges)
     };
