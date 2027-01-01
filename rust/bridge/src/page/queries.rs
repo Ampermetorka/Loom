@@ -2,7 +2,7 @@
 use super::{PageHandle, find};
 use super::projection::{Projection, shared_key};
 use super::{LivePage, Reason, flight_deck::{self, FlightDeck}, frame::Writer, host, input::integer, number, row_ways};
-use loom_runtime::{controls::Point, display::{EmitterBudget, FoundMark}, layout::{drafts::{Draft, DraftField}, tree::Kind}, model::Frame, session::Input};
+use loom_runtime::{controls::Point, display::{EmitterBudget, FoundMark}, layout::{drafts::{Draft, DraftField}, tree::Kind}, model::Frame, page::effects::{Flight, Options, Place, Plan}, session::Input};
 
 use loom_motion::element_transition::Pose;
 use loom_runtime::display::Affine;
@@ -343,6 +343,28 @@ fn mark_boxes(boxes: &[Input<'_>]) -> Option<Vec<loom_runtime::model::Frame>> {
     }).collect()
 }
 
+fn effect_rect(id: u64, live: &mut LivePage, place: Input<'_>, reason: &mut Reason) -> Option<Frame> {
+    let name = match Place::from_host(place) {
+        Place::Named(name) if !name.is_empty() => name,
+        Place::Rect(rect) => return Some(rect),
+        _ => return None,
+    };
+    let reply = answer(id, live, &[Input::Text("rect"), Input::Text(&name), Input::Bool(true), Input::Null, Input::Double(0.)], reason)?;
+    let (sides, _) = reply.as_chunks::<8>();
+    let &[x, y, width, height] = sides else { return None };
+    let [x, y, width, height] = [x, y, width, height].map(f64::from_le_bytes);
+    Some(Frame { x, y, width, height })
+}
+
+fn effect_plan(plan: Plan) -> Option<Vec<u8>> {
+    let mut w = Writer(Vec::new());
+    w.floats(&[plan.frame.x, plan.frame.y, plan.frame.width, plan.frame.height, plan.duration])?;
+    if let Some(Flight { from, to, elevation, scale }) = plan.flight {
+        w.floats(&[from[0], from[1], to[0], to[1], elevation, scale])?;
+    }
+    Some(w.0)
+}
+
 pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason: &mut Reason) -> Option<Vec<u8>> {
     if live.display_link {
         match request {
@@ -464,6 +486,14 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
     }
     if let [Input::Text("scrollJump"), args @ ..] = request {
         return super::navigation::query(id, &mut live.page, args);
+    }
+    if let [Input::Text("effectPlay"), target, options, Input::Bool(right_to_left)] = *request {
+        let target = effect_rect(id, live, target, reason)?;
+        return effect_plan(Plan::play(target, &Options::from_host(options)?, right_to_left)?);
+    }
+    if let [Input::Text("effectFly"), start, target, options] = *request {
+        let (start, target) = (effect_rect(id, live, start, reason)?, effect_rect(id, live, target, reason)?);
+        return effect_plan(Plan::fly(start, target, &Options::from_host(options)?)?);
     }
     if let [Input::Text("scope"), args @ ..] = request {
         let snapshot = live.page.snapshot().ok()?;
@@ -5269,6 +5299,39 @@ VStack { Rect().frame(width: 40, height: 30).id("row").disabled(locked) }.disabl
                 assert_eq!(path[5] & 8 != 0, locked);
                 assert_eq!(path[42 + 5] & 8 != 0, !locked);
             }
+        }
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn an_effect_is_planned_from_names_and_rectangles() {
+        use Input::{Double, Int, Null, Text};
+        let id = test_page(r#"ZStack(alignment: .topLeading) {
+            Rect().fill("blue").frame(width: 40, height: 20).offset(x: 100, y: 30).id("status")
+            Rect().fill("blue").frame(width: 40, height: 20).hidden().id("gone")
+        }.frame(width: 300, height: 200)"#);
+        let handle = find::<PageHandle>(id).unwrap();
+        {
+            let mut guard = handle.lock().unwrap();
+            let live = guard.as_mut().unwrap();
+            let surface = live.surface;
+            super::super::perform(live, surface, &[], &[], super::super::Output::Advance).unwrap();
+        }
+        assert!(crate::page_presented(id, crate::with_page_snapshot(id, |s| s.revision).unwrap()));
+        let ask = |request: &[Input<'_>]| query(id, request).map(|reply| reply.as_chunks::<8>().0.iter().map(|n| f64::from_le_bytes(*n)).collect::<Vec<_>>());
+        let status = ask(&[Text("rect"), Text("status"), Input::Bool(true), Null, Double(0.)]).unwrap();
+        let (x, y) = (status[0], status[1]);
+        let options = Input::Record(&[("size", Int(10)), ("anchor", Text("trailing")), ("inset", Int(4)), ("duration", Double(0.5))]);
+        let play = |place, turned| ask(&[Text("effectPlay"), place, options, Input::Bool(turned)]);
+        assert_eq!(play(Text("status"), false), Some(vec![x + 31., y + 5., 10., 10., 0.5]));
+        assert_eq!(play(Text("status"), true), Some(vec![x - 1., y + 5., 10., 10., 0.5]));
+        let corner = Input::List(&[Int(1), Double(2.5), Int(4), Int(4)]);
+        assert_eq!(play(corner, true), Some(vec![0., -0.5, 10., 10., 0.5]));
+        assert_eq!(ask(&[Text("effectFly"), corner, Text("status"), Null]), Some(vec![x, y, 40., 20., 0.2, 3., 4.5, x + 20., y + 10., 50., 2.]));
+        for nowhere in [Null, Text(""), Text("missing"), Text("gone"), Input::List(&[Int(1), Int(2), Int(3)]), Input::List(&[Int(1), Int(2), Int(3), Text("x")]), Input::List(&[Int(1), Int(2), Int(3), Double(f64::NAN)])] {
+            assert_eq!(play(nowhere, false), None);
+            assert_eq!(ask(&[Text("effectFly"), nowhere, Text("status"), Null]), None);
+            assert_eq!(ask(&[Text("effectFly"), corner, nowhere, Null]), None);
         }
         assert!(crate::free(id));
     }

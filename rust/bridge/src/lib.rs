@@ -47,7 +47,6 @@ pub use loom_runtime::{
     page::{Page, Snapshot}, session::Input,
 };
 mod pixels;
-mod overlay;
 mod reels;
 mod signatures;
 mod split;

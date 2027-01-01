@@ -3567,9 +3567,6 @@ control_calls! {
             state.replace(prior, rects.iter().map(|r| [r.x,r.y,r.width,r.height]), rate, clock, out)
         })))
     };
-    fn loom_overlay_plan(input:*const u8,count:usize,start:crate::scroll::ControlRect,target:crate::scroll::ControlRect,flies:bool,rtl:bool) -> crate::overlay::LoomOverlayPlan = Default::default(), {
-        lend(input, count, |input| crate::overlay::prepare(input?, start, target, flies, rtl)).unwrap_or_default()
-    };
     fn loom_layer_tracks(input:*const u8,count:usize,surface:loom_runtime::display::layer_tracks::LayerSurface,out:*mut u8,capacity:usize) -> LoomBridgeAnswer = FAILED_ANSWER, {
         short_answer(lend(input, count, |input| crate::page::keyframes::tracks(input?, surface)), out, capacity)
     };

@@ -43,6 +43,15 @@ fn then(values: Values<'_>, value: Option<Value>) -> Option<String> {
     text(values, Some(fields[at])).filter(|name| !name.is_empty()).map(str::to_owned)
 }
 
+impl Place {
+    pub fn from_host(input: Input<'_>) -> Self {
+        let constants = crate::binary::Constants::default();
+        let mut arena = Arena::default();
+        let Ok(value) = input.value(&constants, &mut arena) else { return Self::Nowhere };
+        place(Values { constants: &constants, arena: &arena }, value)
+    }
+}
+
 impl Options {
     pub fn from_host(input: Input<'_>) -> Option<Self> {
         let constants = crate::binary::Constants::default();

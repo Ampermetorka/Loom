@@ -26,6 +26,11 @@ final class LoomOverlayEffects {
 
     var count: Int { running.count }
 
+    static func then(_ options: Value) -> String? {
+        guard case let .record(fields) = options, let name = fields["then"]?.asString, !name.isEmpty else { return nil }
+        return name
+    }
+
     func add(_ effect: LoomOverlayEffect, _ plan: OverlayEffectPlan, in bounds: CGRect, finish: @escaping () -> Void) -> ObjectIdentifier {
         container.frame = bounds
         let layer = effect.layer, key = ObjectIdentifier(layer)
@@ -91,15 +96,17 @@ extension LoomOverlayEffectHost {
 
     var overlayEffectCount: Int { overlayState?.count ?? 0 }
 
-    private static func handler(_ options: LoomOverlayOptions, call: LoomCall) -> () -> Void {
-        guard let then = options.then else { return {} }
+    private static func handler(_ options: Value, call: LoomCall) -> () -> Void {
+        guard let then = LoomOverlayEffects.then(options) else { return {} }
         let send = call.send
         return { send(then, []) }
     }
 
-    private func overlayRect(_ value: Value) -> CGRect? {
-        guard let id = value.asString else { return LoomOverlayOptions.rect(value) }
-        return pageRect(id: id, skipHidden: true)
+    private func overlayPlace(_ value: Value) -> Value {
+        #if os(macOS) && !LOOM_PORTABLE
+        if self is LoomView, let id = value.asString { return pageRect(id: id, skipHidden: true).map(LoomDocumentModal.rectValue) ?? .null }
+        #endif
+        return value
     }
 
     private func runOverlayEffect(_ name: String, _ plan: OverlayEffectPlan, then: @escaping () -> Void) -> Bool {
@@ -113,19 +120,17 @@ extension LoomOverlayEffectHost {
     }
 
     func playOverlayEffect(_ name: String, at id: String, options: Value, call: LoomCall) {
-        let options = LoomOverlayOptions(options)
         let then = Self.handler(options, call: call)
         updateNow()
-        guard let target = overlayRect(.string(id)), let plan = OverlayEffectPlan.play(at: target, options, rightToLeft: isRightToLeftLayout),
+        guard let plan = OverlayEffectPlan(rowPage?.observe([.string("effectPlay"), overlayPlace(.string(id)), options, .bool(isRightToLeftLayout)])),
               runOverlayEffect(name, plan, then: then) else { then(); return }
     }
 
     func flyOverlayEffect(_ name: String, from: Value, to id: String, options: Value, call: LoomCall) {
-        let options = LoomOverlayOptions(options)
         let then = Self.handler(options, call: call)
         updateNow()
-        guard !(LoomStandardLibrary.reduceMotionOverride ?? LoomPlatformView.input.reducesMotion), let start = overlayRect(from), let target = overlayRect(.string(id)),
-              let plan = OverlayEffectPlan.fly(from: start, to: target, options), runOverlayEffect(name, plan, then: then) else { then(); return }
+        guard !(LoomStandardLibrary.reduceMotionOverride ?? LoomPlatformView.input.reducesMotion),
+              let plan = OverlayEffectPlan(rowPage?.observe([.string("effectFly"), overlayPlace(from), overlayPlace(.string(id)), options])), runOverlayEffect(name, plan, then: then) else { then(); return }
     }
 }
 

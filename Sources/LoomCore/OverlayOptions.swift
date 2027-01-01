@@ -13,20 +13,3 @@ public enum LoomParabola {
         (0..<count).map { point(from: a, to: b, elevation: elevation, at: Double($0) / Double(count - 1)) }
     }
 }
-
-public struct LoomOverlayOptions: Equatable {
-    public var then: String?
-    let bytes: [UInt8]
-
-    public init(_ value: Value) {
-        bytes = LoomRustPacket.compactRecord(value)
-        if case let .record(fields) = value, let name = fields["then"]?.asString, !name.isEmpty { then = name }
-    }
-
-    public static func rect(_ value: Value) -> CGRect? {
-        guard let sides = value.asList, sides.count == 4 else { return nil }
-        let n = sides.compactMap { $0.asDouble }
-        guard n.count == 4, n.allSatisfy(\.isFinite) else { return nil }
-        return CGRect(x: n[0], y: n[1], width: n[2], height: n[3])
-    }
-}

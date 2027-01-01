@@ -1,4 +1,3 @@
-import CLoomBridge
 import Foundation
 import LoomGeometry
 
@@ -23,26 +22,12 @@ public struct OverlayEffectPlan: Equatable {
     public let duration: Double
     public let flight: Flight?
 
-    private init?(_ start: CGRect?, _ target: CGRect, _ options: LoomOverlayOptions, _ rtl: Bool) {
-        let p = loom_overlay_plan(options.bytes, options.bytes.count, LoomControlRect(start ?? .zero), LoomControlRect(target), start != nil, rtl)
-        guard p.frame.width > 0 else { return nil }
-        frame = p.frame.overlayRect
-        duration = p.duration
-        let f = p.flight
-        flight = start.map { _ in Flight(from: CGPoint(x: f.ax, y: f.ay), to: CGPoint(x: f.bx, y: f.by), elevation: CGFloat(f.elevation), scale: f.scale) }
-    }
-
-    public static func play(at target: CGRect, _ options: LoomOverlayOptions, rightToLeft: Bool) -> OverlayEffectPlan? {
-        OverlayEffectPlan(nil, target, options, rightToLeft)
-    }
-
-    public static func fly(from start: CGRect, to target: CGRect, _ options: LoomOverlayOptions) -> OverlayEffectPlan? {
-        OverlayEffectPlan(start, target, options, false)
+    package init?(_ reply: LoomRustReader?) {
+        guard var reply, let frame = reply.rect(), let duration = reply.double() else { return nil }
+        (self.frame, self.duration) = (frame, duration)
+        guard let ax = reply.double(), let ay = reply.double(), let bx = reply.double(), let by = reply.double(), let elevation = reply.double(), let scale = reply.double() else { flight = nil; return }
+        flight = Flight(from: CGPoint(x: ax, y: ay), to: CGPoint(x: bx, y: by), elevation: elevation, scale: scale)
     }
 
     public static func limit(for trust: LoomTrust) -> Int { trust == .app ? 64 : 8 }
-}
-
-private extension LoomControlRect {
-    var overlayRect: CGRect { CGRect(x: x, y: y, width: width, height: height) }
 }

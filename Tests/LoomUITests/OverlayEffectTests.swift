@@ -15,6 +15,13 @@ private final class TestOverlayEffect: LoomOverlayEffect {
 }
 
 final class OverlayEffectTests: XCTestCase {
+    func testOnlyANonemptyNameInstallsAHandler() {
+        for value in [Value.null, .string("x"), .record([:]), .record(["then": .string("")])] {
+            XCTAssertNil(LoomOverlayEffects.then(value))
+        }
+        XCTAssertEqual(LoomOverlayEffects.then(.record(["then": .string("land")])), "land")
+    }
+
     private func drain() {
         for _ in 0..<3 { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
     }
