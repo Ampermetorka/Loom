@@ -194,7 +194,7 @@ fn glass_press(page: &mut Page<'_>, glass: loom_runtime::controls::page::GlassPr
         GlassPress::Outside(at) if external => (2, at),
         GlassPress::Outside(_) => return Some(vec![2]),
     };
-    let mut frame = page.control_frame(at).ok()?;
+    let mut frame = page.control_frame(at).or_else(|_| page.inspected_frame(at)).ok()?;
     let snapshot = page.snapshot().ok()?;
     if tag == 1 {
         let element = snapshot.layout.element(at as usize)?;

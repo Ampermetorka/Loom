@@ -1697,6 +1697,29 @@ fn host_row_duration_applies_to_one_render_after_the_change() {
 }
 
 #[test]
+fn a_press_reports_the_drawn_size_of_a_transformed_glass_button() {
+    extern "C" fn host_input(_: u64, _: u32, _: u64, _: usize) {}
+    let config = commands(&[list(&[]), vec![7, 0, 0, 0, 0], vec![0], vec![2], text("rawInputs")]);
+    for (pose, width, height) in [("", 40., 20.), (".scale(0.5)", 20., 10.), (".rotation(90)", 20., 40.)] {
+        let document = motion_tests::test_document(&format!(r#"
+            ZStack {{ Rect().frame(width: 40, height: 20).glass(interactive: true).onTap {{ }} }}{pose}
+        "#));
+        let id = open_hosted(Some(&document), 2, Some(&config), host::Asker::new(0, host_input)).id;
+        let surface = list(&[100, 80, 1, 1, 1, 0, 0, 0].map(int));
+        ask(id, &[text("render"), surface, list(&[])]).unwrap();
+        let event = list(&[int(0), int(50), int(40), int(1)]);
+        let reply = ask(id, &[text("pointerDown"), event, int(50), int(40), int(0), num(3.), vec![2], int(3), int(0)]).unwrap();
+        let glass = reply.last_chunk::<41>().expect(pose);
+        assert_eq!(glass[0], 1, "{pose}");
+        for (bytes, expected) in glass[9..].chunks_exact(8).zip([50. - width / 2., 40. - height / 2., width, height]) {
+            let value = f64::from_le_bytes(bytes.try_into().unwrap());
+            assert!((value - expected).abs() < 0.001, "{pose}: {value} != {expected}");
+        }
+        assert!(crate::free(id));
+    }
+}
+
+#[test]
 fn a_press_carries_its_anchor_before_an_opening_action_removes_it() {
     extern "C" fn measure(_: u64, kind: u32, request: u64, _: usize) {
         if kind == host::TEXT {
