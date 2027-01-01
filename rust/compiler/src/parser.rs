@@ -153,6 +153,18 @@ fn record_key(first: Expr, parser: &Parser) -> Result<String> {
     }
 }
 
+fn record_value_text(value: &Expr) -> Option<String> {
+    match value {
+        Expr::Literal(Value::String(text)) => Some(format!("\"{text}\"")),
+        Expr::Literal(value) => Some(value.text()),
+        Expr::Ident(name, _) => Some(name.clone()),
+        Expr::Field(base, field, _) => Some(format!("{}.{field}", record_value_text(base)?)),
+        Expr::Index(base, index) => Some(format!("{}[{}]", record_value_text(base)?, record_value_text(index)?)),
+        Expr::Unary(UnaryOp::Neg, inner) => Some(format!("-{}", record_value_text(inner)?)),
+        _ => None,
+    }
+}
+
 impl Parser {
     pub(crate) fn with_compact_lists(mut self, compact: bool) -> Self {
         self.compact_lists = compact;
@@ -2158,6 +2170,7 @@ impl Parser {
         }
         let mut items = Vec::new();
         let mut fields = Vec::new();
+        let mut field_locations = Vec::new();
         let mut spread_parts = Vec::new();
         while !self.is_symbol("]") {
             if self.is_symbol("...") {
@@ -2165,11 +2178,12 @@ impl Parser {
                     return Err(self.error("record spread cannot mix with list items"));
                 }
                 if !fields.is_empty() {
-                    spread_parts.push(Expr::Record(std::mem::take(&mut fields)));
+                    spread_parts.push(self.record(std::mem::take(&mut fields), std::mem::take(&mut field_locations)));
                 }
                 self.next();
                 spread_parts.push(self.expr()?);
             } else {
+                let key_location = self.loc();
                 let first = self.expr()?;
                 if self.is_symbol(":") {
                     if !items.is_empty() {
@@ -2177,6 +2191,7 @@ impl Parser {
                     }
                     self.next();
                     let key = record_key(first, self)?;
+                    field_locations.push(key_location);
                     fields.push((key, self.expr()?));
                 } else {
                     if !spread_parts.is_empty() {
@@ -2193,38 +2208,63 @@ impl Parser {
         self.next();
         if !spread_parts.is_empty() {
             if !fields.is_empty() {
-                spread_parts.push(Expr::Record(fields));
+                spread_parts.push(self.record(fields, field_locations));
             }
             return Ok(Expr::Call("$mergeRecord".into(), spread_parts, l));
         }
         if !fields.is_empty() && items.is_empty() {
-            return Ok(Expr::Record(self.finished_list(fields)));
+            let fields = self.finished_list(fields);
+            return Ok(self.record(fields, field_locations));
         }
         Ok(Expr::List(items))
+    }
+
+    fn record(&mut self, fields: Vec<(String, Expr)>, locations: Vec<Location>) -> Expr {
+        if self.collect_warnings && fields.len() > 1 {
+            for (index, (key, value)) in fields.iter().enumerate() {
+                let canonical = loom_strings::canonical(key);
+                if fields[index + 1..].iter().any(|(other, _)| loom_strings::canonical(other) == canonical) {
+                    continue;
+                }
+                let count = fields.iter().filter(|(other, _)| loom_strings::canonical(other) == canonical).count();
+                if count < 2 {
+                    continue;
+                }
+                let location = locations.get(index).copied().unwrap_or_default();
+                let shown = record_value_text(value).unwrap_or_else(|| "the last value".to_owned());
+                let message =
+                    format!("record key {key} is written {count} times, so only the last value is used: {shown}");
+                self.warnings.push(Self::error_at(message, location).linted("bad-constant"));
+            }
+        }
+        Expr::Record(fields)
     }
 
     #[inline(never)]
     fn spread_record(&mut self, closing: &str, l: Location) -> Result<Expr> {
         let mut parts = Vec::new();
         let mut fields = Vec::new();
+        let mut field_locations = Vec::new();
         while !self.is_symbol(closing) {
             if self.is_symbol("...") {
                 if !fields.is_empty() {
-                    parts.push(Expr::Record(std::mem::take(&mut fields)));
+                    parts.push(self.record(std::mem::take(&mut fields), std::mem::take(&mut field_locations)));
                 }
                 self.next();
                 parts.push(self.expr()?);
             } else {
+                let key_location = self.loc();
                 let first = self.expr()?;
                 self.expect(":")?;
                 let key = record_key(first, self)?;
+                field_locations.push(key_location);
                 fields.push((key, self.expr()?));
             }
             self.comma_or(closing)?;
         }
         self.next();
         if !fields.is_empty() {
-            parts.push(Expr::Record(fields));
+            parts.push(self.record(fields, field_locations));
         }
         if parts.is_empty() || parts.len() > 16 {
             return Err(self.error("record spread needs 1…16 segments"));

@@ -626,6 +626,7 @@ impl Codegen<'_> {
         let inner = scope.child();
         let base = scope.local_count();
         inner.set_local(item, base);
+        inner.mark_loop(item);
         if self.checks_types() || self.infers_types() {
             inner.set_type(item, self.type_of(items, scope, 0).iterated().cloned());
         }
@@ -634,7 +635,9 @@ impl Codegen<'_> {
         {
             inner.set_type(index, Some(LoomType::Named("int".into())));
         }
-        inner.set_local(index.unwrap_or("@index"), base + 1);
+        let index_name = index.unwrap_or("@index");
+        inner.set_local(index_name, base + 1);
+        inner.mark_loop(index_name);
         inner.set_local_count(base + 2);
         let reorderable = modifiers.iter().any(|m| m.name == "onMove");
         let first_expr = self.exprs.len();
@@ -738,6 +741,27 @@ impl Codegen<'_> {
                 {
                     warning.file = imported;
                     self.append_loop_key_warning(warning);
+                }
+                if let Some(k) = key
+                    && loop_may_repeat(items)
+                    && blank_field_key(k, item, index)
+                    && self.plain_rows(items, scope)
+                {
+                    let before = self.warnings.len();
+                    let slot = match items {
+                        Ast::Ident(name, _) if scope.lookup_local(name).is_none() && scope.lookup_param(name).is_none() => self.slots.get(name).copied(),
+                        _ => None,
+                    };
+                    self.push_input(
+                        format!("{item} is a plain value, so a field of it is empty for every row; key by {item} itself or by the row's index"),
+                        loc,
+                        scope,
+                        false,
+                        Some("scalar-key"),
+                    );
+                    if let Some(slot) = slot {
+                        self.scalar_key_warnings.extend(self.warnings.drain(before..).map(|warning| (slot, warning)));
+                    }
                 }
             }
         }
@@ -1098,6 +1122,9 @@ impl Codegen<'_> {
                 let value = values.first().map(|v| v.1.clone());
                 let needs = |what: &str| error(format!(".{} needs {what}", m.name), Some(m.loc));
                 let added = fields.len();
+                if m.name == "bold" {
+                    self.lint_bold(&m, scope);
+                }
                 let mut push = |k: &str, v: Ast| fields.push((k.to_owned(), v));
                 match m.name.as_str() {
                     "bold" => push("weight", super::modifiers::bold_weight(value)),
@@ -1815,6 +1842,19 @@ impl Codegen<'_> {
         Ok(free)
     }
 
+    fn plain_rows(&self, items: &Ast, scope: &Scope) -> bool {
+        if self.loop_identity_of(items, scope) == LoopIdentity::Position {
+            return true;
+        }
+        let Ast::Ident(name, _) = items else { return false };
+        scope.lookup_local(name).is_none()
+            && scope.lookup_param(name).is_none()
+            && self.file.state.iter().any(|(state, value, _)| {
+                state == name
+                    && matches!(value, Ast::List(elements) if !elements.is_empty() && literal_identity(elements) == LoopIdentity::Position)
+            })
+    }
+
     fn loop_identity(&self, items: &Ast, scope: &Scope, reorderable: bool) -> LoopIdentity {
         let identity = self.loop_identity_of(items, scope);
         if !reorderable {
@@ -1973,6 +2013,40 @@ impl Codegen<'_> {
 
 fn code_fill() -> String {
     ColorRef::Alpha(Box::new(ColorRef::Token("secondary".into())), 0.12).string()
+}
+
+fn loop_may_repeat(items: &Ast) -> bool {
+    match items {
+        Ast::List(elements) => elements.len() > 1,
+        Ast::Ternary(_, a, b) => loop_may_repeat(a) && loop_may_repeat(b),
+        Ast::Call(name, args, _) => match (name.as_str(), args.as_slice()) {
+            ("range", [Ast::Literal(Value::Int(n))]) => *n > 1,
+            ("range", [Ast::Literal(Value::Int(a)), Ast::Literal(Value::Int(b)), ..])
+            | ("slice", [_, Ast::Literal(Value::Int(a)), Ast::Literal(Value::Int(b))]) => b.saturating_sub(*a) > 1,
+            _ => false,
+        },
+        _ => true,
+    }
+}
+
+fn plain_item_field(key: &Ast, item: &str) -> bool {
+    match key {
+        Ast::Field(base, field, _) => match base.as_ref() {
+            Ast::Ident(name, _) => name == item && !matches!(&**field, "count" | "isEmpty" | "upper" | "lower"),
+            other => plain_item_field(other, item),
+        },
+        _ => false,
+    }
+}
+
+fn blank_field_key(key: &Ast, item: &str, index: Option<&str>) -> bool {
+    let Ast::Interpolation(parts) = key else { return plain_item_field(key, item) };
+    let names: Vec<&str> = [Some(item), index].into_iter().flatten().collect();
+    let mut used = BTreeSet::new();
+    for part in parts.iter().filter(|part| !plain_item_field(part, item)) {
+        collect_free_expr(&names, part, &HashSet::new(), &mut used);
+    }
+    used.is_empty() && parts.iter().any(|part| plain_item_field(part, item))
 }
 
 fn literal_identity(elements: &[Ast]) -> LoopIdentity {

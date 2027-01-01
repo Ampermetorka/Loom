@@ -71,6 +71,7 @@ enum LocalBinding {
     Let,
     Var,
     Typed,
+    Loop,
 }
 
 #[derive(Clone)]
@@ -357,6 +358,18 @@ impl Scope {
         self.0.parent.as_ref().is_some_and(|parent| parent.declares_let(name))
     }
 
+    fn mark_loop(&self, name: &str) {
+        let name = &*loom_strings::canonical(name);
+        self.0.local_bindings.borrow_mut().insert(name.to_owned(), LocalBinding::Loop);
+    }
+
+    fn declares_loop(&self, name: &str) -> bool {
+        let name = &*loom_strings::canonical(name);
+        if let Some(kind) = self.0.local_bindings.borrow().get(name) { return *kind == LocalBinding::Loop; }
+        if self.0.locals.borrow().contains_key(name) || self.0.params.borrow().contains_key(name) { return false; }
+        self.0.parent.as_ref().is_some_and(|parent| parent.declares_loop(name))
+    }
+
     fn mark_loose(&self, name: &str) {
         self.0.loose_locals.borrow_mut().insert(loom_strings::canonical(name).into_owned());
     }
@@ -548,6 +561,7 @@ pub(crate) struct Codegen<'a> {
     unscrolled_lists: HashMap<i32, CompileError>,
     dynamic_repeat_warnings: HashMap<i32, CompileError>,
     constant_repeat_slots: HashMap<i32, i32>,
+    scalar_key_warnings: Vec<(i32, CompileError)>,
     func_bounded_repeats: HashSet<i32>,
     linted_padding: HashSet<(i32, u64)>,
     linted_transparent: HashSet<String>,
@@ -1033,6 +1047,7 @@ impl<'a> Codegen<'a> {
             unscrolled_lists: HashMap::new(),
             dynamic_repeat_warnings: HashMap::new(),
             constant_repeat_slots: HashMap::new(),
+            scalar_key_warnings: Vec::new(),
             func_bounded_repeats: HashSet::new(),
             linted_padding: HashSet::new(),
             linted_transparent: HashSet::new(),
@@ -1415,6 +1430,11 @@ impl<'a> Codegen<'a> {
             handlers.push(crate::Handler { name: h.name.as_str().into(), parameters: h.params.len(), action });
         }
         self.report_key_names();
+        if !self.scalar_key_warnings.is_empty() {
+            let written = written_slots(&self.actions);
+            let kept = std::mem::take(&mut self.scalar_key_warnings).into_iter().filter(|(slot, _)| !written.contains(slot));
+            self.warnings.extend(kept.map(|(_, warning)| warning));
+        }
         if self.performance_checks || !self.dynamic_repeat_warnings.is_empty() {
             let written = if self.dynamic_repeat_warnings.is_empty() { HashSet::new() } else { written_slots(&self.actions) };
             let growing = self.prelude_value("growingLists").and_then(Value::as_list)

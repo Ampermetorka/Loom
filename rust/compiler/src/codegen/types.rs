@@ -254,6 +254,10 @@ impl Codegen<'_> {
         }
         match (expected, e) {
             (LoomType::Optional(_), Ast::Literal(Value::Null)) => return Ok(()),
+            (LoomType::Optional(_), Ast::Binary(BinaryOp::Coalesce, left, right)) => {
+                self.require_type(left, expected, scope, loc, depth + 1)?;
+                return self.require_type(right, expected, scope, loc, depth + 1);
+            }
             (LoomType::Optional(_), Ast::Ternary(_, yes, no)) => {
                 self.require_type(yes, expected, scope, loc, depth + 1)?;
                 return self.require_type(no, expected, scope, loc, depth + 1);
@@ -313,6 +317,43 @@ impl Codegen<'_> {
                         _ => {}
                     }
                 }
+            }
+            (LoomType::List(_), Ast::Binary(BinaryOp::Coalesce, left, right)) => {
+                let left_type = self.type_of(left, scope, 0);
+                if matches!(**left, Ast::Binary(BinaryOp::Coalesce, ..)) {
+                    self.require_type(left, &LoomType::Optional(expected.clone().into()), scope, loc, depth + 1)?;
+                } else if left_type != LoomType::Null && !matches!(left_type, LoomType::Optional(_)) {
+                    self.require_type(left, expected, scope, loc, depth + 1)?;
+                }
+                return self.require_type(right, expected, scope, loc, depth + 1);
+            }
+            (LoomType::List(element), Ast::Call(name, arguments, call))
+                if EachOp::named(name) == Some(EachOp::Map)
+                    && arguments.len() == 2
+                    && scope.lookup_local(name).is_none()
+                    && scope.lookup_param(name).is_none()
+                    && self.pure_declaration(&self.symbol(name, scope.module())).is_none() =>
+            {
+                let item = self.type_of(&arguments[0], scope, 0).iterated().cloned();
+                if let Some(item) = item.filter(|ty| *ty != LoomType::Unknown) {
+                    let (parameters, body) = match &arguments[1] {
+                        Ast::Lambda(parameters, body, _) => (parameters.clone(), (**body).clone()),
+                        Ast::Literal(Value::String(field)) => (
+                            vec!["@item".to_owned()],
+                            Ast::Field(Box::new(Ast::Ident("@item".into(), *call)), field.to_string(), None),
+                        ),
+                        _ => return Ok(()),
+                    };
+                    let inner = scope.child();
+                    if let Some(parameter) = parameters.first() {
+                        inner.set_type(parameter, Some(item));
+                    }
+                    if let Some(parameter) = parameters.get(1) {
+                        inner.set_type(parameter, Some(LoomType::Named("int".into())));
+                    }
+                    self.require_type(&body, element, &inner, loc, depth + 1)?;
+                }
+                return Ok(());
             }
             (_, Ast::Ternary(_, yes, no)) => {
                 self.require_type(yes, expected, scope, loc, depth + 1)?;

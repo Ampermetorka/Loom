@@ -506,6 +506,23 @@ impl Codegen<'_> {
         Ok(true)
     }
 
+    pub(super) fn lint_bold(&mut self, m: &Modifier, scope: &Scope) {
+        for (index, arg) in m.args.iter().enumerate() {
+            let ignored = match arg.label.as_deref() {
+                _ if index > 0 => "this argument".to_owned(),
+                Some(label) => format!("the label {label}:"),
+                None => continue,
+            };
+            self.push_input(
+                format!(".bold takes one condition, so {ignored} is ignored; write .bold(condition)"),
+                arg.loc.unwrap_or(m.loc),
+                scope,
+                false,
+                Some("ignored-argument"),
+            );
+        }
+    }
+
     pub(super) fn modifier(&mut self, m: &Modifier, props: &mut Vec<Prop>, scope: &Scope) -> Result<()> {
         self.spend(1, Some(m.loc))?;
         self.branches.note_modifier(m, scope);
@@ -906,6 +923,7 @@ impl Codegen<'_> {
         let m = rewritten.as_ref().unwrap_or(m);
         match m.name.as_str() {
             "bold" => {
+                self.lint_bold(m, scope);
                 let value = if let Some(ArgValue::Expr(test)) = m.args.first().map(|arg| &arg.value) {
                     self.prop_value(&bold_weight(Some(test.clone())), scope)?
                 } else {

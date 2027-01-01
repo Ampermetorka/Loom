@@ -71,6 +71,10 @@ impl Codegen<'_> {
         }
         match self.slots.get(name) {
             Some(&s) if scope.module() == 0 => Ok(s),
+            _ if scope.declares_loop(name) => Err(error(
+                format!("{name} is a loop item and an action cannot assign it; change the row in the state list instead, as in rows[i].field = value"),
+                Some(l),
+            )),
             _ => Err(error(format!("unknown state {name}{}", self.similar_state(name, scope)), Some(l))),
         }
     }
