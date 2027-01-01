@@ -66,6 +66,10 @@ impl HostPicture {
         }
     }
 
+    fn is_claimed(&self) -> bool {
+        self.state() == PictureState::Ready || self.source != 0 || self.placeholder().is_some()
+    }
+
     pub fn placeholder(&self) -> Option<u32> {
         (self.id == 0 && self.has_tint && self.fallback_tint & 255 != 0).then_some(self.fallback_tint)
     }
@@ -215,7 +219,7 @@ struct CheckedPicture {
 }
 
 #[derive(Clone, Eq, Hash, PartialEq)]
-struct Asked {
+pub(crate) struct Asked {
     name: String,
     mode: String,
     size: [u64; 2],
@@ -438,16 +442,15 @@ impl NamedPictures {
         self.arrivals += 1;
     }
 
-    pub(crate) fn retained_slots(&self) -> impl Fn(&str, &str, [f64; 2], f64, u32) -> bool + '_ {
-        let epoch = ASSET_EPOCH.get();
-        let ready: HashSet<_> = self.asked.iter().filter_map(|(key, request)| {
-            let answer = request.answer;
-            (key.slot && (answer.state() == PictureState::Absent || !answer.is_hosted && !answer.is_lent && answer.ticket == 0
-                && answer.state() == PictureState::Ready && request.registration.get()?.epoch == epoch
-                && request.stamp == super::loom_image_stamp(answer.id)))
-                .then_some((key.name.as_str(), key.mode.as_str(), key.size, key.scale, key.current))
-        }).collect();
-        move |name, mode, size, scale, current| ready.contains(&(name, mode, size.map(f64::to_bits), scale.to_bits(), current))
+    pub(crate) fn lacks_slot(&self, name: &str, mode: &str, size: [f64; 2], scale: f64, current: u32) -> Option<Option<Asked>> {
+        let key = Asked { name: name.to_owned(), mode: mode.to_owned(), size: size.map(f64::to_bits), scale: scale.to_bits(), current, slot: true };
+        let Some(known) = self.asked.get(&key) else { return Some(Some(key)) };
+        (known.answer.state() == PictureState::Absent || known.answer.is_claimed()).then_some(None)
+    }
+
+    pub(crate) fn claims_slot(&mut self, key: &Asked) -> bool {
+        let [width, height] = key.size.map(f64::from_bits);
+        self.slot(&key.name, &key.mode, width, height, f64::from_bits(key.scale), 0., key.current).is_claimed()
     }
 
     pub fn begin_slots(&mut self) {

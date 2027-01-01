@@ -763,8 +763,20 @@ fn a_slot_that_shows_nothing_yet_lets_new_rows_enter_without_hosting_the_page_ag
 }
 
 #[cfg(all(test, feature = "capture", feature = "desktop"))]
+#[test]
+fn portraits_of_new_rows_enter_while_they_wait_and_when_they_arrive_without_hosting_the_page_again() {
+    let expected = scroll_rows(Source::Drag, false, false, true, false, RowBinding::Portraits);
+    let actual = scroll_rows(Source::Drag, false, false, false, false, RowBinding::Portraits);
+    assert_eq!(actual.len(), 5);
+    assert!(expected == actual);
+    let holds = |shot: &[u8], colors: [[u8; 4]; 2]| shot.chunks_exact(4).any(|pixel| colors.iter().any(|color| pixel == color));
+    assert!(actual.iter().all(|shot| holds(shot, [[10, 20, 30, 255], [30, 20, 10, 255]])), "portraits that are there");
+    assert!(actual.iter().all(|shot| holds(shot, [[7, 109, 66, 255], [66, 109, 7, 255]])), "placeholders of portraits that wait");
+}
+
+#[cfg(all(test, feature = "capture", feature = "desktop"))]
 #[derive(Clone, Copy, PartialEq)]
-enum RowBinding { Plain, Linked, Reserved, Vacant, Photo, Resized, Hosted, Icon, Vector, Button, Ring, Sparks, Frames(bool), Cold, Bare, Beside(bool), Redraw { night: bool, refresh: bool } }
+enum RowBinding { Plain, Linked, Reserved, Vacant, Portraits, Photo, Resized, Hosted, Mounted, Icon, Vector, Button, Ring, Sparks, Frames(bool), Cold, Bare, Beside(bool), Redraw { night: bool, refresh: bool } }
 
 #[cfg(all(test, feature = "capture", feature = "desktop"))]
 #[test]
@@ -868,6 +880,15 @@ fn a_page_with_a_bound_child_can_place_the_row_containing_it() {
 
 #[cfg(all(test, feature = "capture", feature = "desktop"))]
 #[test]
+fn a_new_row_with_a_view_that_the_app_has_to_mount_hosts_the_page_once() {
+    let expected = scroll_rows(Source::Drag, false, false, true, false, RowBinding::Mounted);
+    let actual = scroll_rows(Source::Drag, false, false, false, false, RowBinding::Mounted);
+    assert!(expected == actual);
+    assert!(actual.iter().any(|shot| shot.chunks_exact(4).any(|p| p == [26, 43, 60, 255] || p == [60, 43, 26, 255])));
+}
+
+#[cfg(all(test, feature = "capture", feature = "desktop"))]
+#[test]
 fn a_page_with_a_resized_picture_requests_the_new_size_on_entry() {
     let expected = scroll_rows(Source::Drag, false, false, true, false, RowBinding::Resized);
     let actual = scroll_rows(Source::Drag, false, false, false, false, RowBinding::Resized);
@@ -897,6 +918,7 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
         static BADGE: Cell<u32> = const { Cell::new(0) };
         static LOOKUPS: Cell<usize> = const { Cell::new(0) };
         static RESERVED: Cell<bool> = const { Cell::new(false) };
+        static MOUNTS: Cell<bool> = const { Cell::new(false) };
         static PHOTO: Cell<u32> = const { Cell::new(0) };
         static INSET: Cell<f32> = const { Cell::new(0.) };
         static ECHO: Cell<bool> = const { Cell::new(false) };
@@ -908,6 +930,12 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
         LOOKUPS.set(LOOKUPS.get() + 1);
         if BADGE.get() == 0 { return HostPicture { miss: 1, ..HostPicture::default() }; }
         HostPicture { id: BADGE.get(), registered: true, width: 24., height: 24., ..HostPicture::default() }
+    }
+    extern "C" fn portrait(_: char_p::Raw, _: char_p::Raw, width: f64, _: f64, scale: f64, _: u32, source: u64) -> HostPicture {
+        if scale == 0. || width == 24. { return HostPicture { miss: 1, ..HostPicture::default() }; }
+        let asked = HostPicture { source, is_hosted: true, ..HostPicture::default() };
+        if width == 41. || width == 42. && TEST_TIME.get().unwrap() > 1.6 { return HostPicture { id: BADGE.get(), width: 24., height: 24., ..asked }; }
+        HostPicture { has_tint: true, fallback_tint: 0x076d42ff, ..asked }
     }
     extern "C" fn called() { CALLS.set(CALLS.get() + 1); }
     extern "C" fn ignored() {}
@@ -950,7 +978,10 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
     extern "C" fn draw(w: f32, h: f32, scale: f32, _: f64) {
         called();
         loom_host_page_begin();
-        if CHILD.get() != 0 {
+        let is_wanted = !MOUNTS.get() || loom_bridge::with_page_snapshot(PAGE.get(), |s| {
+            loom_render::page_paint::PagePaint::new(s.session).presented_media(s.layout, s.display).flatten().any(|(_, slot)| slot.source == "card")
+        }) == Some(true);
+        if CHILD.get() != 0 && is_wanted {
             let slot = std::ffi::CString::new(format!("\u{1f}{}:card", PAGE.get())).unwrap();
             assert!(super::loom_host_page_child(slot.as_c_str().into(), CHILD.get(), 0, false));
         }
@@ -996,6 +1027,11 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
         loom_host_page_image_versions(Some(version));
         loom_host_page_image_source(Some(answer));
         source_text.replace(r##"Rect().fill("#0000ff").frame(width: 40, height: 24)"##, r#"Media("slot.portrait").frame(width: 40, height: 24)"#)
+    } else if binding == RowBinding::Portraits {
+        BADGE.set(media::loom_image_create());
+        assert!(media::show_snapshot(BADGE.get(), 24, 24, [10, 20, 30, 255].repeat(24 * 24)));
+        loom_host_page_image_source(Some(portrait));
+        source_text.replace(r##"Rect().fill("#0000ff").frame(width: 40, height: 24)"##, r#"Media("portrait:\(i)").frame(width: 40 + i % 3, height: 24)"#)
     } else if let RowBinding::Frames(dark) = binding {
         let rows = source_text.replace(r##"Rect().fill("#0000ff").frame(width: 40, height: 24)"##, &format!(r#"Media("frames:badge{full}{dark}:loop:rate=30:tint").frame(width: 40, height: 24)"#));
         if dark { rows.replace("#ffffff", "#101820").replace("#eeeeee", "#212933") } else { rows }
@@ -1013,8 +1049,8 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
     } else if binding == RowBinding::Sparks {
         source_text.replace(r##"Rect().fill("#0000ff").frame(width: 40, height: 24)"##,
             r##"if i == 22 { Particles(birthRate: 60, lifetime: 2, velocity: 0, scale: 4, color: "#076d42", colors: ["#076d42", "#076d42"]).frame(width: 24, height: 24) }"##)
-    } else if binding == RowBinding::Hosted {
-        source_text.replace(r##"Rect().fill("#0000ff").frame(width: 40, height: 24)"##, r#"if i == 22 { Media("card").frame(width: 24, height: 24) }"#)
+    } else if matches!(binding, RowBinding::Hosted | RowBinding::Mounted) {
+        source_text.replace(r##"Rect().fill("#0000ff").frame(width: 40, height: 24)"##, &format!(r#"if i == {} {{ Media("card").frame(width: 24, height: 24) }}"#, if binding == RowBinding::Mounted { 35 } else { 22 }))
     } else if matches!(binding, RowBinding::Bare | RowBinding::Beside(true)) {
         source_text.replace("} }.frame(width: 360, height: 800)", "} }.scrollIndicators(visible: false).frame(width: 360, height: 800)")
     } else if matches!(binding, RowBinding::Redraw { night: true, .. }) {
@@ -1030,7 +1066,9 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
     let root = loom_bridge::loom_page_open(body.as_ptr(), body.len(), 2, config.as_ptr(), config.len());
     assert_eq!(root.state, 0);
     assert_eq!(loom_bridge::loom_page_advance(root.id, config.as_ptr(), config.len()).state, 0);
-    if binding == RowBinding::Hosted {
+    MOUNTS.set(binding == RowBinding::Mounted);
+    if MOUNTS.get() { loom_host_page_image_source(Some(portrait)); }
+    if matches!(binding, RowBinding::Hosted | RowBinding::Mounted) {
         let doc = loom_compiler::compile(r##"Rect().fill("#1a2b3c").frame(width: 24, height: 24)"##, &options).unwrap().document.encoded().unwrap();
         let config = packet(0., 24., 24., false);
         let child = loom_bridge::loom_page_open(doc.as_ptr(), doc.len(), 2, config.as_ptr(), config.len());
@@ -1268,11 +1306,7 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
                 const PICTURES: u32 = 18;
                 const TURNS_WHILE_OUTRUN: u32 = 1;
                 if matches!(binding, RowBinding::Frames(_)) { assert!(f64::from(outrun_steps) / 90. > 0.1, "{outrun_steps}"); }
-                if binding == RowBinding::Resized && !full {
-                    assert_eq!(total(Work::Frame), 1);
-                } else {
-                    assert_eq!(total(Work::Frame), if full || busy { total(Work::Refill) } else { 0 });
-                }
+                assert_eq!(total(Work::Frame), if full || busy { total(Work::Refill) } else { u32::from(binding == RowBinding::Mounted) });
                 assert_eq!(total(Work::Staged), total(Work::Refill));
                 assert_eq!(total(Work::Placed), total(Work::Refill));
                 assert_eq!(total(Work::Scene), match binding { RowBinding::Ring => 26, RowBinding::Sparks => 21, RowBinding::Frames(_) => 274 - PICTURES * TURNS_WHILE_OUTRUN, _ => 14 });
@@ -1308,10 +1342,11 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
     if SIDE.get() != 0 { assert!(loom_bridge::loom_bridge_free(SIDE.take())); }
     if CHILD.get() != 0 { assert!(loom_bridge::loom_bridge_free(CHILD.take())); }
     if picture { media::loom_image_close(PHOTO.take()); }
-    if photo || binding == RowBinding::Vacant {
+    if photo || matches!(binding, RowBinding::Vacant | RowBinding::Portraits | RowBinding::Mounted) {
         loom_host_page_image_source(None);
         loom_host_page_image_versions(None);
     }
+    if binding == RowBinding::Portraits { media::loom_image_close(BADGE.take()); }
     if photo {
         media::loom_image_close(BADGE.take());
         assert_eq!(LOOKUPS.take(), usize::from(binding == RowBinding::Resized));

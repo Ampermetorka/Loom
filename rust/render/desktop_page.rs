@@ -150,9 +150,10 @@ fn emits_media(snapshot: &Snapshot<'_, '_>, index: usize) -> bool {
 }
 
 impl NativePage {
-    fn can_refill(&self, handle: u64, bound: impl Fn(&str) -> Option<u64>) -> bool {
+    fn new_slots(&self, handle: u64, bound: impl Fn(&str) -> Option<u64>) -> Option<Vec<crate::desktop::media::named_pictures::Asked>> {
         use loom_render::Kind;
-        if self.presentation.is_some() || !self.projections.is_empty() || self.redacting { return false; }
+        if self.presentation.is_some() || !self.projections.is_empty() || self.redacting { return None; }
+        let mut asks = Vec::new();
         loom_bridge::with_page_snapshot(handle, |s| {
             if self.resources.text.revision() == Some(Revision::from(&s)) { return true; }
             let mut media = false;
@@ -168,7 +169,6 @@ impl NativePage {
             }
             if !media { return true; }
             if !self.attached.is_empty() { return false; }
-            let mut ready = None;
             let paint = PagePaint::new(s.session);
             paint.presented_media(s.layout, s.display).all(|entry| {
                 let Ok((layer, slot)) = entry else { return false; };
@@ -185,10 +185,12 @@ impl NativePage {
                 }
                 let mode = if slot.mode.is_empty() { "fill" } else { &slot.mode };
                 let current = packed(s.layout.theme.color(s.layout.paint(layer.element).foreground, "text"), 1.);
-                let retained = ready.get_or_insert_with(|| self.pictures.retained_slots());
-                retained(&slot.source, mode, [size.width, size.height], s.layout.layout.scale, current)
+                let Some(ask) = self.pictures.lacks_slot(&slot.source, mode, [size.width, size.height], s.layout.layout.scale, current) else { return false };
+                asks.extend(ask);
+                true
             })
-        }) == Some(true)
+        }).filter(|fits| *fits)?;
+        Some(asks)
     }
 
     fn set_attached(&mut self, ready: &std::collections::HashSet<u64>) -> bool {
@@ -1853,9 +1855,17 @@ impl DesktopPages {
             (!child.media_only && child_key(key, handle) == (owner, name)).then_some(*id)
         });
         if surface != prior || !page.is_open() || page.ready.is_none()
-            || !page.dust.is_empty() || !page.blinks.is_empty() || !self.asked.dust.is_empty() || !self.asked.blinks.is_empty()
-            || !page.root.can_refill(handle, |name| bound(handle, name))
-            || !page.children.iter().all(|(_, id, child)| child.can_refill(*id, |name| bound(*id, name))) {
+            || !page.dust.is_empty() || !page.blinks.is_empty() || !self.asked.dust.is_empty() || !self.asked.blinks.is_empty() {
+            return None;
+        }
+        let asks = page.root.new_slots(handle, |name| bound(handle, name))?;
+        let of_children = page.children.iter().map(|(_, id, child)| child.new_slots(*id, |name| bound(*id, name))).collect::<Option<Vec<_>>>()?;
+        let page = &mut self.pages.get_mut(self.last?)?.2;
+        let claims = |native: &mut NativePage, id, asks: &[crate::desktop::media::named_pictures::Asked]| {
+            let _images = crate::desktop::media::named_pictures::ChildImages::enter(id);
+            asks.iter().all(|ask| native.pictures.claims_slot(ask))
+        };
+        if !claims(&mut page.root, 0, &asks) || !page.children.iter_mut().zip(&of_children).all(|((_, id, child), asks)| claims(child, *id, asks)) {
             return None;
         }
         self.attempts = 0;
