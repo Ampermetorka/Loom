@@ -1,3 +1,4 @@
+import CLoomBridge
 import LoomCore
 @testable import LoomUI
 import XCTest
@@ -5,8 +6,8 @@ import XCTest
 final class MenuEventPolicyTests: XCTestCase {
     private final class Owner {}
 
-    private func context(_ flags: WritableKeyPath<LoomMenuEventPolicy.Context, Bool>...) -> LoomMenuEventPolicy.Context {
-        var context = LoomMenuEventPolicy.Context()
+    private func context(_ flags: WritableKeyPath<LoomMenuContext, Bool>...) -> LoomMenuContext {
+        var context = LoomMenuContext()
         context.routed = true
         for flag in flags { context[keyPath: flag] = true }
         return context
@@ -42,29 +43,28 @@ final class MenuEventPolicyTests: XCTestCase {
 
         let topPanel = context(\.inMenu, \.top)
         XCTAssertEqual(
-            LoomMenuEventPolicy.route(.leftMouseUp, context: topPanel, interacted: &interacted) { token.consume(for: owner) },
-            .passThrough
+            LoomMenuEventPolicy.route(.leftMouseUp, context: topPanel, interacted: &interacted) { token.consume(for: owner) }.action,
+            LoomMenuRoutePass
         )
         XCTAssertEqual(
-            LoomMenuEventPolicy.route(.leftMouseUp, context: topPanel, interacted: &interacted) { token.consume(for: owner) },
-            .closeAllAsync
+            LoomMenuEventPolicy.route(.leftMouseUp, context: topPanel, interacted: &interacted) { token.consume(for: owner) }.action,
+            LoomMenuRouteCloseAsync
         )
         XCTAssertFalse(interacted)
 
         token.arm(from: [owner]) { _ in true }
         let clickOutside = context(\.parentEvent)
         XCTAssertEqual(
-            LoomMenuEventPolicy.route(.rightMouseUp, context: clickOutside, interacted: &interacted) { token.consume(for: owner) },
-            .passThrough
+            LoomMenuEventPolicy.route(.rightMouseUp, context: clickOutside, interacted: &interacted) { token.consume(for: owner) }.action,
+            LoomMenuRoutePass
         )
         XCTAssertTrue(interacted)
         XCTAssertTrue(token.consume(for: owner))
 
         token.arm(from: [owner]) { _ in true }
-        XCTAssertEqual(
-            LoomMenuEventPolicy.route(.leftMouseUp, context: clickOutside, interacted: &interacted) { token.consume(for: owner) },
-            .closeAll(swallow: false)
-        )
+        let closing = LoomMenuEventPolicy.route(.leftMouseUp, context: clickOutside, interacted: &interacted) { token.consume(for: owner) }
+        XCTAssertEqual(closing.action, LoomMenuRouteClose)
+        XCTAssertFalse(closing.swallow)
         XCTAssertFalse(token.consume(for: owner))
     }
 }

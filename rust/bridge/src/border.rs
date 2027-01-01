@@ -4192,20 +4192,6 @@ mod text_checking {
     }
 }
 
-control_calls! {
-    fn loom_menu_route(stack:u64,code:u32,context:menu::Context,interacted:bool) -> menu::Route = menu::Route::default(), crate::menu_stack::route(stack,code,context,interacted);
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_menu_press(key: menu::Key, text: *const u8, size: usize, lengths: *const u32, count: usize) -> menu::Action {
-    guard(menu::Action::PASS, || {
-        if count > 3 * 65536 + 3 { return menu::Action::PASS; }
-        shown_string(text, size, |s| {
-            lend(lengths, count, |lengths| menu::press(key, s, lengths?))
-        }).unwrap_or(menu::Action::PASS)
-    })
-}
-
 #[unsafe(no_mangle)]
 extern "C" fn loom_menu_size(width: f64, height: f64, min: f64, max: f64, screen_width: f64, screen_height: f64, limits: *const f64, count: usize) -> menu::Dimensions {
     guard(menu::Dimensions::default(), || {
@@ -4215,37 +4201,22 @@ extern "C" fn loom_menu_size(width: f64, height: f64, min: f64, max: f64, screen
 }
 
 mod menu_exports {
-    use super::{LoomBridgeAnswer, Number, guard, lend, lend_mut, shown_string};
-    use crate::menu_stack::{self, Arrival, Opening, PointerEvent, PointerSpot, RowText, Step, Stroke};
-    use loom_runtime::controls::Point;
+    use super::{LoomBridgeAnswer, Number, guard, lend, lend_mut};
+    use crate::menu_stack::{self, Event, PointerSpot, RowText, Step};
 
     numbers!(RowText PointerSpot);
 
     control_calls! {
-        fn loom_menu_stack_rows(stack: u64, level: usize, parent: isize, submenus: bool, from: bool, x: f64, y: f64, keyboard: bool, rows: *const RowText, count: usize, text: *const u8, size: usize) -> Step = Step::NONE, {
-            if count > 65536 { return Step::NONE; }
-            let opening = Opening { level, parent, submenus, from: from.then_some(Point { x, y }), keyboard };
-            shown_string(text, size, |text| {
-                lend(rows, count, |rows| Some(menu_stack::rows(stack, opening, rows?, text)))
+        fn loom_menu_stack(stack: u64, event: Event, rows: *const RowText, count: usize, spots: *const PointerSpot, looked: usize, text: *const u8, size: usize, path: *mut usize, room: usize) -> Step = Step::NONE, {
+            if count > 65536 || looked > 65536 || room > 65536 { return Step::NONE; }
+            if size > 16 * 1024 * 1024 { return Step::NONE; }
+            lend(text, size, |text| {
+                let text = std::str::from_utf8(text.unwrap_or_default()).ok()?;
+                lend(rows, count, |rows| lend(spots, looked, |spots| lend_mut(path, room, |path| {
+                    Some(menu_stack::event(stack, &event, rows.unwrap_or_default(), spots.unwrap_or_default(), text, path.unwrap_or_default()))
+                })))
             }).unwrap_or(Step::NONE)
         };
-        fn loom_menu_stack_select(stack: u64, level: usize, row: isize, reveals: bool) -> Step = Step::NONE, menu_stack::select(stack, level, row, reveals);
-        fn loom_menu_stack_pointer(stack: u64, level: usize, event: PointerEvent) -> Step = Step::NONE, menu_stack::pointer(stack, level, event);
-        fn loom_menu_stack_exited(stack: u64, level: usize, handles: bool, leaves: bool, inside: bool) -> Step = Step::NONE, menu_stack::exited(stack, level, handles, leaves, inside);
-        fn loom_menu_stack_due(stack: u64, spots: *const PointerSpot, count: usize, path: *mut usize, room: usize) -> Step = Step::NONE, {
-            if count > 65536 || room > 65536 { return Step::NONE; }
-            lend(spots, count, |spots| lend_mut(path, room, |path| Some(menu_stack::due(stack, spots?, path?)))).unwrap_or(Step::NONE)
-        };
-        fn loom_menu_stack_activate(stack: u64, level: usize, row: usize, mouse: bool, path: *mut usize, room: usize) -> Step = Step::NONE, {
-            if room > 65536 { return Step::NONE; }
-            lend_mut(path, room, |path| Some(menu_stack::activate(stack, level, row, mouse, path?))).unwrap_or(Step::NONE)
-        };
-        fn loom_menu_stack_shortcut(stack: u64, level: usize, row: usize) -> Step = Step::NONE, menu_stack::shortcut(stack, level, row);
-        fn loom_menu_stack_key(stack: u64, stroke: Stroke, text: *const u8, size: usize) -> Step = Step::NONE, {
-            shown_string(text, size, |text| Some(menu_stack::key(stack, stroke, text))).unwrap_or(Step::NONE)
-        };
-        fn loom_menu_stack_child(stack: u64, level: usize, row: isize, empty: bool, can_load: bool, keyboard: bool) -> Step = Step::NONE, menu_stack::child(stack, level, row, empty, can_load, keyboard);
-        fn loom_menu_stack_loaded(stack: u64, level: usize, row: isize, arrival: Arrival) -> Step = Step::NONE, menu_stack::loaded(stack, level, row, arrival);
     }
 }
 

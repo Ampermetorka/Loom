@@ -28,6 +28,83 @@ pub struct RowText {
     flags: u8,
 }
 
+/// The kinds of `Event`, in the order of `loom_menu.h`.
+pub const ROWS: isize = 0;
+pub const SELECT: isize = 1;
+pub const POINTER: isize = 2;
+pub const EXITED: isize = 3;
+pub const DUE: isize = 4;
+pub const ACTIVATE: isize = 5;
+pub const SHORTCUT: isize = 6;
+pub const KEY: isize = 7;
+pub const CHILD: isize = 8;
+pub const LOADED: isize = 9;
+pub const ROUTE: isize = 10;
+pub const STATE: isize = 11;
+
+/// What a key or a deadline asks for, in the order of `loom_menu.h`.
+pub const PASS: u8 = 0;
+pub const OPEN: u8 = 1;
+pub const REST: u8 = 2;
+pub const HOVER: u8 = 3;
+pub const CLOSE: u8 = 4;
+pub const SHORTCUT_DUE: u8 = 5;
+pub const TAKEN: u8 = 6;
+pub const SELECTED: u8 = 7;
+pub const PICK: u8 = 8;
+pub const EQUIVALENT: u8 = 9;
+
+/// One thing that happened to an open menu; a kind reads only its own part.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Event {
+    pub kind: isize,
+    pub level: usize,
+    pub row: isize,
+    pub reveals: bool,
+    pub mouse: bool,
+    pub opening: Opening,
+    pub pointer: PointerEvent,
+    pub exit: Exit,
+    pub stroke: Stroke,
+    pub arrival: Arrival,
+    pub child: Child,
+    /// What the window system did: for `ROUTE`, and for a key that the monitor saw.
+    pub seen: Seen,
+}
+
+/// The one entry of an open menu. `new` and `text` belong to new rows and keys, `spots`
+/// to the deadline, `path` to the deadline and a pick.
+pub fn event(
+    id: u64,
+    event: &Event,
+    new: &[RowText],
+    spots: &[PointerSpot],
+    text: &str,
+    path: &mut [usize],
+) -> Step {
+    let (level, row) = (event.level, event.row);
+    match event.kind {
+        ROWS => rows(id, level, event.opening, new, text),
+        SELECT => select(id, level, row, event.reveals),
+        POINTER => pointer(id, level, event.pointer),
+        EXITED => exited(id, level, event.exit),
+        DUE => due(id, spots, path),
+        ACTIVATE => index(row).map_or(Step::NONE, |row| activate(id, level, row, event.mouse, path)),
+        SHORTCUT => index(row).map_or(Step::NONE, |row| shortcut(id, level, row)),
+        KEY => seen_key(id, event.seen, event.stroke, text),
+        CHILD => child(id, level, row, event.child),
+        LOADED => loaded(id, level, row, event.arrival),
+        ROUTE => route(id, event.seen),
+        STATE => on(id, |stack| Step {
+            selected: output(stack.selected(level)),
+            hovered: output(stack.hovered(level)),
+            ..Step::NONE
+        }),
+        _ => Step::NONE,
+    }
+}
+
 /// What an event changed. -1 is no row or level. `wake` is the seconds until the next
 /// deadline: -1 is none, -2 keeps the one that runs.
 #[repr(C)]
@@ -49,6 +126,10 @@ pub struct Step {
     hovers: bool,
     cleared: bool,
     opens: bool,
+    swallow: bool,
+    interacted: bool,
+    consume_token: bool,
+    routed: bool,
 }
 
 impl Step {
@@ -70,6 +151,10 @@ impl Step {
         hovers: false,
         cleared: false,
         opens: false,
+        swallow: false,
+        interacted: false,
+        consume_token: false,
+        routed: false,
     };
 
     fn changed(stack: &MenuStack, change: Change) -> Self {
@@ -109,15 +194,18 @@ fn on(id: u64, work: impl FnOnce(&mut MenuStack) -> Step) -> Step {
     .unwrap_or(Step::NONE)
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
 pub struct Opening {
-    pub level: usize,
     pub parent: isize,
     pub submenus: bool,
-    pub from: Option<Point>,
+    pub from: bool,
+    pub x: f64,
+    pub y: f64,
     pub keyboard: bool,
 }
 
-pub fn rows(id: u64, opening: Opening, rows: &[RowText], mut text: &str) -> Step {
+fn rows(id: u64, level: usize, opening: Opening, rows: &[RowText], mut text: &str) -> Step {
     let rows = rows
         .iter()
         .map(|r| {
@@ -145,10 +233,13 @@ pub fn rows(id: u64, opening: Opening, rows: &[RowText], mut text: &str) -> Step
     let id = kept.as_ref().map_or(id, |answer| answer.id);
     let mut step = on(id, |stack| {
         let change = stack.rows(
-            opening.level,
+            level,
             rows,
             index(opening.parent),
-            opening.from,
+            opening.from.then_some(Point {
+                x: opening.x,
+                y: opening.y,
+            }),
             opening.keyboard,
             now(),
         );
@@ -164,7 +255,7 @@ pub fn rows(id: u64, opening: Opening, rows: &[RowText], mut text: &str) -> Step
     step
 }
 
-pub fn select(id: u64, level: usize, row: isize, reveals: bool) -> Step {
+fn select(id: u64, level: usize, row: isize, reveals: bool) -> Step {
     on(id, |stack| {
         let change = stack.light(level, index(row), reveals);
         Step::changed(stack, change)
@@ -172,19 +263,19 @@ pub fn select(id: u64, level: usize, row: isize, reveals: bool) -> Step {
 }
 
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct PointerEvent {
-    page: u64,
-    x: f64,
-    y: f64,
-    screen_x: f64,
-    screen_y: f64,
-    submenu: ControlRect,
-    handles: bool,
-    rested: bool,
+    pub page: u64,
+    pub x: f64,
+    pub y: f64,
+    pub screen_x: f64,
+    pub screen_y: f64,
+    pub submenu: ControlRect,
+    pub handles: bool,
+    pub rested: bool,
 }
 
-pub fn pointer(id: u64, level: usize, event: PointerEvent) -> Step {
+fn pointer(id: u64, level: usize, event: PointerEvent) -> Step {
     on(id, |stack| {
         let flags = stack.flags(level).collect::<Vec<_>>();
         let hit = menu::live_rows(event.page, &flags, event.x, event.y, true);
@@ -224,25 +315,65 @@ pub struct PointerSpot {
     inside: bool,
 }
 
-pub fn exited(id: u64, level: usize, handles: bool, leaves: bool, inside: bool) -> Step {
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Exit {
+    pub handles: bool,
+    pub leaves: bool,
+    pub inside: bool,
+}
+
+fn exited(id: u64, level: usize, exit: Exit) -> Step {
     on(id, |stack| {
-        if leaves {
-            stack.check_hover(inside, now());
+        if exit.leaves {
+            stack.check_hover(exit.inside, now());
         }
-        let change = stack.exited(level, handles, now());
+        let change = stack.exited(level, exit.handles, now());
         Step::changed(stack, change)
     })
 }
 
-pub fn route(id: u64, code: u32, context: menu::Context, interacted: bool) -> menu::Route {
-    let (known, inside) = (context.hover_known, context.hover_inside);
-    let mut route = menu::route(code, context, interacted);
-    route.wake = if route.action == menu::CHECK_HOVER && known {
-        check_hover(id, inside)
-    } else {
-        -2.
-    };
-    route
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Seen {
+    pub code: u32,
+    pub context: menu::Context,
+    pub interacted: bool,
+}
+
+fn route(id: u64, seen: Seen) -> Step {
+    let (known, inside) = (seen.context.hover_known, seen.context.hover_inside);
+    let route = menu::route(seen.code, seen.context, seen.interacted);
+    Step {
+        action: route.action as u8,
+        swallow: route.swallow,
+        interacted: route.interacted,
+        consume_token: route.consume_token,
+        wake: if route.action == menu::CHECK_HOVER && known {
+            check_hover(id, inside)
+        } else {
+            -2.
+        },
+        ..Step::NONE
+    }
+}
+
+/// A key the monitor saw is routed and handled in one go: `routed` says that it reached
+/// the menu, `swallow` that nothing else gets it even when the menu does not take it. A
+/// key handed over without the monitor has no code and nothing to route.
+fn seen_key(id: u64, seen: Seen, stroke: Stroke, text: &str) -> Step {
+    if seen.code == 0 {
+        return key(id, stroke, text);
+    }
+    let route = menu::route(seen.code, seen.context, seen.interacted);
+    if route.action != menu::KEY {
+        return Step::NONE;
+    }
+    Step {
+        routed: true,
+        swallow: route.swallow,
+        ..key(id, stroke, text)
+    }
 }
 
 fn check_hover(id: u64, inside: bool) -> f64 {
@@ -254,7 +385,7 @@ fn check_hover(id: u64, inside: bool) -> f64 {
     .unwrap_or(-2.)
 }
 
-pub fn shortcut(id: u64, level: usize, row: usize) -> Step {
+fn shortcut(id: u64, level: usize, row: usize) -> Step {
     on(id, |stack| {
         let waits = stack.shortcut(level, row, now());
         Step {
@@ -272,7 +403,7 @@ fn lead(stack: &MenuStack, level: usize, row: usize, path: &mut [usize]) {
 
 /// What a press or Return on a row does: 1 picks it, 2 and 3 open its submenu for the
 /// pointer or the keys. `path` gets one row per level down to this one.
-pub fn activate(id: u64, level: usize, row: usize, mouse: bool, path: &mut [usize]) -> Step {
+fn activate(id: u64, level: usize, row: usize, mouse: bool, path: &mut [usize]) -> Step {
     on(id, |stack| {
         lead(stack, level, row, path);
         Step {
@@ -287,7 +418,7 @@ pub fn activate(id: u64, level: usize, row: usize, mouse: bool, path: &mut [usiz
     })
 }
 
-pub fn due(id: u64, spots: &[PointerSpot], path: &mut [usize]) -> Step {
+fn due(id: u64, spots: &[PointerSpot], path: &mut [usize]) -> Step {
     on(id, |stack| {
         let due = stack.due(now(), |level, flags| {
             spots.get(level).map_or_else(Spot::default, |s| Spot {
@@ -303,12 +434,12 @@ pub fn due(id: u64, spots: &[PointerSpot], path: &mut [usize]) -> Step {
             lead(stack, level, row, path);
         }
         let (action, level, row) = match due {
-            Due::Nothing | Due::Cancel(_) => (0, -1, -1),
-            Due::Open { level, row } => (1, level as isize, row as isize),
-            Due::Rest { level } => (2, level as isize, -1),
-            Due::Hover { level, row } => (3, level as isize, row as isize),
-            Due::Close => (4, -1, -1),
-            Due::Shortcut { level, row } => (5, level as isize, row as isize),
+            Due::Nothing | Due::Cancel(_) => (PASS, -1, -1),
+            Due::Open { level, row } => (OPEN, level as isize, row as isize),
+            Due::Rest { level } => (REST, level as isize, -1),
+            Due::Hover { level, row } => (HOVER, level as isize, row as isize),
+            Due::Close => (CLOSE, -1, -1),
+            Due::Shortcut { level, row } => (SHORTCUT_DUE, level as isize, row as isize),
         };
         Step {
             action,
@@ -320,20 +451,20 @@ pub fn due(id: u64, spots: &[PointerSpot], path: &mut [usize]) -> Step {
 }
 
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct Stroke {
-    time: f64,
-    name: u32,
-    characters: u32,
-    prefix: u32,
-    rtl: bool,
-    with_command: bool,
-    repeated: bool,
-    shortcut: bool,
-    enter: bool,
+    pub time: f64,
+    pub name: u32,
+    pub characters: u32,
+    pub prefix: u32,
+    pub rtl: bool,
+    pub with_command: bool,
+    pub repeated: bool,
+    pub shortcut: bool,
+    pub enter: bool,
 }
 
-pub fn key(id: u64, stroke: Stroke, mut text: &str) -> Step {
+fn key(id: u64, stroke: Stroke, mut text: &str) -> Step {
     let (Some(name), Some(characters), Some(prefix)) = (
         texts(&mut text, stroke.name),
         texts(&mut text, stroke.characters),
@@ -366,14 +497,12 @@ pub fn key(id: u64, stroke: Stroke, mut text: &str) -> Step {
             stroke.time,
         );
         let (action, row) = match change.action {
-            KeyAction::Pass => (0, -1),
-            KeyAction::Consume => (1, -1),
-            KeyAction::Close => (2, -1),
-            KeyAction::Back => (3, -1),
-            KeyAction::Activate(row) => (4, row as isize),
-            KeyAction::Shortcut => (5, -1),
-            KeyAction::Search => (6, -1),
-            KeyAction::Select => (7, -1),
+            KeyAction::Pass => (PASS, -1),
+            KeyAction::Consume | KeyAction::Back | KeyAction::Search => (TAKEN, -1),
+            KeyAction::Close => (CLOSE, -1),
+            KeyAction::Activate(row) => (PICK, row as isize),
+            KeyAction::Shortcut => (EQUIVALENT, -1),
+            KeyAction::Select => (SELECTED, -1),
         };
         Step {
             action,
@@ -383,19 +512,20 @@ pub fn key(id: u64, stroke: Stroke, mut text: &str) -> Step {
     })
 }
 
-pub fn child(
-    id: u64,
-    level: usize,
-    row: isize,
-    empty: bool,
-    can_load: bool,
-    keyboard: bool,
-) -> Step {
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Child {
+    pub empty: bool,
+    pub can_load: bool,
+    pub keyboard: bool,
+}
+
+fn child(id: u64, level: usize, row: isize, child: Child) -> Step {
     let Some(row) = index(row) else {
         return Step::NONE;
     };
     on(id, |stack| {
-        let change = stack.child(level, row, empty, can_load, keyboard);
+        let change = stack.child(level, row, child.empty, child.can_load, child.keyboard);
         Step {
             action: u8::from(change.wanted),
             opens: change.open,
@@ -406,16 +536,16 @@ pub fn child(
 }
 
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct Arrival {
-    request: u64,
-    under: isize,
-    nonempty: bool,
-    same_source: bool,
-    has_source: bool,
+    pub request: u64,
+    pub under: isize,
+    pub nonempty: bool,
+    pub same_source: bool,
+    pub has_source: bool,
 }
 
-pub fn loaded(id: u64, level: usize, row: isize, arrival: Arrival) -> Step {
+fn loaded(id: u64, level: usize, row: isize, arrival: Arrival) -> Step {
     let Some(row) = index(row) else {
         return Step::NONE;
     };
@@ -448,17 +578,170 @@ mod tests {
     use super::*;
     use std::sync::{atomic::{AtomicBool, Ordering}, mpsc};
 
+    const ENABLED: u8 = 4;
+    const SUBMENU: u8 = 8;
+
+    fn send(stack: u64, event_: Event, rows: &[RowText], text: &str) -> Step {
+        event(stack, &event_, rows, &[], text, &mut [0; 4])
+    }
+
+    fn of(kind: isize) -> Event {
+        Event {
+            kind,
+            row: -1,
+            opening: Opening { parent: -1, ..Opening::default() },
+            arrival: Arrival { under: -1, ..Arrival::default() },
+            ..Event::default()
+        }
+    }
+
+    fn row(title: &str, equivalent: &str, flags: u8, id: u64) -> RowText {
+        let length = |s: &str| s.len() as u32;
+        RowText { id, source: 0, title: length(title), searchable: length(title), equivalent: length(equivalent), flags }
+    }
+
+    fn open(rows: &[RowText], text: &str) -> u64 {
+        send(0, Event { opening: Opening { parent: -1, submenus: true, ..Opening::default() }, ..of(ROWS) }, rows, text).stack.id
+    }
+
+    fn two() -> u64 {
+        open(&[row("Alpha", "", ENABLED, 1), row("Beta", "", ENABLED, 2)], "AlphaAlphaBetaBeta")
+    }
+
+    fn key(name: &str, characters: &str, repeated: bool) -> (Event, String) {
+        let stroke = Stroke {
+            name: name.len() as u32,
+            characters: characters.len() as u32,
+            repeated,
+            enter: name == "return",
+            time: 1.,
+            ..Stroke::default()
+        };
+        let stroke = Event { stroke, ..of(KEY) };
+        (stroke, format!("{name}{characters}"))
+    }
+
+    fn press(stack: u64, name: &str, characters: &str, repeated: bool) -> Step {
+        let (stroke, text) = key(name, characters, repeated);
+        send(stack, stroke, &[], &text)
+    }
+
+    #[test]
+    fn rows_that_arrive_for_a_row_that_went_open_nothing() {
+        let stack = open(&[row("Move", "", ENABLED | SUBMENU, 1)], "MoveMove");
+        let load = send(stack, Event { row: 0, child: Child { can_load: true, empty: true, keyboard: false }, ..of(CHILD) }, &[], "").load;
+        assert!(load != 0);
+        send(stack, of(ROWS), &[row("Mute", "", ENABLED, 2)], "MuteMute");
+        let late = send(stack, Event { row: 0, arrival: Arrival { request: load, under: -1, nonempty: true, ..Arrival::default() }, ..of(LOADED) }, &[], "");
+        assert!(!late.opens && late.action == 0);
+        assert!(crate::free(stack));
+    }
+
+    #[test]
+    fn a_pick_on_a_level_that_closed_is_ignored() {
+        let stack = two();
+        let pick = send(stack, Event { level: 1, row: 0, mouse: true, ..of(ACTIVATE) }, &[], "");
+        assert_eq!(pick.action, 0);
+        assert!(crate::free(stack));
+    }
+
+    #[test]
+    fn a_key_after_the_menu_closed_is_not_taken() {
+        let stack = two();
+        assert!(crate::free(stack));
+        let step = press(stack, "down", "", false);
+        assert_eq!((step.action, step.selects, step.wake), (0, false, -2.));
+    }
+
+    #[test]
+    fn a_pick_the_owner_refuses_leaves_the_menu_as_it_was() {
+        let stack = two();
+        press(stack, "down", "", false);
+        let pick = Event { row: 0, mouse: true, ..of(ACTIVATE) };
+        let first = send(stack, pick, &[], "");
+        let again = send(stack, pick, &[], "");
+        assert_eq!((first.action, again.action, again.selects), (1, 1, false));
+        assert_eq!(press(stack, "return", "", false).row, 0);
+        assert!(crate::free(stack));
+    }
+
+    #[test]
+    fn a_right_drag_released_on_the_menu_picks_and_a_control_click_is_a_click() {
+        let context = menu::Context::inside(5., 1.);
+        let released = send(0, Event { seen: Seen { code: 4, context, interacted: false }, ..of(ROUTE) }, &[], "");
+        assert_eq!((released.action, released.interacted), (8, true));
+        let pressed = send(0, Event { seen: Seen { code: 0, context: menu::Context::inside(0., 0.), interacted: false }, ..of(ROUTE) }, &[], "");
+        assert_eq!(pressed.action, 0);
+    }
+
+    #[test]
+    fn a_routed_key_is_handled_in_the_same_answer() {
+        let stack = two();
+        let (mut stroke, text) = key("down", "", false);
+        stroke.seen = Seen { code: 65536 + 125, context: menu::Context::parent(true), interacted: false };
+        let taken = send(stack, stroke, &[], &text);
+        assert_eq!((taken.routed, taken.swallow, taken.action, taken.selected), (true, true, SELECTED, 0));
+        // The route asks for no deadline of its own, so the one of the key stands.
+        assert_eq!(taken.wake, -1.);
+        stroke.seen.context = menu::Context::default();
+        let passed = send(stack, stroke, &[], &text);
+        assert_eq!((passed.routed, passed.action, passed.selects, passed.wake), (false, PASS, false, -2.));
+        assert!(crate::free(stack));
+    }
+
+    #[test]
+    fn a_letter_selects_the_row_that_starts_with_it() {
+        let stack = two();
+        let step = press(stack, "", "b", false);
+        assert_eq!((step.action, step.selected), (6, 1));
+        assert!(crate::free(stack));
+    }
+
+    #[test]
+    fn the_rows_that_are_lit_are_read_from_the_stack() {
+        let stack = two();
+        press(stack, "down", "", false);
+        let state = send(stack, of(STATE), &[], "");
+        assert_eq!((state.selected, state.hovered, state.selects), (0, -1, false));
+        assert_eq!(send(stack, Event { level: 1, ..of(STATE) }, &[], "").selected, -1);
+        assert!(crate::free(stack));
+    }
+
+    #[test]
+    fn a_held_space_picks_nothing() {
+        let stack = two();
+        press(stack, "down", "", false);
+        for repeated in [false, true] {
+            assert_eq!(press(stack, "space", " ", repeated).action, 6);
+        }
+        assert!(crate::free(stack));
+    }
+
+    #[test]
+    fn a_held_return_still_picks_the_selected_row_but_not_a_key_equivalent() {
+        let stack = two();
+        press(stack, "down", "", false);
+        assert_eq!(press(stack, "return", "", true).action, 8);
+        assert!(crate::free(stack));
+        let stack = open(&[row("Send", "↩", ENABLED, 1)], "SendSend↩");
+        assert_eq!(press(stack, "return", "", true).action, 6);
+        assert_eq!(press(stack, "return", "", false).action, 8);
+        assert!(crate::free(stack));
+    }
+
     #[test]
     fn a_pointer_over_a_menu_never_waits_for_a_thread_that_keeps_and_frees() {
         let page = crate::page::motion_tests::test_page(
             r#"ZStack { Rect().frame(width: 80, height: 80).id("menu.0") }"#,
         );
-        let opening = Opening { level: 0, parent: -1, submenus: false, from: None, keyboard: false };
+        let opening = Event { opening: Opening { parent: -1, ..Opening::default() }, ..Event::default() };
         let row = RowText { id: 1, source: 0, title: 0, searchable: 0, equivalent: 0, flags: 4 };
-        let stack = rows(0, opening, &[row], "").stack.id;
+        let stack = event(0, &opening, &[row], &[], "", &mut []).stack.id;
         let submenu = ControlRect { x: 0., y: 0., width: 0., height: 0. };
-        let at = |x| PointerEvent {
-            page, x, y: 660., screen_x: x, screen_y: 660., submenu, handles: false, rested: true,
+        let at = |x| Event {
+            kind: POINTER,
+            pointer: PointerEvent { page, x, y: 660., screen_x: x, screen_y: 660., submenu, handles: false, rested: true },
+            ..Event::default()
         };
         let (done, waited) = mpsc::channel();
         let ends = AtomicBool::new(false);
@@ -477,7 +760,7 @@ mod tests {
             });
             let mut hovered = 0;
             for turn in 0..20_000 {
-                let step = pointer(stack, 0, at(if turn % 2 == 0 { 210. } else { 10. }));
+                let step = event(stack, &at(if turn % 2 == 0 { 210. } else { 10. }), &[], &[], "", &mut []);
                 hovered += usize::from(step.hovers && step.hovered == 0);
             }
             ends.store(true, Ordering::Relaxed);

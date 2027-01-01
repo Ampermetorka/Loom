@@ -58,15 +58,7 @@ final class MenuNavigationTests: XCTestCase {
         XCTAssertEqual(key.label(for: "\r"), "⌃⌥⇧⌘↩")
         XCTAssertEqual(key.label(for: "\u{3}"), "⌃⌥⇧⌘⌤")
         XCTAssertNil(key.label(for: "r"))
-        let entries = [
-            LoomMenuEntry(title: "Unavailable", enabled: false, key: "⌃⌥⇧⌘↩"),
-            LoomMenuEntry(title: "More", key: "⌃⌥⇧⌘↩", loadSubmenu: { _ in }),
-            LoomMenuEntry(title: "First", key: "⌃⌥⇧⌘⌤"),
-            LoomMenuEntry(title: "Second", key: "⌃⌥⇧⌘↩")
-        ]
-        var keyboard = LoomMenuKeyboard(submenus: false)
         let press = LoomMenuKeyPress(key: "return", modifiers: [.control, .option, .shift, .command])
-        XCTAssertEqual(keyboard.press(press, entries: entries, selected: 3), .activate(2))
-        XCTAssertEqual(keyboard.press(press, entries: [LoomMenuEntry(title: "Other")], selected: 0), .consume)
+        XCTAssertEqual(press.returnKey?.prefix, "⌃⌥⇧⌘")
     }
 }

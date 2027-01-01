@@ -589,6 +589,35 @@ mod visibility_tests {
     }
 
     #[test]
+    fn return_takes_the_first_enabled_leaf_with_the_same_modifiers() {
+        let all = Some(CONTROL | OPTION | SHIFT | COMMAND);
+        let rows = [
+            MenuEntry { equivalent: "⌃⌥⇧⌘↩", enabled: false, ..item("Unavailable", false) },
+            MenuEntry { equivalent: "⌃⌥⇧⌘↩", ..item("More", true) },
+            MenuEntry { equivalent: "⌃⌥⇧⌘⌤", ..item("First", false) },
+            MenuEntry { equivalent: "⌃⌥⇧⌘↩", ..item("Second", false) },
+        ];
+        let key = || MenuKey { name: "return", return_flags: all, ..Default::default() };
+        let mut kb = MenuKeyboard::new(false);
+        assert_eq!(kb.press(&AsciiMenuText, key(), &rows, Some(3), None, None, false).unwrap(), MenuAction::Activate(2));
+        assert_eq!(kb.press(&AsciiMenuText, key(), &rows[..1], Some(0), None, None, false).unwrap(), MenuAction::Consume);
+    }
+
+    #[test]
+    fn arrows_escape_and_command_shortcuts_are_answered() {
+        let rows = [item("Reply", false), item("Copy", false)];
+        let mut kb = MenuKeyboard::new(false);
+        let down = MenuKey { name: "down", ..Default::default() };
+        assert_eq!(kb.press(&AsciiMenuText, down, &rows, None, None, None, false).unwrap(), MenuAction::Select(Some(0)));
+        let escape = MenuKey { name: "escape", ..Default::default() };
+        assert_eq!(kb.press(&AsciiMenuText, escape, &rows, Some(0), None, None, false).unwrap(), MenuAction::Close);
+        let copy = MenuKey { characters: "c", flags: COMMAND, shortcut: Some("⌘C"), ..Default::default() };
+        assert_eq!(kb.press(&AsciiMenuText, copy, &rows, Some(0), None, None, false).unwrap(), MenuAction::Shortcut("⌘C"));
+        let other = MenuKey { characters: "a", flags: COMMAND, ..Default::default() };
+        assert_eq!(kb.press(&AsciiMenuText, other, &rows, None, None, None, false).unwrap(), MenuAction::Pass);
+    }
+
+    #[test]
     fn arrow_key_does_not_activate_disabled_or_unselectable_submenu() {
         let mut kb = MenuKeyboard::new(true);
         let disabled = [MenuEntry {

@@ -25,36 +25,20 @@ enum LoomMenuEventPolicy {
         static let scrollWheel = Self(code: 8), other = Self(code: 9)
     }
 
-    struct OutsideClickMonitorDecision: Equatable {
-        let swallows: Bool, removesMonitor: Bool
+    static func outsideClickMonitor(sameButton: Bool, isDrag: Bool, isUp: Bool) -> (swallows: Bool, removesMonitor: Bool) {
+        !sameButton ? (false, false) : isDrag ? (true, false) : (isUp, true)
     }
 
-    enum Action: Equatable {
-        case passThrough, swallow, pick, handleKeyDown(swallowIfUnhandled: Bool), consumeOutsideDrag
-        case closeAll(swallow: Bool), closeAllAsync, closeUnanimated(swallow: Bool), checkHover(swallow: Bool)
-    }
-
-    typealias Context = LoomMenuContext
-
-    static func outsideClickMonitor(sameButton: Bool, isDrag: Bool, isUp: Bool) -> OutsideClickMonitorDecision {
-        !sameButton ? .init(swallows: false, removesMonitor: false) : isDrag ? .init(swallows: true, removesMonitor: false) : .init(swallows: isUp, removesMonitor: true)
-    }
-
-    static func route(_ event: EventKind, stack: UInt64 = 0, context: Context, interacted: inout Bool, wake: (Double) -> Void = { _ in }, consumeKeepOpen: () -> Bool = { false }) -> Action {
-        let r = loom_menu_route(stack, event.code, context, interacted)
+    static func route(_ event: EventKind, stack: UInt64 = 0, context: LoomMenuContext, interacted: inout Bool, wake: (Double) -> Void = { _ in }, consumeKeepOpen: () -> Bool = { false }) -> (action: Int, swallow: Bool) {
+        var asked = LoomMenuEvent()
+        asked.kind = LoomMenuEventRoute
+        asked.seen = LoomMenuSeen(code: event.code, context: context, interacted: interacted)
+        let r = loom_menu_stack(stack, asked, nil, 0, nil, 0, nil, 0, nil, 0)
         wake(r.wake)
         interacted = r.interacted
-        if r.consumeToken, consumeKeepOpen(), r.action == 5 { return .passThrough }
-        switch r.action {
-        case 1: return .swallow
-        case 2: return .handleKeyDown(swallowIfUnhandled: r.swallow)
-        case 3: return .consumeOutsideDrag
-        case 4: return .closeAll(swallow: r.swallow)
-        case 5: return .closeAllAsync
-        case 6: return .closeUnanimated(swallow: r.swallow)
-        case 7: return .checkHover(swallow: r.swallow)
-        case 8: return .pick
-        default: return .passThrough
+        if r.consumeToken, consumeKeepOpen(), r.action == LoomMenuRouteCloseAsync {
+            return (LoomMenuRoutePass, false)
         }
+        return (Int(r.action), r.swallow)
     }
 }

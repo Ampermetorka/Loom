@@ -17,20 +17,21 @@ final class MenuKeyPressTests: XCTestCase {
     func testReturnKeysMatchTheEntryWithTheSameModifiers() {
         let label = LoomMenuNavigation.returnKeyEquivalent(key: "\r", modifiers: [.command, .shift])
         XCTAssertEqual(label, "⇧⌘↩")
-        let entries = [LoomMenuEntry(title: "Send"), LoomMenuEntry(title: "Send Silently", key: label ?? "")]
-        var keyboard = LoomMenuKeyboard(submenus: false)
         for code: UInt16 in [36, 76] {
-            XCTAssertEqual(keyboard.press(LoomMenuKeyPress(key(code, "\r", [.command, .shift])), entries: entries, selected: nil), .activate(1))
+            let press = LoomMenuKeyPress(key(code, "\r", [.command, .shift]))
+            XCTAssertEqual(press.key, "return")
+            XCTAssertEqual(press.returnKey?.prefix, "⇧⌘")
         }
-        XCTAssertEqual(keyboard.press(LoomMenuKeyPress(key(0, "a", [.command, .shift])), entries: entries, selected: nil), .pass)
+        XCTAssertNil(LoomMenuKeyPress(key(0, "a", [.command, .shift])).returnKey)
     }
 
-    func testKeyPressesDriveTheMenuKeyboard() {
-        var keyboard = LoomMenuKeyboard(submenus: false)
-        let entries = [LoomMenuEntry(title: "Reply"), LoomMenuEntry(title: "Copy", key: "⌘C")]
-        XCTAssertEqual(keyboard.press(LoomMenuKeyPress(key(125)), entries: entries, selected: nil), .select(0))
-        XCTAssertEqual(keyboard.press(LoomMenuKeyPress(key(53)), entries: entries, selected: 0), .close)
-        XCTAssertEqual(keyboard.press(LoomMenuKeyPress(key(8, "c", .command)), entries: entries, selected: 0), .shortcut("⌘C"))
+    func testAKeyEventBecomesAPress() {
+        XCTAssertEqual(LoomMenuKeyPress(key(125)).key, "down")
+        XCTAssertEqual(LoomMenuKeyPress(key(53)).key, "escape")
+        let copy = LoomMenuKeyPress(key(8, "c", .command))
+        XCTAssertEqual(copy.shortcut, "⌘C")
+        XCTAssertTrue(copy.command)
+        XCTAssertFalse(copy.isRepeat)
     }
 
     func testEventKindsReachTheMenuPolicy() {
