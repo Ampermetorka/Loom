@@ -3658,6 +3658,37 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
+    func testAListGlidesOnlyWhileItsMomentumRuns() throws {
+        let document = try LoomCompiler.compile(#"ScrollView { Rect().frame(width: 240, height: 4000) }.id("feed").fillWidth().fillHeight()"#)
+        for lines in [false, true] {
+            let app = LoomApplicationPage(id: "glides", document: document, context: context(.light, "glides"), initialState: [:],
+                                          frame: CGRect(x: 0, y: 0, width: 240, height: 160), trust: .app)
+            let host = try XCTUnwrap(app.platformView as? LoomMacPageView), window = self.window(host.frame, host)
+            defer { app.page?.close(); window.close() }
+            app.startSources()
+            host.updateNow()
+            let place = host.convert(CGPoint(x: 100, y: 80), to: nil)
+            func turn(_ made: NSEvent) throws -> (offset: CGFloat, glides: Bool, touched: Bool) {
+                let event = try XCTUnwrap(made.cgEvent)
+                event.location = CGPoint(x: place.x, y: CGDisplayBounds(CGMainDisplayID()).height - place.y)
+                host.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: event)))
+                for _ in 0 ..< 20 {
+                    host.updateNow()
+                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+                }
+                return try XCTUnwrap(host.shownScroll(in: "feed"))
+            }
+            let turned = try turn(wheel(dy: lines ? -3 : -40, lines: lines))
+            XCTAssertGreaterThan(turned.offset, 0)
+            XCTAssertFalse(turned.glides, "lines \(lines)")
+            XCTAssertFalse(turned.touched)
+            let coasts = try turn(wheel(dy: -30, momentum: 2))
+            XCTAssertGreaterThan(coasts.offset, turned.offset)
+            XCTAssertTrue(coasts.glides)
+            XCTAssertFalse(try turn(wheel(momentum: 4)).glides)
+        }
+    }
+
     func testTheHostSetsTheInsetOfPlainFields() throws {
         let document = try LoomCompiler.compile("""
             state name = "language"

@@ -457,6 +457,29 @@ fn a_cancelled_touch_and_a_flick_that_ends_at_the_edge_start_no_glide() {
 }
 
 #[test]
+fn a_list_glides_only_while_its_momentum_runs() {
+    let app = App::open(r#"
+        ScrollView { Rect().frame(width: 240, height: 2000) }.id("feed").fillWidth().fillHeight()
+    "#, LISTS, 0, 0);
+    let feed = app.identity(app.named("feed"));
+    let running = || {
+        let answer = app.ask(&[Text("runningGlide")]).unwrap();
+        (!answer.is_empty()).then(|| i64::from_le_bytes(answer.try_into().unwrap()))
+    };
+    assert_eq!(running(), None);
+    app.turn([0., -40.], 0, 0, false);
+    assert_eq!((app.glides(), running()), (feed, None));
+    app.scroll(0., -40.);
+    assert_eq!((app.glides(), running()), (feed, None));
+    app.lift();
+    assert_eq!((app.glides(), running()), (feed, None));
+    assert!(app.glide(0., -20.));
+    assert_eq!((app.glides(), running()), (feed, Some(feed)));
+    app.glide(0., 0.);
+    assert_eq!(running(), None);
+}
+
+#[test]
 fn a_strip_inside_a_page_keeps_its_own_offset() {
     let app = App::open(r#"
         ScrollView { VStack(spacing: 0) {

@@ -252,6 +252,10 @@ impl Controls {
         self.glide?.owner
     }
 
+    pub(crate) fn running_glide(&self) -> Option<InstanceId> {
+        self.glide.filter(|glide| glide.since.is_some())?.owner
+    }
+
     pub(super) fn glide(&mut self, scene: &mut Scene<'_>, point: Point, d: Point, now: f64) {
         let Some((id, at)) = self.glide_owner()
             .filter(|_| d.x != 0. || d.y != 0.)

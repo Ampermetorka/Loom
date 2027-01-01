@@ -354,6 +354,13 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
     if let Some(answer) = super::text_menu::answer(request) {
         return answer;
     }
+    if let [Input::Text("runningGlide")] = request {
+        let mut w = Writer(Vec::new());
+        if let Some(scroll) = live.page.running_glide() {
+            w.u64(scroll.0)?;
+        }
+        return Some(w.0);
+    }
     if let [Input::Text("glideOwner")] = request {
         let mut w = Writer(Vec::new());
         if let Some((owner, at)) = live.page.glide_owner() {

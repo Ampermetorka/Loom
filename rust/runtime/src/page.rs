@@ -1599,6 +1599,10 @@ impl<'doc> Page<'doc> {
         Some((id, self.layout.mounted_instance(id)?))
     }
 
+    pub fn running_glide(&self) -> Option<crate::identity::InstanceId> {
+        self.interaction.as_ref()?.controls.running_glide()
+    }
+
     pub fn advance_host_scrolls(&mut self, host: &mut impl TextHost, now: f64, reduces_motion: bool, owner: Option<InstanceId>) -> Result<(bool, bool)> {
         self.host_changed = true;
         self.advance_scrolls(host, self.surface.viewport, Moment { now, reduces_motion }, owner)

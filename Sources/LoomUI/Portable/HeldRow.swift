@@ -103,7 +103,7 @@ public extension LoomPageView {
             return view.scrollElement(id: scope).map { (view.animatedScrollOffset(of: $0) ?? $0.scrollOffset.y, view.isGliding($0), view.isScrollTouched($0)) }
         }
         guard let page = rowSession?.handle, let scroll = LoomPageScroll(page, named: scope) else { return nil }
-        var glide = page.observe([.string("glideOwner")]), touched = false
+        var glide = page.observe([.string("runningGlide")]), touched = false
         #if os(macOS) && !LOOM_PORTABLE
         touched = (self as? LoomMacPageView)?.fingersRest == true
         #endif
