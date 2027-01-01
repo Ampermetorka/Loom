@@ -458,7 +458,7 @@ final class PagerTests: PagerSwipeTestCase {
         XCTAssertEqual(p1.frame, CGRect(x: 400, y: 0, width: 400, height: 330))
         let hidden = texts(p1)
         XCTAssertEqual(hidden.count, 24)
-        XCTAssertTrue(hidden.allSatisfy { $0.measuredFor == nil }, "a page is laid out when it shows")
+        XCTAssertTrue(hidden.allSatisfy { $0.awaitsMeasure }, "a page is laid out when it shows")
 
         view.viewWillStartLiveResize()
         for w in stride(from: CGFloat(398), through: 340, by: -2) { view.setFrameSize(NSSize(width: w, height: 330)) }
@@ -466,12 +466,12 @@ final class PagerTests: PagerSwipeTestCase {
         XCTAssertEqual(p0.frame, CGRect(x: 0, y: 0, width: 340, height: 330))
         XCTAssertLessThanOrEqual(visible(p0).map(\.maxX).max() ?? .infinity, 340)
         XCTAssertEqual(p1.frame, CGRect(x: 340, y: 0, width: 340, height: 330), "the detached page waits in its slot")
-        XCTAssertTrue(hidden.allSatisfy { $0.measuredFor == nil }, "nothing on the detached page is measured while the resize runs")
+        XCTAssertTrue(hidden.allSatisfy { $0.awaitsMeasure }, "nothing on the detached page is measured while the resize runs")
 
         view.viewDidEndLiveResize()
         XCTAssertFalse(view.layoutEngine.hasDeferredResize)
         XCTAssertLessThanOrEqual(texts(p0).map(\.frame.maxX).max() ?? .infinity, 340)
-        XCTAssertTrue(hidden.allSatisfy { $0.measuredFor == nil })
+        XCTAssertTrue(hidden.allSatisfy { $0.awaitsMeasure })
         let settled = texts(p0).map(\.frame)
 
         set(view, "page", .int(1))
@@ -488,7 +488,7 @@ final class PagerTests: PagerSwipeTestCase {
         let view = try make(PagerTests.framedSource, native: false), p0 = try element(view, "p0"), p1 = try element(view, "p1")
         view.viewWillStartLiveResize()
         view.setFrameSize(NSSize(width: 360, height: 330))
-        XCTAssertTrue(texts(p1).allSatisfy { $0.measuredFor == nil })
+        XCTAssertTrue(texts(p1).allSatisfy { $0.awaitsMeasure })
         XCTAssertNil(p1.renderObject)
         drag(view, [(0, PagerTests.began, 0), (-30, PagerTests.changed, 16)])
         XCTAssertTrue(p1.rendered)
@@ -571,12 +571,12 @@ final class PagerTests: PagerSwipeTestCase {
     func testChangesOnAHiddenPageAreLaidOutWhenADragAttachesIt() throws {
         let view = try listsView(), pager = try element(view, "pager"), p1 = try element(view, "p1")
         for row in 0..<4 { change(view, "second", row: row, grown) }
-        XCTAssertTrue(texts(p1).allSatisfy { $0.measuredFor == nil }, "nothing on the hidden page is measured")
+        XCTAssertTrue(texts(p1).allSatisfy { $0.awaitsMeasure }, "nothing on the hidden page is measured")
         drag(view, [(0, PagerTests.began, 0), (-30, PagerTests.changed, 16)])
         XCTAssertTrue(p1.rendered)
         XCTAssertEqual(pager.scrollOffset.x, 0)
         XCTAssertFalse(view.holdsLayout(in: p1))
-        XCTAssertTrue(texts(p1).contains { $0.measuredFor != nil })
+        XCTAssertTrue(texts(p1).contains { !$0.awaitsMeasure })
         var measures: Int { view.rustPage?.pagerMeasures ?? view.layoutMeasures }
         let attached = measures
         drag(view, [(-30, PagerTests.changed, 32), (-30, PagerTests.changed, 48)])
@@ -584,7 +584,7 @@ final class PagerTests: PagerSwipeTestCase {
         XCTAssertEqual(pager.scrollOffset.x, 90)
         XCTAssertEqual(double(view, "pos"), 0.225, accuracy: 0.0001)
         change(view, "third", row: 0, grown)
-        XCTAssertTrue(texts(try element(view, "p2")).allSatisfy { $0.measuredFor == nil })
+        XCTAssertTrue(texts(try element(view, "p2")).allSatisfy { $0.awaitsMeasure })
         try assertLaidOut(view, "p1")
     }
 

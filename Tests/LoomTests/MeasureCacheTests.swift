@@ -52,15 +52,10 @@ final class MeasureCacheTests: XCTestCase {
         XCTAssertNotEqual(a1, a3)
         let measured = engine.measureCount
         XCTAssertEqual(engine.probe(runtime, stack, p1), a1)
-        XCTAssertEqual(stack.measuredFor, p1)
-        XCTAssertEqual(stack.measured, a1)
         XCTAssertEqual(engine.probe(runtime, stack, p3), a3)
-        XCTAssertEqual(stack.measuredFor, p3)
         XCTAssertEqual(engine.probe(runtime, stack, p2), a2)
-        XCTAssertEqual(stack.measured, a2)
         XCTAssertEqual(engine.measureCount, measured)
         _ = engine.probe(runtime, stack, p4)
-        XCTAssertEqual(stack.measuredFor, p4)
         let afterFourth = engine.measureCount
         XCTAssertEqual(engine.probe(runtime, stack, p2), a2)
         XCTAssertEqual(engine.probe(runtime, stack, p3), a3)
@@ -69,10 +64,9 @@ final class MeasureCacheTests: XCTestCase {
         XCTAssertGreaterThan(engine.measureCount, afterFourth, "the least recent answer was evicted")
     }
 
-    func testPlacementMeasuresATextAgainAfterAnyChangeOrAtAnotherWidth() throws {
+    func testPlacementMeasuresATextAgainAtAnotherWidth() throws {
         let runtime = try loomRuntime("""
-        state color = false
-        VStack { Text("some words to wrap").foreground(color ? .red : .blue).frame(maxWidth: .infinity) }
+        VStack { Text("some words to wrap").frame(maxWidth: .infinity) }
         """)
         let measurer = WordMeasurer()
         let engine = LoomHostLayout(measurer: measurer)
@@ -87,40 +81,5 @@ final class MeasureCacheTests: XCTestCase {
         placed = []
         engine.placePage(runtime, in: CGSize(width: 300, height: 800))
         XCTAssertEqual(placed, [300], "a cache hit at 300 still asks the measurer for its layout at 300")
-        runtime.set("color", .bool(true))
-        _ = runtime.flush()
-        XCTAssertTrue(text.textMeasureWidth.isNaN, "a mark forgets the measured width")
-        text.frame.size.height += 1
-        placed = []
-        engine.place(runtime, text, CGRect(origin: text.frame.origin, size: CGSize(width: text.frame.width, height: text.frame.height - 1)))
-        XCTAssertEqual(placed.count, 1)
-    }
-
-    func testAMeasurerThatInvalidatesDuringTheCallLeavesNoWidthBehind() throws {
-        let runtime = try loomRuntime("""
-        VStack { Text("one two") }
-        """)
-        let measurer = WordMeasurer()
-        let engine = LoomHostLayout(measurer: measurer)
-        let text = runtime.root.children[0]
-        var invalidate = true
-        measurer.onText = { e, _ in
-            if invalidate, e === text {
-                invalidate = false
-                e.invalidateLayout()
-            }
-        }
-        _ = engine.probe(runtime, text, CGSize(width: 200, height: CGFloat.infinity))
-        XCTAssertTrue(text.textMeasureWidth.isNaN)
-        var nested = true
-        measurer.onText = { e, _ in
-            if nested, e === text {
-                nested = false
-                _ = engine.probe(runtime, text, CGSize(width: 10, height: CGFloat.infinity))
-            }
-        }
-        text.invalidateLayout()
-        _ = engine.probe(runtime, text, CGSize(width: 200, height: CGFloat.infinity))
-        XCTAssertTrue(text.textMeasureWidth.isNaN)
     }
 }

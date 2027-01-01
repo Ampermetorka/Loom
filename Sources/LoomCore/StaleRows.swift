@@ -21,7 +21,7 @@ extension Element {
     public var unrealisedRevealId: String? {
         guard kind == .hscroll else { return nil }
         let id = style.text
-        guard !id.isEmpty, revealed.id != id, layoutDescendant(id: id) == nil else { return nil }
+        guard !id.isEmpty, revealed != id, layoutDescendant(id: id) == nil else { return nil }
         return id
     }
 

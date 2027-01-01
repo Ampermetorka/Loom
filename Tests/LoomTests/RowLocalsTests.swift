@@ -59,7 +59,7 @@ final class RowLocalsTests: XCTestCase {
         verify(39.75)
         rt.rowHeightHint = nil
         XCTAssertTrue(rt.applyListOps("items", [.patch(key: 81, fields: ["h": 25], at: 81)]))
-        verify(39.75 - 24 + list.estimatedRowHeight)
+        verify(39.75)
         XCTAssertFalse(LoomRowGeometry.measured(list.rowHeights[81]))
         rt.rowHeightHint = { _, _ in 0 }
         XCTAssertTrue(rt.applyListOps("items", [.patch(key: 81, fields: ["h": 0], at: 81)]))
@@ -139,11 +139,8 @@ final class RowLocalsTests: XCTestCase {
             XCTAssertEqual(source, [[.int(2), .int(1)], [.int(1), .int(3)]])
             XCTAssertEqual(slots, rt.slots)
             XCTAssertEqual(try unmountedLocals(rt, list, 4..<9), [[.int(4), .int(4)]])
-            list.displayOrder = [1, 0]
-            XCTAssertEqual(try unmountedLocals(rt, list, 1..<4), source)
             XCTAssertTrue(rt.moveRow(list, from: 3, to: 1))
             XCTAssertEqual(try unmountedLocals(rt, list, -2..<2), [[.int(0), .int(0)], [.int(1), .int(1)]])
-            XCTAssertNil(list.displayOrder)
         }
     }
 

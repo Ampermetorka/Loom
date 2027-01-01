@@ -6150,8 +6150,8 @@ fn host_frames_tell_the_places_of_rows_again_only_after_they_changed() {
             let at = items.iter().position(|item| s.session.lazy_rows(item.identity).is_some()).unwrap();
             let start = frames.windows(5).position(|b| b[..4] == items[at].node.0.to_le_bytes() && b[4] == items[at].kind).unwrap();
             if frames[start + 5] & 64 == 0 { return None }
-            assert_eq!(frames[start + 78..start + 82], 300u32.to_le_bytes());
-            let place = |row: u32| f64::from_le_bytes(frames[start + 82 + 8 * row as usize..][..8].try_into().unwrap());
+            assert_eq!(frames[start + 54..start + 58], 300u32.to_le_bytes());
+            let place = |row: u32| f64::from_le_bytes(frames[start + 58 + 8 * row as usize..][..8].try_into().unwrap());
             let visible = s.layout.row_window(s.layout.element(at).unwrap(), s.viewport).0;
             let shown = items.iter().enumerate().filter_map(|(at, item)| {
                 let row = items[item.parent? as usize].row_index.filter(|row| visible.contains(row))?;

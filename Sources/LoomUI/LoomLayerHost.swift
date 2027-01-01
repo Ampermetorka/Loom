@@ -150,7 +150,6 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
     func rebuild() {
         guard committed else { return }
         page.reset()
-        LoomPipeline.touchSubtree(runtime.root)
         runtime.invalidateAllLayout()
         update(force: true)
     }

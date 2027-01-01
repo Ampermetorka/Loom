@@ -9,10 +9,7 @@ public struct Dirty: OptionSet {
     public static let children = Dirty(rawValue: 4)
     public static let created = Dirty(rawValue: 8)
     public static let inserted = Dirty(rawValue: 16)
-    public static let opacity = Dirty(rawValue: 32)
-    public static let transform = Dirty(rawValue: 64)
     public static let moved = Dirty(rawValue: 128)
-    public static let motion: Dirty = [.opacity, .transform]
 }
 
 final class ScrollState {
@@ -52,29 +49,23 @@ final class ScrollState {
     weak var headerPage: LoomRustSession?
     weak var headerScroll: Element?
     var headerOffset: CGFloat = 0
-    var renderedRange: Range<Int> = 0..<0, createdRange: Range<Int> = 0..<0
+    var renderedRange: Range<Int> = 0..<0
     var scrollOffset: CGPoint = CGPoint.zero
     var lazyRows: [Element?]? = nil
     var realizedLo: Int = .max, realizedHi: Int = -1, realizedKnown = false
     var rowOffsets: [CGFloat] = []
     var rowHeights: [CGFloat] = []
-    var estimatedRowHeight: CGFloat = 0
-    var estimatedHeaderHeight: CGFloat = 0
-    var offsetsValid: Bool = false, offsetsPlaced: Bool = false
+    var offsetsValid: Bool = false
     var totalHeight: CGFloat = 0
-    var listBase: CGFloat = 0
     var choice: Int = 0
-    var displayOrder: [Int]?
-    var revealed: String?, revealedWidth: CGFloat = 0, revealFromX: CGFloat = .nan
-    var pagerOffset: CGFloat = 0, pagerShown: Int = -1, pagerKeep: Int = -1, pagerShift: CGFloat = 0
+    var revealed: String?, revealFromX: CGFloat = .nan
+    var pagerOffset: CGFloat = 0, pagerShown: Int = -1, pagerKeep: Int = -1
     var stickyNodes: [Int32] = []
     var sectionRows: [Int]? = nil
     var grid: GridGeometry?
-    var pinnedRow: Element?, pinnedOffset: CGFloat = 0
-    var measuresPages = false, sticksToBottom = true
+    var sticksToBottom = true
     var contentLead: CGFloat = 0
-    var elastic = false, resizeDeferred = false
-    var hostScrollerInsets: (top: CGFloat, bottom: CGFloat)? = nil
+    var elastic = false
 }
 
 struct UnownedElement {
@@ -118,11 +109,6 @@ public final class Element {
         guard case let .record(r) = storedStyle.scrollerInsets else { return nil }
         return (r["top"].flatMap(Style.finite) ?? 0, r["bottom"].flatMap(Style.finite) ?? 0)
     }
-    public var hostScrollerInsets: (top: CGFloat, bottom: CGFloat)? {
-        get { scroll?.hostScrollerInsets }
-        set { if newValue != nil || scroll != nil { scrollState.hostScrollerInsets = newValue } }
-    }
-    public var shownScrollerInsets: (top: CGFloat, bottom: CGFloat) { styleScrollerInsets ?? hostScrollerInsets ?? (0, 0) }
     public var anchorsBottom: Bool { kind == .scroll && style.anchor.asString == "bottom" }
     public var sticksToBottom: Bool { get { anchorsBottom && (scroll?.sticksToBottom ?? true) } set { if anchorsBottom { scrollState.sticksToBottom = newValue } } }
     public var maxScrollOffset: CGFloat { max(0, contentSize.height - frame.height) }
@@ -130,7 +116,6 @@ public final class Element {
     public var pageDistance: CGFloat { max(1, frame.height - contentInsetTop - contentInsetBottom - 24) }
     public var elasticOffsets: Bool { get { scroll?.elastic ?? false } set { if newValue || scroll != nil { scrollState.elastic = newValue } } }
     public var contentLead: CGFloat { get { scroll?.contentLead ?? 0 } set { if newValue != 0 || scroll != nil { scrollState.contentLead = newValue } } }
-    var measuresPages: Bool { get { scroll?.measuresPages ?? false } set { if newValue || scroll != nil { scrollState.measuresPages = newValue } } }
 
     private var scrollState: ScrollState {
         if let s = scroll { return s }
@@ -155,7 +140,6 @@ public final class Element {
         set { scrollState.pageHeader = newValue }
     }
     public var renderedRange: Range<Int> { get { scroll?.renderedRange ?? 0..<0 } set { scrollState.renderedRange = newValue } }
-    public var createdRange: Range<Int> { get { scroll?.createdRange ?? 0..<0 } set { scrollState.createdRange = newValue } }
     public var scrollOffset: CGPoint { get { scroll?.scrollOffset ?? CGPoint.zero } set { scrollState.scrollOffset = newValue } }
 
     public var lazyRows: [Element?]? {
@@ -205,43 +189,15 @@ public final class Element {
         set { scrollState.rowHeights = newValue }
     }
     var lazyState: ScrollState { scrollState }
-    var estimatedRowHeight: CGFloat { get { scroll?.estimatedRowHeight ?? 0 } set { scrollState.estimatedRowHeight = newValue } }
-    var estimatedHeaderHeight: CGFloat { get { scroll?.estimatedHeaderHeight ?? 0 } set { scrollState.estimatedHeaderHeight = newValue } }
     public internal(set) var offsetsValid: Bool {
         get { scroll?.offsetsValid ?? false }
-        set {
-            scrollState.offsetsValid = newValue
-            if !newValue { scrollState.offsetsPlaced = false }
-        }
+        set { scrollState.offsetsValid = newValue }
     }
-    public var offsetsLaidOut: Bool { scroll.map { $0.offsetsValid || $0.offsetsPlaced } ?? false }
     var stickyNodes: [Int32] { get { scroll?.stickyNodes ?? [] } set { scrollState.stickyNodes = newValue } }
     public internal(set) var sectionRows: [Int]? { get { scroll?.readFacts(); return scroll?.sectionRows } set { if newValue != nil || scroll != nil { scrollState.sectionRows = newValue } } }
     public internal(set) var gridGeometry: GridGeometry? { get { scroll?.grid } set { if newValue != nil || scroll != nil { scrollState.grid = newValue } } }
-    public var pinnedRow: (row: Element, dy: CGFloat)? {
-        get { scroll?.pinnedRow.map { ($0, scroll?.pinnedOffset ?? 0) } }
-        set {
-            if newValue == nil && scroll?.pinnedRow == nil { return }
-            scrollState.pinnedRow = newValue?.row
-            scrollState.pinnedOffset = newValue?.dy ?? 0
-        }
-    }
-
     package var totalHeight: CGFloat { get { scroll?.totalHeight ?? 0 } set { scrollState.totalHeight = newValue } }
-    public internal(set) var displayOrder: [Int]? {
-        get { scroll?.displayOrder ?? nil }
-        set {
-            if newValue == nil && scroll == nil { return }
-            scrollState.displayOrder = newValue
-        }
-    }
-    var revealed: (id: String?, width: CGFloat) {
-        get { (scroll?.revealed, scroll?.revealedWidth ?? 0) }
-        set {
-            scrollState.revealed = newValue.id
-            scrollState.revealedWidth = newValue.width
-        }
-    }
+    var revealed: String? { get { scroll?.revealed } set { scrollState.revealed = newValue } }
     public func takeRevealAnimation() -> CGFloat? {
         guard let s = scroll, !s.revealFromX.isNaN else { return nil }
         let from = s.revealFromX
@@ -261,7 +217,6 @@ public final class Element {
     package func adoptPager(selected: Int, keeping: Int) {
         (styleValue.value, pagerShown, pagerKeep) = (Double(selected), selected, keeping)
     }
-    func setPagerShift(_ shift: CGFloat) { scrollState.pagerShift = shift }
     public func pageAttached(_ page: Element) -> Bool {
         let pages = layoutChildren
         let keep = pagerKeep
@@ -271,7 +226,6 @@ public final class Element {
     public let node: Int32
     public let kind: NodeKind
     private var storedHitFlags: UInt8 = 0
-    private var storedPaintFlags: UInt8 = 0
     private var cachedLayoutParentKind: NodeKind??
     private var styleValue = Style()
     var storedStyle: Style { get { styleValue } set { styleValue = newValue } }
@@ -307,17 +261,12 @@ public final class Element {
     private var storedParent: UnownedElement?
     public package(set) var children: [Element] {
         get { childStorage }
-        set {
-            revise()
-            childStorage = newValue
-        }
+        set { childStorage = newValue }
     }
     public internal(set) var parent: Element? { get { storedParent?.element } set { storedParent = newValue.map(UnownedElement.init); cachedLayoutParentKind = nil } }
     var storedKey: Value = .null
     var storedDirty: Dirty = [.created]
-    private var storedBits = Element.touchedBit | Element.layoutBit | Element.subtreeBit
-    private var measuredRange = MeasureWidthRange.exact
-    var storedStyleStamp: UInt32 = 0
+    private var storedBits = Element.layoutBit | Element.subtreeBit
     public internal(set) var key: Value {
         get { storedKey }
         set {
@@ -326,7 +275,6 @@ public final class Element {
         }
     }
     public internal(set) var locals: [Value]
-    static let touchedBit: UInt8 = 0x01
     static let renderedBit: UInt8 = 0x02
     private static let layoutBit: UInt8 = 0x04
     private static let subtreeBit: UInt8 = 0x08
@@ -344,88 +292,18 @@ public final class Element {
     var storedDirection: UInt8 { get { storedHitFlags & Element.directionMask } set { storedHitFlags = (storedHitFlags & ~Element.directionMask) | newValue } }
     public var rightToLeft: Bool { storedDirection & Element.directionRTL != 0 }
     public var mirroredInParent: Bool { storedDirection & Element.directionMirrored != 0 }
-    public internal(set) var styleStamp: UInt32 {
-        get { storedStyleStamp }
-        set {
-            revise()
-            storedStyleStamp = newValue
-            textMeasureWidth = .nan
-        }
-    }
+    public internal(set) var styleStamp: UInt32 = 0
 
     public var hitFlags: UInt8 { get { storedHitFlags } set { storedHitFlags = newValue } }
 
-    private var storedFrame = CGRect.zero
-    public internal(set) var frame: CGRect {
-        get { storedFrame }
-        set {
-            if storedFrame.size != newValue.size {
-                revise()
-            } else if storedFrame.origin != newValue.origin {
-                parent?.revise()
-            }
-            storedFrame = newValue
-        }
-    }
-    func revise() {
-        guard !isRevised else { return }
-        isRevised = true
-        var next = parent
-        while let e = next, !e.isRevised {
-            e.isRevised = true
-            next = e.parent
-        }
-    }
-
-    private var measuredProposal = CGSize.zero
-    private var measuredSize = CGSize.zero
-    var storedProposal: CGSize { measuredProposal }
-    var measured: CGSize { measuredSize }
-    @inline(__always)
-    func setMeasurement(_ proposal: CGSize, _ answer: CGSize, _ range: MeasureWidthRange) {
-        measuredProposal = proposal
-        measuredSize = answer
-        measuredRange = range
-        storedBits |= Element.measuredBit
-    }
-
-    var measuredFor: CGSize? {
-        get { bit(Element.measuredBit) ? storedProposal : nil }
-        set {
-            if let p = newValue {
-                measuredProposal = p
-                storedBits |= Element.measuredBit
-            } else {
-                storedBits &= ~Element.measuredBit
-            }
-            measuredRange = .exact
-            textMeasureWidth = .nan
-        }
-    }
-    public var awaitsMeasure: Bool { !bit(Element.measuredBit) }
+    public internal(set) var frame = CGRect.zero
+    public internal(set) var awaitsMeasure: Bool { get { !bit(Element.measuredBit) } set { setBit(Element.measuredBit, !newValue) } }
     public var awaitsLayout: Bool { awaitsMeasure || needsLayout || subtreeNeedsLayout }
     public var textStamp: UInt32 { get { storedTextStamp } set { storedTextStamp = newValue } }
     var storedRenderObject: AnyObject?
     var storedTextLayout: AnyObject?
     public var dirty: Dirty { get { storedDirty } set { storedDirty = newValue } }
-    public var uniformPaint: Bool { get { storedPaintKinds == Element.shaderPaint } set { storedPaintKinds = newValue ? Element.shaderPaint : Element.otherPaint } }
-    public var textPaint: Bool { storedPaintKinds == Element.textPaint }
-    static let revisedBit: UInt8 = 0x80
-    static let invalidatedBit: UInt8 = 0x40
-    static let paintMask = ~(revisedBit | invalidatedBit)
-    var storedPaintKinds: UInt8 { get { storedPaintFlags & Element.paintMask } set { storedPaintFlags = storedPaintFlags & ~Element.paintMask | newValue } }
-    var subtreeInvalidated: Bool {
-        get { storedPaintFlags & Element.invalidatedBit != 0 }
-        set { storedPaintFlags = newValue ? storedPaintFlags | Element.invalidatedBit : storedPaintFlags & ~Element.invalidatedBit }
-    }
-    public private(set) var isRevised: Bool {
-        get { storedPaintFlags & Element.revisedBit != 0 }
-        set { storedPaintFlags = newValue ? storedPaintFlags | Element.revisedBit : storedPaintFlags & ~Element.revisedBit }
-    }
-    static let shaderPaint: UInt8 = 1
-    static let otherPaint: UInt8 = 4
-    static let textPaint: UInt8 = 8
-    public var touched: Bool { get { bit(Element.touchedBit) } set { setBit(Element.touchedBit, newValue) } }
+    var subtreeInvalidated = false
     public var rendered: Bool { get { bit(Element.renderedBit) } set { setBit(Element.renderedBit, newValue) } }
     public var renderObject: AnyObject? { get { storedRenderObject } set { storedRenderObject = newValue } }
     public var textLayout: AnyObject? { get { storedTextLayout } set { storedTextLayout = newValue } }
@@ -454,14 +332,10 @@ public final class Element {
         }
         storedTextLayout = nil
         storedTextStamp = .max
-        storedTextMeasureWidth = .nan
-        storedFrame = .zero
-        storedBits = Element.touchedBit | Element.layoutBit | Element.subtreeBit
+        frame = .zero
+        storedBits = Element.layoutBit | Element.subtreeBit
         storedHitFlags = 0
-        storedPaintFlags = 0
-        measuredProposal = .zero
-        measuredSize = .zero
-        measuredRange = .exact
+        subtreeInvalidated = false
         storedDirty = [.created]
         storedKey = .null
         locals.removeAll()
@@ -519,8 +393,8 @@ public final class Element {
     }
 
     private func clearMeasurement() {
-        measuredFor = nil
-        storedBits |= Element.subtreeBit | Element.touchedBit
+        awaitsMeasure = true
+        storedBits |= Element.subtreeBit
     }
 
     private func invalidateBranch() {
@@ -604,8 +478,6 @@ public final class Element {
     }
 
     var storedTextStamp: UInt32 = .max
-    private var storedTextMeasureWidth: Float = .nan
-    var textMeasureWidth: Float { get { storedTextMeasureWidth } set { storedTextMeasureWidth = newValue } }
     @usableFromInline let traits: UInt16
     var needsLayout: Bool { get { bit(Element.layoutBit) } set { setBit(Element.layoutBit, newValue) } }
     var subtreeNeedsLayout: Bool { get { bit(Element.subtreeBit) } set { setBit(Element.subtreeBit, newValue) } }
@@ -625,7 +497,6 @@ public final class Element {
         traits & 32 != 0 || traits & 2048 != 0 && !styleValue.vertical && (styleValue.lineWidth == nil || styleValue.linear.isNull)
     }
 
-    func alignment(axis: Int) -> Align { Align(storedStyle.align, axis: axis) }
 
     public var layoutParent: Element? {
         var p = parent
@@ -666,14 +537,6 @@ public final class Element {
         return nil
     }
 
-    package func touchToRoot() {
-        var next: Element? = self
-        while let e = next {
-            e.touched = true
-            next = e.parent
-        }
-    }
-
     public var subtreeCount: Int {
         var n = 1
         for c in children { n += c.subtreeCount }
@@ -703,8 +566,6 @@ package struct LoomLazyRowMove {
 public struct UpdateResult {
     public var changed: [Element] = []
     public var removed: [Element] = []
-    public var formerChildren: [(parent: Element, children: [Element])] = []
-    public var realizedRows: [Element] = []
     public var needsLayout = false
     public var animation: Double = 0
     public var animationCurve: LoomCurve?

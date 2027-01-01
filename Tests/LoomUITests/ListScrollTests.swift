@@ -26,7 +26,7 @@ final class ListScrollTests: XCTestCase {
         }
     }
 
-    func checkPlacement(_ view: LoomView, spacing: CGFloat, _ context: String) {
+    func checkPlacement(_ view: LoomView, spacing: CGFloat, waiting: CGFloat? = nil, _ context: String) {
         guard adoptPlacedRows(view), let fe = view.runtime.lazyForEaches.first else { return XCTFail("no lazy list") }
         let n = fe.rowCount
         var lo = Int.max, hi = -1
@@ -42,12 +42,16 @@ final class ListScrollTests: XCTestCase {
         let span = fe.realizedSpan
         XCTAssertEqual(span?.lowerBound ?? Int.max, lo, "\(context): realised span low")
         XCTAssertEqual(span?.upperBound ?? -1, hi, "\(context): realised span high")
-        var y: CGFloat = 0
+        var y: CGFloat = 0, guess = waiting
         for i in 0..<n {
             if abs(fe.rowOffsets[i] - y) > 0.01 { return XCTFail("\(context): offset \(i) is \(fe.rowOffsets[i]), expected \(y)") }
             let h = fe.rowHeights[i]
-            let realised = fe.lazyRows?[i] != nil
-            y += (h.bitPattern != 0 || realised ? h : fe.estimatedRowHeight) + (i + 1 < n ? spacing : 0)
+            if h.bitPattern == 0, fe.lazyRows?[i] == nil, i + 1 < n {
+                let height = fe.rowOffsets[i + 1] - y - spacing
+                XCTAssertEqual(height, guess ?? height, accuracy: 0.01, "\(context): row \(i) has the height of every row that waits")
+                guess = height
+                y += height + spacing
+            } else { y += h + (i + 1 < n ? spacing : 0) }
         }
     }
 
@@ -67,7 +71,7 @@ final class ListScrollTests: XCTestCase {
         view.scroll(scroll, by: 50)
         XCTAssertGreaterThan(view.renderer.renders, renders)
         XCTAssertEqual(layer.content.position.y, -128, accuracy: 0.01)
-        checkPlacement(view, spacing: 0, "after crossing the next row boundary")
+        checkPlacement(view, spacing: 0, waiting: 44, "after crossing the next row boundary")
     }
 
     func testARowInUseStaysWhenItsListScrollsAway() throws {
@@ -100,15 +104,14 @@ final class ListScrollTests: XCTestCase {
         let (view, window) = try make((0..<100).map { ($0, 44) }, spacing: 0)
         defer { window.close() }
         let rows = try XCTUnwrap(view.runtime.lazyForEaches.first)
-        let coverage = rows.createdRange
+        let coverage = try XCTUnwrap(rows.realizedSpan)
         XCTAssertGreaterThan(coverage.count, 4)
         let index = coverage.lowerBound + 2
         let original = try XCTUnwrap(rowLayers(view)[index])
         view.runtime.unrealize(rows, row: index)
-        XCTAssertFalse(rows.createdRange.contains(index))
-        XCTAssertTrue(rows.createdRange.contains(index + 1))
-        let row = try XCTUnwrap(view.runtime.realize(rows, row: index))
-        XCTAssertTrue(row.touched)
+        XCTAssertFalse(rows.isLazyRowRealized(index))
+        XCTAssertTrue(rows.isLazyRowRealized(index + 1))
+        XCTAssertNotNil(view.runtime.realize(rows, row: index))
         view.updateNow()
         XCTAssertEqual(rowLayers(view)[index], original)
     }

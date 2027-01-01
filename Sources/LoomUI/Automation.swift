@@ -43,16 +43,4 @@ extension LoomView {
         pickSegment(element, index, changed: Double(index) != element.style.value)
         return true
     }
-
-    @_spi(LoomTools) public func automationPinShift(_ element: Element) -> CGFloat {
-        var shifts: [CGFloat] = []
-        var child = element
-        var parent = element.parent
-        while let x = parent {
-            if let shift = x.pinnedShift(of: child) { shifts.append(shift) }
-            child = x
-            parent = x.parent
-        }
-        return AutomationActionPolicy.pinShift(shifts)
-    }
 }

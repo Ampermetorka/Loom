@@ -154,7 +154,7 @@ final class ScrollBarTests: ScreenTestCase {
 
 extension Screen {
     func knob(of element: Element, expanded: Bool = false) -> CGRect? {
-        let insets = element.shownScrollerInsets
+        let insets = element.styleScrollerInsets ?? (0, 0)
         let geometry = [element.frame.width, element.frame.height, element.contentSize.height, element.scrollPosition, 1024,
                         insets.top, insets.bottom, element.contentInsetTop, element.contentInsetBottom]
         var reply = runtime.request([.string("barKnobs")] + geometry.map { .double(Double($0)) }, observing: true)

@@ -10,7 +10,6 @@ import LoomCompiler
     func update()
     func settle()
     func element(_ id: String) -> Element?
-    func pinShift(_ element: Element) -> CGFloat
     func isVisible(_ element: Element) -> Bool
     func hiddenReason(_ element: Element) -> String?
     func tapProblem(_ element: Element) -> String?
@@ -258,7 +257,10 @@ extension LoomTestScreen {
     }
 
     private func frame(of element: Element) -> CGRect {
-        LoomFocusTraversal.absoluteFrame(element).offsetBy(dx: 0, dy: pinShift(element))
+        var paths: [ObjectIdentifier: [Value]] = [:]
+        guard let path = runtime.pagePath(to: element, &paths), var reply = runtime.handle?.observe([.string("frame"), .list(path)]),
+              let frame = reply.rect(), reply.isAtEnd else { return LoomFocusTraversal.absoluteFrame(element) }
+        return frame
     }
 
     private func call(_ name: String, _ values: [Value]) throws -> Value {

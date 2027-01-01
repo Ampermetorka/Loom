@@ -341,7 +341,7 @@ final class LayoutSessionTests: XCTestCase {
         XCTAssertEqual(rows.children.compactMap { $0.locals.last?.asInt }, Array(0..<400))
     }
 
-    func testAViewThatTurnsInPlaceMarksTheViewsAroundIt() throws {
+    func testAViewThatTurnsInPlaceKeepsItsFrame() throws {
         let session = try makeSession("""
         state turned = false
         state shown = true
@@ -351,17 +351,10 @@ final class LayoutSessionTests: XCTestCase {
         """, [:])
         session.engine.rightToLeft = true
         let size = CGSize(width: 200, height: 100), root = session.layout(in: size), rect = try first(.rect, root), frame = rect.frame
-        root.touched = false
-        root.forEachDescendant { $0.touched = false }
         session.runtime.set("turned", .bool(true))
         _ = session.layout(in: size)
         XCTAssertEqual(rect.frame, frame)
         XCTAssertEqual(rect.style.offsetX, 70)
-        var node: Element? = rect
-        while let e = node {
-            XCTAssertTrue(e.touched, "\(e.kind)")
-            node = e.parent
-        }
     }
 
     func testOnlyRowsWithANewLetterAreMeasuredAgainAndAllStayInTheirPlaceWhenAFontArrives() throws {

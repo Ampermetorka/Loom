@@ -16,7 +16,6 @@ class StubTestScreen: LoomTestScreen {
     func update() { updates += 1; session.update() }
     func element(_ id: String) -> Element? { session.element(id) }
     func settle() { update() }
-    func pinShift(_ element: Element) -> CGFloat { 0 }
     func isVisible(_ element: Element) -> Bool { true }
     func hiddenReason(_ element: Element) -> String? { nil }
     func tapProblem(_ element: Element) -> String? { nil }

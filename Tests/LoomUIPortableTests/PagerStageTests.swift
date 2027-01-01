@@ -412,10 +412,8 @@ final class PagerStageTests: XCTestCase {
         let stage = try stage()
         stage.trackPager(stage.pager, -30)
         stage.log = []
-        stage.runtime.root.children.forEach { $0.touched = false }
         stage.releasePages(of: stage.pager)
         XCTAssertEqual(stage.pages.map(\.rendered), [true, false, false])
-        XCTAssertTrue(stage.pager.children.allSatisfy(\.touched), "the loop around the pages is drawn again")
         stage.releasePages(of: stage.pager)
         XCTAssertEqual(stage.takeLog().count, 1)
     }

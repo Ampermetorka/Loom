@@ -2652,11 +2652,10 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 _ => return None,
             };
             let before = page.snapshot().ok()?.layout.layout.measure_count;
-            let (size, frame, measured, range) = page.host_element(&mut live.metrics, Some(identity), proposal, origin, stale).ok()?;
+            let (size, frame, ..) = page.host_element(&mut live.metrics, Some(identity), proposal, origin, stale).ok()?;
             let layout = page.snapshot().ok()?.layout;
-            w.floats(&[size.width, size.height, frame.x, frame.y, frame.width, frame.height, measured.width, measured.height])?;
+            w.floats(&[size.width, size.height, frame.x, frame.y, frame.width, frame.height])?;
             w.count(layout.layout.measure_count.checked_sub(before)?)?;
-            w.byte(range)?;
         }
         [Input::Text(mode @ ("measure" | "measureHost")), width, ref rest @ ..] => {
             let limit = |n: f64| if n == -1. { Some(f64::INFINITY) } else { (n >= 0.).then_some(n) };
@@ -2685,7 +2684,6 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 let snapshot = page.snapshot().ok()?;
                 let layout = snapshot.layout;
                 w.count(layout.layout.measure_count.checked_sub(before)?)?;
-                w.byte(layout.layout.tree.n(layout.root()).range as u8)?;
                 for (element, old) in settled {
                     let frame = layout.layout.tree.n(element).frame;
                     if frame == old { continue; }
@@ -3368,7 +3366,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                     || tree.held.iter().any(|&held| snapshot.layout.is_inside(held, child));
                 w.byte(direction(node) | (u8::from(attached) << 2) | (u8::from(pending) << 3))?;
                 let f = node.frame;
-                w.floats(&[f.x, f.y, f.width, f.height, node.proposal.width, node.proposal.height])?;
+                w.floats(&[f.x, f.y, f.width, f.height])?;
             }
         }
         [Input::Text(mode @ ("openingFrames" | "hostFrames" | "placedFrames"))]
@@ -3456,20 +3454,11 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                         }
                     }
                 }
-                if measured {
-                    w.floats(&[node.proposal.width, node.proposal.height, node.answer.width, node.answer.height])?;
-                    w.byte(node.range as u8)?;
-                }
-                if placement && node.kind == Kind::Text {
-                    let width = if node.text_width == -1. { tree.memo(element)?.text_width } else { f64::from(node.text_width) };
-                    w.floats(&[width])?;
-                }
                 if pager {
                     let s = scroll?;
                     w.u32(s.pager_shown as u32)?;
                     w.u32(s.pager_keep as u32)?;
-                    w.floats(&[s.pager_offset, s.reveal_from, s.pager_shift])?;
-                    w.byte(s.measures_pages.into())?;
+                    w.floats(&[s.pager_offset, s.reveal_from])?;
                 }
                 if placement && list {
                     for anchor in &mut placed { anchor.list(tree, element, item.node.0, table); }
@@ -3479,7 +3468,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                     if let Some(g) = r.cells {
                         w.floats(&[g.width, g.spacing, g.row_spacing, g.total, g.height])?;
                     }
-                    w.floats(&[r.base, r.total, r.estimate, r.header_estimate])?;
+                    w.floats(&[r.total])?;
                     w.count(r.heights.len())?;
                     w.floats(&r.offsets)?;
                     w.floats(&r.heights)?;
@@ -3670,20 +3659,15 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 let origin = previous.as_ref().map(|ids| ids[at]).filter(|&id| id != item.identity);
                 let rows = (item.kind == 16).then(|| session.lazy_rows(item.identity)).flatten();
                 w.u32(rows.map_or(u32::MAX, |(count, _)| count))?;
-                let order = (item.kind == 16).then(|| session.display_order(item.identity)).flatten();
                 let inserted = item.row_index.zip(item.parent).is_some_and(|(row, at)| {
                     snapshot.layout.gained_row(session.instances()[at as usize].identity, row)
                 });
                 let moves = if item.kind == Kind::ForEach as u8 {
                     loom_runtime::access::row_ranges(session, snapshot.layout, at as u32).ok()?
                 } else { None };
-                w.byte(u8::from(item.row_key.is_some()) | (u8::from(changed) << 1) | (u8::from(order.is_some()) << 2) | (u8::from(inserted) << 3) | (u8::from(origin.is_some()) << 4) | (u8::from(moves.is_some()) << 5))?;
+                w.byte(u8::from(item.row_key.is_some()) | (u8::from(changed) << 1) | (u8::from(inserted) << 3) | (u8::from(origin.is_some()) << 4) | (u8::from(moves.is_some()) << 5))?;
                 if let Some(id) = origin { w.u64(id.0)?; }
                 if let Some(key) = item.row_key { w.value(session.values(), key, 0)?; }
-                if let Some(order) = order {
-                    w.count(order.len())?;
-                    for &index in order { w.u32(index)?; }
-                }
                 if let Some(runs) = moves { write_row_ranges(&mut w, &runs)?; }
             }
             if hosting { w.byte(pointer_census)?; }
@@ -3821,7 +3805,7 @@ fn inspect(page: &mut loom_runtime::page::Page<'_>, root: Option<u32>, skip: usi
             if seen >= skip {
                 let node = tree.n(e);
                 let measured = root.is_some() && node.has(loom_runtime::layout::tree::bit::MEASURED);
-                rows.push((layout.instance(e)?, depth, path.clone(), direction(node), measured.then_some(node.proposal)));
+                rows.push((layout.instance(e)?, depth, path.clone(), direction(node) | (u8::from(measured) << 2)));
                 if rows.len() > limit { break; }
             }
             seen += 1;
@@ -3833,7 +3817,7 @@ fn inspect(page: &mut loom_runtime::page::Page<'_>, root: Option<u32>, skip: usi
         }
     }
     w.u32(0)?;
-    for (index, (at, depth, path, direction, proposal)) in rows.into_iter().enumerate() {
+    for (index, (at, depth, path, direction)) in rows.into_iter().enumerate() {
         if index == limit || w.0.len() >= 512 << 10 {
             w.0[..4].copy_from_slice(&u32::try_from(skip + index).ok()?.to_le_bytes());
             break;
@@ -3847,11 +3831,8 @@ fn inspect(page: &mut loom_runtime::page::Page<'_>, root: Option<u32>, skip: usi
         w.string(&path)?;
         w.put(&item.identity.0.to_le_bytes())?;
         w.u32(item.node.0)?;
-        w.byte(direction | (u8::from(proposal.is_some()) << 2))?;
+        w.byte(direction)?;
         w.floats(&[f.x, f.y, f.width, f.height])?;
-        if let Some(size) = proposal {
-            w.floats(&[size.width, size.height])?;
-        }
         write_target(session, at, w)?;
         close_record(&mut w.0, start)?;
     }

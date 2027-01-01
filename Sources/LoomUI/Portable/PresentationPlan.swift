@@ -26,11 +26,6 @@ enum LoomPresentationPlan {
         return (next, previous.values.filter { differs($0, from: next) } + next.values.filter { differs($0, from: previous) })
     }
 
-    static func markForRender(_ element: Element) {
-        element.forEachDescendant { $0.touched = true }
-        element.touchToRoot()
-    }
-
     static func move(from frame: CGRect, to target: CGRect, animation: Double, curve: LoomCurve?) -> Move {
         guard frame != target else { return .none }
         guard animation > 0 else { return .jump }

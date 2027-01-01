@@ -145,7 +145,7 @@ final class ListStabilityRegressionTests: XCTestCase {
         view.scroll(scroll, by: 400)
         CATransaction.flush()
         let fe = try XCTUnwrap(view.runtime.lazyForEaches.first)
-        let pinned = fe.pinnedRow?.row
+        let pinned = fe.pinnedHeader?.row
         for row in fe.children where row !== pinned {
             func top(_ e: Element) -> Element? { e.renderObject != nil ? e : e.children.lazy.compactMap(top).first }
             guard let e = top(row), let l = e.renderObject as? CALayer, l.superlayer != nil else { continue }

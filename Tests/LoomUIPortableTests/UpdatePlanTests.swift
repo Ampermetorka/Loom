@@ -17,7 +17,6 @@ final class UpdatePlanTests: XCTestCase {
     }
 
     private func settle(_ element: Element) {
-        element.touched = false
         element.dirty = []
         element.children.forEach(settle)
     }

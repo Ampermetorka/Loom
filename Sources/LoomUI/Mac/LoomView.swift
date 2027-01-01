@@ -464,7 +464,6 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
             if runtime.readsImageSizes { runtime.refreshEnvironment() }
             guard committed else { return }
             discardDrawing(runtime.root)
-            invalidateLayout(runtime.root)
             update(force: true)
         }
     }
@@ -1024,8 +1023,6 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
         }
     }
 
-    private func invalidateLayout(_ e: Element) { LoomPipeline.touchSubtree(e) }
-
     private func invalidateTrustDependentText() -> Bool {
         var changed = false
         func invalidate(_ e: Element) {
@@ -1282,7 +1279,6 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
         guard rustDeferredLayout else { return false }
         rustPage?.flushPendingSync()
         guard rustPage?.adoptOpeningFrames() == true else { return false }
-        invalidateLayout(runtime.root)
         placedForInput = runtime
         return true
     }
@@ -3028,7 +3024,6 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
 
     func setAnchoredOffset(_ s: Element, _ y: CGFloat) {
         if s.kind == .hscroll { s.scrollOffset.x = y } else { s.settleScroll(at: y) }
-        s.touchToRoot()
         if updating || isApplyingScroll, natives.isEmpty, let page = anchoringPage, page.isScrolling(s), page.deferRowReport(s) { return }
         reportScroll(s, now: false)
     }

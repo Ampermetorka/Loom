@@ -90,7 +90,7 @@ final class EmojiPickerScrollTests: LoomUITestCase {
         XCTAssertEqual(view.renderer.renders, renders)
         XCTAssertEqual(view.renderCounters.walked, walked + 1, "only the pinned header is drawn again")
         XCTAssertEqual((scroll.renderObject as? ScrollLayer)?.content.position.y ?? 0, -82, accuracy: 0.5)
-        let pin = try XCTUnwrap(view.runtime.lazyForEaches.first?.pinnedRow)
+        let pin = try XCTUnwrap(view.runtime.lazyForEaches.first?.pinnedHeader)
         XCTAssertGreaterThan(pin.dy, 0)
     }
 
@@ -195,7 +195,7 @@ final class EmojiPickerScrollTests: LoomUITestCase {
         view.updateNow()
         view.scroll(scroll, by: 16)
         view.refreshInlinePlayback()
-        XCTAssertNotNil(view.runtime.lazyForEaches.first?.pinnedRow)
+        XCTAssertNotNil(view.runtime.lazyForEaches.first?.pinnedHeader)
         let visiblePlayers = players.filter { key, _ in
             guard let element = view.element(id: "c\(key.dropFirst(6))") else { return false }
             return view.rect(of: element).intersects(view.visibleRect)

@@ -2084,7 +2084,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func place(_ own: Affine, of e: Element) -> Affine {
         var pose = own, child = e
         while let x = child.parent {
-            if let dy = x.pinnedShift(of: child, usingHeader: true) { pose = pose.then(.translation(0, Double(dy))) }
+            if let dy = x.pinnedShift(of: child) { pose = pose.then(.translation(0, Double(dy))) }
             pose = pose.inside(x, painter.bodies)
             if !x.kind.isTransparent { pose = pose.then(painter.pose(x)) }
             child = x

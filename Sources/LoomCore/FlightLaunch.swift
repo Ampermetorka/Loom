@@ -27,13 +27,12 @@ public struct LoomFlightDrop {
 }
 
 extension Element {
-    public var layoutFrameInRoot: CGRect { frameInRoot(from: frame, countsPins: false) }
+    public var layoutFrameInRoot: CGRect { frameInRoot(from: frame) }
 
-    package func frameInRoot(from start: CGRect, countsPins: Bool = true, pose: (Element) -> CGAffineTransform? = { _ in nil }) -> CGRect {
+    package func frameInRoot(from start: CGRect, pose: (Element) -> CGAffineTransform? = { _ in nil }) -> CGRect {
         var r = start
         var child = self
         while let x = child.parent {
-            if countsPins, let shift = x.pinnedShift(of: child) { r.origin.y += shift }
             child = x
             if !x.kind.isTransparent {
                 r.origin.x += x.frame.minX - (x.kind.isScroll ? x.scrollOffset.x : 0)

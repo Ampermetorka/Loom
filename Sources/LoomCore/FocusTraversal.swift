@@ -44,11 +44,9 @@ public enum LoomFocusTraversal {
 
     public static func absoluteFrame(_ e: Element) -> CGRect { e.layoutFrameInRoot }
 
-    private static func focusFrame(_ e: Element) -> CGRect { e.frameInRoot(from: e.frame) }
-
     package static func reveal(_ e: Element, scroll: (Element, CGFloat) -> Void) {
         for scrollView in sequence(first: e, next: \.layoutParent).dropFirst() where scrollView.kind.isScroll {
-            let frame = focusFrame(e), viewport = focusFrame(scrollView), horizontal = scrollView.kind == .hscroll
+            let frame = absoluteFrame(e), viewport = absoluteFrame(scrollView), horizontal = scrollView.kind == .hscroll
             let start = horizontal ? frame.minX - viewport.minX : frame.minY - (viewport.minY + scrollView.contentInsetTop)
             let end = horizontal ? frame.maxX - viewport.maxX : frame.maxY - (viewport.maxY - scrollView.contentInsetBottom)
             if start < 0 { scroll(scrollView, start - revealMargin) }
@@ -57,7 +55,7 @@ public enum LoomFocusTraversal {
     }
 
     public static func ring(around e: Element, in runtime: LoomRustSession, drawn: ((Element) -> CGRect)? = nil) -> (frame: CGRect, radius: CGFloat)? {
-        let place = drawn ?? focusFrame
+        let place = drawn ?? absoluteFrame
         let frame = place(e)
         var ring = frame.insetBy(dx: -3, dy: -3)
         let radius = max(4, min(e.style.cornerRadius + 3, ring.height / 2))

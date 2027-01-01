@@ -88,7 +88,6 @@ final class ReorderCaptureTests: XCTestCase {
         var time = 0.0
         var events: [[String]] = []
         var updates = 0
-        var observed: Element?
         screen.hear { name, args in events.append([name] + args.map(\.text)) }
         func updateRows() {
             updates += 1
@@ -107,9 +106,7 @@ final class ReorderCaptureTests: XCTestCase {
                 loom_host_send_mouse(3, 100, 150, false, 1)
             case 2 where !reference:
                 screen.wakeForReading()
-                observed = screen.runtime.lazyForEaches.first
                 XCTAssertEqual(screen.rustRowHole, 23)
-                XCTAssertNotNil(observed?.displayOrder)
                 Self.beforeMouse = { kind, button in
                     if action == .move || action == .edge, kind == 0, button == 1 { updateRows() }
                 }
@@ -132,7 +129,6 @@ final class ReorderCaptureTests: XCTestCase {
             default:
                 if index < 3 { return true }
                 XCTAssertFalse(screen.rustHoldsRow)
-                if !reference, action != .unchangedDrop { XCTAssertNil(observed?.displayOrder) }
                 let scroll = screen.hit(CGPoint(x: 100, y: 20)) { $0.kind == .scroll }?.element
                 XCTAssertEqual(scroll?.scrollOffset.y, action.offset)
                 let visible = [20, 60, 100, 140, 180].map { y in

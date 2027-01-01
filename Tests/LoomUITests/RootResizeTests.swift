@@ -39,8 +39,6 @@ final class RootResizeTests: XCTestCase {
             XCTAssertEqual(layer.bounds.size, CGSize(width: 40, height: 30))
             XCTAssertEqual(media.view.frame, NSRect(x: 10, y: 20, width: 30, height: 40), "a host-framed native keeps the frame its host gave it")
         }
-        XCTAssertFalse(view.runtime.root.touched)
-        view.runtime.root.forEachDescendant { XCTAssertFalse($0.touched) }
     }
 
     @MainActor func testAResizeThatChangesADrawnElementStillRenders() throws {

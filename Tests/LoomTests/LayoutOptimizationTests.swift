@@ -25,7 +25,6 @@ final class LayoutOptimizationTests: XCTestCase {
 
     private func clearDirty(_ element: Element) {
         element.dirty = []
-        element.touched = false
         for child in element.children { clearDirty(child) }
     }
 
@@ -75,8 +74,6 @@ final class LayoutOptimizationTests: XCTestCase {
         XCTAssertFalse(outer.needsLayout)
         XCTAssertFalse(outer.subtreeNeedsLayout)
         XCTAssertEqual(outer.frame.origin.x.bitPattern, CGFloat(-0.0).bitPattern)
-        XCTAssertTrue(outer.touched)
-        XCTAssertTrue(runtime.root.touched)
         XCTAssertTrue(outer.dirty.contains(.moved))
         engine.place(runtime, outer, frame)
         XCTAssertFalse(outer.needsLayout)
@@ -84,15 +81,13 @@ final class LayoutOptimizationTests: XCTestCase {
         clearDirty(runtime.root)
         engine.place(runtime, outer, CGRect(x: 0, y: 4, width: 17.5, height: 40.5))
         XCTAssertEqual(outer.frame.origin.x.bitPattern, CGFloat(0).bitPattern)
-        XCTAssertFalse(outer.touched)
-        XCTAssertFalse(runtime.root.touched)
         XCTAssertFalse(outer.dirty.contains(.moved))
         XCTAssertEqual(engine.measureCount, 5)
         XCTAssertEqual(texts, ["outer", "inner", "inner", "outer", "outer", "outer"])
         XCTAssertEqual(widths, [15, 100, .infinity, 15, 15, 15])
     }
 
-    func testTextPlacementCanReenterLayoutWithAncestorsTouched() throws {
+    func testTextPlacementCanReenterLayout() throws {
         let document = try LoomCompiler.compile("""
         VStack { HStack { Text("outer") } }
         """)
@@ -112,7 +107,6 @@ final class LayoutOptimizationTests: XCTestCase {
             engine.placePage(nested, in: CGSize(width: 60, height: 20), realizedRowsOnly: true)
             self.assertFrame(text.frame, frame, at: "placement re-entry outer text")
             for (name, ancestor) in [("parent", parent), ("root", root)] {
-                XCTAssertTrue(ancestor.touched, "placement re-entry \(name) touched")
                 XCTAssertFalse(ancestor.needsLayout, "placement re-entry \(name) needsLayout")
                 XCTAssertFalse(ancestor.subtreeNeedsLayout, "placement re-entry \(name) subtreeNeedsLayout")
             }

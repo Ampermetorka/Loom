@@ -15,9 +15,8 @@ extension Document {
             while !r.isAtEnd {
                 guard let length = r.count(), var record = r.slice(length), let depth = record.count(), let path = record.text(),
                       let identity = record.integer(8), let node = record.count(), let direction = record.byte(), let frame = record.rect() else { return }
-                let proposal = direction & 4 == 0 ? nil : record.size()
                 guard let element = record.target(self, node, previous(identity), true) else { return }
-                element.adoptRustFrame(frame, direction: direction, rendered: true, proposal: proposal)
+                element.adoptRustFrame(frame, direction: direction, rendered: true, measured: direction & 4 != 0)
                 if !visit(identity, element, depth, path) { return }
             }
             guard next > skip else { return }

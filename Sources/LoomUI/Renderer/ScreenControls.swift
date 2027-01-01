@@ -5,16 +5,6 @@ import LoomUI
 extension Screen: LoomSurfaceControls {
     public var controls: LoomSurfaceControls? { self }
 
-    public func pinShift(_ element: Element) -> CGFloat {
-        var shift: CGFloat = 0
-        var row = element
-        while let loop = row.parent {
-            if let dy = loop.pinnedShift(of: row, usingHeader: true) { shift += dy }
-            row = loop
-        }
-        return shift
-    }
-
     public func openMenu(of element: Element, at local: CGPoint?) -> Bool {
         guard let target = element.menuOwner,
               let action = target.style.onMenu else { return false }

@@ -8,11 +8,11 @@ package struct LoomElementRow {
 }
 
 package struct LoomBackdropStyle {
-    package let backdrop: Value, mask: Value, corners: Value, pathData: String, glassSize: String
+    package let backdrop: Value, mask: Value, corners: Value, pathData: String
     package let cornerRadius: CGFloat, glassGroup: CGFloat
 
     package init(_ s: borrowing Style) {
-        (backdrop, mask, corners, pathData, glassSize, cornerRadius, glassGroup) = (s.backdrop, s.mask, s.corners, s.pathData, s.glassSize, s.cornerRadius, s.glassGroup)
+        (backdrop, mask, corners, pathData, cornerRadius, glassGroup) = (s.backdrop, s.mask, s.corners, s.pathData, s.cornerRadius, s.glassGroup)
     }
 }
 
@@ -77,11 +77,11 @@ extension Element {
 
     package func take(_ next: Element) {
         let holder = next.parent
-        styleStamp &+= 1; textLayout = nil; measuredFor = nil; hitFlags = next.hitFlags
+        styleStamp &+= 1; textLayout = nil; awaitsMeasure = true; hitFlags = next.hitFlags
         updateStyle { $0 = next.storedStyle }
         holder?.children = [self]
         parent = holder
-        touched = true; uniformPaint = false; dirty = [.layout, .paint]
+        dirty = [.layout, .paint]
     }
 
     package func setMediaOpacity(_ value: CGFloat) {
@@ -97,9 +97,7 @@ extension Element {
     package func adoptPageFrames(_ reader: inout LoomRustReader, ancestors: Bool = false, runtime: LoomRustSession? = nil, placed: Bool = false, pose: ((Element) -> Void)? = nil) -> Bool {
         guard reader.count() == Int(node), reader.byte() == kind.rawValue,
               let flags = reader.byte(), let choice = reader.count(), let frame = reader.rect() else { return false }
-        let was = (storedDirection, self.frame)
         adoptRustFrame(frame, direction: flags, choice: choice)
-        if was != (storedDirection, frame) { touchToRoot() }
         if ancestors, style.disabled != (flags & 8 != 0) { updateStyle { $0.disabled = flags & 8 != 0 } }
         if hasExtendedStyle { pose?(self) }
         if ancestors { return reader.isAtEnd || parent?.adoptPageFrames(&reader, ancestors: true, pose: pose) == true }
@@ -113,30 +111,13 @@ extension Element {
             contentSize = content; scrollOffset = CGPoint(x: x, y: y)
             contentLead = lead
         }
-        var measurement: (CGSize, CGSize, MeasureWidthRange)?
-        if flags & 16 != 0 {
-            guard let proposal = reader.size(), let answer = reader.size(), let range = reader.byte().flatMap(MeasureWidthRange.init(rawValue:)) else { return false }
-            measurement = (proposal, answer, range)
-        }
-        var placedTextWidth: Float?
-        defer {
-            if placed { needsLayout = false; subtreeNeedsLayout = false }
-            if let (proposal, answer, range) = measurement { setMeasurement(proposal, answer, range) }
-            else if placed { measuredFor = nil }
-            if let placedTextWidth { textMeasureWidth = placedTextWidth }
-        }
-        if placed && kind == .text {
-            guard let width = reader.double() else { return false }
-            placedTextWidth = Float(width)
-        }
+        if placed { (needsLayout, subtreeNeedsLayout, awaitsMeasure) = (false, false, flags & 16 == 0) }
         if flags & 32 != 0 {
-            guard let shown = reader.count(), let keep = reader.count(), let offset = reader.double(), let reveal = reader.double(), let shift = reader.double(), let measures = reader.byte() else { return false }
+            guard let shown = reader.count(), let keep = reader.count(), let offset = reader.double(), let reveal = reader.double() else { return false }
             pagerShown = Int(Int32(truncatingIfNeeded: shown))
             pagerKeep = Int(Int32(truncatingIfNeeded: keep))
             pagerOffset = offset
             revealAnimationFrom = reveal
-            setPagerShift(shift)
-            measuresPages = measures != 0
         }
         if flags & 64 != 0 {
             guard let columns = reader.count() else { return false }
@@ -145,12 +126,12 @@ extension Element {
                       let width = reader.double(), let height = reader.double() else { return false }
                 gridGeometry = GridGeometry(columns: columns, cellWidth: cell, spacing: gap, rowSpacing: rowGap, width: width, cellHeight: height)
             } else { gridGeometry = nil }
-            guard let base = reader.double(), let total = reader.double(), let estimate = reader.double(), let header = reader.double(),
+            guard let total = reader.double(),
                   let count = reader.count(), var positions = reader.slice(8 * count), var heights = reader.slice(8 * count),
                   let headers: [Int] = reader.items(minimum: 4, { $0.count() }) else { return false }
             if isLazy {
                 guard count == rowCount, lazyState.adoptRows(count, positions: &positions, heights: &heights) else { return false }
-                (lazyState.listBase, totalHeight, estimatedRowHeight, estimatedHeaderHeight) = (base, total, estimate, header)
+                totalHeight = total
                 sectionRows = headers
                 offsetsValid = true
             }
@@ -186,13 +167,13 @@ extension Element {
         return children.allSatisfy { $0.adoptPageFrames(&reader, runtime: runtime, placed: placed, pose: pose) }
     }
 
-    package func adoptRustFrame(_ rect: CGRect, direction: UInt8, choice: Int? = nil, rendered: Bool? = nil, proposal: CGSize? = nil) {
+    package func adoptRustFrame(_ rect: CGRect, direction: UInt8, choice: Int? = nil, rendered: Bool? = nil, measured: Bool = false) {
         frame = rect
         storedDirection = (direction & 1 == 0 ? 0 : Element.directionRTL) | (direction & 2 == 0 ? 0 : Element.directionMirrored)
         if kind == .fits, let choice { fitsChoice = choice }
         guard let rendered else { return }
         self.rendered = rendered
-        (needsLayout, subtreeNeedsLayout, measuredFor) = (proposal == nil, false, proposal)
+        (needsLayout, subtreeNeedsLayout, awaitsMeasure) = (!measured, false, !measured)
     }
 
     package func lendSlot() -> () -> Void {

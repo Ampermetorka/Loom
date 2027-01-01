@@ -73,7 +73,6 @@ func open(_ row: String, state: String = "") throws -> (runtime: LoomRustSession
 
 func settle(_ e: Element) {
     e.dirty = []
-    e.touched = false
     for c in e.children { settle(c) }
 }
 
@@ -169,15 +168,14 @@ extension LoomHostLayout {
         var paths: [ObjectIdentifier: [Value]] = [:]
         guard runtime.prepareLayout(self), let path = runtime.pagePath(to: element, &paths) else { XCTFail("Missing page element"); return .zero }
         defer { runtime.measuring = nil }
-        var request: [Value] = [.string("hostElement"), .list(path), .double(proposal.width), .double(proposal.height), .bool(element.kind == .text && element.textMeasureWidth.isNaN)]
+        var request: [Value] = [.string("hostElement"), .list(path), .double(proposal.width), .double(proposal.height), .bool(element.kind == .text && element.awaitsMeasure)]
         if let origin { request += [.double(origin.x), .double(origin.y)] }
-        guard var reply = runtime.handle?.observe(request), let size = reply.size(), let frame = reply.rect(), let measured = reply.size(), let count = reply.count(),
-              let range = reply.byte().flatMap(MeasureWidthRange.init(rawValue:)), reply.isAtEnd else { XCTFail("Missing element layout"); return .zero }
+        guard var reply = runtime.handle?.observe(request), let size = reply.size(), let frame = reply.rect(), let count = reply.count(), reply.isAtEnd else { XCTFail("Missing element layout"); return .zero }
         measureCount += count
         if origin != nil {
             _ = runtime.adoptFrames(runtime, placed: true)
             element.frame = frame
-        } else { element.setMeasurement(measured, size, range) }
+        } else { element.awaitsMeasure = false }
         return size
     }
 

@@ -42,7 +42,7 @@ final class LazyRowRecycleTests: XCTestCase {
 
     private func transient(_ e: Element) -> Transient {
         Transient(kind: e.kind, scrollOffset: e.scrollOffset, contentSize: e.contentSize, fitsChoice: e.fitsChoice,
-                  pagerOffset: e.pagerOffset, pagerKeep: e.pagerKeep, revealed: e.revealed.id ?? "",
+                  pagerOffset: e.pagerOffset, pagerKeep: e.pagerKeep, revealed: e.revealed ?? "",
                   sticksToBottom: e.sticksToBottom, awaitsMeasure: e.awaitsMeasure, rendered: e.rendered,
                   children: e.children.map(transient))
     }
@@ -201,10 +201,8 @@ final class LazyRowRecycleTests: XCTestCase {
         })])
         let heights = try list(rt)
         let rows = try XCTUnwrap(rt.lazyForEaches.dropFirst().first)
-        let expectedOrder = expectedTexts.count == 4 ? [1, 0, 2, 3] : [1, 0, 2]
         func checkRows(_ nested: Element) -> Bool {
             XCTAssertEqual(nested.lazyRows?.map { $0.flatMap { first(.text, $0)?.style.text } }, expectedTexts)
-            XCTAssertEqual(nested.displayOrder, expectedOrder)
             guard nested.rowHeights.count == nested.rowCount else {
                 XCTFail("Число высот строк \(nested.rowHeights.count) отличается от числа строк \(nested.rowCount)")
                 return false
@@ -608,7 +606,7 @@ final class LazyRowRecycleTests: XCTestCase {
         inner.fitsChoice = 2
         inner.pagerOffset = 40
         inner.pagerKeep = 1
-        inner.revealed = ("keep", 12)
+        inner.revealed = "keep"
         inner.elasticOffsets = true
         paint(firstRow)
         XCTAssertEqual(inner.scrollOffset.x, 300)
@@ -629,7 +627,7 @@ final class LazyRowRecycleTests: XCTestCase {
         XCTAssertEqual(recycledInner.fitsChoice, 0)
         XCTAssertEqual(recycledInner.pagerOffset, 0)
         XCTAssertEqual(recycledInner.pagerKeep, -1)
-        XCTAssertNil(recycledInner.revealed.id)
+        XCTAssertNil(recycledInner.revealed)
         XCTAssertFalse(recycledInner.elasticOffsets)
     }
 

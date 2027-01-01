@@ -58,11 +58,6 @@ final class LoomPipeline {
         textSystem.reset()
         renderer.theme = next
     }
-
-    static func touchSubtree(_ e: Element) {
-        e.forEachDescendant { $0.touched = true }
-        e.touched = true
-    }
 }
 
 extension LoomThemeChange {

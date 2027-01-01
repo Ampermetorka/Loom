@@ -35,10 +35,9 @@ final class HotUpdateTests: XCTestCase {
     }
     """
 
-    func clearAsRenderer(_ e: Element, keepChildrenTouched: Bool) {
-        e.touched = keepChildrenTouched && e.parent != nil
+    func clearAsRenderer(_ e: Element) {
         e.dirty = []
-        for c in e.children { clearAsRenderer(c, keepChildrenTouched: keepChildrenTouched) }
+        for c in e.children { clearAsRenderer(c) }
     }
 
     private func assertFrames(_ page: LoomRustSession, match fresh: LoomRustSession, in size: CGSize, _ message: String, file: StaticString = #filePath, line: UInt = #line) {
@@ -49,27 +48,20 @@ final class HotUpdateTests: XCTestCase {
         XCTAssertEqual(actual, expected, message, file: file, line: line)
     }
 
-    func testEveryChangedElementIsTouchedUpToTheRootInEachFlush() throws {
+    func testEveryChangedElementIsLaidOutAgainInEachFlush() throws {
         let rt = try loomRuntime(HotUpdateTests.source)
         let le = LoomHostLayout(measurer: M())
         let size = CGSize(width: 320, height: 600)
         le.placePage(rt, in: size)
         for step in 1...6 {
-            clearAsRenderer(rt.root, keepChildrenTouched: step % 2 == 1)
+            clearAsRenderer(rt.root)
             rt.set("tick", .int(step))
             let r = rt.flush()
             XCTAssertTrue(r.needsLayout)
             XCTAssertFalse(r.changed.isEmpty)
-            for e in r.changed {
-                if e.dirty.contains(.layout) {
-                    XCTAssertNil(e.measuredFor)
-                    XCTAssertTrue(e.subtreeNeedsLayout)
-                }
-                var p: Element? = e
-                while let x = p {
-                    XCTAssertTrue(x.touched)
-                    p = x.parent
-                }
+            for e in r.changed where e.dirty.contains(.layout) {
+                XCTAssertTrue(e.awaitsMeasure)
+                XCTAssertTrue(e.subtreeNeedsLayout)
             }
             le.placePage(rt, in: size)
             let fresh = try XCTUnwrap(LoomHeadlessPage.open(document: rt.document, initialState: ["tick": .int(step)], trust: .untrusted))

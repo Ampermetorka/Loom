@@ -155,16 +155,6 @@ public enum ColorRef: Hashable {
 public enum Align: UInt8 {
     case start, center, end, stretch
 
-    init(_ value: Value, axis: Int) {
-        guard !value.isNull else { self = .center; return }
-        let raw = value.text, t = raw.utf8.contains(where: { $0 >= 128 || ($0 >= 65 && $0 <= 90) }) ? raw.lowercased() : raw
-        if t.isEmpty { self = .start }
-        else if t == "center" || t == "middle" { self = .center }
-        else if t == "stretch" || t == "fill" { self = .stretch }
-        else if axis == 0 { self = t.contains("leading") || t.contains("start") || t.contains("left") ? .start : t.contains("trailing") || t.contains("end") || t.contains("right") ? .end : .center }
-        else { self = t.contains("top") ? .start : t.contains("bottom") ? .end : .center }
-    }
-
     func rtl(_ natural: Bool) -> Align { natural ? self : self == .start ? .end : self == .end ? .start : self }
 }
 

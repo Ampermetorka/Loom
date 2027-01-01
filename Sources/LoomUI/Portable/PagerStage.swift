@@ -218,13 +218,5 @@ extension Element {
     fileprivate func keepPage(_ page: Int, in host: LoomInputPage?) {
         host?.keepPage(page, in: self)
         pagerKeep = page
-        touchPageContainers()
-    }
-
-    private func touchPageContainers() {
-        for c in children where c.kind.isTransparent {
-            c.touched = true
-            c.touchPageContainers()
-        }
     }
 }

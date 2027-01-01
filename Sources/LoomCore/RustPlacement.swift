@@ -36,11 +36,11 @@ public final class LoomHostLayout {
         if page.owner == nil { request += [.int(page.layoutRevision &+ mediaGeneration), .double(scale / interfaceScale), .double(interfaceScale), .bool(rightToLeft)] }
         guard var reader = page.handle?.observe(request), let size = reader.size() else { return .zero }
         if details {
-            guard let count = reader.count(), let range = reader.byte().flatMap(MeasureWidthRange.init(rawValue:)) else { return .zero }
+            guard let count = reader.count() else { return .zero }
             while !reader.isAtEnd {
                 guard let index = reader.count(), let node = reader.count(), let frame = reader.rect(), page.measuredElement(index, node, frame) != nil else { return .zero }
             }
-            if page.root.measuredFor == nil { page.root.setMeasurement(limit, size, range) }
+            page.root.awaitsMeasure = false
             measureCount &+= count
         }
         return reader.isAtEnd ? size : .zero
@@ -124,7 +124,7 @@ extension LoomRustSession {
         guard let all = measuring, all.indices.contains(index), Int(all[index].node) == node else { return nil }
         let element = all[index]
         if row != Int(UInt32.max), sequence(first: element, next: { $0.parent }).first(where: { $0.parent?.kind == .forEach })?.locals.last?.asInt != row { return nil }
-        if element.frame != frame { element.touchToRoot(); element.dirty.insert(.moved); element.frame = frame }
+        if element.frame != frame { element.dirty.insert(.moved); element.frame = frame }
         return element
     }
 

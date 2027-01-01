@@ -103,6 +103,28 @@ final class RunnerHostFunctionTests: XCTestCase {
         XCTAssertEqual(runner, live)
     }
 
+    func testBothRunnersGiveAPinnedHeaderTheFrameItIsDrawnIn() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("loom-runner-pinned-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let source = """
+        ScrollView {
+            List(spacing: 0) { for i in range(60) key i { if i % 10 == 0 { Rect().frame(height: 30).fillWidth().sticky().id("header-\\(i)") } else { Rect().frame(height: 30).fillWidth() } } }
+        }.frame(width: 200, height: 300).id("list")
+        """
+        try source.write(to: folder.appendingPathComponent("card.loom"), atomically: true, encoding: .utf8)
+        let test = folder.appendingPathComponent("card.test.loom")
+        try """
+        test "a pinned header" {
+            scroll(700, id: "list")
+            expect(element("header-20").frame.y == element("list").frame.y)
+        }
+        """.write(to: test, atomically: true, encoding: .utf8)
+        let tools = LoomDeveloperTools()
+        XCTAssertEqual(try tools.test(test).tests.map(\.error), [nil])
+        XCTAssertEqual(try tools.runnerTest(fixture: test, source: source, registry: .standard).tests.map(\.error), [nil])
+    }
+
     #if canImport(AppKit) && canImport(CoreText)
     func testTheRustRunnerHasTheLinesInkAndFontOfAText() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("loom-runner-lines-\(UUID().uuidString)")

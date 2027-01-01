@@ -239,7 +239,7 @@ final class ListStabilityHarness {
 
     func checkLayers(_ what: String) {
         guard let fe = list else { return }
-        let pinned = fe.pinnedRow?.row
+        let pinned = fe.pinnedHeader?.row
         let vp = viewport.insetBy(dx: 0, dy: -100000)
         for row in fe.children where row !== pinned {
             guard let id = id(of: row), let e = topElement(row), let l = e.renderObject as? CALayer, l.superlayer != nil else { continue }
@@ -251,7 +251,7 @@ final class ListStabilityHarness {
             }
             let f = modelLayerFrame(l)
             if abs(f.minY - m.minY) > 0.51 || abs(f.height - m.height) > 0.51 {
-                fail("\(what): row \(id) layer model at \(f.minY)/\(f.height) but element at \(m.minY)/\(m.height) (layer \(ObjectIdentifier(l).hashValue % 100000), owner ok \((l as? LoomLayer)?.owner === e), index \(row.locals.last?.asInt ?? -1), touched \(e.touched)/\(row.touched), rendered \(e.rendered), renderedRange \(fe.renderedRange), createdRange \(fe.createdRange), content \(scrollLayer?.content.position.y ?? 0) offset \(scroll.scrollOffset.y) layer.y \(l.frame.minY) e.frame \(e.frame.minY) super \(l.superlayer === scrollLayer?.content), sticky \((try? view.runtime.headers(fe).sticky)?.contains(row.locals.last?.asInt ?? -1) ?? false), pinned \(fe.pinnedRow.map { $0.row.locals.last?.asInt ?? -1 } ?? -1), z \(l.zPosition))")
+                fail("\(what): row \(id) layer model at \(f.minY)/\(f.height) but element at \(m.minY)/\(m.height) (layer \(ObjectIdentifier(l).hashValue % 100000), owner ok \((l as? LoomLayer)?.owner === e), index \(row.locals.last?.asInt ?? -1), rendered \(e.rendered), renderedRange \(fe.renderedRange), content \(scrollLayer?.content.position.y ?? 0) offset \(scroll.scrollOffset.y) layer.y \(l.frame.minY) e.frame \(e.frame.minY) super \(l.superlayer === scrollLayer?.content), sticky \((try? view.runtime.headers(fe).sticky)?.contains(row.locals.last?.asInt ?? -1) ?? false), pinned \(fe.pinnedHeader.map { $0.row.locals.last?.asInt ?? -1 } ?? -1), z \(l.zPosition))")
                 return
             }
         }
@@ -313,7 +313,7 @@ final class ListStabilityHarness {
         guard let fe = list else { return [] }
         var vp = viewport
         if navigating { vp = vp.offsetBy(dx: 0, dy: view.visualScrollOffset(of: scroll).y - scroll.scrollPosition) }
-        let pinned = fe.pinnedRow?.row
+        let pinned = fe.pinnedHeader?.row
         var out: [(id: Int, y: CGFloat)] = []
         for row in fe.children where row !== pinned {
             guard let id = id(of: row), let e = topElement(row) else { continue }
@@ -454,7 +454,7 @@ final class ListStabilityHarness {
         guard atRest, let fe = list else { return }
         checks += 1
         let vp = viewport
-        let pinned = fe.pinnedRow?.row
+        let pinned = fe.pinnedHeader?.row
         var rows: [(index: Int, id: Int, model: CGRect, shot: CGRect, pinned: Bool)] = []
         for row in fe.children {
             guard let id = id(of: row), let index = row.locals.last?.asInt, let e = topElement(row), let l = e.renderObject as? CALayer, l.superlayer != nil else { continue }
@@ -489,7 +489,7 @@ final class ListStabilityHarness {
                 return
             }
         }
-        if let p = fe.pinnedRow, let l = topLayer(p.row), let e = topElement(p.row) {
+        if let p = fe.pinnedHeader, let l = topLayer(p.row), let e = topElement(p.row) {
             let shot = screenFrame(l)
             let expected = view.absoluteFrame(e).minY + p.dy
             if abs(shot.minY - expected) > ListStabilityHarness.tolerance { fail("\(what): pinned header at \(shot.minY), expected \(expected)") }
@@ -523,7 +523,7 @@ final class ListStabilityHarness {
                 guard let b = after[id], a.opacity > 0.01, b.opacity > 0.01, a.z == b.z else { continue }
                 if abs(a.y - b.y) > ListStabilityHarness.tolerance {
                     let l = anchorLayer(id)
-                    fail("idle pass: [layer \(l.map { ObjectIdentifier($0).hashValue % 100000 } ?? 0) touched \(list?.children.first { self.id(of: $0) == id }.map { topElement($0)?.touched ?? false } ?? false)] row \(id) (index \(items.firstIndex { $0.id == id } ?? -1)) jumped \(b.y - a.y) (\(a.y) -> \(b.y), h \(a.maxY - a.y) -> \(b.maxY - b.y)), anims \(l?.animationKeys() ?? []), offset \(scroll.scrollOffset.y), presented \(presentedOffset), content anims \(scrollLayer?.content.animationKeys() ?? [])")
+                    fail("idle pass: [layer \(l.map { ObjectIdentifier($0).hashValue % 100000 } ?? 0)] row \(id) (index \(items.firstIndex { $0.id == id } ?? -1)) jumped \(b.y - a.y) (\(a.y) -> \(b.y), h \(a.maxY - a.y) -> \(b.maxY - b.y)), anims \(l?.animationKeys() ?? []), offset \(scroll.scrollOffset.y), presented \(presentedOffset), content anims \(scrollLayer?.content.animationKeys() ?? [])")
                     break
                 }
             }
@@ -551,7 +551,7 @@ final class ListStabilityHarness {
         checkInstant(before, after, animated: animated, scrolled: nil, what: what, navigation: interrupting)
         let wasReachable = anchorID.map { reachable($0) } ?? false
         checkAnchor(what)
-        let pinnedNow = list?.pinnedRow.flatMap { self.id(of: $0.row) }
+        let pinnedNow = list?.pinnedHeader.flatMap { self.id(of: $0.row) }
         if wasReachable, let id = anchorID, id != pinnedNow, let m = modelFrame(id), abs(m.minY - anchorY) <= ListStabilityHarness.tolerance, let l = anchorLayer(id) {
             var motion = newMotion(l, old: oldKeys[id] ?? [])
             let now = Set(l.animationKeys() ?? [])

@@ -7393,10 +7393,6 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         let flags = rows[12];
         rows = &rows[13..];
         assert_eq!(flags & 17, 0);
-        if flags & 4 != 0 {
-            let order = count(&mut rows);
-            rows = &rows[4 * order..];
-        }
         (flags & 32 != 0).then(|| (0..count(&mut rows)).map(|_| std::array::from_fn(|_| count(&mut rows))).collect())
     }
 

@@ -459,7 +459,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
             } else {
                 clear(old); drawn[id] = nil; fieldPlaces.add(layer)
             }
-            e.dirty.insert(.paint); e.touchToRoot(); returned = true
+            e.dirty.insert(.paint); returned = true
         }
         return returned
     }
@@ -1631,8 +1631,8 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
         pager.adoptRustFrame(frame, direction: direction)
         pager.adoptPager(selected: selected - 1, keeping: kept - 1)
         for page in pager.layoutChildren {
-            guard let flags = reader.byte(), let frame = reader.rect(), let proposal = reader.size() else { return }
-            page.adoptRustFrame(frame, direction: flags, rendered: flags & 4 != 0, proposal: flags & 8 == 0 ? proposal : nil)
+            guard let flags = reader.byte(), let frame = reader.rect() else { return }
+            page.adoptRustFrame(frame, direction: flags, rendered: flags & 4 != 0, measured: flags & 8 == 0)
         }
     }
 

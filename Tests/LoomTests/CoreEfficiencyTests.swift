@@ -49,11 +49,6 @@ final class CoreEfficiencyTests: XCTestCase {
         XCTAssertEqual(e.style.transformAnchor, CGPoint(x: 0, y: 1))
         e.storedDirection = Element.directionRTL
         XCTAssertEqual(e.style.transformAnchor, CGPoint(x: 1, y: 1))
-        e.storedStyle.align = .string("topTrailing")
-        XCTAssertEqual(e.alignment(axis: 0), .end)
-        XCTAssertEqual(e.alignment(axis: 1), .start)
-        e.storedStyle.align = .null
-        XCTAssertEqual(e.alignment(axis: 0), .center)
         let slider = Element(node: 1, kind: .slider)
         slider.storedDirection = Element.directionRTL
         XCTAssertTrue(slider.insetsLayer)
@@ -94,7 +89,6 @@ final class CoreEfficiencyTests: XCTestCase {
         }
         let le = LoomHostLayout(measurer: M())
         le.placePage(rt, in: CGSize(width: 300, height: 400), realizedRowsOnly: true)
-        XCTAssertEqual(fe.estimatedRowHeight, 20)
         XCTAssertEqual(Array(fe.rowOffsets.prefix(6)), [0, 22, 54, 76, 108, 130])
         XCTAssertEqual(fe.rowOffsets[49], 130 + 44 * 22)
         XCTAssertTrue(fe.offsetsValid)

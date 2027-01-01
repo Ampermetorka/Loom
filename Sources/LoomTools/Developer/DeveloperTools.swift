@@ -3,8 +3,6 @@ import Foundation
 @_spi(LoomTools) import LoomUI
 
 extension LoomDeveloperSession {
-    func pinShift(_ element: Element) -> CGFloat { view.automationPinShift(element) }
-
     func openMenu(of element: Element, at local: CGPoint?) -> Bool { view.automationMenu(element, at: local) }
 
     func focus(on element: Element) { view.focus(element) }

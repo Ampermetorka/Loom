@@ -86,10 +86,6 @@ impl Page {
                     bytes = bytes.strip_prefix(key.0.as_slice()).unwrap();
                 });
             }
-            if flags & 4 != 0 {
-                let rows = u32_field(&mut bytes) as usize;
-                bytes = &bytes[4 * rows..];
-            }
         }
         bytes
     }

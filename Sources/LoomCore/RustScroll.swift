@@ -81,7 +81,7 @@ package struct LoomRustPlace {
 
     package func distance(deferred: Bool) -> CGFloat? {
         guard let element, element.rendered || element.scrollPosition != 0 else { return nil }
-        if !deferred, let rows, let row, rows.offsetsLaidOut, let place = rows.verticalListPlace, place.scroll === element, row.index <= rows.rowOffsets.count {
+        if !deferred, let rows, let row, rows.offsetsValid, let place = rows.verticalListPlace, place.scroll === element, row.index <= rows.rowOffsets.count {
             let top = row.index < rows.rowOffsets.count ? rows.rowOffsets[row.index] : rows.totalHeight
             return row.place.isFinite ? row.place - (top + place.top - element.scrollPosition) : element.scrollPosition - offset.y
         }

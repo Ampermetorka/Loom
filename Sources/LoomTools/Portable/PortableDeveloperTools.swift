@@ -9,8 +9,6 @@ extension LoomDeveloperSession {
         return controls
     }
 
-    func pinShift(_ element: Element) -> CGFloat { view.surface.controls?.pinShift(element) ?? 0 }
-
     func openMenu(of element: Element, at local: CGPoint?) throws -> Bool { try controls().openMenu(of: element, at: local) }
 
     func focus(on element: Element) throws { try controls().focus(on: element) }

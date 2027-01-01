@@ -67,7 +67,6 @@ extension LoomView {
         let (routes, changed) = LoomPresentationPlan.routes(hosts, previous: presentationRoutes, shown: { ($0.element, $0.host) }, make: LoomHostedPresentation.init)
         presentationRoutes = routes
         guard !changed.isEmpty else { return }
-        for route in changed { if let element = route.element { LoomPresentationPlan.markForRender(element) } }
         showPresentationRoutes()
     }
 

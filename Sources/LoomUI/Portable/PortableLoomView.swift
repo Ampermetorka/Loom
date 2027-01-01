@@ -4,7 +4,6 @@ import LoomApp; import LoomCore
 import LoomNavigation
 
 public protocol LoomSurfaceControls: AnyObject {
-    func pinShift(_ element: Element) -> CGFloat
     func openMenu(of element: Element, at local: CGPoint?) -> Bool
     func focus(on element: Element)
     func press(_ key: String) -> Bool
@@ -451,16 +450,10 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var hostedAccessibilityList: LoomHostedAccessibilityList?
     public var usesAccessibilityRowProxy: ((Element) -> Bool)?
     public var accessibilityRowProxyPolicy: (() -> (id: String, includes: Bool, model: AnyObject?))?
-    public var scrollerInsets = NSEdgeInsets() { didSet { if !NSEdgeInsetsEqual(scrollerInsets, oldValue) { insetScrollers() } } }
+    public var scrollerInsets = NSEdgeInsets()
     public var pausesWhenInactive = false { didSet { if pausesWhenInactive != oldValue { inactivePauseChanged() } } }
     public var inactivePauseRootId: String? { didSet { if inactivePauseRootId != oldValue { inactivePauseChanged() } } }
     let windowObservations = LoomHostObservations()
-    var insetsScrollers = false
-    var insetScrollersTop: CGFloat?
-    var insetScrollersBottom: CGFloat?
-    var insetScrollersChildGeneration = -1
-    var insetScrollersHierarchyGeneration = -1
-    weak var insetScrollersRuntime: LoomRustSession?
     public var routesKeys = true
     public var routesShortcutKeys = true
     public var isAccessibilityHidden = false
@@ -781,7 +774,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         if applyScrollInsets() { _ = surface.session.layout(in: frame.size) }
         if placeHeldRows() { _ = surface.session.layout(in: frame.size) }
         heldRows.finishUpdate()
-        insetScrollers()
         scrollReplies.finish(landed: false)
         let laidOut = LoomHostClock.now
         metrics.lastFlush = (flushed - started) * 1000

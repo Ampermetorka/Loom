@@ -55,7 +55,6 @@ extension LoomView {
         guard scroll.contentInsetTop != insets.top || scroll.contentInsetBottom != insets.bottom else { return false }
         (scroll.contentInsetTop, scroll.contentInsetBottom) = insets
         scroll.invalidateLayout()
-        scroll.forEachDescendant { $0.touched = true }
         return true
     }
 }

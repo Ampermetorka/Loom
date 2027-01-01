@@ -250,7 +250,6 @@ public final class LoomRustSession {
     package private(set) var hasTransitions = false, hasOpacity = false
     public private(set) var busyGeneration = 0
     public private(set) var changeCount = 0
-    public private(set) var childGeneration = 0
     public private(set) var hasBeenBusy = false
     package private(set) var hierarchyGeneration = 0
     package private(set) var scrollTargetGeneration = 0, realizedTooltipCount = 0
@@ -967,23 +966,18 @@ public final class LoomRustSession {
         var moves: [UInt64: [RowMoves]] = [:]
         var missingRowRanges: [Int: UInt64] = [:]
         guard let update = reader.byte(),
-              let ids: [(UInt64, Int, Value, UInt8, [Int]?)] = reader.items(minimum: 13, { cursor in
+              let ids: [(UInt64, Int, Value, UInt8)] = reader.items(minimum: 13, { cursor in
                   guard let id = cursor.integer(8), let rows = cursor.count(), let flags = cursor.byte() else { return nil }
                   if flags & 16 != 0 {
                       guard let origin = cursor.integer(8) else { return nil }
                       previous[id] = origin
                   }
                   guard let key = flags & 1 == 0 ? Value.null : cursor.value() else { return nil }
-                  let order: [Int]?
-                  if flags & 4 != 0 {
-                      guard let indices: [Int] = cursor.items(minimum: 4, { $0.count() }) else { return nil }
-                      order = indices
-                  } else { order = nil }
                   if flags & 32 != 0 {
                       guard let runs = cursor.items(minimum: 16, RowMoves.read) else { return nil }
                       moves[id] = runs
                   }
-                  return (id, rows, key, flags, order)
+                  return (id, rows, key, flags)
               }) else { return false }
         guard let pointers = hosting ? reader.byte() : 0, pointers <= 31 else { return false }
         let structural = update == 1, layout = update != 2
@@ -997,18 +991,12 @@ public final class LoomRustSession {
             }
         }
         var removed: [Element] = []
-        var former: [(Element, [Element])] = []
         if structural, !old.isEmpty {
             let retained = Set(ids.map { previous[$0.0] ?? $0.0 })
             let gone = old.compactMap { retained.contains($0.key) ? nil : $0.value }
             let retired = Set(gone.map(ObjectIdentifier.init))
-            var parents = Set<ObjectIdentifier>()
             for item in gone {
-                if let parent = item.parent {
-                    let id = ObjectIdentifier(parent)
-                    if retired.contains(id) { continue }
-                    if hosting, !projectingRows || !parent.isLazy, parents.insert(id).inserted { former.append((parent, parent.children)) }
-                }
+                if let parent = item.parent, retired.contains(ObjectIdentifier(parent)) { continue }
                 removed.append(item)
             }
         }
@@ -1032,11 +1020,10 @@ public final class LoomRustSession {
         } : nil
         guard let tree = reader.readTree(document, reusing: prior, includesFrames: !hosting, keepingChildren: !structural, recycling: recycle, visit: { element in
             guard ids.indices.contains(index) else { return }
-            let (id, rows, key, flags, order) = ids[index]
+            let (id, rows, key, flags) = ids[index]
             if element !== prior[index], !recycled { self.stats.elements &+= 1 }
             recycled = false
             if element.kind == .forEach {
-                element.displayOrder = order
                 element.lazyState.rowMoves = moves[id]
                 if hosting, moves[id] == nil, element.storedStyle.onMove != nil { missingRowRanges[index] = id }
             }
@@ -1049,12 +1036,11 @@ public final class LoomRustSession {
                     if structural { element.invalidateLayout() }
                     else {
                         if layout {
-                            element.measuredFor = nil
+                            element.awaitsMeasure = true
                             element.needsLayout = true
                             element.subtreeNeedsLayout = true
                             sequence(first: element, next: { $0.parent }).first { $0.parent?.isLazy == true }?.subtreeNeedsLayout = true
                         }
-                        element.touchToRoot()
                     }
                     let fresh = prior[index] == nil
                     let report = fresh ? element.parent?.isLazy != true : !structural || element.dirty.isSubset(of: .moved)
@@ -1090,18 +1076,15 @@ public final class LoomRustSession {
             realizedTooltipCount = tooltips
             if hasBusy { busyGeneration &+= 1 }
             if structural {
-                childGeneration &+= 1
                 hierarchyGeneration &+= 1
             }
             scrollTargetGeneration &+= 1
             if root != nil {
                 if structural {
                     pending.removed += removed
-                    pending.formerChildren += former
                     for entry in ids where old[previous[entry.0] ?? entry.0] == nil {
                         guard let row = current[entry.0], let parent = row.parent, parent.isLazy else { continue }
                         if entry.3 & 8 != 0 || !projectingRows && parent.scrollInstance.flatMap({ old[$0] }) != nil { row.dirty.insert(.inserted) }
-                        pending.realizedRows.append(row)
                     }
                     pending.changesChildren = true
                 }

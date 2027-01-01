@@ -59,15 +59,6 @@ final class PresentationPlanTests: XCTestCase {
         XCTAssertTrue(routes([], previous).changed.isEmpty)
     }
 
-    func testAChangedElementIsRenderedWithItsContentAndEverythingAroundIt() throws {
-        let runtime = try runtime("VStack { VStack { VStack { Rect().id(\"leaf\") }.id(\"box\"); Rect().id(\"beside\") }.id(\"outer\") }")
-        runtime.root.forEachDescendant { $0.touched = false }
-        runtime.root.touched = false
-        LoomPresentationPlan.markForRender(try find("box", in: runtime))
-        XCTAssertTrue(runtime.root.touched)
-        for (id, touched) in [("leaf", true), ("box", true), ("outer", true), ("beside", false)] { XCTAssertEqual(try find(id, in: runtime).touched, touched, id) }
-    }
-
     func testAHostFollowsItsElementWithTheCurveOfTheUpdate() {
         let from = CGRect(x: 0, y: 0, width: 10, height: 10), to = CGRect(x: 5, y: 0, width: 10, height: 10)
         let curve = LoomCurve(kind: .timing("linear"), duration: 2, delay: 0)
