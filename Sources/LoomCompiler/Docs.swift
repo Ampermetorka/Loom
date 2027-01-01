@@ -66,11 +66,11 @@ public enum LoomDocs {
 
     public static func lookup(_ query: String, limit: Int = 4000) -> String? { searchIndex.text(query, limit: limit) }
 
-    public static func noMatches(_ text: String) -> String { missed(text, topics) }
-
-    private static func missed(_ text: String, _ topics: [String]) -> String {
-        let answer = DocAnswer(text, matching: topics, hits: 0).line
-        return answer.isEmpty ? searchIndex.missed(text, topics: topics) : answer
+    public static func noMatches(_ text: String) -> String {
+        let topics = self.topics
+        var answer = docQuery(text, matching: topics, hits: 0)
+        if let message = answer.text(), !message.isEmpty { return message }
+        return searchIndex.missed(text, topics: topics)
     }
 
     package static func answer(_ query: String, profile: LoomHostProfile = .current, root: URL? = repositoryRoot, prelude: String?, components: String?,
@@ -102,7 +102,14 @@ public enum LoomDocs {
     public static func librarySections(_ libraries: LoomLibraries) -> [LoomDocSection] { LoomDocIndex("libraries", records(libraries)).sections }
 
     public static func engineSections(libraries: LoomLibraries? = nil, skipLibraries: Set<String> = []) -> [LoomDocSection] {
-        catalogSections() + pageSections() + librarySections(LoomLibraries(libraries?.libraries.values.filter { !skipLibraries.contains($0.name) } ?? []))
+        let sources = LoomRustPacket(.record([
+            "catalog": true,
+            "pages": .list(pages.map(Value.string)),
+            "libraries": libraries.map { records($0, skipping: skipLibraries) } ?? .list([])
+        ]))
+        let index = LoomDocIndex(sources.bytes)
+        if !index.isAvailable, libraries != nil { return engineSections() }
+        return index.sections
     }
 
     public static func markdownSections(_ markdown: String, id base: String, topic: String, kind: String, maxBytes: Int = 4000, prior: Double = 1) -> [LoomDocSection] {
@@ -113,9 +120,10 @@ public enum LoomDocs {
         function.hasPrefix(library + ".") ? function : library + "." + function
     }
 
-    private static func records(_ libraries: LoomLibraries) -> Value {
+    private static func records(_ libraries: LoomLibraries, skipping excluded: Set<String> = []) -> Value {
         let prior = functionPrior
-        return .list(libraries.libraries.values.sorted { $0.name < $1.name }.map { library in
+        let ordered = libraries.libraries.values.lazy.filter { !excluded.contains($0.name) }.sorted { $0.name < $1.name }
+        return .list(ordered.map { library in
             let functions: [Value] = library.functions.map { f in
                 .record(["name": .string(f.name), "signature": .string(f.signature), "summary": .string(f.summary),
                          "access": .string(f.access.name), "kind": .string(f.kind.name), "permission": f.permission.map(Value.string) ?? .null,

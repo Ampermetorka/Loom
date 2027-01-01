@@ -255,8 +255,13 @@ impl Editor {
             self.place(&data, out);
         }
         if question.call.is_some() {
-            out.optional(self.signature(&data).as_deref());
             let help = data.help(data.cursor);
+            let short = self.short_signature(&data);
+            out.optional(
+                short
+                    .as_deref()
+                    .or_else(|| help.as_ref().map(|help| help.entry.signature.as_str())),
+            );
             out.0.push(help.is_some().into());
             if let Some(help) = help {
                 out.count(help.active as usize);
@@ -296,7 +301,7 @@ impl Editor {
         }
     }
 
-    fn signature(&self, data: &Data<'_>) -> Option<String> {
+    fn short_signature(&self, data: &Data<'_>) -> Option<String> {
         let name = cursor::signature_call(data.units, data.cursor)?.callee;
         let own = data.symbols.components.iter();
         let own = own.map(|component| (&component.name, &component.parameters));
@@ -311,8 +316,7 @@ impl Editor {
                 .collect();
             return Some(format!("{name}({})", labels.join(" ")));
         }
-        let short = short_signatures().get(&name).cloned();
-        short.or_else(|| Some(data.help(data.cursor)?.entry.signature.clone()))
+        short_signatures().get(&name).cloned()
     }
 
     fn entry(&self, data: &Data<'_>, entry: &Entry, out: &mut Output) {

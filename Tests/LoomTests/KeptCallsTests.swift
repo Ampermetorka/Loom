@@ -3,8 +3,52 @@ import LoomCore
 import XCTest
 
 final class KeptCallsTests: XCTestCase {
+    func testStudioCanReadTheRankedSectionsAndContinueAPage() throws {
+        XCTAssertEqual(LoomDocText.words("TextField buttons"), ["text", "field", "button"])
+        let terms = LoomDocText.queryTerms("scroll to bottom")
+        XCTAssertEqual(terms.map(\.text), ["scroll", "to", "bottom"])
+        XCTAssertEqual(terms.map(\.phrase), [true, false, true])
+
+        let page = LoomDocSection(id: "guide", title: "Scroll", kind: "guide", text: String(repeating: "Scroll to bottom\n", count: 100))
+        let index = LoomDocIndex([page, page])
+        let hits = index.rank("scroll to bottom", kinds: ["guide"])
+        XCTAssertEqual(hits.map(\.section), [page])
+        let hit = try XCTUnwrap(hits.first)
+        XCTAssertEqual(hit.parts.count, terms.count)
+        XCTAssertTrue(hit.matched.contains("scroll"))
+        XCTAssertGreaterThan(hit.score, 0)
+        XCTAssertTrue(index.rank("scroll", limit: 0).isEmpty)
+        XCTAssertEqual(index.section("GUIDE"), page)
+        var links: [String] = []
+        let text = index.read("guide", limit: 1300) { id, part in
+            links.append("\(id)/\(part)")
+            return "next"
+        }
+        XCTAssertEqual(links, ["guide/2"])
+        XCTAssertTrue(try XCTUnwrap(text).hasSuffix("… next: next"))
+        let contents = LoomDocIndex.contents(page.text, title: page.title, part: 1, limit: 1300) { "part \($0)" }
+        XCTAssertTrue(contents.hasPrefix("Scroll: part 1 of 2"))
+        XCTAssertTrue(contents.hasSuffix("… next part: part 2"))
+    }
+
+    func testAnOversizedLibraryKeepsTheCatalogAndPages() {
+        let demo = LoomLibrary(name: "demo", summary: String(repeating: "a", count: 65536), functions: [])
+        let libraries = LoomLibraries([demo])
+        let builtins = LoomDocs.catalogSections() + LoomDocs.pageSections()
+        let expected = builtins + LoomDocs.librarySections(libraries)
+        let sections = LoomDocs.engineSections(libraries: libraries)
+        XCTAssertFalse(builtins.isEmpty)
+        XCTAssertEqual(sections.count, expected.count)
+        XCTAssertTrue(sections == expected)
+        XCTAssertEqual(LoomDocs.engineSections(libraries: libraries, skipLibraries: ["demo"]), builtins)
+
+        let small = LoomLibraries([LoomLibrary(name: "demo", summary: "0123456789", functions: [])])
+        XCTAssertEqual(LoomDocs.engineSections(libraries: small).count, builtins.count + 1)
+    }
+
     func testTheSevenCallsOfOtherRepositoriesKeepTheirAnswers() throws {
         let sections = LoomDocs.engineSections(libraries: .standard)
+        XCTAssertEqual(sections, LoomDocs.catalogSections() + LoomDocs.pageSections() + LoomDocs.librarySections(.standard))
         let kinds = Set(sections.map(\.kind))
         XCTAssertTrue(kinds.isSuperset(of: ["view", "modifier", "function", "library"]))
         XCTAssertFalse(LoomDocs.engineSections().contains { $0.kind == "library" })

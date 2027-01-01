@@ -3,78 +3,13 @@ import Foundation
 import LoomBridge
 import LoomCore
 
-struct LoomEditorPlace {
-    var range: NSRange
-    var items: [LoomCompletionItem] = []
-    var isInString = false
-
-    mutating func read(_ input: inout LoomRustReader) {
-        guard let range = input.symbolRange(), let items = input.items(minimum: 48, { $0.completionItem() }), let string = input.byte() else { return }
-        (self.range, self.items, isInString) = (range, items, string != 0)
-    }
-}
-
 final class LoomEditor {
     private let lock = NSLock()
     private var made: (object: LoomBridgeObject, host: String, docs: String?)?
-    private var known: (isInString: Bool, source: String, at: Int)?
 
     var object: LoomBridgeObject? { made?.object }
 
-    func isInString(_ source: String, _ at: Int) -> Bool? {
-        lock.lock()
-        defer { lock.unlock() }
-        guard let known, known.at == at, LoomCompletion.identical(known.source, source) else { return nil }
-        return known.isInString
-    }
-
-    func keep(_ isInString: Bool, _ source: String, _ at: Int) {
-        lock.lock()
-        known = (isInString, source, at)
-        lock.unlock()
-    }
-
-    func ranges(_ data: LoomCompletionData, _ source: String, _ marks: [(line: Int, column: Int)]) -> [NSRange] {
-        guard var input = answer(data, source, marks: marks) else { return [] }
-        return input.items(minimum: 8) { $0.symbolRange() } ?? []
-    }
-
-    func format(_ source: String, _ indent: String) -> String? {
-        var input = answer(LoomCompletionData(libraries: []), source, indent: indent)
-        return input?.items { $0.symbolRange() } == nil ? nil : input?.text()
-    }
-
-    func help(_ data: LoomCompletionData, _ source: String, _ at: Int) -> LoomSignatureHelp? {
-        guard var input = ask(data, source, call: at) else { return nil }
-        _ = input.optionalText()
-        guard input.byte() == 1, let active = input.count(), let doc = input.docEntry() else { return nil }
-        return LoomSignatureHelp(name: doc.qualifiedName, signature: doc.signature, parameters: doc.parameters,
-                                 activeParameter: Int(Int32(truncatingIfNeeded: active)), summary: doc.summary, doc: doc)
-    }
-
-    func article(_ data: LoomCompletionData, _ source: String, _ at: Int) -> (range: NSRange, doc: LoomDocEntry)? {
-        guard var input = ask(data, source, pointer: at), input.byte() == 1, let range = input.symbolRange() else { return nil }
-        return input.docEntry().map { (range, $0) }
-    }
-
-    func ask(_ data: LoomCompletionData, _ source: String, place: Int? = nil, call: Int? = nil, pointer: Int? = nil, search: (query: String, filter: LoomBrowserFilter)? = nil) -> LoomRustReader? {
-        let search = search.map { Value.list([.string($0.query), .string($0.filter.rawValue)]) }
-        guard var input = answer(data, source, place: place, call: call, pointer: pointer, search: search) else { return nil }
-        return input.items { $0.symbolRange() } == nil ? nil : input
-    }
-
-    private func answer(_ data: LoomCompletionData, _ source: String, place: Int? = nil, call: Int? = nil, pointer: Int? = nil, search: Value? = nil,
-                        marks: [(line: Int, column: Int)] = [], indent: String? = nil) -> LoomRustReader? {
-        guard let object = prepared(data) else { return nil }
-        let question = LoomRustPacket(.list([.int(Int(bitPattern: UInt(object.id))), .string(source), data.sourceID.map(Value.string) ?? .null,
-                                             .bool(data.moduleResolver != nil), place.map(Value.int) ?? .null, call.map(Value.int) ?? .null,
-                                             pointer.map(Value.int) ?? .null, search ?? .null, .list(marks.map { .list([.int($0.line), .int($0.column)]) }),
-                                             indent.map(Value.string) ?? .null]))
-        let bytes = try? withExtendedLifetime(object) { try CompilerReply.run([0] + question.bytes, modules: data.moduleResolver) }
-        return bytes.map { LoomRustReader($0) }
-    }
-
-    private func prepared(_ data: LoomCompletionData) -> LoomBridgeObject? {
+    fileprivate func prepared(_ data: LoomCompletionData) -> LoomBridgeObject? {
         let host = LoomHostProfile.current, docs = host.preludeDocs
         lock.lock()
         defer { lock.unlock() }
@@ -89,6 +24,32 @@ final class LoomEditor {
               let object = try? LoomBridgeObject(loom_completion_index(0, bytes, bytes.count)) else { return nil }
         made = (object, host.name, docs)
         return object
+    }
+}
+
+extension LoomCompletionData {
+    func ranges(_ source: String, _ marks: [(line: Int, column: Int)]) -> [NSRange] {
+        guard var input = answer(source, marks: marks) else { return [] }
+        return input.items(minimum: 8) { $0.symbolRange() } ?? []
+    }
+
+    func ask(_ source: String, place: Int? = nil, call: Int? = nil, pointer: Int? = nil, search: (query: String, filter: LoomBrowserFilter)? = nil,
+             indent: String? = nil) -> LoomRustReader? {
+        let search = search.map { Value.list([.string($0.query), .string($0.filter.rawValue)]) }
+        guard var input = answer(source, place: place, call: call, pointer: pointer, search: search, indent: indent),
+              input.count() == 0 else { return nil }
+        return input
+    }
+
+    private func answer(_ source: String, place: Int? = nil, call: Int? = nil, pointer: Int? = nil, search: Value? = nil,
+                        marks: [(line: Int, column: Int)] = [], indent: String? = nil) -> LoomRustReader? {
+        guard let object = editor.prepared(self) else { return nil }
+        let question = LoomRustPacket(.list([.int(Int(bitPattern: UInt(object.id))), .string(source), sourceID.map(Value.string) ?? .null,
+                                             .bool(moduleResolver != nil), place.map(Value.int) ?? .null, call.map(Value.int) ?? .null,
+                                             pointer.map(Value.int) ?? .null, search ?? .null, .list(marks.map { .list([.int($0.line), .int($0.column)]) }),
+                                             indent.map(Value.string) ?? .null]))
+        let bytes = try? withExtendedLifetime(object) { try CompilerReply.run([0] + question.bytes, modules: moduleResolver) }
+        return bytes.map { LoomRustReader($0) }
     }
 }
 
@@ -118,12 +79,12 @@ extension LoomDocEntry {
 extension LoomRustReader {
     mutating func optionalText() -> String? { byte() == 1 ? text() : nil }
 
-    fileprivate mutating func symbolRange() -> NSRange? {
+    mutating func symbolRange() -> NSRange? {
         guard let location = count(), let length = count() else { return nil }
         return NSRange(location: location, length: length)
     }
 
-    fileprivate mutating func completionItem() -> LoomCompletionItem? {
+    mutating func completionItem() -> LoomCompletionItem? {
         guard let label = text(), let insert = text(), let detail = text(), let kind = text().flatMap(LoomCompletionItem.Kind.init(rawValue:)),
               let again = byte(), let changed = byte() else { return nil }
         var edit: LoomCompletionItem.Edit?

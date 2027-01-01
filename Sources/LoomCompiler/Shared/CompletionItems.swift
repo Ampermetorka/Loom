@@ -5,20 +5,6 @@ public struct LoomCompletionItem: Equatable {
     public enum Kind: String {
         case view, component, modifier, token, state, keyword, function, string, value
         case pure, action, source, async, library, timer, type, field, enumCase
-
-        public var badgeText: String {
-            switch self {
-            case .component: return "comp"
-            case .modifier: return "mod"
-            case .keyword: return "key"
-            case .function: return "stdlib"
-            case .string: return "str"
-            case .value: return "val"
-            case .library: return "lib"
-            case .enumCase: return "enum"
-            default: return rawValue
-            }
-        }
     }
 
     struct Edit: Equatable {

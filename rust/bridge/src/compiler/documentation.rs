@@ -105,6 +105,7 @@ impl Documents {
     fn read(input: Input<'_>, previous: Option<&Self>) -> Option<Self> {
         let Record(fields) = input else { return None };
         let mut sections = Vec::new();
+        let mut libraries = Vec::new();
         for &(name, source) in fields {
             match (name, source) {
                 ("host", List(host)) => return Self::host(host, previous),
@@ -116,14 +117,7 @@ impl Documents {
                         .filter_map(|name| Some((name.as_str(), topics::page(name)?)));
                     sections.extend(catalog::page_sections(pages));
                 }
-                ("libraries", libraries) => {
-                    let libraries = values(libraries)?;
-                    sections.extend(
-                        libraries
-                            .iter()
-                            .flat_map(|library| index_sources::library(library, "library")),
-                    );
-                }
+                ("libraries", source) => libraries = values(source)?,
                 (
                     "markdown",
                     List(
@@ -148,6 +142,9 @@ impl Documents {
                 }
                 _ => return None,
             }
+        }
+        for library in &libraries {
+            sections.extend(index_sources::library(library, "library"));
         }
         Some(Self::Sections(Index::new(sections)))
     }
@@ -277,80 +274,84 @@ fn answer(documents: Option<&Documents>, question: Input<'_>) -> Option<Vec<u8>>
     };
     let mut out = Output::default();
     let kinds = words.as_deref();
-    let mut hits = Vec::new();
-    let (mut found, mut line) = (None, String::new());
     if let Text(text) = text {
-        found = match (query, limit) {
-            (Some(title), limit) => Some(search::contents(text, title, part, limit.unwrap_or(0))),
-            (None, Some(limit)) => Some((index_sources::clipped(text, limit), 0)),
-            (None, None) => None,
-        };
-        let matched = words.iter().flatten().map(String::as_str).collect();
-        line = search::excerpt(text, &matched, 180);
+        match (query, limit, kinds) {
+            (Some(title), limit, _) => {
+                let (body, next) = search::contents(text, title, part, limit.unwrap_or(0));
+                out.text(&body);
+                out.count(next);
+            }
+            (None, Some(limit), _) => out.text(&index_sources::clipped(text, limit)),
+            (None, None, Some(terms)) => {
+                let matched = terms.iter().map(String::as_str).collect();
+                out.text(&search::excerpt(text, &matched, 180));
+            }
+            (None, None, None) => {
+                let mut stems = Vec::new();
+                search::scan(text, |word| stems.push(search::stem(word)));
+                out.list(stems, |out, word| out.text(&word));
+            }
+        }
     } else if let Some(query) = query {
         match (documents, limit, count) {
             (_, None, Some(0)) => {
-                line = Documents::missed(documents, query, kinds.unwrap_or_default());
+                out.text(&Documents::missed(
+                    documents,
+                    query,
+                    kinds.unwrap_or_default(),
+                ));
             }
-            (Some(documents), _, None) => found = documents.answer(query, part, limit),
+            (Some(documents), None, None) if query.is_empty() && part == 0 => {
+                out.list(documents.topics(), Output::text);
+            }
+            (Some(documents), _, None) => {
+                if let Some((text, next)) = documents.answer(query, part, limit) {
+                    out.text(&text);
+                    out.count(next);
+                }
+            }
             (Some(documents), None, Some(count)) => {
-                hits = documents.index().ranked(query, kinds, count);
+                let hits = documents.index().ranked(query, kinds, count);
+                out.list(hits, |out, hit| {
+                    out.count(hit.position);
+                    out.number(hit.score);
+                    out.list(hit.parts, Output::number);
+                    out.list(hit.matched, Output::text);
+                });
             }
             (Some(documents), Some(budget), Some(count)) => {
                 let mut links = texts(List(links))?.into_iter();
                 let index = documents.index();
-                let shown = index.shown(query, kinds, count, budget, |_| links.next());
-                if let Some((text, wanted)) = shown {
-                    found = Some((text, wanted.is_some().into()));
-                    line = wanted.unwrap_or_default();
+                if let Some((text, wanted)) =
+                    index.shown(query, kinds, count, budget, |_| links.next())
+                {
+                    out.0.push(wanted.is_some().into());
+                    out.text(wanted.as_deref().unwrap_or(&text));
                 }
             }
-            _ => {}
+            (None, None, None) => out.list(search::terms(query), |out, term| {
+                out.text(&term.text);
+                out.0.push(term.phrase.into());
+            }),
+            _ => return None,
         }
+    } else if let Some(documents) = documents {
+        out.list(&documents.index().sections, |out, section| {
+            let Section {
+                id,
+                title,
+                kind,
+                names,
+                keywords,
+                text,
+                prior,
+            } = section;
+            for field in [id, title, kind, names, keywords, text] {
+                out.text(field);
+            }
+            out.number(*prior);
+        });
     }
-    out.list(&found, |out, (text, next)| {
-        out.text(text);
-        out.count(*next);
-    });
-    out.text(&line);
-    let mut words = Vec::new();
-    search::scan(query.unwrap_or_default(), |word| {
-        words.push(search::stem(word))
-    });
-    out.list(&words, |out, word| out.text(word));
-    out.list(search::terms(query.unwrap_or_default()), |out, term| {
-        out.text(&term.text);
-        out.number(term.weight);
-        out.0.push(term.phrase.into());
-    });
-    out.list(hits, |out, hit| {
-        out.count(hit.position);
-        out.number(hit.score);
-        out.list(hit.parts, Output::number);
-        out.list(hit.matched, Output::text);
-    });
-    out.list(
-        documents.map(Documents::topics).into_iter().flatten(),
-        Output::text,
-    );
-    let sections = documents
-        .filter(|_| query.is_none())
-        .map(|documents| &documents.index().sections);
-    out.list(sections.into_iter().flatten(), |out, section| {
-        let Section {
-            id,
-            title,
-            kind,
-            names,
-            keywords,
-            text,
-            prior,
-        } = section;
-        for field in [id, title, kind, names, keywords, text] {
-            out.text(field);
-        }
-        out.number(*prior);
-    });
     Some(out.0)
 }
 
