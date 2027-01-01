@@ -9,7 +9,6 @@ enum { LOOM_PATH_VERBS, LOOM_PATH_CUBICS, LOOM_PATH_MASK };
 typedef struct { uint32_t kind; double x, y, width, height, box_width, box_height; } LoomPathTarget;
 LoomPathSize loom_path_data(const char *_Nonnull text, size_t length, LoomPathTarget target, double *_Nonnull output, size_t capacity);
 
-uint32_t loom_vector_scaling(const uint8_t *_Nonnull text, size_t length, uint8_t *_Nonnull scaling);
 
 typedef struct { int64_t line, location; double x, advance, line_start; } LoomVectorPen;
 typedef struct { int64_t line, location; LoomVectorRect frame; double origin[2]; } LoomVectorGlyph;

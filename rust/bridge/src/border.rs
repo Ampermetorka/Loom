@@ -390,11 +390,6 @@ extern "C" fn loom_mixer_render(source: usize, samples: *mut f32, count: usize) 
     })
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn loom_vector_scaling(text: *const u8, length: usize, scaling: *mut u8) -> u32 {
-    fill(text, length, scaling, 1, crate::vectors::scaling)
-}
-
 use crate::vectors::LoomVectorPlan;
 use loom_vectors::text_path::{self, Cluster, Glyph, Layout, Pen, TextBox, TextPath};
 

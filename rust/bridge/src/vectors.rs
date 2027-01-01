@@ -8,12 +8,8 @@ use loom_vectors::{
     vector::{Limits, Picture, word_digest},
 };
 
-pub(crate) fn scaling(text: &[u8], output: &mut [u8]) -> bool {
-    let scaling = str::from_utf8(text).ok().and_then(scaling_of_svg);
-    if let Some(scaling) = scaling {
-        output.fill(scaling as u8);
-    }
-    scaling.is_some()
+pub(crate) fn scaling(text: Option<Vec<u8>>) -> LoomBridgeAnswer {
+    bytes(|| Some(vec![scaling_of_svg(str::from_utf8(&text?).ok()?)? as u8]))
 }
 
 #[repr(C)]

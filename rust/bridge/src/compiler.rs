@@ -75,6 +75,7 @@ pub(crate) fn request(input: &[u8], ask: Ask<'_>) -> LoomBridgeAnswer {
             Some("valueText") => {
                 return ask(3, Vec::new()).map_or(crate::REFUSED_ANSWER, |value| crate::code_editor::literal(&value));
             }
+            Some("scaling") => return crate::vectors::scaling(ask(3, Vec::new())),
             Some("drawing") => return crate::svg::compile(config.get("limits"), ask(3, Vec::new())),
             Some(
                 name @ ("digest" | "preludeSections" | "preludeNames" | "preludeWords"
@@ -329,6 +330,13 @@ mod tests {
         assert_eq!(result(run(&limits("9, 9, 9, 9, 9, 9, 9, 9, 9"), b"<svg viewBox='0 0 9 9'/>"))[0], 1);
         for numbers in ["9, 9, 9, 9, 9, 9, 9, 99", "-1, 9, 9, 9, 9, 9, 9, 99, 9"] {
             assert_ne!(run(&limits(numbers), b"<svg/>").state, crate::DONE);
+        }
+
+        let scaling = |source: &[u8]| run(r#"{"operation":"scaling"}"#, source);
+        assert_eq!(result(scaling(b"<svg/>")), [0]);
+        assert_eq!(result(scaling(br#"<svg data-loom-scaling="raster"/>"#)), [1]);
+        for source in [&br#"<svg data-loom-scaling="other"/>"#[..], b"\xff"] {
+            assert_ne!(scaling(source).state, crate::DONE);
         }
 
         let ask = |name: &str, text: &str| {

@@ -42,9 +42,7 @@ public final class LoomVectorTable {
     public static let scalingAttribute = "data-loom-scaling"
 
     public static func scaling(ofSVG text: String) -> Scaling? {
-        var scaling: UInt8 = 0
-        guard loom_vector_scaling(text, text.utf8.count, &scaling) == LOOM_BRIDGE_DONE else { return nil }
-        return Scaling(rawValue: scaling)
+        LoomCompilerCall.answer(#"{"operation":"scaling"}"#, Array(text.utf8)).first.flatMap(Scaling.init)
     }
 
     public static func isValidName(_ name: String) -> Bool { (1...128).contains(name.utf8.count) && name.utf8.allSatisfy { ($0 >= 48 && $0 <= 57) || ($0 >= 65 && $0 <= 90) || ($0 >= 97 && $0 <= 122) || $0 == 95 || $0 == 45 || $0 == 46 } }
