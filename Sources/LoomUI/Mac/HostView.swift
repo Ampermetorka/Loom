@@ -136,6 +136,7 @@ open class FlippableView: LoomHostView {
 public typealias LoomPlatformView = NSView
 public typealias LoomPlatformWindow = NSWindow
 public typealias LoomPlatformEvent = NSEvent
+public typealias LoomPlatformCursor = NSCursor
 public typealias LoomPlatformResponder = NSResponder
 public typealias LoomPlatformModifiers = NSEvent.ModifierFlags
 

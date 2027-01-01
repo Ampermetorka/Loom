@@ -21,7 +21,7 @@ package protocol LoomPageHolder: LoomPlatformView {
     func pressReachesWindow(_ cursor: CGPoint?) -> Bool
     func takeFocus()
     func guardTyping(focused: Bool?)
-    func showCursor(_ name: String)
+    func showCursor(_ name: String, at point: CGPoint)
     func tickReveal()
     var surface: [LoomApp.Value] { get }
     var secretInputs: [String: (field: LoomSecretField, input: LoomFieldSecretInput)] { get }
@@ -68,7 +68,7 @@ package extension LoomPageHolder {
             takeFocus()
         }
         if reveal != nil || (kind == 3 && extra.first != .double(0) && answer.changed) { noteReveal() }
-        showCursor(answer.cursor)
+        showCursor(answer.cursor, at: p)
         if answer.changed { needsLayout = true }
         var uncovered = answer.glass
         if kind == 1, answer.flags & 64 == 0, let name = uncovered.text() { text.hostRegistry.entry(name)?.layout.onSpoilerReveal?() }

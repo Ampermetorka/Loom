@@ -17,7 +17,11 @@ public extension LoomView {
         return host
     }
 
-    func setPointerCursor(_ name: ((CGPoint) -> String?)?) { surface.pointerCursor = name }
+    var pointerCursor: ((CGPoint) -> String?)? {
+        get { surface.pointerCursor }
+        set { surface.pointerCursor = newValue }
+    }
+    func setPointerCursor(_ name: ((CGPoint) -> String?)?) { pointerCursor = name }
     func isLifted(_ element: Element) -> Bool { surface.isLifted(element) || unprojectedFrame(of: element) != nil }
 
     func textAction(at point: CGPoint) -> (id: String, payload: Value, frame: CGRect, cursor: String)? {

@@ -1045,6 +1045,8 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
 
     package private(set) var menuEvent: NSEvent?
     package var onHostPointerMove: ((CGPoint?) -> Void)?
+    package var pointerCursor: ((CGPoint) -> NSCursor?)?
+    private var showsHostCursor = false
     package var onHostPrimaryPointer: ((NSEvent, CGPoint) -> Bool)?, onHostSecondaryPointer: ((NSEvent, CGPoint) -> Bool)?
     package var hostHitTest: ((CGPoint, () -> NSView?) -> NSView?)?, horizontalScrollClaim: ((CGPoint) -> Bool)?
     package var dragThreshold = LoomPressTravel.dragThreshold
@@ -1094,9 +1096,13 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         if acceptsFirstResponder { window?.makeFirstResponder(self) }
         guardTyping()
     }
-    package func showCursor(_ name: String) { LoomHostCursor.named(name)?.set() }
     package func beep() { LoomView.beep() }
     package func putText(_ text: String) { LoomHostPasteboard.copy(text) }
+    package func showCursor(_ name: String, at point: CGPoint) {
+        let hosted = pointerCursor?(point), cursor = hosted ?? LoomHostCursor.named(name)
+        if let cursor { cursor.set() } else if showsHostCursor { NSCursor.arrow.set() }
+        showsHostCursor = hosted != nil
+    }
     package func tickReveal() { LoomSystemHapticPerformer().perform(.alignment, timing: .now) }
 
     package override func mouseDown(with event: NSEvent) {
@@ -1295,6 +1301,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     package override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
     package override func mouseExited(with event: NSEvent) {
         hovers = false
+        if showsHostCursor { NSCursor.arrow.set(); showsHostCursor = false }
         onHostPointerMove?(nil)
         guard page?.closed == false else { return }
         for left: [LoomApp.Value] in [[.int(2)], [.int(2), .null]] where session.pointer(left, window: event.locationInWindow, flags: event.modifierFlags.rawValue, time: Date().timeIntervalSince1970)?.changed == true { needsLayout = true }

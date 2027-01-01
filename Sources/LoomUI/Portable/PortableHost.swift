@@ -8,6 +8,7 @@ public typealias LoomHostView = LoomNavigation.LoomHostView
 public typealias LoomPlatformView = LoomNavigation.LoomHostView
 public typealias LoomPlatformWindow = LoomViewWindow
 public typealias LoomPlatformEvent = LoomInputEvent
+public typealias LoomPlatformCursor = String
 public typealias LoomPlatformResponder = LoomFocusTarget
 public typealias LoomPlatformModifiers = LoomModifierFlags
 public typealias LoomSlotViewProvider = AnyObject

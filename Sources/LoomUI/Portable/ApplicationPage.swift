@@ -170,6 +170,7 @@ public protocol LoomPageView: LoomDocumentHost, LoomSplitPane, LoomHostFramedCon
     var pausesWhenInactive: Bool { get set }
     var menuEvent: LoomPlatformEvent? { get }
     var onHostPointerMove: ((CGPoint?) -> Void)? { get set }
+    var pointerCursor: ((CGPoint) -> LoomPlatformCursor?)? { get set }
     var onHostPrimaryPointer: ((LoomPlatformEvent, CGPoint) -> Bool)? { get set }
     var onHostSecondaryPointer: ((LoomPlatformEvent, CGPoint) -> Bool)? { get set }
     var hostHitTest: ((CGPoint, () -> LoomPlatformView?) -> LoomPlatformView?)? { get set }

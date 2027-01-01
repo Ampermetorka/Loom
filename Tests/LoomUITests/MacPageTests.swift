@@ -2124,6 +2124,32 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
+    func testAHostChoosesThePointerOverItsOwnEdges() throws {
+        let document = try LoomCompiler.compile("Rect().fill(.accent).frame(width: 80, height: 40)")
+        for choice in ["off", "edges"] {
+            let app = LoomApplicationPage(id: "edges", document: document, context: context(.light, choice), initialState: [:], frame: CGRect(x: 0, y: 0, width: 80, height: 40), trust: .app)
+            let host = try XCTUnwrap(app.platformView), window = self.window(host.frame, host)
+            defer { app.page?.close(); window.close(); NSCursor.arrow.set() }
+            app.startSources()
+            host.updateNow()
+            host.pointerCursor = { $0.x < 10 ? .resizeLeftRight : nil }
+            func move(_ kind: NSEvent.EventType, _ x: CGFloat) throws -> NSCursor {
+                if kind == .mouseExited {
+                    host.mouseExited(with: try XCTUnwrap(NSEvent.enterExitEvent(with: kind, location: CGPoint(x: x, y: 20), modifierFlags: [], timestamp: 1, windowNumber: window.windowNumber,
+                                                                               context: nil, eventNumber: 1, trackingNumber: 0, userData: nil)))
+                } else {
+                    host.mouseMoved(with: try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: CGPoint(x: x, y: 20), modifierFlags: [], timestamp: 1, windowNumber: window.windowNumber,
+                                                                          context: nil, eventNumber: 1, clickCount: 0, pressure: 0)))
+                }
+                return NSCursor.current
+            }
+            XCTAssertTrue(try move(.mouseMoved, 5) === NSCursor.resizeLeftRight, choice)
+            XCTAssertTrue(try move(.mouseMoved, 40) === NSCursor.arrow, choice)
+            XCTAssertTrue(try move(.mouseMoved, 5) === NSCursor.resizeLeftRight, choice)
+            XCTAssertTrue(try move(.mouseExited, -5) === NSCursor.arrow, choice)
+        }
+    }
+
     func testAPageUnderAnotherViewDoesNotHover() throws {
         let document = try LoomCompiler.compile("""
             state hovered = false
