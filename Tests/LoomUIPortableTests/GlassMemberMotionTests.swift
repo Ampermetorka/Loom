@@ -24,11 +24,7 @@ final class GlassMemberMotionTests: XCTestCase {
 
     func testAPressScalesEveryMemberAroundThePressedView() {
         let anchor = CGPoint(x: 100, y: 50), frame = CGRect(x: 110, y: 40, width: 30, height: 60)
-        let scaled = LoomGlassMemberPress.scaled(frame, by: 1.5, around: anchor)
-        XCTAssertEqual(scaled, CGRect(x: 115, y: 35, width: 45, height: 90))
-        XCTAssertEqual(LoomGlassMemberPress.scaled(frame, by: 1, around: anchor), frame)
-        let offset = LoomGlassMemberPress.offset(of: frame, around: anchor, scaleX: 1.5, scaleY: 1.5)
-        XCTAssertEqual(CGPoint(x: frame.midX + offset.x, y: frame.midY + offset.y), CGPoint(x: scaled.midX, y: scaled.midY))
+        XCTAssertEqual(LoomGlassMemberPress.offset(of: frame, around: anchor, scaleX: 1.5, scaleY: 1.5), CGPoint(x: 12.5, y: 10))
         XCTAssertEqual(LoomGlassMemberPress.offset(of: frame, around: anchor, scaleX: 2, scaleY: 1), CGPoint(x: 25, y: 0))
     }
 
@@ -61,27 +57,5 @@ final class GlassMemberMotionTests: XCTestCase {
         }
         let pressable = LoomGlassMemberPress.anchors(path) { layer in layer === inner ? (ObjectIdentifier(layer), .zero) : nil }
         XCTAssertEqual(Array(pressable.keys), [ObjectIdentifier(inner)])
-    }
-
-    func testAPressMovesOnlyMembersInsideItWhoseScaleChanges() {
-        XCTAssertTrue(LoomGlassMemberPress.changes(from: 1, to: 1.1, holds: true))
-        XCTAssertFalse(LoomGlassMemberPress.changes(from: 1, to: 1.1, holds: false))
-        XCTAssertFalse(LoomGlassMemberPress.changes(from: 1.1, to: 1.1, holds: { XCTFail(); return true }()))
-    }
-
-    func testOnlyLayersThatAreStillPlacedSpringFromWhereTheyWereShown() {
-        final class Layer {}
-        let first = Layer(), second = Layer(), added = Layer()
-        let kept = LoomGlassMemberPress.kept([(first, 1), (second, 2)], in: [added, second])
-        XCTAssertEqual(kept.map(\.frame), [2])
-        XCTAssertTrue(kept.first?.layer === second)
-        XCTAssertTrue(LoomGlassMemberPress.kept([(first, 1)], in: []).isEmpty)
-    }
-
-    func testThePlacementSpringPlaysInItsDurationWhateverItTakesToSettle() {
-        let spring = LoomGlassMemberPress.Spring.placement
-        XCTAssertEqual(spring, .init(mass: 5, stiffness: 900, damping: 88, duration: 0.3))
-        XCTAssertEqual(spring.speed(settling: 0.3), 1)
-        XCTAssertEqual(spring.speed(settling: 1.2), 4, accuracy: 0.0001)
     }
 }

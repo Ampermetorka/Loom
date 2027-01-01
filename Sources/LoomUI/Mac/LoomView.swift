@@ -2147,9 +2147,8 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
                                         allowsScaling: Self.allowsPressScaling, host: scalesHostLayerOnPress ? layer : nil) {
         case .none: break
         case let .scaleHost(host): LoomView.pressScale(host, e.style.pressScale, on, hostBackingScale: themeScale)
-        case let .scale(l):
+        case .scale:
             pressScale(e, on: on)
-            if !renderer.liveGlassGroups.isEmpty { renderer.pressGlassGroups(l, scale: e.style.pressScale, on: on) }
         case .dim:
             dimRustLayers(of: e, on)
             LoomPressFeedback.dim(e, pressed: on) { (l: CALayer, opacity: Float, duration: Double) in

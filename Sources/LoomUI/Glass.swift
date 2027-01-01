@@ -198,8 +198,6 @@ protocol LoomGlassHost: LoomEffectHost {
     var hostedGlassPool: LoomHostedGlassPool<LoomHostedGlassSlot> { get }
     var glassTierPool: LoomGlassTierPool<LoomGlassTier> { get }
     var liveGlassGroups: [ObjectIdentifier: LoomHostedGlassGroupSlot] { get set }
-    var blendingGlassGroupCount: Int { get set }
-    var pluginsMoveGlass: Bool { get }
     var glassMotionPassStart: CFTimeInterval? { get }
     var glassPlacementClock: () -> CFTimeInterval { get }
     var scheduleGlassPlacement: (CFTimeInterval, DispatchWorkItem) -> Void { get }

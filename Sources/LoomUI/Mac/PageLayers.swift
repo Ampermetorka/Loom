@@ -49,14 +49,6 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
     var slideSerial = 0
     var controls: [ObjectIdentifier: Element] = [:]
     var nativeKinds: Set<NodeKind> = [.searchField, .tokenField]
-
-    var pluginsMoveGlass = false {
-        didSet {
-            guard pluginsMoveGlass != oldValue else { return }
-            for group in liveGlassGroups.values where group.blends { group.membershipDirty = true }
-            if blendingGlassGroupCount > 0 { placeGlassGroups(blendingOnly: true) }
-        }
-    }
     var quietAppears = false
 
     var glassPool: [LoomGlassKey: [LoomGlass]] = [:]
@@ -64,7 +56,6 @@ class LoomPageLayers: LoomHostedMediaHost, LoomSurfaceHost, LoomTextLayerHost, L
     var glassFactory: LoomGlassFactory?, glassGroupFactory: LoomGlassGroupFactory?
     private(set) lazy var glassTierPool = LoomGlassTierPool<LoomGlassTier>()
     var liveGlassGroups: [ObjectIdentifier: LoomHostedGlassGroupSlot] = [:]
-    var blendingGlassGroupCount = 0
     var materialPool: [LoomMaterialKey: [LoomMaterial]] = [:]
     private(set) lazy var followingMaterials = NSHashTable<LoomMaterial>.weakObjects()
     var glassMotionPassStart: CFTimeInterval?
