@@ -108,14 +108,22 @@ impl MediaPlayers {
         self.retained = false;
         (self.next_frame, self.next_event) = (None, None);
         if self.owner != 0 {
-            frame_pictures::begin(self.owner, is_active || self.options & 1 != 0);
+            self.begin_frames();
         }
+    }
+
+    fn begin_frames(&self) {
+        frame_pictures::begin_with_motion(self.owner, self.is_active || self.options & 1 != 0, self.options & 4 != 0);
+    }
+
+    fn streams(&self, source: &MediaSource<'_>) -> bool {
+        !source.has("paused") && (self.options & 4 == 0 || !source.repeats())
     }
 
     pub fn frame_picture(&mut self, element: u64, instance: u32, name: &str, [width, height]: [u32; 2], emits: bool, in_view: bool) -> HostPicture {
         if self.owner == 0 {
             self.owner = frame_pictures::owner();
-            frame_pictures::begin(self.owner, self.is_active || self.options & 1 != 0);
+            self.begin_frames();
         }
         let (image, shown) = frame_pictures::show(self.owner, element, name, width, height, in_view);
         if emits {
@@ -133,7 +141,7 @@ impl MediaPlayers {
         }
         if image.id != 0 {
             let opens = !moving && !emits && (self.is_active || self.options & 1 != 0)
-                && !name.contains(":paused") && frame_pictures::is_opening(self.owner, element);
+                && frame_pictures::is_opening(self.owner, element) && MediaSource::read(name).is_some_and(|s| self.streams(&s));
             let streamed = moving || opens;
             if streamed { super::hosted::set_playing(image.id); }
             if in_view && let Some(slot) = self.reserved.get_mut(&element) {
@@ -157,7 +165,7 @@ impl MediaPlayers {
 
     pub(crate) fn reserve_frame(&mut self, element: u64, name: &str, size: [u32; 2], scale: f64, ink: u32, emits: bool, in_view: bool) -> HostPicture {
         let live = (self.is_active || self.options & 1 != 0) && !emits
-            && MediaSource::read(name).is_some_and(|s| !s.has("paused"));
+            && MediaSource::read(name).is_some_and(|s| self.streams(&s));
         let outline = in_view && self.options & 2 != 0 && size.into_iter().all(|v| (1..=2048).contains(&v))
             && loom_render::motion::frame_key(name).is_some();
         if !live && !outline { return HostPicture::default(); }

@@ -108,13 +108,18 @@ pub fn age() {
     STORE.with_borrow_mut(|store| store.age(picture_time()));
 }
 
+#[cfg(test)]
 pub fn begin(owner: u64, is_active: bool) {
+    begin_with_motion(owner, is_active, false);
+}
+
+pub(super) fn begin_with_motion(owner: u64, is_active: bool, reduced: bool) {
     let (now, generation) = (picture_time(), super::GENERATION.load(Ordering::Acquire));
     STORE.with_borrow_mut(|store| {
         if FORGOTTEN.replace(generation) != generation {
             store.retain_pixels(|picture| still::loom_image_derived_exists(picture.0));
         }
-        store.begin(owner, now, is_active, false);
+        store.begin(owner, now, is_active, reduced);
     });
 }
 
@@ -423,6 +428,37 @@ fn outlines_follow_the_visible_reservation_and_never_replace_a_real_frame() {
         assert!(!players.moves());
         assert_eq!(ask().kind, 0);
     }
+    crate::desktop::window::set_test_time(None);
+}
+
+#[test]
+fn reduced_motion_holds_a_loop_but_lets_a_sticker_play_once() {
+    use super::media_players::MediaPlayers;
+    let _guard = super::tests::exclusive();
+    super::reset();
+    let mut players = MediaPlayers::default();
+    let turn = |players: &mut MediaPlayers, name: &str, now: f64, reduced: bool| {
+        crate::desktop::window::set_test_time(Some(now));
+        players.options = u8::from(reduced) << 2;
+        players.begin(now, true, [9].into_iter());
+        let id = players.frame_picture(9, 0, name, [16, 16], false, true).id;
+        if id == 0 { players.reserve_frame(9, name, [16, 16], 1., 0, false, true); }
+        players.finish_frames();
+        let mut staged = false;
+        players.retain_loops(|_| true, |_, _, _| { staged = true; true });
+        answer_frames(180, 60);
+        (id, staged)
+    };
+    let name = "frames:app.duck_empty:loop";
+    let opening = turn(&mut players, name, 0., true);
+    turn(&mut players, name, 0., true);
+    let first = turn(&mut players, name, 0., true);
+    assert_ne!(first.0, 0);
+    let later = turn(&mut players, name, 0.05, true);
+    assert_eq!(later, (first.0, false));
+    assert_eq!(opening, (0, false));
+    assert!(turn(&mut players, name, 1., false).1);
+    assert!(turn(&mut players, "frames:app.duck_empty:once", 2., true).1);
     crate::desktop::window::set_test_time(None);
 }
 
