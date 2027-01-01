@@ -383,7 +383,6 @@ control_calls! {
         });
 }
 
-mod painting;
 
 #[cfg(test)]
 mod modal_policy;

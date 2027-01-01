@@ -28,7 +28,7 @@ final class GradientPreviewTests: XCTestCase {
         XCTAssertEqual(digest(LoomWallpaperGradient.preview(size: CGSize(width: 7, height: 13), colors: Array(wallpaper.prefix(3)))), "7x13 714b6f3fb61dbd59")
     }
 
-    func testFlippedPreviewReversesRowsAndCachesBothOrientations() throws {
+    func testFlippedPreviewReversesRows() throws {
         let colors: [CGColor] = [.red, .green, .blue, .yellow]
         let size = CGSize(width: 7, height: 13)
         let original = LoomWallpaperGradient.preview(size: size, colors: colors)
@@ -42,7 +42,5 @@ final class GradientPreviewTests: XCTestCase {
             let opposite = (original.height - row - 1) * stride
             XCTAssertEqual(a[start ..< start + stride], b[opposite ..< opposite + stride])
         }
-        XCTAssertTrue(original === LoomWallpaperGradient.preview(size: size, colors: colors))
-        XCTAssertTrue(flipped === LoomWallpaperGradient.preview(size: size, colors: colors, flipVertical: true))
     }
 }

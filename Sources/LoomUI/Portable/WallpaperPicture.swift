@@ -16,6 +16,17 @@ public enum TableBackgroundMode: Equatable {
     }
 }
 
+public enum LoomWallpaperGradient {
+    public static func preview(size: CGSize, colors: [LoomColor], flipVertical: Bool = false) -> LoomPixelImage {
+        let (width, height) = LoomRuntimeLimits.bitmap(width: max(1, size.width), height: max(1, size.height), scale: 1, rounding: .towardZero) ?? (1, 1)
+        let inks = colors.prefix(4).map { $0.srgbComponents ?? .zero }
+        let rowBytes = LoomBitmapPlan.rowBytes(width)
+        var pixels = [UInt8](repeating: 0, count: rowBytes * height)
+        LoomPixelEffect.mesh.draw(&pixels, width: width, height: height, rowBytes: rowBytes, [flipVertical ? 1 : 0] + inks.flatMap { [$0.x, $0.y, $0.z].map { CGFloat($0) } })
+        return LoomBitmap.image(pixels, width: width, height: height, bytesPerRow: rowBytes, space: LoomRasterSpace.sRGB)!
+    }
+}
+
 public extension LoomPictureDrawing {
     mutating func drawBackground(_ mode: TableBackgroundMode, isDark: Bool, bubbled: Bool) {
         switch mode {

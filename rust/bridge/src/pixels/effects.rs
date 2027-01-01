@@ -1,4 +1,5 @@
 use loom_pixels::{Page, box_blur, draw};
+use loom_runtime::display::Pixels;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
@@ -10,6 +11,7 @@ mod tests;
 pub(super) const IMAGE: f64 = 2.;
 pub(super) const SHADOW: f64 = 3.;
 pub(super) const BLOCK: f64 = 4.;
+pub(super) const MESH: f64 = 8.;
 
 pub(super) fn apply(page: &Page, program: &[f64], pixels: &mut [u8]) -> Option<()> {
     let Page {
@@ -62,6 +64,15 @@ pub(super) fn apply(page: &Page, program: &[f64], pixels: &mut [u8]) -> Option<(
             paint(pixels, drop, false);
             box_blur(pixels, width, height, bytes_per_row, kernel as usize, 3);
             paint(pixels, 0., true);
+        }
+        [MESH, flip, ref inks @ ..] if (flip == 0. || flip == 1.) && inks.len() <= 12 => {
+            let (inks, []) = inks.as_chunks::<3>() else { return None };
+            let stops: Vec<_> = Pixels::phase(0)
+                .into_iter()
+                .zip(inks)
+                .map(|([x, y], ink)| ([x as f32, (1. - y) as f32], ink.map(|part| part.clamp(0., 1.) as f32)))
+                .collect();
+            Pixels::gradient(pixels, [width, height], bytes_per_row, &stops, false, flip == 1.);
         }
         _ => return None,
     }

@@ -101,17 +101,6 @@ final class CacheTests: XCTestCase {
         XCTAssertEqual(cache.bytes, one)
     }
 
-    func testPurgeReleasesCachedAnimationImages() throws {
-        let colors: [[Float]] = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0]]
-        func still() throws -> CGImage { try XCTUnwrap(LoomWallpaperGradient.still(size: CGSize(width: 16, height: 12), colors: colors)) }
-        let first = try still()
-        XCTAssertTrue(first === (try still()))
-        LoomCaches.purge()
-        let rebuilt = try still()
-        XCTAssertFalse(first === rebuilt)
-        XCTAssertEqual(first.dataProvider?.data as Data?, rebuilt.dataProvider?.data as Data?)
-    }
-
     func testPurgeClearsPlaceholderImages() {
         ImageLayer.placeholders.removeAll()
         defer { ImageLayer.placeholders.removeAll() }

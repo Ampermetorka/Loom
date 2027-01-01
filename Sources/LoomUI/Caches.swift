@@ -19,7 +19,6 @@ public enum LoomCaches {
         LoomImagePipeline.purge()
         LoomVectorRender.cache.removeAll()
         LoomIconRaster.shared.removeAll()
-        LoomWallpaperGradient.purgeImages()
         LoomShaderSurfacePool.shared.removeAll()
         LoomUserPrelude.purgeRetained()
     }

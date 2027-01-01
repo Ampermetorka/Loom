@@ -158,6 +158,53 @@ fn swirl_colors() -> [[f32; 3]; 4] {
 }
 
 #[test]
+fn every_phase_places_two_three_and_four_colors() {
+    const CORNERS: [[[u32; 4]; 8]; 3] = [
+        [
+            [0xfef4c4, 0xbbc9a1, 0xf7efc0, 0xa0b892],
+            [0xf9f1c2, 0xc2cea4, 0xc8d2a7, 0x86a785],
+            [0xf0ebbd, 0xcad3a9, 0x85a784, 0x7fa381],
+            [0xc4cfa6, 0xdddfb3, 0x97b28d, 0xadc099],
+            [0xa0b892, 0xf7efc0, 0xbbc9a1, 0xfef4c4],
+            [0x86a785, 0xc8d2a7, 0xc2cea4, 0xf9f1c2],
+            [0x7fa381, 0x85a784, 0xcad3a9, 0xf0ebbd],
+            [0xadc099, 0x97b28d, 0xdddfb3, 0xc4cfa6],
+        ],
+        [
+            [0x4a7e61, 0x84a582, 0xeeeabb, 0xa0b892],
+            [0x8fab87, 0x6c9575, 0xb6c69e, 0x83a683],
+            [0xc3cea4, 0x42795d, 0x81a482, 0x6a9575],
+            [0xc0cca3, 0x88a784, 0x85a683, 0x40775c],
+            [0xa0b892, 0xeeeabb, 0x84a582, 0x4a7e61],
+            [0x83a683, 0xb6c69e, 0x6c9575, 0x8fab87],
+            [0x6a9575, 0x81a482, 0x42795d, 0xc3cea4],
+            [0x40775c, 0x85a683, 0x88a784, 0xc0cca3],
+        ],
+        [
+            [0x749668, 0xeada7d, 0xeee9b9, 0xa8bc90],
+            [0x92ad87, 0xacb778, 0xbec99a, 0xb7c080],
+            [0xc3cea4, 0x4a7d5e, 0x88a882, 0xccc97a],
+            [0xc1cca2, 0x94ad83, 0xacba81, 0xa0af6d],
+            [0xa8bc90, 0xeee9b9, 0xeada7d, 0x749668],
+            [0xb7c080, 0xbec99a, 0xacb778, 0x92ad87],
+            [0xccc97a, 0x88a882, 0x4a7d5e, 0xc3cea4],
+            [0xa0af6d, 0xacba81, 0x94ad83, 0xc1cca2],
+        ],
+    ];
+    for (count, phases) in (2..).zip(CORNERS) {
+        for (phase, corners) in (0..).zip(phases) {
+            let bytes = gradient_pixels(32, 32, 128, &swirl_colors()[..count], &Pixels::phase(phase), false);
+            for ([x, y], ink) in [[8, 8], [24, 8], [8, 24], [24, 24]].into_iter().zip(corners) {
+                let pixel = &bytes[y * 128 + x * 4..][..4];
+                let [_, red, green, blue] = ink.to_be_bytes();
+                let near = pixel.iter().zip([blue, green, red, 255]).all(|(a, b)| a.abs_diff(b) <= 1);
+                assert!(near, "{count} colors, phase {phase}, {x} {y}: {pixel:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_swirl_copies_its_edge_around_the_shared_pixels() {
     let colors = swirl_colors();
     let (picture, moving) = Pixels::animator()(&colors, 3, 0.5, [240., 120.], Some(0.)).unwrap();

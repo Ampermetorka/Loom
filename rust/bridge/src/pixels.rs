@@ -54,7 +54,7 @@ fn drawn(mut program: &[f64], mut bytes: &[u8], pixels: &mut [u8]) -> Option<()>
         Some(&pack::BGRA | &pack::RGBA | &pack::ALPHA) => {
             return full_page.then(|| pack::write(&page, program, bytes, pixels))?;
         }
-        Some(&effects::IMAGE | &effects::SHADOW | &effects::BLOCK) => {
+        Some(&effects::IMAGE | &effects::SHADOW | &effects::BLOCK | &effects::MESH) => {
             return (full_page && bytes.is_empty()).then(|| effects::apply(&page, program, pixels))?;
         }
         _ => {}

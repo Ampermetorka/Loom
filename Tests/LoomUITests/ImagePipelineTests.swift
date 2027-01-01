@@ -329,16 +329,6 @@ final class ImagePipelineTests: XCTestCase {
         XCTAssertLessThan(alpha(8, 12), 255)
     }
 
-    func testWallpaperImagesAreSharedPerColoursAndSize() {
-        let colors: [[Float]] = [[0.5, 0.6, 0.5], [1, 0.96, 0.77], [0.2, 0.43, 0.33], [0.98, 0.89, 0.49]]
-        let size = CGSize(width: 16, height: 8)
-        let a = LoomWallpaperGradient.still(size: size, colors: colors)
-        XCTAssertTrue(a === LoomWallpaperGradient.still(size: size, colors: colors))
-        XCTAssertFalse(a === LoomWallpaperGradient.still(size: size, colors: colors.reversed()))
-        XCTAssertFalse(a === LoomWallpaperGradient.still(size: CGSize(width: 8, height: 16), colors: colors))
-        XCTAssertEqual(a?.dataProvider?.data as Data?, LoomWallpaperGradient.image(size: size, colors: colors)?.dataProvider?.data as Data?)
-    }
-
     func testPipelineIsReleasedWithPendingLoads() {
         weak var weakPipeline: LoomImagePipeline?
         var request: LoomImageRequest?

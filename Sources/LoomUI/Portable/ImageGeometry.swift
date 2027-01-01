@@ -82,6 +82,7 @@ enum LoomPixelEffect: Double {
     case bgra = 5
     case rgba = 6
     case alpha = 7
+    case mesh = 8
 
     func packed(_ source: [UInt8], width: Int, height: Int, stride: Int) -> [UInt8]? {
         guard LoomBitmapPlan.holds(source.count, width: width, height: height, bytesPerRow: stride) else { return nil }

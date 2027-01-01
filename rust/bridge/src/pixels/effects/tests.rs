@@ -238,3 +238,65 @@ fn picture_corners_match_the_previous_swift_masks() {
     }
     assert_eq!(recorded, 0x39d0a41c8caa1b1c, "recorded legacy Swift pictures");
 }
+
+fn mesh(size: [usize; 2], padding: usize, flip: f64, colors: &[u32]) -> Option<Vec<u8>> {
+    let [width, height] = size;
+    let row = width * 4 + padding;
+    let page = [width, height, row, 0, 0, width, 0, height, 0, 0].map(|value| value as f64);
+    let inks = colors.iter().flat_map(|ink| [16, 8, 0].map(|shift| f64::from(ink >> shift & 255) / 255.));
+    let program: Vec<_> = page.into_iter().chain([MESH, flip]).chain(inks).collect();
+    let mut pixels = vec![0; row * height];
+    crate::pixels::draw(&program, &[], &mut pixels).then_some(pixels)
+}
+
+const WALLPAPER: [u32; 4] = [0x7FA381, 0xFFF5C5, 0x336F55, 0xFBE37D];
+
+#[test]
+fn a_wallpaper_mesh_has_the_same_pixels_each_time_it_is_drawn() {
+    let places = [[0.8, 0.9], [0.35, 0.75], [0.2, 0.1], [0.65, 0.25]];
+    for (size, colors) in [([32, 32], &WALLPAPER[..]), ([50, 30], &[0xDBDDBB, 0x6BA587]), ([7, 13], &WALLPAPER[..3])] {
+        let inks = colors.iter().map(|ink| [16, 8, 0].map(|shift| (f64::from(ink >> shift & 255) / 255.) as f32));
+        let stops: Vec<_> = places.into_iter().zip(inks).collect();
+        let mut expected = vec![0; size[0] * size[1] * 4];
+        Pixels::gradient(&mut expected, size, size[0] * 4, &stops, false, false);
+        for _ in 0..2 {
+            assert_eq!(mesh(size, 0, 0., colors).unwrap(), expected, "{size:?}");
+        }
+    }
+    let first = mesh([16, 8], 0, 0., &WALLPAPER).unwrap();
+    let reversed = [WALLPAPER[3], WALLPAPER[2], WALLPAPER[1], WALLPAPER[0]];
+    assert_ne!(mesh([16, 8], 0, 0., &reversed).unwrap(), first);
+    assert_ne!(mesh([8, 16], 0, 0., &WALLPAPER).unwrap(), first);
+}
+
+#[test]
+fn a_flipped_mesh_reverses_its_rows_and_leaves_the_padding() {
+    let [plain, flipped] = [0., 1.].map(|flip| mesh([7, 13], 36, flip, &WALLPAPER).unwrap());
+    assert_ne!(plain, flipped);
+    assert!(plain.chunks_exact(64).eq(flipped.chunks_exact(64).rev()));
+    assert!(plain.chunks_exact(64).all(|row| row[28..] == [0; 36]));
+}
+
+#[test]
+fn a_mesh_of_equal_colors_is_that_color_and_of_none_is_black() {
+    let near = |pixel: &[u8]| pixel.iter().zip([0x99, 0x66, 0x33, 255]).all(|(&a, b)| a.abs_diff(b) <= 1);
+    assert!(mesh([8, 8], 0, 0., &[0x336699; 4]).unwrap().chunks_exact(4).all(near));
+    assert_eq!(mesh([4, 4], 0, 0., &[]).unwrap(), [0, 0, 0, 255].repeat(16));
+}
+
+#[test]
+fn a_mesh_takes_up_to_four_whole_colors() {
+    let page = bitmap(2, 1, 0);
+    let mut pixels = [9; 8];
+    for program in [
+        [&[MESH, 0.][..], &[1.; 15]].concat(),
+        vec![MESH, 0., 1., 1.],
+        vec![MESH, 2., 1., 1., 1.],
+        vec![MESH],
+    ] {
+        assert_eq!(apply(&page, &program, &mut pixels), None, "{program:?}");
+    }
+    assert_eq!(pixels, [9; 8]);
+    apply(&page, &[&[MESH, 0.][..], &[7., -7., 1.].repeat(4)].concat(), &mut pixels).unwrap();
+    assert!(pixels.as_chunks::<4>().0.iter().all(|&[_, green, red, _]| green == 0 && red >= 254));
+}
