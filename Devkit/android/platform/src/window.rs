@@ -4,7 +4,7 @@ use crate::{
 };
 use gpui::{
     BackdropEffect, BackgroundExecutor, Bounds, Capslock, DevicePixels, DrawOutcome, EffectBuild, EffectState, GpuSpecs, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent, Pixels,
-    PlatformAtlas, PlatformDisplay, PlatformInput, PlatformWindow, Point, RequestFrameOptions, Scene, Size, WindowAppearance, WindowBackgroundAppearance, WindowBounds, WindowCallbacks,
+    PlatformAtlas, PlatformDisplay, PlatformInput, PlatformWindow, Point, RequestFrameOptions, Scene, Size, TextInputConfiguration, WindowAppearance, WindowBackgroundAppearance, WindowBounds, WindowCallbacks,
     WindowInsets, WindowVisibility, px, size,
 };
 use gpui_renderer_wgpu::{GpuContext, WgpuRenderer, WgpuSurfaceConfig};
@@ -598,6 +598,8 @@ impl PlatformWindow for AndroidWindow {
     fn prepare_backdrop_effect(&self, effect: &BackdropEffect) -> (EffectState, Option<EffectBuild>) {
         self.inner.state.borrow().renderer.prepare_backdrop_effect(effect)
     }
+
+    fn set_text_input_configuration(&mut self, _configuration: TextInputConfiguration) {}
 
     fn show_soft_keyboard(&self) {
         self.text_input.borrow().show_again();
