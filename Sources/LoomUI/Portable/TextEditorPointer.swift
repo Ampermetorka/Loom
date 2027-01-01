@@ -9,6 +9,10 @@ enum LoomDragScroll {
         return false
     }
 
+    static func past(_ y: CGFloat, top: CGFloat, bottom: CGFloat) -> CGFloat {
+        !y.isFinite ? 0 : y < min(top, bottom) ? y - min(top, bottom) : max(0, y - max(top, bottom))
+    }
+
     static func keep(_ step: @escaping () -> Void) {
         _ = release
         let next = Timer(fire: Date(timeIntervalSinceNow: 0.05), interval: 0, repeats: false) { _ in step() }

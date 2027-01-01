@@ -4,6 +4,10 @@ package typealias LoomScrollTicket = (page: UInt64, owner: UInt64, number: UInt6
 package typealias LoomScrollDecision = (ticket: LoomScrollTicket, replaced: LoomScrollTicket, target: Double, moveBy: Double, ignore: Bool, join: Bool, accepted: Bool, bottom: Bool)
 package typealias LoomScrollFrame = (offset: Double, goal: Double, displacement: Double, end: Double, delay: Double, active: Bool, landed: Bool, apply: Bool, bottom: Bool)
 
+package extension LoomTiming {
+    var points: Value { let c = LoomTimingCurve(self); return .list([.double(c.x1), .double(c.y1), .double(c.x2), .double(c.y2)]) }
+}
+
 package extension LoomRustSession {
     func ownsScroll(_ scroll: Element) -> Bool {
         guard let id = scroll.scrollInstance else { return false }
@@ -13,7 +17,7 @@ package extension LoomRustSession {
     func scrollOrder(_ scroll: Element, from old: CGFloat, presented: CGFloat, to target: CGFloat, animated: Bool, duration: Double, timing: LoomTiming?, reduced: Bool = false, relative: Bool = false, row: LoomHeldRow? = nil, layer: Bool = false) -> LoomScrollDecision {
         let none: LoomScrollDecision = ((0, 0, 0), (0, 0, 0), 0, 0, false, false, false, false)
         guard let handle, let owner = scroll.scrollInstance, ownsScroll(scroll) else { return none }
-        let curve = timing.map { let c = LoomTimingCurve($0); return Value.list([.double(c.x1), .double(c.y1), .double(c.x2), .double(c.y2)]) } ?? .null
+        let curve = timing?.points ?? .null
         guard var reply = handle.observe([.string("scrollJump"), .int(Int(truncatingIfNeeded: owner)), .double(old), .double(presented), .double(target), .double(scroll.frame.height), .double(scroll.maxScrollOffset), .double(row == nil ? scroll.overscrollY : 0), .double(duration), .bool(animated), .bool(reduced), .bool(relative), .bool(layer), curve, row.map { .list([$0.key, .double($0.offset)]) } ?? .null]),
               let number = reply.integer(8), let replaced = reply.integer(8), let aim = reply.double(), let moveBy = reply.double(), let bits = reply.byte() else { return none }
         return ((number == 0 ? 0 : handle.id, number == 0 ? 0 : owner, number), (replaced == 0 ? 0 : handle.id, replaced == 0 ? 0 : owner, replaced), aim, moveBy, bits & 2 != 0, bits & 4 != 0, bits & 1 != 0, bits & 8 != 0)

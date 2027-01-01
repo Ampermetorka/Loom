@@ -1650,6 +1650,7 @@ impl<'doc> Page<'doc> {
         if !step.is_finite() || self.layout.layout.tree.n(scroll).kind != crate::layout::tree::Kind::Scroll {
             return None;
         }
+        let step = step + self.scroll_landing(id).map_or(0., |(to, _)| to - self.layout.layout.tree.offset(scroll).y);
         self.navigation.cancel(id);
         self.host_changed |= self.layout.scroll_by_key(&self.session, scroll, step, glides);
         if let Some(interaction) = &mut self.interaction {
@@ -1681,6 +1682,12 @@ impl<'doc> Page<'doc> {
 
     pub fn scroll_landing(&self, id: InstanceId) -> Option<(f64, f64)> {
         self.navigation.flight(id).map(|flight| (flight.to, flight.end()))
+    }
+
+    pub fn scroll_room(&self, id: InstanceId) -> Option<(f64, f64, f64)> {
+        let scroll = self.layout.live(id)?;
+        let tree = &self.layout.layout.tree;
+        (tree.n(scroll).kind == Kind::Scroll).then(|| (tree.offset(scroll).y, tree.n(scroll).frame.height, tree.max_offset(scroll)))
     }
 
     pub fn scroll_offsets(&self, id: InstanceId) -> Option<(crate::layout::tree::Point, Option<f64>)> {

@@ -2268,6 +2268,42 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
+    func testBothPagesJumpToARowOnTheirOwnCurveAndAnswerOnce() throws {
+        runFrames()
+        try onBothPages("""
+            state rows = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+            ScrollView { List(spacing: 0) { for r in rows key r { Rect().fill(.accent).frame(height: 50).fillWidth() } } }.fillWidth().fillHeight().id("feed")
+            """) { _, host, choice in
+            var ends: [String] = []
+            func jump(_ name: String, to y: CGFloat, row: Int? = nil, duration: Double = 0.1) {
+                host.jumpRows(in: "feed", to: y, position: row.map { LoomScrollPosition(key: .int($0), offset: 20) }, duration: duration, timing: .named("linear")) { ends.append("\(name) \($0)") }
+                host.updateNow()
+            }
+            func wait(_ count: Int) {
+                let limit = Date(timeIntervalSinceNow: 5)
+                while ends.count < count, Date() < limit { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02)) }
+            }
+            jump("row", to: 0, row: 6)
+            XCTAssertEqual(host.shownScroll(in: "feed")?.jumps, true, choice)
+            wait(1)
+            XCTAssertEqual(host.rowViewport(in: "feed")?.offset, 230, choice)
+            XCTAssertEqual(host.shownScroll(in: "feed")?.jumps, false, choice)
+            jump("first", to: 400, duration: 5)
+            jump("second", to: 300)
+            wait(3)
+            XCTAssertEqual(host.rowViewport(in: "feed")?.offset, 300, choice)
+            jump("still", to: 0, row: 9, duration: 0)
+            XCTAssertEqual(host.rowViewport(in: "feed")?.offset, 380, choice)
+            jump("there", to: 380)
+            jump("stopped", to: 700, duration: 5)
+            host.stopScroll(in: "feed")
+            host.updateNow()
+            wait(6)
+            XCTAssertEqual(ends, ["row true", "first false", "second true", "still true", "there true", "stopped false"], choice)
+            XCTAssertLessThan(host.rowViewport(in: "feed")?.offset ?? 700, 700, choice)
+        }
+    }
+
     func testBothPagesTellEveryScrollThatMovesByItsName() throws {
         runFrames()
         try onBothPages("""
@@ -3965,7 +4001,7 @@ final class MacPageTests: XCTestCase, PageEvents {
             app.startSources()
             host.updateNow()
             let place = host.convert(CGPoint(x: 100, y: 80), to: nil)
-            func turn(_ made: NSEvent) throws -> (offset: CGFloat, glides: Bool, touched: Bool) {
+            func turn(_ made: NSEvent) throws -> (offset: CGFloat, glides: Bool, touched: Bool, rest: CGFloat, jumps: Bool) {
                 let event = try XCTUnwrap(made.cgEvent)
                 event.location = CGPoint(x: place.x, y: CGDisplayBounds(CGMainDisplayID()).height - place.y)
                 host.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: event)))

@@ -402,6 +402,9 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         let (moves, jumped) = live.page.advance_host_scrolls(&mut live.metrics, time, reduces_motion, owner).ok()?;
         return Some(vec![u8::from(moves), u8::from(jumped)]);
     }
+    if let [Input::Text("scrollFlight"), Input::Int(owner), Input::List(jump)] = *request {
+        return super::navigation::fly(id, &mut live.page, loom_runtime::identity::InstanceId(owner as u64), jump);
+    }
     if let [Input::Text("scrollFlight"), Input::Int(owner), ref rest @ ..] = *request {
         let id = loom_runtime::identity::InstanceId(owner as u64);
         match rest {
@@ -1075,6 +1078,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         [Input::Text("mediaInside"), target] => {
             let at = match target {
                 Input::Text(name) => page.named_instance(name)?,
+                Input::Int(identity) => page.snapshot().ok()?.layout.mounted_instance(loom_runtime::identity::InstanceId(identity as u64))?,
                 Input::List([Input::Int(node), Input::Int(ordinal)]) => resolve(page, *node, *ordinal)?,
                 _ => return None,
             };
@@ -2965,10 +2969,12 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let tree = &snapshot.layout.layout.tree;
             if !matches!(tree.n(e).kind, loom_runtime::layout::tree::Kind::Scroll | loom_runtime::layout::tree::Kind::HScroll) { return None }
             let (offset, content, size) = (tree.offset(e), tree.content(e), tree.n(e).frame);
-            let [top, bottom] = tree.scroll(e).map_or([0.; 2], |s| [s.inset_top, s.inset_bottom]);
-            w.u64(snapshot.session.instances().get(at as usize)?.identity.0)?;
-            w.floats(&[offset.x, offset.y, content.width, content.height, size.width, size.height, top, bottom])?;
-            if let Some(goal) = snapshot.layout.scroll_goal(e) { w.floats(&[goal])?; }
+            let [top, bottom, lead] = tree.scroll(e).map_or([0.; 3], |s| [s.inset_top, s.inset_bottom, s.lead]);
+            let id = snapshot.session.instances().get(at as usize)?.identity;
+            w.u64(id.0)?;
+            w.floats(&[offset.x, offset.y, content.width, content.height, size.width, size.height, top, bottom, lead])?;
+            let goal = snapshot.layout.scroll_goal(e);
+            if let Some(goal) = goal.or_else(|| Some(page.scroll_landing(id)?.0)) { w.floats(&[goal])?; }
         }
         [Input::Text("heldRow"), target, slide] => {
             let at = match target {
@@ -4922,6 +4928,8 @@ ScrollView {
         let layer = named("inside");
         let address = layer[8..].chunks_exact(4).map(|v| Input::Int(i64::from(u32::from_le_bytes(v.try_into().unwrap())))).collect::<Vec<_>>();
         assert_eq!(query(id, &[Input::Text("mediaInside"), Input::List(&address)]).unwrap(), slots("row"));
+        let row = i64::from_le_bytes(named("row")[..8].try_into().unwrap());
+        assert_eq!(query(id, &[Input::Text("mediaInside"), Input::Int(row)]).unwrap(), slots("row"));
         assert!(crate::free(id));
     }
 

@@ -212,9 +212,7 @@ public extension LoomView {
         LoomDragScroll.timer = nil
         guard window != nil, isRendered(element), element.maxScrollOffset > 0 else { return }
         let y = convert(event.locationInWindow, from: nil).y, frame = rect(of: element), bars = element.styleScrollerInsets ?? (scrollerInsets.top, scrollerInsets.bottom)
-        let top = frame.minY + max(element.contentInsetTop, bars.top), bottom = frame.maxY - max(element.contentInsetBottom, bars.bottom)
-        let (start, end) = bottom - top < 0 ? (top + (bottom - top), top) : (top, top + (bottom - top))
-        let past = y.isFinite ? (y < start ? y - start : max(0, y - end)) : 0
+        let past = LoomDragScroll.past(y, top: frame.minY + max(element.contentInsetTop, bars.top), bottom: frame.maxY - max(element.contentInsetBottom, bars.bottom))
         guard past != 0 else { return }
         let before = element.scrollPosition
         scrollByUser(element, by: min(step, max(-step, past)))

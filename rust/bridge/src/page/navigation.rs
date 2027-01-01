@@ -1,5 +1,6 @@
 use super::{frame::Writer, input::number};
 use loom_runtime::{
+    identity::InstanceId,
     layout::navigation::{Order, Ticket},
     page::Page,
     session::Input,
@@ -24,18 +25,8 @@ pub(super) fn query(id: u64, page: &mut Page<'_>, request: &[Input<'_>]) -> Opti
             timing,
             row,
         ] => {
-            let (timed, points) = match timing {
-                Input::Null => (false, [0.; 4]),
-                Input::List([x1, y1, x2, y2]) => {
-                    (true, [number(*x1)?, number(*y1)?, number(*x2)?, number(*y2)?])
-                }
-                _ => return None,
-            };
-            let (row_offset, key) = match row {
-                Input::Null => (0., None),
-                Input::List([key, offset]) => (number(*offset)?, Some(*key)),
-                _ => return None,
-            };
+            let (timed, points) = bezier(timing)?;
+            let (row_offset, key) = held(row)?;
             let order = Order {
                 page: id,
                 owner: owner as u64,
@@ -89,6 +80,54 @@ pub(super) fn query(id: u64, page: &mut Page<'_>, request: &[Input<'_>]) -> Opti
         _ => return None,
     }
     Some(w.0)
+}
+
+fn bezier(timing: Input<'_>) -> Option<(bool, [f64; 4])> {
+    match timing {
+        Input::Null => Some((false, [0.; 4])),
+        Input::List([x1, y1, x2, y2]) => {
+            Some((true, [number(*x1)?, number(*y1)?, number(*x2)?, number(*y2)?]))
+        }
+        _ => None,
+    }
+}
+
+fn held(row: Input<'_>) -> Option<(f64, Option<Input<'_>>)> {
+    match row {
+        Input::Null => Some((0., None)),
+        Input::List([key, offset]) => Some((number(*offset)?, Some(*key))),
+        _ => None,
+    }
+}
+
+pub(super) fn fly(id: u64, page: &mut Page<'_>, owner: InstanceId, jump: &[Input<'_>]) -> Option<Vec<u8>> {
+    let &[target, duration, scale, timing, row] = jump else { return None };
+    let (timed, points) = bezier(timing)?;
+    let (row_offset, key) = held(row)?;
+    let (shown, viewport, limit) = page.scroll_room(owner)?;
+    let order = Order {
+        page: id,
+        owner: owner.0,
+        old: shown,
+        presented: shown,
+        target: number(target)?,
+        viewport,
+        limit,
+        row_offset,
+        duration: number(duration)?,
+        points,
+        timed,
+        animated: true,
+        ..Default::default()
+    };
+    let decision = page.request_navigation(order, key);
+    if !decision.accepted {
+        return None;
+    }
+    if decision.ticket.number != 0 && !decision.join {
+        page.place_navigation(decision.ticket, shown, decision.target, limit, number(scale)?, 0.);
+    }
+    Some(vec![u8::from(decision.ticket.number != 0)])
 }
 
 #[cfg(test)]
@@ -744,6 +783,60 @@ mod tests {
             }
             assert!(crate::free(stage.id));
         }
+    }
+
+    fn jump(stage: &Stage, target: f64, row: Option<(Input<'_>, f64)>) -> Option<Vec<u8>> {
+        let line = [0., 0., 1., 1.].map(Input::Double);
+        let held = row.map(|(key, offset)| [key, Input::Double(offset)]);
+        let held = held.as_ref().map_or(Input::Null, |row| Input::List(row));
+        let order = [Input::Double(target), Input::Double(0.4), Input::Double(1.), Input::List(&line), held];
+        let owner = Input::Int(stage.identity("list") as i64);
+        crate::page::queries::query(stage.id, &[Input::Text("scrollFlight"), owner, Input::List(&order)])
+    }
+
+    fn goal(stage: &Stage) -> Option<f64> {
+        let view = crate::page::queries::query(stage.id, &[Input::Text("scrollView"), Input::Text("list")]).unwrap();
+        view.get(80..88).map(|goal| f64::from_le_bytes(goal.try_into().unwrap()))
+    }
+
+    #[test]
+    fn a_page_that_draws_itself_jumps_on_the_curve_it_is_given_and_tells_where_it_goes() {
+        let (mut stage, _) = list();
+        assert_eq!(goal(&stage), None);
+        assert_eq!(jump(&stage, 300., None), Some(vec![1]));
+        assert_eq!((goal(&stage), stage.offset("list")), (Some(300.), 100.));
+        frame(&mut stage, 5.);
+        frame(&mut stage, 5.1);
+        near(stage.offset("list"), 150.);
+        assert_eq!(frame(&mut stage, 5.41).len(), 1);
+        assert_eq!((goal(&stage), stage.offset("list")), (None, 300.));
+        assert_eq!(jump(&stage, 300., None), Some(vec![0]));
+    }
+
+    #[test]
+    fn a_jump_to_a_row_follows_the_row_when_rows_come_in_above_it() {
+        let mut stage = rows("ScrollView");
+        stage.size = [420., 400.];
+        stage.draw(1., &[]);
+        assert_eq!(jump(&stage, 0., Some((Input::Int(12), 30.))), Some(vec![1]));
+        assert_eq!(goal(&stage), Some(450.));
+        frame(&mut stage, 2.);
+        let more: Vec<_> = (100..103).chain(0..30).collect();
+        stage.draw(2.2, &[("rows", Input::List(&numbers(more)))]);
+        frame(&mut stage, 2.5);
+        assert_eq!((goal(&stage), stage.offset("list")), (None, 570.));
+        assert_eq!(jump(&stage, 0., Some((Input::Int(999), 0.))), None);
+    }
+
+    #[test]
+    fn a_key_step_during_a_jump_goes_on_from_its_destination() {
+        let (mut stage, _) = list();
+        jump(&stage, 300., None).unwrap();
+        frame(&mut stage, 5.);
+        frame(&mut stage, 5.1);
+        let owner = Input::Int(stage.identity("list") as i64);
+        crate::page::queries::query(stage.id, &[Input::Text("scrollFlight"), owner, Input::Double(40.), Input::Bool(true)]).unwrap();
+        assert_eq!(goal(&stage), Some(340.));
     }
 
     #[test]
