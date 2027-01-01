@@ -40,7 +40,7 @@ import LoomCore
 
 extension LoomReloadState {
     func hold(in view: LoomView, updateImmediately: Bool) {
-        if let row { view.setScrollPosition(LoomView.LoomScrollPosition(key: row.key, offset: row.offset), updateImmediately: updateImmediately) }
+        if let row { view.setScrollPosition(LoomScrollPosition(key: row.key, offset: row.offset), updateImmediately: updateImmediately) }
     }
 
     func restore(in view: LoomView) {

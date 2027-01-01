@@ -1934,6 +1934,33 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
+    func testAValueSetWhileTheHostLaysOutIsPlacedAtOnce() throws {
+        let document = try LoomCompiler.compile("""
+            state strip = false
+            VStack(spacing: 0) {
+                ZStack {}.fillWidth().grow(1).id("content")
+                if strip { ZStack {}.fillWidth().frame(height: 30).id("strip") }
+            }.fillWidth().fillHeight()
+            """)
+        for choice in ["off", "strip"] {
+            let app = LoomApplicationPage(id: "strip", document: document, context: context(.light, choice), initialState: [:], frame: CGRect(x: 0, y: 0, width: 80, height: 120), trust: .app)
+            let host = try XCTUnwrap(app.platformView)
+            XCTAssertEqual(app.view == nil, choice != "off")
+            defer { app.page?.close() }
+            app.startSources()
+            host.updateNow()
+            var seen: [CGRect?] = []
+            host.onHostLayout = { [weak host] in
+                host?.set("strip", .bool(true))
+                host?.updateNow()
+                seen = [host?.pageRect(id: "content"), host?.pageRect(id: "strip")]
+            }
+            host.needsLayout = true
+            host.layoutSubtreeIfNeeded()
+            XCTAssertEqual(seen, [CGRect(x: 0, y: 0, width: 80, height: 90), CGRect(x: 0, y: 90, width: 80, height: 30)], choice)
+        }
+    }
+
     func testAReleasedNativeIsNotMadeAgain() throws {
         final class Box: LoomNativeControl {
             let view = NSView()

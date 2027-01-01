@@ -29,7 +29,7 @@ extension LoomHeldRow {
 }
 
 public extension LoomPageView {
-    func rowPosition(in scope: String) -> LoomView.LoomScrollPosition? {
+    func rowPosition(in scope: String) -> LoomScrollPosition? {
         if let view = self as? LoomView { return view.scrollPosition(id: scope) }
         guard let page = rowSession?.handle, var reply = page.observe([.string("heldRow"), .string(scope), .double(0)]),
               let offset = reply.double(), let key = reply.value() else { return nil }
@@ -82,7 +82,7 @@ public extension LoomPageView {
         }
     }
 
-    func holdRows(in scope: String, at position: LoomView.LoomScrollPosition?, once: Bool = false, updatesNow: Bool = true) {
+    func holdRows(in scope: String, at position: LoomScrollPosition?, once: Bool = false, updatesNow: Bool = true) {
         if let view = self as? LoomView {
             if once, let position, let scroll = view.scrollElement(id: scope) { view.anchorNextUpdate(position, in: scroll) }
             else { _ = view.setScrollPosition(position, inScrollWithID: scope, updateImmediately: updatesNow) }
@@ -133,7 +133,7 @@ public extension LoomPageView {
         updateNow()
     }
 
-    func updateRows(in scope: String, holding position: LoomView.LoomScrollPosition?, keepingOffset: Bool, animated: Bool) {
+    func updateRows(in scope: String, holding position: LoomScrollPosition?, keepingOffset: Bool, animated: Bool) {
         let duration = structuralAnimation
         if !animated { structuralAnimation = 0 }
         defer { structuralAnimation = duration }
@@ -155,13 +155,15 @@ public extension LoomPageView {
     }
 }
 
+public struct LoomScrollPosition: Equatable {
+    public var key: Value
+    public var offset: CGFloat
+    public init(key: Value, offset: CGFloat) { (self.key, self.offset) = (key, offset) }
+    var row: LoomHeldRow { LoomHeldRow(key: key, offset: offset) }
+}
+
 public extension LoomView {
-    struct LoomScrollPosition: Equatable {
-        public var key: Value
-        public var offset: CGFloat
-        public init(key: Value, offset: CGFloat) { (self.key, self.offset) = (key, offset) }
-        var row: LoomHeldRow { LoomHeldRow(key: key, offset: offset) }
-    }
+    typealias LoomScrollPosition = LoomUI.LoomScrollPosition
     func scrollElement(id: String) -> Element? { scrollIndex.scroll(id: id, in: runtime, committed: committed) }
     func scrollPosition() -> LoomScrollPosition? { firstScroll().flatMap { scrollPosition(of: $0) } }
     func scrollPosition(id: String) -> LoomScrollPosition? { scrollElement(id: id).flatMap { scrollPosition(of: $0) } }

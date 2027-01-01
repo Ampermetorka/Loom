@@ -2595,12 +2595,12 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
     }
 
     private var pinTable: (scroll: Int, rows: LoomPinRows)?
-    func heldPosition(_ scroll: Element) -> LoomView.LoomScrollPosition? {
+    func heldPosition(_ scroll: Element) -> LoomScrollPosition? {
         flushPendingSync()
         guard let p = places.first(where: { $0.element === scroll }), var r = observe([.string("heldRow"), .int(p.instance), .double(slid == p.instance ? shown : 0)]), let offset = r.double(), let key = r.value() else { return nil }
         return .init(key: key, offset: offset)
     }
-    func holdPosition(_ position: LoomView.LoomScrollPosition?, _ scroll: Element?, _ update: Bool, _ once: Bool) {
+    func holdPosition(_ position: LoomScrollPosition?, _ scroll: Element?, _ update: Bool, _ once: Bool) {
         let instance = scroll.flatMap { e in places.first { $0.element === e }?.instance }; guard scroll == nil || instance != nil else { return }
         let args = position.map { [$0.key, Value.double($0.offset), .bool(once)] } ?? []
         if position == nil, let scroll { view.layerScroll?.release(scroll) }

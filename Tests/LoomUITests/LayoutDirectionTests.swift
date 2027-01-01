@@ -2,6 +2,7 @@ import AppKit
 import XCTest
 @testable import LoomCompiler
 @testable import LoomCore
+import LoomNavigation
 @_spi(LoomTools) @testable import LoomUI
 
 final class LayoutDirectionTests: LoomUITestCase {
@@ -32,6 +33,22 @@ final class LayoutDirectionTests: LoomUITestCase {
         Spacer()
     }
     """
+
+    func testTheStageTurnsBothKindsOfPages() throws {
+        let direct = LoomApplicationPage(id: "turn", document: try LoomCompiler.compile(row, trust: .app), context: LoomUIContext(theme: .light, localize: { $0 }),
+                                         initialState: [:], frame: CGRect(x: 0, y: 0, width: 100, height: 60), trust: .app)
+        direct.startSources()
+        let pages: [any LoomPageView] = [direct.platformView, try view(row, rtl: false)]
+        XCTAssertFalse(pages[0] is LoomView)
+        for (rightToLeft, x) in [(true, 74), (false, 6)] as [(Bool, CGFloat)] {
+            LoomNavigationStage.turnPages(rightToLeft: rightToLeft)
+            XCTAssertEqual(LoomNavigationStage.rightToLeft, rightToLeft)
+            for page in pages {
+                page.updateNow()
+                XCTAssertEqual(page.pageRect(id: "a")?.minX, x)
+            }
+        }
+    }
 
     func testTextAlignsToTheTrailingEdgeAndNaturalTextKeepsItsDirection() throws {
         let source = """

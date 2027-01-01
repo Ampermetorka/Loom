@@ -3,7 +3,7 @@ import Foundation
 @_spi(LoomTools) import LoomUI
 
 final class LoomRecording {
-    fileprivate let trace: LoomRecordingTrace<LoomView.LoomScrollPosition>
+    fileprivate let trace: LoomRecordingTrace<LoomScrollPosition>
     private let registry: LoomLibraries
     private let trust: LoomTrust
     private let context: LoomUIContext
@@ -43,7 +43,7 @@ final class LoomRecording {
         }
         let scroll = view.scrollPosition()
         trace.capture(size: view.bounds.size, slots: view.runtime.slots, scroll: scroll, scrollKey: scroll?.key,
-                      rows: view.agentTree(limit: LoomRecordingTrace<LoomView.LoomScrollPosition>.snapshotRowLimit))
+                      rows: view.agentTree(limit: LoomRecordingTrace<LoomScrollPosition>.snapshotRowLimit))
     }
 
     func detach(discard: Bool = false) {
@@ -67,8 +67,8 @@ final class LoomRecording {
                                  diagnostics: nil, recordCalls: false, trust: trust, trace: start, onFrame: capture)
     }
 
-    fileprivate func replayFrame(_ frame: LoomRecordingTrace<LoomView.LoomScrollPosition>.Frame, state: [String: Value], element: String?) -> (snapshotRows: [[String: Any]], detailTree: [[String: Any]]) {
-        typealias Trace = LoomRecordingTrace<LoomView.LoomScrollPosition>
+    fileprivate func replayFrame(_ frame: LoomRecordingTrace<LoomScrollPosition>.Frame, state: [String: Value], element: String?) -> (snapshotRows: [[String: Any]], detailTree: [[String: Any]]) {
+        typealias Trace = LoomRecordingTrace<LoomScrollPosition>
         let document = trace.document
         let mocks = LoomMockSession(recordCalls: false), strings = scenario.strings, baseLocalize = context.localize
         var sandbox = context

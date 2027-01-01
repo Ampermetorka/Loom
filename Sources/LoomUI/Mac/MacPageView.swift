@@ -22,7 +22,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     package var rigidListRows = false { didSet { if rigidListRows != oldValue { configureRowMoves() } } }
     package var listMoveBackdrop: String? { didSet { if listMoveBackdrop != oldValue { configureRowMoves() } } }
     private func configureRowMoves() { _ = session.request([.string("rowMoves"), .int(rigidListRows ? 4 : 0), listMoveBackdrop.map { .string($0) } ?? .null]) }
-    private var opened = false, presenting = false, asked = false
+    private var opened = false, presenting = false, placing = false, asked = false
     package override var needsLayout: Bool {
         get { super.needsLayout }
         set { super.needsLayout = newValue; if newValue, presenting { asked = true } }
@@ -538,7 +538,9 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         }
         guardTyping()
         if !secretInputs.isEmpty { followSecretFields() }
+        placing = true
         onHostLayout?()
+        placing = false
         guard asked else { return }
         asked = false
         DispatchQueue.main.async { [weak self] in self?.needsLayout = true }
@@ -565,6 +567,12 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     package func loomFrames(maxFps: Double, _ tick: @escaping (Double) -> Void) -> () -> Void { frameClock.add(maxFps: maxFps, untrusted: trust == .untrusted, tick) }
     package var hasPendingUpdate: Bool { needsLayout || session.hasPendingChanges }
     package func updateNow() {
+        if placing {
+            guard asked || session.hasPendingChanges else { return }
+            asked = false
+            present()
+            return
+        }
         if session.hasPendingChanges { needsLayout = true }
         if needsLayout { layoutSubtreeIfNeeded() }
     }

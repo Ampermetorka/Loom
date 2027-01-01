@@ -16,10 +16,6 @@ public extension LoomView {
         get { runtime.defaultAwaitTimeout }
         set { runtime.defaultAwaitTimeout = newValue }
     }
-    func inheritEnvironment(from source: LoomView) {
-        runtime.environment = source.pageEnvironment
-        runtime.refreshEnvironment()
-    }
     func stopSources() { pageSession.stopSources() }
     func cancelScheduledActions() { pageSession.cancelScheduledActions() }
     func animateNextUpdate(_ duration: Double, curve: LoomCurve?) { runtime.animateNextFlush(duration, curve: curve) }
