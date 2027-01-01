@@ -1,4 +1,4 @@
-use loom_strings::{canonical, characters};
+use loom_strings::{canonical, characters, is_emoji};
 use loom_text_tools::{Kind, WordPart, kind, without_spaces};
 use std::ops::Range;
 
@@ -101,6 +101,18 @@ fn word(text: &str, at: usize, utf16: bool) -> Option<Range<usize>> {
         let mut c = scalars.next()?;
         let part = classify(text, c);
         let cluster = end;
+        if text.len() > 1 && !c.is_alphanumeric() && is_emoji(text) {
+            if inside {
+                return Some(start..end);
+            }
+            end += if utf16 { text.encode_utf16().count() } else { text.len() };
+            if at < end {
+                return Some(cluster..end);
+            }
+            start = end;
+            previous = Some(part);
+            continue;
+        }
         loop {
             let next = if utf16 {
                 end + c.len_utf16()
@@ -227,11 +239,40 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_double_click_keeps_words_separate_from_adjacent_emoji() {
+        for (before, emoji, after) in [
+            ("Спасибо", "👍🏽", "тебе"),
+            ("Thanks", "👨‍👩‍👧‍👦", "everyone"),
+            ("אבג", "🇮🇱", "123"),
+            ("ok", "❤️", "yes"),
+        ] {
+            let text = format!("{before}{emoji}{after}");
+            for utf16 in [false, true] {
+                let size = |text: &str| if utf16 { text.encode_utf16().count() } else { text.len() };
+                let start = size(before);
+                let end = start + size(emoji);
+                for (at, expected) in [
+                    (0, 0..start),
+                    (start, start..end),
+                    (end - 1, start..end),
+                    (end, end..size(&text)),
+                ] {
+                    assert_eq!(
+                        dictionary_word(&text, at, utf16, |_| vec![]),
+                        Some(expected),
+                        "{text} at {at}, UTF-16: {utf16}",
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn double_click_stops_at_joiners_and_copies_whole_characters_on_desktop() {
         for (text, left, right, units_left, units_right) in [
-            ("work👨‍💻home", "work👨‍💻", "👨‍💻home", 0..6, 7..13),
+            ("work👨‍💻home", "work", "home", 0..4, 9..13),
             ("می\u{200c}روم", "می\u{200c}", "روم", 0..2, 3..6),
-            ("abc❤️def", "abc", "❤️def", 0..3, 4..8),
+            ("abc❤️def", "abc", "def", 0..3, 5..8),
         ] {
             let selected = |at| copy(text, word(text, at, false).unwrap(), false).unwrap();
             assert_eq!(selected(0), left);
@@ -278,7 +319,8 @@ mod tests {
         }
         assert_eq!(word("one,two", 3, false), Some(3..4));
         assert_eq!(word("1,234.5", 1, false), Some(0..7));
-        assert_eq!(word(" x🙂y\u{fffd} ", 3, false), Some(1..10));
+        assert_eq!(word(" x🙂y\u{fffd} ", 3, false), Some(2..6));
+        assert_eq!(word(" x🙂y\u{fffd} ", 6, false), Some(6..10));
         assert_eq!(paragraph(text, 8, true), 9..9);
         assert_eq!(copy(text, 9..11, true), Some("🙂"));
         assert_eq!(copy(text, 9..10, true), None);
