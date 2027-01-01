@@ -263,6 +263,31 @@ A swipe that starts farther in pages the `Pager`; while a row with `edge` is ope
 
 `tooltip("Full name.pdf")` (alias `help`): the system help tag shown after the hover delay.
 
+A hint the page draws itself stands at its control with `tooltip(at:, place:)`. It goes on the hint, not on the control:
+
+```loom
+state hint = false
+state place = ["shown": false, "side": "above", "tail": 0, "x": 0, "y": 0]
+ZStack(alignment: .topLeading) {
+    Button("Record") { hint = true }.id("record").offset(x: 20, y: 90)
+    if hint {
+        Text("Hold to record").padding(h: 10, v: 6).background(.card).cornerRadius(8)
+            .tooltip(at: "record", side: .above, gap: 6, edge: 10, place: $place)
+            .offset(x: place.x, y: place.y)
+            .opacity(place.shown ? 1 : 0)
+            .onTap { hint = false }
+            .id("hint")
+    }
+}.fillWidth().fillHeight()
+```
+
+- `at:` is the control's id, or a rect `["x": x, "y": y, "width": w, "height": h]` in the page's points.
+- `side:` is `.above` (the default), `.below`, `.leading` or `.trailing`, or the same name as a string. When the hint doesn't fit there with its `gap:` and the other side has more room, it changes sides. `edge:` is the least space it keeps to the edges of the page.
+- `place:` is a slot that gets `["shown": bool, "side": name, "tail": n, "x": n, "y": n]` after every layout. `x` and `y` are for the hint's own `.offset`, also in a right-to-left interface.
+- `tail` is how far the control's middle lies from the hint's middle, to the right (or down for `.leading` and `.trailing`), so a tail still shows the control when the edge pushes the hint aside. `point:` names another point of the page than the control's middle, as the pointer's `rootX`.
+- The place follows the control when it moves, the page scrolls, the window changes its size or the hint gets a new text. `shown` is false when the control is gone, hidden or scrolled out of sight.
+- When it opens and closes is the page's own: an action sets a slot, `after(3) { hint = false }` gives it a time.
+
 ### haptic
 
 `import haptic`, then call it from an action. `haptic.tap(kind)` plays one Force Touch trackpad tap: `"generic"` (the default), `"alignment"` (a snap into place) or `"levelChange"` (a step to a new level, the strongest).

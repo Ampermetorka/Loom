@@ -4973,6 +4973,8 @@ VStack(spacing: 0) {
 }
 
 #[cfg(test)]
+mod hint_tests;
+#[cfg(test)]
 mod hit_tests;
 
 #[cfg(test)]

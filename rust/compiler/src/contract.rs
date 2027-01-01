@@ -102,6 +102,7 @@ pub(crate) struct Notes {
     pub handler: Vec<Option<LoomType>>,
     pub handlers: Vec<Vec<LoomType>>,
     pub modules: Vec<(String, Location)>,
+    pub placed: Vec<i32>,
 }
 
 impl Notes {
@@ -138,6 +139,7 @@ impl Contract {
                 _ => None,
             }));
         }
+        changed.extend(&notes.placed);
         changed.extend(document.sources.iter().map(|s| s.slot));
         let states = file
             .state

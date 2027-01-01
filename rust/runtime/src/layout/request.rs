@@ -198,7 +198,8 @@ impl PageLayout {
 
     fn found_move(&self, a: u32, text: Option<u32>) -> Option<[f64; 2]> {
         let mut shift = [0.; 2];
-        if let Some(p) = self.poses.get(&a) {
+        if self.poses.contains_key(&a) {
+            let p = self.pose(a);
             if p.rotation != 0. || p.scale != [1., 1., 1.] || p.flips {
                 return None;
             }

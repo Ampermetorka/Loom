@@ -627,6 +627,46 @@ impl Codegen<'_> {
                 props.push(Prop::new(PropKey::ScrollPath, self.prop_value(&Ast::Record(fields), scope)?));
                 return Ok(());
             }
+            "tooltip" if m.args.iter().any(|a| a.label.as_deref() != Some("text") && a.label.is_some()) => {
+                let usage = "tooltip takes a text, or place: $slot and at: with side:, gap:, edge: and point:";
+                let mut fields = Vec::new();
+                for a in &m.args {
+                    let loc = a.loc.or(Some(m.loc));
+                    let (Some(label @ ("place" | "at" | "side" | "gap" | "edge" | "point")), ArgValue::Expr(value)) =
+                        (a.label.as_deref(), &a.value)
+                    else {
+                        return Err(error(usage, loc));
+                    };
+                    let value = match (label, value) {
+                        ("place", e) => {
+                            let PropValue::Constant(slot) = self.slot_target(e, usage, m.loc, scope)? else {
+                                return Err(error(usage, loc));
+                            };
+                            if let (Some(notes), Value::Int(slot)) = (&mut self.notes, &slot) {
+                                notes.placed.push(*slot as i32);
+                            }
+                            Ast::Literal(slot)
+                        }
+                        ("side", Ast::EnumCase(side))
+                            if !matches!(side.as_str(), "above" | "below" | "leading" | "trailing") =>
+                        {
+                            return Err(error("tooltip side: is one of .above, .below, .leading, .trailing", loc));
+                        }
+                        ("side", Ast::EnumCase(side)) => Ast::Literal(Value::string(side)),
+                        _ => value.clone(),
+                    };
+                    let name = if label == "place" { "slot" } else { label };
+                    if fields.iter().any(|(known, _)| known == name) {
+                        return Err(error(format!("tooltip repeats {label}"), loc));
+                    }
+                    fields.push((name.to_owned(), value));
+                }
+                if !["slot", "at"].iter().all(|required| fields.iter().any(|(label, _)| label == required)) {
+                    return Err(error(usage, Some(m.loc)));
+                }
+                props.push(Prop::new(PropKey::GeometryBinding, self.prop_value(&Ast::Record(fields), scope)?));
+                return Ok(());
+            }
             "symbol" => {
                 let mut fields = Vec::new();
                 for a in &m.args {

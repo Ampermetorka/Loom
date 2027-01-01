@@ -107,6 +107,7 @@ VStack(spacing: 12, alignment: .leading) {
 - The `ZStack` has the button's height, so the open list does not push the views below; `.offset(y: 34)` puts it under the button, and `.zIndex(1)` draws it above the later siblings. Clicks reach it where it is drawn.
 - No ancestor between the list and the page may `clip()` or scroll, or the list is cut at its edge.
   Inside a scroll view, put the list in the page's top-leading `ZStack` and open it at the control from the tap: `.onTap { menu = ["open": true, "x": rootX - x, "y": rootY - y + 34] }` with `.offset(x: menu.x, y: menu.y)`. `.geometry($g)` also gives a view's `rootX`, `rootY`, as laid out (scrolling does not change them).
+- A card that has to keep inside the page, change sides when there is no room or follow a control in a list takes its place from `.tooltip(at: "sound", side: .below, place: $place)` (the `input` topic, tooltip).
 - To close it on a click outside, wrap the page in a `ZStack` and add a clear full-size `Rect` with `.onTap { open = false }` before the list while it is open.
 
 ## Menu at the pointer

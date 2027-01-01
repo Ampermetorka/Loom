@@ -1078,7 +1078,7 @@ impl PageLayout {
             if self.targets.is_empty() {
                 break;
             }
-            if !session.run_appearance_handlers(self)? && !self.publish(session)? {
+            if !session.run_appearance_handlers(self)? && !self.publish(session, viewport)? {
                 break;
             }
             self.show_rows(session, host, viewport)?;

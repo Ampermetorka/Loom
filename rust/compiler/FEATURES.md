@@ -149,6 +149,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | `tapPoint`, `menuPoint` | Supported | Made from `onTap` and `onMenu` blocks that read `x`, `y`, `rootX`, `rootY` or `modifiers`. |
 | `disabled`, `takesFocus`, `tapOnPress`, `yieldsToControls`, `swallowsScroll`, `blocksPaging` | Supported | |
 | `hoverColor`, `pressColor`, `hoverBorder`, `pressBorder`, `pressOpacity`, `pressScale`, `hoverImage`, `pressImage`, `hoverTint`, `pressTint`, `cursor`, `tooltip` | Supported | |
+| `tooltip(at:, side:, gap:, edge:, point:, place:)` | Supported | The place of a hint the page draws at a control: its side, tail and offset. |
 | `onSwipe`, `onScrub`, `onDrop`, `onDropHover`, `dropKinds` | Not yet | |
 | `onAppear`, `onDisappear` | Not yet | Actions when a view comes and goes. |
 | `hitThrough`, `aboveNatives`, `belowNatives` | Not yet | They depend on how each app puts its own controls in a page. |
