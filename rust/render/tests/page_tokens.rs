@@ -138,3 +138,45 @@ fn changing_the_palette_then_the_theme_recolours_the_same_page() {
     paint(&mut page, "nope@", true);
     assert_eq!(fill(&page, "card"), dark.token("card"));
 }
+
+#[test]
+fn document_tokens_override_the_live_page_without_altering_the_host_theme() {
+    let source = r#"meta tokens = ["listGray": "secondary", "highlight": "background@0.25", "accent": "red", "broken": "nope@"]
+VStack(spacing: 0) {
+    Rect().frame(width: 20, height: 20).fill(.listGray).id("gray")
+    Rect().frame(width: 20, height: 20).fill(.highlight).id("highlight")
+    Rect().frame(width: 20, height: 20).fill(.accent).id("accent")
+}"#;
+    let day = Theme::standard(false);
+    let dark = Theme::standard(true);
+    let highlight = |theme: &Theme| {
+        let mut color = theme.token("background");
+        color[3] *= 0.25;
+        color
+    };
+    let mut page = open(source, &[], surface(false));
+    assert_eq!(fill(&page, "gray"), day.token("secondary"));
+    assert_eq!(fill(&page, "highlight"), highlight(&day));
+    assert_eq!(fill(&page, "accent"), day.token("red"));
+    let shown = page.snapshot().unwrap();
+    let host = shown.session.theme(false);
+    assert_eq!(host.resolve_color("listGray"), None);
+    assert_eq!(host.token("accent"), day.token("accent"));
+    assert_eq!(shown.layout.theme.resolve_color("broken"), None);
+
+    page.step(&[], &[], surface(true), &mut Host).unwrap();
+    assert_eq!(fill(&page, "gray"), dark.token("secondary"));
+    assert_eq!(fill(&page, "highlight"), highlight(&dark));
+    assert_eq!(fill(&page, "accent"), dark.token("red"));
+    assert_eq!(page.snapshot().unwrap().session.theme(true).token("accent"), dark.token("accent"));
+}
+
+#[test]
+fn document_token_values_use_the_host_theme_not_the_other_overrides() {
+    let source = r#"meta tokens = ["secondary": "red", "listGray": "secondary"]
+Rect().frame(width: 20, height: 20).fill(.listGray).id("gray")"#;
+    let day = Theme::standard(false);
+    let page = open(source, &[], surface(false));
+    assert_eq!(fill(&page, "gray"), day.token("secondary"));
+    assert_eq!(page.snapshot().unwrap().layout.theme.token("secondary"), day.token("red"));
+}
