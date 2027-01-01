@@ -162,6 +162,7 @@ pub struct ShownShadow {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shown {
     pub frame: Frame,
+    pub grown: f64,
     pub opacity: f64,
     pub turn: Turn,
     pub radii: [f64; 4],
@@ -748,6 +749,10 @@ impl Glide {
         ([x + width / 2., y + height / 2.], [width, height])
     }
 
+    fn grown(&self, keyed: &[Keyed], now: f64) -> f64 {
+        self.frame(keyed, now).1[0] - self.size.value(now).0[0]
+    }
+
     fn radii(&self, keyed: &[Keyed], now: f64) -> [f64; 4] {
         let keyed = self.keyed(keyed, now).and_then(|(keyed, progress)| keyed.playing.value(Channel::CornerRadius, progress));
         keyed.map_or_else(|| self.radii.value(now).values, |radius| [radius.max(0.); 4])
@@ -1174,7 +1179,7 @@ impl ExitSlides {
         for &glide in &self.above[first as usize..last as usize] {
             let glide = &self.glides[glide as usize].1;
             let mut above = glide.since(keyed, since, now);
-            if glide.is_right_to_left { above.by[0] += above.growth[0]; }
+            if glide.is_right_to_left { above.by[0] += glide.grown(keyed, now) - glide.grown(keyed, since); }
             let above = glide.placed(dresses, keyed, above, since, now);
             match &mut slid.turn {
                 Some(turn) => *turn = turn.then(Affine::moved(above.by[0], above.by[1])),
@@ -2699,6 +2704,7 @@ fn play(playing: &Playing, traits: &Traits<'_>, shown: &mut Shown, theme: &Theme
         let Frame { x, y, .. } = shown.frame;
         let (x, across) = held(x, shown.frame.width, width, traits.kept[0]);
         let (y, down) = held(y, shown.frame.height, height, traits.kept[1]);
+        shown.grown = across - shown.frame.width;
         shown.frame = Frame { x, y, width: across, height: down };
     }
     if has_colors && let Some(color) = playing.color(traits.is_shape, progress, theme) {
@@ -3717,6 +3723,7 @@ fn movers_flags_match_motions_and_left_across_lifecycle() {
     let frame = Frame { x: 1.0, y: 2.0, width: 30.0, height: 20.0 };
     let shown = Shown {
         frame,
+        grown: 0.,
         opacity: 1.0,
         turn: Turn::STILL,
         radii: [0.0; 4],
@@ -3818,6 +3825,7 @@ fn aim_in_place_resting_unchanged_fast_path_updates_theme_tones_and_breaks_on_ch
     let base_edge = Tone { ink: Ink::NONE, color: Some([0.4, 0.5, 0.6, 1.0]), has_state: false };
     let base = Shown {
         frame: Frame { x: 10.0, y: 20.0, width: 100.0, height: 40.0 },
+        grown: 0.,
         opacity: 1.0,
         turn: Turn::STILL,
         radii: [4.0; 4],

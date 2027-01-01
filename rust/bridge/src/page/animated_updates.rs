@@ -851,6 +851,54 @@ fn a_flight_and_a_move_of_the_same_view_end_together() {
 }
 
 #[test]
+fn what_a_resized_view_holds_moves_from_right_to_left_as_in_a_mirror() {
+    let picture = |name: &str, width: &str| format!("Image(\"{name}\").frame(width: {width}, height: 10)");
+    let (start, end, wide) = (picture("start", "20"), picture("end", "10"), picture("wide", "on ? 60 : 16"));
+    let card = ".background(\"#0000ff\").id(\"box\")";
+    let slow = ".animation(\"linear\", duration: 1)";
+    for (view, is_asked) in [
+        (format!("HStack(spacing: 4) {{ {start}\nif on {{ {wide} }}\n{end} }}.padding(6){card}"), true),
+        (format!("HStack(spacing: 4) {{ {start}\nif !on {{ {wide} }}\n{end} }}.padding(6){card}"), true),
+        (format!("HStack(spacing: 4) {{ if !on {{ {start} }}\nVStack(alignment: .leading) {{ {end} }}.grow() }}"), true),
+        (format!("VStack(spacing: 0, alignment: .leading) {{ {wide}\n{end} }}{card}"), true),
+        (format!("ZStack(alignment: .trailing) {{ {end} }}.frame(width: on ? 60 : 20){card}"), true),
+        (format!("ZStack(alignment: .leading) {{ {end}{slow} }}.frame(width: on ? 60 : 20){card}{slow}"), false),
+        (format!("ZStack(alignment: .trailing) {{ {end}{slow} }}.frame(width: on ? 60 : 20){card}{slow}"), false),
+    ] {
+        let [plain, turned] = [false, true].map(|right_to_left| {
+            let mut stage = Stage::open(&format!("state on = false\nZStack(alignment: .topLeading) {{ {view} }}.fillWidth().fillHeight()"));
+            stage.right_to_left = right_to_left;
+            stage.draw(0., &[]);
+            stage.draw(0.5, &[]);
+            let before = stage.pictures();
+            if is_asked {
+                stage.animate(Curve::named("linear", 1., 0.));
+            }
+            [1., 1.25, 1.5, 2.].map(|time| {
+                stage.draw(time, if time == 1. { &[("on", Bool(true))] } else { &[] });
+                let mut pictures = stage.pictures();
+                pictures.retain(|name, _| before.contains_key(name));
+                for (name, old) in before.iter().filter(|_| time == 1.) {
+                    near(pictures[name].x, old.x);
+                }
+                for frame in pictures.values_mut().filter(|_| right_to_left) {
+                    frame.x = stage.size[0] - frame.x - frame.width;
+                }
+                pictures
+            })
+        });
+        let stays = plain.last().unwrap();
+        assert!(!stays.is_empty() && stays.keys().eq(turned.last().unwrap().keys()), "{view}");
+        for (plain, turned) in plain.iter().zip(&turned) {
+            for name in stays.keys() {
+                let (plain, turned) = (plain[name], turned[name]);
+                assert!((plain.x - turned.x).abs() < 0.01 && (plain.width - turned.width).abs() < 0.01, "{view} {name}: {plain:?} {turned:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_page_can_close_in_the_middle_of_a_move() {
     let mut stage = Stage::open(r##"
         state on = false

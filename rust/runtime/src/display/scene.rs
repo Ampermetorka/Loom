@@ -2164,6 +2164,7 @@ impl PageLayout {
         });
         Shown {
             frame,
+            grown: 0.,
             opacity: paint.opacity,
             turn: self.turn(e),
             radii: match corners {

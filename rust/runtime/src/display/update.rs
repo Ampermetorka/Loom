@@ -250,8 +250,7 @@ impl PageLayout {
     }
 
     pub(super) fn grown_before_content(&self, e: u32, shown: Option<Frame>) -> f64 {
-        let node = self.layout.tree.n(e);
-        shown.filter(|_| node.has(bit::RTL)).map_or(0., |shown| shown.width - self.layer(e, node.frame).width)
+        shown.filter(|_| self.layout.tree.n(e).has(bit::RTL)).and_then(|_| self.movers.shown(e)).map_or(0., |shown| shown.grown)
     }
 
     pub fn asked_size(&self, e: u32) -> Option<[f64; 2]> {
