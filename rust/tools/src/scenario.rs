@@ -528,7 +528,7 @@ impl Scenarios {
     }
 
     pub(crate) fn error_position<'a>(file: &Path, error: &'a str) -> Option<(u32, Option<u32>, &'a str)> {
-        let named = format!("{}: ", crate::files::readable(&file.to_string_lossy()));
+        let named = format!("{}: ", super::files::readable(&file.to_string_lossy()));
         let message = error.strip_prefix(&named).unwrap_or(error);
         let (position, message) = message.strip_prefix("line ")?.split_once(": ")?;
         let (line, column) = match position.split_once(" column ") {
