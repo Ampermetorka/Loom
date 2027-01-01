@@ -12,8 +12,6 @@ public struct ElementStyle {
     public var borderColor: ColorRef? { element.storedStyle.borderColor }
     public var borderWidth: CGFloat { element.storedStyle.borderWidth }
     public var shadow: CGFloat { element.storedStyle.shadow }
-    public var minValue: Double { element.storedStyle.minValue }
-    public var maxValue: Double { element.storedStyle.maxValue }
     public var placeholder: String { element.storedStyle.placeholder }
     public var columns: Int { element.storedStyle.columns }
     public var onChange: Int32? { element.storedStyle.onChange }
@@ -84,7 +82,6 @@ public struct ElementStyle {
     public var selectWhole: Bool { element.storedStyle.selectWhole }
     public var pressColor: ColorRef? { element.storedStyle.pressColor }
     public var tapOnPress: Bool { element.storedStyle.tapOnPress }
-    public var moveDisabled: Bool { element.storedStyle.moveDisabled }
     public var pressScale: CGFloat { element.storedStyle.pressScale }
     public var hoverColor: ColorRef? { element.storedStyle.hoverColor }
     public var ripple: ColorRef? { element.storedStyle.ripple }

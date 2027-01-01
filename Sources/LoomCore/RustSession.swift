@@ -762,13 +762,11 @@ public final class LoomRustSession {
 
     @discardableResult
     public func writeToggle(_ element: Element, to on: Bool, allowsChange: Bool = true, directInput: Bool = false) -> Bool {
-        switch LoomToggleDrag.write(to: element, side: on, allowsChange: allowsChange) {
-        case let .binding(value): writeBinding(element, .bool(value)); return true
-        case let .change(value):
-            if let a = element.storedStyle.onChange { perform(action: a, on: element, arguments: [.bool(value)], directInput: directInput) }
-            return false
-        case .tap: return true
-        }
+        guard element.kind == .toggle, !element.storedStyle.disabled else { return true }
+        if element.storedStyle.binding != nil { writeBinding(element, .bool(on)); return true }
+        guard allowsChange, let a = element.storedStyle.onChange else { return true }
+        perform(action: a, on: element, arguments: [.bool(on)], directInput: directInput)
+        return false
     }
 
     @discardableResult

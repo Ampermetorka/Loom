@@ -412,8 +412,6 @@ struct RareText: StylePart {
 }
 
 struct RareControl: StylePart {
-    var minValue: Double = 0
-    var maxValue: Double = 1
     var columns: Int = 2
     var onChange: Int32? = nil
     var onDrag: Int32? = nil
@@ -471,7 +469,6 @@ struct RareInteract: StylePart {
     var onLink: Int32? = nil
     var pressColor: ColorRef? = nil
     var tapOnPress: Bool = false
-    var moveDisabled: Bool = false
     var pressScale: CGFloat = 1
     var hoverColor: ColorRef? = nil
     var ripple: ColorRef? = nil
@@ -786,8 +783,6 @@ struct RareLayout: StylePart {
             naturalTextAlignment = name == "natural"
         case .image: image = v.text
         case .value: value = Style.number(v) ?? 0
-        case .minValue: self.minValue = Style.number(v) ?? 0
-        case .maxValue: self.maxValue = Style.number(v) ?? 1
         case .placeholder: self.placeholder = v.text
         case .columns: self.columns = Style.count(key, v)
         case .hidden: hidden = v.isTruthy
@@ -833,7 +828,6 @@ struct RareLayout: StylePart {
         case .disabled: disabled = v.isTruthy
         case .pressColor: self.pressColor = ColorRef(v)
         case .tapOnPress: self.tapOnPress = v.isTruthy
-        case .moveDisabled: self.moveDisabled = v.isTruthy
         case .pressScale: self.pressScale = Style.finite(v) ?? 1
         case .hoverColor: self.hoverColor = ColorRef(v)
         case .ripple: self.ripple = ColorRef(v)
@@ -999,7 +993,7 @@ struct RareLayout: StylePart {
         case .chartType: self.chartType = v.text
         case .chartOptions: self.chartOptions = v
         case .onAppear, .onDisappear, .onFlight, .rowSpacing: break
-        case .minWidth, .minCellWidth, .cellHeight, .blobs, .glassWave, .priority, .justify, .position, .twist, .clockwise, .cancelIcon, .inset, .cutout, .animated, .force, .ceilShares, .alignsOverflow, .pixelCenter, .counterKerned, .counterReversed, .counterCount, .compact, .origin, .step, .loading, .rasterize, .svg, .knob, .swallowsScroll, .scrollBinding, .geometryBinding, .hoverPoint, .glassSize, .tooltip, .loadMore, .series, .axisX, .chartRange, .chartVisible, .flightSource, .progress, .iconOffset, .badge, .margin, .marginH, .marginV, .marginTop, .marginBottom, .marginLeading, .marginTrailing, .blocksPaging, .focusable, .cursor: break
+        case .minWidth, .minCellWidth, .cellHeight, .blobs, .glassWave, .priority, .justify, .position, .twist, .clockwise, .cancelIcon, .inset, .cutout, .animated, .force, .ceilShares, .alignsOverflow, .pixelCenter, .counterKerned, .counterReversed, .counterCount, .compact, .origin, .step, .loading, .rasterize, .svg, .knob, .swallowsScroll, .scrollBinding, .geometryBinding, .hoverPoint, .glassSize, .tooltip, .loadMore, .series, .axisX, .chartRange, .chartVisible, .flightSource, .progress, .iconOffset, .badge, .margin, .marginH, .marginV, .marginTop, .marginBottom, .marginLeading, .marginTrailing, .blocksPaging, .focusable, .cursor, .moveDisabled, .minValue, .maxValue: break
         case .flightTarget:
             let id: String? = switch v { case let .string(name): name; case let .record(fields): fields["id"]?.asString; default: nil }
             self.flightTargetId = id?.isEmpty == false ? id : nil
