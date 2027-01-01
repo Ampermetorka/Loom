@@ -44,6 +44,15 @@ fn ticks_follow_the_height_and_both_axes_share_theirs() {
 }
 
 #[test]
+fn abbreviated_ticks_keep_the_half_step_digit() {
+    for (lower, upper, expected) in [(10_000., 10_100., "10.025K"), (-1_100_000., -1_000_000., "-1.075M")] {
+        let axis = ticks(scale(lower, upper, 300.0));
+        let loom_charts::TickLabel::Decimal { value, suffix } = axis.ticks[1].label else { panic!() };
+        assert_eq!(format!("{value:.digits$}{suffix}", digits = axis.fraction_digits), expected);
+    }
+}
+
+#[test]
 fn a_range_without_a_span_has_no_ticks() {
     assert!(vertical_ticks(scale(0.0, 30.0, 175.0), Span::new(5.0, 5.0), "", None).ticks.is_empty());
 }

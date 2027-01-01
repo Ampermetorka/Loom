@@ -106,6 +106,9 @@ pub fn value_ticks(
         let digits = shift as f64 - scale.step.log10();
         if digits > fraction_digits as f64 {
             fraction_digits = digits.ceil() as usize + 1;
+        } else if fraction_digits < shift {
+            let unit = 10_f64.powi((shift - fraction_digits) as i32);
+            fraction_digits += usize::from(scale.step % unit != 0.0);
         }
     }
     for value in (0..scale.count).map(|index| scale.start + index as f64 * scale.step) {
