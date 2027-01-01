@@ -3,7 +3,7 @@
 use super::{
     Fill, Item, LoomSpeck, Scene, Shape, Stage, corners, finite, layer, rect, soft, stage,
 };
-use crate::desktop::{glass, media, text};
+use crate::desktop::{glass, media, panes, text};
 use gpui::{App, CornerCurve, Edges, Window, px, rgba};
 pub use loom_render::{Frame, TableRange, list::*, presentation};
 pub use super::ScrollBand;
@@ -94,7 +94,7 @@ pub use desktop_page::{DesktopMeasurer, NativePage};
 pub(super) use desktop_page::desktop_tooltip::Overlay;
 
 pub(in crate::desktop) fn queue_tooltip(handle: u64, text: &str, at: [f64; 2], viewport: [f32; 2], colors: [u32; 3]) {
-    if text.is_empty() {
+    if text.is_empty() || !panes::loom_app_active() && panes::is_open(panes::current()) {
         stage(|s| {
             if s.tooltip.as_ref().is_some_and(|tip| tip.handle == handle) {
                 s.tooltip = None;

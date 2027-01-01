@@ -1259,6 +1259,30 @@ mod tests {
     }
 
     #[test]
+    fn a_resting_tooltip_disappears_when_the_app_loses_focus() {
+        two(|cx, first, second| {
+            text::tests::install_bundled();
+            let page = window::tests::open_page("4c4f4f4d0600020004626c75720101010000000000011100030a0003500b00033c57000800030800000000070000", 1., false, false);
+            let draw_tip = || {
+                stage::begin(stage::rect(0., 0., 200., 100.), 1.);
+                stage::runtime_render::queue_tooltip(page, "Chats", [20., 10.], [200., 100.], [0xffffffff, 0x112233ff, 0x445566ff]);
+                stage::end().len()
+            };
+            for front in [first, second] {
+                cx.update_window(front, |_, window, _| window.activate_window()).unwrap();
+                cx.run_until_parked();
+                assert!(loom_app_active());
+                assert!(draw_tip() > 0);
+            }
+            VisualTestContext::from_window(second, cx).deactivate_window();
+            assert!(!loom_app_active());
+            let left = draw_tip();
+            assert!(loom_bridge::loom_bridge_free(page));
+            assert_eq!(left, 0);
+        });
+    }
+
+    #[test]
     fn glass_looks_active_under_a_viewer_and_not_under_an_ordinary_window() {
         for is_viewer in [false, true] {
             if is_viewer {
