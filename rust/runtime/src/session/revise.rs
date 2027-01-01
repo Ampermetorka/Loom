@@ -859,7 +859,6 @@ impl Session<'_> {
     }
 
     pub(super) fn finish_revision(&mut self) -> Result<()> {
-        self.frame.find_moved_rows(&self.document.constants)?;
         let edited: Vec<_> = self
             .frame
             .lists

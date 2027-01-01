@@ -5,16 +5,12 @@ pub(super) struct MovedRows {
     replaced: Vec<SlotId>,
     edited: Vec<(SlotId, Option<Box<str>>)>,
     places: Vec<(SlotId, Option<Box<str>>, usize)>,
-    rows: Vec<(SlotId, InstanceId)>,
-    indexes: Vec<(SlotId, InstanceId, u32)>,
 }
 
 impl MovedRows {
     pub(super) fn replace(&mut self, slot: SlotId) {
         self.places.retain(|place| place.0 != slot);
         self.edited.retain(|list| list.0 != slot);
-        self.rows.retain(|row| row.0 != slot);
-        self.indexes.retain(|row| row.0 != slot);
         if !self.replaced.contains(&slot) {
             self.replaced.push(slot);
         }
@@ -55,41 +51,24 @@ impl FrameState {
         }
         Ok(false)
     }
-
-    pub(super) fn find_moved_rows(&mut self, constants: &crate::binary::Constants<'_>) -> Result<()> {
-        if self.moved.places.is_empty() {
-            return Ok(());
-        }
-        let values = Values { constants, arena: &self.arena };
-        let mut rows = self.moved.rows.clone();
-        if !rows.is_empty() {
-            let mut known = crate::hashing::Set::with_capacity_and_hasher(self.instances.len(), Default::default());
-            known.extend(self.instances.iter().map(|instance| instance.identity));
-            rows.retain(|row| known.contains(&row.1));
-        }
-        let mut indexes = Vec::new();
-        for (slot, field, at) in &self.moved.places {
-            let items = self.list_of(values, *slot, field.as_deref())?;
-            let lists = self.lists.iter().filter(|(id, list)| Some(list.items) == items && !self.orders.contains_key(id));
-            for (&id, list) in lists {
-                indexes.push((*slot, id, *at as u32));
-                let row = self.instances[list.instance as usize..]
-                    .iter()
-                    .find(|row| row.parent == Some(list.instance) && row.row_index == Some(*at as u32));
-                rows.extend(row.map(|row| (*slot, row.identity)).filter(|row| !rows.contains(row)));
-            }
-        }
-        self.moved.rows = rows;
-        self.moved.indexes = indexes;
-        self.moved.places.clear();
-        Ok(())
-    }
 }
 
 impl Session<'_> {
-    pub(crate) fn take_moved_rows(&mut self) -> (Vec<InstanceId>, Vec<(InstanceId, u32)>) {
-        let MovedRows { rows, indexes, .. } = std::mem::take(&mut self.frame.moved);
-        (rows.into_iter().map(|row| row.1).collect(), indexes.into_iter().map(|(_, list, at)| (list, at)).collect())
+    pub(crate) fn take_moved_rows(&mut self) -> Result<(Vec<InstanceId>, Vec<(InstanceId, u32)>)> {
+        let places = std::mem::take(&mut self.frame.moved).places;
+        let (mut rows, mut indexes) = (Vec::new(), Vec::new());
+        for (slot, field, at) in places {
+            let items = self.frame.list_of(self.values(), slot, field.as_deref())?;
+            let lists = self.frame.lists.iter().filter(|(id, list)| Some(list.items) == items && !self.frame.orders.contains_key(id));
+            for (&id, list) in lists {
+                indexes.push((id, at as u32));
+                let row = self.frame.instances[list.instance as usize..]
+                    .iter()
+                    .find(|row| row.parent == Some(list.instance) && row.row_index == Some(at as u32));
+                rows.extend(row.map(|row| row.identity));
+            }
+        }
+        Ok((rows, indexes))
     }
 }
 

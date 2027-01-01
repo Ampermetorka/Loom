@@ -3562,7 +3562,6 @@ impl<'a> Session<'a> {
             self.identities.set(previous.recycle());
         }
         turn.state.orders.retain(|_, order| order.seen);
-        turn.state.find_moved_rows(&self.document.constants)?;
         turn.state.keep_seen(&self.frame.lists, prior, &self.document.constants)?;
         Ok(Rebuilt::Tree(identity))
     }

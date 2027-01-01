@@ -456,6 +456,9 @@ impl Turn<'_, '_> {
             &staged[..range.len()]
         };
         let Some(mut value) = self.edited_list(list, range, edited)? else {
+            if !moved.is_empty() {
+                self.state.moved.put_places(slot, field, moved);
+            }
             return Ok(());
         };
         if let Some((id, name)) = parent {

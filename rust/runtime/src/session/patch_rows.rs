@@ -2299,7 +2299,6 @@ impl Session<'_> {
                     edited_in_place,
                 );
             }
-            self.frame.find_moved_rows(&self.document.constants)?;
             self.list_patch_base = patch_base;
             if new_len != old_len || shifted_any || patch_base < self.revision {
                 self.frame.rearranged = Some(Rearranged {
@@ -2491,7 +2490,6 @@ impl Session<'_> {
                 edited_in_place,
             );
         }
-        self.frame.find_moved_rows(&self.document.constants)?;
 
         let mut mapped_dirty: Vec<u32> = in_place_dirty
             .into_iter()

@@ -509,3 +509,40 @@ fn moved_rows_are_lifted_in_every_list_that_has_a_backdrop() {
         }
     }
 }
+
+#[test]
+fn rows_that_leave_in_several_changes_before_one_frame_all_fade() {
+    let rows: Vec<_> = (0..60).map(Input::Int).collect();
+    let ops = |op| Event::ListOps { slot: SlotId(0), field: None, generation: None, ops: op };
+    let to = |key, to| [ListOp::Move { key: Input::Int(key), to, from: None }];
+    let (first, second, third, back, in_place) = (to(6, 0), to(8, 0), to(9, 0), to(6, 6), to(20, 20));
+    let new = [ListOp::Insert { at: 0, record: Input::Int(100) }];
+    let gone = [ListOp::Remove { key: Input::Int(6), at: None }];
+    let same = [ListOp::Update { key: Input::Int(8), record: Input::Int(8), at: None }];
+    let list = r##"ScrollView { List(spacing: 0) { for row in rows key row { Rect().frame(width: 20, height: 20).background("#ff0000") } } }.frame(width: 100, height: 100)"##;
+    for lists in [1, 2] {
+        let bytes = compiled(&format!("meta structuralAnimation = 0.4\nstate rows = range(0, 60)\nVStack(spacing: 0) {{ {} }}", [list; 2][..lists].join("\n")));
+        for (name, changes, count) in [
+            ("one", vec![ops(&first)], 1),
+            ("two", vec![ops(&first), ops(&second)], 2),
+            ("three", vec![ops(&first), ops(&second), ops(&third)], 3),
+            ("a new row after it", vec![ops(&first), ops(&new)], 1),
+            ("an update without a change after it", vec![ops(&first), ops(&same)], 1),
+            ("a move to the same place after it", vec![ops(&first), ops(&in_place)], 1),
+            ("there and back", vec![ops(&first), ops(&back)], 0),
+            ("removed after it", vec![ops(&first), ops(&gone)], 1),
+            ("another list after it", vec![ops(&first), Event::Set(SlotId(0), Input::List(&rows[..40]))], 0),
+        ] {
+            let mut page = Shown::open(&bytes, Input::List(&rows), 200., 100.);
+            page.page.follow_row_moves(true, None);
+            page.step(&[]);
+            for change in changes {
+                page.page.with_session(|session| session.step(&[change]).map(drop)).unwrap();
+            }
+            page.step(&[]);
+            page.surface.now += 0.1;
+            page.step(&[]);
+            assert_eq!(page.leaving().len(), count, "{lists} {name}");
+        }
+    }
+}
