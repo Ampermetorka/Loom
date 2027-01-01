@@ -303,7 +303,7 @@ impl Line {
         let mut raw = Vec::new();
         if let Some(line) = shown
             .as_ref()
-            .filter(|line| stretches || line.laid.contains_rtl)
+            .filter(|line| stretches || line.laid.contains_rtl && line.kept == line.glyphs.len())
         {
             raw = measured(line, &visible, offset);
             let end = passage.ink_end(&visible);

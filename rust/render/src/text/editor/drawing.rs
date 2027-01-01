@@ -191,10 +191,12 @@ impl Layout {
                     if steps.len() + fills.len() + inks_in_runs > MAX_STEPS {
                         return;
                     }
-                    let at = if glyph.token {
-                        start + part.range.start
-                    } else {
+                    let at = if !glyph.token {
                         (glyph.location + moved) as usize
+                    } else if text.label {
+                        text.len().saturating_sub(1)
+                    } else {
+                        start + part.range.start
                     };
                     let Some(style) = text.style(at) else {
                         continue;

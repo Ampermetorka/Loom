@@ -2,6 +2,7 @@ use super::editor::{Layout, Settings, Style};
 use loom_editor_blocks::{
     Answer, Block, BlockId, BlockPlacement, Command, Document, Editor, Kind, Paragraph,
 };
+pub use loom_editor_blocks::{ButtonAlignment, button_row};
 use loom_runtime::{
     controls::{Point, pointer::PressTravel},
     model::Frame,
@@ -11,6 +12,58 @@ use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
 };
+
+pub struct FittedLabel {
+    pub width: f64,
+    pub padding: f64,
+    pub truncated: bool,
+    pub visible: usize,
+}
+
+impl FittedLabel {
+    pub fn frame(&self, button: Frame, height: f64) -> Frame {
+        Frame {
+            x: button.x + self.padding.max((button.width - self.width) / 2.),
+            y: button.y + ((button.height - height) / 2.).max(0.),
+            width: self.width,
+            height,
+        }
+    }
+}
+
+pub fn fit_buttons(
+    row: &button_row::ButtonRow,
+    labels: &mut [Layout],
+    alignment: ButtonAlignment,
+    width: f64,
+    is_rtl: bool,
+    style: impl FnMut(usize) -> button_row::Style,
+) -> button_row::Packed<FittedLabel> {
+    row.pack(
+        labels.len(),
+        alignment,
+        width,
+        is_rtl,
+        style,
+        |index, available, padding| {
+            let label = &mut labels[index];
+            let room = (available - padding * 2.).max(0.);
+            let (width, visible) = label.fit_label(room);
+            let truncated =
+                visible < label.text().len() || (room == 0. && !label.text().is_empty());
+            button_row::Fit {
+                attachment: FittedLabel {
+                    width,
+                    padding,
+                    truncated,
+                    visible,
+                },
+                width: width + padding * 2.,
+                truncated,
+            }
+        },
+    )
+}
 
 #[derive(Default)]
 pub struct Paragraphs {

@@ -127,6 +127,7 @@ pub struct Text {
     units: Vec<u16>,
     runs: Vec<Run<Span>>,
     pub(super) numbered: bool,
+    pub(super) label: bool,
 }
 
 pub type Styled = (usize, Arc<Style>);

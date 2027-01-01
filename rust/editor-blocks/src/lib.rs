@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod answer;
+pub mod button_row;
 mod clipboard;
 mod compose;
 mod editor;

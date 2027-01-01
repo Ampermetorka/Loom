@@ -379,3 +379,136 @@ fn a_grown_paragraph_has_the_clusters_of_a_fresh_one() {
     }
     assert!(reused > 800, "{reused}");
 }
+
+#[test]
+fn the_block_editors_button_row_uses_the_widths_of_its_shaped_labels() {
+    use loom_render::text::blocks::{ButtonAlignment, button_row, fit_buttons};
+    use loom_runtime::{controls::Point, layout::host_text::HostTextStep};
+    use std::sync::Arc;
+
+    let mut cache = loom_paragraphs_open();
+    let face = Face {
+        weight: 600.,
+        ..face()
+    };
+    let metrics = face.metrics().unwrap();
+    let font = Arc::new(editor::Font {
+        face: face.family.into(),
+        size: face.size.into(),
+        weight: face.weight.into(),
+        ascender: metrics.ascent.into(),
+        descender: -f64::from(metrics.descent),
+        ..editor::Font::default()
+    });
+    let style = Arc::new(editor::Style {
+        font: font.clone(),
+        ..editor::Style::default()
+    });
+    let titles = ["Open", "Open the settings"];
+    let mut measured = |text: &str| {
+        cache
+            .paragraphs
+            .clusters(text, face, 0., false)
+            .unwrap()
+            .iter()
+            .map(|cluster| f64::from(cluster.advance))
+            .sum::<f64>()
+    };
+    let [short, long] = titles.map(&mut measured);
+    let label = |text: &str| {
+        let mut label = editor::Layout::new(editor::Settings {
+            plain: font.clone(),
+            ..editor::Settings::default()
+        });
+        let units = text.encode_utf16().collect::<Vec<_>>();
+        label.replace(0..0, &units, [(units.len(), style.clone())]);
+        label
+    };
+    let mut labels = titles.map(&label);
+    let row = button_row::ButtonRow {
+        height: 32.,
+        spacing: 6.,
+        limit: 8,
+        padding: 7.,
+        minimum_padding: 6.,
+    };
+    let fit = |labels: &mut [editor::Layout], width, badge| {
+        fit_buttons(&row, labels, ButtonAlignment::Left, width, false, |index| {
+            button_row::Style {
+                is_link: false,
+                badge_reserve: if index == 0 { badge } else { 0. },
+            }
+        })
+    };
+    let packed = fit(&mut labels, 368., 28.);
+    let first = packed.frames[0];
+    let second = packed.frames[1];
+    assert!(short > 0. && long > short);
+    assert_eq!(packed.attachments[0].width, short);
+    assert_eq!(packed.attachments[1].width, long);
+    assert_eq!(first.width, short + 56.);
+    assert_eq!(second.width, long + 14.);
+    assert!(second.width > first.width && first.width > 14.);
+    assert_eq!((first.x, first.y), (0., 0.));
+    assert_eq!((second.x, second.y), (first.width + row.spacing, 0.));
+    assert_eq!(packed.total_height, row.height);
+    let narrow = fit(&mut labels, long + 13., 28.);
+    let second = narrow.frames[1];
+    assert_eq!((second.x, second.y), (0., row.height + row.spacing));
+    assert_eq!(second.width, long + 12.);
+    assert_eq!(narrow.attachments[1].padding, 6.);
+    assert!(!narrow.attachments[1].truncated);
+    assert_eq!(narrow.total_height, row.height * 2. + row.spacing);
+    let mut spaced = label("Open");
+    let emoji = Arc::new(editor::Style {
+        attachment: Some(editor::Attachment {
+            width: 16.75,
+            height: font.ascender - font.descender,
+            offset: -font.descender,
+        }),
+        ..(*style).clone()
+    });
+    spaced.replace(0..0, &[0xfffc; 2], [(1, emoji.clone()), (1, emoji)]);
+    let packed = fit(std::slice::from_mut(&mut spaced), 368., 0.);
+    assert_eq!(packed.attachments[0].width, 33.5 + short);
+    assert_eq!(spaced.glyph(2).x, 33.5);
+    let titles = ["Open\nthe settings", "\nOpen", "Open\u{2028}the settings"];
+    let mut labels = titles.map(&label);
+    let packed = fit(&mut labels, 368., 0.);
+    assert_eq!(packed.attachments[2].width, long);
+    assert_eq!(packed.frames[2].width, long + 14.);
+    assert!(!packed.attachments[2].truncated);
+    for (index, width) in [long, measured(" Open")].into_iter().enumerate() {
+        assert_eq!(packed.attachments[index].width, width);
+        assert_eq!(packed.frames[index].width, width + 14.);
+        assert!(!packed.attachments[index].truncated);
+        let split = measured(titles[index]);
+        let rounded = width as f32;
+        assert!((width - split).abs() <= f64::from(rounded.next_up() - rounded));
+    }
+    let mut rtl = label("אבגדהוז");
+    let clipped = fit(std::slice::from_mut(&mut rtl), 40., 0.);
+    let mut steps = Vec::new();
+    let drawn = rtl.used().unwrap();
+    rtl.draw(drawn, 1., Point::default(), &[], &[], &mut steps)
+        .unwrap();
+    let [HostTextStep::Letters(mark), HostTextStep::Letters(letters)] = steps.as_slice() else {
+        panic!("{steps:?}")
+    };
+    assert!(mark.text.ends_with('…'));
+    assert_eq!(mark.x, 0.);
+    assert!(letters.x > 0. && letters.x < drawn.width);
+    assert!(clipped.attachments[0].truncated);
+    assert_eq!(clipped.attachments[0].width, drawn.width);
+    assert_eq!(
+        clipped.attachments[0].visible,
+        letters.text.encode_utf16().count()
+    );
+    text::SHAPED.take();
+    let mut again = Vec::new();
+    rtl.draw(drawn, 1., Point::default(), &[], &[], &mut again)
+        .unwrap();
+    assert_eq!(again, steps);
+    assert!(text::SHAPED.take().is_empty());
+    loom_paragraphs_close(cache);
+}

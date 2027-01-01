@@ -92,6 +92,7 @@ pub(super) struct Passage {
     clusters: Vec<Shaped>,
     readings: Vec<Reading>,
     tabs: bool,
+    label: bool,
     pub items: Vec<(usize, Attachment)>,
 }
 
@@ -113,6 +114,7 @@ impl Passage {
             clusters: Vec::new(),
             readings: Vec::new(),
             tabs: false,
+            label: text.label,
             items: Vec::new(),
         };
         for (part, style) in text.runs(range.clone()) {
@@ -156,9 +158,12 @@ impl Passage {
     }
 
     pub fn style(&self, index: isize) -> Option<&Arc<Style>> {
-        self.runs
-            .get(usize::try_from(index).ok()?)
-            .map(|run| &run.1)
+        let run = if self.label && index == -1 {
+            self.runs.last()
+        } else {
+            self.runs.get(usize::try_from(index).ok()?)
+        };
+        run.map(|run| &run.1)
     }
 
     fn scalars(&self) -> Vec<Scalar> {
@@ -210,9 +215,14 @@ impl Passage {
             let style = &self.runs[first].1;
             let start = range.start.max(start_of(first));
             if let Some(item) = style.attachment {
+                let width = if self.label {
+                    item.width
+                } else {
+                    item.width.floor()
+                };
                 push(
                     start..range.end.min(self.runs[first].0),
-                    item.width.floor(),
+                    width,
                     false,
                     first,
                 );
@@ -336,7 +346,9 @@ impl Passage {
         }
         let line = self.part(at + self.offset, count, from)?;
         let Some(width) = cut else { return Some(line) };
-        let style = &self.runs[self.runs.partition_point(|run| run.0 <= at + self.offset)].1;
+        let style = self.style(-1).unwrap_or_else(|| {
+            &self.runs[self.runs.partition_point(|run| run.0 <= at + self.offset)].1
+        });
         let mark = ellipsis(style)?;
         Some(line.cut(width, &mark))
     }

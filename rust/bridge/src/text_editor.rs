@@ -14,6 +14,8 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
+mod buttons;
+
 struct Input<'a>(&'a [u8]);
 
 impl Input<'_> {
@@ -298,6 +300,7 @@ enum Change {
         empty: Option<EmptyTexts>,
         step: NumberedStep,
     },
+    ButtonRow(buttons::Row),
 }
 
 struct State {
@@ -380,6 +383,9 @@ impl State {
                     step,
                 }
             }
+            6 if range == (0..0) && marks.is_empty() && settings.rules.is_none() => {
+                Change::ButtonRow(buttons::Row::read(input, &units, runs, &styles, &settings.plain)?)
+            }
             _ => return None,
         };
         input.end(Self {
@@ -460,6 +466,7 @@ impl State {
                 empty,
                 step,
             } => Some((empty, registrations, step)),
+            Change::ButtonRow(_) => return None,
         };
         if let Some((mut empty, mut registrations, step)) = change {
             if layout.typing_number().is_none() && empty.is_none() {
@@ -661,7 +668,11 @@ pub fn spelling_frames(id: u64, x: f64, y: f64) -> LoomBridgeAnswer {
 
 pub fn lay(id: u64, input: &[u8]) -> LoomBridgeAnswer {
     answer(id, |editor, output| {
-        let released = State::read(&mut Input(input))?.apply(editor)?;
+        let state = State::read(&mut Input(input))?;
+        if let Change::ButtonRow(row) = state.change {
+            return row.lay(state.settings.width, output);
+        }
+        let released = state.apply(editor)?;
         let layout = &mut editor.layout;
         output.some(layout.used(), Output::frame);
         output.frame(layout.last_empty_line());

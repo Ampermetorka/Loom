@@ -397,12 +397,17 @@ impl Layout {
     }
 
     pub fn set(&mut self, settings: Settings) {
+        self.configure(settings, false);
+    }
+
+    fn configure(&mut self, settings: Settings, label: bool) {
+        let same_mode = std::mem::replace(&mut self.text.label, label) == label;
         let old = std::mem::replace(&mut self.settings, settings);
-        let is_same = old == self.settings && old.rules.is_none();
+        let is_same = same_mode && old == self.settings && old.rules.is_none();
         if is_same || self.given.is_some() {
             return;
         }
-        let kept = old.lays_like(&self.settings);
+        let kept = same_mode && old.lays_like(&self.settings);
         for (index, entry) in self.entries.iter_mut().enumerate() {
             let range = self.starts[index]..self.starts[index] + entry.length;
             let known = entry.known.as_ref();
@@ -816,6 +821,57 @@ impl Layout {
             };
         };
         place.row()
+    }
+
+    pub(in crate::text) fn fit_label(&mut self, width: f64) -> (f64, usize) {
+        let length = self.text.len();
+        let whole = self
+            .entries
+            .first()
+            .and_then(|entry| entry.known.as_ref())
+            .and_then(|paragraph| paragraph.windows.first())
+            .and_then(|window| window.lines.first())
+            .is_some_and(|line| line.visible.len() == length);
+        if !whole && self.text.units().iter().copied().any(breaks_line) {
+            let mut title = self.text.units().to_vec();
+            for unit in &mut title {
+                if breaks_line(*unit) {
+                    *unit = u16::from(b' ');
+                }
+            }
+            let styles = self
+                .text
+                .runs(0..length)
+                .map(|(part, style)| (part.len(), style.clone()))
+                .collect::<Vec<_>>();
+            self.replace(0..length, &title, styles);
+        }
+        self.configure(
+            Settings {
+                width,
+                one_line: true,
+                plain: self.settings.plain.clone(),
+                ..Settings::default()
+            },
+            true,
+        );
+        let Some(place) = self.place(0) else {
+            return (0., 0);
+        };
+        let Some(part) = place.line().pieces().next() else {
+            return (0., 0);
+        };
+        let shown = part.shown;
+        let visible = if shown.kept == shown.glyphs.len() {
+            length
+        } else if shown.kept == 0 {
+            0
+        } else {
+            let last = shown.glyphs[shown.kept - 1].logical;
+            let glyph = &shown.glyphs[last as usize];
+            (glyph.location + glyph.length) as usize
+        };
+        (shown.laid.width, visible)
     }
 
     pub fn segments(&mut self, range: &Range<usize>) -> Vec<Segment> {

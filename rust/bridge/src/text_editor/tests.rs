@@ -1,6 +1,8 @@
 use super::*;
 use crate::{DONE, REFUSED, find, free};
 
+mod buttons;
+
 #[derive(Default)]
 struct Packet(Output);
 
