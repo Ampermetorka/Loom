@@ -3223,6 +3223,7 @@ pub(crate) fn recited_tree(id:u64,sensitive:bool,surface:SpokenSurface,x:f64,y:f
 
 fn recited_tree_live(live:&mut LivePage,sensitive:bool,surface:SpokenSurface,x:f64,y:f64,focus:u64,recited:&[u32],shown:ShownTexts)->Option<Vec<u8>> {
         let recited=recital(recited)?;
+        live.page.follow_session(live.surface, &mut live.metrics).ok()?;
         live.page.snapshot().ok()?;
         live.page.follow_host_focus((focus != u64::MAX).then_some(loom_runtime::identity::InstanceId(focus)));
         live.hosted_texts = shown;

@@ -7468,3 +7468,31 @@ fn access_in_and_access_tree_round_trip_through_observe() {
     ]), None);
     assert!(crate::free(id));
 }
+
+#[test]
+fn access_tree_keeps_its_rows_after_events_that_no_frame_follows() {
+    let id = super::host::tests::hosted_document(&super::motion_tests::test_document(r#"
+        state n = 0
+        VStack(spacing: 0) { Text("Public").frame(width: 100, height: 30) }
+        on ping() { n = 0 }"#), 1);
+    let tree = || query(id, &[
+        Input::Text("accessTree"), Input::Bool(false),
+        Input::Double(0.), Input::Double(0.), Input::Double(320.), Input::Double(480.),
+        Input::Double(0.), Input::Null, Input::Null, Input::Null, Input::Null,
+        Input::List(&[]), Input::List(&[]),
+    ]).unwrap();
+    let ping = || {
+        let command = [Input::Int(1), Input::Text("ping"), Input::List(&[])];
+        let request = super::stage::packet(b"LPS1LPI1", &[Input::Text("send"), Input::Double(1.), Input::List(&command)]);
+        let answer = super::step(id, Some(&request), super::Output::Advance);
+        assert_eq!(answer.state, crate::DONE);
+        assert!(crate::free(answer.id));
+    };
+    let first = tree();
+    assert_ne!(u32::from_le_bytes(first[0..4].try_into().unwrap()), 0);
+    ping();
+    ping();
+    ping();
+    assert_eq!(tree()[0..4], first[0..4]);
+    assert!(crate::free(id));
+}
