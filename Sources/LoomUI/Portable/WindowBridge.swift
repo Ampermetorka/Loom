@@ -43,7 +43,7 @@ public struct LoomWindowBridge {
     }
 }
 
-public extension LoomView {
+public extension LoomPlatformView {
     static var defaultBackgroundColor: () -> LoomColor {
         get { LoomAppearance.backgroundColor }
         set { LoomAppearance.backgroundColor = newValue }
@@ -70,7 +70,7 @@ public extension LoomPlatformView {
 
     func onHorizontalSwipe(in window: LoomPlatformWindow?, _ handler: @escaping (inout LoomSwipeTracker, Bool) -> Bool) {
         guard let window else { return }
-        let bridge = LoomView.windowBridge
+        let bridge = LoomPlatformView.windowBridge
         bridge.ensureSwipeBlocker(window) { $0.isCoveredBySheetOrMenu }
         bridge.setScrollWheelHandler(window, self) { [weak self, weak window] event in
             guard event.eventPhase == .began, let self, let window, !bridge.inLiveSwiping(window),

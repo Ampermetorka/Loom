@@ -28,7 +28,7 @@ public enum LoomFlights {
     public static var host: (LoomHostWindow) -> LoomFlightHost? = defaultHost
 
     static func defaultReduceMotion() -> Bool {
-        LoomStandardLibrary.reduceMotionOverride ?? LoomView.input.reducesMotion
+        LoomStandardLibrary.reduceMotionOverride ?? LoomPlatformView.input.reducesMotion
     }
 
     public static func isPending(_ id: String, in window: LoomHostWindow?) -> Bool { window.flatMap(host)?.isPending(id) == true }

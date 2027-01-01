@@ -32,7 +32,7 @@ public final class LoomView: LoomTextInputView, LoomRuntimeDelegate, NSTextField
     }
     private var explicitLayoutDirection: NSUserInterfaceLayoutDirection?
     public override var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
-        get { explicitLayoutDirection ?? (LoomView.interfaceRightToLeft ? .rightToLeft : .leftToRight) }
+        get { explicitLayoutDirection ?? (LoomPlatformView.interfaceRightToLeft ? .rightToLeft : .leftToRight) }
         set {
             explicitLayoutDirection = newValue
             applyLayoutDirection()
@@ -2059,7 +2059,7 @@ public final class LoomView: LoomTextInputView, LoomRuntimeDelegate, NSTextField
     private func takesFieldKey(_ key: @autoclosure () -> String?, _ e: Element, event: NSEvent?) -> Bool {
         guard routesShortcutKeys, e.style.secretField.isEmpty, let fieldId = LoomFocusTraversal.fieldId(e),
               let name = LoomView.fieldKeyName(key(), event: event) else { return false }
-        return handleTaking("fieldKey", [.string(name), .string(fieldId), .bool(false), LoomView.keyModifiers(event?.eventModifiers ?? [])],
+        return handleTaking("fieldKey", [.string(name), .string(fieldId), .bool(false), LoomPlatformView.keyModifiers(event?.eventModifiers ?? [])],
                             directInput: event.map { !$0.isARepeat } == true)
     }
 
@@ -2240,7 +2240,7 @@ public final class LoomView: LoomTextInputView, LoomRuntimeDelegate, NSTextField
             self.runtime.perform(action: action, on: e)
         }
         longPress = item
-        LoomView.scheduleLongPressWork(delay, item)
+        LoomPlatformView.scheduleLongPressWork(delay, item)
     }
 
     public static var longPressDelay = LoomPointerPress.holdDelay
@@ -2807,7 +2807,7 @@ public final class LoomView: LoomTextInputView, LoomRuntimeDelegate, NSTextField
         let name = LoomPlugins.keyName(event)
         if !down { _ = handle("keyUp", [.string(name)]) }
         else if focusTakesKey(name) { keyDown(with: event) }
-        else { _ = handle("key", [.string(name), LoomView.keyModifiers(event.eventModifiers), .bool(event.isARepeat)]) }
+        else { _ = handle("key", [.string(name), LoomPlatformView.keyModifiers(event.eventModifiers), .bool(event.isARepeat)]) }
     }
 
     public override func keyUp(with event: NSEvent) { if !pluginOrSceneKey(event, down: false) { super.keyUp(with: event) } }
@@ -2819,10 +2819,10 @@ public final class LoomView: LoomTextInputView, LoomRuntimeDelegate, NSTextField
         if event.keyCode == 53 { releasePointerLock() }
         if pluginOrSceneKey(event, down: true) { return }
         if rustDeferredLayout, focused != nil || event.keyCode == 48 { updateIfPending(); _ = rustPage?.tabRing() }
-        let name = LoomView.keyName(event)
+        let name = LoomPlatformView.keyName(event)
         if let name, focusTakesKey(name) { rustPage?.focusKey(name, repeats: event.isARepeat); return }
         if routesKeys, let routed = name ?? (routesShortcutKeys ? event.shortcutName : nil),
-           handleTaking("key", [.string(routed), LoomView.keyModifiers(event.eventModifiers), .bool(event.isARepeat)], directInput: (routesShortcutKeys || routed == "return" || routed == "space") && !event.isARepeat) { return }
+           handleTaking("key", [.string(routed), LoomPlatformView.keyModifiers(event.eventModifiers), .bool(event.isARepeat)], directInput: (routesShortcutKeys || routed == "return" || routed == "space") && !event.isARepeat) { return }
         if focused == nil, layerScrollMotion.keyDown(event) { return }
         if event.keyCode == 48 { return moveFocus(forward: !event.modifierFlags.contains(.shift)) }
         if name == "escape" { focus(nil) } else { super.keyDown(with: event) }

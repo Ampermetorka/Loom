@@ -124,7 +124,7 @@ extension LoomOverlayEffectHost {
         let options = LoomOverlayOptions(options)
         let then = Self.handler(options, call: call)
         updateNow()
-        guard !(LoomStandardLibrary.reduceMotionOverride ?? LoomView.input.reducesMotion), let start = overlayRect(from), let target = overlayRect(.string(id)),
+        guard !(LoomStandardLibrary.reduceMotionOverride ?? LoomPlatformView.input.reducesMotion), let start = overlayRect(from), let target = overlayRect(.string(id)),
               let plan = OverlayEffectPlan.fly(from: start, to: target, options), runOverlayEffect(name, plan, then: then) else { then(); return }
     }
 }

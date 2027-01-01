@@ -43,7 +43,7 @@ public final class LoomCodeEditorView: LoomHostView {
     private var isPassed = false
     private var hasRest = false
     private var aim: Int?
-    private var pointer: CGPoint? { didSet { link(LoomView.input.modifiers) } }
+    private var pointer: CGPoint? { didSet { link(LoomPlatformView.input.modifiers) } }
     private var pendingHover: DispatchWorkItem?
     private var keys: LoomEventMonitor?
 

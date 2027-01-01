@@ -328,7 +328,7 @@ public final class LoomMenuPresenter {
         let owner = parentWindow, screen = owner?.menuScreen
         var place = LoomMenuPlace(content, shown: shown, row: row, button: button, source: anchorRect, parent: parent?.frame,
                                   owner: screen == nil ? nil : owner?.menuFrame, screen: screen?.visibleFrame)
-        (place.stays, place.inside, place.full, place.rtl) = (staysAtTrigger, betterInside, owner?.fillsScreen == true, LoomView.interfaceRightToLeft)
+        (place.stays, place.inside, place.full, place.rtl) = (staysAtTrigger, betterInside, owner?.fillsScreen == true, LoomPlatformView.interfaceRightToLeft)
         if let panel = topPanel {
             (place.panelWidth, place.panelHeight, place.extra, place.outer) = (panel.size.width, panel.size.height, panel.extra, panel.alignsToOuterFrame)
             (place.stripWidth, place.stripHeight) = (panel.view.frame.width, panel.view.frame.height)
@@ -403,7 +403,7 @@ public final class LoomMenuPresenter {
         var text: [UInt8] = []
         func add(_ s: String) -> UInt32 { text.append(contentsOf: s.utf8); return UInt32(clamping: s.utf8.count) }
         let stroke = LoomMenuStroke(time: ProcessInfo.processInfo.systemUptime, name: add(press.key ?? ""), characters: add(press.characters),
-                                    prefix: add(press.returnKey?.prefix ?? ""), rtl: LoomView.interfaceRightToLeft, withCommand: press.command,
+                                    prefix: add(press.returnKey?.prefix ?? ""), rtl: LoomPlatformView.interfaceRightToLeft, withCommand: press.command,
                                     repeated: press.isRepeat, shortcut: press.shortcut != nil, enter: press.returnKey != nil)
         let step = loom_menu_stack_key(stackID, stroke, text, text.count)
         apply(step)

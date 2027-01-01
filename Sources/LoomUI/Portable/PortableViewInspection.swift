@@ -221,8 +221,6 @@ public extension LoomView {
         return try? Data(loom_picture_png(rows, false, image.pixels, image.pixels.count).bytes())
     }
 
-    @_spi(LoomTools) static func withSoftwareSnapshot<T>(_ body: () throws -> T) rethrows -> T { try body() }
-
     func renderedImage(of rect: CGRect, scale: CGFloat) -> LoomPixelImage? {
         updateIfPending()
         return LoomElementPicturePlan.fits(rect.size, scale: scale) ? surface.picture(in: rect, scale: scale) : nil
@@ -312,5 +310,9 @@ extension Element {
         }
         return false
     }
+}
+
+public extension LoomPlatformView {
+    @_spi(LoomTools) static func withSoftwareSnapshot<T>(_ body: () throws -> T) rethrows -> T { try body() }
 }
 #endif

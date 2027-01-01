@@ -1,5 +1,5 @@
 import LoomCore
 
 public enum LoomSegmentsLens {
-    public static var enabled: () -> Bool = { !LoomView.input.reducesTransparency }
+    public static var enabled: () -> Bool = { !LoomPlatformView.input.reducesTransparency }
 }

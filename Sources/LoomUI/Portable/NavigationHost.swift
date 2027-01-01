@@ -222,7 +222,7 @@ open class LoomNavigationHost: LoomScreenHost {
         case .unchanged: return
         case .resized: updateActiveControllerLayout(curve: nil)
         case let .entered(replacing: previous):
-            let animated = !LoomView.input.reducesMotion
+            let animated = !LoomPlatformView.input.reducesMotion
             if let previous { LoomNavigationStage.dismissHeader(previous.view, height: previous.realHeight, animated: animated) }
             view.frame = columns(for: controller).enteringHeader(height: actual)
             navigationHeadersDidChange(animated: animated, raise: true)
@@ -232,7 +232,7 @@ open class LoomNavigationHost: LoomScreenHost {
     public func hideHeader(_ slot: HeaderSlot, animated: Bool = true) {
         headerOwners[slot] = nil
         guard let previous = headers.hide(slot) else { return }
-        let animated = animated && !LoomView.input.reducesMotion
+        let animated = animated && !LoomPlatformView.input.reducesMotion
         LoomNavigationStage.dismissHeader(previous.view, height: previous.realHeight, animated: animated)
         navigationHeadersDidChange(animated: animated, raise: false)
     }
@@ -371,12 +371,12 @@ open class LoomNavigationHost: LoomScreenHost {
     func show(_ controller: LoomScreenHost, _ requestedStyle: ViewControllerStyle) {
         navigation.locked = true
         let window = hostWindow
-        let transition = NavigationTransition(requestedStyle, attached: window != nil, swiping: window.map { LoomView.windowBridge.inLiveSwiping($0) } == true,
+        let transition = NavigationTransition(requestedStyle, attached: window != nil, swiping: window.map { LoomPlatformView.windowBridge.inLiveSwiping($0) } == true,
                                               leavesStack: self.controller.removeAfterDisapper, keepLeft: self.controller.stake.keepLeft)
         let style = transition.style
         let animated = transition.animated
         if let window, transition.abortsSwipe {
-            LoomView.windowBridge.abortSwiping(window)
+            LoomPlatformView.windowBridge.abortSwiping(window)
             navigation.locked = true
         }
         let top = controller.stake.keepTop()
@@ -535,13 +535,13 @@ open class LoomNavigationHost: LoomScreenHost {
     }
 
     func navigationIsCovered(in window: LoomPlatformWindow) -> Bool {
-        if window.isCoveredBySheetOrMenu || LoomView.windowBridge.blocksNavigationSwipe(window) { return true }
+        if window.isCoveredBySheetOrMenu || LoomPlatformView.windowBridge.blocksNavigationSwipe(window) { return true }
         return window.modals.coversNavigation(inside: modal)
     }
 
     open override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        let bridge = LoomView.windowBridge
+        let bridge = LoomPlatformView.windowBridge
         if let window = hostWindow {
             let main = isMainStack
             bridge.setKeyHandler(window, self, NavigationKey.commandBack.rawValue, responderPriority, [.command]) { [weak self] _ in
@@ -595,7 +595,7 @@ open class LoomNavigationHost: LoomScreenHost {
         func track(_ distance: CGFloat) -> CGFloat { host.navigation.trackSwipe(distance, geometry: host.stageGeometry) }
         func unlock() { host.navigation.locked = false }
         func goBack() { host.back(forceAnimated: true, checkHandler: !host.controller.committedSwipeBackBypassesBackHandler) }
-        func abort() { LoomView.windowBridge.abortSwiping(window) }
+        func abort() { LoomPlatformView.windowBridge.abortSwiping(window) }
 
         func settle(animated: Bool) {
             let curve = ContainerLayout.curve("navigationCurve")
@@ -628,8 +628,8 @@ open class LoomNavigationHost: LoomScreenHost {
     open override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         if let window = hostWindow {
-            LoomView.windowBridge.removeAllHandlers(window, self)
-            LoomView.windowBridge.removeAllHandlers(window, containerView)
+            LoomPlatformView.windowBridge.removeAllHandlers(window, self)
+            LoomPlatformView.windowBridge.removeAllHandlers(window, containerView)
         }
     }
 

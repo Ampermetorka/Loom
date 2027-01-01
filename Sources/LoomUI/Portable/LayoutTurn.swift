@@ -9,23 +9,26 @@ public extension LoomNavigationStage {
         #if os(macOS) && !LOOM_PORTABLE
         for owner in LoomRustSession.owners { (owner as? LoomMacPageView)?.userInterfaceLayoutDirection = on ? .rightToLeft : .leftToRight }
         #endif
-        for split in LoomView.liveSplits.live { split.needsLayout = true }
-        for section in LoomView.liveSections.live { section.view.needsLayout = true }
+        for split in LoomPlatformView.liveSplits.live { split.needsLayout = true }
+        for section in LoomPlatformView.liveSections.live { section.view.needsLayout = true }
     }
 }
 
-extension LoomView {
-    private(set) static var liveViews = LoomWeakSet<LoomView>()
+extension LoomPlatformView {
     static var liveSplits = LoomWeakSet<LoomSplit>()
     static var liveSections = LoomWeakSet<LoomSections>()
-
-    @_spi(LoomDesktop) public static func flightViews(in window: LoomHostWindow) -> [LoomView] {
-        liveViews.live.filter { $0.window === window && $0.runtime.document.hasFlights }
-    }
 
     public static var interfaceRightToLeft: Bool { LoomNavigationStage.rightToLeft }
 
     public static func setInterfaceRightToLeft(_ on: Bool) { LoomNavigationStage.turnPages(rightToLeft: on) }
+}
+
+extension LoomView {
+    private(set) static var liveViews = LoomWeakSet<LoomView>()
+
+    @_spi(LoomDesktop) public static func flightViews(in window: LoomHostWindow) -> [LoomView] {
+        liveViews.live.filter { $0.window === window && $0.runtime.document.hasFlights }
+    }
 
     func registerLiveView() {
         LoomView.liveViews.insert(self)

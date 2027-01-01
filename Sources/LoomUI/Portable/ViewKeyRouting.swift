@@ -1,11 +1,13 @@
 import LoomCore
 
-public extension LoomView {
+public extension LoomPlatformView {
     static func keyName(_ event: LoomInputEvent) -> String? { LoomKeyNames.navigation(event.keyCode) }
 
     static let keyFieldKeyCodes: [UInt16] = [48, 123, 124]
+}
 
-    internal func focusTakesKey(_ name: String) -> Bool {
+extension LoomView {
+    func focusTakesKey(_ name: String) -> Bool {
         guard focused != nil, let focusHandle else { return false }
         return presentedPage?.focusTakes(name, from: focusHandle) != false
     }
@@ -19,7 +21,7 @@ public extension LoomPageView {
     internal var coveredByModal: Bool { window?.modals.covers(self) == true }
 
     func keyFieldTakes(_ keyCode: UInt16) -> Bool {
-        LoomView.keyFieldKeyCodes.contains(keyCode) && ((self as? LoomView)?.focusesKeyField ?? (window?.focusTarget === self && rowSession?.document.has(.keyEntry) == true))
+        LoomPlatformView.keyFieldKeyCodes.contains(keyCode) && ((self as? LoomView)?.focusesKeyField ?? (window?.focusTarget === self && rowSession?.document.has(.keyEntry) == true))
     }
 
     func reservesNavigationKey(_ name: String) -> Bool {

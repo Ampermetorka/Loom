@@ -2,16 +2,16 @@ import Foundation
 import LoomCore
 
 public enum LoomAccessibilityDisplay {
-    public static var reduceMotion = { LoomView.input.reducesMotion }
-    public static var reduceTransparency = { LoomView.input.reducesTransparency }
+    public static var reduceMotion = { LoomPlatformView.input.reducesMotion }
+    public static var reduceTransparency = { LoomPlatformView.input.reducesTransparency }
     private static let settings = LoomDisplaySettings(reduceMotion: { reduceMotion() },
                                                       reduceTransparency: { reduceTransparency() })
-    private static let observer = LoomView.input.onAccessibilityChange { refresh() }
+    private static let observer = LoomPlatformView.input.onAccessibilityChange { refresh() }
 
     private static let motionSource: Void = {
         LoomStandardLibrary.reduceMotionSource = (
-            current: { LoomView.input.reducesMotion },
-            observe: { LoomView.input.onAccessibilityChange($0).cancel })
+            current: { LoomPlatformView.input.reducesMotion },
+            observe: { LoomPlatformView.input.onAccessibilityChange($0).cancel })
     }()
 
     static func installMotionSource() {

@@ -22,7 +22,7 @@ public struct LoomDrawerMotion: Equatable {
     }
 }
 
-extension LoomView {
+extension LoomPlatformView {
     static var liveDrawers = LoomWeakSet<LoomDrawer>()
 }
 
@@ -40,7 +40,7 @@ public final class LoomDrawer {
     public var scrimOpacity: CGFloat { get { number("dim") } set { set("dim", .double(Double(newValue))) } }
     public var rightToLeft: Bool { get { flag("rtl") } set { set("rtl", .bool(newValue)) } }
     public var onDismiss: (() -> Void)?
-    public static var reducesMotion: () -> Bool = { LoomView.input.reducesMotion }
+    public static var reducesMotion: () -> Bool = { LoomPlatformView.input.reducesMotion }
     public var isClosing: Bool { flag("closing") }
     public var panelFrame: CGRect { content.frame }
     private var keyMonitor: LoomEventMonitor?
@@ -50,7 +50,7 @@ public final class LoomDrawer {
         self.content = content
         self.motion = motion
         let source = self.source
-        let state: [String: Value] = ["curve": motion.curve.map(Value.string) ?? .null, "milliseconds": motion.milliseconds.map(Value.double) ?? .null, "rtl": .bool(LoomView.interfaceRightToLeft)]
+        let state: [String: Value] = ["curve": motion.curve.map(Value.string) ?? .null, "milliseconds": motion.milliseconds.map(Value.double) ?? .null, "rtl": .bool(LoomPlatformView.interfaceRightToLeft)]
         view = LoomView(document: LoomPlans.drawer, initialState: state, frame: .zero, media: { _, _ in source.drawer.map { LoomViewSlot($0.content) } }, trust: .app, rendersInitially: false)
         source.drawer = self
         view.wantsLayer = true
@@ -64,7 +64,7 @@ public final class LoomDrawer {
             guard case let .attachment(window) = change else { return }
             self?.attached(window != nil)
         }
-        LoomView.liveDrawers.insert(self)
+        LoomPlatformView.liveDrawers.insert(self)
     }
 
     deinit {
@@ -72,7 +72,7 @@ public final class LoomDrawer {
     }
 
     public static func hosting(_ view: LoomPlatformView) -> LoomDrawer? {
-        LoomView.liveDrawers.live.first { $0.view === view }
+        LoomPlatformView.liveDrawers.live.first { $0.view === view }
     }
 
     private func number(_ slot: String) -> CGFloat { CGFloat(view.runtime.value(of: slot)?.asFiniteDouble ?? 0) }
@@ -94,7 +94,7 @@ public final class LoomDrawer {
     }
 
     public func present(in parent: LoomPlatformView) {
-        LoomView.liveDrawers.live.filter { $0 !== self && $0.view.superview === parent }.forEach { $0.removeImmediately() }
+        LoomPlatformView.liveDrawers.live.filter { $0 !== self && $0.view.superview === parent }.forEach { $0.removeImmediately() }
         source.presented = self
         view.frame = parent.bounds
         parent.addSubview(view)
@@ -139,7 +139,7 @@ public final class LoomDrawer {
             keyMonitor = nil
             if isClosing, source.presented != nil { leave() }
         } else if keyMonitor == nil {
-            keyMonitor = LoomView.input.monitor([.keyDown]) { [weak self] in self?.consumesKey($0) ?? false }
+            keyMonitor = LoomPlatformView.input.monitor([.keyDown]) { [weak self] in self?.consumesKey($0) ?? false }
         }
     }
 

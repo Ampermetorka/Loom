@@ -94,8 +94,8 @@ extension LoomView {
                 hasDisallowedModifier: !event.eventModifiers.isDisjoint(with: [.control, .command, .option]),
                 sameWindow: event.eventWindow === window,
                 isKeyWindow: window.isKeyWindow,
-                appActive: LoomView.appIsActive(),
-                hasModal: LoomView.input.hasModal(over: window),
+                appActive: LoomPlatformView.appIsActive(),
+                hasModal: LoomPlatformView.input.hasModal(over: window),
                 playbackActive: playbackActive,
                 visible: !isHiddenOrHasHiddenAncestor,
                 containsPoint: visibleRect.contains(p)
@@ -111,8 +111,8 @@ extension LoomView {
         let lock = LoomPointerLock(element: e, point: p, window: window, capture: LoomView.pointerCapture, page: runtime.handle?.id ?? 0)
         pointerLockState = lock
         LoomView.pointerLockOwner = self
-        lock.monitors = [LoomView.input.capturePointer(in: window) { [weak self] in self?.releasePointerLock() },
-                         LoomView.input.monitor([.keyDown, .primaryDown, .secondaryDown]) { [weak self] event in
+        lock.monitors = [LoomPlatformView.input.capturePointer(in: window) { [weak self] in self?.releasePointerLock() },
+                         LoomPlatformView.input.monitor([.keyDown, .primaryDown, .secondaryDown]) { [weak self] event in
                              self?.pointerLockMonitor(event)
                              return false
                          }]

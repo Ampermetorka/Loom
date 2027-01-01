@@ -47,16 +47,16 @@ open class LoomHostView: NSView, LoomAppearanceView, LoomBackgroundColorView, Lo
     open override var isFlipped: Bool { true }
 
     open override func accessibilityParent() -> Any? {
-        LoomView.accessibilityTreeEnabled() ? super.accessibilityParent() : nil
+        LoomPlatformView.accessibilityTreeEnabled() ? super.accessibilityParent() : nil
     }
 
     open override func isAccessibilityElement() -> Bool { false }
 
     open override func accessibilityChildren() -> [Any]? {
-        if LoomView.accessibilityTreeEnabled(), window?.contentView === self, let views = LoomDocumentModal.accessibilityChildren(of: self) {
+        if LoomPlatformView.accessibilityTreeEnabled(), window?.contentView === self, let views = LoomDocumentModal.accessibilityChildren(of: self) {
             return NSAccessibility.unignoredChildren(from: views)
         }
-        return super.accessibilityChildren().map { LoomView.readingOrder($0, nil) }
+        return super.accessibilityChildren().map { LoomPlatformView.readingOrder($0, nil) }
     }
 
     public init() {
@@ -104,7 +104,7 @@ open class LoomHostView: NSView, LoomAppearanceView, LoomBackgroundColorView, Lo
 
     open override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
         guard let window = event?.window else { return true }
-        return LoomView.windowBridge.acceptsFirstMouse(window)
+        return LoomPlatformView.windowBridge.acceptsFirstMouse(window)
     }
 
     open override func setFrameSize(_ newSize: NSSize) {
@@ -191,7 +191,9 @@ public extension LoomView {
         hostAccessibilityIsElement = { false }
         hostAccessibilityChildren = { _ in [] }
     }
+}
 
+public extension LoomPlatformView {
     static var accessibilityTreeEnabled: () -> Bool = { true }
     static var readingOrder: ([Any], (items: [Any], frame: CGRect)?) -> [Any] = { items, header in (header?.items ?? []) + items }
 }
@@ -209,7 +211,7 @@ extension LoomView {
             guard let bar, bar.superview === content else { return children }
             let header = NSAccessibility.unignoredChildren(from: [bar])
             guard !bar.isHidden, let window = bar.window, !header.isEmpty else { return header + children }
-            return LoomView.readingOrder(children, (header, window.convertToScreen(bar.convert(bar.bounds, to: nil))))
+            return LoomPlatformView.readingOrder(children, (header, window.convertToScreen(bar.convert(bar.bounds, to: nil))))
         }
     }
 }

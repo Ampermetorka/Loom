@@ -3,7 +3,7 @@ import LoomCore
 
 extension CALayer: InspectionOutlineLayer {}
 
-extension LoomView {
+extension LoomPlatformView {
     @_spi(LoomTools) public static func withSoftwareSnapshot<T>(_ body: () throws -> T) rethrows -> T {
         let glass = (LoomGlassTemplates.available, LoomGlassTemplates.cache)
         let segmentsLens = LoomSegmentsLens.enabled
@@ -15,7 +15,9 @@ extension LoomView {
         }
         return try body()
     }
+}
 
+extension LoomView {
     func drawInspectionOutlines(_ groups: [RenderedInspection.Group]) {
         let host = content.sublayers?.first { $0.name == "loom.inspect" } ?? CALayer()
         if host.superlayer == nil {

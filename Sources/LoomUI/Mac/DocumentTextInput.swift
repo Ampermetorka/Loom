@@ -371,7 +371,7 @@ extension LoomView: DocumentEventHost {
 }
 
 extension LoomView: LoomGestureHost {
-    package var heldModifiers: LoomModifierFlags { LoomView.input.modifiers }
+    package var heldModifiers: LoomModifierFlags { LoomPlatformView.input.modifiers }
     package var isInWindow: Bool { window != nil }
     package var inputPage: LoomInputPage? { rustPage?.isLive == true ? rustPage : nil }
     package var tracksPointer: Bool {
@@ -386,7 +386,7 @@ extension LoomView: LoomGestureHost {
     }
 
     package func monitorPinches(_ handle: @escaping (LoomPinchEvent) -> Bool) -> LoomEventMonitor? {
-        LoomView.input.monitor([.magnify, .rotate]) { [weak self] event in
+        LoomPlatformView.input.monitor([.magnify, .rotate]) { [weak self] event in
             guard let self, let window = self.window, event.eventWindow === window else { return false }
             let kind = LoomDocumentEventBindingPolicy.gestureKind(for: event.eventKind)
             return handle(LoomPinchEvent(kind: kind == .magnify ? .magnify : .rotate, location: self.convert(event.locationInWindow, from: nil),

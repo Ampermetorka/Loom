@@ -5,7 +5,7 @@ import LoomCore
 extension LoomPreviewSheet {
     static func render(_ candidates: [Candidate], output: URL? = nil, make: (Candidate) throws -> LoomDeveloperSession) throws -> Row {
         try assemble(candidates, output: output, capture: { _, candidate, pixels in
-            try LoomView.withSoftwareSnapshot {
+            try LoomPlatformView.withSoftwareSnapshot {
                 let session = try make(candidate)
                 try session.playScenario()
                 let view = session.view, size = view.bounds.size

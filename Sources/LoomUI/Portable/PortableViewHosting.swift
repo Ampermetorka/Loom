@@ -20,6 +20,10 @@ public extension LoomModalMorph {
     }
 }
 
+public extension LoomPlatformView {
+    static func keyModifiers(_ flags: LoomModifierFlags) -> Value { flags.names }
+}
+
 public extension LoomView {
     static func releaseActivePointerLock() { releasePointerLocks() }
 
@@ -37,8 +41,6 @@ public extension LoomView {
         state.restore(in: self)
         if let field, focusField(id: field) { surface.fieldSelection = selection }
     }
-
-    static func keyModifiers(_ flags: LoomModifierFlags) -> Value { flags.names }
 
     @discardableResult
     func paste(_ text: String) -> Bool {

@@ -29,7 +29,7 @@ extension LoomView {
         rustPage?.wheelRows(event, at: point) ?? false
     }
 
-    var isRevealScrollInverted: Bool { revealScrollInverted?() ?? LoomView.isScrollInverted }
+    var isRevealScrollInverted: Bool { revealScrollInverted?() ?? LoomPlatformView.isScrollInverted }
 
     func revealScrollStarted() { pendingReveal = nil; layerScroll?.yieldTouch() }
 

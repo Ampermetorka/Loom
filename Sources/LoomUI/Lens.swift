@@ -116,7 +116,7 @@ final class LoomLensRuntime {
 typealias LoomLensAnimation = LoomGlassLensAnimation
 
 public enum LoomControlLens {
-    public static var enabled: () -> Bool = { !LoomView.input.reducesTransparency }
+    public static var enabled: () -> Bool = { !LoomPlatformView.input.reducesTransparency }
 }
 
 final class LoomLensSurface {

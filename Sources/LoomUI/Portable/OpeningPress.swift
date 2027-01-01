@@ -120,12 +120,14 @@ final class LoomOpeningPress {
 
 extension LoomView: LoomOpeningPressSource {
     var openingPressWindow: LoomHostWindow? { window }
-    var openingPressInput: LoomInputHost { LoomView.input }
+    var openingPressInput: LoomInputHost { LoomPlatformView.input }
 }
 
 public extension LoomView {
     var pressTapEvent: LoomInputEvent? { LoomOpeningPress.event(for: self) }
+}
 
+public extension LoomPlatformView {
     static func protectOpeningPress(in window: LoomHostWindow?) { LoomOpeningPress.current(in: window)?.protect() }
 }
 

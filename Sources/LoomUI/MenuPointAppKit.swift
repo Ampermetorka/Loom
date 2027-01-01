@@ -8,7 +8,7 @@ extension LoomView: @MainActor LoomMenuPointHost {
 
     func tapModifiers(onPress: Bool) -> Value {
         let event: LoomInputEvent? = onPress ? LoomOpeningPress.event(for: self) : activationEvent
-        return LoomView.keyModifiers(event?.eventModifiers ?? [])
+        return LoomPlatformView.keyModifiers(event?.eventModifiers ?? [])
     }
 
     @_spi(LoomTools) public func automationMenu(_ element: Element, at local: CGPoint? = nil) -> Bool {

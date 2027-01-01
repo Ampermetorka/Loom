@@ -69,7 +69,7 @@ extension PagerStage {
         }
         let target = paging.pager
         let sign: CGFloat = target?.rightToLeft == true ? -1 : 1
-        let (consumed, step) = paging.gesture.handle(event, inverted: LoomView.isScrollInverted, pager: target) { delta in
+        let (consumed, step) = paging.gesture.handle(event, inverted: LoomPlatformView.isScrollInverted, pager: target) { delta in
             guard let e = target else { return false }
             return canBeginPaging(e, towards: delta * sign, at: p)
         }

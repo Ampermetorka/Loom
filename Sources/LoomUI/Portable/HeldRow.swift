@@ -3,8 +3,8 @@ import Foundation
 import LoomCore
 
 protocol LoomPageRows {
-    func heldPosition(_ scroll: Element) -> LoomView.LoomScrollPosition?
-    func holdPosition(_ position: LoomView.LoomScrollPosition?, _ scroll: Element?, _ update: Bool, _ once: Bool)
+    func heldPosition(_ scroll: Element) -> LoomScrollPosition?
+    func holdPosition(_ position: LoomScrollPosition?, _ scroll: Element?, _ update: Bool, _ once: Bool)
 }
 
 extension LoomView {

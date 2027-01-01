@@ -692,7 +692,7 @@ public final class LoomDocumentModal: NSObject {
 
     private static func monitorInput(_ window: LoomPlatformWindow, _ owner: NSObject, _ keys: Bindings, _: LoomDocumentModalContent) {
         guard let modal = owner as? LoomDocumentModal else { return }
-        modal.monitor = LoomView.input.monitor([.keyDown, .primaryDown, .secondaryDown]) { [weak modal] event in
+        modal.monitor = LoomPlatformView.input.monitor([.keyDown, .primaryDown, .secondaryDown]) { [weak modal] event in
             guard let modal, event.eventWindow === modal.presentingWindow else { return false }
             let answer = modal.hostWindow.answer, id = modal.identity
             if event.eventKind != .keyDown {

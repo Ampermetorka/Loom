@@ -84,7 +84,7 @@ public final class LoomLayerHostSlot: LoomHostedMotionLayer, LoomHostedHitShape,
     @discardableResult
     public func deliver(_ handler: String, at point: CGPoint, _ arguments: [Value] = []) -> Bool {
         guard let host, let local = hostPoint(point) else { return false }
-        return host.handle(handler, [.string(name), .double(Double(local.x)), .double(Double(local.y))] + arguments + [.double(LoomView.input.eventTime)])
+        return host.handle(handler, [.string(name), .double(Double(local.x)), .double(Double(local.y))] + arguments + [.double(LoomPlatformView.input.eventTime)])
     }
 
     public func pageDidRender() { host?.foregroundSlot?.align() }

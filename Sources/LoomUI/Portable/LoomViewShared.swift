@@ -13,7 +13,7 @@ extension LoomSpinnerBinding {
 
 extension LoomView: LoomSecretFieldHost, LoomPageView {}
 
-public extension LoomView {
+public extension LoomPlatformView {
     static var isReplacingAppearance: Bool { LoomAppearance.isChanging }
     static func afterAppearanceChange(_ action: @escaping () -> Void) { LoomAppearance.afterChange(action) }
     static func replaceAppearance(_ changes: () -> Void) { LoomAppearance.change(changes) }
@@ -29,8 +29,11 @@ public extension LoomView {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
     }
     static var showsRedraws = LoomRedrawMarks.shownAtStart { didSet { if showsRedraws != oldValue { LoomRedrawMarks.show(showsRedraws) } } }
+    @_spi(LoomTools) static var appIsActive: () -> Bool = { input.isActive }
     static var glideActive: Bool { LoomTraceClock.glideActive }
+}
 
+public extension LoomView {
     var userActions: UInt64 { runtime.userActions }
 
     func startSources() {
@@ -230,7 +233,6 @@ public extension LoomView {
 
 extension LoomView {
     static let focusedFieldSlot = FocusPlan.focusedFieldSlot
-    @_spi(LoomTools) public static var appIsActive: () -> Bool = { LoomView.input.isActive }
 
     package var hearsPointer: Bool { tracksPointerInActiveApp ? Self.appIsActive() : window?.isKeyWindow != false }
 

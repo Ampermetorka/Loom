@@ -203,7 +203,7 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
         if scrollArea, let element { return NSNumber(value: element.scrolledFraction) }
         let value = info?.value
         guard let view, let element else { return value?.native }
-        return view.valueWhileBusy(value, of: element, loading: LoomView.busyLoadingText)?.native
+        return view.valueWhileBusy(value, of: element, loading: LoomPlatformView.busyLoadingText)?.native
     }
     override func accessibilitySubrole() -> NSAccessibility.Subrole? {
         if direct != nil, info?.role == .textField, spokenItem?.secret == true { return .secureTextField }
@@ -365,7 +365,7 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
 
     override func accessibilityPerformCancel() -> Bool {
         guard mountedRowProxy != false, link == nil, let view, let element, view.takesAccessibilityCancel(element) else { return false }
-        return view.handleTaking("key", [.string("escape"), LoomView.keyModifiers([]), .bool(false)])
+        return view.handleTaking("key", [.string("escape"), LoomPlatformView.keyModifiers([]), .bool(false)])
     }
 
     override func accessibilityPerformIncrement() -> Bool { adjust(up: true) }
@@ -680,7 +680,7 @@ extension LoomBusyHost {
     func announceBusyDone() {
         if window?.attachedSheet != nil { return }
         if let key = NSApp.keyWindow, key !== window { return }
-        announceBusy(LoomView.busyDoneText)
+        announceBusy(LoomPlatformView.busyDoneText)
     }
     func announceBusy(_ text: String) {
         if let busyAnnouncer { busyAnnouncer(text); return }

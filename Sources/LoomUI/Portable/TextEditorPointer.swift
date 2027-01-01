@@ -4,7 +4,7 @@ import LoomGeometry
 
 enum LoomDragScroll {
     static var timer: Timer? { didSet { oldValue?.invalidate() } }
-    private static let release = LoomView.input.monitor([.primaryDown, .primaryUp, .moved]) { _ in
+    private static let release = LoomPlatformView.input.monitor([.primaryDown, .primaryUp, .moved]) { _ in
         timer = nil
         return false
     }

@@ -1,10 +1,10 @@
 import LoomCore
 
 extension Element {
-    var defaultHoverFeedback: Bool { LoomButtonStatePlan.defaultHoverFeedback(hoverFallback: LoomView.buttonHoverFallback, defaultFeedback: defaultFeedback) }
+    var defaultHoverFeedback: Bool { LoomButtonStatePlan.defaultHoverFeedback(hoverFallback: LoomPlatformView.buttonHoverFallback, defaultFeedback: defaultFeedback) }
 
     var defaultFeedback: Bool {
-        LoomButtonStatePlan.defaultFeedback(enabled: LoomView.buttonFeedback, disabled: style.disabled, isButton: kind == .button, hasOnTap: style.onTap != nil, role: style.accessibilityRole)
+        LoomButtonStatePlan.defaultFeedback(enabled: LoomPlatformView.buttonFeedback, disabled: style.disabled, isButton: kind == .button, hasOnTap: style.onTap != nil, role: style.accessibilityRole)
     }
 }
 

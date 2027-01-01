@@ -2,12 +2,14 @@ import Foundation
 import LoomCore
 @_exported import LoomCoreAnimationCA
 
-public extension LoomView {
+public extension LoomPlatformView {
     @_spi(LoomTools) static var input: LoomInputHost = LoomAppKitInput()
 
     static var scrollInverted: () -> Bool = { System.isScrollInverted }
     static var isScrollInverted: Bool { scrollInverted() }
+}
 
+public extension LoomView {
     func layer(of element: Element) -> CALayer? { element.appKitLayer }
 
     internal static func fieldKeyName(_ key: String?, event: LoomInputEvent?) -> String? {

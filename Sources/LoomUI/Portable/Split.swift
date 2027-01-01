@@ -104,7 +104,7 @@ public final class LoomSplit {
             self.laidOutForFrame = true
         }
         view.onEmit = { [weak self] name, arguments in self?.handle(name, arguments) }
-        LoomView.liveSplits.insert(self)
+        LoomPlatformView.liveSplits.insert(self)
     }
 
     private func ask(_ kind: UInt32, _ pane: UInt64 = 0, insets: Bool = false, _ fill: (inout LoomSplitAsk) -> Void = { _ in }) -> [LoomSplitAct] {
@@ -240,7 +240,7 @@ public final class LoomSplit {
             ($0.frame, $0.is_on) = (LoomControlRect(pane.splitPaneView.frame), fixedPanes.contains(pane))
         }
         pane.splitPaneWillAppear(false)
-        LoomView.windowBridge.keepingFront(index < entries.count - 1 ? view.window : nil) { pane.splitPaneDidAppear(false) }
+        LoomPlatformView.windowBridge.keepingFront(index < entries.count - 1 ? view.window : nil) { pane.splitPaneDidAppear(false) }
         needsLayout = true
     }
 
@@ -416,7 +416,7 @@ extension LoomSplit {
     }
 
     public static func hosting(_ view: LoomPlatformView) -> LoomSplit? {
-        LoomView.liveSplits.live.first { $0.view === view }
+        LoomPlatformView.liveSplits.live.first { $0.view === view }
     }
 
     private func slot(_ name: String) -> LoomNativeControl? {
@@ -459,7 +459,7 @@ extension LoomSplit {
         }
     }
 
-    var rightToLeft: Bool { host.explicitRightToLeft ?? LoomView.interfaceRightToLeft }
+    var rightToLeft: Bool { host.explicitRightToLeft ?? LoomPlatformView.interfaceRightToLeft }
 
     public var userInterfaceLayoutDirection: LayoutDirection {
         get { rightToLeft ? .rightToLeft : .leftToRight }

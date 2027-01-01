@@ -1020,7 +1020,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
     }
 
     static func hostFlags(_ document: Document, _ reducesMotion: Bool, frozen: Bool) -> Int {
-        LoomView.buttonFeedbackFlags | (frozen ? 64 : 0) | (document.uses(.glassWave) && LoomView.appIsActive() ? 512 : 0)
+        LoomPlatformView.buttonFeedbackFlags | (frozen ? 64 : 0) | (document.uses(.glassWave) && LoomPlatformView.appIsActive() ? 512 : 0)
             | (LoomControlLens.enabled() && LoomLensLayers.available ? 1048576 : 0)
             | (document.meta["tabGroup"] == nil ? 0 : (LoomTabGroup.lensEnabled() ? 0 : 2048) | (LoomTabGroup.reduceMotion() == reducesMotion ? 0 : 131072))
     }

@@ -102,9 +102,9 @@ open class LoomController: NSObject {
 
     deinit {
         let currentWindow = hostWindow
-        if let currentWindow { LoomView.windowBridge.removeAllHandlers(currentWindow, self) }
+        if let currentWindow { LoomPlatformView.windowBridge.removeAllHandlers(currentWindow, self) }
         if let appearanceWindow, appearanceWindow !== currentWindow {
-            LoomView.windowBridge.removeAllHandlers(appearanceWindow, self)
+            LoomPlatformView.windowBridge.removeAllHandlers(appearanceWindow, self)
         }
         NotificationCenter.default.removeObserver(self)
         assert(Thread.isMainThread)
@@ -115,10 +115,10 @@ open class LoomController: NSObject {
     open func viewWillDisappear(_ animated: Bool) {
         let window = hostWindow ?? appearanceWindow
         if canBecomeResponder, let window {
-            LoomView.windowBridge.removeObserver(window, self)
+            LoomPlatformView.windowBridge.removeObserver(window, self)
         }
         if hasNextResponder, let window {
-            LoomView.windowBridge.removeKeyHandler(window, self, 48)
+            LoomPlatformView.windowBridge.removeKeyHandler(window, self, 48)
         }
         observations.stop(LoomPlatformWindow.didBecomeKeyNotification)
         observations.stop(LoomPlatformWindow.didResignKeyNotification)
@@ -133,18 +133,18 @@ open class LoomController: NSObject {
         let observedWindow = hostWindow
         appearanceWindow = observedWindow
         if hasNextResponder, let observedWindow {
-            LoomView.windowBridge.setKeyHandler(observedWindow, self, 48, responderPriority, nil) { [weak self] _ in
+            LoomPlatformView.windowBridge.setKeyHandler(observedWindow, self, 48, responderPriority, nil) { [weak self] _ in
                 guard let self else { return .rejected }
                 _ = self.hostWindow?.makeFirstResponder(self.nextResponder())
                 return .invoked
             }
         }
         if canBecomeResponder, let observedWindow {
-            LoomView.windowBridge.setResponder(observedWindow, self, responderPriority) { [weak self] in
+            LoomPlatformView.windowBridge.setResponder(observedWindow, self, responderPriority) { [weak self] in
                 self?.firstResponder() as? LoomPlatformResponder
             }
             if let become = becomeFirstResponder(), become {
-                LoomView.windowBridge.applyResponderIfNeeded(observedWindow)
+                LoomPlatformView.windowBridge.applyResponderIfNeeded(observedWindow)
             } else {
                 _ = observedWindow.makeFirstResponder(observedWindow.firstResponder)
             }
@@ -273,7 +273,7 @@ public extension NavigationBarStyle {
 
     static func context() -> LoomUIContext {
         var context = makeContext?() ?? LoomUIContext(theme: .light, localize: { $0 })
-        context.theme.colors["listBackground"] = LoomView.defaultListBackgroundColor()
+        context.theme.colors["listBackground"] = LoomPlatformView.defaultListBackgroundColor()
         return context
     }
 
@@ -416,7 +416,7 @@ open class LoomScreenHost: LoomController {
         switch mode {
         case .background, .gradient: backgroundColor = .clear
         case let .color(color): backgroundColor = color
-        default: backgroundColor = LoomView.defaultBackgroundColor()
+        default: backgroundColor = LoomPlatformView.defaultBackgroundColor()
         }
     }
 
@@ -426,7 +426,7 @@ open class LoomScreenHost: LoomController {
     }
 
     open var containerCornerRadius: CGFloat { ContainerLayout.metric("corner") }
-    open var backdorColor: LoomColor { LoomView.defaultListBackgroundColor() }
+    open var backdorColor: LoomColor { LoomPlatformView.defaultListBackgroundColor() }
     open var isOpaque: Bool { true }
     open var barIsReal: Bool { false }
     open var defaultBarTitle: String { localizedString(className) }
@@ -447,7 +447,7 @@ open class LoomScreenHost: LoomController {
     open var fullSlideAnimation: Bool { false }
     open var removeAfterDisapper: Bool { false }
     open var isAutoclosePopover: Bool { true }
-    open var popoverBackgroundColor: LoomColor { LoomView.defaultBackgroundColor() }
+    open var popoverBackgroundColor: LoomColor { LoomPlatformView.defaultBackgroundColor() }
     open func loadBarSlots() -> NavigationBarSlots { NavigationBarSlots() }
     open func performNavigationBarAction(_ id: String) {}
     open var navigationBackTitle: String? { nil }

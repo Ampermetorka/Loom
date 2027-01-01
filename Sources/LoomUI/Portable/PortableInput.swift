@@ -92,7 +92,7 @@ public final class LoomPortableInput: LoomInputHost {
     }
 }
 
-public extension LoomView {
+public extension LoomPlatformView {
     static var input: LoomPortableInput { .shared }
 }
 #endif

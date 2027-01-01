@@ -48,7 +48,7 @@ public final class LoomSections {
         }
         laidOutRightToLeft = rightToLeft
         attach(selectedIndex)
-        LoomView.liveSections.insert(self)
+        LoomPlatformView.liveSections.insert(self)
     }
 
     deinit { monitor?.cancel() }
@@ -88,7 +88,7 @@ public final class LoomSections {
 
     private func windowDidChange() {
         guard !routesWheelExternally, isInWindow, monitor == nil else { return }
-        monitor = LoomView.input.monitor([.scroll]) { [weak self] event in
+        monitor = LoomPlatformView.input.monitor([.scroll]) { [weak self] event in
             guard let self, self.isOwnWindow(event.eventWindow) else { return false }
             return self.handleScrollEvent(event)
         }
@@ -183,7 +183,7 @@ public final class LoomSections {
     @discardableResult
     public func handleScrollEvent(_ event: LoomInputEvent) -> Bool {
         let sign: CGFloat = rightToLeft ? -1 : 1
-        let (consumed, step) = paging.handle(event, inverted: LoomView.isScrollInverted) { canBeginPaging(towards: $0 * sign, at: event.locationInWindow) }
+        let (consumed, step) = paging.handle(event, inverted: LoomPlatformView.isScrollInverted) { canBeginPaging(towards: $0 * sign, at: event.locationInWindow) }
         switch step {
         case .none: break
         case let .begin(delta):
@@ -252,10 +252,10 @@ extension LoomSections {
     }
 
     public static func hosting(_ view: LoomPlatformView) -> LoomSections? {
-        LoomView.liveSections.live.first { $0.view === view }
+        LoomPlatformView.liveSections.live.first { $0.view === view }
     }
 
-    var rightToLeft: Bool { host.explicitRightToLeft ?? LoomView.interfaceRightToLeft }
+    var rightToLeft: Bool { host.explicitRightToLeft ?? LoomPlatformView.interfaceRightToLeft }
     var isInWindow: Bool { view.window != nil }
     func isOwnWindow(_ window: LoomHostWindow?) -> Bool { window === view.window }
 

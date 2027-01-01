@@ -1420,7 +1420,7 @@ final class LoomShaderTicker: NSObject {
         if #available(macOS 12.0, *) {
             observers.append(center.addObserver(forName: NSNotification.Name.NSProcessInfoPowerStateDidChange, object: nil, queue: .main, using: wakeUp))
         }
-        displayMonitor = LoomView.input.onAccessibilityChange { [weak self] in self?.wake() }
+        displayMonitor = LoomPlatformView.input.onAccessibilityChange { [weak self] in self?.wake() }
     }
 
     private func unobserve() {

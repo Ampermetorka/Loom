@@ -4,7 +4,7 @@ import LoomCore
 import LoomCoreAnimation
 import LoomNavigation
 
-extension LoomView { public static var isScrollInverted: Bool { LoomSwipeInput.isInverted } }
+extension LoomPlatformView { public static var isScrollInverted: Bool { LoomSwipeInput.isInverted } }
 
 extension LoomSections.Host {
     func stop(_ index: Int) { contents[index]?.stopSliding() }

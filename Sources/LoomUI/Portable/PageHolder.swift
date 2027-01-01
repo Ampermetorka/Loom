@@ -58,7 +58,7 @@ package extension LoomPageHolder {
                 if session.pointer([.int(12), .double(press.x), .double(press.y), .bool(windowPress == nil || pressReachesWindow(nil))], window: point, flags: flags, time: Date().timeIntervalSince1970)?.changed == true { needsLayout = true }
             }
             held = (work, p)
-            LoomView.scheduleLongPressWork(answer.hold, work)
+            LoomPlatformView.scheduleLongPressWork(answer.hold, work)
         }
         if kind == 0 { pressesEntry = false }
         if kind == 0 { windowPress = answer.flags & 16 == 0 ? nil : window?.frame.origin }
@@ -255,7 +255,7 @@ package extension LoomRustSession {
 
     func pointer(_ input: [Value], window: CGPoint, flags: UInt, time: Double, threshold: Double = LoomPressTravel.dragThreshold, age: Double = 0, external: Bool = false, opening: ((inout LoomRustReader, () -> [Int]?) -> [Int]?)? = nil) -> (changed: Bool, flags: UInt8, cursor: String, hold: Double, bar: Int, glass: LoomRustReader, link: String?, drag: String?, dragged: UInt64?)? {
         var result: (changed: Bool, flags: UInt8, cursor: String, hold: Double, bar: Int, glass: LoomRustReader, link: String?, drag: String?, dragged: UInt64?)?
-        _ = accept([.string(opening == nil ? "pointer" : "pointerDown"), .list(input), .double(window.x), .double(window.y), .int(Int(flags)), .double(time), .bool(LoomView.buttonPointer), .double(threshold), .double(age), .bool(external)], opening: opening) {
+        _ = accept([.string(opening == nil ? "pointer" : "pointerDown"), .list(input), .double(window.x), .double(window.y), .int(Int(flags)), .double(time), .bool(LoomPlatformView.buttonPointer), .double(threshold), .double(age), .bool(external)], opening: opening) {
             if let changed = $0.byte(), let flags = $0.byte(), let cursor = $0.text(), let hold = $0.double(), let bar = $0.count() {
                 let dragged = changed & 8 != 0 ? $0.integer(8) : nil
                 var rest = $0

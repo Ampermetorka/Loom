@@ -345,7 +345,7 @@ public final class LoomApplicationPage: PageEvents {
         }
     }
 
-    private var settings: LoomApp.Environment { .init(direction: LoomView.interfaceRightToLeft ? .rightToLeft : .leftToRight, reducedMotion: LoomAccessibilityDisplay.reduceMotion()) }
+    private var settings: LoomApp.Environment { .init(direction: LoomPlatformView.interfaceRightToLeft ? .rightToLeft : .leftToRight, reducedMotion: LoomAccessibilityDisplay.reduceMotion()) }
     #endif
 
     public func startSources() {

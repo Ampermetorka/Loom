@@ -80,7 +80,7 @@ extension LoomMaterialTemplates {
     static var cache: [LoomMaterialKey: Data] = [:]
     static var fills: [LoomMaterialKey: CGColor] = [:]
     static var missing: Set<LoomMaterialKey> = []
-    static var reduceTransparency: () -> Bool = { LoomView.input.reducesTransparency }
+    static var reduceTransparency: () -> Bool = { LoomPlatformView.input.reducesTransparency }
 
     static func data(_ key: LoomMaterialKey) -> Data? {
         if let d = cache[key] { return d }
