@@ -200,6 +200,19 @@ fn an_interrupted_morph_goes_on_from_the_shown_letters() {
 }
 
 #[test]
+fn a_size_replaced_before_it_fades_in_never_flashes() {
+    open(&label("12 MB", ".frame(width: 200)"), false, |screen| {
+        screen.change("13 MB", 1.);
+        assert!(!screen.morph().at(1.05).iter().any(|s| s.shown == Shown::New(1)));
+        screen.change("14 MB", 1.05);
+        for time in [1.05, 1.1] {
+            assert!(!screen.morph().at(time).iter().any(|s| s.shown == Shown::Old(1)));
+        }
+        assert!(screen.morph().at(1.25).iter().any(|s| s.shown == Shown::New(1)));
+    });
+}
+
+#[test]
 fn a_new_look_does_not_end_the_morph() {
     let source = "state faded = false\n".to_owned() + &label("Follow", ".opacity(faded ? 0.5 : 1)");
     open(&source, false, |screen| {

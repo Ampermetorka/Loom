@@ -418,6 +418,11 @@ impl Moving {
                 && known.bytes() == old.bytes()
             {
                 poses.resize(old.letters.len(), Pose::REST);
+                for track in morph.tracks() {
+                    if let Shown::New(index) = track.shown {
+                        poses[index] = track.from;
+                    }
+                }
                 for step in morph.steps(sample.start - start) {
                     if let Shown::New(index) = step.shown {
                         poses[index] = step.pose;
