@@ -116,6 +116,13 @@ impl Stretch {
         self.band = None;
         self.settling = Some(GlidePlan::new(now, offset, velocity, track, scale, None));
     }
+    pub fn carry(&mut self, distance: f64, track: Edges) {
+        if let Some(plan) = &mut self.settling
+            && (distance.abs() > 1e-6 || track.furthest != plan.edges().furthest)
+        {
+            *plan = plan.translated(distance, track.furthest);
+        }
+    }
     pub fn follow(&mut self, track: Edges, stretched: f64) {
         if let Some(plan) = &self.settling
             && track.furthest != plan.edges().furthest

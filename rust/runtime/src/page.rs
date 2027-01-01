@@ -1628,10 +1628,11 @@ impl<'doc> Page<'doc> {
         let moved = self.layout.move_scrolls_with_jumps(&mut self.session, host, viewport, moment, |scroll| {
             self.navigation.cancel(scroll);
             jumped |= owner == Some(scroll);
-            if let Some(interaction) = self.interaction.as_mut()
-                && interaction.controls.glide_owner() == Some(scroll)
-            {
-                interaction.controls.stop_glide();
+            if let Some(interaction) = self.interaction.as_mut() {
+                interaction.controls.stop_fling(scroll);
+                if interaction.controls.glide_owner() == Some(scroll) {
+                    interaction.controls.stop_glide();
+                }
             }
         })?;
         self.navigation.begin(moment.now);
@@ -1649,7 +1650,10 @@ impl<'doc> Page<'doc> {
         }
         self.navigation.cancel(id);
         self.host_changed |= self.layout.scroll_by_key(&self.session, scroll, step, glides);
-        if let Some(interaction) = &mut self.interaction { interaction.revision = None; }
+        if let Some(interaction) = &mut self.interaction {
+            interaction.revision = None;
+            interaction.controls.stop_fling(id);
+        }
         Some(())
     }
 
@@ -1660,6 +1664,7 @@ impl<'doc> Page<'doc> {
         } else {
             self.navigation.cancel(id);
             self.layout.cancel_scroll(scroll);
+            if let Some(interaction) = &mut self.interaction { interaction.controls.stop_fling(id); }
         }
         Some(())
     }
@@ -1742,6 +1747,7 @@ impl<'doc> Page<'doc> {
             && let Some(scroll) = self.layout.live(InstanceId(order.owner))
         {
             self.layout.cancel_scroll(scroll);
+            if let Some(interaction) = &mut self.interaction { interaction.controls.stop_fling(InstanceId(order.owner)); }
         }
         answer
     }

@@ -27,6 +27,7 @@ pub(super) struct Edge {
     until: f64,
     placed: (f64, f64),
     stretch: Stretch,
+    fling: Option<InstanceId>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -45,6 +46,7 @@ impl Edge {
             until: now,
             placed: (s.value, 0.),
             stretch: Stretch::default(),
+            fling: None,
         }
     }
 
@@ -139,6 +141,7 @@ impl Controls {
             if speed != 0. {
                 let mut edge = Edge::new(instance, self.scroll_point, s, now);
                 edge.stretch.settle(s.value, speed, track, scene.scale, now);
+                edge.fling = Some(scene.targets[instance as usize].identity);
                 self.edge = Some(edge);
             }
         }
@@ -457,8 +460,22 @@ impl Controls {
         if offset != s.value {
             let instance = edge.instance;
             s.settle(offset);
+            let fling = edge.fling.take();
             self.move_scroll(scene, instance, s);
+            if let Some(edge) = &mut self.edge {
+                edge.fling = fling;
+            }
         }
+    }
+
+    pub(super) fn leave_fling(&mut self, instance: u32) {
+        if let Some(edge) = self.edge.as_mut().filter(|edge| edge.instance == instance) {
+            edge.fling = None;
+        }
+    }
+
+    pub(crate) fn stop_fling(&mut self, scroll: InstanceId) {
+        self.edge.take_if(|edge| edge.fling == Some(scroll));
     }
 
     /// Whether a held edge let go: the lift is then taken, even where the pull is too small to show.
@@ -478,6 +495,11 @@ impl Controls {
     }
 
     fn step_edge(&mut self, scene: &mut Scene<'_>, now: f64) {
+        let Some(edge) = &mut self.edge else { return };
+        if edge.fling.is_some() && let Some((s, track)) = scene.elastic(edge.instance, !self.host_stops_bounce) {
+            edge.stretch.carry(s.value - edge.placed.0, track);
+            edge.placed = (s.value, overscroll(s.value, s.furthest));
+        }
         let Some(edge) = &self.edge else { return };
         let found = scene.elastic(edge.instance, !self.host_stops_bounce)
             .filter(|(s, track)| edge.is_placed(*s) && held(*track, s.value) == s.value);

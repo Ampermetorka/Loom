@@ -2887,6 +2887,7 @@ impl Controls {
                 self.wheel_roll = None;
             }
             self.bars.scrolled = Some((scene.targets[instance as usize].identity, self.bar_time));
+            self.leave_fling(instance);
             self.changes.extend([Change::ScrollByKey { instance, step, glides }, Change::Consumed]);
         }
     }
@@ -3791,6 +3792,7 @@ impl Controls {
     }
 
     fn publish_scroll(&mut self, scene: &mut Scene<'_>, instance: u32, s: ScrollPosition) {
+        self.leave_fling(instance);
         if !s.horizontal {
             self.bars.scrolled = Some((scene.targets[instance as usize].identity, self.bar_time));
         }

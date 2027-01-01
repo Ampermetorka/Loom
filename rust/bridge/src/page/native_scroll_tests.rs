@@ -558,6 +558,51 @@ fn direct_fling_travels_as_far_as_the_layer_host() {
 }
 
 #[test]
+fn direct_fling_goes_on_when_the_list_changes_under_it() {
+    use super::state_tests::{PointerPage, int, num};
+    use crate::mac_display::{open_with_controls, slide_tests::accept};
+    let list = |stack: &str, first: &str, height: &str| format!(
+        "state rows = 60\nScrollView {{ {stack}(spacing: 0) {{ for i in range({first}, 60 + {first}) key i {{ Rect().frame(height: {height}).fillWidth() }} }} }}.frame(width: 300, height: 400).id(\"list\")");
+    let (eager, lazy) = (list("VStack", "0", "65").replace("60 + 0", "rows"), list("LazyVStack", "0", "40 + i % 5 * 20").replace("60 + 0", "rows"));
+    let above = list("LazyVStack", "60 - rows", "65");
+    let jumps = format!("import scroll\n{eager}").replace(".frame(width: 300", ".onChange(of: rows) { scroll.to(\"list\", \"top\", false) }.frame(width: 300");
+    for (source, rows) in [(&jumps, Some(90)), (&eager, None), (&eager, Some(90)), (&eager, Some(50)), (&lazy, None), (&lazy, Some(90)), (&above, Some(70))] {
+        for pull in [-8., -60.] {
+            let mut old = page(source);
+            (old.count, old.follows) = (4, Follows::Presents);
+            let direct = PointerPage::at_size(source, 0, [400, 400], old.now, 1 << 25);
+            hosted(direct.0);
+            let display = open_with_controls(true).id;
+            let scroll = named(direct.0, "list") as usize;
+            let offset = || crate::with_page_snapshot(direct.0, |s| s.layout.layout.offset(s.layout.element(scroll).unwrap()).y).unwrap();
+            let show = |time| crate::border::loom_ca_present(display, direct.0, 2., 0, Some(accept), time);
+            show(0.);
+            for (dy, phase) in [(pull, 1), (pull * 1.5, 4), (pull * 2., 4), (pull * 2., 4), (0., 8)] {
+                old.advance();
+                show(old.now);
+                old.event(100., dy, phase, 0, true, old.now);
+                direct.send_at(3, [100., 100.], &[int(0), num(dy), int(phase as usize), int(0),
+                    vec![2], int(0), vec![1], int(0), num(dy), int(4), num(old.now)], old.now);
+                show(0.);
+            }
+            for frame in 0..600 {
+                if frame == 5 && let Some(rows) = rows {
+                    super::motion_tests::change_slot(old.id, old.now, Input::Int(rows));
+                    super::motion_tests::change_slot(direct.0, old.now, Input::Int(rows));
+                }
+                old.advance();
+                let next = show(old.now);
+                assert_ne!(next, crate::FAILED);
+                if frame > 5 && !old.framing() && next & 4 == 0 { break; }
+            }
+            let expected = if *source == jumps { 0. } else { old.offset() };
+            assert!((offset() - expected).abs() <= 1., "{source} rows {rows:?} pull {pull}: direct {} old {expected}", offset());
+            assert!(crate::free(display));
+        }
+    }
+}
+
+#[test]
 fn a_lift_starts_its_glide_at_the_rate_of_its_row_and_none_without_one() {
     for rate in [Some(90), None] {
         let mut host = list(200);
