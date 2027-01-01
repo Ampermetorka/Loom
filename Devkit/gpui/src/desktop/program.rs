@@ -3,15 +3,16 @@ mod drops;
 mod gestures;
 mod guest;
 mod input;
+mod look;
 mod menu;
 mod popup;
 mod system;
 #[cfg(feature = "capture")]
 mod steps;
 #[cfg(all(test, feature = "capture"))]
-mod tests;
+pub(super) mod tests;
 
-use super::{field, media::named_pictures::set_own, pinch, stage, window};
+use super::{text::private, field, media::named_pictures::set_own, pinch, stage, window};
 use loom_bridge::{CallKind, Held, Holder, Opening, PageCall, Point, Slot, View, commands::{self, typing}, Sign, Theme};
 pub use super::place::LoomWindowPlace as Place;
 pub use loom_bridge::{open_sounds, Environment, FunctionKind, Input, NamedBinding, Snapshot, Trust};
@@ -167,7 +168,10 @@ struct Running {
     answers: RefCell<VecDeque<MenuAnswer<'static>>>,
     program: RefCell<Box<dyn Program>>,
     hands: input::Hands,
+    look: RefCell<Option<look::Lock>>,
     inner: RefCell<Vec<Embedded>>,
+    gathered: Cell<Option<u64>>,
+    has_views: Cell<bool>,
     holder: RefCell<Holder>,
     described: RefCell<access::Described>,
     menu: Option<MenuPage>,
@@ -187,6 +191,7 @@ struct Own {
 
 impl Drop for Running {
     fn drop(&mut self) {
+        drop(self.look.take());
         if self.is_guest {
             loom_bridge::tell_page_host(self.id);
             loom_bridge::unseat_page(self.id);
@@ -206,6 +211,11 @@ fn running() -> Option<Page> {
 
 pub(super) fn checks_window() -> bool {
     running().is_some_and(|page| loom_bridge::with_page(page.0.id, |page| page.checks_window()) == Some(true))
+}
+
+#[cfg(all(test, feature = "capture"))]
+thread_local! {
+    pub(super) static RENDERS: RefCell<BTreeMap<u64, usize>> = const { RefCell::new(BTreeMap::new()) };
 }
 
 struct Shown;
@@ -283,7 +293,10 @@ impl Page {
             answers: RefCell::default(),
             program: RefCell::new(program),
             hands: input::Hands::new(!is_inner),
+            look: RefCell::default(),
             inner: RefCell::default(),
+            gathered: Cell::default(),
+            has_views: Cell::default(),
             holder: RefCell::new(Holder::new(id)),
             described: RefCell::default(),
             menu,
@@ -385,9 +398,13 @@ impl Page {
         for slot in &slots {
             let Some(page) = self.held_in(&slot.name).and_then(|held| self.held(held.page)) else { continue };
             page.0.view.set(View { size: slot.size, now: page.0.view.get().now, ..view });
+            if page.0.is_guest {
+                page.look_as_told();
+            }
             page.run_timers(view.now);
             page.move_clock(view.now);
             page.render();
+            page.gather();
             shown.extend(page.render_inner());
             let name = if self.0.is_inner { format!("\u{1f}{}:{}", self.0.id, slot.name) } else { slot.name.clone() };
             shown.push((name, page));
@@ -602,6 +619,8 @@ impl Page {
     }
 
     fn render(&self) {
+        #[cfg(all(test, feature = "capture"))]
+        RENDERS.with_borrow_mut(|renders| *renders.entry(self.0.id).or_insert(0) += 1);
         for _ in 0..ROUNDS {
             self.0.is_changed.set(false);
             let now = self.0.view.get().now;
@@ -663,9 +682,12 @@ impl Page {
         self.run_timers(now);
         self.move_clock(now);
         self.run_menu();
+        self.step_look();
         self.render();
+        self.gather();
         let inner = self.render_inner();
         let typist = self.hand_keys().0;
+        self.keep_look();
         let pointed = self.pointed().collect::<Vec<_>>();
         pointed.iter().for_each(Self::follow);
         if let Some(page) = typist.filter(|page| !pointed.iter().any(|followed| Rc::ptr_eq(&page.0, &followed.0))) {
@@ -680,7 +702,8 @@ impl Page {
         if let Ok(mut program) = self.0.program.try_borrow_mut() {
             program.drawn(self);
         }
-        let is_secret = |page: &Self| loom_bridge::with_page(page.0.id, |page| page.holds_secret_input()).unwrap_or(true);
+        let moves = inner.iter().map(|(_, page)| page).chain([self]).fold(false, |moves, page| page.keep_private_text() || moves);
+        let is_secret = |page: &Self| private::holds(page.0.id) || loom_bridge::with_page(page.0.id, |page| page.holds_secret_input()).unwrap_or(true);
         self.0.is_secret.set(is_secret(self) || inner.iter().any(|(_, page)| is_secret(page)));
         window::loom_host_shield(self.0.is_secret.get());
         if view.is_capturing && self.0.is_secret.get() {
@@ -704,11 +727,11 @@ impl Page {
         let within = inner.iter().flat_map(|(_, page)| {
             page.0.timers.borrow().iter().map(|timer| timer.at).chain([page.deadline(), page.hold(), page.tip_due()]).collect::<Vec<_>>()
         });
-        let soonest = self.0.timers.borrow().iter().map(|timer| timer.at).chain(within).fold(self.deadline().min(self.hold()).min(self.tip_due()).min(self.show_popup()).min(self.describe()), f64::min);
+        let soonest = self.0.timers.borrow().iter().map(|timer| timer.at).chain(within).fold(self.deadline().min(self.hold()).min(self.tip_due()).min(self.show_popup()).min(self.describe()).min(self.show_notice()), f64::min);
         if !view.is_capturing {
             window::loom_host_wake((soonest - now).max(0.));
         }
-        if self.0.is_changed.get() || inner.iter().any(|(_, page)| page.0.is_changed.get()) {
+        if moves || self.is_stirred() || self.0.is_changed.get() || inner.iter().any(|(_, page)| page.0.is_changed.get()) {
             window::loom_host_redraw();
         }
     }

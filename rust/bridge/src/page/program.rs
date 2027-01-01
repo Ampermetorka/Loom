@@ -281,6 +281,27 @@ impl LivePage {
         self.calls.is_none() && self.seat.as_ref().is_none_or(|seat| !seat.is_led)
     }
 
+    pub(super) fn is_led_in_window(&self) -> bool {
+        self.seat.as_ref().is_some_and(|seat| seat.is_led)
+    }
+
+    pub(super) fn keep_secret(&mut self, name: &str, text: &str) -> Option<()> {
+        let outcome = self.tail(&["", name, text])?;
+        self.seat.as_mut()?.outcomes.push(outcome);
+        Some(())
+    }
+
+    fn tail(&self, texts: &[&str]) -> Option<Vec<u8>> {
+        let session = self.page.session();
+        let mut out = frame::Writer(Vec::new());
+        out.u32(session.animation_ms())?;
+        out.floats(&[session.next_deadline().unwrap_or(f64::INFINITY)])?;
+        out.u32(0)?;
+        out.u32(0)?;
+        texts.iter().try_for_each(|text| out.string(text))?;
+        Some(out.0)
+    }
+
     pub(super) fn keep_outcome(&mut self, outcome: &[u8]) {
         if let Some(seat) = self.seat.as_mut().filter(|seat| seat.is_led) {
             seat.outcomes.push([outcome, &[0; 4]].concat());
@@ -290,14 +311,7 @@ impl LivePage {
     fn outcomes(&mut self) -> Option<Vec<Vec<u8>>> {
         let mut outcomes = std::mem::take(&mut self.seat.as_mut()?.outcomes);
         if let Some(link) = self.page.take_unhandled_link() {
-            let session = self.page.session();
-            let mut out = frame::Writer(Vec::new());
-            out.u32(session.animation_ms())?;
-            out.floats(&[session.next_deadline().unwrap_or(f64::INFINITY)])?;
-            out.u32(0)?;
-            out.u32(0)?;
-            out.string(&link)?;
-            outcomes.push(out.0);
+            outcomes.push(self.tail(&[&link])?);
         }
         Some(outcomes)
     }
@@ -327,7 +341,13 @@ pub fn tell_page_host(id: u64) {
     let Some((asker, outcomes)) = taken else { return };
     for mut outcome in outcomes {
         asker.ask_with(host::OUTCOME, &mut outcome, |_| Some(()));
+        outcome.fill(0);
     }
+}
+
+pub fn ask_children(id: u64, mut about: Vec<u8>) -> Option<Vec<u8>> {
+    let asker = with_live(id, |live| live.seat.as_ref().and(live.metrics.hosted.as_ref()).map(|hosted| hosted.asker))?;
+    asker.ask_with(host::CHILDREN, &mut about, |answer| Some(answer.to_vec()))
 }
 
 fn lead<T>(id: u64, work: impl FnOnce() -> T) -> T {
@@ -340,9 +360,17 @@ fn lead<T>(id: u64, work: impl FnOnce() -> T) -> T {
     done
 }
 
-pub fn command_page(id: u64, command: &[Input<'_>]) -> Option<Vec<u8>> {
+fn command(id: u64, asked: Asked<'_>) -> Option<Vec<u8>> {
     let handle = find::<PageHandle>(id)?;
-    lead(id, || told(state::command(id, &handle, Asked::Tree(Input::List(command)))))
+    lead(id, || told(state::command(id, &handle, asked)))
+}
+
+pub fn command_page(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
+    command(id, Asked::Tree(Input::List(request)))
+}
+
+pub fn take_packet(id: u64, packet: &[u8]) -> bool {
+    command(id, Asked::Packet(packet)).is_some()
 }
 
 pub fn input_page(id: u64, input: &[Input<'_>]) -> Option<Vec<u8>> {
@@ -376,7 +404,7 @@ pub struct SpokenItem {
 
 pub fn spoken_items(id: u64, reads_sensitive: bool, area: loom_runtime::model::Frame) -> Option<(u64, Vec<SpokenItem>)> {
     with_live(id, |live| {
-        read_nodes(live, reads_sensitive, area, &[], |rows, nodes, snapshot, runs| {
+        read_nodes(live, reads_sensitive, area, None, |rows, nodes, snapshot, runs| {
             let mut fields = nodes.iter().filter(|node| node.role == Role::TextField);
             let items = rows.iter().map(|told| {
                 let text = if frame::offers_text(told, snapshot.session) {

@@ -162,6 +162,9 @@ fn changed_slots(out: &mut frame::Writer, session: &Session<'_>, before: u64) ->
 
 pub(super) fn outcome(live: &mut LivePage, before: u64, mut out: frame::Writer) -> Option<Vec<u8>> {
     program::hear(live);
+    if !live.is_led_by_host() {
+        live.page.take_scroll_effects().ok()?;
+    }
     let answered = code::effects(live)?;
     let session = live.page.session();
     let (start, is_changed) = (out.0.len(), session.revision() != before);
