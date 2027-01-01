@@ -3765,6 +3765,29 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(offsets.last, 1120)
     }
 
+    func testAHostKnowsThatTheKeyboardMovedTheList() throws {
+        let document = try LoomCompiler.compile("""
+            ScrollView { VStack(spacing: 0) { for r in range(0, 40) key r { Rect().fill(.accent).frame(height: 40).fillWidth().id("row\\(r)") } } }.fillWidth().fillHeight()
+            """)
+        let app = LoomApplicationPage(id: "keyboard", document: document, context: context(.light, "keyboard"), initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 200, height: 200), trust: .app)
+        let host = try XCTUnwrap(app.platformView), window = self.window(host.frame, host)
+        defer { app.page?.close(); window.close() }
+        XCTAssertTrue(host is LoomMacPageView)
+        app.startSources()
+        host.updateNow()
+        var moves: [Bool] = []
+        host.followPageScroll { [weak host] _ in moves.append(host?.isScrolledByReveal == true) }
+        host.revealMinimalWhenReady(id: "row12", edge: "top", previous: nil)
+        for _ in 0 ..< 100 where moves.isEmpty { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02)) }
+        host.updateNow()
+        XCTAssertEqual(Set(moves), [true])
+        moves = []
+        host.scrollPage(to: 0, animated: false)
+        host.updateNow()
+        XCTAssertEqual(moves, [false])
+    }
+
     func testADirectPageNeverCutsWhatStandsOutsideItsFrame() throws {
         let app = LoomApplicationPage(id: "outside", document: try LoomCompiler.compile("Rect().fill(.accent).fillWidth().fillHeight()"), context: context(.light, "outside"),
                                       initialState: [:], frame: CGRect(x: 40, y: 40, width: 60, height: 60), trust: .app)

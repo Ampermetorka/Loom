@@ -35,6 +35,12 @@ public extension LoomPageView {
         return LoomPageScroll(rowSession?.handle)
     }
 
+    var isScrolledByReveal: Bool {
+        if let view = self as? LoomView { return view.isPlacingMinimalReveal }
+        guard let page = rowSession?.handle, let scroll = LoomPageScroll(page) else { return false }
+        return page.observe([.string("movedByReveal"), .int(Int(truncatingIfNeeded: scroll.identity))])?.firstFlag == true
+    }
+
     func scrollPage(to y: CGFloat, animated: Bool, completion: ((Bool) -> Void)? = nil) {
         if let view = self as? LoomView {
             guard let scroll = view.firstScroll() else { completion?(false); return }
