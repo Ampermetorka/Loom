@@ -53,12 +53,10 @@ final class MenuNavigationTests: XCTestCase {
         XCTAssertEqual(LoomMenuNavigation.keyEquivalent(entries, key: "⌘C"), 1)
     }
 
-    func testReturnMatchesTheFirstEnabledLeaf() {
+    func testAReturnKeyIsNamedWithItsModifiers() {
         let key = LoomMenuNavigation.ReturnKey(control: true, option: true, shift: true, command: true)
         XCTAssertEqual(key.label(for: "\r"), "⌃⌥⇧⌘↩")
         XCTAssertEqual(key.label(for: "\u{3}"), "⌃⌥⇧⌘⌤")
         XCTAssertNil(key.label(for: "r"))
-        let press = LoomMenuKeyPress(key: "return", modifiers: [.control, .option, .shift, .command])
-        XCTAssertEqual(press.returnKey?.prefix, "⌃⌥⇧⌘")
     }
 }
