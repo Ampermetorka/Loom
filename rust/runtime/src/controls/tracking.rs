@@ -269,6 +269,8 @@ impl SliderInput {
         Some(Slide {
             id: element.id,
             grab,
+            knob: matches!(self.track, Track::Knob { .. }),
+            stopped: false,
             previewed: matches!(self.track, Track::Seek { live: false, .. }),
         })
     }
@@ -299,6 +301,8 @@ impl SliderInput {
 pub struct Slide {
     id: InstanceId,
     grab: Option<f64>,
+    pub(super) knob: bool,
+    pub(super) stopped: bool,
     previewed: bool,
 }
 
@@ -311,7 +315,7 @@ impl Slide {
         out: &mut Vec<Change>,
     ) {
         let e = slider.scrubber;
-        if e.id != self.id || e.disabled || e.busy || e.detached {
+        if self.stopped || e.id != self.id || e.disabled || e.busy || e.detached {
             return;
         }
         if slider.is_vertical() {
@@ -348,7 +352,7 @@ impl Slide {
             }
             return;
         };
-        match scrub.finish(Some(e), |id| (id == e.id).then_some(e)) {
+        match scrub.finish((!self.stopped).then_some(e), |id| (id == e.id).then_some(e)) {
             Finish::None => return,
             Finish::EndOnly(..) => return slider.report(Phase::End, None, out),
             Finish::Finish => (),

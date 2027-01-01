@@ -403,6 +403,53 @@ fn a_held_press_of_a_button_runs_its_long_press_and_no_tap() {
     assert_eq!(heard, ["hold"]);
 }
 
+fn restored_slider(slider: &str, modifier: &str) -> Vec<String> {
+    let source = format!(r#"state off = false
+        VStack {{ {slider}.frame(width: 200, height: 40).onChange {{ emit("change") }} }}{modifier}"#);
+    calls(&source, |stage| {
+        down(stage, new_way, [40., 100.]);
+        stage.draw(0.1, &[("off", Bool(true))]);
+        stage.draw(0.2, &[("off", Bool(false))]);
+        let mut events = held(stage, new_way, [160., 100.]);
+        events.extend(up(stage, new_way, [160., 100.]));
+        assert!(!click(stage, new_way, [60., 100.]).is_empty());
+        events
+    })
+}
+
+#[test]
+fn a_restored_slider_waits_for_a_new_drag() {
+    for slider in ["Slider(0)", r#"Slider(0, lineWidth: 4).linear(["live": false])"#] {
+        assert!(restored_slider(slider, ".hidden(off)").is_empty(), "{slider}");
+        assert_eq!(restored_slider(slider, ".opacity(off ? 0 : 1)"), ["change"]);
+    }
+}
+
+#[test]
+fn a_restored_knob_waits_for_a_new_drag() {
+    for slider in ["Slider(0, knob: 16).disabled(off)", "Slider(0, knob: 16).busy(off)"] {
+        assert!(restored_slider(slider, "").is_empty(), "{slider}");
+    }
+    assert_eq!(restored_slider("Slider(0)", ".busy(off)"), ["change"]);
+}
+
+#[test]
+fn a_restored_segment_waits_for_a_new_press() {
+    for modifier in [".hidden(off)", ".disabled(off)", ".busy(off)"] {
+        let source = format!(r#"state off = false
+            Segments(titles: ["One", "Two"], selected: 0).frame(width: 200, height: 40).onChange {{ emit("pick") }}{modifier}"#);
+        let heard = calls(&source, |stage| {
+            down(stage, new_way, [150., 100.]);
+            stage.draw(0.1, &[("off", Bool(true))]);
+            stage.draw(0.2, &[("off", Bool(false))]);
+            let events = up(stage, new_way, [150., 100.]);
+            assert_eq!(click(stage, new_way, [150., 100.]), ["pick"]);
+            events
+        });
+        assert!(heard.is_empty(), "{modifier}: {heard:?}");
+    }
+}
+
 #[test]
 fn a_double_click_runs_the_double_tap_before_the_second_tap() {
     let heard = calls(r#"Rect().frame(width: 200, height: 200).onTap { emit("tap") }.onDoubleTap { emit("double") }"#, |stage| {
