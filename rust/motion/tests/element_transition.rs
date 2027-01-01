@@ -171,6 +171,20 @@ fn follows(moving: &Moving, value: impl Fn(f64) -> f64, curve: Curve) {
 }
 
 #[test]
+fn a_spring_slide_reaches_its_slot_at_the_playback_deadline() {
+    let context = plain(None, 0.);
+    let mut moving = Moving::entering(read_side("slideBottomFade@300/0.2/spring"), context, 10.);
+    let end = moving.end();
+    assert!(moving.moves(end.next_down()));
+    assert_eq!(moving.pose(end).offset.y, 0.);
+    assert!(!moving.moves(end));
+    assert!(moving.leaving(read_side("slideBottom@360/0.2/easeInOut"), context, end));
+    assert_eq!(moving.pose(end).offset.y, 0.);
+    assert_eq!(moving.pose(moving.end()).offset.y, 360.);
+    assert!(!moving.moves(moving.end()));
+}
+
+#[test]
 fn a_view_grows_from_the_scale_of_its_transition() {
     let grow = enter("grow@0.5/0.3/linear", plain(None, 0.));
     follows(&grow, |time| (grow.pose(time).scale - 0.5) / 0.5, Curve::named("linear", 0.3, 0.));
