@@ -1846,6 +1846,23 @@ impl<'doc> Page<'doc> {
         (immediate || frame, due)
     }
 
+    pub fn own_deadline(&self) -> Option<f64> {
+        [
+            self.tips().and_then(|tips| tips.next_due()),
+            self.layout.row_drag.as_ref().and_then(|drag| drag.due()),
+            self.interaction.as_ref().and_then(|i| i.controls.step_wake(self.surface.now)).map(|wait| self.surface.now + wait),
+            self.interaction.as_ref().and_then(|i| i.controls.bar_page_due()),
+            self.interaction.as_ref().and_then(|i| i.typing.as_ref()?.drag.scrolls_at()),
+            self.interaction.as_ref().and_then(|i| i.drops.due()),
+            self.document_events_due(),
+            self.effects.due(),
+            self.hosted_pager_deadline(),
+        ]
+        .into_iter()
+        .flatten()
+        .reduce(f64::min)
+    }
+
     fn schedule(&self, turns: bool) -> (bool, bool, f64) {
         let scene = self.display.drawing();
         let wake = scene.and_then(|s| if turns { s.wake } else { s.next_wake() });
@@ -1880,15 +1897,7 @@ impl<'doc> Page<'doc> {
                     s.next(self.surface.now, turns)
                 }
             }),
-            self.tips().and_then(|tips| tips.next_due()),
-            self.layout.row_drag.as_ref().and_then(|drag| drag.due()),
-            self.interaction.as_ref().and_then(|i| i.controls.step_wake(self.surface.now)).map(|wait| self.surface.now + wait),
-            self.interaction.as_ref().and_then(|i| i.controls.bar_page_due()),
-            self.interaction.as_ref().and_then(|i| i.typing.as_ref()?.drag.scrolls_at()),
-            self.interaction.as_ref().and_then(|i| i.drops.due()),
-            self.document_events_due(),
-            self.effects.due(),
-            self.hosted_pager_deadline(),
+            self.own_deadline(),
         ]
         .into_iter()
         .flatten()

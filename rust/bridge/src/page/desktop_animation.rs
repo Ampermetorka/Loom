@@ -1536,3 +1536,144 @@ fn a_view_moves_to_its_match_beside_a_light_the_window_plays() {
         assert!(!stage.page(|live| live.page.schedule_without(true).0), "{light}");
     }
 }
+
+#[test]
+fn what_a_page_waits_for_comes_with_the_frames_it_asks_for() {
+    use loom_runtime::session::Input::{self, Bool, Double, Int, List, Null, Text};
+    fn play(stage: &mut Stage, until: f64, even: bool) -> Vec<f64> {
+        let mut waits = Vec::new();
+        loop {
+            let moving = even || stage.page(|live| live.page.host_motion_schedule().0);
+            let Some(wait) = moving.then_some(1. / 60.).or_else(|| stage.wake()) else { break };
+            if stage.time + wait > until { break }
+            waits.push(wait);
+            stage.draw(stage.time + wait + 1e-6, &[]);
+        }
+        stage.time = until;
+        waits
+    }
+    fn hear(stage: &Stage, events: &[Vec<Input<'_>>]) {
+        for event in events {
+            if let Text(_) = event[0] { stage.ask(event); } else { stage.events([0., 0.], &[event]); }
+        }
+    }
+    let list = |stage: &Stage| stage.offset("list");
+    let told = |stage: &Stage| stage.value("told").parse().unwrap();
+    let lifted = |stage: &Stage| f64::from(stage.page(|live| live.page.lifted_row_hole()).is_some());
+    let shift = |stage: &Stage| stage.page(|live| live.page.typing().and_then(|field| field.drag.hold().view)).map_or(0., |view| view[0]);
+    let press = |x, y| vec![Int(0), Double(x), Double(y), Int(1)];
+    let pull = |x, y| vec![Int(6), Double(x), Double(y), Double(3.)];
+    let release = |x, y| vec![Int(1), Double(x), Double(y), Null, Bool(false)];
+    let wheel = vec![Int(3), Double(50.), Double(50.), Double(0.), Double(-30.), Int(0), Int(0), Bool(false), Int(0), Bool(true)];
+    let files = [Text("/a.txt")];
+    let drop = |phase| vec![Text("drop"), Text(phase), Double(50.), Double(196.), Int(1), List(&files), Text(""), Text("")];
+    super::interaction::tests::install_field_host();
+    let track = r#"ScrollView { Rect().frame(width: 190, height: 4000) }.frame(width: 200, height: 200).id("list")"#;
+    let gone = |look: &str| format!("state gone = false\nZStack {{ {track} }}{look}");
+    let rows = |rule: &str| format!(r#"ScrollView {{ VStack(spacing: 0) {{
+        for n in range(60) key n {{ Rect().frame(width: 190, height: 40){rule} }}
+    }} }}.frame(width: 200, height: 200).id("list")"#);
+    let moved = |hold: bool| rows("").replace(" }\n", &format!(" }}.onMove(hold: {hold}) {{}}\n"));
+    let inside = format!("ScrollView {{ VStack {{ {track} Rect().frame(width: 190, height: 900) }} }}.frame(width: 200, height: 200)");
+    let steps = r#"state told = 0
+        StepSlider(value: 0, steps: ["A", "B", "C"]).frame(width: 180, height: 40).onChange { told = newValue }"#;
+    let live = format!("state told = 0\non liveScroll(phase, y, id, t) {{ if phase == \"ended\" {{ told = 1 }} }}\n{track}");
+    let field = "state text = \"abcdefghijklmnopqrstuvwxyz\"\nTextField(\"Name\", text: $text).frame(width: 120, height: 48)";
+    type Case<'a> = (&'a str, String, Vec<Vec<Input<'a>>>, Vec<Input<'a>>, &'a dyn Fn(&Stage) -> f64, f64, usize);
+    let (hold, let_go) = (press(196., 190.), release(196., 190.));
+    let cases: Vec<Case<'_>> = vec![
+        ("track", track.into(), vec![hold.clone()], let_go.clone(), &list, 3696., 21),
+        ("track let go", track.into(), vec![hold.clone(), let_go.clone()], let_go.clone(), &list, 176., 0),
+        ("track hidden", gone(".hidden(gone)"), vec![hold.clone()], let_go.clone(), &list, 528., 0),
+        ("track faded", gone(".opacity(gone ? 0 : 1)"), vec![hold.clone()], let_go.clone(), &list, 528., 0),
+        ("track inside", inside, vec![hold], let_go, &list, 3696., 21),
+        ("row at the edge", moved(false), vec![press(50., 20.), pull(50., 60.), pull(50., 230.)], release(50., 230.), &list, 1446., 60),
+        ("row held", moved(true), vec![press(50., 20.)], release(50., 20.), &lifted, 1., 1),
+        ("files at the edge", rows(".onDrop {}"), vec![drop("over")], drop("leave"), &list, 1166.4, 54),
+        ("text past the edge", field.into(), vec![vec![Int(16), Int(0), Double(20.), Double(24.), Int(1), Bool(false)], pull(190., 24.)], release(190., 24.), &shift, 60., 3),
+        ("step", steps.into(), vec![press(160., 110.), release(160., 110.)], release(160., 110.), &told, 2., 60),
+        ("wheel", live, vec![wheel], release(50., 50.), &told, 1., 1),
+    ];
+    let mut wrong = Vec::new();
+    for (name, source, events, end, read, wanted, most) in cases {
+        for even in [true, false] {
+            let mut stage = Stage::open(&source);
+            stage.reduces_motion = name == "row at the edge";
+            assert_eq!(stage.draw(0., &[]), None, "{name}");
+            hear(&stage, &events);
+            if source.contains("gone") {
+                play(&mut stage, 0.6, even);
+                stage.draw(0.6, &[("gone", Bool(true))]);
+            }
+            let waits = play(&mut stage, if name == "wheel" { 0.5 } else { 3. }, even);
+            let found = read(&stage);
+            let paces = name != "track" || even || waits.iter().enumerate().all(|(at, wait)| (wait - if at == 0 { 0.4 } else { 0.1 }).abs() < 1e-4);
+            hear(&stage, std::slice::from_ref(&end));
+            play(&mut stage, 5., false);
+            if (found - wanted).abs() > 0.01 || !even && waits.len() > most || !paces || stage.wake().is_some() {
+                wrong.push((name, even, found, waits.len(), stage.wake()));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn a_time_that_has_passed_wakes_no_page_again() {
+    use loom_runtime::session::Input::{Bool, Double, Int, List, Null, Text};
+    super::interaction::tests::install_field_host();
+    let rows = |rule: &str, moves: &str| format!(r#"state gone = false
+        ScrollView {{ VStack(spacing: 0) {{ for n in range(60) key n {{ Rect().frame(width: 190, height: 40){rule} }}{moves} }} }}
+            .frame(width: 200, height: 200).id("list").hidden(gone)"#);
+    let across = "state gone = false\nScrollView(.horizontal) { Rect().frame(width: 4000, height: 190) }.frame(width: 200, height: 200).id(\"list\")";
+    let tip = "state gone = false\nRect().frame(width: 200, height: 200).tooltip(\"Word\").hidden(gone)";
+    let effect = r#"import effects
+        state gone = false
+        on ended() {}
+        Rect().frame(width: 200, height: 200).id("seat").onTap { effects.play("frames:a:once", "seat", ["duration": 0.5, "size": 8, "then": "ended"]) }"#;
+    let field = "state gone = false\nstate text = \"abcdefghijklmnopqrstuvwxyz\"\nTextField(\"Name\", text: $text).frame(width: 120, height: 48).hidden(gone)";
+    let press = |x, y| vec![Int(0), Double(x), Double(y), Int(1)];
+    let hover = vec![Int(2), Double(50.), Double(50.), Null, Bool(false)];
+    let pull = |x, y| vec![Int(6), Double(x), Double(y), Double(3.)];
+    let wheel = vec![Int(3), Double(50.), Double(50.), Double(0.), Double(-30.), Int(0), Int(0), Bool(false), Int(0), Bool(true)];
+    let files = [Text("/a.txt")];
+    let drop = vec![Text("drop"), Text("over"), Double(50.), Double(196.), Int(1), List(&files), Text(""), Text("")];
+    let text = vec![vec![Int(16), Int(0), Double(20.), Double(24.), Int(1), Bool(false)], pull(190., 24.)];
+    let live = format!("on liveScroll(phase, y, id, t) {{}}\n{}", rows("", ""));
+    for (name, source, events, hides, asked) in [
+        ("horizontal bar", across.to_owned(), vec![press(190., 196.)], false, 0),
+        ("tooltip", tip.to_owned(), vec![hover.clone()], false, 2),
+        ("tooltip hidden before it shows", tip.to_owned(), vec![hover], true, 0),
+        ("effect", effect.to_owned(), vec![press(50., 50.), vec![Int(1), Double(50.), Double(50.), Null, Bool(false)]], false, 31),
+        ("live scroll", live, vec![wheel], false, 1),
+        ("lifted row", rows("", ".onMove(hold: true) {}"), vec![press(50., 20.)], false, 1),
+        ("row hidden before it lifts", rows("", ".onMove(hold: true) {}"), vec![press(50., 20.)], true, 1),
+        ("files over a hidden list", rows(".onDrop {}", ""), vec![drop], true, 1),
+        ("text over a hidden field", field.to_owned(), text, true, 1),
+        ("bar of a hidden list", rows("", ""), vec![press(196., 190.)], true, 0),
+    ] {
+        let mut stage = Stage::open(&source);
+        stage.page(|live| live.page.set_keeps_tooltip(name.starts_with("tooltip")));
+        if name == "effect" {
+            let play = [Text("effects.play"), Int(1), Int(0), Int(2), Int(3)];
+            stage.ask(&[Text("bindings"), List(&[List(&play)])]);
+        }
+        assert_eq!(stage.draw(0., &[]), None, "{name}");
+        for event in &events {
+            if let Text(_) = event[0] { stage.ask(event); } else { stage.events([0., 0.], &[event]); }
+        }
+        if hides { stage.draw(0.02, &[("gone", Bool(true))]); }
+        let mut frames = [0; 2];
+        for (at, until) in [(0, 20.), (1, 23.)] {
+            loop {
+                let moving = stage.page(|live| live.page.host_motion_schedule().0);
+                let wait = moving.then_some(1. / 60.).or_else(|| stage.wake());
+                let Some(wait) = wait.filter(|wait| stage.time + wait <= until && frames[at] < 500) else { break };
+                frames[at] += 1;
+                stage.draw(stage.time + wait + 1e-6, &[]);
+            }
+            stage.time = until;
+        }
+        assert_eq!((frames, stage.wake()), ([asked, 0], None), "{name}");
+    }
+}

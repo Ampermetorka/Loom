@@ -52,7 +52,7 @@ impl Scene<'_> {
         let s = t.tokens.or(t.scroll)?;
         let margin = if t.tokens.is_some() { Scroller::TOKENS_MARGIN } else { 0. };
         let bar = Scroller::over(&s, t.scroller_insets, margin)?;
-        (!t.hides_indicators && !t.control.busy).then_some((s, bar))
+        (!t.hides_indicators && !t.control.busy && !super::batch::is_hidden(self.tree.nodes, instance)).then_some((s, bar))
     }
 
     pub(crate) fn bar_at(
