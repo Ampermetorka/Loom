@@ -15,7 +15,5 @@ final class DocumentModalPortableTests: XCTestCase {
         XCTAssertEqual(Modal.metrics["dismiss"]?.asDouble, 0.375)
         XCTAssertEqual([false, true].map { Modal.dimDuration(closing: $0, animated: true) }, [.double(0.15), .double(0.375)])
         XCTAssertEqual(Modal.dimDuration(closing: true, animated: false), .int(0))
-        let flight = Modal.flight(CGRect(x: 1, y: 2, width: 60, height: 40), CGRect(x: 0, y: 0, width: 30, height: 20))
-        XCTAssertEqual(flight.first?.asList?.count, 3)
     }
 }

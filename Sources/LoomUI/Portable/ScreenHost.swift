@@ -371,7 +371,6 @@ open class LoomScreenHost: LoomController {
     public var hostedNavigationBackdrop: LoomNativeControl?
     public var ableToNextController: (LoomScreenHost, @escaping (LoomScreenHost, Bool) -> Void) -> Void = { $1($0, true) }
     public var dismissPopover: (() -> Void)?
-    public var modal: LoomDocumentModal?
     public var insets = NSEdgeInsets()
     public private(set) var containerContentInsets = NSEdgeInsets()
     public var barHeight = ContainerLayout.metric("bar")

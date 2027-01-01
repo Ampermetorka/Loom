@@ -138,59 +138,55 @@ final class TestTrackedPage: LoomHostView {
     override func viewDidMoveToWindow() { windowMoves += 1 }
 }
 
-final class TestModalContent: LoomDocumentModalContent {
-    let page = TestTrackedPage(frame: CGRect(x: 0, y: 0, width: 300, height: 200))
-    var view: LoomPlatformView { page }
-    let chrome: Document
-    var modalFrame: CGRect
-    var modalSize = CGSize(width: 300, height: 200)
-    var modalTraits = LoomDocumentModal.Traits()
-    var modalCornerRadius: CGFloat = 10
-    var modalBackgroundColor: LoomColor?
+final class TestSheet: PageEvents {
+    let content = TestTrackedPage(frame: CGRect(x: 0, y: 0, width: 300, height: 200))
+    let document: Document
+    var facts: LoomRecord, state: [String: Value]
     var events: [String] = [] { didSet { if events.count > oldValue.count { heard(events[events.count - 1]) } } }
-    var resizes: [String] = []
-    var layouts: [String] = []
     var heard: (String) -> Void = { _ in }
-    var whenReady: (@escaping () -> Void) -> () -> Void = { ready in ready(); return {} }
-    var isDetached = false
-    var border: Double?
-    var escapeResult: LoomDocumentModal.KeyResult? = .invoked
-    weak var modal: LoomDocumentModal?
+    var takesEscape = true
+    private(set) var page: Page?
+    private(set) weak var view: LoomView!
+    private(set) weak var sheet: ModalSheet!
+    private lazy var slot = LoomViewSlot(content)
+    var box: LoomPresentationHost { sheet.frame.box }
+    var isClosing: Bool { sheet?.isClosing != false }
+    var isClosed: Bool { page?.closed != false }
 
-    init(_ chrome: Document, modalFrame: CGRect = CGRect(x: 0, y: 0, width: 300, height: 200), background: LoomColor? = nil, border: Double? = nil) {
-        (self.chrome, self.modalFrame, self.modalBackgroundColor, self.border) = (chrome, modalFrame, background, border)
+    static var presented: [TestSheet] { LoomDocumentModal.presented.compactMap { $0 as? TestSheet } }
+
+    init(_ document: Document, _ facts: LoomRecord = [:], state: [String: Value] = [:]) { (self.document, self.facts, self.state) = (document, facts, state) }
+
+    func open(in window: LoomPlatformWindow, covering parent: LoomPlatformView? = nil) {
+        let destination = LoomView.destination(id: "sheet", document: document, context: LoomUIContext(theme: .light, localize: { $0 }), frame: .zero, trust: .app, over: window, covering: parent) { [unowned self] (view: LoomView) in
+            self.view = view
+            view.media = { [slot] element, _ in element.style.image == "modal:content" ? slot : nil }
+            sheet = ModalSheet.live.first { $0.frame.page === view }
+        }
+        let values: [String: Value] = ["requested": LoomDocumentModal.requested(content.frame.size), "modal": .record(facts)]
+        do { page = try LoomApp.open(document: "sheet", in: destination, values: values.merging(state) { $1 }, environment: .init(), events: self) } catch { XCTFail("\(error)") }
     }
 
-    func modalChrome(bounds: CGSize) -> LoomDocumentModal.Chrome {
-        var state: [String: Value] = ["requested": LoomDocumentModal.requested(modalSize), "bw": .double(bounds.width), "bh": .double(bounds.height)]
-        if let border { state["line"] = .double(border) }
-        return .init(document: chrome, state: state, context: LoomUIContext(theme: .light, localize: { $0 }))
+    func set(_ values: [String: Value]) {
+        XCTAssertNoThrow(try page?.set(values))
+        view?.updateNow()
     }
 
-    func modalAttach(_ modal: LoomDocumentModal?, window: LoomHostWindow) { self.modal = modal; isDetached = modal == nil; events.append(modal == nil ? "detach" : "attach") }
-    func modalLoad() { events.append("load") }
-    func modalWhenReady(_ ready: @escaping () -> Void) -> () -> Void { whenReady(ready) }
-    func modalWillAppear() { events.append("willAppear") }
-    func modalDidAppear(_ animated: Bool) { events.append("didAppear") }
-    func modalWillDisappear() { events.append("willDisappear") }
-    func modalDidDisappear() { events.append("didDisappear") }
-    func modalLayout(_ frame: CGRect, duration: Double?, curve: String) {
-        view.frame = frame
-        layouts.append("\(Int(frame.width))x\(Int(frame.height)) \(duration ?? 0)")
-    }
-    func modalDidResize(_ size: CGSize, animated: Bool) {
-        modalSize = size
-        resizes.append("\(Int(size.width))x\(Int(size.height)) \(animated)")
+    func close(_ facts: LoomRecord = [:]) {
+        if !facts.isEmpty, !isClosing { set(["modal": .record(self.facts.merging(facts))]) }
+        page?.close()
     }
 
-    func modalPerform(_ action: String, _ arguments: [Value], in modal: LoomDocumentModal) -> LoomDocumentModal.KeyResult? {
-        events.append(action)
-        guard action == "askEscape" else { return nil }
-        if escapeResult == .invoked { modal.dismiss() }
-        return escapeResult
-    }
+    static func closeAll() { presented.forEach { $0.close(["animated": false]) } }
 
-    func modalFirstResponder() -> LoomFocusTarget? { view }
+    func action(_ page: Page, name: String, arguments: [Value]) { events.append(name == "modal" ? arguments[0].asString ?? "" : name) }
+    func call(_ page: Page, request: Request, library: String, function: String, arguments: [Value]) {
+        let closes = function == "askEscape" && takesEscape
+        if function == "askFocus" { sheet.window.makeFirstResponder(content) } else { events.append(function) }
+        XCTAssertNoThrow(try page.reply(to: request, result: .success(.bool(closes || function == "askFocus"))))
+        if closes { page.close() }
+    }
+    func failed(_ page: Page, failure: PageFailure) { XCTFail("\(failure)") }
 }
 
 final class TestWindowSystem: LoomWindowSystem {

@@ -8,13 +8,10 @@ final class FloatingLayoutTests: XCTestCase {
         LoomView(document: try LoomCompiler.compile(source), frame: CGRect(x: 0, y: 0, width: 320, height: 240), trust: .app)
     }
 
-    private func preview(_ body: LoomView, over source: LoomView) throws -> LoomDocumentModalView {
-        let document = try LoomCompiler.compile(#"Media("modal:content").fillWidth().fillHeight().id("modal.content")"#)
-        let root = LoomDocumentModalView(frame: source.bounds, chrome: .init(document: document, state: [:], context: .init(theme: .light, localize: { $0 })))
-        root.isPassivePreview = true
-        source.addSubview(root.view)
-        root.contentView.addSubview(body)
-        return root
+    private func preview(_ body: LoomView, in window: NSWindow) throws -> TestSheet {
+        let preview = TestSheet(body, try LoomCompiler.compile(#"state modal = nil Media("modal:content").fillWidth().fillHeight().id("modal.content")"#), ["animated": false, "focus": .null, "keys": false])
+        preview.open(in: window)
+        return preview
     }
 
     private func host(_ page: LoomView) -> NSWindow {
@@ -97,7 +94,7 @@ final class FloatingLayoutTests: XCTestCase {
             (try XCTUnwrap(code.accessibilityCells.first), code.responder)
         ]
         XCTAssertTrue(fields.allSatisfy { $0.1.acceptsFirstResponder })
-        let preview = try preview(body, over: source)
+        let preview = try preview(body, in: window)
         for (field, responder) in fields {
             XCTAssertTrue(window.makeFirstResponder(source))
             XCTAssertFalse(responder.acceptsFirstResponder, String(describing: field))
@@ -105,7 +102,7 @@ final class FloatingLayoutTests: XCTestCase {
             field.setAccessibilityFocused(true)
             XCTAssertTrue(window.firstResponder === source)
         }
-        preview.view.removeFromSuperview()
+        preview.close()
         source.addSubview(body)
         for (field, responder) in fields {
             field.setAccessibilityFocused(true)
@@ -119,9 +116,7 @@ final class FloatingLayoutTests: XCTestCase {
         XCTAssertTrue(window.makeFirstResponder(source))
         let body = try page(#"TextField("Name").secretField("name").id("name")"#)
         let nested = try page(#"CodeField(count: 4).secretField("code").id("code")"#)
-        weak var mounted: LoomDocumentModalView?
-        try autoreleasepool { mounted = try preview(body, over: source) }
-        XCTAssertNotNil(mounted)
+        let preview = try preview(body, in: window)
         XCTAssertFalse(body.acceptsFirstResponder)
         body.addSubview(nested)
         for (page, id) in [(body, "name"), (nested, "code")] {
@@ -138,8 +133,9 @@ final class FloatingLayoutTests: XCTestCase {
         for point in [CGPoint(x: 12, y: 10), CGPoint(x: 160, y: 120)] {
             XCTAssertTrue(source.hitTest(point) === source)
         }
-        mounted?.view.removeFromSuperview()
-        XCTAssertNil(mounted)
+        preview.close()
+        XCTAssertNil(preview.view?.superview)
+        XCTAssertNil(preview.sheet)
         body.removeFromSuperview()
         XCTAssertTrue(body.acceptsFirstResponder)
         XCTAssertNotNil(body.firstTextInputResponder())
@@ -149,48 +145,47 @@ final class FloatingLayoutTests: XCTestCase {
 
     func testATitleMovesWithTheTrackOfItsCarrier() throws {
         let document = try LoomCompiler.compile(#"state run = 0 on retitle() { run = run + 1 } VStack { Text("Title").id("title"); Text("Other").id("other"); Rect().keyframes(opacity: run > 0 ? [0, 1] : [], duration: 0.2, restart: run).id("modal.motion.title") }"#)
-        let modal = LoomDocumentModalView(frame: CGRect(x: 0, y: 0, width: 320, height: 240), chrome: .init(document: document, state: [:], context: .init(theme: .light, localize: { $0 })))
-        let window = makeWindow(modal.view)
-        defer { window.close() }
-        modal.play("retitle", [], onto: ["title": ["title"]])
-        XCTAssertEqual(["title", "other"].map { modal.loomView.attachmentLayers(id: $0).map { $0.animationKeys() ?? [] } }, [[["loom.mirror.opacity"]], [[]]])
+        let page = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: 320, height: 240), trust: .app)
+        _ = host(page)
+        ModalFrame(page).play("retitle", [], onto: ["title": ["title"]])
+        XCTAssertEqual(["title", "other"].map { page.attachmentLayers(id: $0).map { $0.animationKeys() ?? [] } }, [[["loom.mirror.opacity"]], [[]]])
     }
 
     func testMorphKeepsTheOriginalContainerUntilTheNextUpdate() throws {
-        let document = try LoomCompiler.compile("""
+        let page = try page("""
         state shown = true
         state boxWidth = 80
         ZStack(alignment: .topLeading) {
             if shown { Rect().fill(.accent).frame(width: boxWidth, height: 40).id("modal.container") }
         }.fillWidth().fillHeight()
         """)
-        let chrome = LoomDocumentModal.Chrome(document: document, state: [:], context: .init(theme: .light, localize: { $0 }))
-        let modal = LoomDocumentModalView(frame: CGRect(x: 0, y: 0, width: 320, height: 240), chrome: chrome)
-        let host = modal.containerHost
-        let original = try XCTUnwrap(modal.containerElement)
-        XCTAssertTrue(host.superview === modal.loomView)
+        let frame = ModalFrame(page), host = frame.box
+        frame.open()
+        func container() -> Element? { page.element(id: "modal.container") }
+        let original = try XCTUnwrap(container())
+        XCTAssertTrue(host.superview === page)
         XCTAssertTrue(host.element === original)
 
-        modal.isMorphing = true
-        modal.set(["shown": .bool(false)])
-        XCTAssertNil(modal.containerElement)
-        XCTAssertTrue(host.superview === modal.loomView)
-        modal.set(["shown": .bool(true)])
-        let replacement = try XCTUnwrap(modal.containerElement)
+        frame.isMorphing = true
+        frame.set(["shown": .bool(false)])
+        XCTAssertNil(container())
+        XCTAssertTrue(host.superview === page)
+        frame.set(["shown": .bool(true)])
+        let replacement = try XCTUnwrap(container())
         XCTAssertFalse(replacement === original)
         XCTAssertTrue(host.element === original)
 
-        modal.isMorphing = false
-        modal.set(["boxWidth": .int(120)])
+        frame.isMorphing = false
+        frame.set(["boxWidth": .int(120)])
         XCTAssertTrue(host.element === replacement)
         XCTAssertEqual(host.frame.width, 120)
 
-        modal.set(["shown": .bool(false)])
+        frame.set(["shown": .bool(false)])
         XCTAssertNil(host.superview)
-        XCTAssertTrue(modal.loomView.renderer.presentations.isEmpty)
-        modal.set(["shown": .bool(true)])
-        let restored = try XCTUnwrap(modal.containerElement)
-        XCTAssertTrue(host.superview === modal.loomView)
+        XCTAssertTrue(page.renderer.presentations.isEmpty)
+        frame.set(["shown": .bool(true)])
+        let restored = try XCTUnwrap(container())
+        XCTAssertTrue(host.superview === page)
         XCTAssertTrue(host.element === restored)
     }
 

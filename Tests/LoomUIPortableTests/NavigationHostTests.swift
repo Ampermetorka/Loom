@@ -365,15 +365,13 @@ final class NavigationHostTests: HeldMotionTestCase {
 
     func testASheetWaitingForContentStillCoversNavigation() throws {
         let detail = try open("waiting")
-        let content = TestModalContent(try LoomCompiler.compile(PortableDocumentModalTests.chrome))
-        content.whenReady = { _ in {} }
-        let sheet = LoomDocumentModal(content: content, window: window)
-        sheet.show()
-        XCTAssertNil(content.view.window)
+        let sheet = TestSheet(try LoomCompiler.compile(PortableDocumentModalTests.chrome), ["wait": true])
+        sheet.open(in: window)
+        XCTAssertNil(sheet.content.window)
         swipe([10, 100, 120])
         settle()
         XCTAssertTrue(navigation.controller === detail)
-        sheet.dismiss()
+        sheet.close()
         settle()
         swipe([10, 100, 120])
         settle()
@@ -383,12 +381,14 @@ final class NavigationHostTests: HeldMotionTestCase {
     func testAnOverlayInAnotherWindowStopsKeysAndBackSwipesWhileItCoversThisWindow() throws {
         let detail = try open("covered")
         let other = LoomViewWindow(size: window.root.bounds.size)
-        let content = TestModalContent(try LoomCompiler.compile(PortableDocumentModalTests.chrome))
-        let overlay = LoomDocumentModal(content: content, window: other, animated: false, isOverlay: true)
+        let overlay = TestSheet(try LoomCompiler.compile(PortableDocumentModalTests.chrome), ["animated": false, "overlay": true])
         var covered: LoomViewWindow? = window
-        overlay.presents = { $0 === covered }
-        overlay.show()
-        defer { overlay.dismiss() }
+        LoomDocumentModal.host.presents = { $0 === overlay && $1 === covered }
+        overlay.open(in: other)
+        defer {
+            LoomDocumentModal.host = .init()
+            overlay.close()
+        }
         window.isKeyWindow = true
         XCTAssertFalse(detail.isOnScreen)
         XCTAssertFalse(detail.document.allowsKeys)

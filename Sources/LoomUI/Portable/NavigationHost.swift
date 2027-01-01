@@ -536,7 +536,7 @@ open class LoomNavigationHost: LoomScreenHost {
 
     func navigationIsCovered(in window: LoomPlatformWindow) -> Bool {
         if window.isCoveredBySheetOrMenu || LoomPlatformView.windowBridge.blocksNavigationSwipe(window) { return true }
-        return window.modals.coversNavigation(inside: modal)
+        return window.modals.coversNavigation(inside: view)
     }
 
     open override func viewDidAppear(_ animated: Bool) {

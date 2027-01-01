@@ -8,14 +8,14 @@ public enum LoomModalMorphContext {
         public let screenRect: CGRect
     }
 
-    public private(set) static var currentRegion: (() -> InteractionContentAnchor.Region?)?
+    public private(set) static var currentRegion: (() -> LoomDocumentModal.Region?)?
     private(set) static var source: (() -> AnyObject?)?
     private static var pending: (snapshot: Snapshot, time: TimeInterval)?
     private static var generation = 0
     private static weak var owner: LoomHost?
     private(set) static var ownerTime: TimeInterval = 0
 
-    public static func withRegion<Result>(_ region: (() -> InteractionContentAnchor.Region?)?, perform action: () throws -> Result) rethrows -> Result {
+    public static func withRegion<Result>(_ region: (() -> LoomDocumentModal.Region?)?, perform action: () throws -> Result) rethrows -> Result {
         let previous = currentRegion
         currentRegion = region
         defer { currentRegion = previous }

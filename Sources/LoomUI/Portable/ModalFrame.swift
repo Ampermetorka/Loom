@@ -4,14 +4,13 @@ import LoomNavigation
 
 final class ModalFrame {
     let page: LoomView
-    private(set) weak var root: LoomPlatformView?
     let box = LoomPresentationHost(frame: .zero)
     var isMorphing = false
     var onUpdate: (() -> Void)?
 
-    init(_ page: LoomView, in root: LoomPlatformView) {
-        (self.page, self.root) = (page, root)
-        for view in [root, page] { view.autoresizingMask = [.width, .height] }
+    init(_ page: LoomView) {
+        self.page = page
+        page.autoresizingMask = [.width, .height]
         page.nativesFollowPaintOrder = true
         page.usesWindowPointerForPressTarget = { $0.kind == .button }
         page.backgroundToken = "clear"
@@ -32,7 +31,7 @@ final class ModalFrame {
     }
 
     func hides(_ area: CGRect) -> Bool {
-        guard let root, !root.isHidden, root.frame.contains(area) else { return false }
+        guard !page.isHidden, page.frame.contains(area) else { return false }
         return LoomWindowCover.hides(page.bounds, by: page.runtime.root, frame: { page.rect(of: $0) }, alpha: { page.theme.color($0, default: "clear").alpha })
     }
 
@@ -63,7 +62,7 @@ final class ModalFrame {
 
     func field(_ key: String, _ name: String) -> Value? { value(key).flatMap { LoomSurfaceValues.field($0, name) } }
 
-    var windowMotion: [(carrier: String, target: LoomKeyframeTarget)] { root.map { [("chrome", $0), ("box", box)] } ?? [] }
+    var windowMotion: [(carrier: String, target: LoomKeyframeTarget)] { [("chrome", page), ("box", box)] }
 
     func play(_ event: String, _ arguments: [Value], onto elements: [String: [String]] = [:],
               moving targets: [(carrier: String, target: LoomKeyframeTarget)] = [], holdsLastFrame: Bool = false, completion: (() -> Void)? = nil) {

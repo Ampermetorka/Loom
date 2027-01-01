@@ -129,28 +129,32 @@ final class PortableSlotFadeTests: HeldMotionTestCase {
 
     func testTheContentOfASheetFadesAndMovesWithItsDocument() throws {
         let source = """
+        state modal = nil
+        state requested = nil
         state fade = [0, 1]
         state high = 100
+        state bw = 0
+        state bh = 0
         ZStack {
             Media("modal:content").frame(width: 160, height: high).mask(["verticalFade": fade, "duration": 0.2, "curve": "linear"]).id("modal.content")
         }.frame(width: 300, height: 300).id("modal.container")
         """
-        let sheet = LoomDocumentModalView(frame: window.root.bounds, chrome: .init(document: try LoomCompiler.compile(source), state: ["fade": stops(0.1, 0.9)], context: LoomUIContext(theme: .light, localize: { $0 })))
-        window.root.addSubview(sheet)
-        sheet.contentView.addSubview(child)
-        XCTAssertNil(child.shownMask)
-        sheet.refreshContent()
-        check([0, 0.1, 0.9, 1], "the content came after the first update")
+        let sheet = TestSheet(try LoomCompiler.compile(source), ["animated": false], state: ["fade": stops(0.1, 0.9)])
+        sheet.content.addSubview(child)
+        sheet.open(in: window)
+        defer { sheet.close() }
+        check([0, 0.1, 0.9, 1])
         XCTAssertEqual(child.shownMask?.frame, child.bounds)
         sheet.set(["fade": stops(0.5, 0.75)])
         pass(0.2)
         check([0, 0.5, 0.75, 1])
-        XCTAssertEqual(sheet.contentView.frame, CGRect(x: 70, y: 100, width: 160, height: 100))
-        sheet.set(["high": .int(200)], animation: (0.2, LoomCurve(kind: .timing("linear"), duration: 0.2, delay: 0)))
-        XCTAssertEqual(sheet.contentView.frame, CGRect(x: 70, y: 50, width: 160, height: 200))
-        XCTAssertEqual(sheet.contentView.shownFrame.minY, 100, accuracy: 0.01)
+        XCTAssertEqual(sheet.content.frame, CGRect(x: 70, y: 100, width: 160, height: 100))
+        sheet.view.runtime.animateNextFlush(0.2, curve: LoomCurve(kind: .timing("linear"), duration: 0.2, delay: 0))
+        sheet.set(["high": 200])
+        XCTAssertEqual(sheet.content.frame, CGRect(x: 70, y: 50, width: 160, height: 200))
+        XCTAssertEqual(sheet.content.shownFrame.minY, 100, accuracy: 0.01)
         pass(0.1)
-        XCTAssertEqual(sheet.contentView.shownFrame.minY, 75, accuracy: 0.01, "the content moves with the sheet")
+        XCTAssertEqual(sheet.content.shownFrame.minY, 75, accuracy: 0.01, "the content moves with the sheet")
     }
 }
 #endif

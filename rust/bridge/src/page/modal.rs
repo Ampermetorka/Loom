@@ -232,8 +232,9 @@ pub(super) fn request(live: &mut LivePage, args: &[Input<'_>]) -> Option<Vec<u8>
                 return reply(&[]);
             };
             let options = &mut sheet.presentation;
+            let plain = options.below || sheet.bindings.pointer;
             let args = [
-                kind, Bool(options.animated), reduced, Bool(options.full), Bool(options.below),
+                kind, Bool(options.animated), reduced, Bool(options.full), Bool(plain),
                 Bool(sheet.overlay), layer, Bool(options.button), Bool(options.region),
                 Bool(options.dynamic), Bool(options.placed),
             ];
@@ -241,6 +242,7 @@ pub(super) fn request(live: &mut LivePage, args: &[Input<'_>]) -> Option<Vec<u8>
             let values = page.session().values();
             let field = |key| values.lookup(result, key).ok();
             options.standalone = match values.text(field("standalone")?).ok()?.as_str() {
+                _ if !options.below => "none",
                 "below" => "below",
                 "above" => "above",
                 "none" => "none",
@@ -305,8 +307,9 @@ pub(super) fn request(live: &mut LivePage, args: &[Input<'_>]) -> Option<Vec<u8>
             let id = target(id)?;
             if let Some(sheet) = stack.sheet_mut(id).filter(|s| s.phase != Phase::Closing) {
                 let options = &mut sheet.presentation;
+                let plain = options.below || sheet.bindings.pointer;
                 let args = [
-                    common, Bool(options.animated), reduced, Bool(options.full), Bool(options.below),
+                    common, Bool(options.animated), reduced, Bool(options.full), Bool(plain),
                     options.layer.map_or(Null, Input::Double), Bool(options.button), Bool(options.region),
                 ];
                 let result = plan(page, "modalLanding", &args)?;

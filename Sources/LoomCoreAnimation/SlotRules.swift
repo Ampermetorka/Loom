@@ -25,17 +25,6 @@ package struct LoomSlotHit<View: AnyObject> {
     }
 }
 
-package enum LoomSlotMount {
-    package static func kept<Surface: AnyObject>(inParent attached: Bool, _ surface: Surface?, retained: Bool) -> Surface? {
-        attached && retained ? surface : nil
-    }
-
-    package static func kept<Surface: AnyObject>(_ kept: Surface?, inWindow shown: Bool, _ surface: Surface?, retained: Bool) -> Surface? {
-        guard shown else { return nil }
-        return retained ? surface : kept
-    }
-}
-
 package struct LoomSlotMirror: Equatable {
     package static let none = LoomSlotMirror(x: 1, y: 1)
 

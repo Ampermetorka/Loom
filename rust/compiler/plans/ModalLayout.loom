@@ -45,10 +45,6 @@ on modalRoot(bounds, inset, full, initial) {
     plan = ["rect": rect, "corner": inset, "initial": full ? bounds : initial]
 }
 
-on modalStandalone(parent, content) {
-    plan = ["rect": [round((parent[2] - content[2]) / 2), round((parent[3] - content[3]) / 2), content[2], content[3]]]
-}
-
 on modalPresentation(kind, animated, reduced, full, below, overlay, layerMs, source, region, dynamic, placed) {
     let sheet = animated && !full && !below
     let layer = sheet && layerMs != nil && (kind == "bottom" || kind == "alpha" || kind == "scale") ? layerMs / 1000 : nil
@@ -94,14 +90,12 @@ func fadeLayer(start, end, seconds, curve) = ["property": "opacity", "from": sta
 
 func moveLayer(source, target, seconds) = ["property": "position", "source": source, "target": target, "duration": seconds, "curve": "presentCurve"]
 
-func transformLayer(source, target, closing, seconds) {
-    let base = closing ? source : target
-    let other = closing ? target : source
-    let x = base[2] > 0 ? other[2] / base[2] : 1
-    let y = base[3] > 0 ? other[3] / base[3] : 1
+func transformLayer(source, target, seconds) {
+    let x = target[2] > 0 ? source[2] / target[2] : 1
+    let y = target[3] > 0 ? source[3] / target[3] : 1
     return [moveLayer(source, target, seconds),
-        ["property": "scaleX", "from": closing ? 1 : x, "to": closing ? x : 1, "duration": seconds, "curve": "presentCurve"],
-        ["property": "scaleY", "from": closing ? 1 : y, "to": closing ? y : 1, "duration": seconds, "curve": "presentCurve"]]
+        ["property": "scaleX", "from": x, "to": 1, "duration": seconds, "curve": "presentCurve"],
+        ["property": "scaleY", "from": y, "to": 1, "duration": seconds, "curve": "presentCurve"]]
 }
 
 func sheetEntrance(kind, full, source, target, style) {
@@ -111,17 +105,13 @@ func sheetEntrance(kind, full, source, target, style) {
         : full ? [fade]
         : kind == "bottom" ? [fade, moveLayer(start, target, style.liftTime)]
         : kind == "scale" ? [fade, ["property": "spring", "from": style.startScale, "to": 1, "duration": style.spring, "bounce": true]]
-        : kind == "rect" ? [fade] + transformLayer(source, target, false, style.expand) : [fade]
+        : kind == "rect" ? [fade] + transformLayer(source, target, style.expand) : [fade]
 }
 
 on enterSheet(kind, full, ordinary, blur, source, target, style) {
     plan = ["body": ordinary ? sheetEntrance(kind, full, source, target, style) : [],
         "backdrop": kind == "background" && blur && (full || ordinary) ? [fadeLayer(0, 1, style.resize, "dimCurve")] : [],
         "host": ordinary && !full && kind == "alpha" ? [fadeLayer(1, 1, style.fade, "presentCurve")] : []]
-}
-
-on exitSheet(source, target, style) {
-    plan = ["body": transformLayer(source, target, true, style.dismiss)]
 }
 
 Spacer()

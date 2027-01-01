@@ -209,7 +209,7 @@ final class NativeContainerTests: HeldMotionTestCase {
             ZStack { Media(live ? "modelpreview:live" : "").fillWidth().fillHeight().cornerRadius(10).id("preview") }.frame(width: 120, height: 90)
         }
         """) { element, _ in
-            element.style.image == "modelpreview:live" ? LoomNativeContainer.wrapping(LoomDocumentModalView.HostedControl(view: live)) : nil
+            element.style.image == "modelpreview:live" ? LoomNativeContainer.wrapping(LoomHostedControl(live)) : nil
         }
         let container = try XCTUnwrap(view.element(id: "preview").flatMap(view.nativeView))
         XCTAssertTrue(live.superview === container && live.window === window)

@@ -41,12 +41,6 @@ package final class LoomNativeContainerView: NSView {
     var resized: ((CGSize) -> Void)?
     var moved: ((Bool) -> Void)?
     package fileprivate(set) weak var surface: LoomPresentationSlot?
-    private var mounted: LoomPresentationSlot?
-
-    package override func viewDidMoveToSuperview() {
-        super.viewDidMoveToSuperview()
-        mounted = LoomSlotMount.kept(inParent: superview != nil, surface, retained: surface?.retainWhilePresented == true)
-    }
 
     package override func mouseMoved(with event: NSEvent) {
         if let surface { surface.moved?(event) } else { super.mouseMoved(with: event) }
@@ -66,7 +60,6 @@ package final class LoomNativeContainerView: NSView {
 
     package override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        mounted = LoomSlotMount.kept(mounted, inWindow: window != nil, surface, retained: surface?.retainWhilePresented == true)
         moved?(true)
     }
     package override func setFrameOrigin(_ point: NSPoint) {
@@ -83,9 +76,6 @@ package final class LoomNativeContainerView: NSView {
     var zoom: ((NSEvent) -> Bool)?
     package override func mouseDown(with event: NSEvent) {
         if let press { press(event) } else { super.mouseDown(with: event) }
-    }
-    package override func scrollWheel(with event: NSEvent) {
-        if surface?.blocksScroll != true { super.scrollWheel(with: event) }
     }
     package override func magnify(with event: NSEvent) {
         if zoom?(event) != true { super.magnify(with: event) }
@@ -109,7 +99,7 @@ package final class LoomNativeContainerView: NSView {
     package override var isFlipped: Bool { usesFlippedCoordinates }
     package override var wantsUpdateLayer: Bool { true }
     package override func hitTest(_ point: NSPoint) -> NSView? {
-        LoomSlotHit<NSView>(ignored: ignoreHits || surface?.passive == true, takesHits: takesHits, passesBackground: passThroughBackground, accepts: accepts, route: surface?.route)
+        LoomSlotHit<NSView>(ignored: ignoreHits, takesHits: takesHits, passesBackground: passThroughBackground, accepts: accepts, route: surface?.route)
             .target(in: self, at: point) { super.hitTest($0) }
     }
 
@@ -192,9 +182,6 @@ open class LoomLayerSlot {
 }
 
 open class LoomPresentationSlot: LoomLayerSlot {
-    open var retainWhilePresented: Bool { false }
-    open var passive: Bool { false }
-    open var blocksScroll: Bool { false }
     public var moved: ((NSEvent) -> Void)?
     public var exited: ((NSEvent) -> Void)?
     public var cursor: (() -> Void)?

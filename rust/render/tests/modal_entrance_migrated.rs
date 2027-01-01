@@ -304,32 +304,6 @@ fn a_dimmed_background_fades_in_without_the_ordinary_entrance() {
 }
 
 #[test]
-fn a_sheet_leaves_towards_its_source_and_an_empty_one_keeps_its_scale() {
-    let mut plan = Plan::new();
-    let mut leaves = |from: [f64; 4], to: [f64; 4]| {
-        let (from, to) = (from.map(Input::Double), to.map(Input::Double));
-        let style = [("dismiss", Input::Double(0.25))];
-        let answer = plan.ask(
-            "exitSheet",
-            &[Input::List(&from), Input::List(&to), Input::Record(&style)],
-        );
-        plan.steps(&answer, "body")
-    };
-    assert_eq!(
-        leaves(FRAME, [0., 0., 60., 90.]),
-        [
-            vec![0.25, 10., 20., 0., 0.],
-            vec![0.25, 1., 0.2],
-            vec![0.25, 1., 0.5]
-        ]
-    );
-    assert_eq!(
-        leaves([0.; 4], [1., 1., 90., 90.])[1..],
-        [vec![0.25, 1., 1.], vec![0.25, 1., 1.]]
-    );
-}
-
-#[test]
 fn a_passive_preview_keeps_only_escape_and_every_other_sheet_blocks_the_window() {
     let mut plan = Plan::new();
     let mut heard = |handles, all, redirects, overlay, focus: Option<bool>, below| {
@@ -505,15 +479,6 @@ fn a_root_keeps_to_the_window_inset_and_a_page_below_is_centred() {
         assert_eq!(plan.numbers(field(&answer, "initial")), initial);
         assert_eq!(plan.numbers(field(&answer, "corner")), [12.]);
     }
-    let parent = [0., 0., 501., 341.].map(Input::Double);
-    let answer = plan.ask(
-        "modalStandalone",
-        &[Input::List(&parent), Input::List(&page)],
-    );
-    assert_eq!(
-        plan.numbers(field(&answer, "rect")),
-        [191., 141., 120., 60.]
-    );
 }
 
 #[derive(Clone, Copy, Default)]

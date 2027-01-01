@@ -1,4 +1,5 @@
 import AppKit
+import LoomApp
 import LoomBridge
 import Metal
 import QuartzCore
@@ -727,4 +728,45 @@ extension LoomLayerScrollMotion {
     }
 
     var releaseVelocity: Double? { !isOnCourse ? nil : path[path.count == 3 ? 1 : 2] }
+}
+
+final class TestSheet: PageEvents {
+    let content: NSView
+    private let document: Document, facts: LoomRecord, state: [String: Value]
+    private(set) var events: [String] = []
+    private(set) var page: Page?
+    private(set) weak var view: LoomView!
+    private(set) weak var sheet: ModalSheet!
+    var box: LoomPresentationHost { sheet.frame.box }
+
+    init(_ content: NSView, _ document: Document, _ facts: LoomRecord = ["animated": false], state: [String: Value] = [:]) {
+        (self.content, self.document, self.facts, self.state) = (content, document, facts, state)
+    }
+
+    func open(in window: NSWindow, covering parent: NSView? = nil) {
+        let destination = LoomView.destination(id: "sheet", document: document, context: .init(theme: .light, localize: { $0 }), frame: .zero, trust: .app, over: window, covering: parent) { [unowned self] (view: LoomView) in
+            self.view = view
+            view.media = { [content] element, _ in element.style.image == "modal:content" ? LoomHostedControl(content) : nil }
+            sheet = ModalSheet.live.first { $0.frame.page === view }
+        }
+        do { page = try LoomApp.open(document: "sheet", in: destination, values: state.merging(["modal": .record(facts)]) { $1 }, environment: .init(), events: self) } catch { XCTFail("\(error)") }
+    }
+
+    func set(_ values: [String: Value]) {
+        XCTAssertNoThrow(try page?.set(values))
+        view?.updateNow()
+    }
+
+    func close() {
+        page?.close()
+        awaitMain(after: 0.05)
+    }
+
+    func action(_ page: Page, name: String, arguments: [Value]) { events.append(name == "modal" ? arguments[0].asString ?? "" : name) }
+    func call(_ page: Page, request: Request, library: String, function: String, arguments: [Value]) {
+        let takesFocus = function == "askFocus" && content.acceptsFirstResponder
+        if takesFocus { sheet.window.makeFirstResponder(content) } else { events.append(function) }
+        XCTAssertNoThrow(try page.reply(to: request, result: .success(.bool(takesFocus))))
+    }
+    func failed(_ page: Page, failure: PageFailure) { XCTFail("\(failure)") }
 }

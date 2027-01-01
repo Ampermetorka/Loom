@@ -361,17 +361,17 @@ final class TimePickerTests: XCTestCase {
     }
 
     func testFocusedPickerBecomingAPassivePreviewRejectsKeysAndVoiceOver() throws {
-        let doc = try LoomCompiler.compile(#"state t = ["hours": 9, "minutes": 5] TimePicker(time: t).id("t").onChange { t = newValue }"#)
-        let modal = LoomDocumentModalView(frame: CGRect(x: 0, y: 0, width: 200, height: 60), chrome: .init(document: doc, state: [:], context: .init(theme: .light, localize: { $0 })))
-        let window = makeWindow(modal.view, frame: modal.view.bounds)
-        defer { window.close() }
-        modal.loomView.updateNow()
-        let field = try picker(modal.loomView)
+        let (window, view) = try make()
+        let field = try picker(view)
         XCTAssertTrue(window.makeFirstResponder(field.responder))
-        modal.isPassivePreview = true
+        let preview = TestSheet(view, try LoomCompiler.compile(#"state modal = nil Media("modal:content").fillWidth().fillHeight().id("modal.content")"#), ["animated": false, "focus": .null, "keys": false])
+        window.contentView = NSView(frame: view.frame)
+        preview.open(in: window)
+        defer { preview.close(); window.close() }
+        let before = field.time
         digit(1, field)
         XCTAssertFalse(field.fieldAccessibilityElements[0].accessibilityPerformIncrement())
-        XCTAssertEqual(field.time, LoomTimeValue(hours: 9, minutes: 5))
+        XCTAssertEqual(field.time, before)
     }
 
     func testDisablingTheTimePickerEndsEditingAndBlocksNativeActions() throws {

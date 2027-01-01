@@ -7,64 +7,78 @@ import LoomCore
 import XCTest
 
 final class DocumentModalViewPortableTests: XCTestCase {
-    private func modalDocument(fade: String? = nil) throws -> Document {
-        let modifier = fade.map { ".mask([\"verticalFade\": \($0)])" } ?? ""
-        return try LoomCompiler.compile("""
+    private let window = LoomViewWindow(size: CGSize(width: 500, height: 400))
+
+    private func open(_ facts: LoomRecord = ["animated": false]) throws -> TestSheet {
+        let sheet = TestSheet(try LoomCompiler.compile("""
+        state modal = nil
         state shown = true
         state bw = 500
         state bh = 400
         state requested = [200, 120]
         ZStack(alignment: .topLeading) {
+            Spacer().fillWidth().fillHeight().onTap { emit("background") }
             if shown {
                 VStack {
-                    Media("modal:content").fillWidth().fillHeight()\(modifier).id("modal.content")
+                    Media("modal:content").fillWidth().fillHeight().id("modal.content")
                 }.frame(width: requested[0], height: requested[1]).id("modal.container")
             }
         }.fillWidth().fillHeight()
-        """)
+        """), facts)
+        sheet.content.frame.size = CGSize(width: 200, height: 120)
+        sheet.open(in: window)
+        return sheet
     }
 
-    func testReattachContainerGuardsTargetAndReloadRefreshesContentSlot() throws {
-        let document = try modalDocument()
-        let chrome = LoomDocumentModal.Chrome(document: document, state: [:], context: LoomUIContext(theme: .light, localize: { $0 }))
-        let modalView = LoomDocumentModalView(frame: CGRect(x: 0, y: 0, width: 500, height: 400), chrome: chrome)
+    func testTheBoxStaysWithItsContainerAndTheContentStaysInTheBox() throws {
+        let sheet = try open(), view: LoomView = sheet.view, frame: ModalFrame = sheet.sheet.frame, box = sheet.box
+        defer { sheet.close() }
+        XCTAssertTrue(view.nativesFollowPaintOrder && box.followsElementFrame)
+        XCTAssertEqual(view.backgroundToken, "clear")
+        XCTAssertFalse(view.acceptsFocus)
+        XCTAssertNotNil(view.usesWindowPointerForPressTarget)
+        let container = try XCTUnwrap(view.element(id: "modal.container"))
+        XCTAssertTrue(box.superview === view)
+        XCTAssertEqual(box.frame, CGRect(x: 0, y: 0, width: 200, height: 120))
+        XCTAssertEqual(view.presentedElements.map(ObjectIdentifier.init), [ObjectIdentifier(container)])
+        XCTAssertTrue(sheet.content.isDescendant(of: box))
 
-        let container = try XCTUnwrap(modalView.containerElement)
-        XCTAssertTrue(modalView.containerHost.superview === modalView.loomView)
-        XCTAssertEqual(modalView.containerHost.frame, modalView.containerFrame)
-        XCTAssertEqual(modalView.loomView.presentedElements.map(ObjectIdentifier.init), [ObjectIdentifier(container)])
-        XCTAssertTrue(modalView.contentView.isDescendant(of: modalView.containerHost))
+        box.removeFromSuperview()
+        frame.reattach(LoomHostView(frame: .zero))
+        XCTAssertNil(box.superview)
+        frame.reattach(box)
+        XCTAssertTrue(box.superview === view)
+        XCTAssertEqual(box.frame, frame.boxFrame)
 
-        let unrelated = LoomHostView(frame: .zero)
-        modalView.containerHost.removeFromSuperview()
-        modalView.chrome.reattach(unrelated)
-        XCTAssertNil(modalView.containerHost.superview)
-        modalView.chrome.reattach(modalView.containerHost)
-        XCTAssertTrue(modalView.containerHost.superview === modalView.loomView)
-        XCTAssertEqual(modalView.containerHost.frame, modalView.containerFrame)
+        sheet.set(["shown": false])
+        XCTAssertNil(box.superview)
+        XCTAssertTrue(view.presentedElements.isEmpty)
+        sheet.set(["shown": true])
+        XCTAssertTrue(box.superview === view)
 
-        modalView.set(["shown": .bool(false)])
-        XCTAssertNil(modalView.containerElement)
-        XCTAssertNil(modalView.containerHost.superview)
-        XCTAssertTrue(modalView.loomView.presentedElements.isEmpty)
+        window.root.frame.size = CGSize(width: 640, height: 480)
+        XCTAssertEqual(sheet.events.filter { $0 == "resized" }.count, 1)
+        XCTAssertEqual(["bw", "bh"].map { view.value(of: $0) }, [.double(640), .double(480)])
+        XCTAssertEqual(view.frame, window.root.bounds)
+    }
 
-        modalView.set(["shown": .bool(true)])
-        XCTAssertTrue(modalView.containerHost.superview === modalView.loomView)
-
-        var resized: [CGSize] = []
-        modalView.onParentResize = { resized.append($0) }
-        modalView.frame = CGRect(x: 0, y: 0, width: 640, height: 480)
-        XCTAssertEqual(resized, [CGSize(width: 640, height: 480)])
-        XCTAssertEqual(modalView.value("bw"), .double(640))
-        XCTAssertEqual(modalView.value("bh"), .double(480))
-        XCTAssertEqual(modalView.loomView.frame, modalView.bounds)
-
-        let child = LoomHostView(frame: CGRect(x: 0, y: 0, width: 200, height: 120))
-        modalView.contentView.addSubview(child)
-        XCTAssertNil(child.madeLayer?.mask)
-
-        modalView.reload(try modalDocument(fade: "[0.1, 0.9]"))
-        XCTAssertNotNil(child.madeLayer?.mask)
+    func testASheetThatLetsThePointerThroughKeepsOnlyItsBox() throws {
+        let page = LoomHostView(frame: window.root.bounds)
+        window.root.addSubview(page)
+        func hits() -> [LoomHostView?] { [CGPoint(x: 20, y: 20), CGPoint(x: 400, y: 300)].map(window.root.hitTest) }
+        let sheet = try open(["redirects": true])
+        XCTAssertEqual(hits(), [sheet.content, page])
+        sheet.close(["redirects": true, "animated": false])
+        awaitMain()
+        let closing = try open()
+        XCTAssertEqual(hits(), [closing.content, closing.view])
+        closing.close()
+        XCTAssertEqual(hits(), [closing.content, page])
+        awaitMain()
+        XCTAssertEqual(hits(), [page, page])
+        let preview = try open(["animated": false, "focus": .null, "keys": false])
+        XCTAssertEqual(hits(), [page, page])
+        preview.close()
     }
 }
 #endif

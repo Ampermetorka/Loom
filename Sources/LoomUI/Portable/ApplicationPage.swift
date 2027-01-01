@@ -128,7 +128,7 @@ public extension LoomView {
             try page.attach(view.runtime) { next in view.apply(next, context: base.applying(next)) }
             view.onEmit = { [weak page] in page?.emit($0, $1) }
             view.apply(environment, context: nil)
-            let sheet = isSheet ? target.map { PageSheet(page, view, over: $0, covering: parent) } : nil
+            let sheet = isSheet ? target.map { ModalSheet(page, view, over: $0, covering: parent) } : nil
             place(host)
             view.startSources()
             view.updateNow()

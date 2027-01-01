@@ -20,7 +20,7 @@ final class CoveredPlaybackTests: HeldMotionTestCase {
     private let window = LoomViewWindow(size: CGSize(width: 400, height: 300))
 
     override func tearDown() {
-        for modal in LoomDocumentModal.presented { modal.dismiss(.noneDelayed(duration: 0)) }
+        TestSheet.closeAll()
         super.tearDown()
     }
 
@@ -33,8 +33,9 @@ final class CoveredPlaybackTests: HeldMotionTestCase {
         return players
     }
 
-    private func modal(_ fill: String, animated: Bool = false) throws -> (modal: LoomDocumentModal, content: TestModalContent) {
+    private func modal(_ fill: String, animated: Bool = false) throws -> TestSheet {
         let chrome = """
+        state modal = nil
         state requested = nil
         state bw = 0
         state bh = 0
@@ -48,10 +49,9 @@ final class CoveredPlaybackTests: HeldMotionTestCase {
             Rect().frame(width: 1, height: 1).keyframes(opacity: moves == nil ? [] : moves.chrome.opacity, duration: 0.2, restart: moves == nil ? 0 : moves.n).id("modal.motion.chrome")
         }.frame(width: bw, height: bh)
         """
-        let content = TestModalContent(try LoomCompiler.compile(chrome))
-        let modal = LoomDocumentModal(content: content, window: window, animated: animated)
-        modal.show()
-        return (modal, content)
+        let sheet = TestSheet(try LoomCompiler.compile(chrome), ["animated": .bool(animated)])
+        sheet.open(in: window)
+        return sheet
     }
 
     private func playing(_ players: [String: Player]) -> Set<String> { Set(players.filter(\.value.isPlaying).keys) }
@@ -60,23 +60,23 @@ final class CoveredPlaybackTests: HeldMotionTestCase {
         let under = try players(in: window.root), all: Set = ["clip", "row", "call"]
         XCTAssertEqual(playing(under), all)
         for open in [".background(\"#10101080\")", ".background(\"#101010\").cornerRadius(20)", ""] {
-            let (modal, _) = try modal(open)
+            let sheet = try modal(open)
             XCTAssertEqual(playing(under), all, open)
-            modal.dismiss(.noneDelayed(duration: 0))
+            sheet.close()
         }
-        let (cover, content) = try modal(".backdrop(material: \"ultraDark\")", animated: true)
+        let cover = try modal(".backdrop(material: \"ultraDark\")", animated: true)
         XCTAssertEqual(playing(under), all, "what is under it still shows while it comes in")
         pass(1)
         XCTAssertEqual(playing(under), ["call"])
-        let inside = try players(in: content.page), above = try players(in: { $0.frame = window.root.bounds; window.root.addSubview($0); return $0 }(LoomHostView(frame: .zero)))
+        let inside = try players(in: cover.content), above = try players(in: { $0.frame = window.root.bounds; window.root.addSubview($0); return $0 }(LoomHostView(frame: .zero)))
         XCTAssertEqual([playing(inside), playing(above)], [all, all])
-        cover.apply(["shown": .bool(false)])
+        cover.set(["shown": false])
         XCTAssertEqual(playing(under), all)
-        cover.apply(["shown": .bool(true)])
+        cover.set(["shown": true])
         XCTAssertEqual(playing(under), ["call"])
-        cover.dismiss()
+        cover.close()
         XCTAssertEqual(playing(under), all)
-        XCTAssertTrue(content.page.window != nil, "the window is still on its way out")
+        XCTAssertTrue(cover.content.window != nil, "the window is still on its way out")
     }
 }
 #endif

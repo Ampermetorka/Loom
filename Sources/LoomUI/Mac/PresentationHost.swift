@@ -266,10 +266,6 @@ extension LoomHostWindow {
     }
 }
 
-extension LoomDocumentModalView {
-    func layerRect(_ rect: CGRect) -> CGRect { view.convertToLayer(rect) }
-}
-
 extension LoomModalTransition: LoomDocumentModalMorphing {}
 
 private extension NSView {
@@ -294,31 +290,8 @@ extension LoomDocumentModal {
     static let engineMorph = LoomModalMorph.start
 }
 
-public typealias LoomDocumentModalBase = LoomPresentationSlot
-
-extension LoomDocumentModalView {
-    static func makeContentView() -> NSView {
-        let view = LoomLayerSlot(interactive: true).view
-        view.autoresizesSubviews = false
-        view.setAccessibilityElement(false)
-        view.layerContentsRedrawPolicy = .never
-        return view
-    }
-
-    func configureChrome() {
-        route = { [weak self] hit, _ in
-            guard let self else { return hit }
-            return passesThrough(hit: hit) ? nil : hit
-        }
-        view.layerContentsRedrawPolicy = .never
-        cursor = { LoomDocumentModal.host.arrowCursor() }
-    }
-
-    func prepareContentRefresh() {}
-}
-
 extension ModalFrame {
-    var outline: CGFloat { get { root?.layer?.cornerRadius ?? 0 } set { root?.layer?.cornerRadius = newValue } }
+    var outline: CGFloat { get { page.layer?.cornerRadius ?? 0 } set { page.clipCorners(to: newValue) } }
     func attachBox() { page.addSubview(box) }
     static func joinRunLoopCommit() { CATransaction.setValue(true, forKey: "modal.chrome") }
 }

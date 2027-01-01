@@ -982,36 +982,10 @@ final class DesktopStageTests: LayerWindowTestCase {
         XCTAssertTrue(String(decoding: try stage.screen.elementTree(with: stage.embeddedScreens), as: UTF8.self).contains("\"second\""))
     }
 
-    private final class Card: LoomDocumentModalContent {
-        let document: LoomView
-        let chrome: Document
-        var view: LoomPlatformView { document }
-        var modalFrame = CGRect(x: 0, y: 0, width: 200, height: 120)
-        var modalSize = CGSize(width: 200, height: 120)
-        let modalCornerRadius: CGFloat = 10, modalBackgroundColor: LoomColor? = nil
-        var modalTraits = LoomDocumentModal.Traits()
-        weak var filling: LoomDocumentModal?
-
-        init(_ document: LoomView, _ chrome: Document) {
-            (self.document, self.chrome) = (document, chrome)
-            document.frame = modalFrame
-        }
-        func modalChrome(bounds: CGSize) -> LoomDocumentModal.Chrome {
-            .init(document: chrome, state: ["requested": LoomDocumentModal.requested(modalSize), "bw": .double(bounds.width), "bh": .double(bounds.height)], context: document.context)
-        }
-        func modalMeasure(_ size: CGSize) { filling?.resize(to: size, animated: false) }
-        func modalLayout(_ frame: CGRect, duration: Double?, curve: String) { document.frame = frame }
-        func modalPerform(_ action: String, _ arguments: [Value], in modal: LoomDocumentModal) -> LoomDocumentModal.KeyResult? {
-            guard action == "askEscape" else { return nil }
-            modal.dismiss()
-            return .invoked
-        }
-        func modalFirstResponder() -> LoomFocusTarget? { document }
-    }
-
     private static func chrome(growing: Bool = false, filled: Bool = false) -> String {
         let fade = growing ? "nil" : #"["done": "chrome", "chrome": ["duration": 0.2, "opacity": [0, 1]]]"#
         return """
+        state modal = nil
         state requested = nil
         state bw = 0
         state bh = 0
@@ -1037,8 +1011,6 @@ final class DesktopStageTests: LayerWindowTestCase {
         var picked = 0
         let button = LoomView(document: try LoomCompiler.compile("ZStack { Rect().frame(width: 100, height: 40).onTap { emit(\"ok\") }.id(\"ok\") }.fillWidth().fillHeight()"), context: root.document.context, trust: .app, rendersInitially: false)
         button.onEmit = { name, _ in if name == "ok" { picked += 1 } }
-        let card = Card(button, try LoomCompiler.compile(Self.chrome()))
-        let modal = LoomDocumentModal(content: card, window: window)
         func isDrawn(after seconds: Double) -> Bool {
             draw(after: seconds)
             let isDrawn = stage.screen.nestedScreens.contains { $0 === button.surface }
@@ -1046,7 +1018,7 @@ final class DesktopStageTests: LayerWindowTestCase {
             return isDrawn
         }
         XCTAssertFalse(isDrawn(after: 0))
-        modal.show()
+        let modal = try SheetCard(button, chrome: Self.chrome(), in: window)
         XCTAssertTrue(isDrawn(after: 0.05))
         settle()
         XCTAssertTrue(isDrawn(after: 0))
@@ -1069,9 +1041,7 @@ final class DesktopStageTests: LayerWindowTestCase {
         XCTAssertTrue(window.focusTarget === pane)
         XCTAssertTrue(modal.isClosing)
         XCTAssertNil(button.window)
-        (card.modalTraits.redirectsMouse, card.modalTraits.focus) = (true, nil)
-        let toast = LoomDocumentModal(content: card, window: window, animated: false, isOverlay: true)
-        toast.show()
+        let toast = try SheetCard(button, ["animated": false, "focus": .null, "redirects": true, "overlay": true], chrome: Self.chrome(), in: window)
         XCTAssertTrue(isDrawn(after: 0.05))
         XCTAssertTrue(pane.coverage.isReachable, "clicks beside a toast go to the page")
         for (consume, byEscape) in [(false, false), (false, true), (true, false), (true, true)] {
@@ -1087,69 +1057,62 @@ final class DesktopStageTests: LayerWindowTestCase {
             XCTAssertEqual(window.focusTarget === pane, consume || byEscape, "a click beside the menu goes to the list")
             XCTAssertTrue(pane.coverage.isReachable)
         }
-        toast.dismiss(.noneDelayed(duration: 0))
+        toast.close()
     }
 
     func testEnterAndSpacePressTheControlWithTheFocusAndNothingUnderAModal() throws {
         let source = "VStack { TextField(\"Name\").id(\"field\") Text(\"Go\").onTap { emit(\"go\") } }"
         var pressed: [String] = []
-        var opened: [LoomDocumentModal] = []
+        var opened: [SheetCard] = []
         for (focus, isToast) in [(true, false), (false, false), (nil, false), (nil, true)] as [(Bool?, Bool)] {
             let page = try fieldView(source), heard = spoken().count
             let form = LoomView(document: try LoomCompiler.compile(isToast ? "Text(\"Copied\")" : source), context: page.context, trust: .app)
-            let card = Card(form, try LoomCompiler.compile(Self.chrome()))
-            (card.modalTraits.focus, card.modalTraits.redirectsMouse) = (focus, isToast)
             page.onEmit = { _, _ in pressed.append("page") }
             form.onEmit = { _, _ in pressed.append("modal") }
             for name in ["tab", "enter"] { try press(name) }
-            let modal = LoomDocumentModal(content: card, window: window, isOverlay: isToast)
-            modal.show()
+            let modal = try SheetCard(form, ["focus": focus.map(Value.bool) ?? .null, "redirects": .bool(isToast), "overlay": .bool(isToast)], chrome: Self.chrome(), in: window)
             settle()
             XCTAssertEqual(spoken().count, heard + (isToast ? 1 : 0), "a toast is read beside the page, a modal instead of it")
             for name in ["enter", "space", "tab", "tab", "enter", "space"].prefix(isToast ? 2 : 6) { try press(name) }
-            if isToast { opened.append(modal) } else { modal.dismiss(.noneDelayed(duration: 0)) }
+            if isToast { opened.append(modal) } else { modal.close() }
         }
         let content = LoomView(document: try LoomCompiler.compile("Text(\"Delete?\")"), context: context(.standard), trust: .app)
-        opened.append(LoomDocumentModal(content: Card(content, try LoomCompiler.compile(Self.chrome())), window: window))
-        opened.last?.show()
+        opened.append(try SheetCard(content, chrome: Self.chrome(), in: window))
         settle()
         for name in ["enter", "tab", "enter"] { try press(name) }
         XCTAssertEqual(pressed, ["page", "modal", "modal", "page", "modal", "modal", "page", "modal", "modal", "page", "page", "page"])
         XCTAssertEqual(Set(spoken()), ["Copied", "Delete?"])
-        opened.reversed().forEach { $0.dismiss(.noneDelayed(duration: 0)) }
+        opened.reversed().forEach { $0.close() }
     }
 
     func testAModalShownBeforeTheFirstFrameFillsTheWindowWithItsContent() throws {
         _ = try startList()
         let content = LoomView(document: try LoomCompiler.compile("Text(\"Scan\").id(\"scan\")"), context: context(.standard), trust: .app, rendersInitially: false)
-        let card = Card(content, try LoomCompiler.compile(Self.chrome()))
-        card.modalTraits.dynamicSize = true
         Desktop.drawsFrames = false
-        let modal = LoomDocumentModal(content: card, window: window, animated: false)
-        card.filling = modal
         content.frame = window.root.bounds
-        modal.show()
+        let modal = try SheetCard(content, ["animated": false], chrome: Self.chrome(), in: window, filling: true)
         XCTAssertEqual(content.frame, window.root.bounds)
         Desktop.drawsFrames = true
         settle()
         XCTAssertEqual(content.frame, window.root.bounds)
         XCTAssertGreaterThan(content.rect(of: try XCTUnwrap(content.element(id: "scan"))).height, 0)
-        XCTAssertEqual(modal.size, window.root.bounds.size)
-        modal.dismiss(.noneDelayed(duration: 0))
+        modal.close()
     }
 
-    private func grow(protected: Bool = false, filled: Bool = false) throws -> (modal: LoomDocumentModal, control: LoomView) {
+    private func grow(protected: Bool = false, filled: Bool = false) throws -> (modal: SheetCard, control: LoomView) {
         hold(Desktop.drawsFrames, true) { Desktop.drawsFrames = $0 }
         func solid(_ color: String, _ frame: CGRect) throws -> LoomView { try hosted("Rect().fill(\"\(color)\").fillWidth().fillHeight()", frame) }
         let page = try solid("#00ff00", CGRect(origin: .zero, size: size)), control = try solid("#ff0000", CGRect(x: 20, y: 500, width: 60, height: 40))
         control.preventsCapture = protected
         page.addSubview(control)
         try show(page)
-        let modal = LoomDocumentModal(content: Card(try solid("#0000ff", .zero), try LoomCompiler.compile(Self.chrome(growing: true, filled: filled))), window: window, morphSource: { control })
-        modal.show()
+        let content = try solid("#0000ff", .zero)
+        let modal = try LoomModalMorphContext.withSource(host: control) { try SheetCard(content, chrome: Self.chrome(growing: true, filled: filled), in: window) }
         stageFrames(size, step: 0)
         return (modal, control)
     }
+
+    private func content(of card: SheetCard) -> LoomPlatformView? { ModalSheet.live.first { $0.frame.page === card.view }?.frame.box }
 
     private func checkGrowth(filled: Bool) throws {
         let (modal, control) = try grow(filled: filled)
@@ -1163,7 +1126,7 @@ final class DesktopStageTests: LayerWindowTestCase {
         } else {
             XCTAssertEqual([try sample(50, 520), try sample(200, 300)], [red, green])
             stageFrames(size, step: 0.1)
-            let bubble = try XCTUnwrap(modal.rootView.containerHost.superview?.superview).frame
+            let bubble = try XCTUnwrap(content(of: modal)?.superview?.superview).frame
             XCTAssertGreaterThan(bubble.width, 60)
             XCTAssertLessThan(bubble.midY, 519)
             XCTAssertNotEqual(try sample(bubble.midX, bubble.midY), green)
@@ -1178,14 +1141,14 @@ final class DesktopStageTests: LayerWindowTestCase {
             settle()
             if phase == "open" {
                 XCTAssertEqual([try sample(200, 320), try sample(200, 245), try sample(50, 520)], [blue, yellow, green])
-                modal.dismiss()
+                modal.close(animated: true)
                 stageFrames(size, step: 0)
                 XCTAssertEqual([try sample(200, 320), try sample(200, 245), try sample(50, 520)], [blue, yellow, green])
             }
         }
         XCTAssertEqual([try sample(200, 320), try sample(50, 520)], [green, red])
         XCTAssertEqual(control.alphaValue, 1)
-        XCTAssertNil(modal.rootView.window)
+        XCTAssertNil(modal.view?.window)
     }
 
     func testAModalGrowsOutOfThePictureOfItsControlAndGoesBack() throws {
@@ -1198,7 +1161,7 @@ final class DesktopStageTests: LayerWindowTestCase {
 
     func testAModalGrowsWithoutAPictureOfAProtectedControl() throws {
         for protected in [false, true] {
-            let bubble = try XCTUnwrap(grow(protected: protected).modal.rootView.containerHost.superview?.superview as? LoomNativeContainerView)
+            let bubble = try XCTUnwrap(content(of: grow(protected: protected).modal)?.superview?.superview as? LoomNativeContainerView)
             XCTAssertEqual(bubble.subviews.compactMap { ($0 as? LoomLayerView)?.hosted.contents }.isEmpty, protected)
         }
     }
@@ -7530,4 +7493,38 @@ final class DesktopStageTests: LayerWindowTestCase {
         renderWindow.perform { LoomModalMorph.arrowCursor() }
         XCTAssertEqual(renderWindow.cursors, [UInt32(LOOM_CURSOR_ARROW)])
     }
+}
+
+final class SheetCard: PageEvents {
+    let content: LoomView, window: LoomPlatformWindow
+    private(set) var page: Page?
+    private(set) weak var view: LoomView?
+    private let facts: LoomRecord, fills: Bool, heard: (String) -> Void
+    var isClosing: Bool { ModalSheet.live.first { $0.frame.page === view }?.isClosing != false }
+
+    init(_ content: LoomView, _ facts: LoomRecord = [:], chrome: String, in window: LoomPlatformWindow, filling: Bool = false, heard: @escaping (String) -> Void = { _ in }) throws {
+        (self.content, self.window, self.facts, fills, self.heard) = (content, window, facts, filling, heard)
+        let destination = LoomView.destination(id: "card", document: try LoomCompiler.compile(chrome), context: content.context, frame: .zero, trust: .app, over: window) { [unowned self] (view: LoomView) in
+            self.view = view
+            view.media = { [content] element, _ in element.style.image == "modal:content" ? LoomHostedControl(content) : nil }
+        }
+        page = try LoomApp.open(document: "card", in: destination, values: ["requested": [200, 120], "modal": .record(facts)], environment: .init(), events: self)
+    }
+
+    func close(animated: Bool = false) {
+        if !animated { XCTAssertNoThrow(try page?.set(["modal": .record(facts.merging(["animated": false]))])) }
+        page?.close()
+    }
+
+    func action(_ page: Page, name: String, arguments: [Value]) {
+        heard(name)
+        guard fills, let view, arguments.first == "appears" else { return }
+        XCTAssertNoThrow(try page.set(["requested": [.double(view.bounds.width), .double(view.bounds.height)]]))
+    }
+    func call(_ page: Page, request: Request, library: String, function: String, arguments: [Value]) {
+        if function == "askFocus" { window.makeFirstResponder(content) }
+        XCTAssertNoThrow(try page.reply(to: request, result: .success(.bool(function != "askReturn"))))
+        if function == "askEscape" { page.close() }
+    }
+    func failed(_ page: Page, failure: PageFailure) { XCTFail("\(failure)") }
 }

@@ -189,19 +189,17 @@ final class HostedHitPolicyTests: HostedStageTestCase {
 
     func testAModalThatLetsThePointerThroughKeepsOnlyItsCard() throws {
         try show(.none)
-        let chrome = "ZStack(alignment: .topLeading) { Rect().fillWidth().fillHeight().onTap { emit(\"background\") }; ZStack { Media(\"modal:content\").fillWidth().fillHeight() }.frame(width: 200, height: 300).id(\"modal.container\") }.fillWidth().fillHeight()"
-        let modal = LoomDocumentModalView(frame: window.root.bounds, chrome: .init(document: try LoomCompiler.compile(chrome), state: [:], context: LoomUIContext(theme: .light, localize: { $0 })))
-        modal.onEvent = { [weak self] event, _ in self?.heard.append("modal \(event)") }
-        window.root.addSubview(modal)
-        _ = try place("cover", width: 200, on: modal.contentView)
-        draw(3)
-        XCTAssertEqual(use(x: 300), ["modal background"])
-        modal.redirectsMouse = true
-        XCTAssertEqual([300, 100].map { use(x: $0) }, [page, ["cover hover", "cover menu", "cover tap"]])
-        scroll(300, 100, 0, -20, false)
-        XCTAssertEqual(try XCTUnwrap(hosted["page"]?.element(id: "page")).scrollOffset.y, 20)
-        modal.isPassivePreview = true
-        XCTAssertEqual(use(), page)
+        let chrome = "state modal = nil\nstate requested = nil\nZStack(alignment: .topLeading) { Rect().fillWidth().fillHeight().onTap { emit(\"background\") }; ZStack { Media(\"modal:content\").fillWidth().fillHeight() }.frame(width: 200, height: 300).id(\"modal.container\") }.fillWidth().fillHeight()"
+        let cover = ["cover hover", "cover menu", "cover tap"]
+        for (facts, expected, offset) in [([:], [["modal background"], cover], 0), (["redirects": true], [page, cover], 20), (["focus": .null, "keys": false], [page, page], 40)] as [(LoomRecord, [[String]], CGFloat)] {
+            let sheet = try SheetCard(place("cover", width: 200), facts.merging(["animated": false]), chrome: chrome, in: window) { [weak self] in if $0 == "background" { self?.heard.append("modal \($0)") } }
+            draw(3)
+            XCTAssertEqual([300, 100].map { use(x: $0) }, expected)
+            scroll(300, 100, 0, -20, false)
+            XCTAssertEqual(try XCTUnwrap(hosted["page"]?.element(id: "page")).scrollOffset.y, offset)
+            sheet.close()
+            draw(3)
+        }
     }
 
     func testAPressStaysWithTheViewThatTookIt() throws {

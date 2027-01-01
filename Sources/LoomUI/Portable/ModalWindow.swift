@@ -1,5 +1,16 @@
 import LoomCore
 
+extension LoomHostWindow {
+    var currentFocus: LoomFocusReturn { LoomFocusReturn(focusTarget, host: focusedHost) }
+    public func focusRestorer() -> () -> Bool {
+        let saved = currentFocus
+        return { [weak self] in
+            guard let self, let target = saved.target(in: self, allowing: { _ in true }) else { return false }
+            return self.focus(target)
+        }
+    }
+}
+
 extension LoomPlatformWindow {
     var modals: ModalWindow {
         if let host = modalHost as? ModalWindow { return host }
@@ -52,8 +63,8 @@ final class ModalWindow {
 
     private var redirected: some Sequence<ModalSheet> {
         ModalSheet.live.lazy.filter { [weak window] modal in
-            guard let window else { return false }
-            return !modal.isClosing && modal.window !== window && modal.presents?(window) == true
+            guard let window, !modal.isClosing, modal.window !== window, let listener = modal.page?.events else { return false }
+            return LoomDocumentModal.host.presents(listener, window)
         }
     }
 
@@ -63,14 +74,14 @@ final class ModalWindow {
         return sheet(ask("top", [id, .bool(placed), .list(redirects)])["top"])
     }
 
-    func coversNavigation(inside own: LoomDocumentModal?) -> Bool {
-        if let own, answer["navigationException"] == own.sheet.identity { return false }
+    func coversNavigation(inside own: LoomPlatformView?) -> Bool {
+        if let own, let front = sheet(answer["navigationException"]), own.isInside(front.frame.page) { return false }
         return answer["covered"] == .bool(true) || redirected.contains { _ in true }
     }
 
     func covers(_ view: LoomPlatformView) -> Bool {
         answer["covers"]?.asList?.contains {
-            guard let root = sheet($0)?.frame.root, let parent = root.superview else { return false }
+            guard let root = sheet($0)?.frame.page, let parent = root.superview else { return false }
             return parent.subviews.prefix { $0 !== root }.contains { view.isInside($0) }
         } == true
     }
@@ -80,10 +91,8 @@ final class ModalWindow {
         let siblings = root.subviews
         for id in (answer["active"]?.asList ?? []).reversed() {
             guard let modal = sheet(id), modal.opening["blocks"] == .bool(true), modal.parentView == nil,
-                  let view = modal.frame.root, !view.isHidden, let index = siblings.firstIndex(of: view) else { continue }
-            var visible = Array(siblings[index...])
-            if let content = (modal.content as? LoomDocumentModal)?.content?.view, siblings[..<index].contains(content) { visible.insert(content, at: 0) }
-            return visible
+                  !modal.frame.page.isHidden, let index = siblings.firstIndex(of: modal.frame.page) else { continue }
+            return Array(siblings[index...])
         }
         return nil
     }

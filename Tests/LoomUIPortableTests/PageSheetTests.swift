@@ -14,7 +14,8 @@ final class PageSheetTests: HeldMotionTestCase, PageEvents {
     private let place = CGRect(x: 250, y: 200, width: 300, height: 200)
     private var opened: [ObjectIdentifier] = []
     private var heard: [String] = []
-    private var answer: Bool? = false
+    private var answer: LoomApp.Value? = false
+    private var closesInReturn = false
 
     private func hear(_ page: Page, _ event: String) { heard.append("\(opened.lastIndex(of: ObjectIdentifier(page)) ?? opened.count) \(event)") }
 
@@ -25,12 +26,8 @@ final class PageSheetTests: HeldMotionTestCase, PageEvents {
     }
     func call(_ page: Page, request: Request, library: String, function: String, arguments: [LoomApp.Value]) {
         hear(page, "\(library).\(function)")
-        if let answer { XCTAssertNoThrow(try page.reply(to: request, result: .success(.bool(answer)))) }
+        if let answer { XCTAssertNoThrow(try page.reply(to: request, result: .success(answer))) } else if closesInReturn { page.close() }
     }
-    func cancel(_ page: Page, request: Request) {}
-    func needRows(_ page: Page, list: String, after: RowID?, limit: Int) {}
-    func mediaNeeded(_ page: Page, ticket: Ticket, source: String, request: MediaRequest) {}
-    func mediaReleased(_ page: Page, ticket: Ticket) {}
     func failed(_ page: Page, failure: PageFailure) { XCTFail("\(failure)") }
 
     private func body() throws -> Document { try LoomCompiler.compile("state text = \"\"\nTextField(\"Name\", text: $text).id(\"field\")", trust: .app) }
@@ -74,7 +71,7 @@ final class PageSheetTests: HeldMotionTestCase, PageEvents {
         let below = LoomView(document: try body(), context: context, frame: window.root.bounds, trust: .app)
         window.root.addSubview(below)
         window.makeFirstResponder(below.firstTextInputResponder())
-        let first = try open(["wait": .bool(true)])
+        let first = try open(["wait": .bool(true), "focus": .bool(false)])
         XCTAssertEqual(window.root.subviews, [below])
         XCTAssertTrue(types(in: below))
         try set(first, ["modal": .record([:])])
@@ -102,12 +99,12 @@ final class PageSheetTests: HeldMotionTestCase, PageEvents {
         answer = nil
         XCTAssertEqual(press(53), ["1 modal.askEscape", "taken"])
         try set(second, ["modal": .record([:])])
-        XCTAssertEqual(press(53), ["1 modal.askEscape", "1 close", "taken"])
+        XCTAssertEqual(press(53), ["1 modal.askEscape", "1 close", "1 closes", "taken"])
         XCTAssertTrue(types(in: first.view))
         XCTAssertEqual(press(36), ["0 modal.askReturn"])
         finish()
         XCTAssertEqual(window.root.subviews, [below, first.view])
-        XCTAssertEqual(press(53), ["0 modal.askEscape", "0 close", "taken"])
+        XCTAssertEqual(press(53), ["0 modal.askEscape", "0 close", "0 closes", "taken"])
         XCTAssertTrue(types(in: below))
         finish()
         XCTAssertEqual(window.root.subviews, [below])
@@ -127,7 +124,10 @@ final class PageSheetTests: HeldMotionTestCase, PageEvents {
         pass(2)
         button.frame.origin.x = 170
         sheet.page.close()
+        pass(0)
         pass(2)
+        XCTAssertEqual(heard.last, "0 closed")
+        XCTAssertEqual(window.root.subviews, [button, sheet.view], "what is left of the sheet fades over its button")
         finish()
         XCTAssertEqual(flights.map(\.opening), [true, false])
         XCTAssertEqual(flights.map(\.control), [CGRect(x: 40, y: 500, width: 80, height: 30), CGRect(x: 170, y: 500, width: 80, height: 30)])
@@ -135,6 +135,27 @@ final class PageSheetTests: HeldMotionTestCase, PageEvents {
         XCTAssertEqual(flights.map(\.controlCornerRadius), [6, 6])
         XCTAssertEqual(button.alphaValue, 1)
         XCTAssertEqual(window.root.subviews, [button])
+        XCTAssertTrue(sheet.page.closed)
+        let notice = try open(["redirects": .bool(true), "motion": .string("scale")], from: button)
+        XCTAssertEqual(button.alphaValue, 1)
+        pass(2)
+        XCTAssertEqual(box(notice), place)
+        notice.page.close()
+        finish()
+        XCTAssertEqual(flights.count, 2)
+        XCTAssertTrue(notice.page.closed)
+    }
+
+    func testAWindowThatRoutesKeysHearsWhatThePageAnswered() throws {
+        var enter: (() -> KeyHandlerResult)?
+        LoomDocumentModal.host.bind = { _, _, keys, _ in enter = keys.enter }
+        defer { LoomDocumentModal.host = .init() }
+        let sheet = try open()
+        func pressed(_ value: Value?) -> KeyHandlerResult? { answer = value; return enter?() }
+        XCTAssertEqual([true, false, "next", nil].map(pressed), [.invoked, .rejected, .invokeNext, .rejected])
+        try set(sheet, ["done": "nothing"])
+        closesInReturn = true
+        XCTAssertEqual(pressed(nil), .invoked, "a sheet that Return closed at once took the key")
         XCTAssertTrue(sheet.page.closed)
     }
 
@@ -148,7 +169,7 @@ final class PageSheetTests: HeldMotionTestCase, PageEvents {
         XCTAssertEqual(box(sheet)?.size, CGSize(width: 280, height: 180))
         finish()
         XCTAssertTrue(sheet.page.closed)
-        XCTAssertEqual(heard, ["0 ready", "0 present", "0 appeared", "0 closed"])
+        XCTAssertEqual(heard, ["0 opens", "0 appears", "0 modal.askFocus", "0 present", "0 ready", "0 appeared", "0 closes", "0 closed"])
         let still = try open(["animated": .bool(false)])
         still.page.close()
         awaitMain()

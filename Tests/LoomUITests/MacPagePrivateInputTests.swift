@@ -8,14 +8,8 @@ import LoomCoreAnimationCA
 @_spi(LoomTools) @testable import LoomUI
 
 final class MacPagePrivateInputTests: XCTestCase, PageEvents {
-    func ready(_ page: Page) {}
     func action(_ page: Page, name: String, arguments: [LoomApp.Value]) { told.append(name + arguments.map(\.text).joined()) }
-    func needRows(_ page: Page, list: String, after: RowID?, limit: Int) {}
     func call(_ page: Page, request: Request, library: String, function: String, arguments: [LoomApp.Value]) {}
-    func cancel(_ page: Page, request: Request) {}
-    func mediaNeeded(_ page: Page, ticket: Ticket, source: String, request: MediaRequest) {}
-    func mediaReleased(_ page: Page, ticket: Ticket) {}
-    func failed(_ page: Page, failure: PageFailure) {}
 
     private final class Window: NSWindow {
         var hasKeys = true

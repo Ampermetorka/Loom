@@ -3,7 +3,7 @@ import LoomCore
 
 extension LoomView {
     var isPassivePreview: Bool {
-        sequence(first: self, next: \.superview).dropFirst().contains { ($0 as? LoomNativeContainerView)?.surface?.passive == true }
+        ModalSheet.live.contains { $0.opening["preview"] == .bool(true) && $0.contains(self) }
     }
 
     func clearFocusOutsideSelection() {

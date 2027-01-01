@@ -37,16 +37,6 @@ final class SlotRulesTests: XCTestCase {
         XCTAssertEqual(searches, 0)
     }
 
-    func testASlotIsKeptWhileItIsInAWindow() {
-        let surface = View(), old = View()
-        XCTAssertTrue(LoomSlotMount.kept(inParent: true, surface, retained: true) === surface)
-        XCTAssertNil(LoomSlotMount.kept(inParent: true, surface, retained: false))
-        XCTAssertNil(LoomSlotMount.kept(inParent: false, surface, retained: true))
-        XCTAssertNil(LoomSlotMount.kept(old, inWindow: false, surface, retained: true))
-        XCTAssertTrue(LoomSlotMount.kept(old, inWindow: true, surface, retained: true) === surface)
-        XCTAssertTrue(LoomSlotMount.kept(old, inWindow: true, surface, retained: false) === old)
-    }
-
     func testAMirrorTurnsAroundTheMiddle() {
         let size = CGSize(width: 200, height: 80)
         XCTAssertTrue(LoomSlotMirror.none.transform(size: size, anchor: .zero).isIdentity)

@@ -40,7 +40,7 @@ final class LiveResizeTests: LoomUITestCase {
             Rect().frame(width: 180, height: 40).fill(.accent).animation(duration: 0.2).id("placeholder")
             Media("card").frame(width: 320, height: 320).transition("slideRightFade@50/0.3/spring|fade/0.15/easeOut").id("card")
         }.fillWidth().fillHeight()
-        """), frame: bounds, media: { _, _ in LoomDocumentModalView.HostedControl(view: card) })
+        """), frame: bounds, media: { _, _ in LoomHostedControl(card) })
         let window = makeWindow(view, frame: bounds, style: [.titled, .resizable])
         defer { window.close() }
         view.updateNow()

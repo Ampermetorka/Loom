@@ -8,7 +8,7 @@ import XCTest
 import LoomCoreAnimationCA
 
 @available(macOS 26, *)
-extension LoomDocumentModalView.HostedControl: LoomHostedGlassGroup {
+extension LoomHostedControl: LoomHostedGlassGroup {
     private var container: NSGlassEffectContainerView { view as! NSGlassEffectContainerView }
     public func add(_ glass: LoomHostedGlass) { container.contentView?.addSubview(glass.view) }
     public func remove(_ glass: LoomHostedGlass) { glass.view.removeFromSuperview() }
@@ -1904,14 +1904,14 @@ final class RustPageChangeTests: XCTestCase {
             let glass = NSGlassEffectView()
             glass.cornerRadius = spec.radius
             glass.appearance = NSAppearance(named: theme.isDark ? .darkAqua : .aqua)
-            return LoomDocumentModalView.HostedControl(view: glass)
+            return LoomHostedControl(glass)
         }
         context.makeGlassGroup = { spacing in
             let group = NSGlassEffectContainerView()
             group.wantsLayer = true; group.spacing = spacing
             group.contentView = LoomGlassHostView(frame: .zero)
             created(group)
-            return LoomDocumentModalView.HostedControl(view: group)
+            return LoomHostedControl(group)
         }
         return context
     }

@@ -157,6 +157,31 @@ fn a_page_names_the_facts_of_its_sheet_and_missing_facts_are_ordinary() {
 }
 
 #[test]
+fn only_a_sheet_that_stops_presses_grows_from_what_was_pressed() {
+    let page = open();
+    for (case, (button, region)) in [(true, false), (false, true), (false, false)].into_iter().enumerate() {
+        for (offset, redirects) in [false, true].into_iter().enumerate() {
+            let id = [Int((case * 2 + offset) as i64 + 1), Int(70), Int(1)];
+            let facts = [("redirects", Bool(redirects))];
+            let sheet = [
+                Text("sheet"), List(&id), Int(0), Record(&facts), Bool(false), ROOT[0], ROOT[1], Bool(button), Bool(region),
+            ];
+            send(&page, &sheet);
+            let plan = [Text("present"), List(&id), Text("bottom"), Bool(false), Null];
+            let grown = ask(&page, &plan, |r| {
+                assert!(matches!(field(r, "ordinary"), Bool(true)));
+                ["source", "region", "snapshot"].map(|from| matches!(field(r, from), Bool(true)))
+            });
+            assert_eq!(grown, [button, region, case == 2].map(|from| from && !redirects), "{case} {redirects}");
+            send(&page, &[Text("ready"), List(&id), Null, Bool(false), List(&[]), ROOT[0], ROOT[1]]);
+            let close = [Text("close"), List(&id), Bool(true), Bool(true), Bool(false)];
+            let lands = ask(&page, &close, |r| matches!(field(r, "stored"), Bool(true)));
+            assert_eq!(lands, case < 2 && !redirects, "{case} {redirects}");
+        }
+    }
+}
+
+#[test]
 fn a_sheet_page_answers_keys_from_its_own_facts_and_footer() {
     let page = open();
     register(&page, A, 0);

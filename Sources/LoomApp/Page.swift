@@ -55,6 +55,15 @@ public protocol PageEvents: AnyObject {
     func failed(_ page: Page, failure: PageFailure)
 }
 
+public extension PageEvents {
+    func ready(_ page: Page) {}
+    func needRows(_ page: Page, list: String, after: RowID?, limit: Int) {}
+    func cancel(_ page: Page, request: Request) {}
+    func mediaNeeded(_ page: Page, ticket: Ticket, source: String, request: MediaRequest) {}
+    func mediaReleased(_ page: Page, ticket: Ticket) {}
+    func failed(_ page: Page, failure: PageFailure) {}
+}
+
 public final class Destination {
     fileprivate let mount: (Page, DocumentID, [String: Value], Environment) throws -> Void
     package init(_ mount: @escaping (Page, DocumentID, [String: Value], Environment) throws -> Void) { self.mount = mount }
@@ -89,7 +98,7 @@ public func open(document: DocumentID, in destination: Destination, values: [Str
 }
 
 public final class Page {
-    private weak var events: PageEvents?
+    package private(set) weak var events: PageEvents?
     package weak var cancellationEvents: PageEvents?
     package var onLeave: (() -> Void)?
     package private(set) var session: LoomRustSession?

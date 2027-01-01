@@ -44,9 +44,7 @@ final class MacPageTests: XCTestCase, PageEvents {
 
     func ready(_ page: Page) { readyCount += 1 }
     func action(_ page: Page, name: String, arguments: [LoomApp.Value]) {}
-    func needRows(_ page: Page, list: String, after: RowID?, limit: Int) {}
     func call(_ page: Page, request: Request, library: String, function: String, arguments: [LoomApp.Value]) {}
-    func cancel(_ page: Page, request: Request) {}
     func mediaNeeded(_ page: Page, ticket: Ticket, source: String, request: MediaRequest) { tickets.append(ticket); if closesOnMedia { page.close() } }
     func mediaReleased(_ page: Page, ticket: Ticket) { releases.append(ticket) }
     func failed(_ page: Page, failure: PageFailure) { failures.append(failure) }
@@ -3572,7 +3570,7 @@ final class MacPageTests: XCTestCase, PageEvents {
         var context = LoomUIContext(theme: .light, localize: { $0 })
         let pane = try LoomCompiler.compile("Rect().fill(.accent).fillWidth().fillHeight()")
         let child = LoomView(document: pane)
-        context.makeGlass = { _ in LoomDocumentModalView.HostedControl(view: child) }
+        context.makeGlass = { _ in LoomHostedControl(child) }
         context.platform.directPage = nil
         let app = LoomApplicationPage(id: "glass", document: document, context: context, initialState: [:], frame: frame, trust: .app)
         defer { app.page?.close() }
@@ -3601,11 +3599,11 @@ final class MacPageTests: XCTestCase, PageEvents {
         }.fillWidth().fillHeight()
         """)
         var context = context(.light, nil)
-        context.makeGlass = { _ in LoomDocumentModalView.HostedControl(view: NSGlassEffectView()) }
+        context.makeGlass = { _ in LoomHostedControl(NSGlassEffectView()) }
         context.makeGlassGroup = { spacing in
             let group = NSGlassEffectContainerView()
             (group.wantsLayer, group.spacing, group.contentView) = (true, spacing, LoomGlassHostView(frame: .zero))
-            return LoomDocumentModalView.HostedControl(view: group)
+            return LoomHostedControl(group)
         }
         let app = LoomApplicationPage(id: "press", document: document, context: context, initialState: [:],
                                       frame: CGRect(x: 0, y: 0, width: 200, height: 80), trust: .app)
@@ -3643,11 +3641,11 @@ final class MacPageTests: XCTestCase, PageEvents {
         }.frame(width: 200, height: 80).glassGroup(spacing: 8)
         """)
         var context = context(.light, nil)
-        context.makeGlass = { _ in LoomDocumentModalView.HostedControl(view: NSGlassEffectView()) }
+        context.makeGlass = { _ in LoomHostedControl(NSGlassEffectView()) }
         context.makeGlassGroup = { spacing in
             let group = NSGlassEffectContainerView()
             (group.wantsLayer, group.spacing, group.contentView) = (true, spacing, LoomGlassHostView(frame: .zero))
-            return LoomDocumentModalView.HostedControl(view: group)
+            return LoomHostedControl(group)
         }
         let app = LoomApplicationPage(id: "move", document: document, context: context, initialState: [:],
                                       frame: CGRect(x: 0, y: 0, width: 200, height: 80), trust: .app)
@@ -3675,11 +3673,11 @@ final class MacPageTests: XCTestCase, PageEvents {
         }.fillWidth().fillHeight().glassGroup(spacing: 8)
         """)
         var context = context(.light, nil)
-        context.makeGlass = { _ in LoomDocumentModalView.HostedControl(view: NSGlassEffectView()) }
+        context.makeGlass = { _ in LoomHostedControl(NSGlassEffectView()) }
         context.makeGlassGroup = { spacing in
             let group = NSGlassEffectContainerView()
             (group.wantsLayer, group.spacing, group.contentView) = (true, spacing, LoomGlassHostView(frame: .zero))
-            return LoomDocumentModalView.HostedControl(view: group)
+            return LoomHostedControl(group)
         }
         let app = LoomApplicationPage(id: "grow", document: document, context: context, initialState: [:],
                                       frame: CGRect(x: 0, y: 0, width: 200, height: 80), trust: .app)

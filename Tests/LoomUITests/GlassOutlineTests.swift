@@ -82,7 +82,7 @@ final class GlassOutlineTests: XCTestCase {
     func testScaleKeepsGlassMountedAndResizesItWithContent() throws {
         var context = LoomUIContext(theme: .light, localize: { $0 })
         let surface = try LoomCompiler.compile("Rect().fill(.accent).fillWidth().fillHeight()")
-        context.makeGlass = { _ in LoomDocumentModalView.HostedControl(view: LoomView(document: surface)) }
+        context.makeGlass = { _ in LoomHostedControl(LoomView(document: surface)) }
         let frame = CGRect(x: 0, y: 0, width: 800, height: 640)
         let window = makeWindow(frame: frame)
         defer { window.close() }
@@ -182,7 +182,7 @@ final class GlassOutlineTests: XCTestCase {
     }
 }
 
-extension LoomDocumentModalView.HostedControl: LoomHostedGlass {
+extension LoomHostedControl: LoomHostedGlass {
     public func update(_ spec: LoomGlassSpec, size: CGSize, transition: LoomGlassTransition?) {
         view.frame = CGRect(origin: .zero, size: size)
     }
