@@ -13,9 +13,6 @@ use loom_runtime::{
     values::Values,
 };
 
-use std::collections::HashMap;
-use std::sync::{Arc, LazyLock, Mutex};
-
 #[repr(C)]
 pub(crate) struct Extent {
     length: f64,
@@ -245,31 +242,6 @@ fn alignment(text: &str) -> u8 {
     AlignCode::new(Input::Text(text)).bits()
 }
 
-#[derive(Default)]
-struct FeatureSets {
-    names: Vec<Arc<str>>,
-    ids: HashMap<Arc<str>, u16>,
-}
-
-impl FeatureSets {
-    fn intern(&mut self, name: String) -> u16 {
-        if let Some(&id) = self.ids.get(name.as_str()) {
-            return id;
-        }
-        let id = self.names.len() + 1;
-        if name.is_empty() || id >= FEATURE_CAPACITY {
-            return 0;
-        }
-        let name = Arc::<str>::from(name);
-        self.names.push(name.clone());
-        self.ids.insert(name, id as u16);
-        id as u16
-    }
-}
-
-const FEATURE_CAPACITY: usize = 1024;
-static FEATURES: LazyLock<Mutex<FeatureSets>> = LazyLock::new(Default::default);
-
 fn tags(value: loom_runtime::session::Input<'_>) -> Option<String> {
     use loom_runtime::session::Input;
     let mut joined = String::new();
@@ -308,22 +280,11 @@ fn tags(value: loom_runtime::session::Input<'_>) -> Option<String> {
     Some(joined)
 }
 
-pub(crate) fn features(input: &[u8]) -> u16 {
-    super::input::packet(input, tags)
-        .filter(|s| !s.is_empty())
-        .and_then(|name| Some(FEATURES.lock().ok()?.intern(name)))
-        .unwrap_or(0)
-}
-
-pub(crate) fn feature_names(id: u16) -> LoomBridgeAnswer {
+pub(crate) fn features(input: &[u8]) -> LoomBridgeAnswer {
     bytes(|| {
-        let sets = FEATURES.lock().ok()?;
-        Some(
-            sets.names
-                .get(id.checked_sub(1)? as usize)?
-                .as_bytes()
-                .to_vec(),
-        )
+        super::input::packet(input, tags)
+            .filter(|s| !s.is_empty())
+            .map(String::into_bytes)
     })
 }
 
@@ -358,13 +319,6 @@ fn features_keep_order_and_only_trim_a_comma_list() {
         .as_deref(),
         Some("liga,ss02")
     );
-    let mut sets = FeatureSets::default();
-    assert_eq!(sets.intern(String::new()), 0);
-    for n in 1..FEATURE_CAPACITY {
-        assert_eq!(sets.intern(format!("{n:04}")), n as u16);
-    }
-    assert_eq!(sets.intern("liga".into()), 0);
-    assert_eq!(sets.intern("0001".into()), 1);
 }
 
 #[test]

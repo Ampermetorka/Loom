@@ -3914,6 +3914,10 @@ extern "C" fn loom_clock_timeline_step(
 #[unsafe(no_mangle)]
 extern "C" fn loom_reel_show(element: u64, name: *const u8, length: usize, width: u32, height: u32, is_shown: bool, is_reduced: bool, numbers: *mut u64, count: usize) -> LoomReel {
     guard(LoomReel::default(), || {
+        if length == 0 || name.is_null() {
+            reels::forget(element);
+            return LoomReel::default();
+        }
         if count == 0 || overlaps(name, length, numbers, count) {
             return LoomReel::default();
         }
@@ -3924,11 +3928,6 @@ extern "C" fn loom_reel_show(element: u64, name: *const u8, length: usize, width
             })
         })
     })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_reel_forget(element: u64) {
-    guard((), || reels::forget(element));
 }
 
 #[unsafe(no_mangle)]
@@ -3951,6 +3950,10 @@ extern "C" fn loom_reel_opened(request: u64, key: *const u8, length: usize, widt
 #[unsafe(no_mangle)]
 extern "C" fn loom_reel_delivered(request: u64, row_bytes: usize, bytes: *const u8, length: usize, numbers: *mut u64, count: usize) -> bool {
     guard(false, || {
+        if length == 0 || bytes.is_null() || row_bytes == 0 {
+            reels::failed(request);
+            return false;
+        }
         if count == 0 || overlaps(bytes, length, numbers, count) {
             return false;
         }
@@ -3961,11 +3964,6 @@ extern "C" fn loom_reel_delivered(request: u64, row_bytes: usize, bytes: *const 
             })
         })
     })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_reel_failed(request: u64) {
-    guard((), || reels::failed(request));
 }
 
 #[unsafe(no_mangle)]
@@ -4186,8 +4184,7 @@ control_calls! {
         if overlaps(matched,count,removed,old) || overlaps(matched,count,places,length) || overlaps(removed,old,places,length) { return 0; }
         lend_written(matched,count,|m|lend_written(removed,old,|r|lend_written(places,length,|p|Some(crate::page::merge::merge(m?,r?,p?))))).unwrap_or_default()
     };
-    fn loom_style_features(input:*const u8,len:usize) -> u16 = 0, lend(input,len,|b| b.map_or(0,crate::page::style::features));
-    fn loom_style_feature_names(id:u16) -> LoomBridgeAnswer = FAILED_ANSWER, crate::page::style::feature_names(id);
+    fn loom_style_features(input:*const u8,len:usize) -> LoomBridgeAnswer = FAILED_ANSWER, lend(input,len,|b| b.map_or(REFUSED_ANSWER,crate::page::style::features));
     fn loom_style_edges(id:u16,n:f64,sides:crate::page::style::Edges) -> crate::page::style::Edges = Default::default(), crate::page::style::edges(id,n,sides);
     fn loom_style_scalar(id:u16,n:f64) -> f64 = f64::NAN, crate::page::style::scalar(id,n);
     fn loom_style_choice(id:u16,text:*const u8,len:usize) -> u8 = 0, code_text(text,len,0,|s|crate::page::style::choice(id,s));

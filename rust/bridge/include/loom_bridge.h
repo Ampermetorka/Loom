@@ -33,12 +33,10 @@ bool loom_bridge_free(uint64_t id);
 
 typedef struct { uint32_t count; uint32_t passes; uint32_t flags; uint32_t total; uint32_t end_frame; uint32_t length; uint32_t piece; uint64_t number; double seconds; double elapsed; double step; } LoomReel;
 typedef struct { uint32_t kind; uint32_t key_length; uint64_t request; uint32_t width; uint32_t height; uint32_t first; uint32_t count; uint32_t step; } LoomReelAsk;
-LoomReel loom_reel_show(uint64_t element, const uint8_t *_Nonnull name, size_t length, uint32_t width, uint32_t height, bool is_shown, bool is_reduced, uint64_t *_Nonnull numbers, size_t count);
-void loom_reel_forget(uint64_t element);
+LoomReel loom_reel_show(uint64_t element, const uint8_t *_Nullable name, size_t length, uint32_t width, uint32_t height, bool is_shown, bool is_reduced, uint64_t *_Nullable numbers, size_t count);
 LoomReelAsk loom_reel_take_ask(uint8_t *_Nonnull key, size_t length);
 void loom_reel_opened(uint64_t request, const uint8_t *_Nonnull key, size_t length, uint32_t width, uint32_t height, size_t frames, uint32_t rate, bool tintable);
-bool loom_reel_delivered(uint64_t request, size_t row_bytes, const uint8_t *_Nonnull bytes, size_t length, uint64_t *_Nonnull numbers, size_t count);
-void loom_reel_failed(uint64_t request);
+bool loom_reel_delivered(uint64_t request, size_t row_bytes, const uint8_t *_Nullable bytes, size_t length, uint64_t *_Nullable numbers, size_t count);
 size_t loom_reel_released(uint64_t *_Nonnull numbers, size_t count);
 
 #endif

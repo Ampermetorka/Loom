@@ -189,25 +189,23 @@ public enum Align: UInt8 {
 
 public enum LoomFontFeatures {
     private static let lock = NSLock()
-    private static var names = [""]
+    private static var names = [""], ids: [String: UInt16] = [:]
 
     public static func set(of v: Value) -> UInt16 {
         let bytes = LoomRustPacket(v).bytes
-        let id = loom_style_features(bytes, bytes.count)
-        guard id > 0 else { return 0 }
-        lock.lock()
-        defer { lock.unlock() }
-        while names.count <= id {
-            guard let text = try? loom_style_feature_names(UInt16(names.count)).bytes() else { return 0 }
-            names.append(String(decoding: text, as: UTF8.self))
-        }
+        guard let text = try? loom_style_features(bytes, bytes.count).bytes(), !text.isEmpty else { return 0 }
+        let name = String(decoding: text, as: UTF8.self)
+        lock.lock(); defer { lock.unlock() }
+        if let id = ids[name] { return id }
+        guard names.count < 1024 else { return 0 }
+        let id = UInt16(names.count)
+        names.append(name); ids[name] = id
         return id
     }
 
     public static func tags(of set: UInt16) -> String? {
         guard set != 0 else { return nil }
-        lock.lock()
-        defer { lock.unlock() }
+        lock.lock(); defer { lock.unlock() }
         return Int(set) < names.count ? names[Int(set)] : nil
     }
 }

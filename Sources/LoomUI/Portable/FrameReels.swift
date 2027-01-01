@@ -52,7 +52,7 @@ final class LoomReels<Picture>: @unchecked Sendable {
     func forget(_ element: UInt64, key: Substring = "") {
         cancel(element, key: key)
         retainTints([], for: element)
-        loom_reel_forget(element)
+        _ = loom_reel_show(element, nil, 0, 0, 0, false, false, nil, 0)
         pump()
     }
 
@@ -172,10 +172,9 @@ final class LoomReels<Picture>: @unchecked Sendable {
                 let made = frames.flatMap { make($0, width, height, count) }
                 DispatchQueue.main.async { [self] in
                     var numbers = [UInt64](repeating: 0, count: count)
-                    if let frames, let made, loom_reel_delivered(request, .init(clamping: frames.rowBytes), frames.data, frames.data.count, &numbers, numbers.count) {
+                    let data = made == nil ? [] : frames?.data ?? []
+                    if loom_reel_delivered(request, .init(clamping: frames?.rowBytes ?? 0), data, data.count, &numbers, numbers.count), let made {
                         for (number, picture) in zip(numbers, made) where number != 0 { pictures[number] = picture }
-                    } else {
-                        loom_reel_failed(request)
                     }
                     answered(key)
                 }

@@ -45,8 +45,7 @@ enum {
 typedef struct { uint32_t instructions, actions; uint8_t builtin, each, high; } LoomBinaryUses;
 uint16_t loom_binary_version(uint16_t requested, LoomBinaryUses uses, bool asynchronous, bool shapes, bool vectors);
 size_t loom_list_merge(intptr_t *_Nonnull matched, size_t count, intptr_t *_Nonnull removed, size_t old_count, intptr_t *_Nonnull places, size_t length);
-uint16_t loom_style_features(const uint8_t *_Nonnull input, size_t length);
-LoomBridgeAnswer loom_style_feature_names(uint16_t id);
+LoomBridgeAnswer loom_style_features(const uint8_t *_Nonnull input, size_t length);
 typedef struct { double top, leading, bottom, trailing; } LoomStyleEdges;
 LoomStyleEdges loom_style_edges(uint16_t id, double value, LoomStyleEdges current);
 double loom_style_scalar(uint16_t id, double value);
