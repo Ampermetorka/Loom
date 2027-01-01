@@ -606,6 +606,9 @@ impl<'a> Lexer<'a> {
                 "=" if self.is(self.i + 1, ">") => "=>",
                 "=" if self.is(self.i + 1, "=") => "==",
                 "!" if self.is(self.i + 1, "=") => "!=",
+                "<" if KEEP_TEXT && self.source[self.i..].starts_with("<!--") => {
+                    return Err(self.error("a comment starts with //, not <!--".into(), loc));
+                }
                 "<" if self.is(self.i + 1, "=") => "<=",
                 ">" if self.is(self.i + 1, "=") => ">=",
                 "+" if self.is(self.i + 1, "=") => "+=",
