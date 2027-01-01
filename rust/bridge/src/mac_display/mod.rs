@@ -3277,7 +3277,7 @@ impl Presenter {
                             style.kind = 11;
                             style.rect(frame);
                             style.flags = kind as u32;
-                        } else if !self.direct_controls || kind != Kind::KeyEntry {
+                        } else if kind != Kind::KeyEntry || !labels.as_ref().is_some_and(|host| host.direct) {
                             style.control(frame, kind as u8);
                         }
                         node.resource = s.resources;
