@@ -800,7 +800,11 @@ package final class LoomMacPageView: LoomTextInputView, LoomRuntimeDelegate, Loo
         let changedSlots = session.document.has(.media) || makeHostField != nil ? updateSlots() : false
         let shown = changedSlots != nil && display.present(page: handle.id, scale: text.scale) != .fallback
         if shown, !renderer.liveGlassGroups.isEmpty { renderer.placeGlassGroups() }
-        if !shown { releaseSlots(); releaseShaders() }
+        if !shown {
+            releaseSlots()
+            releaseShaders()
+            _ = session.request([.string("mediaChanged"), .null])
+        }
         let mounted = shown && (changedSlots != true && !appearance || mountSlots())
         if mounted {
             coverLandings(flying, on: handle.id)

@@ -2306,6 +2306,45 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
+    func testPicturesAreShownAfterThePageGrowsTheirHostIsReplacedOrAPassFails() throws {
+        final class Frames: LoomFrameSource {
+            func open(_ key: String, reply: @escaping @Sendable (LoomFrameInfo?) -> Void) { reply(.init(width: 8, height: 8, frames: 1, rate: 30)) }
+            func frames(_ key: String, first: Int, count: Int, step: Int, width: Int, height: Int, reply: @escaping @Sendable (LoomFrameBytes?) -> Void) {
+                reply(.init(rowBytes: width * 4, data: Array(repeating: 255, count: width * height * count * 4)))
+            }
+            func close(_ key: String) {}
+        }
+        let old = LoomFrames.source, source = Frames()
+        defer { LoomFrames.source = old }
+        LoomFrames.source = source
+        for content in ["VStack(spacing: 0) { %@ }", "ScrollView { VStack(spacing: 0) { %@ } }.fillWidth().fillHeight()"] {
+            let rows = (0 ..< 4).map { "ZStack { Media(\"frames:icon\($0):still\").frame(width: 20, height: 20) }.frame(height: 60).matchedGeometry(\"card\($0)\")" }.joined(separator: "; ")
+            let app = LoomApplicationPage(id: "icons", document: try LoomCompiler.compile(content.replacingOccurrences(of: "%@", with: rows)), context: context(.light, "icons"), initialState: [:],
+                                          frame: CGRect(x: 0, y: 0, width: 200, height: 70), media: { _, _ in nil }, trust: .app)
+            let host = try XCTUnwrap(app.platformView as? LoomMacPageView), window = self.window(CGRect(x: 0, y: 0, width: 200, height: 300), host)
+            defer { app.page?.close(); window.close() }
+            func shown(_ when: String) {
+                host.updateNow()
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))
+                let icons = host.slots.mounts.values.compactMap { $0.element.renderObject as? LoomFramesLayer }.filter { $0.layer.superlayer != nil && $0.layer.contents != nil }
+                XCTAssertEqual([icons.count, host.slots.mounts.count], [4, 4], "\(content) \(when)")
+            }
+            app.startSources()
+            host.setFrameSize(CGSize(width: 200, height: 70))
+            host.updateNow()
+            host.setFrameSize(CGSize(width: 200, height: 300))
+            shown("after it grew")
+            host.media = { _, _ in nil }
+            shown("with another host")
+            host.display.setValue(false, forKey: "enabled")
+            host.needsLayout = true
+            host.updateNow()
+            host.display.setValue(true, forKey: "enabled")
+            host.needsLayout = true
+            shown("after a pass that failed")
+        }
+    }
+
     func testADirectPageCanBeAnElementOfAnotherAccessibilityTree() throws {
         let app = LoomApplicationPage(id: "spoken", document: try LoomCompiler.compile("Text(\"Row\")"), context: context(.light, "spoken"), initialState: [:],
                                       frame: CGRect(x: 0, y: 0, width: 100, height: 40), trust: .app)
