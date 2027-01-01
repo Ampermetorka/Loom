@@ -2863,7 +2863,11 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn mark_text(&mut self, marked: Option<(crate::identity::InstanceId, crate::layout::page::MarkedText)>, rects: Vec<crate::model::Frame>) {
-        if self.layout.mark_text(marked, rects) {
+        self.mark_texts(marked.map(|(id, text)| (id, text, rects)).into_iter().collect());
+    }
+
+    pub fn mark_texts(&mut self, marked: Vec<(crate::identity::InstanceId, crate::layout::page::MarkedText, Vec<crate::model::Frame>)>) {
+        if self.layout.mark_texts(marked) {
             self.layout.redraw();
             self.host_changed = true;
         }
