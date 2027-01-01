@@ -57,7 +57,7 @@ final class DocumentModalOrderTests: HeldMotionTestCase {
             note(keys.closingPress == nil ? "bind" : "bind closing")
         }
         Modal.host.unbind = { [unowned self] _, _ in note("unbind") }
-        Modal.prepareViews = { [unowned self] _, attach in
+        Modal.host.prepare = { [unowned self] _, attach in
             attach()
             note("place")
             return { [unowned self] in note("reveal") }
@@ -68,7 +68,6 @@ final class DocumentModalOrderTests: HeldMotionTestCase {
         reacts = [:]
         observer.map(NotificationCenter.default.removeObserver)
         window.onFocusChange = nil
-        Modal.prepareViews = Modal.platform.prepare
         Modal.host = .init()
         for modal in Modal.presented { modal.dismiss(.noneDelayed(duration: 0)) }
         super.tearDown()
@@ -290,6 +289,33 @@ final class DocumentModalOrderTests: HeldMotionTestCase {
         for modal in modals { modal.show() }
         let roots = modals.map(\.rootView)
         XCTAssertEqual(window.root.subviews.map(ObjectIdentifier.init), [roots[0], bar, roots[2], roots[1], roots[3]].map(ObjectIdentifier.init))
+    }
+
+    func testReleasingAWindowClearsItsLayersAndKeepsTheOtherWindow() {
+        let first = modal(animated: false)
+        first.show()
+        let bar = LoomHostView(frame: .zero)
+        Modal.host.floatsAbove = { $0 === bar }
+        weak var released: LoomViewWindow?
+        func openChild() -> Value {
+            let child = LoomViewWindow(size: window.root.bounds.size)
+            released = child
+            child.root.addSubview(bar)
+            let id = child.modals.id
+            do {
+                let sheet = Modal(content: TestModalContent(page.chrome), window: child, animated: false)
+                sheet.show()
+                let state = window.modals.ask("state", [id, .int(0)])
+                XCTAssertEqual(state["active"], .list([sheet.identity]))
+            }
+            XCTAssertEqual(window.modals.ask("state", [id, .int(0)])["layers"]?.asList?.count, 1)
+            return id
+        }
+        let id = openChild()
+        XCTAssertNil(released)
+        XCTAssertEqual(window.modals.ask("state", [id, .int(0)])["layers"], .list([]))
+        XCTAssertEqual(window.modals.ask("state", [window.modals.id, .int(0)])["active"], .list([first.identity]))
+        XCTAssertEqual(Modal.presented, [first])
     }
 
     func testOnlyAVisibleBorderIsGivenToTheMotion() {

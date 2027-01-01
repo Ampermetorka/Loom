@@ -224,7 +224,7 @@ extension LoomNativeContainerView {
     }
 }
 
-extension LoomDocumentModal {
+extension LoomModalMorph {
     static func controlShape(_ view: NSView) -> (radius: CGFloat, corners: CACornerMask) {
         let smallestSide = min(view.bounds.width, view.bounds.height) * 0.7
         return LoomModalMorphGeometry.controlShape(
@@ -252,26 +252,23 @@ extension LoomDocumentModal {
             for (layer, opacity) in zip(layers, opacities) { layer.opacity = opacity }
         }
     }
-}
 
-extension NSWindow {
-    var isComposingText: Bool { (firstResponder as? NSTextInputClient)?.hasMarkedText() == true }
-}
-
-extension LoomModalMorph {
+    static func arrowCursor() { NSCursor.arrow.set() }
     static func systemBeep() { NSSound.beep() }
 
-    static func start(_ request: LoomDocumentModal.MorphRequest) -> LoomModalMorph? {
+    static func start(_ request: LoomDocumentModal.MorphRequest) -> LoomDocumentModalMorphing? {
         LoomModalTransition.run(host: request.host, realView: nil, liveContent: request.liveContent, restoreLiveContent: { $0.appKitView.map(request.restore) },
                                 controlImage: request.image, backgroundColor: request.background, borderWidth: request.borderWidth, borderColor: request.borderColor,
                                 cornerRadius: request.cornerRadius, controlCornerRadius: request.controlCornerRadius, controlCorners: request.controlCorners,
                                 control: request.control, modal: request.modal, opening: request.opening, liveControl: request.liveControl.map { (layer: $0.layer, host: $0.host) },
-                                startingFrame: request.startingFrame, settings: settings, completion: request.completion).map(LoomModalMorph.init)
+                                startingFrame: request.startingFrame, settings: settings, completion: request.completion)
     }
 }
 
 extension LoomHostWindow {
-    var isComposing: Bool { (self as? NSWindow)?.isComposingText == true }
+    var isComposing: Bool {
+        ((self as? NSWindow)?.firstResponder as? NSTextInputClient)?.hasMarkedText() == true
+    }
 }
 
 extension LoomDocumentModalView {
@@ -281,28 +278,30 @@ extension LoomDocumentModalView {
         get { layer?.cornerRadius ?? 0 }
         set { layer?.cornerRadius = newValue }
     }
-
-    static func of(_ view: NSView) -> LoomDocumentModalView? { (view as? LoomNativeContainerView)?.surface as? LoomDocumentModalView }
 }
 
-extension LoomModalMorph: LoomDocumentModalMorphing {}
+extension LoomModalTransition: LoomDocumentModalMorphing {}
 
-extension NSView: ModalHeldSource {
+private extension NSView {
     var hostsVisualEffect: Bool { self is NSVisualEffectView || subviews.contains(where: \.hostsVisualEffect) }
-
-    var heldOpacity: Float? {
-        get { layer?.opacity }
-        set { if let newValue { layer?.opacity = newValue } }
-    }
 }
 
 public typealias LoomPlatformLayer = CALayer
 public typealias LoomPlatformCorners = CACornerMask
 
 extension LoomDocumentModal {
-    static let platform = PlatformHost(morph: { LoomModalMorph.start($0) }, hold: { hideSource($0) },
-                                       arrowCursor: { NSCursor.arrow.set() }, prepare: prepare,
-                                       controlShape: { controlShape($0) })
+    static func hideSource(_ view: NSView) -> () -> Void {
+        if view.hostsVisualEffect {
+            let hidden = view.isHidden
+            view.isHidden = true
+            return { [weak view] in view?.isHidden = hidden }
+        }
+        guard let opacity = view.layer?.opacity else { return {} }
+        view.layer?.opacity = 0
+        return { [weak view] in view?.layer?.opacity = opacity }
+    }
+
+    static let engineMorph = LoomModalMorph.start
 }
 
 public typealias LoomDocumentModalBase = LoomPresentationSlot

@@ -33,9 +33,6 @@ LoomResidualShift loom_residual_fold(LoomResidualShift motion, uint8_t side, dou
 double loom_residual_elapsed(double begin, double now);
 bool loom_residual_disturbs(const uint8_t *path, size_t length);
 
-typedef struct { bool here, shown, closing, blocks, attached, full, blur, setsBlur; double alpha; } LoomModalMember;
-typedef struct { intptr_t top, blur, dimmed; } LoomModalOrder;
-LoomModalOrder loom_modal_order(LoomModalMember *_Nonnull members, size_t count, intptr_t changing, bool closing);
 
 typedef struct { double width, height; } LoomModalSize;
 typedef struct { double x, y; } LoomModalPoint;

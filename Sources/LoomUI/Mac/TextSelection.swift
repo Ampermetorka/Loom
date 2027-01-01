@@ -178,7 +178,7 @@ extension LoomView {
 
     func refreshParticlePlayback() {
         guard let emitters = renderer.particleEmitters, emitters.count > 0, let root = layer else { return }
-        let visible = playbackActive && !freezesWindowParticles && !isHiddenOrHasHiddenAncestor && window?.isVisible == true && !LoomDocumentModal.covers(self) ? visibleRect : .null
+        let visible = playbackActive && !freezesWindowParticles && !isHiddenOrHasHiddenAncestor && window?.isVisible == true && !coveredByModal ? visibleRect : .null
         for emitter in emitters.allObjects {
             var area = visible, layer: CALayer? = emitter
             let reach = visible.intersection(emitter.convert(emitter.bounds.insetBy(dx: -emitter.spill, dy: -emitter.spill), to: root))
@@ -201,7 +201,7 @@ extension LoomView {
         renderer.updateHostedVisibility()
         guard renderer.hasPlayableMedia else { return }
         guard let window, !isHiddenOrHasHiddenAncestor, let layer else { return stopInlinePlayback() }
-        let covered = LoomDocumentModal.covers(self), active = window.isForeground && !covered, canShow = showsHostedLayers && (active || renderer.playsInBackgroundWindow)
+        let covered = coveredByModal, active = window.isForeground && !covered, canShow = showsHostedLayers && (active || renderer.playsInBackgroundWindow)
         guard canShow || (!covered && renderer.viewportPlaybackHosts.count > 0) else { return stopInlinePlayback() }
         renderer.backgroundPlayback = canShow && !active
         let visible = visibleRect, attachedViewport = visible.isEmpty ? nil : layer.convert(visible, to: content)

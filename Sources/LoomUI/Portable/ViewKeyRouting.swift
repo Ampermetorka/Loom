@@ -12,11 +12,11 @@ public extension LoomView {
 }
 
 public extension LoomPageView {
-    internal var allowsKeys: Bool {
-        if let view = self as? LoomView { return LoomDocumentModal.allowsKeys(view) }
-        guard let window, let top = LoomDocumentModal.presented.last(where: { $0.blocksContentInteraction && $0.rootView.view.isPlaced && $0.isPresented(in: window) }) else { return true }
-        return isDescendant(of: top.rootView.view) || top.content.map { isDescendant(of: $0.view) } == true
+    package var allowsKeys: Bool {
+        window?.modals.top(placed: !(self is LoomView))?.contains(self) ?? true
     }
+
+    internal var coveredByModal: Bool { window?.modals.covers(self) == true }
 
     func keyFieldTakes(_ keyCode: UInt16) -> Bool {
         LoomView.keyFieldKeyCodes.contains(keyCode) && ((self as? LoomView)?.focusesKeyField ?? (window?.focusTarget === self && rowSession?.document.has(.keyEntry) == true))

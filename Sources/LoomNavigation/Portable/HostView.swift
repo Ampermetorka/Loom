@@ -604,6 +604,7 @@ open class LoomViewWindow: NSObject, LoomHostWindow {
     public static let didMiniaturizeNotification = Notification.Name("LoomViewWindowDidMiniaturize")
     public static let didDeminiaturizeNotification = Notification.Name("LoomViewWindowDidDeminiaturize")
     public let root: LoomHostView
+    package var modalHost: AnyObject?
     public let router = LoomWindowRouter(endsSwipeWithOwner: true)
     public var blocksSwipe: ((LoomViewWindow) -> Bool)?
     public weak var system: LoomWindowSystem? {

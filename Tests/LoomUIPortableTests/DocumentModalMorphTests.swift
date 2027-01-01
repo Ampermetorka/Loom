@@ -77,6 +77,34 @@ final class DocumentModalMorphTests: HeldMotionTestCase {
         return modal
     }
 
+    func testTwoSheetsKeepTheirSharedButtonHiddenUntilBothReleaseIt() {
+        recordMorphs()
+        for reverse in [false, true] {
+            let first = present(source: { [source] in source })
+            morphs.last?.request.completion()
+            content = TestModalContent(content.chrome)
+            let second = present(source: { [source] in source })
+            morphs.last?.request.completion()
+            let (early, late) = reverse ? (second, first) : (first, second)
+            early.dismiss(.noMorph)
+            XCTAssertEqual(source.alphaValue, 0)
+            late.dismiss(.noMorph)
+            XCTAssertEqual(source.alphaValue, 1)
+            pass(1)
+            content = TestModalContent(content.chrome)
+        }
+    }
+
+    func testLandingFollowsTheSourceMovedByBefore() {
+        recordMorphs()
+        let modal = present(source: { [source] in source })
+        modal.dismiss {
+            XCTAssertNil(self.window.modals.top(placed: false))
+            self.source.frame.origin.x = 170
+        }
+        XCTAssertEqual(morphs.last?.request.control.minX, 170)
+    }
+
     func testAModalGrowsFromItsSourceAndReturnsToWhereItIsNow() throws {
         recordMorphs()
         source.backgroundColor = .black

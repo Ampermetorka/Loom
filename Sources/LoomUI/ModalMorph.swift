@@ -2,29 +2,12 @@ import Foundation
 import LoomCore
 import LoomNavigation
 
-public final class LoomModalMorph {
+public enum LoomModalMorph {
     public static let allCorners = LoomModalTransition.allCorners
 
     public static var reduceMotion: () -> Bool = systemReducesMotion
     public static var primaryScreenHeight: () -> CGFloat? = systemScreenHeight
     public static var beep: () -> Void = systemBeep
-
-    private let transition: LoomModalTransition
-
-    init(_ transition: LoomModalTransition) {
-        self.transition = transition
-    }
-
-    public var isOpening: Bool { transition.isOpening }
-    public var presentedOpeningFrame: CGRect? { transition.presentedOpeningFrame }
-
-    public func retarget(to modal: CGRect, contentSize: CGSize) {
-        transition.retarget(to: modal, contentSize: contentSize)
-    }
-
-    public func cancel() {
-        transition.cancel()
-    }
 
     static func image(_ request: ModalMorphCapture.Request) -> CGImage? {
         capture(LoomModalMorphGeometry.cgScreenRect(nsRect: request.screenRect, primaryScreenHeight: primaryScreenHeight()), window: request.window)

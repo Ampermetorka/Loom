@@ -32,24 +32,16 @@ const ROOT: [Input<'static>; 4] = [
 const POLICY: [Input<'static>; 4] = [Bool(true), Bool(false), Bool(false), Bool(false)];
 const NORMAL: [Input<'static>; 6] =
     [Bool(true), Bool(true), Bool(false), Bool(false), Bool(true), Bool(false)];
-const PRESENT: [Input<'static>; 11] = [
-    Text("bottom"),
-    Bool(false),
-    Bool(false),
-    Bool(false),
-    Bool(false),
-    Bool(false),
-    Null,
-    Bool(false),
-    Bool(false),
-    Bool(false),
-    Bool(false),
-];
-const DISMISS: [Input<'static>; 8] =
-    [Bool(true), Bool(false), Bool(false), Bool(false), Bool(false), Null, Bool(false), Bool(false)];
+const STILL: [Input<'static>; 5] = [Bool(false); 5];
+const BUTTON: [Input<'static>; 5] = [Bool(true), Bool(true), Bool(false), Bool(false), Bool(false)];
+
+fn ready<'a>(page: &Stage, id: Input<'a>, source: Input<'a>, focus: Input<'a>) -> [Input<'a>; 7] {
+    send(page, &[Text("present"), id, Text("bottom"), Bool(false), Null]);
+    [Text("ready"), id, source, focus, Null, ROOT[0], ROOT[1]]
+}
 
 fn register(page: &Stage, id: Input<'_>, parent: i64) {
-    bind(page, id, parent, &[], 3, &NORMAL);
+    bind(page, id, parent, &[], 3, &NORMAL, &STILL);
 }
 
 fn bind(
@@ -59,6 +51,7 @@ fn bind(
     windows: &[Input<'_>],
     priority: i64,
     traits: &[Input<'_>],
+    animation: &[Input<'_>],
 ) {
     let args = [
         Text("open"),
@@ -67,10 +60,10 @@ fn bind(
         List(windows),
         Int(priority),
         List(traits),
-        List(&POLICY),
         List(&ROOT),
         Bool(false),
         Double(0.3),
+        List(animation),
     ];
     ask(page, &args, |result| {
         let rect = list(field(result, "rect")).unwrap();
@@ -82,7 +75,165 @@ const A: Input<'static> = List(&[Int(11), Int(7), Int(2)]);
 const B: Input<'static> = List(&[Int(11), Int(20), Int(1)]);
 
 fn dismiss(page: &Stage, id: Input<'_>) {
-    send(page, &[Text("close"), id, Bool(true), List(&DISMISS), List(&[])]);
+    send(page, &[Text("close"), id, Bool(true), Bool(false), Bool(false)]);
+}
+
+#[test]
+fn modal_window_replies_keep_preview_input_and_full_screen_placement() {
+    let page = open();
+    let mut traits = [Bool(true), Bool(false), Bool(false), Bool(false), Null, Bool(false)];
+    let mut root = ROOT;
+    root[2] = Bool(true);
+    for id in [A, B] {
+        let below = target(id) == target(B);
+        traits[5] = Bool(below);
+        let args = [
+            Text("open"),
+            id,
+            Int(0),
+            List(&[]),
+            Int(0),
+            List(&traits),
+            List(&root),
+            Bool(false),
+            Int(0),
+            List(&STILL),
+        ];
+        ask(&page, &args, |reply| {
+            assert!(matches!(field(reply, "preview"), Bool(b) if b != below));
+            assert!(matches!(field(reply, "blocks"), Bool(b) if b == below));
+            assert_eq!(number(list(field(reply, "initial")).unwrap()[2]), Some(420.));
+            assert_eq!(number(list(field(reply, "rect")).unwrap()[2]), Some(410.));
+        });
+        ask(&page, &[Text("state"), Int(11), Int(0)], |r| {
+            assert_eq!(target(field(r, "escape")), target(id));
+            assert_eq!(target(field(r, "enter")), target(B).filter(|_| below));
+        });
+    }
+}
+
+#[test]
+fn modal_window_action_and_default_consumption_follow_current_policy() {
+    let page = open();
+    register(&page, A, 0);
+    let route = |event, loading, action, consume| {
+        let mut policy = POLICY;
+        policy[3] = Bool(loading);
+        ask(&page, &[Text("route"), A, Text(event), List(&policy)], |r| {
+            assert!(matches!(field(r, "action"), Text(value) if value == action));
+            assert!(matches!(field(r, "consume"), Bool(value) if value == consume));
+        });
+    };
+    route("escape", false, "askEscape", true);
+    route("enter", false, "askReturn", false);
+    route("enter", true, "ignore", true);
+    dismiss(&page, A);
+    route("cancel", false, "ignore", false);
+}
+
+#[test]
+fn modal_window_navigation_keeps_the_front_content_exempt() {
+    let page = open();
+    let other = List(&[Int(12), Int(22), Int(1)]);
+    let check = |covered, except, top, count| {
+        ask(&page, &[Text("state"), Int(11), Int(0)], |r| {
+            assert!(matches!(field(r, "covered"), Bool(b) if b == covered));
+            assert_eq!(target(field(r, "navigationException")), target(except));
+            assert_eq!(target(field(r, "top")), target(top));
+            assert_eq!(list(field(r, "active")).unwrap().len(), count);
+        })
+    };
+    register(&page, other, 0);
+    check(false, Null, Null, 0);
+    register(&page, A, 0);
+    check(true, A, A, 1);
+    register(&page, B, 0);
+    check(true, B, B, 2);
+    dismiss(&page, B);
+    check(true, A, A, 1);
+    dismiss(&page, A);
+    check(false, Null, Null, 0);
+}
+
+#[test]
+fn modal_window_direct_page_waits_for_the_sheet_to_attach() {
+    let page = open();
+    register(&page, A, 0);
+    send(&page, &ready(&page, A, Null, Bool(true)));
+    register(&page, B, 0);
+    let check = |visible| {
+        ask(&page, &[Text("state"), Int(11), Int(0)], |r| {
+            assert_eq!(target(field(r, "top")), target(B));
+            assert_eq!(target(field(r, "placedTop")), target(visible));
+        })
+    };
+    check(A);
+    send(&page, &ready(&page, B, Null, Bool(true)));
+    check(B);
+}
+
+#[test]
+fn modal_window_drops_released_and_removed_sheets_in_order() {
+    let page = open();
+    let middle = List(&[Int(11), Int(10), Int(1)]);
+    let order = |ids: &[Input<'_>]| {
+        ask(&page, &[Text("state"), Int(11), Int(0)], |r| {
+            let active = list(field(r, "active")).unwrap();
+            assert!(active.iter().copied().map(target).eq(ids.iter().copied().map(target)));
+            assert_eq!(target(field(r, "top")), ids.last().copied().and_then(target));
+        })
+    };
+    for id in [A, middle, B] {
+        register(&page, id, 0);
+    }
+    order(&[A, middle, B]);
+    for (id, rest) in [(middle, &[A, B][..]), (A, &[B]), (A, &[B]), (B, &[])] {
+        send(&page, &[Text("gone"), id, Bool(true)]);
+        order(rest);
+    }
+}
+
+#[test]
+fn modal_window_only_the_final_release_restores_a_shared_control() {
+    for [first, last] in [[A, B], [B, A]] {
+        let page = open();
+        for id in [A, B] {
+            bind(&page, id, 0, &[], 3, &NORMAL, &BUTTON);
+            send(&page, &ready(&page, id, Int(42), Null));
+            ask(&page, &[Text("started"), id, Bool(true), Bool(false)], |r| {
+                assert_eq!(integer(field(r, "hide")), (target(id) == target(A)).then_some(42));
+            });
+        }
+        for (id, release) in [(first, None), (first, None), (last, Some(42)), (last, None)] {
+            ask(&page, &[Text("gone"), id, Bool(true)], |r| {
+                assert_eq!(integer(field(r, "release")), release);
+            });
+        }
+    }
+}
+
+#[test]
+fn modal_window_accessibility_orders_content_once_and_ignores_hidden_roots() {
+    for (below, overlay, order) in [(true, false, "7PC7"), (true, true, "7C7"), (false, false, "7P")] {
+        let page = open();
+        let mut traits = NORMAL;
+        traits[3] = Bool(overlay);
+        traits[5] = Bool(below);
+        bind(&page, A, 0, &[], 0, &traits, &STILL);
+        let visible = |want: &str| {
+            ask(&page, &[Text("state"), Int(11), Int(0)], |r| {
+                assert_eq!(layers(field(r, "accessible")), want);
+            })
+        };
+        visible("-");
+        let mut args = ready(&page, A, Null, Null);
+        args[4] = List(&[Int(88)]);
+        send(&page, &args);
+        for hidden in [false, true, false] {
+            send(&page, &[Text("chrome"), A, Bool(false), Bool(false), Int(0), Bool(true), Bool(hidden), Bool(true)]);
+            visible(if hidden { "-" } else { order });
+        }
+    }
 }
 
 #[test]
@@ -115,14 +266,22 @@ fn modal_overlay_is_shown_in_its_host_and_main_windows() {
     let page = open();
     register(&page, A, 0);
     let child = List(&[Int(13), Int(2), Int(1)]);
-    bind(&page, child, 0, &[Int(12), Int(11)], 3, &NORMAL);
+    bind(&page, child, 0, &[Int(12), Int(11)], 3, &NORMAL, &STILL);
     for window in [11, 12, 13] {
         ask(&page, &[Text("state"), Int(window), Int(0)], |r| {
             assert_eq!(target(field(r, "top")), target(child));
             assert_eq!(list(field(r, "active")).unwrap().len(), usize::from(window != 12));
         });
     }
+    let redirected = |placed, expected| {
+        ask(&page, &[Text("top"), Int(14), Bool(placed), List(&[child, A])], |r| {
+            assert_eq!(target(field(r, "top")), target(expected));
+        });
+    };
+    redirected(false, child);
+    redirected(true, Null);
     dismiss(&page, child);
+    redirected(false, A);
     ask(&page, &[Text("state"), Int(11), Int(0)], |r| assert_eq!(target(field(r, "top")), target(A)));
 }
 
@@ -131,10 +290,10 @@ fn modal_passcode_overlay_precedes_a_later_alert() {
     let page = open();
     let mut overlay = NORMAL;
     overlay[3] = Bool(true);
-    bind(&page, A, 0, &[], 4, &overlay);
-    send(&page, &[Text("ready"), A, List(&PRESENT), Null, Bool(true)]);
+    bind(&page, A, 0, &[], 4, &overlay, &STILL);
+    send(&page, &ready(&page, A, Null, Bool(true)));
     register(&page, B, 0);
-    send(&page, &[Text("ready"), B, List(&PRESENT), Null, Bool(true)]);
+    send(&page, &ready(&page, B, Null, Bool(true)));
     ask(&page, &[Text("state"), Int(11), Int(0)], |r| assert_eq!(layers(field(r, "layers")), "207"));
     for event in ["escape", "enter", "any"] {
         ask(&page, &[Text("key"), Int(11), Text(event), Bool(false)], |r| {
@@ -147,11 +306,8 @@ fn modal_passcode_overlay_precedes_a_later_alert() {
 fn modal_disappearance_during_growth_unregisters_without_restoring() {
     let page = open();
     send(&page, &[Text("focus"), B, Null]);
-    register(&page, A, 0);
-    let mut show = PRESENT;
-    show[1] = Bool(true);
-    show[7] = Bool(true);
-    send(&page, &[Text("ready"), A, List(&show), Int(5), Bool(true)]);
+    bind(&page, A, 0, &[], 3, &NORMAL, &BUTTON);
+    send(&page, &ready(&page, A, Int(5), Bool(true)));
     send(&page, &[Text("chrome"), A, Bool(false), Bool(true), Double(0.3)]);
     ask(&page, &[Text("started"), A, Bool(true), Bool(false)], |r| {
         assert!(matches!(field(r, "hide"), Int(5)));
@@ -176,8 +332,8 @@ fn modal_ready_reads_live_focus_but_keeps_the_bound_preview() {
             traits[1] = Bool(false);
             traits[4] = Null;
         }
-        bind(&page, A, 0, &[], 3, &traits);
-        send(&page, &[Text("ready"), A, List(&PRESENT), Null, focus]);
+        bind(&page, A, 0, &[], 3, &traits, &STILL);
+        send(&page, &ready(&page, A, Null, focus));
         ask(&page, &[Text("state"), Int(11), Int(0)], |r| {
             assert_eq!(target(field(r, "focus")), target(expected));
         });
@@ -190,7 +346,7 @@ fn modal_hand_back_skips_invalid_focus() {
     for reason in ["lostField", "closedWindow", "movedFocus"] {
         send(&page, &[Text("focus"), B, Null]);
         register(&page, A, 0);
-        send(&page, &[Text("ready"), A, List(&PRESENT), Null, Bool(true)]);
+        send(&page, &ready(&page, A, Null, Bool(true)));
         dismiss(&page, A);
         match reason {
             "lostField" => send(&page, &[Text("forget"), B]),
@@ -228,11 +384,8 @@ fn modal_refused_growth_keeps_the_button_visible() {
     use loom_motion::{Rect, Size, modal::ModalMorphRun};
 
     let page = open();
-    register(&page, A, 0);
-    let mut show = PRESENT;
-    show[1] = Bool(true);
-    show[7] = Bool(true);
-    ask(&page, &[Text("ready"), A, List(&show), Int(5), Bool(true)], |r| {
+    bind(&page, A, 0, &[], 3, &NORMAL, &BUTTON);
+    ask(&page, &ready(&page, A, Int(5), Bool(true)), |r| {
         assert!(matches!(field(r, "motion"), Text("grow")));
         assert!(matches!(field(r, "hide"), Null));
     });
@@ -251,22 +404,20 @@ fn modal_refused_growth_keeps_the_button_visible() {
 #[test]
 fn modal_region_and_snapshot_keep_their_own_source_behavior() {
     let page = open();
-    let mut show = PRESENT;
-    show[1] = Bool(true);
     for (region, callback, motion) in
         [(true, true, "region"), (true, false, "region"), (false, false, "snapshot")]
     {
         let id = A;
-        register(&page, id, 0);
-        show[8] = Bool(region);
-        ask(&page, &[Text("ready"), id, List(&show), Null, Bool(true)], |r| {
+        let animation = [Bool(true), Bool(false), Bool(region), Bool(false), Bool(false)];
+        bind(&page, id, 0, &[], 3, &NORMAL, &animation);
+        ask(&page, &ready(&page, id, Null, Bool(true)), |r| {
             assert_eq!(answered(r).1, motion)
         });
         ask(&page, &[Text("started"), id, Bool(true), Bool(callback)], |r| {
             assert!(matches!(field(r, "hide"), Null));
             assert_eq!(matches!(field(r, "regionHold"), Bool(true)), callback);
         });
-        ask(&page, &[Text("close"), id, Bool(true), List(&DISMISS), List(&[])], |r| {
+        ask(&page, &[Text("close"), id, Bool(true), Bool(false), Bool(false)], |r| {
             assert!(matches!(field(r, "release"), Null));
             assert_eq!(matches!(field(r, "regionHold"), Bool(false)), callback);
         });
@@ -278,7 +429,7 @@ fn modal_region_and_snapshot_keep_their_own_source_behavior() {
 fn modal_handoff_uses_current_chrome() {
     let page = open();
     register(&page, A, 0);
-    send(&page, &[Text("ready"), A, List(&PRESENT), Null, Bool(true)]);
+    send(&page, &ready(&page, A, Null, Bool(true)));
     for (full, blur, alpha, dim) in [
         (false, false, 0., false),
         (true, false, 0.3, false),
@@ -290,7 +441,7 @@ fn modal_handoff_uses_current_chrome() {
             assert_eq!(target(field(r, "blur")), blur.then(|| target(A).unwrap()));
         });
         register(&page, B, 0);
-        ask(&page, &[Text("ready"), B, List(&PRESENT), Null, Bool(true)], |r| {
+        ask(&page, &ready(&page, B, Null, Bool(true)), |r| {
             assert_eq!(target(field(r, "dimmed")), dim.then(|| target(A).unwrap()));
         });
         dismiss(&page, B);
@@ -307,7 +458,7 @@ fn modal_focus_and_completions_are_scoped_to_the_owner_generation() {
     send(&page, &[Text("focus"), List(&field_id), Null]);
     let show = |id, parent| {
         register(&page, id, parent);
-        send(&page, &[Text("ready"), id, List(&PRESENT), Null, Bool(true)]);
+        send(&page, &ready(&page, id, Null, Bool(true)));
     };
     send(&page, &[Text("floating"), Int(11), Int(42), Int(6), Bool(true)]);
     show(List(&sheet), 42);
@@ -332,12 +483,12 @@ fn modal_focus_and_completions_are_scoped_to_the_owner_generation() {
         assert!(matches!(field(result, "action"), Text("ignore")));
     });
     send(&page, &[Text("focus"), List(&[Int(11), Int(21), Int(1)]), List(&upper)]);
-    ask(&page, &[Text("close"), List(&upper), Bool(true), List(&DISMISS), List(&[])], |result| {
+    ask(&page, &[Text("close"), List(&upper), Bool(true), Bool(false), Bool(false)], |result| {
         assert_eq!(target(field(result, "restore")), target(List(&inner)));
     });
     send(&page, &[Text("gone"), List(&upper), Bool(true)]);
     send(&page, &[Text("forget"), List(&previous)]);
-    send(&page, &[Text("close"), List(&sheet), Bool(true), List(&DISMISS), List(&[])]);
+    send(&page, &[Text("close"), List(&sheet), Bool(true), Bool(false), Bool(false)]);
     send(&page, &[Text("gone"), List(&[Int(11), Int(7), Int(1)]), Bool(true)]);
     ask(&page, &[Text("state"), Int(11), Int(0)], |result| {
         assert_eq!(target(field(result, "focus")), target(List(&inner)));
@@ -464,11 +615,6 @@ fn replay(page: &Stage, commands: &[&str], expected: &[&str], case: &str) {
                     bind[4] = Null;
                 }
                 bind[5] = Bool(kind == b'm');
-                let mut policy = POLICY;
-                if kind == b'i' {
-                    policy[0] = Bool(false);
-                    policy[3] = Bool(true);
-                }
                 let also = if kind == b'j' { List(&[Int(1)]) } else { List(&[]) };
                 send(
                     page,
@@ -479,26 +625,22 @@ fn replay(page: &Stage, commands: &[&str], expected: &[&str], case: &str) {
                         also,
                         Int(3),
                         List(&bind),
-                        List(&policy),
                         List(&ROOT),
                         Bool(kind == b'b'),
                         Double(0.3),
+                        List(if grows { &BUTTON } else { &STILL }),
                     ],
                 );
+                if kind == b'i' {
+                    send(page, &[Text("policy"), List(&id), Bool(false), Bool(false), Bool(false), Bool(true)]);
+                }
             }
             b'r' => {
-                let mut show = PRESENT;
-                if grows {
-                    show[0] = Text("rect");
-                }
-                show[1] = Bool(grows);
-                show[2] = Bool(kind == b'u');
-                show[4] = Bool(kind == b'm');
-                show[5] = Bool(kind == b'o');
-                show[7] = Bool(grows);
+                let kind_name = if grows { "rect" } else { "bottom" };
+                send(page, &[Text("present"), List(&id), Text(kind_name), Bool(kind == b'u'), Null]);
                 let from = if source && grows { Int(5) } else { Null };
                 let focus = if matches!(kind, b'l' | b'o') { Null } else { Bool(true) };
-                let (d, motion) = ask(page, &[Text("ready"), List(&id), List(&show), from, focus], answered);
+                let (d, motion) = ask(page, &[Text("ready"), List(&id), from, focus, Null, ROOT[0], ROOT[1]], answered);
                 dim = d;
                 if motion != "none" {
                     opening[i] = true;
@@ -521,27 +663,18 @@ fn replay(page: &Stage, commands: &[&str], expected: &[&str], case: &str) {
                     });
                     opening[i] = false;
                 }
-                let mut leave = DISMISS;
-                leave[1] = Bool(grows);
-                leave[2] = Bool(kind == b'u');
-                leave[4] = Bool(kind == b'm');
-                leave[6] = Bool(grows);
-                let destination = [Bool(source), Bool(false), Bool(false), Bool(grows), Bool(false)];
-                let (d, motion) = ask(
-                    page,
-                    &[
-                        Text("close"),
-                        List(&id),
-                        Bool(key[hosts[i] as usize]),
-                        List(&leave),
-                        List(&destination),
-                    ],
-                    |reply| {
-                        check_restore(reply, "close");
-                        answered(reply)
-                    },
-                );
+                let close = [Text("close"), List(&id), Bool(key[hosts[i] as usize]), Bool(true), Bool(kind == b'u')];
+                let (d, stored) = ask(page, &close, |reply| {
+                    check_restore(reply, "close");
+                    (answered(reply).0, matches!(field(reply, "stored"), Bool(true)))
+                });
                 dim = d;
+                let destination = [Bool(source), Bool(false), Bool(false), Bool(grows), Bool(false)];
+                let motion = if stored {
+                    ask(page, &[Text("landing"), List(&id), List(&destination)], answered).1
+                } else {
+                    "none".into()
+                };
                 if motion != "none" {
                     moving = format!("{motion}{i}");
                 } else {

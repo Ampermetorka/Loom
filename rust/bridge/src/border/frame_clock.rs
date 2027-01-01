@@ -212,15 +212,6 @@ impl From<Option<modal::Finish>> for Ending {
     }
 }
 
-use modal::order;
-
-control_calls! {
-    fn loom_modal_order(members:*mut order::Member, count:usize, changing:isize, closing:bool) -> order::Order = order::Order::NONE,
-        super::lend_written(members, count, |members| members.map_or(order::Order::NONE, |members| order::order(members, changing, closing)));
-}
-
-impl Number for order::Member {}
-
 #[repr(C)]
 #[derive(Default)]
 struct Track {

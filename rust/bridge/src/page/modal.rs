@@ -2,7 +2,7 @@ use super::{Event, Input, LivePage, Page, Value, frame::Writer, integer, library
 use Input::{Bool, Int, List, Null, Record, Text};
 use loom_motion::modal::{
     order::Member,
-    stack::{Bindings, Change, Layer, Phase, Sheet, Source, Stack, Target},
+    stack::{Bindings, Change, Layer, Phase, Presentation, Sheet, Source, Stack, Target},
 };
 
 #[cfg(test)]
@@ -34,11 +34,45 @@ fn plan(page: &mut Page<'_>, name: &str, args: &[Input<'_>]) -> Option<Value> {
     page.session().state().get(slot).copied()
 }
 
-fn state(stack: &Stack, window: u64, parent: u64) -> Option<Vec<u8>> {
+fn with_plan(page: &Page<'_>, plan: Value, fields: &[(&str, Input<'_>)]) -> Option<Vec<u8>> {
+    let Value::Record(id) = plan else { return None };
+    let values = page.session().values();
+    let (keys, items) = values.record(id).ok()?;
+    let mut w = Writer(Vec::new());
+    w.fields(keys.len() + fields.len())?;
+    for (&key, &item) in keys.iter().zip(items) {
+        w.string(values.string(key).ok()?)?;
+        w.value(values, item, 1)?;
+    }
+    for &(key, item) in fields {
+        w.string(key)?;
+        library::input(&mut w, item)?;
+    }
+    Some(w.0)
+}
+
+fn state(
+    stack: &Stack,
+    window: u64,
+    parent: u64,
+    write: impl FnOnce(&[(&str, Input<'_>)]) -> Option<Vec<u8>>,
+) -> Option<Vec<u8>> {
+    let (covered, front) = stack.navigation(window);
+    let placed = stack.placed_top(window).map(identity);
     let top = stack.top(window).map(identity);
+    let front = front.map(identity);
+    let listener = |event| stack.listeners(window, event).0.map(|s| identity(s.id));
+    let escape = listener("escape");
+    let keys = listener("any");
+    let enter = listener("enter");
+    let fallback = stack.listeners(window, "enter").1.map(identity);
+    let closing: Vec<_> = stack.closing_press(window).map(identity).collect();
+    let finish: Vec<_> = closing.iter().map(|id| List(id)).collect();
     let focus = stack.focused(window).map(identity);
     let blur = stack.blur(window).map(identity);
     let cover = stack.cover(window, parent).map(identity);
+    let covers: Vec<_> = stack.covers(window).map(identity).collect();
+    let covers: Vec<_> = covers.iter().map(|id| List(id)).collect();
     let visible = if parent == 0 { stack.accessible(window) } else { None };
     let active: Vec<_> = stack.active(window).map(|s| identity(s.id)).collect();
     let active: Vec<_> = active.iter().map(|id| List(id)).collect();
@@ -51,12 +85,21 @@ fn state(stack: &Stack, window: u64, parent: u64) -> Option<Vec<u8>> {
     let spoken: Vec<_> = visible.iter().flatten().map(layer).collect();
     let layers: Vec<_> = layers.iter().map(|l| List(l)).collect();
     let spoken: Vec<_> = spoken.iter().map(|l| List(l)).collect();
-    reply(&[
+    write(&[
         ("active", List(&active)),
+        ("covered", Bool(covered)),
+        ("navigationException", optional(&front)),
+        ("escape", optional(&escape)),
+        ("keys", optional(&keys)),
+        ("enter", optional(&enter)),
+        ("guard", optional(&fallback)),
+        ("finish", List(&finish)),
         ("top", optional(&top)),
+        ("placedTop", optional(&placed)),
         ("focus", optional(&focus)),
         ("blur", optional(&blur)),
         ("cover", optional(&cover)),
+        ("covers", List(&covers)),
         ("layers", List(&layers)),
         ("accessible", if visible.is_some() { List(&spoken) } else { Null }),
     ])
@@ -67,7 +110,9 @@ pub(super) fn request(live: &mut LivePage, args: &[Input<'_>]) -> Option<Vec<u8>
     let page = &mut live.page;
     let mut change = Change::default();
     let mut motion = "none";
+    let mut landing_plan = None;
     let mut landing_target = None;
+    let mut changed = None;
     match *args {
         [
             Text("open"),
@@ -76,17 +121,16 @@ pub(super) fn request(live: &mut LivePage, args: &[Input<'_>]) -> Option<Vec<u8>
             List(covered),
             Int(priority),
             List(bind),
-            List(policy),
             List(root),
             Bool(blur),
             alpha,
+            List([Bool(animated), Bool(button), Bool(region), Bool(dynamic), Bool(placed)]),
         ] => {
             let &[List(_), _, Bool(full), List(_)] = root else { return None };
             let id = target(id)?;
-            let &[Bool(_), Bool(_), Bool(_), Bool(overlay), Null | Bool(_), Bool(_)] = bind else {
+            let &[Bool(_), Bool(_), Bool(_), Bool(overlay), Null | Bool(_), Bool(below)] = bind else {
                 return None;
             };
-            let &[Bool(closable), Bool(accepts), Bool(cancels), Bool(loading)] = policy else { return None };
             let mut also = [None; 2];
             for (slot, &window) in covered.iter().enumerate() {
                 *also.get_mut(slot)? = Some(integer(window)?);
@@ -103,65 +147,146 @@ pub(super) fn request(live: &mut LivePage, args: &[Input<'_>]) -> Option<Vec<u8>
                 any: flag("any")?,
                 pointer: flag("pointer")?,
                 priority,
-                closable,
-                accepts,
-                cancels,
-                loading,
+                closable: true,
+                ..Bindings::default()
             };
-            let layout = plan(page, "modalRoot", root)?;
-            let mut writer = Writer(Vec::new());
-            writer.value(page.session().values(), layout, 0)?;
             stack.open(id, integer(parent)?, also, overlay, bindings, member);
-            return Some(writer.0);
+            stack.sheet_mut(id)?.presentation = Presentation {
+                animated: *animated,
+                full,
+                below,
+                button: *button,
+                region: *region,
+                dynamic: *dynamic,
+                placed: *placed,
+                ..Presentation::default()
+            };
+            let (action, consume) = input(page, stack.sheet(id)?, "any")?;
+            let any = [("action", Text(&action)), ("consume", Bool(consume))];
+            let layout = plan(page, "modalRoot", root)?;
+            return state(stack, id.window, 0, |window| {
+                with_plan(page, layout, &[
+                    ("window", Record(window)),
+                    ("blocks", Bool(bindings.blocks)),
+                    ("preview", Bool(bindings.preview)),
+                    ("responder", Bool(bindings.enter)),
+                    ("escape", Bool(bindings.escape)),
+                    ("anyKey", if bindings.any { Record(&any) } else { Null }),
+                    ("enter", Bool(bindings.enter)),
+                    ("pointer", Bool(bindings.pointer)),
+                ])
+            });
         }
-        [Text("ready"), id, List(presentation), source, focus] => {
+        [Text("present"), id, kind @ Text(_), reduced @ Bool(_), layer] => {
+            let Some(sheet) = stack.sheet_mut(target(id)?).filter(|s| s.phase == Phase::Waiting) else {
+                return reply(&[]);
+            };
+            let options = &mut sheet.presentation;
+            let args = [
+                kind, Bool(options.animated), reduced, Bool(options.full), Bool(options.below),
+                Bool(sheet.overlay), layer, Bool(options.button), Bool(options.region),
+                Bool(options.dynamic), Bool(options.placed),
+            ];
+            let result = plan(page, "modalPresentation", &args)?;
+            let values = page.session().values();
+            let field = |key| values.lookup(result, key).ok();
+            options.standalone = match values.text(field("standalone")?).ok()?.as_str() {
+                "below" => "below",
+                "above" => "above",
+                "none" => "none",
+                _ => return None,
+            };
+            options.ask_button = field("source")? == Value::Bool(true);
+            options.ask_region = field("region")? == Value::Bool(true);
+            options.snapshot = field("snapshot")? == Value::Bool(true);
+            options.layer = match field("layer")? {
+                Value::Double(n) => Some(n),
+                Value::Int(n) => Some(n as f64),
+                Value::Null => None,
+                _ => return None,
+            };
+            return with_plan(page, result, &[]);
+        }
+        [Text("ready"), id, source, focus, floating, bounds, inset] => {
             let id = target(id)?;
-            if stack.sheet(id).is_some_and(|s| s.phase == Phase::Waiting) {
+            if let Some(sheet) = stack.sheet(id).filter(|s| s.phase == Phase::Waiting) {
+                let options = sheet.presentation;
+                let parent = sheet.parent;
+                if let List(views) = floating {
+                    let views = views.iter().map(|&v| integer(v)).collect::<Option<Vec<_>>>()?;
+                    stack.sync_floating(id.window, parent, &views);
+                }
                 let focus = match focus {
                     Null => None,
                     Bool(take) => Some(take),
                     _ => return None,
                 };
-                let result = plan(page, "modalPresentation", presentation)?;
-                let values = page.session().values();
-                let standalone = values.text(values.lookup(result, "standalone").ok()?).ok()?;
-                let selected = |name| Some(values.lookup(result, name).ok()? == Value::Bool(true));
-                let pending = if selected("source")? && !matches!(source, Null) {
+                let pending = if options.ask_button && !matches!(source, Null) {
                     motion = "grow";
                     Some(Source::Button(integer(source)?))
-                } else if selected("region")? {
+                } else if options.ask_region {
                     motion = "region";
                     Some(Source::Region)
                 } else {
-                    if selected("snapshot")? {
+                    if options.snapshot {
                         motion = "snapshot";
                     }
                     None
                 };
-                change = stack.ready(id, &standalone, pending, focus);
+                let layout = plan(page, "modalRoot", &[bounds, inset, Bool(options.full), bounds])?;
+                change = stack.ready(id, options.standalone, pending, focus);
+                let dimmed = change.dimmed.map(identity);
+                return state(stack, id.window, 0, |window| {
+                    with_plan(page, layout, &[
+                        ("window", Record(window)),
+                        ("insertBefore", change.insert_before.map_or(Null, |k| Int(k as i64))),
+                        ("dimmed", optional(&dimmed)),
+                        ("motion", Text(motion)),
+                        ("takeFocus", change.take_focus.map_or(Null, Bool)),
+                    ])
+                });
             }
         }
         [Text("started"), id, Bool(success), Bool(callback)] => {
             change = stack.started(target(id)?, success, callback);
         }
         [Text("appeared"), id, Bool(covers), Bool(hidden)] => stack.appeared(target(id)?, covers, hidden),
-        [Text("close"), id, Bool(key), List(landing), List(destination)] => {
+        [Text("close"), id, Bool(key), common @ Bool(_), reduced @ Bool(_)] => {
             let id = target(id)?;
-            if stack.sheet(id).is_some_and(|s| s.phase != Phase::Closing) {
-                let result = plan(page, "modalLanding", landing)?;
-                if page.session().values().lookup(result, "stored").ok()? == Value::Bool(true) {
-                    let result = plan(page, "modalLandingTarget", destination)?;
-                    let values = page.session().values();
-                    let target = values.text(values.lookup(result, "target").ok()?).ok()?;
-                    if target != "none" {
-                        motion = "land";
-                        landing_target = Some(target);
-                    }
-                }
-                change = stack.close(id, key, motion == "land");
+            if let Some(sheet) = stack.sheet_mut(id).filter(|s| s.phase != Phase::Closing) {
+                let options = &mut sheet.presentation;
+                let args = [
+                    common, Bool(options.animated), reduced, Bool(options.full), Bool(options.below),
+                    options.layer.map_or(Null, Input::Double), Bool(options.button), Bool(options.region),
+                ];
+                let result = plan(page, "modalLanding", &args)?;
+                let stored = page.session().values().lookup(result, "stored").ok()? == Value::Bool(true);
+                options.landing = stored;
+                landing_plan = Some(result);
+                change = stack.close(id, key, stored);
+                changed = Some(id.window);
             }
         }
-        [Text("gone"), id, Bool(key)] => change = stack.gone(target(id)?, key),
+        [Text("landing"), id, List(destination)] => {
+            let id = target(id)?;
+            if stack.sheet(id).is_some_and(|s| s.phase == Phase::Closing && s.presentation.landing) {
+                let result = plan(page, "modalLandingTarget", destination)?;
+                let values = page.session().values();
+                let target = values.text(values.lookup(result, "target").ok()?).ok()?;
+                if target == "none" {
+                    change = stack.cancel_landing(id);
+                } else {
+                    motion = "land";
+                    landing_target = Some(target);
+                }
+            }
+        }
+        [Text("gone"), id, Bool(key)] => {
+            let id = target(id)?;
+            change = stack.gone(id, key);
+            changed = Some(id.window);
+        }
+        [Text("focus"), Int(window), Null] => stack.clear_focus(window.try_into().ok()?),
         [Text("focus"), id, Null] => stack.focus(target(id)?, None),
         [Text("focus"), id, inside] => {
             let id = target(id)?;
@@ -171,18 +296,36 @@ pub(super) fn request(live: &mut LivePage, args: &[Input<'_>]) -> Option<Vec<u8>
             }
             stack.focus(id, Some(inside));
         }
-        [Text("handBack"), id, Bool(key)] => change.restore = stack.hand_back(target(id)?, key),
+        [Text("handBack"), id, Bool(key)] => {
+            let id = target(id)?;
+            change.restore = stack.hand_back(id, key);
+            changed = Some(id.window);
+        }
         [Text("policy"), id, Bool(closable), Bool(accepts), Bool(cancels), Bool(loading)] => {
             stack.policy(target(id)?, closable, accepts, cancels, loading);
+        }
+        [Text("chrome"), id, Bool(full), Bool(blur), alpha, Bool(covers), Bool(hidden), Bool(appeared)] => {
+            let id = target(id)?;
+            if !stack.update_chrome(id, full, blur, number(alpha)?, covers, hidden, appeared) {
+                return reply(&[]);
+            }
+            changed = Some(id.window);
         }
         [Text("chrome"), id, Bool(full), Bool(blur), alpha] => {
             stack.chrome(target(id)?, full, blur, number(alpha)?);
         }
+        [Text("forget"), Int(window)] => stack.forget_window(window.try_into().ok()?),
         [Text("forget"), id] => stack.forget(target(id)?),
+        [Text("top"), window, Bool(placed), List(redirects)] => {
+            let top = stack.top_over(integer(window)?, placed, |id| {
+                redirects.iter().any(|&value| target(value) == Some(id))
+            }).map(identity);
+            return reply(&[("top", optional(&top))]);
+        }
         [Text("floating"), window, parent, view, Bool(shown)] => {
             stack.floating(integer(window)?, integer(parent)?, integer(view)?, shown)
         }
-        [Text("state"), window, parent] => return state(stack, integer(window)?, integer(parent)?),
+        [Text("state"), window, parent] => return state(stack, integer(window)?, integer(parent)?, reply),
         [Text("held"), source] => return reply(&[("count", Int(stack.held(integer(source)?) as i64))]),
         [Text("key"), window, Text(event), Bool(composing)] => {
             let window = integer(window)?;
@@ -203,6 +346,11 @@ pub(super) fn request(live: &mut LivePage, args: &[Input<'_>]) -> Option<Vec<u8>
             }
             return route(page, recipient, fallback, event, &finish);
         }
+        [Text("route"), id, Text(event), List([Bool(close), Bool(accept), Bool(cancel), Bool(loading)])] => {
+            let id = target(id)?;
+            stack.policy(id, *close, *accept, *cancel, *loading);
+            return route(page, stack.sheet(id), None, event, &[]);
+        }
         [Text("route"), id, Text(event)] => {
             return route(page, stack.sheet(target(id)?), None, event, &[]);
         }
@@ -210,25 +358,29 @@ pub(super) fn request(live: &mut LivePage, args: &[Input<'_>]) -> Option<Vec<u8>
     }
     let dimmed = change.dimmed.map(identity);
     let restore = change.restore.map(identity);
-    reply(&[
+    let fields = [
         ("dimmed", optional(&dimmed)),
         ("restore", optional(&restore)),
+        ("guardReturn", Bool(change.guard_return)),
         ("motion", Text(motion)),
         ("landing", landing_target.as_deref().map_or(Null, Text)),
         ("hide", change.hide.map_or(Null, |source| Int(source as i64))),
         ("release", change.released.map_or(Null, |source| Int(source as i64))),
         ("regionHold", change.region_hold.map_or(Null, Bool)),
-    ])
+    ];
+    if let Some(window) = changed {
+        return state(stack, window, 0, |answer| {
+            let fields = [&fields[..], &[("window", Record(answer))]].concat();
+            match landing_plan {
+                Some(plan) => with_plan(page, plan, &fields),
+                None => reply(&fields),
+            }
+        });
+    }
+    reply(&fields)
 }
 
-fn route(
-    page: &mut Page<'_>,
-    recipient: Option<&Sheet>,
-    fallback: Option<Target>,
-    event: &str,
-    finish: &[Input<'_>],
-) -> Option<Vec<u8>> {
-    let Some(s) = recipient else { return reply(&[("finish", List(finish))]) };
+fn input(page: &mut Page<'_>, s: &Sheet, event: &str) -> Option<(String, bool)> {
     let Bindings { closable, accepts, cancels, loading, .. } = s.bindings;
     let footer = Record(&[("loading", Bool(loading))]);
     let args = [
@@ -245,11 +397,27 @@ fn route(
     let values = page.session().values();
     let action = values.text(values.lookup(result, "action").ok()?).ok()?;
     let consume = values.lookup(result, "consume").ok()? == Value::Bool(true);
+    Some((action.to_string(), consume))
+}
+
+fn route(
+    page: &mut Page<'_>,
+    recipient: Option<&Sheet>,
+    fallback: Option<Target>,
+    event: &str,
+    finish: &[Input<'_>],
+) -> Option<Vec<u8>> {
+    let Some(s) = recipient else { return reply(&[("finish", List(finish))]) };
+    let (action, consume) = input(page, s, event)?;
     let fallback = fallback.filter(|_| action == "askReturn").map(identity);
     reply(&[
         ("finish", List(finish)),
         ("recipient", List(&identity(s.id))),
         ("action", Text(&action)),
+        (
+            "handBack",
+            Bool(s.phase != Phase::Closing && matches!(event, "escape" | "background" | "cancel")),
+        ),
         ("fallback", optional(&fallback)),
         ("consume", Bool(consume || fallback.is_some())),
     ])

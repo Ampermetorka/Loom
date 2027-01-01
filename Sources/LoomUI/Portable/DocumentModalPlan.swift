@@ -21,11 +21,10 @@ extension LoomDocumentModal {
         public init() {}
     }
 
-    private static let planner = LoomTokenPlan(LoomPlans.modal)
+    static let planner = LoomTokenPlan(LoomPlans.modal)
 
     public static func installLayoutTokens(_ tokens: [String: Int]) { planner.install(tokens) }
     public static var metrics: LoomRecord { planner.metrics }
-    static func evaluate(_ name: String, _ arguments: [Value]) -> LoomRecord { planner.evaluate(name, arguments) }
     static func styled(_ name: String, _ arguments: [Value]) -> LoomRecord { planner.evaluate(name, arguments, styled: true) }
 
     public static func requested(_ size: CGSize) -> Value {
@@ -38,33 +37,6 @@ extension LoomDocumentModal {
 
     static func flight(_ from: CGRect, _ to: CGRect) -> [Value] {
         [styled("exitSheet", [rectValue(from), rectValue(to)])["body"]!]
-    }
-
-    static func bindings(_ traits: Traits, overlay: Bool) -> LoomRecord {
-        evaluate("modalBindings", [.bool(traits.handlesEvents), .bool(traits.handlesAllEvents),
-            .bool(traits.redirectsMouse), .bool(overlay), traits.focus.map(Value.bool) ?? .null, .bool(traits.contentBelow)])
-    }
-
-    static func root(_ bounds: CGRect, inset: CGFloat, fullScreen: Bool, initial: CGRect) -> LoomRecord {
-        evaluate("modalRoot", [rectValue(bounds), .double(inset), .bool(fullScreen), rectValue(initial)])
-    }
-
-    static func route(_ event: String, traits: Traits, isClosing: Bool, footer: Value?, perform: (String) -> KeyResult?) -> KeyResult {
-        let input = evaluate("modalInput", [.string(event), .bool(traits.handlesEvents), .bool(traits.redirectsMouse), .bool(isClosing),
-            .bool(traits.closable), .bool(traits.accepts), .bool(traits.cancels), footer ?? .null])
-        let action = input.layoutName("action")
-        let result = action == "ignore" ? nil : perform(action)
-        if let result { return result }
-        return input["consume"] == .bool(true) ? .invoked : .rejected
-    }
-
-    static func accessibilityChildren<View: Equatable>(in subviews: [View], root: View, passive: Bool, hidden: Bool, content: @autoclosure () -> View?) -> [View]? {
-        guard !passive, let index = subviews.firstIndex(of: root), !hidden else { return nil }
-        var visible = Array(subviews[index...])
-        if let contentView = content(), let below = subviews.firstIndex(of: contentView), below < index {
-            visible.insert(contentView, at: 0)
-        }
-        return visible
     }
 
     static func dimDuration(closing: Bool, animated: Bool) -> Value {

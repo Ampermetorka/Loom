@@ -156,7 +156,13 @@ extension NSView {
     }
 }
 
+private var modalHostKey: UInt8 = 0
+
 extension NSWindow {
+    var modalHost: AnyObject? {
+        get { objc_getAssociatedObject(self, &modalHostKey) as AnyObject? }
+        set { objc_setAssociatedObject(self, &modalHostKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
+    }
     var hasOwnSheetOrMenu: Bool { !sheets.isEmpty }
 }
 

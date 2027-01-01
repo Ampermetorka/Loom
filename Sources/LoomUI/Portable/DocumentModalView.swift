@@ -1,4 +1,3 @@
-import CLoomBridge
 import Foundation
 import LoomApp; import LoomCore
 import LoomNavigation
@@ -24,27 +23,19 @@ public final class LoomDocumentModalView: LoomDocumentModalBase {
         public func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
     }
 
+    weak var modal: LoomDocumentModal?
     public let loomView: LoomView
     public let containerHost = LoomPresentationHost(frame: .zero)
     public let contentView: LoomPlatformView
     let contentControl: LoomViewSlot
-    public var isOverlay = false
     public var redirectsMouse = false
     var isPassivePreview = false
     public var isMorphing = false
     public var onEvent: ((String, [Value]) -> Void)?
-    var onUpdate: (() -> Void)?
     public var onParentResize: ((CGSize) -> Void)?
     public var footerView: LoomPlatformView?
     private let imageStore = LoomDocumentModalImageStore<LoomPixelImage>()
-    private weak var presentedContainer: Element?
-    private var presentsContainer = false
     private var context: LoomUIContext
-
-    public var images: [String: LoomPixelImage] {
-        get { imageStore.images }
-        set { imageStore.images = newValue }
-    }
 
     public init(frame: CGRect, chrome: LoomDocumentModal.Chrome) {
         let contentView = Self.makeContentView()
@@ -69,12 +60,12 @@ public final class LoomDocumentModalView: LoomDocumentModalBase {
         loomView.onEmit = { [weak self] event, args in self?.onEvent?(event, args) }
         loomView.onUpdate = { [weak self] _ in
             self?.syncContainer()
-            self?.onUpdate?()
+            self?.modal?.chromeUpdated()
         }
         view.addSubview(loomView)
         Self.joinRunLoopCommit()
         syncContainer()
-        if !presentsContainer || loomView.hasPendingUpdate { loomView.updateNow() }
+        if loomView.presentationRoutes.isEmpty || loomView.hasPendingUpdate { loomView.updateNow() }
         containerHost.frame = containerFrame
     }
 
@@ -160,27 +151,22 @@ public final class LoomDocumentModalView: LoomDocumentModalBase {
 
     var windowMotion: [(carrier: String, target: LoomKeyframeTarget)] { [("chrome", view), ("box", containerHost)] }
 
-    func play(_ event: String, _ arguments: [Value], moving targets: [(carrier: String, target: LoomKeyframeTarget)] = [], holdsLastFrame: Bool = false, completion: (() -> Void)? = nil) {
+    public func play(_ event: String, _ arguments: [Value], onto elements: [String: [String]] = [:],
+                     moving targets: [(carrier: String, target: LoomKeyframeTarget)] = [], holdsLastFrame: Bool = false, completion: (() -> Void)? = nil) {
         Self.joinRunLoopCommit()
         _ = loomView.handle(event, arguments)
         var pending = completion, last: String?
-        if case let .record(moves)? = value("moves") { last = moves["done"]?.asString }
+        if completion != nil { last = LoomSurfaceValues.field(value("moves") ?? .null, "done")?.asString }
         for (carrier, target) in targets {
             let ends = carrier == last
             if loomView.mirrorKeyframes(of: "modal.motion.\(carrier)", onto: target, holdsLastFrame: holdsLastFrame, completesWhenCut: true, completion: ends ? pending : nil), ends { pending = nil }
         }
-        pending?()
-        loomView.forgetKeyframeMirrors()
-    }
-
-    public func play(_ event: String, _ arguments: [Value], onto elements: [String: [String]]) {
-        Self.joinRunLoopCommit()
-        _ = loomView.handle(event, arguments)
         for (carrier, ids) in elements {
             for layer in ids.flatMap({ id in loomView.element(id: id)?.appKitLayer.map { [$0] } ?? loomView.attachmentLayers(id: id) }) {
                 _ = loomView.mirrorKeyframes(of: "modal.motion.\(carrier)", onto: layer)
             }
         }
+        pending?()
         loomView.forgetKeyframeMirrors()
     }
 
@@ -218,22 +204,13 @@ public final class LoomDocumentModalView: LoomDocumentModalBase {
 
     private func syncContainer() {
         guard !isMorphing else { return }
-        let container = containerElement
-        guard container !== presentedContainer || presentsContainer != (container != nil) else { return }
-        (presentedContainer, presentsContainer) = (container, container != nil)
-        guard let container else {
+        if let container = containerElement {
+            guard containerHost.element !== container || loomView.presentationRoutes.isEmpty else { return }
+            if containerHost.superview == nil { loomView.addSubview(containerHost) }
+            loomView.setPresentationHosts([(container, containerHost)])
+        } else if !loomView.presentationRoutes.isEmpty {
             loomView.setPresentationHosts([])
             containerHost.removeFromSuperview()
-            return
         }
-        if containerHost.superview == nil { loomView.addSubview(containerHost) }
-        loomView.setPresentationHosts([(container, containerHost)])
-    }
-}
-
-extension LoomPlatformView {
-    func lies(over view: LoomPlatformView) -> Bool {
-        guard let siblings = superview?.subviews, let own = siblings.firstIndex(where: { $0 === self }) else { return false }
-        return siblings[..<own].contains { view === $0 || view.isDescendant(of: $0) }
     }
 }

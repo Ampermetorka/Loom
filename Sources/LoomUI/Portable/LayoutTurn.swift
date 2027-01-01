@@ -3,7 +3,7 @@ import LoomNavigation
 
 extension LoomView {
     static let environmentDirectionSlot = "env.rtl"
-    private static var liveViews = LoomWeakSet<LoomView>()
+    private(set) static var liveViews = LoomWeakSet<LoomView>()
     static var liveSplits = LoomWeakSet<LoomSplit>()
     static var liveSections = LoomWeakSet<LoomSections>()
 

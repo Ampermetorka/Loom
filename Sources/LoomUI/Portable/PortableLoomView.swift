@@ -1083,7 +1083,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         guard slots != nil else { return }
         let viewport = visibleRect
         var starts = hostedPace.starts(in: viewport, at: LoomHostMotion.now())
-        if syncNativePlayback(in: viewport, isCovered: LoomDocumentModal.covers(self), &starts) { retryHostedStarts() }
+        if syncNativePlayback(in: viewport, isCovered: coveredByModal, &starts) { retryHostedStarts() }
     }
 
     func syncNativePlayback(in viewport: CGRect, isCovered: Bool, _ starts: inout LoomHostedStarts) -> Bool {

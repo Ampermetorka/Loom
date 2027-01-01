@@ -34,7 +34,7 @@ public extension LoomView {
         return node
     }
     func nextFocus(forward: Bool, from matches: (Element) -> Bool) -> Element? {
-        guard LoomDocumentModal.allowsKeys(self) else { return nil }
+        guard allowsKeys else { return nil }
         #if os(macOS) && !LOOM_PORTABLE
         let current = rustPage?.fieldIdentity(matching: matches)
         #else

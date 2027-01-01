@@ -46,6 +46,31 @@ final class PageTests: XCTestCase, PageEvents {
         XCTAssertThrowsError(try body(), line: line) { XCTAssertEqual(($0 as? PageFailure)?.reason, reason, line: line) }
     }
 
+    #if os(Windows) || os(Linux)
+    func testClosingAnAutomaticDestinationRemovesItsView() throws {
+        let window = LoomPlatformWindow(size: CGSize(width: 300, height: 240))
+        let parent = LoomPlatformView(frame: window.root.bounds)
+        window.root.addSubview(parent)
+        let document = try LoomCompiler.compile("Spacer()")
+        let context = LoomUIContext(theme: .light, localize: { $0 })
+        for target in [window.root, parent] {
+            let destination = LoomView.destination(id: "test", document: document, context: context, frame: parent.bounds,
+                                                   trust: .app, over: window, covering: target === parent ? parent : nil) { (_: LoomView) in }
+            let previous = target.subviews
+            let page = try LoomApp.open(document: "test", in: destination, values: [:], environment: .init(), events: self)
+            XCTAssertTrue(target.subviews.last is LoomView)
+            page.close()
+            XCTAssertEqual(target.subviews, previous)
+            if target === parent {
+                parent.removeFromSuperview()
+                let detached = LoomView.destination(id: "test", document: document, context: context, frame: parent.bounds,
+                                                     trust: .app, over: window, covering: parent) { (_: LoomView) in XCTFail() }
+                fails(.unavailable, _ = try LoomApp.open(document: "test", in: detached, values: [:], environment: .init(), events: self))
+            }
+        }
+    }
+    #endif
+
     func testOpenSetActionAndClose() throws {
         let encoded: LoomApp.Value = .record(["\0bytes": .string("AH//")])
         let page = try start("""

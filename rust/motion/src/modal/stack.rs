@@ -36,12 +36,30 @@ pub enum Source {
     Region,
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct Presentation {
+    pub animated: bool,
+    pub full: bool,
+    pub below: bool,
+    pub button: bool,
+    pub region: bool,
+    pub dynamic: bool,
+    pub placed: bool,
+    pub standalone: &'static str,
+    pub ask_button: bool,
+    pub ask_region: bool,
+    pub snapshot: bool,
+    pub layer: Option<f64>,
+    pub landing: bool,
+}
+
 #[derive(Clone, Copy)]
 pub struct Sheet {
     pub id: Target,
-    parent: u64,
+    pub parent: u64,
     also: [Option<u64>; 2],
-    overlay: bool,
+    pub overlay: bool,
+    pub presentation: Presentation,
     pub bindings: Bindings,
     member: Member,
     pub phase: Phase,
@@ -49,6 +67,7 @@ pub struct Sheet {
     source: Option<Source>,
     hidden: bool,
     previous: Option<Focus>,
+    took_keyboard: bool,
     returning: bool,
 }
 
@@ -80,8 +99,11 @@ pub struct Stack {
 
 #[derive(Default)]
 pub struct Change {
+    pub insert_before: Option<u64>,
     pub dimmed: Option<Target>,
+    pub take_focus: Option<bool>,
     pub restore: Option<Target>,
+    pub guard_return: bool,
     pub hide: Option<u64>,
     pub released: Option<u64>,
     pub region_hold: Option<bool>,
@@ -101,6 +123,11 @@ impl Stack {
         }
     }
 
+    pub fn clear_focus(&mut self, window: u64) {
+        self.window(window).focus = None;
+        self.prune(window);
+    }
+
     pub fn focused(&self, window: u64) -> Option<Target> {
         Some(self.windows.get(&window)?.focus?.target)
     }
@@ -115,6 +142,17 @@ impl Stack {
 
     pub fn layers(&self, window: u64, parent: u64) -> &[Layer] {
         self.windows.get(&window).and_then(|w| w.layers.get(&parent)).map_or(&[], Vec::as_slice)
+    }
+
+    pub fn sync_floating(&mut self, window: u64, parent: u64, views: &[u64]) {
+        let layers = self.window(window).layers.entry(parent).or_default();
+        layers.retain(|l| !matches!(l, Layer::Floating(id) if !views.contains(id)));
+        for &view in views {
+            if !layers.contains(&Layer::Floating(view)) {
+                layers.push(Layer::Floating(view));
+            }
+        }
+        self.prune(window);
     }
 
     pub fn floating(&mut self, window: u64, parent: u64, view: u64, shown: bool) {
@@ -134,6 +172,12 @@ impl Stack {
         })
     }
 
+    pub fn covers(&self, window: u64) -> impl Iterator<Item = Target> {
+        self.windows.get(&window).into_iter().flat_map(move |w| {
+            w.layers.keys().filter_map(move |&parent| self.cover(window, parent))
+        })
+    }
+
     fn set_cover(&mut self, id: Target, parent: u64, value: bool) {
         if let Some(layers) = self.window(id.window).layers.get_mut(&parent) {
             for layer in layers {
@@ -149,6 +193,10 @@ impl Stack {
 
     pub fn sheet(&self, id: Target) -> Option<&Sheet> {
         self.entries.iter().find(|e| e.id == id)
+    }
+
+    pub fn sheet_mut(&mut self, id: Target) -> Option<&mut Sheet> {
+        self.entries.iter_mut().find(|e| e.id == id)
     }
 
     pub fn active(&self, window: u64) -> impl DoubleEndedIterator<Item = &Sheet> {
@@ -173,7 +221,9 @@ impl Stack {
                 bindings,
                 member,
                 phase: Phase::Waiting,
+                presentation: Presentation::default(),
                 previous: None,
+                took_keyboard: false,
                 returning: false,
                 pending: None,
                 source: None,
@@ -188,8 +238,23 @@ impl Stack {
         })
     }
 
+    pub fn navigation(&self, window: u64) -> (bool, Option<Target>) {
+        (self.shown(window).next().is_some(), self.active(window).next_back().map(|s| s.id))
+    }
+
+    pub fn top_over(&self, window: u64, placed: bool, redirected: impl Fn(Target) -> bool) -> Option<Target> {
+        self.entries.iter().rfind(|s| {
+            s.phase != Phase::Closing && s.bindings.blocks && (!placed || s.member.attached)
+                && (s.id.window == window || s.also.contains(&Some(window)) || redirected(s.id))
+        }).map(|s| s.id)
+    }
+
     pub fn top(&self, window: u64) -> Option<Target> {
-        self.shown(window).rfind(|s| s.bindings.blocks).map(|s| s.id)
+        self.top_over(window, false, |_| false)
+    }
+
+    pub fn placed_top(&self, window: u64) -> Option<Target> {
+        self.top_over(window, true, |_| false)
     }
 
     fn hand_over(&mut self, id: Target, closing: bool) -> (Option<Target>, Change) {
@@ -217,6 +282,34 @@ impl Stack {
         (top, Change { dimmed, ..Change::default() })
     }
 
+    pub fn update_chrome(
+        &mut self,
+        id: Target,
+        full: bool,
+        blur: bool,
+        alpha: f64,
+        covers: bool,
+        hidden: bool,
+        appeared: bool,
+    ) -> bool {
+        let Some(sheet) = self.sheet(id) else { return false };
+        let presented = appeared || sheet.phase == Phase::Presented;
+        let member = sheet.member;
+        let style_changed = (member.full, member.blur, member.alpha) != (full, blur, alpha);
+        let placement_changed = presented && (sheet.phase != Phase::Presented
+            || sheet.hidden != hidden
+            || self.layers(id.window, sheet.parent).iter().any(|layer| {
+                matches!(layer, Layer::Root { id: root, covers: was, .. } if *root == id && *was != (covers && !hidden))
+            }));
+        if style_changed {
+            self.chrome(id, full, blur, alpha);
+        }
+        if placement_changed {
+            self.appeared(id, covers, hidden);
+        }
+        style_changed || placement_changed
+    }
+
     pub fn chrome(&mut self, id: Target, full: bool, blur: bool, alpha: f64) {
         if let Some(s) = self.entries.iter_mut().find(|s| s.id == id) {
             s.member = Member { full, blur, alpha, ..s.member };
@@ -239,9 +332,11 @@ impl Stack {
         let sheet = self.entries[index];
         let window = self.window(id.window);
         let previous = window.focus;
-        if let Some(takes) = focus.filter(|_| !sheet.bindings.preview) {
+        let take_focus = focus.filter(|_| !sheet.bindings.preview);
+        if let Some(takes) = take_focus {
             window.focus = takes.then_some(Focus { target: id, inside: Some(id) });
             self.entries[index].previous = previous;
+            self.entries[index].took_keyboard = true;
         }
         let layers = self.window(id.window).layers.entry(sheet.parent).or_default();
         let before = (!sheet.overlay)
@@ -252,6 +347,11 @@ impl Stack {
                     .or_else(|| layers.iter().position(|layer| matches!(layer, Layer::Floating(_))))
             })
             .flatten();
+        let insert_before = before.map(|index| match layers[index] {
+            Layer::Root { id, .. } => id.owner,
+            Layer::Floating(id) => id,
+            Layer::Content(_) => unreachable!(),
+        });
         if standalone == "below" {
             layers.push(Layer::Content(id));
         }
@@ -266,7 +366,7 @@ impl Stack {
         sheet.phase = Phase::Opening;
         sheet.member.attached = true;
         sheet.pending = source;
-        self.hand_over(id, false).1
+        Change { insert_before, take_focus, ..self.hand_over(id, false).1 }
     }
 
     pub fn started(&mut self, id: Target, success: bool, callback: bool) -> Change {
@@ -316,6 +416,26 @@ impl Stack {
         }
     }
 
+    pub fn cancel_landing(&mut self, id: Target) -> Change {
+        let mut change = Change::default();
+        if let Some(index) = self.entries.iter().position(|s| s.id == id && s.phase == Phase::Closing) {
+            self.release(index, &mut change);
+        }
+        change
+    }
+
+    pub fn forget_window(&mut self, window: u64) {
+        self.windows.remove(&window);
+        self.entries.retain_mut(|sheet| {
+            for other in &mut sheet.also {
+                if *other == Some(window) {
+                    *other = None;
+                }
+            }
+            sheet.id.window != window
+        });
+    }
+
     pub fn forget(&mut self, target: Target) {
         let lost = |f: Focus| f.target == target || f.inside == Some(target);
         for s in &mut self.entries {
@@ -361,7 +481,8 @@ impl Stack {
             return Change::default();
         };
         let (top, mut change) = self.hand_over(id, true);
-        if top != Some(id) || self.window(id.window).focus.is_some_and(|f| f.inside != Some(id)) {
+        let owns_keyboard = top == Some(id) && self.window(id.window).focus.is_none_or(|f| f.inside == Some(id));
+        if !owns_keyboard {
             self.entries[index].previous = None;
         }
         let index = self.bind_closing(index, false);
@@ -371,6 +492,8 @@ impl Stack {
         }
         if let Some(top) = self.top(id.window) {
             change.restore = self.restore(index, key, Some(top));
+        } else {
+            change.guard_return = owns_keyboard && self.entries[index].took_keyboard;
         }
         change
     }
@@ -399,10 +522,18 @@ impl Stack {
         self.restore(index, key, self.top(id.window))
     }
 
+    pub fn listeners(&self, window: u64, event: &str) -> (Option<&Sheet>, Option<Target>) {
+        self.handlers(window, event, false)
+    }
+
     pub fn recipient(&self, window: u64, event: &str, composing: bool) -> (Option<&Sheet>, Option<Target>) {
         if composing && event != "pointer" {
             return (None, None);
         }
+        self.handlers(window, event, true)
+    }
+
+    fn handlers(&self, window: u64, event: &str, bound: bool) -> (Option<&Sheet>, Option<Target>) {
         let mut active = None;
         let mut guard = None;
         for (index, s) in self.entries.iter().enumerate().filter(|(_, s)| s.id.window == window) {
@@ -418,7 +549,7 @@ impl Stack {
                 *slot = Some((rank, s));
             }
         }
-        let active = active.filter(|(_, s)| match event {
+        let active = active.filter(|(_, s)| !bound || match event {
             "escape" => s.bindings.escape,
             "enter" => s.bindings.enter,
             "any" => s.bindings.any,
@@ -455,6 +586,23 @@ impl Stack {
         }
         Some(visible)
     }
+}
+
+#[test]
+fn forgetting_a_modal_window_leaves_no_focus_layers_or_redirects() {
+    let mut stack = Stack::default();
+    let main = Target { window: 1, owner: 1, generation: 1 };
+    let child = Target { window: 2, owner: 2, generation: 1 };
+    stack.open(main, 0, [Some(2), Some(3)], true, Bindings::default(), Member::default());
+    stack.open(child, 0, [None; 2], false, Bindings::default(), Member::default());
+    stack.focus(child, None);
+    stack.floating(2, 0, 7, true);
+    stack.forget_window(2);
+    assert!(!stack.windows.contains_key(&2));
+    assert!(stack.sheet(child).is_none());
+    assert!(!stack.navigation(2).0);
+    assert!(stack.navigation(3).0);
+    assert_eq!(stack.navigation(1).1, Some(main));
 }
 
 #[test]

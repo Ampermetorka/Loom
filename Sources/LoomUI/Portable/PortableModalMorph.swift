@@ -20,7 +20,7 @@ final class LoomModalBubble: LoomDocumentModalMorphing, LoomHostMotionPlayer {
     private var opens: Bool
     private var shown = CGRect.zero
 
-    init?(_ request: LoomDocumentModal.MorphRequest, reducesMotion: Bool = LoomDocumentModal.host.reduceMotion()) {
+    init?(_ request: LoomDocumentModal.MorphRequest, reducesMotion: Bool = LoomModalMorph.reduceMotion()) {
         let host = request.host, live = request.liveControl
         let style = ModalMorphStyle(cornerRadius: request.cornerRadius, controlCornerRadius: request.controlCornerRadius, controlCorners: request.controlCorners.rawValue,
                                     borderWidth: request.borderWidth, backgroundAlpha: request.background?.alpha, hasControl: request.image != nil)

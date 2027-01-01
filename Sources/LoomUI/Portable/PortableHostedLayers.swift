@@ -161,7 +161,7 @@ extension LoomView {
 
     private func syncEmojiPlayback(_ items: some Sequence<LoomMountedEmoji>) {
         lazy var viewport = visibleRect
-        lazy var visible = !viewport.isEmpty && showsFrames(ignoringOcclusion: LoomFrameClock.assumeVisible) && window?.isForeground == true && !LoomDocumentModal.covers(self)
+        lazy var visible = !viewport.isEmpty && showsFrames(ignoringOcclusion: LoomFrameClock.assumeVisible) && window?.isForeground == true && !coveredByModal
         for mounted in items {
             mounted.plane.shownIn = mounted.turn >= emojiTurn - 1 && isShown ? self : nil
             guard mounted.emoji.hasMedia, let element = mounted.element else { continue }
@@ -219,7 +219,7 @@ extension LoomView {
 
     func refreshInlinePlayback() {
         syncEmojiPlayback(mountedEmoji.values)
-        let viewport = visibleRect, isCovered = LoomDocumentModal.covers(self)
+        let viewport = visibleRect, isCovered = coveredByModal
         var starts = hostedPace.starts(in: viewport, at: LoomHostMotion.now())
         var waits = syncNativePlayback(in: viewport, isCovered: isCovered, &starts)
         let shownRows = visiblePlayback(in: viewport)

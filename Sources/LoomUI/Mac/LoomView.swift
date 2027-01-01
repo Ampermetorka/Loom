@@ -2975,7 +2975,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public func routeGameKey(_ event: NSEvent, down: Bool) {
-        guard !down || LoomDocumentModal.allowsKeys(self) else { return }
+        guard !down || allowsKeys else { return }
         if down, event.keyCode == 53 { releasePointerLock() }
         if pluginOrSceneKey(event, down: down) { return }
         let name = LoomPlugins.keyName(event)
@@ -2987,7 +2987,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public override func keyUp(with event: NSEvent) { if !pluginOrSceneKey(event, down: false) { super.keyUp(with: event) } }
 
     public override func keyDown(with event: NSEvent) {
-        guard LoomDocumentModal.allowsKeys(self) else { return }
+        guard allowsKeys else { return }
         if event.keyCode == 53, rustPress { return cancelPressForReorder() }
         if let documentTextInput {
             if !hasMarkedText(), documentTextInput.handleKey(event) { return }

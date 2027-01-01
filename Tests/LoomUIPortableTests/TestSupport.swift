@@ -154,11 +154,11 @@ final class TestModalContent: LoomDocumentModalContent {
     var whenReady: (@escaping () -> Void) -> () -> Void = { ready in ready(); return {} }
     var isDetached = false
     var border: Double?
-    var handlesEscape = true
+    var escapeResult: LoomDocumentModal.KeyResult? = .invoked
     weak var modal: LoomDocumentModal?
 
-    init(_ chrome: Document, modalFrame: CGRect = CGRect(x: 0, y: 0, width: 300, height: 200), background: LoomColor? = nil, border: Double? = nil, handlesEscape: Bool = true) {
-        (self.chrome, self.modalFrame, self.modalBackgroundColor, self.border, self.handlesEscape) = (chrome, modalFrame, background, border, handlesEscape)
+    init(_ chrome: Document, modalFrame: CGRect = CGRect(x: 0, y: 0, width: 300, height: 200), background: LoomColor? = nil, border: Double? = nil) {
+        (self.chrome, self.modalFrame, self.modalBackgroundColor, self.border) = (chrome, modalFrame, background, border)
     }
 
     func modalChrome(bounds: CGSize) -> LoomDocumentModal.Chrome {
@@ -185,9 +185,9 @@ final class TestModalContent: LoomDocumentModalContent {
 
     func modalPerform(_ action: String, _ arguments: [Value], in modal: LoomDocumentModal) -> LoomDocumentModal.KeyResult? {
         events.append(action)
-        guard handlesEscape, action == "askEscape" else { return nil }
-        modal.dismiss()
-        return .invoked
+        guard action == "askEscape" else { return nil }
+        if escapeResult == .invoked { modal.dismiss() }
+        return escapeResult
     }
 
     func modalFirstResponder() -> LoomFocusTarget? { view }

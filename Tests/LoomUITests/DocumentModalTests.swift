@@ -99,6 +99,18 @@ final class DocumentModalTests: XCTestCase {
         awaitMain(after: 0.05)
     }
 
+    func testVisualEffectSourceRestoresItsVisibility() {
+        let view = NSView(frame: .zero)
+        view.addSubview(NSVisualEffectView(frame: .zero))
+        for hidden in [false, true] {
+            view.isHidden = hidden
+            let restore = LoomDocumentModal.hideSource(view)
+            XCTAssertTrue(view.isHidden)
+            restore()
+            XCTAssertEqual(view.isHidden, hidden)
+        }
+    }
+
     func testDismissingStackedModalsRestoresTheResponderInTheirWindow() throws {
         let window = window(), first = try content(), second = try content()
         window.key = true
@@ -270,8 +282,6 @@ final class DocumentModalTests: XCTestCase {
         modal.show()
         let order = try [modal, overlay].map { try XCTUnwrap(root.subviews.firstIndex(of: $0.rootView.view)) }
         XCTAssertEqual(order, order.sorted())
-        XCTAssertTrue(LoomDocumentModal.isOverlayRoot(overlay.rootView.view))
-        XCTAssertFalse(LoomDocumentModal.isOverlayRoot(modal.rootView.view))
         XCTAssertEqual(LoomDocumentModal.accessibilityChildren(of: root), [modal.rootView.view, overlay.rootView.view])
         let parent = NSView(frame: NSRect(x: 40, y: 30, width: 300, height: 200))
         root.addSubview(parent)

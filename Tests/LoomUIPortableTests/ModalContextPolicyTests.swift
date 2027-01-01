@@ -6,8 +6,9 @@ final class ModalContextPolicyTests: XCTestCase {
     func testNestedSourcesRestoreAfterThrowAndHostsStayWeak() throws {
         enum Stop: Error { case now }
         let context = LoomModalMorphContext.self
-        let outer = LoomPlatformView(frame: .zero)
+        let outer = LoomPlatformView(frame: .zero), inner = LoomPlatformView(frame: .zero)
         try context.withSource({ outer }) {
+            context.withSource({ inner }) { XCTAssertTrue(context.current?() === inner) }
             context.withSource(host: NSObject()) { XCTAssertTrue(context.current?() === outer) }
             context.withSource(host: nil) { XCTAssertTrue(context.current?() === outer) }
             XCTAssertThrowsError(try context.withSource(nil) {

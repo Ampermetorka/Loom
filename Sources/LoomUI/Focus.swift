@@ -13,7 +13,7 @@ extension LoomView {
     public func absoluteFrame(_ e: Element) -> CGRect { LoomFocusTraversal.absoluteFrame(e) }
 
     public func moveFocus(forward: Bool) {
-        guard LoomDocumentModal.allowsKeys(self) else { return }
+        guard allowsKeys else { return }
         rustPage?.tab(forward: forward)
     }
 

@@ -1,17 +1,6 @@
-use super::order::{Member, Order};
 use super::{
-    Frame, LandingPlace, Point, Rect, Style, loom_modal_end, loom_modal_order, loom_modal_player, loom_modal_redirect,
+    Frame, LandingPlace, Point, Rect, Style, loom_modal_end, loom_modal_player, loom_modal_redirect,
 };
-
-#[test]
-fn the_stack_is_read_and_marked_in_place() {
-    let sheet = Member { here: true, shown: true, blocks: true, attached: true, alpha: 0.6, ..Member::default() };
-    let mut members = [sheet, Member { blur: true, sets_blur: true, alpha: 0., ..sheet }, sheet];
-    let answer = loom_modal_order(members.as_mut_ptr(), 3, 2, false);
-    assert_eq!(answer, Order { top: 2, blur: 1, dimmed: 0 });
-    assert_eq!(members.map(|member| member.sets_blur), [false, true, false]);
-    assert_eq!(loom_modal_order(std::ptr::null_mut(), 3, 2, false), Order::NONE);
-}
 
 #[test]
 fn only_the_animation_in_play_ends_an_opening_and_only_an_opening_is_retargeted() {

@@ -6,11 +6,6 @@ public enum LoomModalMorphContext {
     public struct Snapshot {
         public let image: LoomPixelImage
         public let screenRect: CGRect
-
-        public init(image: LoomPixelImage, screenRect: CGRect) {
-            self.image = image
-            self.screenRect = screenRect
-        }
     }
 
     public private(set) static var currentRegion: (() -> InteractionContentAnchor.Region?)?
@@ -54,15 +49,11 @@ public enum LoomModalMorphContext {
 
     public static func clear() { pending = nil }
 
-    public static func consumeSnapshot() -> Snapshot? {
-        consumeSnapshot(at: Date.timeIntervalSinceReferenceDate)
-    }
-
-    static func consumeSnapshot(at time: TimeInterval) -> Snapshot? {
+    public static func consumeSnapshot(at time: TimeInterval = Date.timeIntervalSinceReferenceDate) -> Snapshot? {
         guard let pending else { return nil }
         self.pending = nil
         let size = pending.snapshot.screenRect.size
-        let plan = LoomDocumentModal.evaluate("modalSnapshot", [.double(time - pending.time),
+        let plan = LoomDocumentModal.planner.evaluate("modalSnapshot", [.double(time - pending.time),
             .double(size.width), .double(size.height)])
         return plan["accept"] == .bool(true) ? pending.snapshot : nil
     }
@@ -83,13 +74,9 @@ public enum LoomModalMorphContext {
     static func consumeOwner(at time: TimeInterval, attachedBounds: (LoomHost) -> CGRect?) -> LoomPlatformView? {
         guard let owner else { return nil }
         defer { self.owner = nil }
-        guard LoomDocumentModal.evaluate("modalOwner", [.double(time - ownerTime)])["accept"] == .bool(true),
+        guard LoomDocumentModal.planner.evaluate("modalOwner", [.double(time - ownerTime)])["accept"] == .bool(true),
               let bounds = attachedBounds(owner), LoomDocumentModal.usable(bounds) else { return nil }
         return owner as? LoomPlatformView
-    }
-
-    static func picture(of host: LoomHost, _ rect: CGRect) -> LoomPixelImage? {
-        LoomModalMorph.controlImage(host, rect: rect)
     }
 
     public static var current: (() -> LoomPlatformView?)? {
@@ -99,7 +86,7 @@ public enum LoomModalMorphContext {
 
 extension LoomDocumentModal {
     static func usable(_ rect: CGRect) -> Bool {
-        evaluate("modalSource", [.double(rect.size.width), .double(rect.size.height)])["accept"] == .bool(true)
+        planner.evaluate("modalSource", [.double(rect.size.width), .double(rect.size.height)])["accept"] == .bool(true)
     }
 }
 

@@ -89,3 +89,13 @@ fn a_modal_that_is_detached_full_or_closing_keeps_its_dim() {
     }
     assert_eq!(dimmed([SHEET, closing], 1, true), 0);
 }
+
+#[test]
+fn the_stack_is_read_and_marked_in_place() {
+    let sheet = Member { here: true, shown: true, blocks: true, attached: true, alpha: 0.6, ..Member::default() };
+    let mut members = [sheet, Member { blur: true, sets_blur: true, alpha: 0., ..sheet }, sheet];
+    let answer = order(&mut members, 2, false);
+    assert_eq!(answer, Order { top: 2, blur: 1, dimmed: 0 });
+    assert_eq!(members.map(|member| member.sets_blur), [false, true, false]);
+    assert_eq!(order(&mut [], 2, false), Order::NONE);
+}

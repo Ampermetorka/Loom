@@ -363,6 +363,51 @@ final class NavigationHostTests: HeldMotionTestCase {
         XCTAssertEqual(next.page?.view.shownFrame.minX, 0)
     }
 
+    func testASheetWaitingForContentStillCoversNavigation() throws {
+        let detail = try open("waiting")
+        let content = TestModalContent(try LoomCompiler.compile(PortableDocumentModalTests.chrome))
+        content.whenReady = { _ in {} }
+        let sheet = LoomDocumentModal(content: content, window: window)
+        sheet.show()
+        XCTAssertNil(content.view.window)
+        swipe([10, 100, 120])
+        settle()
+        XCTAssertTrue(navigation.controller === detail)
+        sheet.dismiss()
+        settle()
+        swipe([10, 100, 120])
+        settle()
+        XCTAssertTrue(navigation.controller === root)
+    }
+
+    func testAnOverlayInAnotherWindowStopsKeysAndBackSwipesWhileItCoversThisWindow() throws {
+        let detail = try open("covered")
+        let other = LoomViewWindow(size: window.root.bounds.size)
+        let content = TestModalContent(try LoomCompiler.compile(PortableDocumentModalTests.chrome))
+        let overlay = LoomDocumentModal(content: content, window: other, animated: false, isOverlay: true)
+        var covered: LoomViewWindow? = window
+        overlay.presents = { $0 === covered }
+        overlay.show()
+        defer { overlay.dismiss() }
+        window.isKeyWindow = true
+        XCTAssertFalse(detail.isOnScreen)
+        XCTAssertFalse(detail.document.allowsKeys)
+        press(53)
+        XCTAssertTrue(navigation.controller === detail)
+        swipe([10, 100, 120])
+        settle()
+        XCTAssertTrue(navigation.controller === detail)
+        covered = nil
+        XCTAssertTrue(detail.isOnScreen)
+        XCTAssertTrue(detail.document.allowsKeys)
+        swipe([10, 100, 120])
+        settle()
+        XCTAssertTrue(navigation.controller === root)
+        _ = try open("keys")
+        XCTAssertTrue(press(53))
+        XCTAssertTrue(navigation.controller === root)
+    }
+
     func testASwipeAcrossThePageGoesBack() throws {
         let next = try open("swiped")
         swipe([10, 100, 120])

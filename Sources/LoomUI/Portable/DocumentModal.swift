@@ -1,4 +1,3 @@
-import CLoomBridge
 import Foundation
 import LoomApp; import LoomCore
 import LoomNavigation
@@ -125,33 +124,19 @@ extension LoomDocumentModal {
         public var completion: () -> Void
     }
 
-    struct PlatformHost {
-        let morph: (MorphRequest) -> LoomDocumentModalMorphing?
-        let hold: (LoomPlatformView) -> () -> Void
-        let arrowCursor: () -> Void
-        let prepare: ([LoomPlatformView], () -> Void) -> () -> Void
-        let controlShape: (LoomPlatformView) -> (radius: CGFloat, corners: LoomPlatformCorners)
-    }
-
     public struct Host {
-        public var bind: (LoomPlatformWindow, NSObject, Bindings, LoomDocumentModalContent) -> Void
-        public var unbind: (LoomPlatformWindow, NSObject) -> Void
-        public var inset: (LoomPlatformWindow) -> CGFloat
-        public var morph: (MorphRequest) -> LoomDocumentModalMorphing?
-        public var controlShape: (LoomPlatformView) -> (radius: CGFloat, corners: LoomPlatformCorners)
-        public var floatsAbove: (LoomPlatformView) -> Bool
-        public var arrowCursor: () -> Void
-
-        public init() {
-            bind = LoomDocumentModal.monitorInput
-            unbind = LoomDocumentModal.removeMonitor
-            inset = { _ in 0 }
-            let platform = LoomDocumentModal.platform
-            (morph, arrowCursor, controlShape) = (platform.morph, platform.arrowCursor, platform.controlShape)
-            floatsAbove = { _ in false }
+        public var bind = LoomDocumentModal.monitorInput
+        public var unbind: (LoomPlatformWindow, NSObject) -> Void = { _, owner in
+            (owner as? LoomDocumentModal)?.monitor?.cancel()
         }
+        public var inset: (LoomPlatformWindow) -> CGFloat = { _ in 0 }
+        public var morph = LoomDocumentModal.engineMorph
+        public var controlShape = { (view: LoomPlatformView) in LoomModalMorph.controlShape(view) }
+        public var floatsAbove: (LoomPlatformView) -> Bool = { _ in false }
+        public var arrowCursor = { LoomModalMorph.arrowCursor() }
+        var prepare = LoomModalMorph.prepare
 
-        func reduceMotion() -> Bool { LoomModalMorph.reduceMotion() }
+        public init() {}
     }
 
     public var containerView: LoomPlatformView { rootView.containerHost }
@@ -160,18 +145,15 @@ extension LoomDocumentModal {
         presentingWindow === window || presents?(window) == true
     }
 
-    public static func isOverlayRoot(_ view: LoomPlatformView) -> Bool {
-        LoomDocumentModalView.of(view)?.isOverlay == true
-    }
-
     public static func accessibilityChildren(of view: LoomPlatformView) -> [LoomPlatformView]? {
-        let subviews = view.subviews
-        for modal in presented.reversed() where modal.parentView == nil && modal.presentingWindow.contentView === view {
-            let root = modal.rootView
-            if let visible = accessibilityChildren(in: subviews, root: root.view, passive: !modal.blocksContentInteraction,
-                                                   hidden: root.view.isHidden, content: modal.content?.view) {
-                return visible
-            }
+        guard let window = view.window, window.contentView === view else { return nil }
+        let siblings = view.subviews
+        for id in (window.modals.answer["active"]?.asList ?? []).reversed() {
+            guard let modal = window.modals.sheet(id), modal.blocksContentInteraction, modal.parentView == nil,
+                  !modal.rootView.view.isHidden, let index = siblings.firstIndex(of: modal.rootView.view) else { continue }
+            var visible = Array(siblings[index...])
+            if let content = modal.content?.view, siblings[..<index].contains(content) { visible.insert(content, at: 0) }
+            return visible
         }
         return nil
     }
@@ -186,19 +168,28 @@ public protocol LoomDocumentModalMorphing: AnyObject {
 
 public final class LoomDocumentModal: NSObject {
     public static var host = Host()
-    static var prepareViews = platform.prepare
     public static let stackDidChange = Notification.Name("ModalStackDidChange")
 
-    private static var stack = ModalStack<LoomDocumentModal>()
+    static var sheets: [Int: () -> LoomDocumentModal?] = [:]
+    static var live: some Sequence<LoomDocumentModal> { sheets.values.lazy.compactMap { $0() } }
+    public static var presented: [LoomDocumentModal] {
+        live.filter { !$0.isClosing }.sorted { $0.owner < $1.owner }
+    }
 
-    public static var presented: [LoomDocumentModal] { stack.presented }
-
+    private static var nextOwner = 0
+    let owner: Int
+    let identity: Value
+    private var hostWindow: ModalWindow { presentingWindow.modals }
+    private var monitor: LoomEventMonitor?
+    private var previousFocus: LoomFocusReturn?
+    private var guardReturn = false
+    private weak var previousOwner: AnyObject?
     public private(set) var content: LoomDocumentModalContent?
     public let rootView: LoomDocumentModalView
     public let presentingWindow: LoomPlatformWindow
     public let parentView: LoomPlatformView?
     public var presents: ((LoomPlatformWindow) -> Bool)?
-    private var parent: LoomHost? { parentView ?? presentingWindow.contentView }
+    private var parent: LoomPlatformView? { parentView ?? presentingWindow.contentView }
     private let morphSource: (() -> LoomPlatformView?)?
     private let morphRegion: (() -> Region?)?
     private weak var heldSource: LoomPlatformView?
@@ -206,28 +197,23 @@ public final class LoomDocumentModal: NSObject {
     public let isOverlay: Bool
     public let blocksContentInteraction: Bool
     public private(set) var isClosing = false
-    private var hasAppeared = false
-    private var coversWindow = false { didSet { if coversWindow != oldValue { parent.map { Self.refreshPlayback(in: $0) } } } }
-    private var previousFocus: LoomFocusReturn?
-    private weak var previousOwner: AnyObject?
+    private var sourceHold: (id: Int, restore: () -> Void)?
     public var attachment: AnyObject?
     public var hostState: AnyObject?
 
     private let appear: LoomModalAppear
     private let morphSnapshot: (image: LoomPixelImage, screenRect: CGRect)?
     private var morph: LoomDocumentModalMorphing?
-    private var releaseHold: (() -> Void)?
+    private var regionHold: ((Bool) -> Void)?
     private var heldRegionLands = false
     private typealias Shape = (rect: CGRect, radius: CGFloat, corners: LoomPlatformCorners)
     private var openingShape: Shape?
     private var openingImage: LoomPixelImage?
-    private var contentSize: CGSize
+    public private(set) var size: CGSize
     private var layerMotion: Double?
     private var pendingUpdate: (values: [String: Value], animate: Bool, resizing: Bool)?
     private var wasShown = false, isWaiting = false
     private var stopWaiting: (() -> Void)?
-
-    public var size: CGSize { contentSize }
 
     public init(content: LoomDocumentModalContent, window: LoomPlatformWindow, animated: Bool = true, isOverlay: Bool = false, appear: LoomModalAppear = .bottomToCenter, parentView: LoomPlatformView? = nil, morphSource: (() -> LoomPlatformView?)? = nil, morphSnapshot: (image: LoomPixelImage, screenRect: CGRect)? = nil, morphRegion: (() -> Region?)? = nil, hostState: AnyObject? = nil) {
         (presentingWindow, self.parentView) = (window, parentView)
@@ -235,108 +221,129 @@ public final class LoomDocumentModal: NSObject {
         (self.hostState, self.content) = (hostState, content)
         (self.appear, self.morphSnapshot) = (appear, morphSnapshot)
         (self.animated, self.isOverlay) = (animated, isOverlay)
-        let traits = content.modalTraits, bindings = Self.bindings(traits, overlay: isOverlay)
-        blocksContentInteraction = bindings["blocks"] == .bool(true)
-        let root = Self.root((parentView ?? window.contentView)?.bounds ?? content.modalFrame, window, content)
-        content.modalFrame = root.frame("initial")
-        let rootFrame = root.frame("rect")
+        let traits = content.modalTraits, host = window.modals
+        Self.nextOwner += 1
+        owner = Self.nextOwner
+        identity = .list([host.id, .int(owner), .int(1)])
+        let bounds = (parentView ?? window.contentView)?.bounds ?? content.modalFrame
+        let bind: [Value] = [.bool(traits.handlesEvents), .bool(traits.handlesAllEvents), .bool(traits.redirectsMouse),
+                             .bool(isOverlay), traits.focus.map(Value.bool) ?? .null, .bool(traits.contentBelow)]
+        let layout: [Value] = [Self.rectValue(bounds), .double(Self.host.inset(window)), .bool(traits.fullScreen), Self.rectValue(content.modalFrame)]
+        let animation: [Value] = [.bool(animated), .bool(morphSource != nil), .bool(morphRegion != nil),
+                                  .bool(traits.dynamicSize), .bool(traits.placed)]
+        let root = host.ask("open", [identity, .int(host.number(parentView)), .list([]), .int(0), .list(bind),
+                                    .list(layout), .bool(false), .int(0), .list(animation)])
+        blocksContentInteraction = root["blocks"] == .bool(true)
+        let rootFrame = root.isEmpty ? bounds : root.frame("rect")
+        if !root.isEmpty { content.modalFrame = root.frame("initial") }
         rootView = LoomDocumentModalView(frame: rootFrame, chrome: content.modalChrome(bounds: rootFrame.size))
-        rootView.isPassivePreview = bindings["preview"] == .bool(true)
-        contentSize = content.modalSize
+        rootView.isPassivePreview = root["preview"] == .bool(true)
+        size = content.modalSize
         super.init()
+        guard !root.isEmpty else {
+            self.content = nil
+            return
+        }
+        rootView.modal = self
+        Self.sheets[owner] = { [weak self] in self }
         content.modalAttach(self, window: presentingWindow)
-        rootView.isOverlay = isOverlay
-        rootView.redirectsMouse = traits.redirectsMouse
+        rootView.redirectsMouse = root["pointer"] == .bool(true)
         rootView.outline = root.dimension("corner")
-        rootView.onUpdate = { [weak self] in self?.chromeUpdated() }
         rootView.onEvent = { [weak self] event, args in
             _ = self?.route(event, args)
         }
         if !traits.contentBelow {
-            rootView.contentView.addHost(content.view)
+            rootView.contentView.addSubview(content.view)
             rootView.refreshContent()
         } else {
             content.modalLoad()
         }
         func handler(_ event: String, orElse missing: KeyResult) -> (() -> KeyResult)? {
-            guard bindings[event] == .bool(true) else { return nil }
+            guard root[event] == .bool(true) else { return nil }
             return { [weak self] in self?.route(event) ?? missing }
         }
-        var keys = Bindings(any: handler("any", orElse: .rejected), escape: handler("escape", orElse: .invokeNext),
+        var keys = Bindings(escape: handler("escape", orElse: .invokeNext),
                             enter: handler("enter", orElse: .invokeNext), pointer: handler("pointer", orElse: .rejected))
-        if bindings["responder"] == .bool(true) {
+        if root["responder"] == .bool(true) {
             keys.responder = { [weak content] in content?.modalFirstResponder() as? LoomPlatformResponder }
         }
+        if case let .record(input) = root["anyKey"] {
+            keys.any = { [weak self] in self?.perform(input, []) ?? .rejected }
+        }
         Self.host.bind(presentingWindow, self, keys, content)
-        Self.stack.push(self)
         NotificationCenter.default.post(name: Self.stackDidChange, object: presentingWindow)
     }
 
     deinit {
-        releaseSource()
         stopWaiting?()
-        if !isClosing { unregister(animated: false) }
+        if content != nil {
+            gone()
+            if !isClosing { NotificationCenter.default.post(name: Self.stackDidChange, object: presentingWindow) }
+        }
     }
 
     public func route(_ event: String, _ args: [Value] = []) -> KeyResult {
         guard let content else { return .invokeNext }
-        let mayCancel = !isClosing && ["escape", "background", "cancel"].contains(event)
-        defer { if mayCancel, isClosing, previousFocus != nil { handBackKeyboard() } }
-        return Self.route(event, traits: content.modalTraits, isClosing: isClosing, footer: rootView.value("footer")) {
-            content.modalPerform($0, args, in: self)
-        }
+        let traits = content.modalTraits
+        let loading = LoomSurfaceValues.field(rootView.value("footer") ?? .null, "loading")?.isTruthy == true
+        let policy = Value.list([.bool(traits.closable), .bool(traits.accepts), .bool(traits.cancels), .bool(loading)])
+        return perform(hostWindow.ask("route", [identity, .string(event), policy]), args)
     }
 
-    private static func root(_ bounds: CGRect, _ window: LoomPlatformWindow, _ content: LoomDocumentModalContent) -> LoomRecord {
-        root(bounds, inset: host.inset(window), fullScreen: content.modalTraits.fullScreen, initial: content.modalFrame)
+    private func perform(_ input: LoomRecord, _ args: [Value]) -> KeyResult {
+        guard let content else { return .invokeNext }
+        guard let action = input["action"]?.asString else { return .invokeNext }
+        let result = action == "ignore" ? nil : content.modalPerform(action, args, in: self)
+        if input["handBack"] == .bool(true), isClosing, guardReturn { handBackKeyboard() }
+        return result ?? (input["consume"] == .bool(true) ? .invoked : .rejected)
     }
 
     private static func focusOwner(_ host: LoomFocusHost?) -> AnyObject? {
         (host as? LoomView)?.documentTextInput ?? host
     }
 
-    package static func allowsKeys(_ view: LoomView) -> Bool {
-        guard let window = view.window else { return true }
-        return stack.order(in: window).top?.contains(view) ?? true
-    }
-
-    private var activeModal: LoomDocumentModal? { Self.stack.order(in: presentingWindow).top }
-
-    private func contains(_ host: LoomFocusHost) -> Bool {
+    func contains(_ host: LoomFocusHost) -> Bool {
         host.isInside(rootView.view) || content.map { host.isInside($0.view) } == true
     }
 
-    private var canReturnFocus: Bool {
-        guard let target = presentingWindow.focusTarget, target !== presentingWindow else { return true }
-        return presentingWindow.currentFocus.host.map(contains) == true
-    }
-
-    private func returnFocus() {
-        guard let focus = previousFocus else { return }
-        previousFocus = nil
-        guard presentingWindow.isKeyWindow, canReturnFocus, let previousOwner, Self.focusOwner(focus.host) === previousOwner,
-              let target = focus.target(in: presentingWindow, allowing: { activeModal?.contains($0) ?? true }) else { return }
-        self.focus(target)
+    private func reportFocus(saving: Bool = false) {
+        let focus = presentingWindow.currentFocus
+        let owner = Self.focusOwner(focus.host)
+        if saving {
+            previousFocus = focus
+            previousOwner = owner
+        }
+        let inside = focus.host.flatMap { host in
+            Self.live.filter { $0.presentingWindow === presentingWindow && $0.contains(host) }
+                .max { $0.owner < $1.owner }
+        }
+        let target = focus.host.map { host in
+            Value.list([hostWindow.id, .int(hostWindow.number(host)), .int(hostWindow.number(owner))])
+        } ?? hostWindow.id
+        hostWindow.ask("focus", [target, inside?.identity ?? .null])
     }
 
     public func handBackKeyboard() {
-        guard isClosing else { return }
-        Self.host.unbind(presentingWindow, self)
+        guard isClosing, content != nil else { return }
+        reportFocus()
+        let answer = hostWindow.ask("handBack", [identity, .bool(presentingWindow.isKeyWindow)])
         bindClosing { .invoked }
-        returnFocus()
+        apply(answer)
     }
 
     private func bindClosing(enter: (() -> KeyResult)? = nil) {
-        guard let content else { return }
+        Self.host.unbind(presentingWindow, self)
+        guard let content, enter != nil || !rootView.isPassivePreview else { return }
         Self.host.bind(presentingWindow, self, Bindings(enter: enter, closingPress: { [weak self] in self?.finishClosing() }), content)
     }
 
     private func detach() {
+        guard content != nil else { return }
         Self.host.unbind(presentingWindow, self)
         content?.view.removeFromSuperview()
         content?.modalDidDisappear()
         content?.modalAttach(nil, window: presentingWindow)
-        returnFocus()
+        gone()
         content = nil
         presents = nil
         attachment = nil
@@ -345,9 +352,9 @@ public final class LoomDocumentModal: NSObject {
     public func resize(to size: CGSize, animated: Bool = true, values extra: [String: Value] = [:]) {
         guard let content else { return }
         let smallest = Self.metrics.dimension("smallest"), animates = animated && morph?.isOpening != true
-        contentSize = CGSize(width: max(smallest, size.width), height: max(smallest, size.height))
-        apply(extra.merging(["requested": Self.requested(contentSize)]) { $1 }, animate: animates, resizing: true)
-        content.modalDidResize(contentSize, animated: animates)
+        self.size = CGSize(width: max(smallest, size.width), height: max(smallest, size.height))
+        apply(extra.merging(["requested": Self.requested(self.size)]) { $1 }, animate: animates, resizing: true)
+        content.modalDidResize(self.size, animated: animates)
     }
 
     public func apply(_ values: [String: Value], animate: Bool = false, resizing: Bool = false) {
@@ -358,41 +365,36 @@ public final class LoomDocumentModal: NSObject {
             return
         }
         let style = Self.metrics
-        let duration = Double(style.dimension("resize"))
+        let duration = animate ? Double(style.dimension("resize")) : nil
         let curveName = style.layoutName("resizeCurve")
-        let curve = LoomCurve(kind: .timing(curveName), duration: duration, delay: 0)
         let before = rootView.pageFrame.size
-        rootView.set(values, animation: animate ? (duration, curve) : nil)
-        layOut(from: before, resizing: resizing, duration: animate ? duration : nil, curveName)
-    }
-
-    static func covers(_ view: LoomPlatformView) -> Bool {
-        stack.contains { $0.coversWindow && $0.rootView.view.lies(over: view) }
-    }
-
-    private static func refreshPlayback(in host: LoomHost) {
-        for view in host.childHosts { refreshPlayback(in: view) }
-        (host as? LoomView)?.refreshInlinePlayback()
-    }
-
-    private func updateCover() {
-        let inset = Self.host.inset(presentingWindow)
-        coversWindow = hasAppeared && !isClosing && parent.map { rootView.hides($0.bounds.insetBy(dx: inset, dy: inset)) } == true
-    }
-
-    private func chromeUpdated() {
-        updateCover()
-        guard let pendingUpdate, !rootView.loomView.isUpdating else { return }
-        self.pendingUpdate = nil
-        apply(pendingUpdate.values, animate: pendingUpdate.animate, resizing: pendingUpdate.resizing)
-    }
-
-    private func layOut(from before: CGSize, resizing: Bool, duration: Double?, _ curveName: String) {
+        rootView.set(values, animation: duration.map {
+            ($0, LoomCurve(kind: .timing(curveName), duration: $0, delay: 0))
+        })
         let page = rootView.pageFrame.size
         guard let content, page != .zero, before != page || (resizing && content.view.frame.size != page) else { return }
         if let morph, morph.isOpening { morph.retarget(to: rootView.containerFrame, contentSize: rootView.clipFrame.size) }
         content.modalLayout(CGRect(origin: .zero, size: page), duration: duration, curve: curveName)
         rootView.refreshContent()
+    }
+
+    private var reportedChrome: [Value] = []
+
+    func chromeUpdated(appeared: Bool = false) {
+        guard !isClosing else { return }
+        let inset = Self.host.inset(presentingWindow)
+        let visible = appeared || reportedChrome.last == .bool(true)
+        let covers = visible && parent.map { rootView.hides($0.bounds.insetBy(dx: inset, dy: inset)) } == true
+        let chrome: [Value] = [identity, .bool(rootView.value("full")?.isTruthy == true),
+                               .bool(rootView.value("blur")?.isTruthy == true), .double(rootView.value("dimAlpha")?.asDouble ?? 0),
+                               .bool(covers), .bool(rootView.view.isHidden), .bool(visible)]
+        if chrome != reportedChrome {
+            reportedChrome = chrome
+            hostWindow.ask("chrome", chrome)
+        }
+        guard let pendingUpdate, !rootView.loomView.isUpdating else { return }
+        self.pendingUpdate = nil
+        apply(pendingUpdate.values, animate: pendingUpdate.animate, resizing: pendingUpdate.resizing)
     }
 
     public func show() {
@@ -410,53 +412,38 @@ public final class LoomDocumentModal: NSObject {
     public func dismiss(_ dismissal: Dismissal = .common, before: (() -> Void)? = nil) {
         guard !isClosing else { return }
         isClosing = true
-        if activeModal !== self || !canReturnFocus { previousFocus = nil }
+        reportFocus()
         stopWaiting?()
         stopWaiting = nil
-        Self.host.unbind(presentingWindow, self)
-        if !rootView.isPassivePreview { bindClosing() }
+        bindClosing()
         content?.modalWillDisappear()
         var delay: CGFloat?
         if case let .noneDelayed(duration) = dismissal { delay = duration }
-        unregister(animated: delay == nil)
+        let background = rootView
+        let plan = hostWindow.ask("close", [identity, .bool(presentingWindow.isKeyWindow),
+                                             .bool(dismissal == .common), .bool(LoomModalMorph.reduceMotion())])
+        handOverDim(plan, closing: true, animated: delay == nil)
+        apply(plan)
+        guardReturn = plan["guardReturn"] == .bool(true)
+        NotificationCenter.default.post(name: Self.stackDidChange, object: presentingWindow)
         before?()
-        let background = rootView, traits = content?.modalTraits, layer = layerMotion.map(Value.double) ?? .null
-        let plan = Self.evaluate("modalLanding", [.bool(dismissal == .common), .bool(animated), .bool(LoomModalMorph.reduceMotion()),
-            .bool(traits?.fullScreen == true), .bool(traits?.contentBelow == true), layer, .bool(morphSource != nil), .bool(morphRegion != nil)])
         if plan["stored"] == .bool(true), let landing = landing(plan) {
-            let liveControl = landing.live
-            if liveControl == nil {
+            if landing.live == nil {
                 rootView.play("dismiss", [.string("morph"), .null])
             }
-            let border = morphBorder
-            let startingFrame = liveControl != nil ? morph?.presentedOpeningFrame : nil
-            morph?.cancel()
-            rootView.isMorphing = true
-            rootView.set(["morphing": .bool(true)])
-            let request = MorphRequest(opening: false, host: rootView.loomView, liveContent: rootView.containerHost, restore: { [weak self] view in self?.restoreContainer(view) },
-                image: landing.image, background: content?.modalBackgroundColor, borderWidth: border.width, borderColor: border.color,
-                cornerRadius: content?.modalCornerRadius ?? Self.metrics.dimension("morphCorner"), controlCornerRadius: landing.shape.radius, controlCorners: landing.shape.corners,
-                control: landing.shape.rect, modal: rootView.containerFrame, liveControl: liveControl, startingFrame: startingFrame, completion: { [weak self, weak background] in
-                    guard let self else {
-                        background?.view.removeFromSuperview()
-                        return
-                    }
-                    self.morph = nil
-                    if liveControl != nil {
-                        self.finishClosing()
-                        return
-                    }
-                    self.releaseSource()
-                    if let background {
-                        background.play("dismiss", [.string("morphEnd"), .null], moving: [("chrome", background.view)], holdsLastFrame: true) { [weak background] in
-                            background?.view.removeFromSuperview()
-                        }
-                    }
-                    self.detach()
-                })
-            morph = Self.host.morph(request)
-            if morph == nil {
-                rootView.isMorphing = false
+            startMorph(landing.shape, image: landing.image, liveControl: landing.live) { [weak self, weak background] in
+                guard let self, let background else {
+                    background?.view.removeFromSuperview()
+                    return
+                }
+                if landing.live != nil {
+                    self.finishClosing()
+                    return
+                }
+                background.play("dismiss", [.string("morphEnd"), .null], moving: [("chrome", background.view)], holdsLastFrame: true) { [weak background] in
+                    background?.view.removeFromSuperview()
+                }
+                self.detach()
             }
             return
         }
@@ -464,7 +451,6 @@ public final class LoomDocumentModal: NSObject {
             morph?.cancel()
             morph = nil
         }
-        releaseSource()
         let leave = { [weak self, weak background] in
             background?.view.removeFromSuperview()
             self?.detach()
@@ -473,7 +459,7 @@ public final class LoomDocumentModal: NSObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + Double(delay), execute: leave)
             return
         }
-        background.play("dismiss", [.string("common"), layer], moving: background.windowMotion, holdsLastFrame: true, completion: leave)
+        background.play("dismiss", [.string("common"), layerMotion.map(Value.double) ?? .null], moving: background.windowMotion, holdsLastFrame: true, completion: leave)
         if case let .scaleLayerToRect(destination, flying, source, rect) = dismissal { background.fly(flying, from: rect, of: source, to: destination) }
     }
 
@@ -492,35 +478,39 @@ public final class LoomDocumentModal: NSObject {
     private func finishClosing() {
         morph?.cancel()
         morph = nil
-        releaseSource()
         rootView.view.removeFromSuperview()
         detach()
     }
 
-    private func releaseSource() {
-        let release = releaseHold
-        releaseHold = nil
-        heldRegionLands = false
-        heldSource = nil
-        release?()
+    private func gone() {
+        if isClosing { reportFocus() }
+        let answer = hostWindow.ask("gone", [identity, .bool(presentingWindow.isKeyWindow)])
+        apply(answer)
+        Self.sheets[owner] = nil
+        if !isClosing { handOverDim(answer, closing: true, animated: false) }
     }
 
-    private func unregister(animated: Bool) {
-        coversWindow = false
-        handOverDim(closing: true, animated: animated)
-        Self.stack.remove(self)
-        if isClosing, activeModal != nil { returnFocus() }
-        NotificationCenter.default.post(name: Self.stackDidChange, object: presentingWindow)
+    private func apply(_ answer: LoomRecord) {
+        if answer["release"]?.asInt != nil {
+            sourceHold?.restore()
+            sourceHold = nil
+        }
+        if answer["restore"]?.asList != nil, let previousOwner,
+           let target = previousFocus?.target(in: presentingWindow, allowing: {
+               Self.focusOwner($0) === previousOwner && hostWindow.sheet(hostWindow.answer["top"])?.contains($0) != false
+           }) {
+            _ = presentingWindow.focus(target)
+        }
+        if case let .bool(hold) = answer["regionHold"] {
+            regionHold?(hold)
+            if !hold { regionHold = nil }
+        }
     }
 
-    private func handOverDim(closing: Bool, animated: Bool) {
-        let order = Self.stack.order(in: presentingWindow, changing: self, closing: closing)
-        for (modal, isShown) in order.blurs { modal.rootView.set(["blurShown": .bool(isShown)]) }
-        order.dimmed?.rootView.play("handOver", [.bool(closing), rootView.value("dimAlpha") ?? .null, Self.dimDuration(closing: closing, animated: animated)])
-    }
-
-    private func focus(_ target: LoomFocusTarget?) {
-        presentingWindow.makeFirstResponder(target as? LoomPlatformResponder)
+    private func handOverDim(_ answer: LoomRecord, closing: Bool, animated: Bool) {
+        hostWindow.sheet(answer["dimmed"])?.rootView.play("handOver", [
+            .bool(closing), rootView.value("dimAlpha") ?? .null, Self.dimDuration(closing: closing, animated: animated)
+        ])
     }
 
     static func offersMorph(_ view: LoomPlatformView, _ rect: @autoclosure () -> CGRect, in window: LoomPlatformWindow, held: Bool = false) -> Bool {
@@ -545,11 +535,14 @@ public final class LoomDocumentModal: NSObject {
         let live = region?.landingLayer
         let frame = rootView.containerHost.frame
         var layer: LoomPlatformLayer?
-        if let live, Self.evaluate("modalLive", [.bool(heldRegionLands), .double(frame.width), .double(frame.height)])["ask"] == .bool(true) {
+        if let live, Self.planner.evaluate("modalLive", [.bool(heldRegionLands), .double(frame.width), .double(frame.height)])["ask"] == .bool(true) {
             layer = live()
         }
-        let target = Self.evaluate("modalLandingTarget", [.bool(view != nil || region != nil), .bool(live != nil),
-            .bool(layer != nil), .bool(openingShape != nil), .bool(openingImage != nil)]).layoutName("target")
+        let destination: [Value] = [.bool(view != nil || region != nil), .bool(live != nil),
+                                    .bool(layer != nil), .bool(openingShape != nil), .bool(openingImage != nil)]
+        let answer = hostWindow.ask("landing", [identity, .list(destination)])
+        apply(answer)
+        let target = answer["landing"]?.asString
         switch target {
         case "picture": return openingShape.map { ($0, openingImage, nil) }
         case "live", "shape":
@@ -567,20 +560,26 @@ public final class LoomDocumentModal: NSObject {
         }
     }
 
-    private func startMorph(from rect: CGRect, image: LoomPixelImage?, cornerRadius: CGFloat, corners: LoomPlatformCorners) {
-        guard let content else { return }
+    private func startMorph(_ shape: Shape, image: LoomPixelImage?,
+                            liveControl: (layer: LoomPlatformLayer, host: LoomPlatformView)? = nil, onClose: (() -> Void)? = nil) {
+        let opening = onClose == nil
+        guard !opening || content != nil else { return }
         let border = morphBorder
+        let startingFrame = liveControl == nil ? nil : morph?.presentedOpeningFrame
+        if !opening { morph?.cancel() }
         rootView.isMorphing = true
         rootView.set(["morphing": .bool(true)])
-        let request = MorphRequest(opening: true, host: rootView.loomView, liveContent: rootView.containerHost, restore: { [weak self] view in self?.restoreContainer(view) },
-            image: image, background: content.modalBackgroundColor, borderWidth: border.width, borderColor: border.color,
-            cornerRadius: content.modalCornerRadius, controlCornerRadius: cornerRadius, controlCorners: corners,
-            control: rect, modal: rootView.containerFrame, liveControl: nil, startingFrame: nil, completion: { [weak self] in
+        let request = MorphRequest(opening: opening, host: rootView.loomView, liveContent: rootView.containerHost, restore: { [weak self] view in self?.restoreContainer(view) },
+            image: image, background: content?.modalBackgroundColor, borderWidth: border.width, borderColor: border.color,
+            cornerRadius: content?.modalCornerRadius ?? Self.metrics.dimension("morphCorner"), controlCornerRadius: shape.radius, controlCorners: shape.corners,
+            control: shape.rect, modal: rootView.containerFrame, liveControl: liveControl, startingFrame: startingFrame, completion: { [weak self] in
                 self?.morph = nil
+                onClose?()
             })
         morph = Self.host.morph(request)
         if morph == nil {
-            restoreContainer(rootView.containerHost)
+            if opening { restoreContainer(rootView.containerHost) }
+            else { rootView.isMorphing = false }
         }
     }
 
@@ -598,13 +597,22 @@ public final class LoomDocumentModal: NSObject {
     private func present(_ content: LoomDocumentModalContent) {
         guard let view = parent else { return }
         let traits = content.modalTraits, contentView = content.view
-        let plan = Self.evaluate("modalPresentation", [.string(appear.planKind), .bool(animated), .bool(LoomModalMorph.reduceMotion()),
-            .bool(traits.fullScreen), .bool(traits.contentBelow), .bool(isOverlay), Self.layerDuration.map(Value.double) ?? .null,
-            .bool(morphSource != nil), .bool(morphRegion != nil), .bool(traits.dynamicSize), .bool(traits.placed)])
+        let plan = hostWindow.ask("present", [identity, .string(appear.planKind), .bool(LoomModalMorph.reduceMotion()),
+                                              Self.layerDuration.map(Value.double) ?? .null])
+        guard !plan.isEmpty else { return }
+        let source = self.source(plan)
+        let shared = source.flatMap { button in Self.live.first { $0.heldSource === button }?.sourceHold }
+        let floating = view.subviews.filter(Self.host.floatsAbove).map { Value.int(hostWindow.number($0)) }
+        chromeUpdated()
+        reportFocus(saving: true)
+        let root = hostWindow.ask("ready", [identity, source.map { _ in .int(shared?.id ?? owner) } ?? .null,
+                                            traits.focus.map(Value.bool) ?? .null, .list(floating),
+                                            Self.rectValue(view.bounds), .double(Self.host.inset(presentingWindow))])
+        guard !root.isEmpty else { return }
         func revealStandaloneContent() {
-            let revealContent = Self.prepareViews([contentView]) {
-                view.addHost(contentView)
-                let placement = Self.evaluate("modalStandalone", [Self.rectValue(view.frame), Self.rectValue(contentView.frame)])
+            let revealContent = Self.host.prepare([contentView]) {
+                view.addSubview(contentView)
+                let placement = Self.planner.evaluate("modalStandalone", [Self.rectValue(view.frame), Self.rectValue(contentView.frame)])
                 contentView.place(at: placement.frame("rect").origin)
             }
             revealContent()
@@ -613,7 +621,6 @@ public final class LoomDocumentModal: NSObject {
             }
         }
         if plan["standalone"] == .string("below") { revealStandaloneContent() }
-        let root = Self.root(view.bounds, presentingWindow, content)
         content.modalWillAppear()
         rootView.frame = root.frame("rect")
         rootView.outline = root.dimension("corner")
@@ -625,19 +632,17 @@ public final class LoomDocumentModal: NSObject {
         rootView.containerHost.frame = rootView.containerFrame
         applySize(plan.layoutName("initial"), rootView.bounds.size)
         layerMotion = plan["layer"]?.asDouble
-        let morphSourceView = source(plan)
+        let morphSourceView = root["motion"] == .string("grow") ? source : nil
         var sourceRegion: Region?
-        let morphStaticSource = plan["snapshot"] == .bool(true) ? morphSnapshot ?? LoomModalMorphContext.consumeSnapshot().map { ($0.image, $0.screenRect) } : nil
+        let morphStaticSource = root["motion"] == .string("snapshot") ? morphSnapshot ?? LoomModalMorphContext.consumeSnapshot().map { ($0.image, $0.screenRect) } : nil
         rootView.onParentResize = { [weak self] size in self?.applySize(plan.layoutName("resize"), size) }
 
-        let siblings = isOverlay ? nil : view.appKitView?.subviews
-        let belowView = siblings?.first(where: Self.isOverlayRoot) ?? siblings?.first(where: Self.host.floatsAbove)
-
-        let background = rootView
-        let presentedContainer = containerView
-        let revealBackground = Self.prepareViews([background.view]) {
-            view.addHost(background.view, below: belowView)
-            handOverDim(closing: false, animated: animated)
+        let belowView = root["insertBefore"]?.asInt.flatMap { owner in
+            Self.sheets[owner]?()?.rootView.view ?? view.subviews.first { hostWindow.number($0) == owner }
+        }
+        let revealBackground = Self.host.prepare([rootView.view]) {
+            view.addSubview(rootView.view, positioned: belowView == nil ? .above : .below, relativeTo: belowView)
+            handOverDim(root, closing: false, animated: animated)
         }
         if let morphSourceView {
             let sourceRect = rootView.loomView.convert(morphSourceView.bounds, from: morphSourceView)
@@ -645,72 +650,61 @@ public final class LoomDocumentModal: NSObject {
             openingImage = LoomModalMorph.controlImage(morphSourceView)
             let shape = Self.host.controlShape(morphSourceView)
             openingShape = (sourceRect, shape.radius, shape.corners)
-            startMorph(from: displayedRect, image: openingImage, cornerRadius: shape.radius, corners: shape.corners)
-        } else if let region = region(plan) {
+            startMorph((displayedRect, shape.radius, shape.corners), image: openingImage)
+        } else if root["motion"] == .string("region"), let region = region(plan) {
             sourceRegion = region
             let sourceRect = rootView.loomView.convert(region.rect, from: region.view)
             openingImage = LoomModalMorph.controlImage(region.view, rect: region.rect)
-            openingShape = region.landingLayer == nil ? (sourceRect, region.cornerRadius, LoomModalMorph.allCorners) : nil
-            startMorph(from: sourceRect, image: openingImage, cornerRadius: region.cornerRadius, corners: LoomModalMorph.allCorners)
+            let shape = (sourceRect, region.cornerRadius, LoomModalMorph.allCorners)
+            openingShape = region.landingLayer == nil ? shape : nil
+            startMorph(shape, image: openingImage)
         } else if let morphStaticSource {
             let sourceRect = rootView.loomView.convert(presentingWindow.rect(fromScreen: morphStaticSource.screenRect), from: nil)
-            startMorph(from: sourceRect, image: morphStaticSource.image, cornerRadius: 0, corners: LoomModalMorph.allCorners)
+            startMorph((sourceRect, 0, LoomModalMorph.allCorners), image: morphStaticSource.image)
         }
         if plan["standalone"] == .string("above") { revealStandaloneContent() }
-        if let takesFocus = traits.focus, !rootView.isPassivePreview {
-            previousFocus = presentingWindow.currentFocus
-            previousOwner = Self.focusOwner(previousFocus?.host)
-            focus(takesFocus ? content.modalFirstResponder() : nil)
+        regionHold = sourceRegion?.onHold
+        let started = hostWindow.ask("started", [identity, .bool(morph != nil), .bool(regionHold != nil)])
+        heldRegionLands = sourceRegion?.landingLayer != nil && started["regionHold"] == .bool(true)
+        if morph != nil, let morphSourceView {
+            heldSource = morphSourceView
+            sourceHold = shared
+            if let id = started["hide"]?.asInt { sourceHold = (id, Self.hideSource(morphSourceView)) }
+        }
+        apply(started)
+        if case let .bool(takesFocus) = root["takeFocus"] {
+            let responder = takesFocus ? content.modalFirstResponder() : nil
+            presentingWindow.makeFirstResponder(responder as? LoomPlatformResponder)
         }
         if !animated { content.modalDidAppear(false) }
         revealBackground()
         if animated {
             let motion = Self.styled("enterSheet", [.string(appear.planKind), .bool(traits.fullScreen), .bool(morph == nil && plan["ordinary"] == .bool(true)),
-                .bool(traits.visualEffect), appear.planSource, Self.rectValue(presentedContainer.frame)])
-            background.play("present", [motion["body"] ?? .null, layerMotion.map(Value.double) ?? .null], moving: background.windowMotion) { [weak self] in
+                .bool(traits.visualEffect), appear.planSource, Self.rectValue(containerView.frame)])
+            rootView.play("present", [motion["body"] ?? .null, layerMotion.map(Value.double) ?? .null], moving: rootView.windowMotion) { [weak self] in
                 guard let self, !self.isClosing else { return }
                 self.content?.modalDidAppear(true)
-                self.hasAppeared = true
-                self.updateCover()
+                self.chromeUpdated(appeared: true)
             }
         }
-        if !animated {
-            hasAppeared = true
-            updateCover()
-        }
-        guard morph != nil else { return }
-        if let morphSourceView {
-            heldSource = morphSourceView
-            releaseHold = Self.platform.hold(morphSourceView)
-        } else if let sourceRegion, let onHold = sourceRegion.onHold {
-            releaseHold = { onHold(false) }
-            heldRegionLands = sourceRegion.landingLayer != nil
-            onHold(true)
-        }
+        if !animated { chromeUpdated(appeared: true) }
     }
-}
-
-extension LoomDocumentModal {
-    private static var monitors: [ObjectIdentifier: LoomEventMonitor] = [:]
 
     private static func monitorInput(_ window: LoomPlatformWindow, _ owner: NSObject, _ keys: Bindings, _: LoomDocumentModalContent) {
-        removeMonitor(window, owner)
-        monitors[ObjectIdentifier(owner)] = LoomView.input.monitor([.keyDown, .primaryDown, .secondaryDown]) { [weak window, weak owner] event in
-            guard let window, let modal = owner as? LoomDocumentModal, event.eventWindow === window else { return false }
-            let isKey = event.eventKind == .keyDown, key = isKey ? LoomKeyNames.navigation(event.keyCode) : nil
-            guard modal.isClosing || stack.last(where: { $0.presentingWindow === window && (key == "escape" || !$0.rootView.isPassivePreview) }) === modal else { return false }
-            if !isKey { keys.closingPress?() } else if window.isComposing { return false }
-            return (!isKey ? keys.pointer : key == "escape" ? keys.escape : key == "return" ? keys.enter : keys.any)?() == .invoked
+        guard let modal = owner as? LoomDocumentModal else { return }
+        modal.monitor = LoomView.input.monitor([.keyDown, .primaryDown, .secondaryDown]) { [weak modal] event in
+            guard let modal, event.eventWindow === modal.presentingWindow else { return false }
+            let answer = modal.hostWindow.answer, id = modal.identity
+            if event.eventKind != .keyDown {
+                if answer["finish"]?.asList?.contains(id) == true { keys.closingPress?() }
+                return answer["keys"] == id && keys.pointer?() == .invoked
+            }
+            guard !modal.presentingWindow.isComposing else { return false }
+            switch LoomKeyNames.navigation(event.keyCode) {
+            case "escape": return answer["escape"] == id && keys.escape?() == .invoked
+            case "return": return (answer["enter"] == id || answer["guard"] == id) && keys.enter?() == .invoked
+            default: return answer["keys"] == id && keys.any?() == .invoked
+            }
         }
-    }
-
-    private static func removeMonitor(_: LoomPlatformWindow, _ owner: NSObject) {
-        monitors.removeValue(forKey: ObjectIdentifier(owner))?.cancel()
-    }
-
-    func member(in window: LoomPlatformWindow?, dims: Bool) -> LoomModalMember {
-        func value(_ key: String) -> Value? { dims ? rootView.value(key) : nil }
-        return LoomModalMember(here: presentingWindow === window, shown: window.map(isPresented(in:)) == true, closing: false, blocks: blocksContentInteraction, attached: rootView.view.isPlaced,
-                        full: value("full")?.isTruthy == true, blur: value("blur")?.isTruthy == true, setsBlur: false, alpha: value("dimAlpha")?.asDouble ?? 0)
     }
 }

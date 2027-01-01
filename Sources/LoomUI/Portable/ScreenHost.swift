@@ -481,7 +481,7 @@ public extension LoomScreenHost {
         set { view.background = newValue }
     }
 
-    var isOnScreen: Bool { navigationController?.controller === self && LoomDocumentModal.presented.isEmpty }
+    var isOnScreen: Bool { navigationController?.controller === self && hostWindow?.modals.coversNavigation(inside: nil) != true }
     func closePopover() { dismissPopover?() }
     func navigationBarContentDidChange() {
         onNavigationBarContentChange?()

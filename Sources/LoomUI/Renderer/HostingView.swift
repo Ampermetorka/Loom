@@ -20,7 +20,7 @@ extension Screen: LoomScrollSurface {
     func hostKeepsFocus(at p: CGPoint) -> Bool { hostingView?.preservesPointerFocus?(p) == true }
     var hostTakesFocus: Bool { hostingView?.acceptsFocus != false }
     var hearsPointer: Bool { hostingView?.hearsPointer != false }
-    var allowsKeys: Bool { hostingView.map(LoomDocumentModal.allowsKeys) ?? true }
+    var allowsKeys: Bool { hostingView?.allowsKeys ?? true }
     var hostHasFocus: Bool {
         guard let view = hostingView, let window = view.window else { return true }
         return window.focusTarget === view && view.isReachable && allowsKeys
