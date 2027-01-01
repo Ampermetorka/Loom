@@ -120,14 +120,14 @@ public extension LoomPageView {
     }
 
     func updateRows(in scope: String, holding position: LoomView.LoomScrollPosition?, keepingOffset: Bool, animated: Bool) {
+        let duration = structuralAnimation
+        if !animated { structuralAnimation = 0 }
+        defer { structuralAnimation = duration }
         if let view = self as? LoomView {
-            let duration = view.structuralAnimation
-            if !animated { view.structuralAnimation = 0 }
             if let position { _ = view.setScrollPosition(position, inScrollWithID: scope, updateImmediately: false) }
             if keepingOffset, let scroll = view.scrollElement(id: scope) { view.updateNow(preservingScrollOffsetOf: scroll) }
             else { view.updateNow() }
             if position != nil { _ = view.setScrollPosition(nil, inScrollWithID: scope) }
-            view.structuralAnimation = duration
             return
         }
         guard let session = rowSession else { return }

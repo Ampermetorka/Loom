@@ -17,6 +17,7 @@ package protocol LoomPageHolder: LoomPlatformView {
     var onRevealChange: ((String?) -> Void)? { get }
     var rowIcons: [String: (holder: LoomPlatformLayer, icon: LoomRevealIcon)] { get set }
     var rowIconSerial: Int { get set }
+    var rowsRest: Double { get set }
     var reveal: (flags: UInt8, id: String)? { get set }
     func pressReachesWindow(_ cursor: CGPoint?) -> Bool
     var preservesPointerFocus: ((CGPoint) -> Bool)? { get }
@@ -81,16 +82,19 @@ package extension LoomPageHolder {
         rowIcons.removeAll()
         if reveal != nil { reveal = nil; onRevealChange?(nil) }
     }
-    private func noteReveal() {
+    func noteReveal() {
         guard var reply = session.handle?.observe([.string("openRow"), .bool(makeRevealIcon != nil)]),
               let flags = reply.byte(), flags & 1 != 0, let id = reply.text() else { dropReveal(); return }
         if flags & 16 != 0 { tickReveal() }
         if let icons = LoomRevealIcon.buttons(&reply, makeRevealIcon, text.scale, &rowIcons, &rowIconSerial) {
-            _ = session.accept([.string("rowIcons"), .list(icons)])
+            if session.accept([.string("rowIcons"), .list(icons)]) != nil { needsLayout = true }
         }
         let previous = reveal?.id
         reveal = (flags, id)
         if previous != id { onRevealChange?(id) }
+        guard flags & 10 == 2, var rest = session.handle?.observe([.string("rowSettles")]), let start = rest.double(), let duration = rest.double(), start + duration > rowsRest else { return }
+        rowsRest = start + duration
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, rowsRest - Date().timeIntervalSince1970)) { [weak self] in self?.needsLayout = true }
     }
     func closeReveal(animated: Bool) {
         guard reveal != nil, session.accept([.string("closeRows"), .double(Date().timeIntervalSince1970), .bool(animated && !reducedMotion), .bool(false)]) != nil else { return }

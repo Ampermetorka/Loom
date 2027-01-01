@@ -40,6 +40,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
     package var onRevealChange: ((String?) -> Void)?
     package var rowIcons: [String: (holder: CALayer, icon: LoomRevealIcon)] = [:]
     package var rowIconSerial = 0
+    package var rowsRest = 0.0
     package var reveal: (flags: UInt8, id: String)?
     package let text: TextSystem
     private let content = CALayer()
@@ -807,6 +808,7 @@ package final class LoomMacPageView: NSView, LoomRuntimeDelegate, LoomFlightPage
         if mounted {
             finishPresentedShaders()
             reportScroll()
+            if reveal != nil { noteReveal() }
             tooltips?.wait()
             if session.hasBusy { syncBusyAnnouncement() }
             if changed, !spokenParts.isEmpty { NSAccessibility.post(element: self, notification: .layoutChanged) }

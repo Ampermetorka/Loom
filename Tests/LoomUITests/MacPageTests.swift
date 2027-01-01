@@ -2809,6 +2809,52 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertTrue(answers[0][3].hasSuffix("true tile"))
     }
 
+    func testRowsFollowAChangedSpaceAtOnceAndASwipedRowComesToRestWithoutAnotherEvent() throws {
+        let document = try LoomCompiler.compile("""
+            state space = 90
+            ScrollView {
+                List(spacing: 0) {
+                    Rect().frame(height: space).fillWidth()
+                    for r in range(0, 20) key r {
+                        Rect().fill(.accent).frame(height: 40).fillWidth().id("r" + str(r)).reveal(trailing: [["id": "pin", "title": "Pin"]]) { }
+                    }
+                }
+            }.id("rows").frame(width: 300, height: 200)
+            """)
+        for choice in ["off", "rest"] {
+            let app = LoomApplicationPage(id: "rest", document: document, context: context(.light, choice), initialState: [:],
+                                          frame: CGRect(x: 0, y: 0, width: 300, height: 200), trust: .app)
+            let host = try XCTUnwrap(app.platformView), window = self.window(host.frame, host)
+            XCTAssertEqual(app.view == nil, choice != "off")
+            defer { app.page?.close(); window.close() }
+            host.structuralAnimation = 0.4
+            app.startSources()
+            host.updateNow()
+            app.set(["space": .int(40)])
+            host.updateRows(in: "rows", holding: nil, keepingOffset: true, animated: false)
+            XCTAssertEqual(host.pageRect(id: "r0")?.minY, 40, choice)
+            XCTAssertEqual(host.structuralAnimation, 0.4)
+            var changes: [String?] = []
+            host.onRevealChange = { changes.append($0) }
+            let place = host.convert(CGPoint(x: 150, y: 60), to: nil)
+            for (index, phase) in [1, 2, 2, 2, 4].enumerated() {
+                let event = try XCTUnwrap(wheel(dx: index == 4 ? 0 : -30, phase: Int64(phase)).cgEvent)
+                event.location = CGPoint(x: place.x, y: CGDisplayBounds(CGMainDisplayID()).height - place.y)
+                event.setIntegerValueField(try XCTUnwrap(CGEventField(rawValue: 137)), value: 1)
+                host.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: event)))
+                host.updateNow()
+            }
+            XCTAssertTrue(host.isRevealActive, choice)
+            XCTAssertEqual(changes.count, 1, choice)
+            host.closeReveal(animated: true)
+            let end = Date().addingTimeInterval(3)
+            while host.isRevealActive, Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+            XCTAssertFalse(host.isRevealActive, choice)
+            XCTAssertEqual(changes.count, 2, choice)
+            XCTAssertEqual(changes.last, .some(nil), choice)
+        }
+    }
+
     func testApplicationPageMountsDecodedImage() throws {
         let doc = try LoomCompiler.compile("""
             state key = 1
