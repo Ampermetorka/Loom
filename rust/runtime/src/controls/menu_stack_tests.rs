@@ -213,6 +213,45 @@ fn a_submenu_asked_for_with_the_keyboard_starts_at_its_first_row() {
 }
 
 #[test]
+fn changing_playback_speed_keeps_return_on_the_chosen_quality() {
+    let options = |reset| {
+        let mut rows = vec![row("Speed", ENABLED | INERT), row("", SEPARATOR)];
+        if reset {
+            rows.extend([row("Reset", ENABLED), row("", SEPARATOR)]);
+        }
+        rows.extend([row("Auto", ENABLED), row("720p", ENABLED), row("480p", ENABLED)]);
+        rows
+    };
+    for (reset, before, after) in [(true, 4, 2), (false, 2, 4)] {
+        let mut stack = open(&[(options(reset), None)]);
+        press(&mut stack, "", "a", 0.);
+        assert_eq!(stack.selected(0), Some(before));
+        stack.pointer(0, Pointer::default(), 0.1);
+        let change = stack.rows(0, options(!reset), None, None, false, 0.2);
+        let key = MenuKey { name: "return", return_flags: Some(0), ..Default::default() };
+        let picked = stack.key(&AsciiMenuText, key, false, 0.3);
+        assert_eq!(picked.action, KeyAction::Activate(after));
+        assert_eq!(change.change.selected, Some(Some(after)));
+    }
+}
+
+#[test]
+fn a_missing_disabled_or_ambiguous_quality_leaves_no_selection() {
+    for (before, after) in [
+        (vec![row("Auto", ENABLED)], vec![]),
+        (vec![row("Auto", ENABLED)], vec![row("Reset", ENABLED), row("Auto", 0)]),
+        (vec![row("Auto", ENABLED)], vec![row("Reset", ENABLED), row("Auto", ENABLED), row("Auto", ENABLED)]),
+        (vec![row("Auto", ENABLED), row("Auto", ENABLED)], vec![row("Auto", ENABLED)]),
+    ] {
+        let mut stack = open(&[(before, None)]);
+        press(&mut stack, "down", "", 0.);
+        assert_eq!(stack.selected(0), Some(0));
+        stack.rows(0, after, None, None, false, 0.1);
+        assert_eq!(stack.selected(0), None);
+    }
+}
+
+#[test]
 fn new_rows_move_the_selection_with_its_row_and_close_a_lost_submenu() {
     let branch = |title: &str, id| Row {
         id,
@@ -552,4 +591,31 @@ fn a_row_under_the_pointer_goes_dark_when_it_is_disabled() {
         let change = stack.rows(0, vec![named(1, "Copy", flags), named(2, "Pin", ENABLED)], None, None, false, 1.);
         assert_eq!((stack.hovered(0), change.clear_hover), (hovered, hovered.is_none()));
     }
+}
+
+#[test]
+fn a_page_of_rows_added_below_keeps_the_selected_row() {
+    for names in [["", ""], ["Alex", "Alex"]] {
+        let mut stack = open(&[(names.map(|name| row(name, ENABLED)).to_vec(), None)]);
+        press(&mut stack, "down", "", 0.);
+        press(&mut stack, "down", "", 0.1);
+        assert_eq!(stack.selected(0), Some(1));
+        stack.rows(0, [names[0], names[1], "Maria"].map(|name| row(name, ENABLED)).to_vec(), None, None, false, 0.2);
+        assert_eq!(stack.selected(0), Some(1));
+    }
+}
+
+#[test]
+fn a_page_of_people_above_the_emoji_pack_row_keeps_the_selected_person() {
+    let list = |people: &[&str]| {
+        let mut rows: Vec<_> = people.iter().map(|&p| row(p, ENABLED)).collect();
+        rows.extend([row("", SEPARATOR), row("Pack", ENABLED)]);
+        rows
+    };
+    let mut stack = open(&[(list(&["Alex", "Alex"]), None)]);
+    press(&mut stack, "down", "", 0.);
+    press(&mut stack, "down", "", 0.);
+    assert_eq!(stack.selected(0), Some(1));
+    stack.rows(0, list(&["Alex", "Alex", "Maria"]), None, None, false, 0.1);
+    assert_eq!(stack.selected(0), Some(1));
 }

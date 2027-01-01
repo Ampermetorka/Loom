@@ -114,7 +114,24 @@ pub fn update(
         None => Some(row),
     };
     let next_child = child.and_then(moved);
-    let next_selection = selected.and_then(moved);
+    let next_selection = selected.and_then(|row| {
+        let old = previous.get(row)?;
+        if old.id.is_some() || old.source.is_some() || old.submenu || entries.len() == previous.len() {
+            return moved(row);
+        }
+        if entries.len() > previous.len() && entries[..=row] == previous[..=row] {
+            return Some(row);
+        }
+        let unique_leaf = |rows: &[Entry]| {
+            let mut matches = rows.iter().enumerate().filter(|(_, e)| {
+                e.id.is_none() && e.source.is_none() && !e.submenu && e.selectable && e.title == old.title
+            });
+            let (index, entry) = matches.next()?;
+            (entry.enabled && matches.next().is_none()).then_some(index)
+        };
+        unique_leaf(previous)?;
+        unique_leaf(entries)
+    });
     let invalid_child = child.is_some_and(|old| {
         let pair = previous
             .get(old)
