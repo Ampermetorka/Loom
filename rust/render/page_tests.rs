@@ -8414,3 +8414,42 @@ ZStack(alignment: .topLeading) { InfiniteProgress(nil, lineWidth: 8).color("#ff0
     assert!((start - 69.).abs() <= 3., "start {start}");
     assert!((length - 194.9).abs() <= 6., "length {length}");
 }
+
+#[test]
+fn a_changed_first_line_indent_redraws_a_text_that_keeps_its_frame() {
+    use loom_render::{runtime::{PageEvent, SlotId, StateInput}, software::paint_on_background};
+    let _guard = media::tests::exclusive();
+    crate::desktop::text::tests::install_bundled();
+    let options = loom_compiler::Options {
+        trust: loom_compiler::Trust::App, prelude: None, libraries: &loom_compiler::libraries::Libraries::standard(),
+        resolver: None, source_id: None, lints: false, pixels: false,
+    };
+    let source = r#"state indent = 0.0
+VStack { Text("alpha bravo gamma delta echo").firstLineIndent(indent).lineLimit(5).frame(width: 90, height: 100) }"#;
+    let bytes = loom_compiler::compile(source, &options).unwrap().document.encoded().unwrap();
+    let size = Size { width: 120., height: 120. };
+    let surface = PageSurface { viewport: size, ..Default::default() };
+    let draw = |values: &[f64]| {
+        let mut host = DesktopMeasurer::new(1.);
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+        with_glyphs(|glyphs| {
+            let mut native = NativePage::default();
+            let mut image = Vec::new();
+            for &value in values {
+                let events = [PageEvent::Set(SlotId(0), StateInput::Double(value))];
+                let snapshot = page.step(&events, &[], surface, &mut host).unwrap();
+                let prepared = native.shot_scene(&snapshot).unwrap();
+                let runtime = prepared.frame();
+                let commands = [Command::Layers(TableRange { start: 0, count: runtime.display.layers.len() as u32 })];
+                let list = DisplayList { commands: &commands, ..Default::default() };
+                let screen = Surface { width: 120., height: 120., scale: 1., effects: true };
+                image = paint_on_background(screen, list, runtime, glyphs, &DesktopPictures, None).unwrap().bgra().to_vec();
+            }
+            image
+        })
+    };
+    let (plain, indented) = (draw(&[0.]), draw(&[30.]));
+    assert!(plain != indented);
+    assert!(draw(&[0., 30.]) == indented);
+    assert!(draw(&[30., 0.]) == plain);
+}
