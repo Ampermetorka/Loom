@@ -872,9 +872,13 @@ pub(super) fn draw(
         let t = exact.unwrap_or(Affine::IDENTITY);
         let part = resources.hosted_part(layer.instance);
         let [x, y] = part.map_or_else(|| page.resources.presented_origin(), |part| part.origin);
+        let slot = match resources.layout() {
+            Some(layout) => loom_render::page_paint::PagePaint::media_geometry(layout, layer)?.0,
+            None => layer.frame,
+        };
         let origin = Affine {
-            tx: layer.frame.x + x,
-            ty: layer.frame.y + y,
+            tx: slot.x + x,
+            ty: slot.y + y,
             ..Affine::IDENTITY
         }
         .then(t);
@@ -886,7 +890,7 @@ pub(super) fn draw(
         let color = if part.is_some_and(|slice| slice.hides(loom_render::planes::BELOW)) { 0 } else { page.resources.background() };
         if color & 255 != 0 {
             batch.spend(1)?;
-            let quad = Quad { shape: BoxShape { frame: layer.frame, ..Default::default() }, color, ..Default::default() };
+            let quad = Quad { shape: BoxShape { frame: slot, ..Default::default() }, color, ..Default::default() };
             if let Some(t) = exact {
                 batch.exact_quad(quad, t, opacity)?;
             } else {
@@ -895,7 +899,7 @@ pub(super) fn draw(
         }
         let clips = !page.resources.layout().is_some_and(|layout| layout.overflows_viewport);
         if clips {
-            let [x, y, w, h] = placement(t.bounds(layer.frame));
+            let [x, y, w, h] = placement(t.bounds(slot));
             host::loom_clip_push(x, y, w, h);
         }
         batch.hosted_depth += 1;

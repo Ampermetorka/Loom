@@ -1209,6 +1209,25 @@ fn nothing_typed_after_a_press_on_an_inner_page_reaches_the_outer_one() {
 }
 
 #[test]
+fn an_inner_page_is_drawn_inside_the_padding_of_its_slot() {
+    let source = r#"Media("inner").fillWidth().fillHeight().padding(10)"#;
+    let bytes = loom_compiler::compile(r##"Rect().fill("#00ff00").fillWidth().fillHeight()"##, &Options {
+        trust: loom_compiler::Trust::App, prelude: None, libraries: &Libraries::standard(), resolver: None, source_id: None, lints: false, pixels: false,
+    }).unwrap().document.encoded().unwrap();
+    let (_, picture) = film(source, [100., 100.], |index, page| {
+        if index == 0 {
+            let environment = Environment::new(&[], &[]).unwrap();
+            let document = Within { bytes: &bytes, trust: Trust::App, state: &[], functions: &[], environment, passes_through: false };
+            page.embed("inner", document, Inner(Heard::default(), "inner")).unwrap();
+        }
+        index < 2
+    });
+    let is_inner = |x, y| picture.get_pixel(x, y).0 == [0, 255, 0, 255];
+    assert_eq!([(9, 50), (10, 50), (89, 50), (90, 50)].map(|(x, y)| is_inner(x, y)), [false, true, true, false]);
+    assert_eq!([(50, 9), (50, 10), (50, 89), (50, 90)].map(|(x, y)| is_inner(x, y)), [false, true, true, false]);
+}
+
+#[test]
 fn a_wheel_over_an_inner_page_scrolls_it_and_then_the_outer_one() {
     let source = r##"
         ScrollView {
