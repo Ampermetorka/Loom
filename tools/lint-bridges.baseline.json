@@ -51,7 +51,6 @@
     "loom_follow_samples",
     "loom_frames_deliver",
     "loom_frames_failed",
-    "loom_frames_never_key",
     "loom_frames_open_failed",
     "loom_frames_opened",
     "loom_frames_take_ask",

@@ -2903,6 +2903,10 @@ impl Drop for PageStand {
 
 const LOOP: &str = "4c4f4f4d0600060005656d6f6a6904746578740d6672616d65733a6b3a6c6f6f7001780723666630303030010201020000000000010300037d000601080005030504190003201200050500000000070000";
 
+fn never_key(page: u64, on: bool) {
+    loom_bridge::with_page_surface(page, |surface| surface.never_key = on).unwrap();
+}
+
 fn emoji_tick(stand: &mut PageStand, tick: u32) {
     display_tick(stand, 10. + f64::from(tick) / 90.);
 }
@@ -3036,10 +3040,10 @@ fn collecting_moving_rows_never_requests_a_second_placement() {
 
 #[test]
 fn newly_decoded_media_is_visible_on_the_very_next_refresh() {
-    use media::frame_pictures::{answer_frames, loom_frames_never_key};
+    use media::frame_pictures::answer_frames;
     let _guard = exclusive();
     let mut stand = PageStand::new(Page { document: LOOP, open: open_emoji, ..PAGE }, 1.);
-    loom_frames_never_key(SPINS.get().unwrap().0, true, false, false);
+    never_key(SPINS.get().unwrap().0, true);
     answer_frames(2, 10);
     stand.0.repaint();
     let before = stand.0.pixels();
@@ -3054,7 +3058,7 @@ fn newly_decoded_media_is_visible_on_the_very_next_refresh() {
     assert!(after != before);
     stand.0.repaint();
     assert!(stand.0.pixels() == after);
-    loom_frames_never_key(SPINS.get().unwrap().0, false, false, false);
+    never_key(SPINS.get().unwrap().0, false);
 }
 
 #[test]
@@ -3063,7 +3067,7 @@ fn a_cold_loop_takes_its_first_picture_on_the_next_turn_and_ignores_retired_answ
     let _guard = exclusive();
     let page = Page { document: LOOP, open: |doc, scale, flags| {
         let id = open_emoji(&doc.replace("6b3a6c6f6f70", "7a3a6c6f6f70"), scale, flags);
-        loom_frames_never_key(id, true, false, false);
+        never_key(id, true);
         id
     }, ..PAGE };
     let mut stand = PageStand::new(page, 1.);
@@ -3088,7 +3092,7 @@ fn a_cold_loop_takes_its_first_picture_on_the_next_turn_and_ignores_retired_answ
     assert!(before != green);
     stand.0.repaint();
     assert!(stand.0.pixels() == green);
-    loom_frames_never_key(SPINS.get().unwrap().0, false, false, false);
+    never_key(SPINS.get().unwrap().0, false);
     drop(stand);
     loom_host_drawing();
     loom_frames_failed(ask.request);
@@ -3108,7 +3112,7 @@ fn first_picture_of_a_one_shot(document: &'static str, pages: u32) {
     let _guard = exclusive();
     let page = Page { document, open: |doc, scale, flags| {
         let id = open_words(doc, scale, flags);
-        loom_frames_never_key(id, true, false, false);
+        never_key(id, true);
         id
     }, ..PAGE };
     let mut stand = PageStand::new(page, 1.);
@@ -3133,7 +3137,7 @@ fn first_picture_of_a_one_shot(document: &'static str, pages: u32) {
     assert!(before != green);
     stand.0.repaint();
     assert!(stand.0.pixels() == green);
-    loom_frames_never_key(SPINS.get().unwrap().0, false, false, false);
+    never_key(SPINS.get().unwrap().0, false);
 }
 
 #[test]
@@ -3145,7 +3149,7 @@ fn a_waiting_sticker_that_cannot_play_alone_leaves_the_others_playing_without_th
         Media("frames:late:loop").frame(width: 16, height: 16).opacity(0.5)
     }"#, open: |doc, scale, flags| {
         let id = open_words(doc, scale, flags);
-        loom_frames_never_key(id, true, false, false);
+        never_key(id, true);
         id
     }, ..PAGE };
     let mut stand = PageStand::new(page, 1.);
@@ -3176,13 +3180,13 @@ fn a_waiting_sticker_that_cannot_play_alone_leaves_the_others_playing_without_th
     }).count();
     assert!(changed > 0);
     assert_eq!(stand.0.painted().0, start.0);
-    loom_frames_never_key(SPINS.get().unwrap().0, false, false, false);
+    never_key(SPINS.get().unwrap().0, false);
 }
 
 #[test]
 fn decoded_batches_reach_the_fling_without_reentering_the_page() {
     use loom_render::{motion::Edges, presentation::{FlingCurve, Motion}};
-    use media::frame_pictures::{loom_frames_take_ask, loom_frames_deliver, loom_frames_opened, loom_frames_never_key};
+    use media::frame_pictures::{loom_frames_take_ask, loom_frames_deliver, loom_frames_opened};
     let _guard = exclusive();
     let edges = Edges { furthest: 300., length: 90., bounces_at_start: false, bounces_at_end: false };
     let motion = Motion::fling(10., 0., 105., edges, 1., FlingCurve::Exponential).unwrap();
@@ -3212,7 +3216,7 @@ fn decoded_batches_reach_the_fling_without_reentering_the_page() {
         let page = Page { document: key, open: |key, scale, flags| {
             let mode = if matches!(key, "69" | "6a" | "6b" | "6c") { "6f6e6365" } else { "6c6f6f70" };
             let id = open_emoji(&LOOP.replace("6b3a6c6f6f70", &format!("{key}3a{mode}")), scale, flags);
-            loom_frames_never_key(id, true, false, false);
+            never_key(id, true);
             id
         }, is_dark, at: [0., 20., 1., 1.], ..PAGE };
         let mut stand = PageStand::new(page, 1.);
@@ -3253,7 +3257,7 @@ fn decoded_batches_reach_the_fling_without_reentering_the_page() {
         assert_eq!(ADVANCED.get(), builds);
         if slow { assert!(deliveries >= 5); } else { assert_eq!(deliveries, 8); }
         assert_eq!(scroll_sample(7), Some(motion.sample(time(100))));
-        loom_frames_never_key(SPINS.get().unwrap().0, false, false, false);
+        never_key(SPINS.get().unwrap().0, false);
         drop(stand);
         let mut whole = prepare(reference, dark, slow);
         for (tick, actual) in (1..=100).zip(frames) {
@@ -3264,14 +3268,14 @@ fn decoded_batches_reach_the_fling_without_reentering_the_page() {
             let differs = actual.iter().zip(whole.0.pixels()).filter(|(a, b)| **a != *b).count();
             assert_eq!(differs, 0, "tick {tick}, reference {reference}");
         }
-        loom_frames_never_key(SPINS.get().unwrap().0, false, false, false);
+        never_key(SPINS.get().unwrap().0, false);
     }
 }
 
 #[test]
 fn three_copies_of_one_emoji_in_a_fling_turn_together_without_advancing_the_page() {
     use loom_render::{motion::Edges, presentation::{FlingCurve, Motion}};
-    use media::frame_pictures::{answer_frames, loom_frames_never_key};
+    use media::frame_pictures::answer_frames;
     let _guard = exclusive();
     let edges = Edges { furthest: 300., length: 90., bounces_at_start: false, bounces_at_end: false };
     let motion = Motion::fling(10., 0., 105., edges, 1., FlingCurve::Exponential).unwrap();
@@ -3291,7 +3295,7 @@ fn three_copies_of_one_emoji_in_a_fling_turn_together_without_advancing_the_page
             at: [0., 20., 1., 1.], is_dark, ..PAGE
         };
         let mut stand = PageStand::new(page, 1.);
-        loom_frames_never_key(SPINS.get().unwrap().0, true, false, false);
+        never_key(SPINS.get().unwrap().0, true);
         stand.0.repaint();
         for _ in 0..3 {
             answer_frames(2, 10);
@@ -3317,7 +3321,7 @@ fn three_copies_of_one_emoji_in_a_fling_turn_together_without_advancing_the_page
         assert_eq!(stand.0.painted(), (start.0, start.1 + 100));
         assert_eq!(ADVANCED.get(), pages);
         assert!(frames[0] != frames[99]);
-        loom_frames_never_key(SPINS.get().unwrap().0, false, false, false);
+        never_key(SPINS.get().unwrap().0, false);
         drop(stand);
         let mut whole = prepare(dark, true);
         for (tick, actual) in (1..=100).zip(frames) {
@@ -3328,14 +3332,14 @@ fn three_copies_of_one_emoji_in_a_fling_turn_together_without_advancing_the_page
             let differs = actual.iter().zip(expected).filter(|(a, b)| **a != *b).count();
             assert_eq!(differs, 0, "tick {tick}, dark {dark}");
         }
-        loom_frames_never_key(SPINS.get().unwrap().0, false, false, false);
+        never_key(SPINS.get().unwrap().0, false);
     }
 }
 
 #[test]
 fn a_finite_picture_in_a_fling_matches_a_fresh_page_on_every_display_tick() {
     use loom_render::{motion::Edges, presentation::{FlingCurve, Motion}};
-    use media::frame_pictures::{answer_frames, loom_frames_never_key};
+    use media::frame_pictures::answer_frames;
     let _guard = exclusive();
     let edges = Edges { furthest: 300., length: 90., bounces_at_start: false, bounces_at_end: false };
     let motion = Motion::fling(10., 0., 105., edges, 1., FlingCurve::Exponential).unwrap();
@@ -3346,7 +3350,7 @@ fn a_finite_picture_in_a_fling_matches_a_fresh_page_on_every_display_tick() {
             at: [0., 20., 1., 1.], is_dark, ..PAGE
         };
         let mut stand = PageStand::new(page, 1.);
-        loom_frames_never_key(SPINS.get().unwrap().0, true, false, false);
+        never_key(SPINS.get().unwrap().0, true);
         stand.0.repaint();
         for _ in 0..3 {
             answer_frames(60, 30);
@@ -3369,7 +3373,7 @@ fn a_finite_picture_in_a_fling_matches_a_fresh_page_on_every_display_tick() {
         }
         assert_eq!(stand.0.painted(), (start.0, start.1 + 100));
         assert!(frames[0] != frames[99]);
-        loom_frames_never_key(SPINS.get().unwrap().0, false, false, false);
+        never_key(SPINS.get().unwrap().0, false);
         drop(stand);
         let mut whole = prepare(dark);
         for (tick, actual) in (1..=100).zip(frames) {
@@ -3380,13 +3384,13 @@ fn a_finite_picture_in_a_fling_matches_a_fresh_page_on_every_display_tick() {
             let differs = actual.iter().zip(expected).filter(|(a, b)| **a != *b).count();
             assert_eq!(differs, 0, "tick {tick}, dark {dark}");
         }
-        loom_frames_never_key(SPINS.get().unwrap().0, false, false, false);
+        never_key(SPINS.get().unwrap().0, false);
     }
 }
 
 fn emoji_page() -> PageStand {
     let mut stand = PageStand::new(Page { document: LOOP, open: open_emoji, ..PAGE }, 1.);
-    media::frame_pictures::loom_frames_never_key(SPINS.get().unwrap().0, true, false, false);
+    never_key(SPINS.get().unwrap().0, true);
     stand.0.repaint();
     for _ in 0..3 {
         media::frame_pictures::answer_two_frames();
@@ -3404,7 +3408,7 @@ fn an_offscreen_page_with_an_animated_emoji_leaves_the_window_asleep() {
     stand.0.repaint();
     let start = stand.0.painted();
     for tick in 1..=90 { emoji_tick(&mut stand, tick); }
-    media::frame_pictures::loom_frames_never_key(SPINS.get().unwrap().0, false, false, false);
+    never_key(SPINS.get().unwrap().0, false);
     assert_eq!(stand.0.painted(), start);
 }
 
@@ -3419,7 +3423,7 @@ fn an_emoji_that_only_its_page_can_draw_wakes_the_page_once_for_every_frame() {
         display_tick(&mut stand, 10.002 + f64::from(tick) / 90.);
         if tick % 9 == 5 { looks.push(stand.0.pixels()); }
     }
-    media::frame_pictures::loom_frames_never_key(SPINS.get().unwrap().0, false, false, false);
+    never_key(SPINS.get().unwrap().0, false);
     let staged = stand.0.painted().0 - start;
     assert!(looks.windows(2).filter(|pair| pair[0] != pair[1]).count() >= 9);
     assert!((9..=11).contains(&staged), "{staged}");
@@ -3439,7 +3443,7 @@ fn a_resident_emoji_loop_repaints_only_its_picture() {
             changed = before.chunks_exact(4).zip(after.chunks_exact(4)).filter(|(old, new)| old != new).count();
         }
     }
-    media::frame_pictures::loom_frames_never_key(SPINS.get().unwrap().0, false, false, false);
+    never_key(SPINS.get().unwrap().0, false);
     assert!((1..=400).contains(&changed), "{changed} pixels, {:?} to {:?}", start, stand.0.painted());
     assert_eq!(stand.0.painted(), (start.0, start.1 + 10));
 }
@@ -3478,7 +3482,7 @@ fn play_hosted_at(list: &str, frames: u32, rate: u32, check: impl FnOnce(&mut St
         let config = super::tests::page_config(1., 0, &[]);
         let page = loom_bridge::loom_page_open(document.as_ptr(), document.len(), 2, config.as_ptr(), config.len());
         assert_eq!(page.state, 0, "{source}");
-        media::frame_pictures::loom_frames_never_key(page.id, true, false, false);
+        never_key(page.id, true);
         page.id
     });
     HOSTED.set(pages);
@@ -3490,7 +3494,7 @@ fn play_hosted_at(list: &str, frames: u32, rate: u32, check: impl FnOnce(&mut St
     check(&mut stand);
     drop(stand);
     for page in HOSTED.take() {
-        media::frame_pictures::loom_frames_never_key(page, false, false, false);
+        never_key(page, false);
         assert!(loom_bridge::loom_bridge_free(page));
     }
 }
@@ -4005,7 +4009,7 @@ fn a_fling_that_takes_an_emoji_out_of_view_leaves_no_clock() {
     assert!(scroll_sample(7).is_some_and(|sample| sample.finished && sample.position > 30.));
     assert_eq!(paints_in_a_second(&mut stand.0, 181), (0, 0));
     assert_eq!((next_turn(), next_look()), (None, None));
-    media::frame_pictures::loom_frames_never_key(SPINS.get().unwrap().0, false, false, false);
+    never_key(SPINS.get().unwrap().0, false);
 }
 
 #[test]
@@ -4029,7 +4033,7 @@ fn a_fling_next_to_an_emoji_keeps_both_clocks_on_the_screen() {
             colors.push(image.chunks_exact(4).filter(|p| p[1] == 255 && p[0] == 0 && p[2] == 0).count());
         }
     }
-    media::frame_pictures::loom_frames_never_key(SPINS.get().unwrap().0, false, false, false);
+    never_key(SPINS.get().unwrap().0, false);
     assert!(colors.windows(2).all(|pair| pair[0] != pair[1]), "{colors:?}");
     assert_eq!(stand.0.painted().0, start.0);
 }

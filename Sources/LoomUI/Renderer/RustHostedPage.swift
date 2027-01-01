@@ -116,12 +116,6 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     }
 
     func update(palette: Palette, theme: Int, type: Typesetter, names: (version: UInt64, list: Value)?, hostText: (String) -> HostedText?, size: CGSize, scale: Double, time: Double, flags: Int, insets: (top: CGFloat, bottom: CGFloat)?, pause: Value = .null) -> Bool {
-        defer {
-            if let page {
-                loom_frames_never_key(page.id, (runtime.delegate as? Screen)?.hostingView?.window?.canBecomeKey == false,
-                                      LoomFrames.source?.providesOutlines == true, flags & 4 != 0)
-            }
-        }
         let forward = time >= now
         now = time
         guard let handle = runtime.handle, handle.id == generation else { return false }
@@ -876,7 +870,8 @@ extension Screen {
         if runtime.hasGeometryBindings, session.awaitsRows { session.buildMoreRows() }
         hostedPage = held
         held.rowRules = .init(fades: session.hostRules.fadesOffscreenMoves, suppressesMotion: session.hostRules.suppressesRowMotion, isRigid: session.hostRules.rigidRows, backdrop: session.hostRules.moveBackdrop)
-        let flags = rustFlags | LoomView.buttonFeedbackFlags | 4096 | 16777216 | (hostingView?.overlayEffects == nil ? 4194304 : 0) | (pointerCursor == nil ? 0 : 8388608) | (parent?.painter.isStage == true && hostingView?.masksToBounds == false ? 524288 : 0) | (document.meta["tabGroup"] == nil ? 0 : (GlassSetting.active == .gpui && TabGroup.lensEnabled() ? 0 : 2048) | (stillsTabs == reducesMotion ? 0 : 131072)) | 16 | (painter.keyWindow() ? 0 : 64) | (painter.isActive() ? 512 : 0) | (painter.nativeControls.contains(.textField) ? 128 : 0)
+        let frames = (hostingView?.window?.canBecomeKey == false ? 1 << 27 : 0) | (LoomFrames.source?.providesOutlines == true ? 1 << 28 : 0)
+        let flags = rustFlags | frames | LoomView.buttonFeedbackFlags | 4096 | 16777216 | (hostingView?.overlayEffects == nil ? 4194304 : 0) | (pointerCursor == nil ? 0 : 8388608) | (parent?.painter.isStage == true && hostingView?.masksToBounds == false ? 524288 : 0) | (document.meta["tabGroup"] == nil ? 0 : (GlassSetting.active == .gpui && TabGroup.lensEnabled() ? 0 : 2048) | (stillsTabs == reducesMotion ? 0 : 131072)) | 16 | (painter.keyWindow() ? 0 : 64) | (painter.isActive() ? 512 : 0) | (painter.nativeControls.contains(.textField) ? 128 : 0)
         let insets = hostingView?.scrollInsets ?? fittedList.map { (top: $0.contentInsetTop, bottom: $0.contentInsetBottom) }
         let step = { held.update(palette: self.theme, theme: self.themeIdentity, type: self.type, names: self.hostingView?.registeredTextNames, hostText: { self.rustHostText($0) }, size: size, scale: scale, time: time, flags: flags, insets: insets, pause: self.hostLoopPause) }
         func failure(_ operation: String) -> String { "prepare surface \(operation) \(runtime.failure as? LoomPageFailure ?? .unavailable)" }

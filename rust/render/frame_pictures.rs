@@ -5,7 +5,7 @@ use safer_ffi::prelude::*;
 use std::{
     borrow::Cow,
     cell::{Cell, RefCell},
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{HashSet, VecDeque},
     sync::atomic::{AtomicU64, Ordering},
 };
 
@@ -33,7 +33,6 @@ thread_local! {
     static STORE: RefCell<FrameStore<Picture>> = RefCell::default();
     static ARRIVED: Cell<u64> = const { Cell::new(0) };
     static FORGOTTEN: Cell<u64> = const { Cell::new(0) };
-    static OPTIONS: RefCell<HashMap<u64, u8>> = RefCell::default();
     static OUTLINES: RefCell<VecDeque<(LoomFrameAsk, String)>> = const { RefCell::new(VecDeque::new()) };
     static REFUSED: RefCell<HashSet<String>> = RefCell::default();
 }
@@ -199,20 +198,10 @@ pub fn close(owner: u64) {
     let _ = STORE.try_with(|store| store.try_borrow_mut().map(|mut store| store.close(owner)));
 }
 
-#[ffi_export]
-pub fn loom_frames_never_key(page: u64, never_key: bool, outlines: bool, reduced: bool) {
-    let flags = u8::from(never_key) | u8::from(outlines) << 1 | u8::from(reduced) << 2;
-    OPTIONS.with_borrow_mut(|pages| {
-        if flags == 0 {
-            pages.remove(&page);
-        } else if pages.insert(page, flags).is_none() {
-            pages.retain(|&known, _| known == page || loom_bridge::is_kept(known));
-        }
-    });
-}
-
 pub fn options(page: u64) -> u8 {
-    OPTIONS.with_borrow(|pages| pages.get(&page).copied().unwrap_or_default())
+    loom_bridge::with_page_surface(page, |surface| {
+        u8::from(surface.never_key) | u8::from(surface.gives_outlines) << 1 | u8::from(surface.reduces_motion) << 2
+    }).unwrap_or_default()
 }
 
 pub(crate) fn is_opening(owner: u64, element: u64) -> bool {

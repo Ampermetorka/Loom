@@ -407,6 +407,8 @@ fn surface(value: Input<'_>) -> Option<Surface> {
         behind: flags & (1 << 26) != 0,
         app_active: flags & 512 != 0,
         app_pointer: flags & 8388608 != 0,
+        never_key: flags & (1 << 27) != 0,
+        gives_outlines: flags & (1 << 28) != 0,
         draws_below: match list(value)?.get(15) {
             None => 0.,
             Some(&height) => number(height)?,
@@ -3011,6 +3013,12 @@ fn host_clock(live: &mut LivePage, host_time: f64) -> f64 {
         live.shown = (now, host_time);
     }
     live.shown.1 - now
+}
+
+pub fn with_page_surface<T>(id: u64, work: impl FnOnce(&mut Surface) -> T) -> Option<T> {
+    let handle = find::<PageHandle>(id)?;
+    let mut guard = handle.try_lock().ok()?;
+    Some(work(&mut guard.as_mut()?.surface))
 }
 
 pub fn page_shown(id: u64, host_time: f64) {

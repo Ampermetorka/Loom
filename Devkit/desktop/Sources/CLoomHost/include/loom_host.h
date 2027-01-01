@@ -1118,7 +1118,6 @@ void loom_frames_opened(LoomPixels key, uint32_t width, uint32_t height, uint32_
 void loom_frames_open_failed(LoomPixels key);
 bool loom_frames_deliver(LoomFrameAsk ask, uint32_t row_bytes, LoomPixels bytes);
 void loom_frames_failed(uint64_t request);
-void loom_frames_never_key(uint64_t page, bool never_key, bool outlines, bool reduced);
 static inline LoomFrameAsk loom_frames_ask_into(uint8_t *_Nonnull data, size_t length) {
     return loom_frames_take_ask((LoomFrameKeyBuffer){data, length});
 }

@@ -64,6 +64,8 @@ pub struct Surface {
     pub behind: bool,
     pub app_active: bool,
     pub app_pointer: bool,
+    pub never_key: bool,
+    pub gives_outlines: bool,
     pub draws_below: f64,
     pub renders_frames: bool,
     pub draws_named_effects: bool,
