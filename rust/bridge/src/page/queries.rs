@@ -2960,6 +2960,19 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 | (u8::from(step.first) << 4);
             w.byte(bits)?;
         }
+        [Input::Text("stripTurn"), x, y, scroll, distance, Input::Int(phase), Input::Int(momentum), dx, dy, Input::Bool(precise), Input::Bool(replayed)] => {
+            use loom_runtime::controls::{segments_wheel::WheelEvent, swipe_wheel::EventPhase};
+            let event = WheelEvent {
+                token: 1,
+                phase: EventPhase(phase as u64),
+                momentum: EventPhase(momentum as u64),
+                delta: Point { x: number(dx)?, y: number(dy)? },
+                shift: false,
+            };
+            let turn = page.route_strip_wheel(Point { x: number(x)?, y: number(y)? }, slide(scroll, distance)?, event, precise, replayed).ok()?;
+            w.byte(u8::from(turn.hold) | (u8::from(turn.clear) << 1) | (u8::from(turn.release) << 2) | (u8::from(turn.reset) << 3))?;
+            if let Some(target) = turn.target { w.u32(target)?; }
+        }
         [Input::Text("scrollInstance"), name] => {
             let at = page.scroll_instance(match name {
                 Input::Null => None,
@@ -7413,6 +7426,63 @@ fn physics_budget_and_scroll_enqueue_round_trip_through_observe() {
     assert_eq!(query(id, &[Input::Text("scrollEnqueue"), Input::Text("feed"), Input::Int(2), Input::Text(""), Input::Double(80.), Input::Bool(false), Input::Double(f64::NAN), Input::Bool(true)]), Some(Vec::new()));
     assert_eq!(query(id, &[Input::Text("scrollEnqueue"), Input::Text("target"), Input::Int(6), Input::Text("first"), Input::Double(0.), Input::Bool(false), Input::Double(f64::NAN), Input::Bool(true)]), Some(Vec::new()));
     assert_eq!(query(id, &[Input::Text("scrollEnqueue"), Input::Text("feed"), Input::Int(99), Input::Text(""), Input::Double(0.), Input::Bool(false), Input::Double(f64::NAN), Input::Bool(true)]), None);
+    assert!(crate::free(id));
+}
+
+#[cfg(test)]
+const HOLD: u8 = 1;
+#[cfg(test)]
+const CLEAR: u8 = 2;
+#[cfg(test)]
+const RELEASE: u8 = 4;
+#[cfg(test)]
+const RESET: u8 = 8;
+
+#[cfg(test)]
+fn strip_turn(id: u64, phase: i64, momentum: i64, delta: (f64, f64), replayed: bool) -> (u8, bool) {
+    let reply = query(id, &[
+        Input::Text("stripTurn"), Input::Double(210.), Input::Double(350.), Input::Null, Input::Double(0.),
+        Input::Int(phase), Input::Int(momentum), Input::Double(delta.0), Input::Double(delta.1), Input::Bool(true), Input::Bool(replayed),
+    ]).unwrap();
+    (reply[0], reply.len() == 5)
+}
+
+#[cfg(test)]
+fn strip_page(modifiers: &str) -> u64 {
+    super::motion_tests::test_page(&format!(
+        r#"ScrollView(.horizontal) {{ Rect().frame(width: 2000, height: 700) }}{modifiers}.id("strip").frame(width: 100, height: 700)"#
+    ))
+}
+
+#[test]
+fn undecided_strip_turns_release_the_native_events_on_a_vertical_move() {
+    let id = strip_page(".stripWheel()");
+    assert_eq!(strip_turn(id, 1, 0, (0., 0.), false), (HOLD | CLEAR | RESET, true));
+    assert_eq!(strip_turn(id, 4, 0, (0., 0.), false), (HOLD, true));
+    assert_eq!(strip_turn(id, 4, 0, (0., 9.), false), (CLEAR | RELEASE | RESET, false));
+    assert_eq!(strip_turn(id, 4, 0, (30., 0.), false), (CLEAR, false));
+    assert_eq!(strip_turn(id, 1, 0, (30., 0.), false), (CLEAR | RESET, true));
+    assert_eq!(strip_turn(id, 4, 0, (0., 30.), false), (CLEAR, true));
+    assert_eq!(query(id, &[Input::Text("stripTurn"), Input::Text("bad")]), None);
+    assert!(crate::free(id));
+}
+
+#[test]
+fn segment_wheel_replay_does_not_buffer_the_trackpad_again_in_a_strip() {
+    let id = strip_page(".stripWheel()");
+    assert_eq!(strip_turn(id, 1, 0, (0., 0.), true), (CLEAR | RESET, false));
+    assert_eq!(strip_turn(id, 4, 0, (0., -1.), true), (CLEAR, false));
+    assert_eq!(strip_turn(id, 4, 0, (0., -4.), false), (CLEAR, false));
+    assert_eq!(strip_turn(id, 1, 0, (0., 0.), false), (HOLD | CLEAR | RESET, true));
+    assert!(crate::free(id));
+}
+
+#[test]
+fn a_plain_strip_takes_a_vertical_gesture_and_its_momentum() {
+    let id = strip_page("");
+    assert_eq!(strip_turn(id, 1, 0, (0., 9.), true), (CLEAR | RESET, true));
+    assert_eq!(strip_turn(id, 8, 0, (0., 0.), false), (CLEAR, true));
+    assert_eq!(strip_turn(id, 0, 4, (0., 9.), false), (CLEAR, true));
     assert!(crate::free(id));
 }
 

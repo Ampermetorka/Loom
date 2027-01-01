@@ -560,6 +560,26 @@ pub(crate) fn elastic_policy(values: Values<'_>, value: Value) -> Result<(bool, 
     })
 }
 
+pub(crate) fn strip_policy(session: &Session<'_>, instance: u32, pager: bool) -> Result<super::stretch::Policy> {
+    let values = session.values();
+    let item = session.instances().get(instance as usize).ok_or(Error::InvalidReference)?;
+    let mut policy = super::stretch::Policy { pager, ..Default::default() };
+    for p in item.properties.slice(session.properties()).ok_or(Error::InvalidReference)? {
+        match p.key {
+            225 => (policy.elastic_start, policy.elastic_end) = elastic_policy(values, p.value)?,
+            227 => read_strip_wheel(values, p.value, &mut policy)?,
+            _ => {}
+        }
+    }
+    Ok(policy)
+}
+
+fn read_strip_wheel(values: Values<'_>, value: Value, policy: &mut super::stretch::Policy) -> Result<()> {
+    policy.horizontal_only = values.truth(value)?;
+    policy.passes_wheel = matches!(value, Value::String(id) if values.string(id)? == "pass");
+    Ok(())
+}
+
 pub(crate) fn scroll_position(tree: &Tree, e: u32) -> (ScrollPosition, Point, [f64; 2]) {
     let frame = tree.n(e).frame;
     let horizontal = tree.n(e).kind == Element::HScroll;
@@ -868,11 +888,7 @@ fn read_properties_iter<'a>(
                 target.scroll_policy.elastic_end = end;
             }
             226 => node.hit_through = values.truth(v)?,
-            227 => {
-                target.scroll_policy.horizontal_only = values.truth(v)?;
-                target.scroll_policy.passes_wheel =
-                    matches!(v,Value::String(id) if values.string(id)?=="pass");
-            }
+            227 => read_strip_wheel(values, v, &mut target.scroll_policy)?,
             232 => target.on_magnify = p.action,
             233 => target.on_rotate = p.action,
             234 => target.on_press = p.action,

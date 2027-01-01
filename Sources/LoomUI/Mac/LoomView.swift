@@ -160,11 +160,11 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
     public var nativeParagraphText: LoomCoreTextBackend.Label?
     var usesNativeParagraphTextInteraction: Bool { nativeParagraphText != nil }
     public var pointerCursor: ((CGPoint) -> NSCursor?)?
-    private var stripWheel = LoomStripWheel<NSEvent>()
+    private var replayingWheel: NSEvent?
     var stripStretch = LoomScrollStretch()
     weak var stretchedStrip: Element?
     var stopStripFrames: (() -> Void)?
-    var bufferedStripEvents: [NSEvent] { stripWheel.buffered }
+    private(set) var bufferedStripEvents: [NSEvent] = []
     var releasedStripEvents: [NSEvent] = []
     var tooltipNodes: Set<Int32>?
     var hasTooltips: Bool { tooltipNodes != nil }
@@ -2817,7 +2817,7 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
     }
 
     private func segmentsScrollWheel(_ event: NSEvent, at p: CGPoint) -> Bool {
-        if event === stripWheel.replaying { return true }
+        if event === replayingWheel { return true }
         guard let page = rustPage, page.isLive else { return false }
         let step = page.segmentsWheel(event, at: projectedPoint(fromView: p))
         let earlier = step.release ? page.heldSegmentEvents : []
@@ -2825,15 +2825,23 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
         if step.hold { page.heldSegmentEvents.append(event) }
         for earlierEvent in earlier {
             guard rustPage === page, page.isLive, page.segmentHost != nil else { break }
-            stripWheel.replaying = earlierEvent
+            replayingWheel = earlierEvent
             scrollWheelPastSegments(earlierEvent, at: p)
-            stripWheel.replaying = nil
+            replayingWheel = nil
         }
         return step.consumed
     }
 
+    private func strip(taking event: NSEvent, at p: CGPoint) -> Element? {
+        guard runtime.document.has(.hscroll), let page = rustPage, page.isLive, let turn = page.stripTurn(event, at: p, replayed: event === replayingWheel) else { return nil }
+        if turn.reset { releasedStripEvents = turn.release ? bufferedStripEvents : [] }
+        if turn.clear { bufferedStripEvents.removeAll() }
+        if turn.hold { bufferedStripEvents.append(event) }
+        return turn.strip
+    }
+
     private func scrollWheelPastSegments(_ event: NSEvent, at p: CGPoint) {
-        if let strip = stripWheel.target(of: event, releasing: &releasedStripEvents, strip: { horizontalScroll(at: p) }) {
+        if let strip = strip(taking: event, at: p) {
             guard shouldScroll?(event) ?? true, !stretchStrip(strip, with: event) else { return }
             let previous = strip.scrollPosition
             scroll(strip, byX: LoomLayerScrolling.wheelDistance(event, strip: strip))
@@ -3042,11 +3050,6 @@ public final class LoomView: LoomPageHostView, LoomRuntimeDelegate, NSTextFieldD
     var spokenRowName: String {
         guard trust == .app, let policy = accessibilityRowProxyPolicy?(), let model = policy.model else { return "" }
         return policy.includes || [heldVirtualAccessibilityRowProxy, heldVisibleAccessibilityRowProxy].contains { $0?.matchesRowProxyModel(model, id: policy.id) == true } ? policy.id : ""
-    }
-
-    func horizontalScroll(at p: CGPoint) -> Element? {
-        guard runtime.document.has(.hscroll), let page = rustPage, page.isLive else { return nil }
-        return page.wheelHit(p, horizontal: true, bouncing: false)
     }
 
     public func scroll(_ e: Element, byX dx: CGFloat) {

@@ -1486,6 +1486,13 @@ final class LoomRustPage: LoomRustSessionHost, LoomPageRows, LoomInputPage, Loom
         if bits & 2 != 0 { surface = nil; sync(.scroll); flushPendingSync() }
         return (consumed, bits & 4 != 0, bits & 8 != 0, bits & 16 != 0)
     }
+    func stripTurn(_ event: NSEvent, at p: CGPoint, replayed: Bool) -> (strip: Element?, hold: Bool, clear: Bool, release: Bool, reset: Bool)? {
+        guard !places.isEmpty, var reply = observe([.string("stripTurn"), .double(p.x), .double(p.y)] + slideArgs + [
+            .int(Int(bitPattern: event.phase.rawValue)), .int(Int(bitPattern: event.momentumPhase.rawValue)),
+            .double(event.scrollingDeltaX), .double(event.scrollingDeltaY), .bool(event.hasPreciseScrollingDeltas), .bool(replayed)
+        ]), let bits = reply.byte() else { return nil }
+        return (reply.count().flatMap(scrollElement), bits & 1 != 0, bits & 2 != 0, bits & 4 != 0, bits & 8 != 0)
+    }
     private struct LentRow { weak var row: Element?; var ordinal: Int? }
     private lazy var retiredSpoken = NSHashTable<Element>(options: [.weakMemory, .objectPointerPersonality])
     private var lentRows: [UInt64: LentRow] = [:], recentRows: [Element] = [], sweepAt = 32

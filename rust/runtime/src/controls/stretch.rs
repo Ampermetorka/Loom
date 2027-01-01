@@ -198,6 +198,15 @@ pub struct StripWheel {
     buffered: Vec<u64>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StripTurn {
+    pub target: Option<u32>,
+    pub hold: bool,
+    pub clear: bool,
+    pub release: bool,
+    pub reset: bool,
+}
+
 fn horizontal(delta: Point) -> bool {
     delta.x.abs() > delta.y.abs()
 }

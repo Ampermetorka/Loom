@@ -4,13 +4,9 @@
 
 
 typedef struct { double limit, length; bool top, bottom; } LoomScrollEdges;
-typedef struct { double x, y, offset, limit; uint64_t phase, momentum; bool precise, replayed, present, rendered, horizontal, passes, rtl, pager; } LoomTurnInput;
-typedef struct { LoomBridgeAnswer state; bool target, keep, clear, hold, release, reset, latched; } LoomTurnStep;
 typedef struct { int64_t selected, count; double offset, width; bool disabled, rtl; } LoomPagingFrame;
 typedef struct { LoomBridgeAnswer state; double delta; int64_t target; uint8_t kind; bool consumed, active; } LoomPagingStep;
 LoomPagingStep loom_paging_handle(uint64_t id, bool copy, uint64_t phase, uint64_t momentum, double dx, double dy, double time, bool inverted, uint8_t answer, LoomPagingFrame frame);
-
-LoomTurnStep loom_horizontal_turn(uint64_t id, LoomTurnInput event);
 
 typedef struct { LoomScrollEdges track; double offset, delta, scale, now, timestamp; uint64_t phase; uint8_t action; } LoomStretchTick;
 typedef struct { LoomBridgeAnswer state; double offset; bool settling; } LoomStretchStep;

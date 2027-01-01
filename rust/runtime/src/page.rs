@@ -13,6 +13,7 @@ use crate::{
         hover::{CursorName, cursor_kind},
         page::ControlPage,
         segments_wheel::{Route as SegmentRoute, SegmentStep, SegmentsWheel, WheelEvent},
+        stretch::{Strip, StripTurn, StripWheel},
     },
     display::{Display, Exits, FoundMark, Grid, Sign},
     document::decode,
@@ -299,6 +300,7 @@ pub struct Page<'doc> {
     pager_turns: Vec<Turn>,
     hosted_pagers: Vec<pager_wheel::HostedDrag>,
     segment_wheel: Option<Box<SegmentsWheel>>,
+    strip_wheel: StripWheel,
     navigation: navigation::Navigations,
     host_focus: Option<InstanceId>,
     follows_pointer: bool,
@@ -730,6 +732,7 @@ impl<'doc> Page<'doc> {
             pager_turns: Vec::new(),
             hosted_pagers: Vec::new(),
             segment_wheel: None,
+            strip_wheel: StripWheel::default(),
             navigation: Default::default(),
             host_focus: None,
             follows_pointer: false,
@@ -3556,6 +3559,40 @@ impl<'doc> Page<'doc> {
             release,
             first,
         })
+    }
+
+    pub fn route_strip_wheel(&mut self, point: Point, slide: Option<Scroll>, event: WheelEvent, precise: bool, replayed: bool) -> Result<StripTurn> {
+        let mut wheel = std::mem::take(&mut self.strip_wheel);
+        let hit = if wheel.needs_target(event.phase, event.momentum) {
+            self.wheel_hit(Some(point), true, false, slide)?
+        } else {
+            None
+        };
+        let layout = &self.layout;
+        let read = |id| {
+            let strip = Self::strip(&self.session, layout, layout.live(id)?)?;
+            (!(replayed && strip.horizontal_only)).then_some(strip)
+        };
+        let hit = hit.and_then(|at| layout.element(at as usize)).map(|e| layout.identity(e)).filter(|&id| read(id).is_some());
+        let mut earlier = Vec::new();
+        let target = wheel.route(event, precise, &mut earlier, || hit, read);
+        let hold = target.is_some() && !wheel.buffered().is_empty();
+        let turn = StripTurn {
+            target: target.and_then(|id| layout.instance(layout.live(id)?)),
+            hold,
+            clear: wheel.buffered().is_empty() || hold && wheel.buffered().len() == 1,
+            release: !earlier.is_empty(),
+            reset: StripWheel::starts(event.phase) || !earlier.is_empty(),
+        };
+        self.strip_wheel = wheel;
+        Ok(turn)
+    }
+
+    fn strip(session: &Session<'_>, layout: &PageLayout, e: u32) -> Option<Strip> {
+        let tree = &layout.layout.tree;
+        let (position, _, _) = crate::controls::page::scroll_position(tree, e);
+        let policy = crate::controls::page::strip_policy(session, layout.instance(e)?, tree.is_pager(e)).ok()?;
+        Some(policy.strip(position, tree.n(e).has(crate::layout::tree::bit::RTL)))
     }
 
     fn turn_segment_wheel(&mut self, id: u64, x: f64, y: f64, shift: bool) -> Option<bool> {
