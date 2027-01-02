@@ -1298,10 +1298,12 @@ impl Data<'_> {
         }
         let name_end = self.units.name_end(range.end);
         let marker = TypeCompletion::MARKER;
-        let head = self.units.text(0..range.start) + marker;
+        let mut probe = self.units.text(0..range.start) + marker;
+        let prefix_len = probe.len();
+        probe.push_str(&self.units.text(name_end..self.units.len()));
         let found = self
-            .members(&(head.clone() + &self.units.text(name_end..self.units.len())))
-            .or_else(|| self.members_of_prefix(head))?;
+            .members(&probe)
+            .or_else(|| self.members_of_prefix(probe, prefix_len))?;
         let items = found.fields.into_iter().map(|(name, detail)| {
             let entry = if found.is_enum {
                 let summary = format!("Case {name} of {detail}.");
@@ -1352,8 +1354,10 @@ impl Data<'_> {
         error.completion.map(|m| *m)
     }
 
-    fn members_of_prefix(&self, prefix: String) -> Option<TypeCompletion> {
-        let tokens = crate::Lexer::new(&prefix, 0, 1).tokens().ok()?;
+    fn members_of_prefix(&self, mut probe: String, prefix_len: usize) -> Option<TypeCompletion> {
+        let tokens = crate::Lexer::new(&probe[..prefix_len], 0, 1)
+            .tokens()
+            .ok()?;
         let mut closers = Vec::new();
         let mut conditionals = vec![0usize];
         for (i, token) in tokens.iter().enumerate() {
@@ -1386,13 +1390,18 @@ impl Data<'_> {
             }
         }
         let end: String = closers.iter().rev().collect();
-        self.members(&(prefix.clone() + &end)).or_else(|| {
-            let open = *conditionals.last()?;
-            if open == 0 {
-                return None;
+        if probe[prefix_len..] != end {
+            probe.replace_range(prefix_len.., &end);
+            if let Some(fields) = self.members(&probe) {
+                return Some(fields);
             }
-            self.members(&(prefix + &" : nil".repeat(open) + &end))
-        })
+        }
+        let open = *conditionals.last()?;
+        if open == 0 {
+            return None;
+        }
+        probe.insert_str(prefix_len, &" : nil".repeat(open));
+        self.members(&probe)
     }
 
     pub fn edits(&self, prefix: &Range<usize>) -> Edits<'_> {
