@@ -199,10 +199,8 @@ extension Style {
         case .onRemove: self.onRemove = action
         case .onFocus: self.onFocus = action
         case .onHover: self.onHover = action
-        case .onScrub: self.onScrub = action
         case .onPage: self.onPage = action
         case .onDrop: self.onDrop = action
-        case .onDropHover: self.onDropHover = action
         case .onAccessibilityPress: self.onAccessibilityPress = action
         case .onDoubleTap: self.onDoubleTap = action
         case .onMagnify: self.onMagnify = action
@@ -210,9 +208,7 @@ extension Style {
         case .onPress: self.onPress = action
         case .onScroll: self.onScroll = action
         case .onLook: self.onLook = action
-        case .onAppear: self.onAppear = action
-        case .onDisappear: self.onDisappear = action
-        case .onAccessibilityAction, .onAccessibilityAdjust, .onZoom, .onZoomOut, .onFlight, .onChangeOf: break
+        case .onScrub, .onDropHover, .onAppear, .onDisappear, .onAccessibilityAction, .onAccessibilityAdjust, .onZoom, .onZoomOut, .onFlight, .onChangeOf: break
         default: self.onTap = action
         }
     }
