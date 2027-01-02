@@ -636,6 +636,33 @@ mod tests {
     }
 
     #[test]
+    fn a_keyboard_opened_topic_list_keeps_keyboard_focus_under_a_still_pointer() {
+        for (keyboard, under, expected) in [(true, 0, 0), (true, -1, 0), (false, 0, -1)] {
+            let stack = open(&[row("Forum", "", ENABLED | SUBMENU, 0)], "ForumForum");
+            if keyboard {
+                assert_eq!(press(stack, "down", "", false).selected, 0);
+                assert_eq!(press(stack, "return", "", false).action, PICK);
+            }
+            let request = || send(stack, Event {
+                row: 0, child: Child { can_load: true, empty: true, keyboard }, ..of(CHILD)
+            }, &[], "").load;
+            let load = request();
+            assert_ne!(load, 0);
+            assert_eq!(request(), 0);
+            let ready = || send(stack, Event {
+                row: 0, arrival: Arrival { request: load, under, nonempty: true, same_source: true, ..Arrival::default() }, ..of(LOADED)
+            }, &[], "");
+            let answer = ready();
+            assert!(answer.opens && answer.action != 0);
+            assert!(!ready().opens);
+            let opening = Opening { parent: 0, keyboard: answer.action == 2, ..Opening::default() };
+            send(stack, Event { level: 1, opening, ..of(ROWS) }, &[row("News", "", ENABLED, 0)], "NewsNews");
+            assert_eq!(send(stack, Event { level: 1, ..of(STATE) }, &[], "").selected, expected);
+            assert!(crate::free(stack));
+        }
+    }
+
+    #[test]
     fn return_follows_a_reader_who_moves_when_another_reader_reacts() {
         let stack = open(&[row("Seen", "", ENABLED | SUBMENU, 1)], "Seen");
         let readers = |names: [&str; 2]| {

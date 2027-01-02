@@ -52,6 +52,7 @@ impl Row {
 
 struct Pending {
     load: submenu::Load,
+    keyboard: bool,
     title: String,
 }
 
@@ -777,6 +778,7 @@ impl MenuStack {
             self.request = self.request.wrapping_add(1);
             let r = &l.rows[row];
             l.loading = Some(Pending {
+                keyboard,
                 load: submenu::Load {
                     request: self.request,
                     row,
@@ -828,12 +830,15 @@ impl MenuStack {
             ..r.entry(u64::from(r.title == pending.title))
         });
         let accepted = asked.accept(&mut Some(load.request), current.as_slice(), loaded.nonempty);
+        let keyboard = pending.keyboard;
         l.loading = None;
-        let selected = l.selected;
         if !accepted {
             return None;
         }
-        Some(load.focus(revision, || loaded.under, || selected))
+        if keyboard && l.selected == Some(load.row) {
+            return Some(Some(Focus::Keyboard));
+        }
+        Some(load.focus(revision, || loaded.under, || l.selected))
     }
 }
 
