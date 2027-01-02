@@ -165,14 +165,3 @@ extension LoomHostLayout {
         probe(runtime, element, frame.size, at: frame.origin)
     }
 }
-
-extension LoomRustSession {
-    func headers(_ list: Element) throws -> (sticky: [Int]?, fixed: Bool) {
-        let id = try XCTUnwrap(list.scrollInstance)
-        var reply = try XCTUnwrap(handle?.observe([.string("stickyRows"), .int(Int(truncatingIfNeeded: id))]))
-        let fixed = try XCTUnwrap(reply.byte()) != 0
-        let sticky = try XCTUnwrap(reply.counts())
-        XCTAssertTrue(reply.isAtEnd)
-        return (sticky.isEmpty && list.sectionRows?.isEmpty == false ? nil : sticky, fixed)
-    }
-}
