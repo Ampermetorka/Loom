@@ -44,7 +44,7 @@ extension LoomTextEditor {
             guard let origin = dragOrigin else { return true }
             let outside = !isVisible(point)
             scrollEnclosingView(toward: event)
-            autoscrollWithinBounds(toward: point)
+            scroll(.drag, value: point.y)
             LoomDragScroll.timer = nil
             if outside { LoomDragScroll.keep { [weak self] in self.map { _ = $0.press(event, at: $0.location(of: event)) } } }
             extendSelection(from: origin, to: point)

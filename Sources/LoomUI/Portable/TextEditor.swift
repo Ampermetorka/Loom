@@ -53,7 +53,7 @@ public class LoomTextEditor: NSObject {
     public var revealHandler: ((CGRect) -> Bool)?
     public var onAttachmentFrames: (([LoomTextAttachmentFrame]) -> Void)?
     public var textContainerTracksViewWidth = true { didSet { layout() } }
-    public var scrollsWithinBounds = false { didSet { scrollOffset = 0; refresh() } }
+    public var scrollsWithinBounds = false { didSet { scroll(.reset) } }
     public internal(set) var scrollOffset: CGFloat = 0
     public var scrollBounceDuration: TimeInterval = 0.3
     public var onScrollOffsetChange: ((CGFloat) -> Void)?
@@ -146,7 +146,7 @@ public class LoomTextEditor: NSObject {
         view.onHostLayout = nil
         view.onHostScrollWheel = nil
         self.view = nil
-        stopBounce()
+        if bounceTimer != nil { scroll(.stop) }
         setFocused(false)
         didDetach(from: view)
     }
@@ -240,7 +240,7 @@ public class LoomTextEditor: NSObject {
         guard let viewport else { return }
         let width = max(0, viewport.width - textInset.width * 2)
         if textContainerTracksViewWidth, lines.width != width { lines.width = width }
-        clampScrollOffset()
+        scroll(.resize)
         reportAttachmentFrames()
         refresh()
     }
@@ -454,7 +454,7 @@ public class LoomTextEditor: NSObject {
         needsFullRedraw = true
         paintIsCurrent = false
         checkPendingText()
-        clampScrollOffset()
+        scroll(.resize)
         reportAttachmentFrames()
         onTextChange?()
         announceTextChange()

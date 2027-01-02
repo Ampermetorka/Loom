@@ -4069,8 +4069,8 @@ control_calls! {
             crate::text_editor::target(id, name, pose, moving.then_some(height), windows, mac, words)
         }).unwrap_or_default();
     fn loom_editor_hit(id:u64,x:f64,y:f64) -> loom_render::text::editor::Hit = Default::default(), crate::text_editor::hit(id,x,y);
-    fn loom_editor_wheel(id:u64,offset:f64,limit:f64,delta:f64,phase:u64,momentum:u64,bouncing:bool) -> scroll::EditorScroll = Default::default(),
-        crate::text_editor::edit(id, |editor| editor.wheel.turn(offset,limit,delta,phase,momentum,bouncing));
+    fn loom_editor_wheel(id:u64,event:scroll::EditorViewport) -> scroll::EditorScroll = Default::default(),
+        crate::text_editor::edit(id, |editor| editor.wheel.update(event));
 }
 
 numbers!(scroll::PathFrame);
