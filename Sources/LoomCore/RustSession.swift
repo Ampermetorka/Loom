@@ -46,7 +46,7 @@ package protocol LoomStepFollower: AnyObject {
 }
 
 public typealias LoomRule = LoomRules
-public final class LoomRules {
+public class LoomRules {
     public let document: Document
     public var imageSizes: ((String) -> CGSize?)?
     public var onEmit: ((String, [Value]) -> Void)?
@@ -96,7 +96,7 @@ public final class LoomFunctionHost: LoomRules {
         registry = libraries
         measurer = text
         let blank = Document()
-        super.init(blank, environment, [:], nil, .app, nil)
+        super.init(document: blank, environment: environment, trust: .app)
         pageSession?.text = text
     }
 
