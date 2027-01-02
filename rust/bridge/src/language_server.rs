@@ -222,6 +222,11 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
                 return Some(read_bytes_reply(&request));
             }
             match request.string("operation")? {
+                #[cfg(feature = "page-tests")]
+                operation @ ("hostProfile" | "library") => match profiles::packed(&request, operation) {
+                    Ok(bytes) => return Some(bytes),
+                    Err(error) => Err(error),
+                },
                 "toolSpecs" => Ok(tool_catalog::bind(&request)),
                 #[cfg(feature = "page-tests")]
                 "live" => live::call(&request),

@@ -363,6 +363,11 @@ final class AsyncRuntimeTests: XCTestCase {
         XCTAssertEqual(libs.invokeAsync("api.send", [], call(.app)), "api.send takes 1...2 arguments, not 0")
         XCTAssertEqual(libs.invokeAsync("api.fetch", [1], call(.app)), "unknown function api.fetch")
         XCTAssertEqual(calls.count, 2)
+        let other = LoomLibrary(name: "catalog.sub", summary: "", functions: [LoomFunction("fetch", kind: .async, access: .app, summary: "")])
+        let both = LoomLibraries([LoomLibrary(name: "catalog", summary: "", functions: [LoomFunction("sub.fetch", summary: "")]), other])
+        both.declare(LoomLibrary(name: "catalog", summary: "", functions: []))
+        XCTAssertEqual(both.function("catalog.sub.fetch", kind: .async)?.access, .app)
+        XCTAssertNotNil(both.violation(functionNames: ["catalog.sub.fetch"], trust: .user))
         XCTAssertEqual(results.count, 2)
     }
 }

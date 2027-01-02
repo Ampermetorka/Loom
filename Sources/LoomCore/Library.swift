@@ -98,13 +98,10 @@ public final class LoomFunction: Equatable {
     convenience init?(_ input: inout LoomRustReader) {
         guard let name = input.text(), let kind = input.text().flatMap(Kind.init(named:)), let access = input.text().flatMap(LoomAccess.init(named:)),
               let summary = input.text(), let optional = input.count(), let parameters = input.items({ $0.text() }) else { return nil }
-        let types = input.items { detail -> String? in
-            guard detail.text() != nil, let type = detail.text(), let nullable = detail.byte() else { return nil }
-            return nullable == 0 ? type : type + "?"
-        }
-        let permission = input.text(), returnType = input.text(), examples = input.items { $0.text() }
-        self.init(name, parameters, parameterTypes: types ?? [], optional: optional, kind: kind, access: access, returnType: returnType, permission: permission,
-                  example: examples?.first, sensitive: input.text().flatMap(LoomSensitivity.init(named:)), summary: summary)
+        guard let types = input.items({ $0.text() }) else { return nil }
+        let permission = input.text(), returnType = input.text(), example = input.text()
+        self.init(name, parameters, parameterTypes: types, optional: optional, kind: kind, access: access, returnType: returnType, permission: permission,
+                  example: example, sensitive: input.text().flatMap(LoomSensitivity.init(named:)), summary: summary)
     }
 
     public func renamed(_ name: String, sensitive: LoomSensitivity?) -> LoomFunction {
@@ -122,21 +119,16 @@ public final class LoomFunction: Equatable {
 public struct LoomLibrary: Equatable {
     public let name: String
     public let summary: String
-    public let functions: [LoomFunction]
+    public fileprivate(set) var functions: [LoomFunction]
     public let binding: String?
 
-    fileprivate init(_ library: LoomLibrary, functions: [LoomFunction]) {
-        self.name = library.name
-        self.summary = library.summary
-        self.binding = library.binding
-        self.functions = functions
-    }
-
-    init?(_ input: inout LoomRustReader) {
+    package init?(_ input: inout LoomRustReader) {
         guard let name = input.text(), let summary = input.text() else { return nil }
-        let binding = input.text()
+        self.name = name
+        self.summary = summary
+        binding = input.text()
         guard let functions = input.items(LoomFunction.init) else { return nil }
-        self.init(name: name, summary: summary, binding: binding, functions: functions)
+        self.functions = functions
     }
 
     public init(name: String, summary: String, sensitive: LoomSensitivity? = nil, binding: String? = nil, functions: [LoomFunction]) {
@@ -374,11 +366,20 @@ public final class LoomLibraries {
 
     public func declare(_ library: LoomLibrary) {
         if let old = libraries.updateValue(library, forKey: library.name) {
-            for f in old.functions { functions[f.name] = nil }
+            for f in old.functions {
+                guard let entry = functions[f.name] else { continue }
+                let kept = f.kind == .async ? (entry.first.kind == .async ? nil : entry.first) : entry.waiting
+                functions[f.name] = kept.map { ($0, $0.kind == .async ? $0 : nil) }
+            }
         }
         for f in library.functions {
             let current = functions[f.name]
-            functions[f.name] = f.kind == .async ? (current?.first ?? f, f) : (f, current?.waiting)
+            if f.kind == .async {
+                let first = current?.first ?? f
+                functions[f.name] = (first.kind == .async ? f : first, f)
+            } else {
+                functions[f.name] = (f, current?.waiting)
+            }
         }
     }
 
@@ -558,7 +559,9 @@ public final class LoomLibraries {
         let declarations = libraries.values.compactMap { library -> LoomLibrary? in
             let functions = library.functions.filter { names.contains($0.name) && LoomTrust.user.allows($0.access) }
             guard !functions.isEmpty else { return nil }
-            return LoomLibrary(library, functions: functions)
+            var granted = library
+            granted.functions = functions
+            return granted
         }
         let result = LoomLibraries(declarations.sorted { $0.name < $1.name })
         result.refusesSensitive = refusesSensitive

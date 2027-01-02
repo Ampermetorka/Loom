@@ -64,7 +64,7 @@ pub(super) fn standard() -> Option<Vec<u8>> {
     bytes.push(0);
     count(&mut bytes, libraries.lines().count());
     for line in libraries.lines() {
-        pack(&mut bytes, &json::read(line.as_bytes(), 65_536, 24, true)?);
+        pack(&mut bytes, &json::read(line.as_bytes(), 65_536, 24, true)?)?;
     }
     count(&mut bytes, UNKNOWN.len());
     bytes.extend_from_slice(UNKNOWN.as_bytes());
@@ -94,24 +94,55 @@ pub(super) fn standard() -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-fn pack(bytes: &mut Vec<u8>, root: &Value) {
+pub(super) fn pack(bytes: &mut Vec<u8>, root: &Value) -> Option<()> {
+    use loom_strings::canonical;
     for key in ["name", "summary", "binding"] {
         text(bytes, root.field(key));
     }
-    list(bytes, root.field("functions"), |out, function| {
+    let functions = root.field("functions").as_list()?;
+    count(bytes, functions.len());
+    for function in functions {
         for key in ["name", "kind", "access", "summary"] {
-            text(out, function.field(key));
+            text(bytes, function.field(key));
         }
-        count(out, function.integer("optional").unwrap_or_default() as usize);
-        list(out, function.field("parameters"), text);
-        list(out, function.field("parameterDetails"), |out, detail| {
-            text(out, detail.field("name"));
-            text(out, detail.field("type"));
-            out.push(u8::from(matches!(detail.field("nullable"), Value::Bool(true))));
-        });
-        text(out, function.field("permission"));
-        text(out, function.field("returnType"));
-        list(out, function.field("examples"), text);
-        text(out, function.field("sensitive"));
-    });
+        let parameters = function.field("parameters");
+        let names = parameters.as_list()?;
+        let optional = usize::try_from(function.integer("optional")?).ok()?;
+        if optional > names.len() {
+            return None;
+        }
+        count(bytes, optional);
+        list(bytes, parameters, text);
+        let details = function.field("parameterDetails").as_list().unwrap_or_default();
+        let matches = |(name, detail): (&Value, &Value)| {
+            let (Some(name), Some(parameter)) = (name.as_str(), detail.string("name")) else { return false };
+            name == parameter || canonical(name) == canonical(parameter)
+        };
+        if details.len() == names.len() && names.iter().zip(details).all(matches) {
+            count(bytes, details.len());
+            for detail in details {
+                let kind = detail.string("type")?;
+                let nullable = matches!(detail.field("nullable"), Value::Bool(true));
+                count(bytes, kind.len() + usize::from(nullable));
+                bytes.extend_from_slice(kind.as_bytes());
+                if nullable {
+                    bytes.push(b'?');
+                }
+            }
+        } else {
+            count(bytes, 0);
+        }
+        text(bytes, function.field("permission"));
+        text(bytes, function.field("returnType"));
+        text(bytes, function.field("examples").as_list().and_then(|items| items.first()).unwrap_or(&Value::Null));
+        let tag = match function.field("sensitive") {
+            Value::Null => root.field("sensitive"),
+            tag => tag,
+        };
+        if tag != &Value::Null {
+            Sensitivity::named(tag.as_str()?)?;
+        }
+        text(bytes, tag);
+    }
+    Some(())
 }
