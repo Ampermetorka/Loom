@@ -2,8 +2,23 @@ use super::*;
 
 mod clipboard;
 mod formatting;
+mod media;
 mod selection;
 mod tables;
+
+fn media(id: &str, kind: MediaKind, asset: &str, caption: &str) -> Block {
+    block(
+        id,
+        Kind::Media(Media {
+            kind,
+            media_id: asset.into(),
+            display_width: None,
+            height: None,
+            caption: run(caption),
+            spoiler: false,
+        }),
+    )
+}
 
 fn paragraph_at(view: &Editor, index: usize) -> &Paragraph {
     let Kind::Paragraph(p) = &view.document().blocks[index].kind else { panic!("expected paragraph {index}") };

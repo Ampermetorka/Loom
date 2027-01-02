@@ -31,20 +31,6 @@ fn select(view: &mut Editor, id: &str, offset: usize) {
     view.execute(Command::Select { anchor: head, head });
 }
 
-fn image(caption: &str) -> Block {
-    block(
-        "img",
-        Kind::Media(Media {
-            kind: MediaKind::Image,
-            media_id: "x".into(),
-            display_width: None,
-            height: None,
-            caption: run(caption),
-            spoiler: false,
-        }),
-    )
-}
-
 #[test]
 fn cell_typing_undo_grapheme_deletion_split_and_merge() {
     let mut view = editor(vec![sample(false)], 4, 4);
@@ -127,7 +113,7 @@ fn cell_backspace_steps_to_the_previous_cell_text_or_caption() {
     view.execute(Command::InsertText("X".into()));
     assert_eq!(shape(&view.document().blocks), "'Top' table('Alpha'|'Beta'|'Gamma'|'DeltaX') 'Bot'");
 
-    let mut view = editor(vec![image("Cap"), sample(false)], 0, 0);
+    let mut view = editor(vec![media("img", MediaKind::Image, "x", "Cap"), sample(false)], 0, 0);
     select(&mut view, "ap", 0);
     view.execute(Command::DeleteBackward);
     assert_eq!(view.selection().1, at(&view, "img", 3));
@@ -142,7 +128,9 @@ fn cell_tab_stops_at_the_last_cell_or_exits_to_the_next_block() {
         assert_eq!(view.selection().1, expected);
     }
     let next_table = grid_block("t2", 140., vec![row(1, &[("c", "Gamma"), ("d", "Delta")])]);
-    for (next, expected) in [(paragraph("after", "After"), 22), (image(""), 22), (next_table, 25)] {
+    for (next, expected) in
+        [(paragraph("after", "After"), 22), (media("img", MediaKind::Image, "x", ""), 22), (next_table, 25)]
+    {
         let mut first = sample(false);
         if matches!(next.kind, Kind::Table(_)) {
             first.id = BlockId("t1".into());
@@ -263,7 +251,7 @@ fn inserting_a_table_splits_or_replaces_text_and_rejects_a_cell_or_media_gap() {
     view.execute(insert.clone());
     assert_eq!(view.document(), roster().document());
     assert!(!view.can_undo());
-    let mut view = editor(vec![paragraph("p", "Hi"), image("")], 5, 5);
+    let mut view = editor(vec![paragraph("p", "Hi"), media("img", MediaKind::Image, "x", "")], 5, 5);
     let before = view.document().clone();
     view.execute(insert);
     assert_eq!(view.document(), &before);

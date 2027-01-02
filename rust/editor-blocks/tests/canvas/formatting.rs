@@ -115,6 +115,8 @@ fn pull_quote_preserves_leading_empty_paragraphs() {
         let mut view = editor(blocks, 1, 7 + last.len());
         view.execute(Command::PullQuote);
         assert_eq!(shape(&view.document().blocks), format!("pull('//{last}','') 'Next'"));
+        let Kind::PullQuote { runs, .. } = &view.document().blocks[0].kind else { panic!() };
+        assert_eq!(runs.iter().map(|run| run.text.as_str()).collect::<String>(), format!("\n\n{last}"));
         view.execute(Command::PullQuote);
         assert_eq!(shape(&view.document().blocks), format!("'' '' '{last}' 'Next'"));
     }
@@ -130,6 +132,8 @@ fn pull_quote_keeps_the_underlined_author_in_reading_order() {
         view.execute(Command::PullQuote);
         if combine {
             assert_eq!(shape(&view.document().blocks), "pull('Hello/Ada/Next','')");
+            let Kind::PullQuote { runs, .. } = &view.document().blocks[0].kind else { panic!() };
+            assert_eq!(runs.iter().map(|run| run.text.as_str()).collect::<String>(), "Hello\nAda\nNext");
             view.execute(Command::PullQuote);
         }
         assert_eq!(shape(&view.document().blocks), "'Hello' 'Ada' 'Next'");

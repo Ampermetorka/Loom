@@ -1,19 +1,5 @@
 use super::*;
 
-fn image(id: &str, asset: &str, caption: &str) -> Block {
-    block(
-        id,
-        Kind::Media(Media {
-            kind: MediaKind::Image,
-            media_id: asset.into(),
-            display_width: None,
-            height: None,
-            caption: run(caption),
-            spoiler: false,
-        }),
-    )
-}
-
 #[test]
 fn select_word_paragraph_and_all_in_text_and_cells() {
     let mut grid = table(["Alpha", "Beta"]);
@@ -34,7 +20,7 @@ fn select_word_paragraph_and_all_in_text_and_cells() {
     let mut empty = editor(vec![], 0, 0);
     empty.execute(Command::SelectAll);
     assert_eq!(empty.selection().0, empty.selection().1);
-    let mut view = editor(vec![paragraph("p", "Hi"), image("img", "x", "")], 5, 5);
+    let mut view = editor(vec![paragraph("p", "Hi"), media("img", MediaKind::Image, "x", "")], 5, 5);
     for action in [Command::SelectWord { at: 5 }, Command::SelectParagraph { at: 5 }] {
         view.execute(action);
         assert_eq!(view.selection(), (5, 5));
@@ -47,7 +33,7 @@ fn steps_across_paragraphs_and_both_sides_of_a_caption() {
     assert_eq!(move_by(&mut view, Movement::Right), 8);
     assert_eq!(move_by(&mut view, Movement::Left), 6);
 
-    let picture = image("img", "x", "Cap");
+    let picture = media("img", MediaKind::Image, "x", "Cap");
     for (start, movement, expected) in
         [(6, Movement::Right, 8), (8, Movement::Right, 10), (10, Movement::Left, 8), (13, Movement::Right, 13)]
     {
