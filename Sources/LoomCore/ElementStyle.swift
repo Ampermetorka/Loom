@@ -59,7 +59,6 @@ public struct ElementStyle {
     public var glyphRange: Value { element.storedStyle.glyphRange }
     public var truncation: UInt8 { element.storedStyle.truncation }
     public var checkmark: String { element.storedStyle.checkmark }
-    public var hardEdges: Bool { element.storedStyle.hardEdges }
     public var hold: Bool { element.storedStyle.hold }
     public var smoothFonts: Bool { element.storedStyle.smoothFonts }
     public var glassGroup: CGFloat { element.storedStyle.glassGroup }
@@ -190,8 +189,6 @@ public struct ElementStyle {
     public var preventsCapture: Bool { element.storedStyle.preventsCapture }
     public var cube: Value { element.storedStyle.cube }
     public var hasSurface: Bool { element.storedStyle.hasSurface }
-    public var stepCount: Int { element.storedStyle.stepCount }
-    public var stepsTitled: Bool { element.storedStyle.stepsTitled }
     public var secure: Bool { element.storedStyle.secure }
     public var limit: Int { element.storedStyle.limit }
     public var secretField: String { element.storedStyle.secretField }
