@@ -13,7 +13,6 @@ public enum LoomPlans {
     public static let magnify = load("MagnifyLayout")
     package static let attributedText = load("AttributedText")
     package static let textPicture = load("TextPicture")
-    public static let notice = load("Notice")
 
     private static func load(_ name: String) -> Document {
         let key = Array(name.utf8)

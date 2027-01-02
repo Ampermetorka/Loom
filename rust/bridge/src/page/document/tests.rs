@@ -483,6 +483,27 @@ fn a_plan_is_the_list_of_the_only_binding_of_a_stack() {
 }
 
 #[test]
+fn nested_fields_and_single_event_actions_keep_document_order() {
+    use super::host_lists::{fields, sole_events};
+    let source = r#"
+        state peer = [:]
+        VStack {
+            Text("\(peer.title) \(peer.photo.width)").onTap { emit("menu", 1) }
+            Text("two").onTap { emit("open") emit("close") }
+        }
+    "#;
+    assert_eq!(named(source, fields), ["title", "photo", "width"]);
+    let bytes = compiled(source).encoded().unwrap();
+    let document = decode(&bytes, DecodeProfile::Bundled).unwrap();
+    let events = sole_events(&document);
+    let event = |index| {
+        let id = *events.get(usize::try_from(index).ok()?)?;
+        document.constants.string(loom_runtime::model::StringId(id))
+    };
+    assert_eq!([-1, 0, 1, 2].map(event), [None, Some("menu"), None, None]);
+}
+
+#[test]
 fn a_document_names_its_calls_fields_and_the_actions_that_only_send_an_event() {
     use super::host_lists::{calls, fields, sole_events, source_calls};
     let mut source = compiled("Text(\"a\")");

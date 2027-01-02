@@ -391,8 +391,7 @@ private struct DocumentTables {
 
     mutating func names() -> LoomPageNames {
         LoomPageNames(images: items { $0.packed() }, screens: items { $0.packed() }, ids: items { $0.packed() }, roles: items { $0.packed() },
-                      events: items { ($0.packed(), $0.count()) }, calls: items { ($0.count(), $0.known()) }, sourceCalls: items { ($0.count(), $0.known()) },
-                      fields: items { $0.packed() }, soleEvents: items { $0.known() })
+                      events: items { ($0.packed(), $0.count()) }, calls: items { ($0.count(), $0.known()) }, sourceCalls: items { ($0.count(), $0.known()) })
     }
 
     mutating func items<T>(_ read: (inout Self) -> T) -> [T] {
