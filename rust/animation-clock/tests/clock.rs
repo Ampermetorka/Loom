@@ -1163,3 +1163,24 @@ fn a_layer_without_a_place_is_refused_and_changes_nothing() {
     owner.advance(1., &mut out);
     assert_eq!(owner.presentation(layer, Property::Opacity), Some(0.));
 }
+
+#[test]
+fn next_due_skips_removed_sole_subscriber_during_nested_delivery() {
+    let mut registry = FrameClockRegistry::new();
+    let only = registry.add(0.0, false, None);
+    let _outer = registry.begin_delivery();
+    registry.remove(only);
+    assert!(registry.is_empty());
+    assert_eq!(registry.next_due(0, 1.0, false), None);
+    assert_eq!(registry.next_due(0, 2.0, false), None);
+    registry.end_delivery();
+    assert_eq!(registry.next_due(0, 3.0, false), None);
+
+    let first = registry.add(0.0, false, None);
+    let second = registry.add(0.0, false, None);
+    let _outer = registry.begin_delivery();
+    registry.remove(first);
+    assert_eq!(registry.next_due(0, 1.0, false).map(|(_, id, _)| id), Some(second));
+    assert_eq!(registry.next_due(1, 1.0, false), None);
+    registry.end_delivery();
+}
