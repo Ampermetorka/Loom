@@ -801,6 +801,16 @@ fn a_lift_without_a_fling_ends_the_live_scroll_after_50_milliseconds() {
     host.now += 0.0011;
     host.frame();
     assert_eq!(host.events, [(host.list, 3), (host.list, 2)]);
+    host.wheel(0., BEGAN);
+    host.wheel(-20., CHANGED);
+    host.wheel(0., ENDED);
+    let end = host.now + 0.05;
+    assert_eq!(host.last.due, end);
+    host.momentum(-30., BEGAN);
+    assert_eq!(host.last.due, end);
+    host.now = end;
+    host.frame();
+    assert_eq!(host.events, [(host.list, 3), (host.list, 2), (host.list, 3), (host.list, 2)]);
 }
 
 #[test]
