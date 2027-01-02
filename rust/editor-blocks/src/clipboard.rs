@@ -432,18 +432,57 @@ impl Editor {
     fn merge_table(&mut self, pasted: &Table) -> bool {
         let Some((index, row, column)) = self.active_table() else { return false };
         let Kind::Table(mut table) = self.document.blocks[index].kind.clone() else { return false };
-        let caret = if pasted.column_widths.len() == table.column_widths.len() && !pasted.rows.is_empty() {
-            let at = (row + 1).min(table.rows.len());
-            table.rows.splice(at..at, pasted.rows.iter().cloned());
-            (row + 1, column)
-        } else if pasted.rows.len() == table.rows.len() && !pasted.column_widths.is_empty() {
-            let at = (column + 1).min(table.column_widths.len());
-            table.column_widths.splice(at..at, pasted.column_widths.iter().copied());
-            for (held, added) in table.rows.iter_mut().zip(&pasted.rows) {
-                let at = (column + 1).min(held.cells.len());
-                held.cells.splice(at..at, added.cells.iter().cloned());
+        let (rows, columns) = (table.rows.len(), table.column_widths.len());
+        let mut owners = vec![None; rows * columns];
+        let mut anchors = Vec::new();
+        for (r, cells) in table.rows.iter().enumerate() {
+            let mut c = 0;
+            for (i, cell) in cells.cells.iter().enumerate() {
+                while c < columns && owners[r * columns + c].is_some() {
+                    c += 1;
+                }
+                if c >= columns {
+                    continue;
+                }
+                let column_span = (cell.column_span.max(1) as usize).min(columns - c);
+                let row_span = (cell.row_span.max(1) as usize).min(rows - r);
+                for down in r..r + row_span {
+                    for across in c..c + column_span {
+                        owners[down * columns + across] = Some(anchors.len());
+                    }
+                }
+                anchors.push((r, c, column_span, row_span, i));
+                c += column_span;
             }
-            (row, column + 1)
+        }
+        let Some(&(_, anchor_col, col_span, row_span, _)) =
+            anchors.iter().find(|&&(r, _, _, _, i)| r == row && i == column)
+        else {
+            return false;
+        };
+        let caret = if pasted.column_widths.len() == columns && !pasted.rows.is_empty() {
+            let at = (row + row_span).min(rows);
+            if anchors.iter().any(|&(r, _, _, span, _)| r < at && at < r + span) {
+                return false;
+            }
+            table.rows.splice(at..at, pasted.rows.iter().cloned());
+            (at, anchor_col)
+        } else if pasted.rows.len() == rows && !pasted.column_widths.is_empty() {
+            let at = (anchor_col + col_span).min(columns);
+            if anchors.iter().any(|&(_, c, span, _, _)| c < at && at < c + span) {
+                return false;
+            }
+            table.column_widths.splice(at..at, pasted.column_widths.iter().copied());
+            for (r, (held, added)) in table.rows.iter_mut().zip(&pasted.rows).enumerate() {
+                let insert_at = anchors
+                    .iter()
+                    .filter(|&&(ar, ac, _, _, _)| ar == r && ac < at)
+                    .count()
+                    .min(held.cells.len());
+                held.cells.splice(insert_at..insert_at, added.cells.iter().cloned());
+            }
+            let caret_column = anchors.iter().filter(|&&(ar, ac, _, _, _)| ar == row && ac < at).count();
+            (row, caret_column)
         } else {
             return false;
         };
