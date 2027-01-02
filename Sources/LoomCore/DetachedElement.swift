@@ -123,7 +123,7 @@ extension Element {
             if placed {
                 guard let id = reader.integer(8), let pins = reader.byte(),
                       let sticky: [Int32] = reader.items(minimum: 4, { $0.count().flatMap(Int32.init(exactly:)) }) else { return false }
-                stickyNodes = sticky
+                lazyState.stickyNodes = sticky
                 lazyState.pageInstance = id
                 if pins != 0 {
                     lazyState.headerPage = runtime.pageSession
@@ -132,9 +132,9 @@ extension Element {
                 } else { lazyState.headerPage = nil }
             }
             guard let lo = reader.count(), let hi = reader.count(), lo <= hi, let pin = reader.count(),
-                  let dy = reader.double(), let count = reader.count() else { return false }
+                  let dy = reader.double(), let mixed = dy > 0 ? reader.byte() : 0, let count = reader.count() else { return false }
             renderedRange = isConcealed ? 0..<0 : lo..<hi
-            headerPin = pin < rowCount ? (pin, CGFloat(dy)) : nil
+            headerPin = pin < rowCount ? (pin, CGFloat(dy), mixed != 0) : nil
             var indices: [Int] = []
             for _ in 0..<count {
                 guard let index = reader.count() else { return false }

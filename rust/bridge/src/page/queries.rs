@@ -1741,9 +1741,10 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let snapshot = page.snapshot().ok()?;
             let rows = snapshot.layout.element(at as usize)?;
             let offset = number(offset).filter(|n| n.is_finite())?;
-            let (index, dy) = snapshot.layout.header_at(rows, snapshot.viewport, offset).unwrap_or((u32::MAX, 0.));
+            let (index, dy, mixed) = snapshot.layout.header_at(rows, snapshot.viewport, offset).unwrap_or((u32::MAX, 0., false));
             w.u32(index)?;
             w.floats(&[dy])?;
+            if dy > 0. { w.byte(mixed.into())?; }
         }
         [Input::Text("gridEdit"), Input::Int(id), offset] => {
             page.capture_host_grid(loom_runtime::identity::InstanceId(id as u64), number(offset).filter(|n| n.is_finite())?);
@@ -3762,7 +3763,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                         let count = rows.get(&(at as u32)).map_or(0, Vec::len).try_into().ok()?;
                         (0..count, None)
                     };
-                    let (index, dy) = pin.unwrap_or((u32::MAX, 0.));
+                    let (index, dy, mixed) = pin.unwrap_or((u32::MAX, 0., false));
                     if placement {
                         w.u64(item.identity.0)?;
                         w.byte(snapshot.layout.has_headers(element).into())?;
@@ -3774,6 +3775,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                     w.u32(visible.end)?;
                     w.u32(index)?;
                     w.floats(&[dy])?;
+                    if dy > 0. { w.byte(mixed.into())?; }
                     let realized = rows.get(&(at as u32)).map_or(&[][..], Vec::as_slice);
                     w.count(realized.len())?;
                     for index in realized { w.u32(*index)?; }
