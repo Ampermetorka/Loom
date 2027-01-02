@@ -2119,8 +2119,8 @@ impl ControlResources<'_> {
         host.asker.ask_with(host::LINE_CARETS, &mut bytes, |reply| packet(reply, input::line_carets))
     }
 
-    pub(crate) fn panel(&mut self, session: &Session<'_>, instance: u32) -> Option<(u32, u64)> {
-        self.keep_look(host::panel(session, instance)?)
+    pub(crate) fn panel(&mut self, page: &loom_runtime::page::Snapshot<'_, '_>, instance: u32, style: &mut crate::mac_display::Style) -> Option<(u32, u64)> {
+        self.keep_look(host::panel(page, instance, style, None)?)
     }
 
     pub(crate) fn shader(&mut self, session: &Session<'_>, spec: Value, shader: &SceneShader) -> Option<(u32, u64)> {

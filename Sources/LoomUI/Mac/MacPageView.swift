@@ -267,9 +267,8 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
                     return renderer.applyEmitter(layer, &reader) ? layer : nil
                 }
                 if resource == .glass {
-                    guard let rows = reader.rows() else { return nil }
                     let key = NSNumber(value: identity << 8 | UInt64(resource.rawValue))
-                    let pane = renderer.pageSurface(rows, frame, group: (group as? LoomLayer)?.surface?.glassGroup, flags: textFlags, radius: radiusOrSpacing, strength: strengthOrWidth, tint: tint, scale: text.scale, reusing: panes.object(forKey: key))
+                    let pane = renderer.pageSurface(&reader, frame, group: (group as? LoomLayer)?.surface?.glassGroup, flags: textFlags, radius: radiusOrSpacing, strength: strengthOrWidth, tint: tint, scale: text.scale, reusing: panes.object(forKey: key))
                     panes.setObject(pane, forKey: key)
                     pane?.surface?.page = renderer
                     return pane
