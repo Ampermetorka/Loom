@@ -29,20 +29,4 @@ final class DocumentFactsTests: XCTestCase {
         XCTAssertEqual(read.nodeCount, 1)
         XCTAssertEqual(try Document(data: Document(meta: ["rows": rows]).encoded()).meta["rows"], rows)
     }
-
-    func testADecodedDocumentSaysWhatOlderEnginesDontHave() throws {
-        let plain = try Document(data: LoomCompiler.compile(#"VStack { Text("a") }"#).encoded())
-        XCTAssertEqual(plain.engineFeatures, [])
-        let document = try Document(data: LoomCompiler.compile(##"Scene3D(background: "#000") { Model("dog.glb").materialColors(["hood": "#111111"]) }.frame(height: 100)"##).encoded())
-        XCTAssertEqual(document.engineFeatures.last, LoomEngineFeature(version: "1.9.0", name: "Model .materialColors"))
-    }
-
-    func testTheNameOfAHandlerAsksForItsEngine() throws {
-        func features(_ handler: String) throws -> [LoomEngineFeature] {
-            try Document(data: LoomCompiler.compile("state count = 0\non \(handler)() { count += 1 }\nRect()").encoded()).engineFeatures
-        }
-        let composer = LoomEngineFeature(version: "1.3.0", name: "on composerInput or on composerCommand")
-        XCTAssertFalse(try features("turn").contains(composer))
-        XCTAssertTrue(try features("composerInput").contains(composer))
-    }
 }

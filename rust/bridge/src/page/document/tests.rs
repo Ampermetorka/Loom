@@ -724,3 +724,20 @@ fn row_plans_read_changing_record_shapes_and_reduce_each_input() {
         }
     }
 }
+
+#[test]
+fn decoded_documents_report_features_of_models_and_named_handlers() {
+    let features = |source: &str| {
+        let bytes = compiled(source).encoded().unwrap();
+        let doc = decode(&bytes, DecodeProfile::Bundled).unwrap();
+        loom_page_rules::engine_features(&doc).into_iter().map(|f| (f.version, f.name)).collect::<Vec<_>>()
+    };
+    assert!(features(r#"VStack { Text("a") }"#).is_empty());
+    let model = features(r##"Scene3D(background: "#000") { Model("dog.glb").materialColors(["hood": "#111111"]) }.frame(height: 100)"##);
+    assert_eq!(model.last(), Some(&("1.9.0", "Model .materialColors".to_owned())));
+    let composer = ("1.3.0", "on composerInput or on composerCommand".to_owned());
+    for (name, expected) in [("turn", false), ("composerInput", true)] {
+        let page = format!("state count = 0\non {name}() {{ count += 1 }}\nRect()");
+        assert_eq!(features(&page).contains(&composer), expected);
+    }
+}
