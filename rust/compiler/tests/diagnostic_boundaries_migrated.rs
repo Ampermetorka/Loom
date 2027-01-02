@@ -416,6 +416,8 @@ fn a_control_bound_to_a_state_of_another_type_is_reported() {
     for (view, expected, at) in [
         ("Toggle(isOn: $count)", "expected bool, got int", 18),
         ("Toggle($name)", "expected bool, got string", 12),
+        ("RadioButton(isOn: $count)", "expected bool, got int", 23),
+        ("RadioButton($name)", "expected bool, got string", 17),
         ("TextField(\"Age\", text: $count)", "expected string, got int", 28),
         ("SearchField(\"Find\", text: $open)", "expected string, got bool", 31),
         ("Slider(value: $name)", "expected number, got string", 19),
@@ -428,7 +430,7 @@ fn a_control_bound_to_a_state_of_another_type_is_reported() {
         trust: Trust::App, prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false,
     };
     for view in [
-        "Toggle(isOn: $open)", "Toggle($open)", "Toggle(isOn: $loose)", "Toggle(isOn: $plain)", "Row(on: $open)", "Entry(value: $name)", "Entry(value: $open, kind: \"switch\")",
+        "Toggle(isOn: $open)", "Toggle($open)", "Toggle(isOn: $loose)", "Toggle(isOn: $plain)", "RadioButton(isOn: $open)", "RadioButton($open)", "Row(on: $open)", "Entry(value: $name)", "Entry(value: $open, kind: \"switch\")",
         "TextField(\"Name\", text: $name)", "TextField(\"Name\", text: $loose)", "Slider(value: $count)", "Slider(value: $level)",
     ] {
         assert!(compile(&page(view), &options).is_ok(), "{view}");
