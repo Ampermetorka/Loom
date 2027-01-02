@@ -2650,6 +2650,11 @@ pub(crate) fn motion(id: u64) -> LoomBridgeAnswer {
             w.u64(instance.identity.0)?;
             let x = slides.iter().find(|(strip, _)| *strip == e).map_or(offset.x, |slide| slide.1);
             w.floats(&[x, offset.y, content.width, content.height, frame.width, frame.height])?;
+            if offset.y < 0. || offset.y > (content.height - frame.height).max(0.) {
+                w.u32(u32::MAX - 8)?;
+            } else if x < 0. || x > (content.width - frame.width).max(0.) {
+                w.u32(u32::MAX - 7)?;
+            }
             if live.page.holds_hosted_pager(instance.identity) && let Some(state) = layout.tree.scroll(e) {
                 w.u32(u32::MAX - 6)?;
                 w.count(layout.tree.n(e).laid.len())?;

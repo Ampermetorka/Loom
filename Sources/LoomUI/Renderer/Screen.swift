@@ -383,7 +383,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         var answer = wheelRustPage(wheel(), at: p, dx: dx, dy: dy, precise: precise, velocity: velocity)
         if answer.moved {
             rowsChanged?()
-            if let place = hostedPage?.turnedList, let list = place.element, list.kind == .scroll {
+            if let list = hostedPage?.turnedList, list.kind == .scroll {
                 userScrolled()
                 if observesLiveScroll { scrollLive(on: list, precise: precise) }
             }

@@ -69,7 +69,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     private var marked: (way: [Value]?, others: Int?) = (nil, nil), markedText: HostedText?, rowCounts: [ObjectIdentifier: Int] = [:]
     private(set) var raisedScrolls: [Int] = []
     private(set) var scrolling = false
-    private(set) var turnedList: LoomRustPlace?
+    private(set) weak var turnedList: Element?
     var holdsLists: Bool { (hasRow || !isAwake) && !scrolls.isEmpty }
     var isPulled: Bool { scrolls.contains { $0.isPulled } }
     var scrollOffset: CGPoint? { scrolls.first?.offset }
@@ -298,15 +298,15 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         return step(surface, [], [])
     }
 
-    typealias Position = (element: Element, place: LoomRustPlace)
+    typealias Position = (element: Element, place: LoomRustScroll, lists: [Element])
 
     func places(_ runtime: LoomRustSession) -> [Position] {
-        scrolls.compactMap { place($0, in: runtime) }
-    }
-
-    private func place(_ scroll: LoomRustScroll, in runtime: LoomRustSession) -> Position? {
-        guard let element = runtime.projectedElement(instance: scroll.identity) else { return nil }
-        return (element, LoomRustPlace(element, scroll, in: runtime))
+        scrolls.compactMap { scroll in
+            guard let element = runtime.projectedElement(instance: scroll.identity) else { return nil }
+            scroll.applyStyle(to: element, in: runtime)
+            let lists = scroll.row.map { row in runtime.lazyForEaches.filter { $0.node == row.node && $0.verticalListPlace?.scroll === element } } ?? []
+            return (element, scroll, lists)
+        }
     }
 
     // Chat reads the resting and displayed positions together, sometimes between wheel events.
@@ -376,9 +376,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         isAwake = true
         guard let runtime = session else { return layout() }
         if needsPlaces, let view = (runtime.delegate as? Screen)?.hostingView, view.followsScroll {
-            for scroll in scrolls {
-                if let position = place(scroll, in: runtime) { view.preservePendingScroll(position.element) }
-            }
+            for (element, _, _) in places(runtime) { view.preservePendingScroll(element) }
         }
         if !needsPlaces || runtime.hasPendingChanges && runtime.dirty { layout() }
         else if !framesCurrent {
@@ -386,12 +384,11 @@ final class RustHostedPage: ElementBodies, HostTextCache {
             if !framesCurrent { layout() }
         }
         rowCounts.removeAll(keepingCapacity: true)
-        for scroll in scrolls {
-            guard let (element, place) = place(scroll, in: runtime) else { continue }
-            rowCounts[ObjectIdentifier(element)] = place.count
+        for (element, place, lists) in places(runtime) {
+            rowCounts[ObjectIdentifier(element)] = lists.first?.rowCount ?? 0
             guard needsPlaces else { continue }
             element.rendered = true
-            element.elasticOffsets = element.kind == .scroll ? place.pull != 0 : element.overscroll != 0
+            element.elasticOffsets = element.kind == .scroll ? place.pulledVertically : element.overscroll != 0
             if element.kind == .hscroll { _ = element.takeRevealAnimation() }
         }
     }
@@ -406,8 +403,10 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         guard isAwake else { return true }
         defer { isAwake = false; rowCounts.removeAll(keepingCapacity: true) }
         guard let surface = next ?? currentSurface, !scrolls.isEmpty else { return true }
-        let requests = holdsLists ? [] : (positions ?? places(runtime)).compactMap { element, place -> Value? in
-            guard !turnsItself(element), rowCounts[ObjectIdentifier(element)] ?? place.count == place.count, let request = place.request() else { return nil }
+        let requests = holdsLists ? [] : (positions ?? places(runtime)).compactMap { element, place, lists -> Value? in
+            let count = lists.first?.rowCount ?? 0
+            guard !turnsItself(element), rowCounts[ObjectIdentifier(element)] ?? count == count,
+                  let request = place.request(for: element, rows: lists.count == 1 ? lists[0] : nil) else { return nil }
             if element.kind != .scroll, place.offset != element.scrollOffset, scrollOffsets(of: element)?.shown == element.scrollOffset { return nil }
             (runtime.delegate as? Screen)?.hostingView?.preservePendingScroll(element)
             return request
@@ -836,11 +835,12 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         hasSwipeNews = hasSwipeNews || motion.flags & 8 != 0
         (isMoving, needsHostTexts, deadline, scrolls) = (motion.flags & 1 != 0, motion.needsHostTexts, motion.deadline, motion.scrolls)
         if let time = time ?? (wheeled ? now : nil), let runtime {
-            turnedList = moved.flatMap { place($0.1, in: runtime)?.place }
-            if let place = turnedList, let e = place.element, let screen = runtime.delegate as? Screen {
+            turnedList = moved.flatMap { runtime.projectedElement(instance: $0.1.identity) }
+            if let place = moved?.1, let e = turnedList, let screen = runtime.delegate as? Screen {
+                place.applyStyle(to: e, in: runtime)
                 screen.painter.scrolled = (e, time)
                 if wheeled {
-                    e.elasticOffsets = e.kind == .scroll && place.pull != 0
+                    e.elasticOffsets = e.kind == .scroll && place.pulledVertically
                     _ = e.adoptRustScroll(content: place.content, size: place.size, offset: place.offset, lead: place.lead, preservingOverscroll: false)
                 }
             }

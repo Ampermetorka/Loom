@@ -6370,6 +6370,28 @@ fn keyboard_row_after_escape_keeps_the_clipped_chat_in_view_when_paging_holds_a_
 }
 
 #[test]
+fn a_placed_anchor_resolves_the_host_row_position_after_an_insertion() {
+    let page = motion_tests::hosted(motion_tests::test_page(r#"
+        state rows = range(100)
+        ScrollView { List(spacing: 0) {
+            for i in rows key i { Rect().frame(height: 40).fillWidth() }.rowHeight(40)
+        } }.id("list").fillWidth().fillHeight()
+        on insert() { rows = [100] + rows }
+    "#));
+    let scroll = super::scroll_instance(page, Some("list")).unwrap() as usize;
+    anchor_render(page, 1, &[]);
+    anchor_render(page, 2, &[(scroll, 390., 0.)]);
+    ask(page, &[text("send"), int(3), list(&[int(1), text("insert"), list(&[])])]).unwrap();
+    anchor_place(page, 3, Some("placedFrames"));
+    let report = |index| list(&[list(&[int(scroll), num(-70.), num(390.), int(index)])]);
+    assert!(ask(page, &[text("render"), anchor_surface(3), report(9)]).is_none());
+    ask(page, &[text("render"), anchor_surface(3), report(10)]).unwrap();
+    let offset = super::with_page_snapshot(page, |s| s.layout.layout.offset(s.layout.element(scroll).unwrap()).y).unwrap();
+    assert_eq!(offset, 470.);
+    assert!(crate::free(page));
+}
+
+#[test]
 fn a_placed_anchor_accounts_only_for_changes_the_host_has_seen() {
     for (frames, origin, by, expected) in [
         (None, 400., 40., 480.),

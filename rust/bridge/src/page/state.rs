@@ -1040,18 +1040,27 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                             let instance = integer::<u32>(instance)?;
                             let distance = match origin {
                                 [] => number(delta)?,
-                                &[start] => {
+                                &[start] | &[start, _] => {
                                     let view = live.page.snapshot().ok()?.layout;
                                     let e = view.element(instance as usize)?;
                                     let current = view.layout.tree.scroll(e)?;
                                     let start = number(start)?;
-                                    if start == current.offset.y && live.page.was_told(view.identity(e), start + number(delta)?) {
+                                    let anchor = live.scrolls.anchors.get(&view.identity(e));
+                                    let distance = if let Some(&row) = origin.get(1) {
+                                        let anchor = anchor?;
+                                        let (_, index, place) = anchor.row?;
+                                        if anchor.origin != start || index != integer::<usize>(row)? { return None }
+                                        place - number(delta)?
+                                    } else {
+                                        number(delta)?
+                                    };
+                                    if start == current.offset.y && live.page.was_told(view.identity(e), start + distance) {
                                         return Some(Scroll { instance, distance: 0. });
                                     }
-                                    let before = live.scrolls.anchors.get(&view.identity(e)).map_or(0., |anchor| {
+                                    let before = anchor.map_or(0., |anchor| {
                                         if start == anchor.origin { anchor.placed.unwrap_or(anchor.shift) } else { anchor.shift }
                                     });
-                                    number(delta)? + (start - current.offset.y) + (current.anchor_shift - before)
+                                    distance + (start - current.offset.y) + (current.anchor_shift - before)
                                 }
                                 _ => return None,
                             };
