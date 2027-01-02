@@ -430,9 +430,7 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
     if drawn {
         let time = prepared.unwrap_or_else(|| frame_time(cx));
         airborne = retaining && !held && contact::flight::covered(time, window);
-        if !airborne {
-            contact::flight::restage(time);
-        }
+        let flight_scroll = !airborne && contact::flight::restage(time);
         STAGED_AT.set(time);
         let pace = PACED.take();
         let pace_wait = PACED_WAIT.replace(false);
@@ -454,7 +452,7 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
         });
         hooks(|hooks| {
             #[cfg(feature = "desktop")]
-            let pure_scroll = scroll_only && !PENDING.with_borrow(|p| p.feedback || p.updates && !p.scroll_only);
+            let pure_scroll = (scroll_only || flight_scroll) && !PENDING.with_borrow(|p| p.feedback || p.updates && !p.scroll_only);
             #[cfg(feature = "desktop")]
             if (prepared.is_some() || pure_scroll || pace.is_some() && !pace_wait) && !HOST_DUE.get() && !retry && !had_redraw && !access::is_active()
                 && !pace_wait && link.is_none_or(|due| due > time && LINK_TASK.with_borrow(|task| task.as_ref().is_some_and(|t| !t.is_ready())))
@@ -828,10 +826,10 @@ fn show_rust_page(
     note_rust_page_shield(guarded);
     if pace.is_some() { frame_log::source(84); }
     if wait.is_finite() { frame_log::source(85); }
-    if pace.is_none() && wait <= SOON && contact::defer_until_refill() { return placement; }
     let mut pace = pace.unwrap_or(f64::INFINITY);
     let mut pace_wait = false;
-    if wait > 0. && wait <= SOON {
+    if wait <= SOON && contact::gather_without_cancel() {
+    } else if wait > 0. && wait <= SOON {
         #[cfg(feature = "redraw_log")]
         redraw_log::ask("pace_wait", handle, 85);
         pace_wait = true;
@@ -1489,6 +1487,7 @@ fn turn_scene(window: &mut Window, cx: &mut App) {
         frame_log::count(frame_log::Work::Missed);
         #[cfg(feature = "redraw_log")]
         redraw_log::ask("turn_miss", 0, 0);
+        if contact::flight::is_pure() { STAGED_SCROLL_ONLY.set(true); }
         return restage(window, cx);
     };
     if !refill && shown.paint == PaintState::Current && scene.repeats_picture(&shown.scene, window) {
