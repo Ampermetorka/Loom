@@ -2,9 +2,13 @@ import Foundation
 import LoomCore
 
 public protocol LoomMediaSlot: AnyObject {
+    #if LOOM_PORTABLE
     func release(from view: LoomView)
-    var frame: CGRect { get }
     func rect(in view: LoomView) -> CGRect
+    #else
+    func release(from view: any LoomPageView)
+    #endif
+    var frame: CGRect { get }
     var image: String { get }
     var value: Double { get }
     var tint: ColorRef? { get }
@@ -28,8 +32,12 @@ public protocol LoomMediaSlot: AnyObject {
 }
 
 extension Element: LoomMediaSlot {
+    #if LOOM_PORTABLE
     public func release(from view: LoomView) { _ = view.releaseNative(for: self) }
     public func rect(in view: LoomView) -> CGRect { view.rect(of: self) }
+    #else
+    public func release(from view: any LoomPageView) { _ = view.releaseNative(id: style.id) }
+    #endif
     public var image: String { style.image }
     public var value: Double { style.value }
     public var tint: ColorRef? { style.tint }

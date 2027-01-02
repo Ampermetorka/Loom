@@ -110,7 +110,6 @@ extension LoomRowMotion {
     }
 }
 
-public typealias LoomPluginLayer = CALayer
 public typealias LoomPluginTransform = CATransform3D
 
 public enum LoomPluginLayerPose {

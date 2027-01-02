@@ -79,7 +79,7 @@ extension LoomUITestCase {
     }
 }
 
-private final class ReadPage {
+final class ReadPage {
     var elements: [UInt64: Element] = [:], root: Element?
 
     func read(_ view: LoomMacPageView) {
@@ -99,7 +99,7 @@ private final class ReadPage {
 }
 
 extension LoomMacPageView {
-    private var read: ReadPage {
+    var read: ReadPage {
         if let kept = companions[ObjectIdentifier(ReadPage.self)] as? ReadPage { return kept }
         let made = ReadPage()
         companions[ObjectIdentifier(ReadPage.self)] = made

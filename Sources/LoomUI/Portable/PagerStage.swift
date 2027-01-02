@@ -37,27 +37,23 @@ extension LoomPageView {
     }
 }
 
+#if LOOM_PORTABLE
 extension LoomView: PagerStage {
     public var pagerBlocksSwipeBack: Bool {
         guard runtime.hasPagers else { return false }
-        #if LOOM_PORTABLE
         if runtime.hasPendingChanges { updateNow() }
         var reply = presentedPage?.observe([.string("pagerBlocksSwipeBack")])
         if let blocked = reply?.byte() { return blocked != 0 }
-        #else
-        if let blocked = rustPage?.pagerBlocksSwipeBack() { return blocked }
-        #endif
         return runtime.root.holdsTurnedPager(isRendered: isRendered)
     }
     public func pagerWheel(_ event: LoomInputEvent) -> Bool {
-        #if LOOM_PORTABLE
         if runtime.hasPagers { updateIfPending() }
-        #endif
         return pagerScrollWheel(event, at: convert(event.locationInWindow, from: nil))
     }
 
     func holdsLayout(in page: Element) -> Bool { page.awaitsLayout }
 }
+#endif
 
 extension PagerStage {
     var inputPage: LoomInputPage? { nil }

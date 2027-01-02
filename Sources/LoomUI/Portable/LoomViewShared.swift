@@ -11,7 +11,9 @@ extension LoomSpinnerBinding {
     public static var presentToast: ((LoomHostWindow, Bool, @escaping () -> Void) -> (() -> Void)?)?
 }
 
+#if LOOM_PORTABLE
 extension LoomView: LoomSecretFieldHost, LoomPageView {}
+#endif
 
 public extension LoomPlatformView {
     static var isReplacingAppearance: Bool { LoomAppearance.isChanging }
@@ -33,6 +35,7 @@ public extension LoomPlatformView {
     static var glideActive: Bool { LoomTraceClock.glideActive }
 }
 
+#if LOOM_PORTABLE
 public extension LoomView {
     func startSources() {
         runtime.activateSources()
@@ -222,7 +225,9 @@ public extension LoomView {
         return true
     }
 }
+#endif
 
+#if LOOM_PORTABLE
 extension LoomView {
     static let focusedFieldSlot = FocusPlan.focusedFieldSlot
 
@@ -292,3 +297,4 @@ extension LoomView {
         if proxy.superview !== self { addSubview(proxy, positioned: .below, relativeTo: nil) }
     }
 }
+#endif

@@ -52,7 +52,7 @@ package.targets = [
                 resources: [.copy("Docs")],
                 swiftSettings: onAndroid ? [.define("LOOM_WITHOUT_METAL")] : []),
         .target(name: "LoomGlassHosting", dependencies: ["LoomGeometry"]),
-        .target(name: "CLoomMacDisplay", dependencies: ["CLoomBridge"], cSettings: macDisplaySettings, linkerSettings: [.linkedFramework("AppKit"), .linkedFramework("QuartzCore"), .linkedFramework("CoreImage"), .linkedFramework("Metal"), .unsafeFlags(["_loom_ca_picture_fit", "_loom_ca_route", "_loom_ca_inside", "_loom_ca_anchor", "_loom_ca_viewport", "_loom_ca_present", "_loom_ca_slide", "_loom_picture_read", "_loom_bridge_free", "_loom_bridge_read", "_loom_page_motion", "_loom_page_advance", "_loom_ca_scene_asset", "_loom_page_scene_call", "_loom_page_scene_clock", "_loom_page_scene_pointer"].flatMap { ["-Xlinker", "-U", "-Xlinker", $0] })]),
+        .target(name: "CLoomMacDisplay", dependencies: ["CLoomBridge"], cSettings: macDisplaySettings, linkerSettings: [.linkedFramework("AppKit"), .linkedFramework("QuartzCore"), .linkedFramework("CoreImage"), .linkedFramework("Metal"), .unsafeFlags(["_loom_ca_picture_fit", "_loom_ca_route", "_loom_ca_inside", "_loom_ca_anchor", "_loom_ca_viewport", "_loom_ca_present", "_loom_ca_slide", "_loom_picture_read", "_loom_bridge_free", "_loom_ca_scene_asset", "_loom_page_scene_call", "_loom_page_scene_clock"].flatMap { ["-Xlinker", "-U", "-Xlinker", $0] })]),
         .target(name: "LoomUI", dependencies: ["LoomApp", .target(name: "CLoomMacDisplay", condition: .when(platforms: [.macOS])), "LoomCoreAnimation", "LoomCoreAnimationCA", "LoomGlassHosting", "LoomCore", "LoomNavigation", "LoomGeometry", "LoomWireBytes", "CLoomBridge", "LoomBridge"],
                 exclude: ["Renderer"], resources: [.process("Shaders")],
                 swiftSettings: benchSettings),
@@ -105,7 +105,7 @@ if portableOnly {
     package.targets.append(.testTarget(name: "LoomTests", dependencies: ["LoomApp", "LoomBridge", "LoomCoreAnimation", "LoomCore", "LoomCompiler", "LoomGeometry"],
                                        exclude: ["CommandCheckModuleTests.swift", "CommandModuleFolderTests.swift", "CommandShotAllTests.swift", "EmbeddedDocPagesTests.swift", "FixtureLibraryIsolationTests.swift", "LoomMockupsCompileTests.swift", "MockupImageAdmissionTests.swift", "ScenarioExpectationTests.swift", "TextMeasureDocumentTests.swift"]))
     package.products = package.products.filter { portableTargets.contains($0.name) || ["LoomAudio", "LoomCoreShared", "LoomTools", "LoomUI", "LoomUIShared", "Loom3D"].contains($0.name) }
-    package.targets.append(.target(name: "Loom3D", dependencies: ["CLoomBridge", "LoomBridge", "LoomWireBytes", "LoomCore", "LoomUI", "LoomModelPayload"], path: "Sources/Loom3D/Portable"))
+    package.targets.append(.target(name: "Loom3D", dependencies: ["CLoomBridge", "LoomBridge", "LoomWireBytes", "LoomCore", "LoomUI", "LoomModelPayload"], path: "Sources/Loom3D/Portable", swiftSettings: [.define("LOOM_PORTABLE")]))
     package.targets.append(.target(name: "LoomNavigation", dependencies: ["CLoomBridge", "LoomBridge", "LoomCoreAnimation", "LoomCore", "LoomGeometry"], path: "Sources/LoomNavigation/Portable", swiftSettings: [.define("LOOM_PORTABLE")]))
     package.products.append(.library(name: "LoomNavigation", targets: ["LoomNavigation"]))
     package.targets.append(.target(name: "CLoomHost", path: "Devkit/desktop/Sources/CLoomHost"))

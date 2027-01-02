@@ -3,16 +3,6 @@ import LoomCore
 import LoomCoreAnimation
 import LoomGeometry
 
-package struct LoomFollowTarget {
-    package let layer: CALayer
-    package let space: CALayer
-
-    package init(layer: CALayer, space: CALayer) {
-        self.layer = layer
-        self.space = space
-    }
-}
-
 package final class LoomFollowTargets {
     private let tracked = NSHashTable<CALayer>.weakObjects()
 
@@ -87,55 +77,6 @@ package final class LoomFollowedOpacity {
     }
 }
 
-package struct LoomFollowScale {
-    private var transform = LoomTransform3D.identity
-
-    package init() {}
-
-    package mutating func add(x: CGFloat, y: CGFloat, geometry: LoomFollowGeometry) {
-        transform = transform.concatenating(geometry.scaled(x: x, y: y))
-    }
-
-    package func apply(to layer: CALayer) {
-        let scaled = CATransform3D(transform)
-        guard !CATransform3DEqualToTransform(layer.transform, scaled) else { return }
-        LoomLayerTransaction.begin(animated: false)
-        layer.transform = scaled
-        LoomLayerTransaction.commit()
-    }
-}
-
-package final class LoomFollowHub {
-    package init() {}
-
-    package var active = false
-    package var tracksStamps = true
-    package var dirty = Set<ObjectIdentifier>()
-    package var pending = Set<ObjectIdentifier>()
-    package var walks = 0
-    package var dirtyWalks = 0
-
-    package var hasWork: Bool { !dirty.isEmpty || !pending.isEmpty }
-
-    package func deactivate() {
-        active = false
-        dirty.removeAll()
-        pending.removeAll()
-    }
-}
-
-extension LoomFollowGeometry {
-    package init?(source: CALayer, target: LoomFollowTarget) {
-        guard let from = source.superlayer else { return nil }
-        let space = target.space
-        let origin = space.convert(CGPoint.zero, from: from)
-        let x = space.convert(CGPoint(x: 1, y: 0), from: from)
-        let y = space.convert(CGPoint(x: 0, y: 1), from: from)
-        let center = space.convert(source.position, from: from)
-        self.init(origin: origin, unitX: x, unitY: y, source: center, follower: target.layer.position)
-    }
-}
-
 package enum LoomNativeFollow {
     package static let keyPrefix = "loom.follow."
     static let lateAge: CFTimeInterval = 0.02
@@ -143,19 +84,6 @@ package enum LoomNativeFollow {
     package static func now() -> CFTimeInterval { CACurrentMediaTime() }
 
     package static let clipMaskName = "loom.clip"
-
-    package static func followPress(_ key: String, from source: CALayer, on target: LoomFollowTarget, mirrorKey: String) {
-        guard let basic = source.animation(forKey: key) as? CABasicAnimation, basic.keyPath == "transform.scale",
-              let from = (basic.fromValue as? NSNumber).map({ CGFloat($0.doubleValue) }), let to = (basic.toValue as? NSNumber).map({ CGFloat($0.doubleValue) }),
-              let geometry = LoomFollowGeometry(source: source, target: target), let copy = basic.copy() as? CABasicAnimation else { return }
-        copy.keyPath = "transform"
-        copy.fromValue = NSValue(caTransform3D: CATransform3D(geometry.scaled(x: from, y: from)))
-        copy.toValue = NSValue(caTransform3D: CATransform3D(geometry.scaled(x: to, y: to)))
-        copy.byValue = nil
-        copy.isAdditive = true
-        copy.delegate = nil
-        target.layer.add(copy, forKey: mirrorKey)
-    }
 
     package static func opacityMirror(_ animation: CAAnimation, from source: CALayer, to target: CALayer, factor: Float) -> CAAnimation? {
         guard source.superlayer != nil else { return nil }

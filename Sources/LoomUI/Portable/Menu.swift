@@ -136,7 +136,13 @@ public final class LoomMenuPresenter {
     static func click(in runtime: LoomRustSession, id: String, at point: CGPoint, perform: () -> Bool) -> Bool {
         guard id.hasPrefix("menu."), let level = shown.last(where: { $0.active != nil })?.levels.first(where: { $0.content.runtime === runtime }) else { return perform() }
         if let page = level.content.presentedPage, (try? page.scope(presented: true)) == nil { level.content.updateNow() }
+        #if LOOM_PORTABLE
         guard let view = level.content as? LoomView, let hit = view.pressedInstance(at: point), hit.target.style.id == id else { return false }
+        #else
+        guard let page = level.content.presentedPage, var tap = page.observe([.string("tap"), .double(point.x), .double(point.y)]), let identity = tap.integer(8),
+              level.content.interactiveRegion(at: point)?.id == id else { return false }
+        let hit = (page: page.id, identity: identity)
+        #endif
         let previous = level.clickReceipt
         defer { level.clickReceipt = previous }
         level.clickReceipt = .list([.int(Int(truncatingIfNeeded: hit.page)), .int(Int(truncatingIfNeeded: hit.identity))])
@@ -186,7 +192,9 @@ public final class LoomMenuPresenter {
     }
 
     public func show(event: LoomInputEvent, from view: LoomHost) {
-        LoomView.releaseActivePointerLock()
+        #if LOOM_PORTABLE
+        LoomPlatformView.releaseActivePointerLock()
+        #endif
         guard !entries.isEmpty, let window = event.eventWindow ?? view.owningWindow, let screen = window.menuScreen ?? .main else { return }
         LoomMenuWindow.finishDismissals(over: window)
         if appearMode == .click, let press = LoomOpeningPress.current(in: window, event: event) {
@@ -585,7 +593,12 @@ public final class LoomMenuPresenter {
 
     static func pointerRows(in content: any LoomPageView, entries: [LoomMenuEntry], at point: CGPoint, includingHighlight: Bool) -> (hovered: Int?, highlighted: Int?) {
         guard let page = content.presentedPage else { return (nil, nil) }
-        let p = (content as? LoomView)?.projectedPoint(fromView: point) ?? point, flags = String(bytes: entries.map { 64 &+ ($0.menuFlags & 63) }, encoding: .utf8) ?? ""
+        #if LOOM_PORTABLE
+        let p = (content as? LoomView)?.projectedPoint(fromView: point) ?? point
+        #else
+        let p = point
+        #endif
+        let flags = String(bytes: entries.map { 64 &+ ($0.menuFlags & 63) }, encoding: .utf8) ?? ""
         guard var reader = page.observe([.string("menuRows"), .string(flags), .double(p.x), .double(p.y), .bool(includingHighlight)]),
               let hovered = reader.count(), let highlighted = reader.count() else { return (nil, nil) }
         return (hovered == Int(UInt32.max) ? nil : hovered, highlighted == Int(UInt32.max) ? nil : highlighted)

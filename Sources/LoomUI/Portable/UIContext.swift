@@ -36,6 +36,7 @@ public struct LoomUIContext {
         case miniApp = "miniapp"
         case studioPreview = "studio.preview"
         case studioOverlay = "studio.preview.overlay"
+        case skinDrawer = "skin.drawer"
         case addon
         case addonOverlay = "addon.overlay"
         case game

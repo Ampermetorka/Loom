@@ -7155,45 +7155,39 @@ fn the_page_pointer_routes_scene_presses_drags_cancels_and_context_menus() {
 }
 
 #[test]
-fn both_hosts_read_the_same_press_and_ordered_tap_and_hover_events() {
+fn the_page_query_reads_the_same_press_and_ordered_tap_and_hover_events() {
     use super::Input::{Double, Int, Text};
-    for mac in [false, true] {
-        let (page, _scenes) = pointer_scene();
-        let pointer = |phase: u32, x: f64| {
-            if mac {
-                read(super::scene_pointer(page.0, phase, x, 40.))
-            } else {
-                super::queries::query(
-                    page.0,
-                    &[
-                        Text("physicsPointer"),
-                        Int(phase.into()),
-                        Double(x),
-                        Double(40.),
-                    ],
-                )
-            }
-        };
-        assert_eq!(pointer(3, 1.), None);
-        assert_eq!(pointer(0, 50.), Some(vec![0; 8]));
-        assert_eq!(pointer(3, 50.), None);
-        let release = pointer(2, 50.).unwrap();
-        let mut reply = super::stage::Reply(&release);
-        for name in ["tap3d", "hover3d"] {
-            let count = reply.count();
-            assert_eq!(reply.0.split_off(..count).unwrap(), name.as_bytes());
-            assert_eq!(reply.count(), 4);
-            assert_eq!(reply.byte(), 5);
-            let count = reply.count();
-            assert_eq!(reply.0.split_off(..count).unwrap(), b"cube");
-            for _ in 0..3 {
-                assert_eq!(reply.byte(), 4);
-                assert!(reply.number().is_finite());
-            }
+    let (page, _scenes) = pointer_scene();
+    let pointer = |phase: u32, x: f64| {
+        super::queries::query(
+            page.0,
+            &[
+                Text("physicsPointer"),
+                Int(phase.into()),
+                Double(x),
+                Double(40.),
+            ],
+        )
+    };
+    assert_eq!(pointer(3, 1.), None);
+    assert_eq!(pointer(0, 50.), Some(vec![0; 8]));
+    assert_eq!(pointer(3, 50.), None);
+    let release = pointer(2, 50.).unwrap();
+    let mut reply = super::stage::Reply(&release);
+    for name in ["tap3d", "hover3d"] {
+        let count = reply.count();
+        assert_eq!(reply.0.split_off(..count).unwrap(), name.as_bytes());
+        assert_eq!(reply.count(), 4);
+        assert_eq!(reply.byte(), 5);
+        let count = reply.count();
+        assert_eq!(reply.0.split_off(..count).unwrap(), b"cube");
+        for _ in 0..3 {
+            assert_eq!(reply.byte(), 4);
+            assert!(reply.number().is_finite());
         }
-        assert!(reply.0.is_empty());
-        assert_eq!(pointer(3, 50.), None);
     }
+    assert!(reply.0.is_empty());
+    assert_eq!(pointer(3, 50.), None);
 }
 
 #[test]
@@ -7250,7 +7244,7 @@ Scene3D(camera: .ortho(size: 4, position: [0, 0, 10])) {
         scenes.prepare_frame(&snapshot, 1., true).unwrap();
     })
     .unwrap();
-    let pointer = |phase, x| read(super::scene_pointer(page.0, phase, x, 40.));
+    let pointer = |phase, x| super::queries::query(page.0, &[super::Input::Text("physicsPointer"), super::Input::Int(phase), super::Input::Double(x), super::Input::Double(40.)]);
     assert!(pointer(3, 50.).is_some());
     assert_eq!(pointer(0, 50.), None);
     page.send(17, [50., 40.], &[]);

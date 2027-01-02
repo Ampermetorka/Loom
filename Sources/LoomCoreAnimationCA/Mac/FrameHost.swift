@@ -184,11 +184,6 @@ public extension NSAppearance {
     }
 }
 
-public enum LoomSelectionColors {
-    public static var inactive: CGColor { NSColor.lightGray.cgColor }
-    public static var system: CGColor { NSColor.selectedTextBackgroundColor.cgColor }
-}
-
 extension CGColor {
     package var native: NSColor { NSColor(cgColor: self) ?? .clear }
 }

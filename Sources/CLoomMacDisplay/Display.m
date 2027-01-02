@@ -956,7 +956,6 @@ static void updateArc(CALayer *layer, const LayerStyle *s) {
     }
 }
 
-
 static CAKeyframeAnimation *finCycle(const LayerStyle *s, const uint8_t *bytes, size_t length) {
     NSUInteger count = s->flags;
     if (!count || count > 64 || length != count * sizeof(double)) return nil;
@@ -1025,7 +1024,6 @@ static BOOL beganFrame;
     CGImageRef _image;
     id _overlay;
     CGFloat _overlayScale;
-    NSInteger _job;
     LoomMacLayerPaint _paint;
     CAShapeLayer *_reveal;
     LoomMacRevealPaths _paths;
@@ -1064,7 +1062,6 @@ static void recyclePaint(const void *key, const void *value, void *context) {
         p->_mount = nil;
         p->_reveal = nil;
         p->_paths = nil;
-        p->_job = -1;
         if (!paintPool) paintPool = [NSMutableArray arrayWithCapacity:64];
         if (paintPool.count < 256) [paintPool addObject:p];
     }
@@ -1073,7 +1070,6 @@ static void recyclePaint(const void *key, const void *value, void *context) {
 id LoomMacPaintImage(CGImageRef image, CGFloat scale, CALayerContentsGravity gravity, BOOL clips, CGRect center, BOOL antialiased) {
     LoomMacImagePaint *p = takePaint();
     p->_image = image ? CGImageRetain(image) : NULL;
-    p->_job = -1;
     p->_scale = scale;
     p->_gravity = gravity;
     p->_clips = clips;
@@ -1180,10 +1176,9 @@ static void updateCheckmark(CALayer *layer, LoomMacImagePaint *paint, BOOL selec
     mark.transform = target;
 }
 
-id LoomMacPaintDeferred(NSInteger job, CGFloat scale, CALayerContentsGravity gravity) {
+static LoomMacImagePaint *imagePaint(CGFloat scale, CALayerContentsGravity gravity) {
     LoomMacImagePaint *p = takePaint();
     p->_image = NULL;
-    p->_job = job;
     p->_scale = scale;
     p->_gravity = gravity;
     p->_clips = NO;
@@ -1393,7 +1388,7 @@ id LoomMacKeptMedia(CALayer *layer) {
 }
 
 id LoomMacPaintGrown(CGFloat scale, CALayerContentsGravity gravity, BOOL clips, LoomMacLayerPaint paint) {
-    LoomMacImagePaint *p = LoomMacPaintDeferred(-1, scale, gravity);
+    LoomMacImagePaint *p = imagePaint(scale, gravity);
     p->_clips = clips;
     p->_paint = paint;
     return p;
@@ -2231,7 +2226,6 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
         panel.shaderSource = display.shaderSource;
         panel.blurLayer = display.blurLayer;
         panel.shaderLayer = display.shaderLayer;
-        panel.bindDeferredPaint = display.bindDeferredPaint;
         display->_panel = panel;
         return true;
     }
@@ -3424,11 +3418,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                     if (s->kind == LoomMacResourceText && (p->_reveal || dl.mask)) revealText(display, dl, p, s);
                     if (dl->_kept || dl->_inlineMedia) dl->_dirty |= LoomDirtySublayers;
                     if (!dl->_kept) {
-                        if (p->_job >= 0) {
-                            if (display.bindDeferredPaint) display.bindDeferredPaint(p->_job, dl);
-                        } else {
-                            dl.contents = (__bridge id)p->_image;
-                        }
+                        dl.contents = (__bridge id)p->_image;
                     }
                     dl->_dirty |= LoomDirtyContents;
                     dlSetCorners(dl, s->radii[0], kAllCorners, NO);
@@ -3442,8 +3432,6 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                     if (!CGRectEqualToRect(layer.contentsCenter, p->_center)) layer.contentsCenter = p->_center;
                     if (p->_paint) {
                         p->_paint(layer, nil);
-                    } else if (p->_job >= 0) {
-                        if (display.bindDeferredPaint) display.bindDeferredPaint(p->_job, layer);
                     } else {
                         layer.contents = (__bridge id)p->_image;
                     }

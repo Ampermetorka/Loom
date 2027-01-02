@@ -43,6 +43,6 @@ enum LoomLayerOrder {
     }
 
     static func isUnderlay(_ l: CALayer) -> Bool {
-        l is LoomGradientLayer || l is LoomWallpaperLayer || l is LoomPathLayer || l is LoomGlassLayer || l is LoomGlassHostLayer || l is LoomBakedGlassLayer || l is LoomMaterialLayer || l is LoomRippleLayer || (l.superlayer as? LoomLayer)?.surface?.hostedGlass?.layer === l
+        l is LoomGradientLayer || l is LoomWallpaperLayer || l is LoomPathLayer || l is LoomGlassLayer || l is LoomGlassHostLayer || l is LoomBakedGlassLayer || l is LoomMaterialLayer || (l.superlayer as? LoomLayer)?.surface?.hostedGlass?.layer === l
     }
 }

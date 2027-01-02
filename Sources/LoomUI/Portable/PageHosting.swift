@@ -1,6 +1,7 @@
 import Foundation
 import LoomCore
 
+#if LOOM_PORTABLE
 public extension LoomView {
     var pageDocument: Document { runtime.document }
     var secretSlotNames: Set<String> { runtime.secretSlotNames }
@@ -17,21 +18,13 @@ public extension LoomView {
     }
     func nextFocus(forward: Bool, from matches: (Element) -> Bool) -> Element? {
         guard allowsKeys else { return nil }
-        #if os(macOS) && !LOOM_PORTABLE
-        let current = rustPage?.fieldIdentity(matching: matches)
-        #else
         let current = pageSlots.mounts.first { matches($0.value.element) }?.key
-        #endif
         return current.flatMap { nextTab(.bool(forward), .int(Int(truncatingIfNeeded: $0)))?.element }
     }
     internal func nextTab(_ direction: Value, _ from: Value) -> (id: UInt64, element: Element, scrolls: LoomRustReader)? {
         guard var r = presentedPage?.observe([.string("tabStop"), direction, from]),
               let item = r.integer(8), item != .max, let index = r.count(), let id = r.integer(8) else { return nil }
-        #if os(macOS) && !LOOM_PORTABLE
-        let mounted = rustPage?.fieldOwner(id)
-        #else
         let mounted = hostsControl(id) ? pageSlots.mounts[id]?.element : runtime.projectedElement(instance: id)
-        #endif
         if let mounted { return (id, mounted, r) }
         guard var target = presentedPage?.observe([.string("inputTarget"), .int(index), .int(Int(truncatingIfNeeded: id))]),
               let element = readTarget(&target, node: Int(item >> 32)) else { return nil }
@@ -51,6 +44,7 @@ public extension LoomView {
         return true
     }
 }
+#endif
 
 public protocol LoomStateSession: AnyObject {
     func value(of name: String) -> Value?
@@ -78,6 +72,7 @@ extension LoomRustSession: LoomStateSession {
     public func detachDelegate() { delegate = nil }
 }
 
+#if LOOM_PORTABLE
 extension LoomView {
     func readTarget(_ reply: inout LoomRustReader, node: Int, keeping previous: Element? = nil, inspecting: Bool = false) -> Element? {
         reply.target(runtime.document, node, previous, inspecting)
@@ -87,6 +82,7 @@ extension LoomView {
         reply.readTree(runtime.document, pose: pose)
     }
 }
+#endif
 
 extension TextSystem {
     public func inspectLayout(document: Document, state: [String: Value], environment: LoomEnvironment, trust: LoomTrust, maxWidth: CGFloat,
@@ -114,11 +110,14 @@ public extension LoomPageView {
         set { rowSession?.defaultAwaitTimeout = newValue }
     }
     func flushState() {
+        #if LOOM_PORTABLE
         if let view = self as? LoomView { _ = view.runtime.flush() } else { updateNow() }
+        #else
+        updateNow()
+        #endif
     }
     func redactor() -> LoomRedactor { (rowSession ?? runtime).redactor() }
     func update(theme context: LoomUIContext) {
-        if let view = self as? LoomView { return view.update(theme: context) }
         replaceTheme(context.theme)
     }
 }

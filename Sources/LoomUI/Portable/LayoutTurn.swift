@@ -5,8 +5,9 @@ public extension LoomNavigationStage {
     static func turnPages(rightToLeft on: Bool) {
         guard rightToLeft != on else { return }
         rightToLeft = on
+        #if LOOM_PORTABLE
         for view in LoomView.liveViews.live { view.applyLayoutDirection() }
-        #if os(macOS) && !LOOM_PORTABLE
+        #else
         for owner in LoomRustSession.owners { (owner as? LoomMacPageView)?.userInterfaceLayoutDirection = on ? .rightToLeft : .leftToRight }
         #endif
         for split in LoomPlatformView.liveSplits.live { split.needsLayout = true }
@@ -23,6 +24,7 @@ extension LoomPlatformView {
     public static func setInterfaceRightToLeft(_ on: Bool) { LoomNavigationStage.turnPages(rightToLeft: on) }
 }
 
+#if LOOM_PORTABLE
 extension LoomView {
     private(set) static var liveViews = LoomWeakSet<LoomView>()
 
@@ -52,3 +54,4 @@ extension LoomView {
         return true
     }
 }
+#endif

@@ -12,7 +12,7 @@ final class MenuPointerRowsTests: XCTestCase {
         let copy = LoomMenuEntry(title: "Copy", key: "⌘C", hovers: true)
         let other = LoomMenuEntry(title: "Archive", hovers: true)
         let menu = LoomMenuPresenter(entries: [other, copy], style: .init(backdrop: .veil, dark: false, fill: CGColor(gray: 1, alpha: 1))) { items in
-            LoomView(document: doc, initialState: ["items": items], frame: NSRect(x: 0, y: 0, width: 180, height: 50))
+            openPage(document: doc, initialState: ["items": items], frame: NSRect(x: 0, y: 0, width: 180, height: 50))
         }
         menu.rootSource = source
         menu.onLevel = { [weak menu] _, _ in
@@ -45,7 +45,7 @@ final class MenuPointerRowsTests: XCTestCase {
         let window = makeWindow(frame: NSRect(x: 100, y: 100, width: 300, height: 300))
         defer { window.close() }
         let menu = LoomMenuPresenter(entries: [LoomMenuEntry(title: "New Window"), LoomMenuEntry(title: "New Folder")], style: .init(backdrop: .veil, dark: false, fill: CGColor(gray: 1, alpha: 1))) { items in
-            LoomView(document: doc, initialState: ["items": items], frame: NSRect(x: 0, y: 0, width: 180, height: 50))
+            openPage(document: doc, initialState: ["items": items], frame: NSRect(x: 0, y: 0, width: 180, height: 50))
         }
         let click = try XCTUnwrap(NSEvent.mouseEvent(with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
@@ -79,7 +79,7 @@ final class MenuPointerRowsTests: XCTestCase {
         let mute = LoomMenuEntry(title: "Mute", submenu: [LoomMenuEntry(title: "1 hour")])
         let folders = LoomMenuEntry(title: "Folders", loadSubmenu: { finish = $0 })
         let menu = LoomMenuPresenter(entries: [move, mute], style: .init(backdrop: .veil, dark: false, fill: CGColor(gray: 1, alpha: 1))) { items in
-            LoomView(document: doc, initialState: ["items": items], frame: NSRect(x: 0, y: 0, width: 180, height: 60))
+            openPage(document: doc, initialState: ["items": items], frame: NSRect(x: 0, y: 0, width: 180, height: 60))
         }
         menu.rootSource = source
         menu.onLevel = { [weak menu] _, _ in

@@ -18,7 +18,6 @@ typedef NS_ENUM(uint32_t, LoomMacResource) {
 
 id LoomMacPaintImage(CGImageRef _Nullable image, CGFloat scale, CALayerContentsGravity gravity, BOOL clips, CGRect center, BOOL antialiased);
 id LoomMacPaintPair(CGImageRef _Nullable image, CGFloat scale, CGImageRef _Nullable overlay, CGFloat overlayScale);
-id LoomMacPaintDeferred(NSInteger job, CGFloat scale, CALayerContentsGravity gravity);
 typedef id _Nullable (^LoomMacLayerPaint)(CALayer *layer, id _Nullable kept);
 typedef id _Nonnull (^LoomMacInlineBinding)(CALayer *layer, id _Nullable kept, CGPoint origin);
 typedef NSArray * _Nonnull (^LoomMacRevealPaths)(NSArray<NSNumber *> *counts);
@@ -84,7 +83,6 @@ typedef struct { double distance; uint64_t revision; uint32_t scroll; bool slid,
 @property (nonatomic, copy, nullable) void (^loopChanged)(CALayer *layer, BOOL playing);
 @property (nonatomic, copy, nullable) BOOL (^protectLayer)(CALayer *layer, BOOL active);
 @property (nonatomic, copy, nullable) void (^detachInline)(id slot);
-@property (nonatomic, copy, nullable) void (^bindDeferredPaint)(NSInteger job, CALayer *layer);
 - (NSArray<CALayer *> *)layersInsidePage:(uint64_t)page node:(uint32_t)node ordinal:(uint32_t)ordinal NS_SWIFT_NAME(layers(page:node:ordinal:));
 - (LoomMacSlideTurn)slidePage:(uint64_t)page moves:(const LoomMacSlideMove *)moves count:(NSUInteger)count slid:(uint32_t)slid shown:(double)shown scale:(CGFloat)scale now:(double)now NS_SWIFT_NAME(slide(page:moves:count:slid:shown:scale:now:));
 - (LoomMacDisplayResult)presentPage:(uint64_t)page scale:(CGFloat)scale NS_SWIFT_NAME(present(page:scale:));

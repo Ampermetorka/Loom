@@ -4,6 +4,7 @@ import LoomCore
 import LoomGeometry
 import LoomNavigation
 
+#if LOOM_PORTABLE
 public final class LoomNativeSlotRegistry {
     private final class Slot {
         let element: Element
@@ -204,6 +205,7 @@ public final class LoomNativeSlotRegistry {
         if slot.host == nil { slot.setPlaying(false) }
     }
 }
+#endif
 
 package struct LoomPageSlots {
     struct CubeFace {

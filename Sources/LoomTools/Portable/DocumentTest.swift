@@ -88,8 +88,8 @@ extension LoomDeveloperSession {
             let target = element(id)
             let reason: String?
             switch command {
-            case "tap": reason = target.flatMap(view.automationTapProblem)
-            case "type", "menu", "focus", "select": reason = target.flatMap(view.automationHiddenReason)
+            case "tap": reason = target.flatMap(tapProblem)
+            case "type", "menu", "focus", "select": reason = target.flatMap(hiddenReason)
             default: reason = nil
             }
             let repeats = reason != nil && (command == "tap" || command == "type") ? try listed(id).count : 0
@@ -131,7 +131,7 @@ extension LoomDeveloperSession {
         case "swipe":
             let element = try existing()
             let rows: [UInt64] = try planned(id, .string(text), on: element)
-            let row = rows.first.flatMap { runtime.projectedElement(instance: $0) } ?? element
+            let row = projected(rows).first ?? element
             guard let action = row.style.onReveal else { throw LoomBridgeError.failed }
             runtime.perform(action: action, on: row, arguments: [.string(text)])
         case "select":
@@ -163,7 +163,7 @@ extension LoomDeveloperSession {
 
     private func planned<Reply: Decodable>(_ id: String, _ argument: Value, on element: Element?) throws -> [Reply] {
         guard let page = runtime.handle else { throw LoomBridgeError.failed }
-        let instance = element.flatMap(runtime.projectedInstance).map { Value.int(Int(truncatingIfNeeded: $0)) } ?? .null
+        let instance = element.flatMap(instance).map { Value.int(Int(truncatingIfNeeded: $0)) } ?? .null
         let reply = try page.use { try LoomToolRequest.send(7, LoomRustPacket(.list([.int(Int(truncatingIfNeeded: $0)), .string(id), instance, argument])).bytes) }
         return try JSONDecoder().decode([Reply].self, from: reply)
     }
@@ -183,18 +183,11 @@ extension LoomDeveloperSession {
 
     private func listed(_ id: String? = nil) throws -> [Element] {
         let instances: [UInt64] = try planned(id ?? "", .bool(id == nil), on: nil)
-        return instances.compactMap { runtime.projectedElement(instance: $0) }
+        return projected(instances)
     }
 
     func firstScrollable() -> Element? {
         (try? listed())?.first { $0.kind == .scroll && $0.furthestScrollOffset > 0 && view.automationVisible($0) }
-    }
-
-    private func frame(of element: Element) -> CGRect {
-        var paths: [ObjectIdentifier: [Value]] = [:]
-        guard let path = runtime.pagePath(to: element, &paths), var reply = runtime.handle?.observe([.string("frame"), .list(path)]),
-              let frame = reply.rect(), reply.isAtEnd else { return LoomFocusTraversal.absoluteFrame(element) }
-        return frame
     }
 
     private func call(_ name: String, _ values: [Value]) throws -> Value {

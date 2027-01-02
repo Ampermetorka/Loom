@@ -2942,16 +2942,6 @@ impl SceneClock {
     }
 }
 
-pub(crate) fn scene_pointer(id: u64, phase: u32, x: f64, y: f64) -> LoomBridgeAnswer {
-    bytes(|| {
-        let handle = find::<PageHandle>(id)?;
-        let mut guard = handle.try_lock().ok()?;
-        let mut out = frame::Writer(Vec::new());
-        write_pointer(&mut out, &mut guard.as_mut()?.page, phase, x, y)?;
-        Some(out.0)
-    })
-}
-
 pub(crate) fn scene_call(id: u64, data: Option<&[u8]>) -> LoomBridgeAnswer {
     bytes(|| packet(data?, |request| {
         let [Input::Text(name), Input::List(args), Input::Bool(action)] = list(request)? else { return None };

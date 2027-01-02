@@ -26,7 +26,7 @@ public final class LoomSplit {
         weak var owner: LoomSplitTrailingOwner?
     }
 
-    public let view: LoomView
+    public let view: LoomChromePage
     public var changed: (LoomSplitState) -> Void = { _ in }
     public var resized: (CGFloat) -> Void = { _ in }
     public var canFold: () -> Bool = { false }
@@ -39,7 +39,15 @@ public final class LoomSplit {
     public var wallpaper: LoomWallpaperMode? {
         get { view.theme.wallpaper }
         set {
+            #if LOOM_PORTABLE
             if view.theme.wallpaper != newValue { view.theme.wallpaper = newValue }
+            #else
+            if view.theme.wallpaper != newValue {
+                var theme = view.theme
+                theme.wallpaper = newValue
+                view.replaceTheme(theme)
+            }
+            #endif
             render()
         }
     }
@@ -76,14 +84,18 @@ public final class LoomSplit {
     private var names: UInt64 = 0
     private var plan = LoomSplitPlan()
     private var acts: [LoomSplitAct] = []
-    private weak var trailingPage: LoomView?
+    private weak var trailingPage: LoomChromePage?
     private weak var trailingOwner: LoomSplitTrailingOwner?
     private var trailingFocus: LoomFocusReturn?
     let host = Host()
     var clockNow: (() -> TimeInterval)?
 
     public init(frame frameRect: CGRect) {
+#if LOOM_PORTABLE
         view = LoomView(document: LoomPlans.split, frame: frameRect, media: { [weak host] element, _ in host?.split?.slot(element.style.image) }, trust: .app)
+#else
+        view = LoomMacPageView.chrome(LoomPlans.split, context: LoomUIContext(theme: .light, localize: { $0 }), frame: frameRect, media: { [weak host] element, _ in host?.split?.slot(element.style.image) })
+#endif
         host.split = self
         _ = look()
         configureHost()
@@ -458,7 +470,9 @@ extension LoomSplit {
         view.autoresizesSubviews = false
         view.autoresizingMask = [.width, .height]
         view.acceptsFocus = false
+        #if LOOM_PORTABLE
         view.nativesFollowPaintOrder = true
+        #endif
         host.trailingContainer.adoptLayer(true)
         host.trailingContainer.autoresizingMask = [.minXMargin, .height]
         configurePlatformHost()

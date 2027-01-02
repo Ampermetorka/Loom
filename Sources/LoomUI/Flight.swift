@@ -162,9 +162,3 @@ extension LoomFlights {
         notifyChanged()
     }
 }
-
-extension LoomView {
-    func flightSource(_ id: String, capture: Bool) -> (Element, CGRect, LoomHostLayer?, LoomPixelImage?)? {
-        rustPage?.flightSource(id, capture: capture)
-    }
-}

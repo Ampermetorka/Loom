@@ -31,7 +31,7 @@ public extension LoomSplitPane {
 public protocol LoomSplitTrailingOwner: AnyObject {
     var splitOwnerIsCovered: Bool { get }
     var splitOwnerNavigationMinY: CGFloat { get }
-    func splitTrailingHost(reservedWidth: CGFloat?) -> LoomView?
+    func splitTrailingHost(reservedWidth: CGFloat?) -> LoomChromePage?
 }
 
 public extension LoomPageView {
