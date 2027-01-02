@@ -731,7 +731,7 @@ impl NamedPictures {
             }
             Origin::Symbol(used, absent) => {
                 if let Some(absent) = absent {
-                    if !self.is_asked {
+                    if !self.is_asked && self.asked_drained {
                         let polled = absent.poll(&mut self.hosted.borrow_mut(), (self.frame, self.time));
                         if !absent.holds(polled.image) {
                             self.owned.extend(ticket(polled.image));
