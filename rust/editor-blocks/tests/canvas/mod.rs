@@ -170,3 +170,43 @@ fn language_edits_snap_both_ends_to_whole_characters() {
     view.execute(Command::SetCodeLanguage(String::new()));
     assert_eq!(view.selection(), (2, 2));
 }
+
+#[test]
+fn backspace_removes_the_chosen_button_then_the_empty_row() {
+    let row = |id, buttons| block(id, Kind::Buttons { buttons, alignment: ButtonAlignment::Justify });
+    let (a, b) = (u32::from('A'), u32::from('B'));
+    let text = paragraph("p", "Hi");
+    let mut view = editor(vec![text.clone(), row("r", vec![a, b])], 5, 5);
+    view.execute(Command::DeleteBackward);
+    assert_state(&view, "'Hi' buttons2", 3);
+    view.execute(Command::Select { anchor: 7, head: 7 });
+    view.execute(Command::DeleteBackward);
+    assert_eq!(view.document().blocks[1], row("r", vec![a]));
+    view.execute(Command::DeleteBackward);
+    assert_state(&view, "'Hi'", 3);
+
+    let mut view = editor(vec![text.clone(), row("r1", vec![a]), row("r2", vec![b])], 6, 6);
+    view.execute(Command::DeleteBackward);
+    assert_state(&view, "'Hi' buttons1", 3);
+    view.execute(Command::DeleteBackward);
+    assert_eq!(view.document().blocks, [paragraph("p", "H"), row("r2", vec![b])]);
+
+    let mut view = editor(vec![text, row("r", vec![a])], 1, 1);
+    view.execute(Command::SelectAll);
+    view.execute(Command::DeleteBackward);
+    assert!(!view.document().blocks.iter().any(|block| matches!(block.kind, Kind::Buttons { .. })));
+}
+
+#[test]
+fn button_rows_split_a_paragraph_or_sit_at_either_end() {
+    let mut view = editor(vec![paragraph("p", "HelloWorld")], 6, 6);
+    view.execute(Command::InsertButtonRow(0));
+    assert_eq!(shape(&view.document().blocks), "'Hello' buttons1 'World'");
+    for (at, expected) in [(3, "'Hi' buttons1"), (1, "buttons1 'Hi'")] {
+        let mut view = editor(vec![paragraph("p", "Hi")], at, at);
+        view.execute(Command::InsertButtonRow(0));
+        assert_eq!(shape(&view.document().blocks), expected);
+        view.execute(Command::Undo);
+        assert_eq!(view.document().blocks, [paragraph("p", "Hi")]);
+    }
+}
