@@ -657,7 +657,9 @@ impl<'doc> Page<'doc> {
         host: &mut (impl TextHost + AccessHost),
     ) -> std::result::Result<Box<Self>, OpenError> {
         catch_unwind(AssertUnwindSafe(|| {
-            let document = crate::document::cached(bytes, trust, config.only_rules, environment.root_without).map_err(OpenError::Decode)?;
+            use crate::document::Part;
+            let part = if config.only_rules { Part::Rules } else if environment.still { Part::Still } else { Part::Whole };
+            let document = crate::document::cached(bytes, trust, part, environment.root_without).map_err(OpenError::Decode)?;
             let session = if trust == Trust::App {
                 Session::create(
                     document,

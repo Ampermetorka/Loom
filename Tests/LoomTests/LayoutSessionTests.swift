@@ -335,10 +335,13 @@ final class LayoutSessionTests: XCTestCase {
         let session = try makeSession(source, [:])
         _ = session.layout(in: CGSize(width: 200, height: 400))
         let rows = try XCTUnwrap(session.runtime.lazyForEaches.first)
-        session.realizeAllRows(containing: [.slider])
         XCTAssertLessThan(rows.children.count, 120)
-        session.realizeAllRows(containing: [.textField])
+        session.realizeFieldRows()
         XCTAssertEqual(rows.children.compactMap { $0.locals.last?.asInt }, Array(0..<400))
+        let plain = try makeSession(source.replacingOccurrences(of: "TextField(text: $value)", with: "Slider($value)").replacingOccurrences(of: "\"\"", with: "0"), [:])
+        _ = plain.layout(in: CGSize(width: 200, height: 400))
+        plain.realizeFieldRows()
+        XCTAssertLessThan(try XCTUnwrap(plain.runtime.lazyForEaches.first).children.count, 120)
     }
 
     func testAViewThatTurnsInPlaceKeepsItsFrame() throws {

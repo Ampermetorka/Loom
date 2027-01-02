@@ -21,14 +21,14 @@ final class FormatBuiltinTests: XCTestCase {
 
     func testStandaloneExpressionsUsePageLocaleAndTranslations() throws {
         let env = FixedEnvironment(locale: "de_DE", zone: "Asia/Kolkata")
-        XCTAssertEqual(VM.call(.formatUnits, [123456, 2], env), "1.234,56")
-        XCTAssertEqual(VM.call(.formatCompactNumber, [1234], env), "1,2K")
-        XCTAssertEqual(VM.call(.uses12HourClock, [], env), .bool(false))
-        XCTAssertEqual(VM.call(.formatDatePattern, [0, "HH:mm"], env), "05:30")
+        XCTAssertEqual(builtin("formatUnits", [123456, 2], env), "1.234,56")
+        XCTAssertEqual(builtin("formatCompactNumber", [1234], env), "1,2K")
+        XCTAssertEqual(builtin("uses12HourClock", [], env), .bool(false))
+        XCTAssertEqual(builtin("formatDatePattern", [0, "HH:mm"], env), "05:30")
         let translations = DefaultEnvironment(strings: ["hello": "Hi, %@!", "files_one": "%d file", "files_other": "%d files"])
-        XCTAssertEqual(VM.call(.l10n, ["hello", "Ada"], translations), "Hi, Ada!")
-        XCTAssertEqual(VM.call(.l10nPlural, ["files", -1], translations), "-1 file")
-        XCTAssertEqual(VM.call(.l10nPlural, ["files", 3], translations), "3 files")
+        XCTAssertEqual(builtin("l10n", ["hello", "Ada"], translations), "Hi, Ada!")
+        XCTAssertEqual(builtin("l10nPlural", ["files", -1], translations), "-1 file")
+        XCTAssertEqual(builtin("l10nPlural", ["files", 3], translations), "3 files")
     }
 
     func testDatesNameTheirZoneInEverySeason() throws {
@@ -66,7 +66,7 @@ final class FormatBuiltinTests: XCTestCase {
                     system.timeZone = zone
                     system.dateFormat = pattern
                     let expected = system.string(from: date)
-                    let shown = VM.call(.formatDatePattern, [.double(date.timeIntervalSince1970), .string(pattern), .string(locale.identifier), .string(zone.identifier)], nil)
+                    let shown = builtin("formatDatePattern", [.double(date.timeIntervalSince1970), .string(pattern), .string(locale.identifier), .string(zone.identifier)], nil)
                     XCTAssertEqual(shown, .string(expected), "\(locale.identifier) \(pattern)")
                     #if !canImport(Darwin)
                     if let field = fields[pattern] { XCTAssertEqual(LoomFormatters.zoneName(field, of: zone, at: date, locale: locale), expected, pattern) }
@@ -333,8 +333,8 @@ final class FormatBuiltinTests: XCTestCase {
             return [1_704_067_200.0, 1_719_792_000, now].flatMap { seconds in
                 let clocks = ["format.time", "format.dateTime"].map { LoomLibraries.standard.callPure($0, [.double(seconds)]).asString ?? "" }
                 let pattern = (try? eval("formatDatePattern(\(Int(seconds)), \"HH:mm\", \"en_US\", \"Asia/Tokyo\", \"current\")"))?.asString ?? ""
-                let local = VM.call(.formatDatePattern, [.double(seconds), "HH:mm", "en_US"], nil).asString ?? ""
-                let labels = ["MMMd", "medium", "full"].map { VM.call(.formatDate, [.double(seconds), .string($0), "en_US"], nil).asString ?? "" }
+                let local = builtin("formatDatePattern", [.double(seconds), "HH:mm", "en_US"], nil).asString ?? ""
+                let labels = ["MMMd", "medium", "full"].map { builtin("formatDate", [.double(seconds), .string($0), "en_US"], nil).asString ?? "" }
                 return clocks + [pattern, local] + labels
             }
         }

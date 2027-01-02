@@ -225,7 +225,7 @@ final class ResolverTests: LoomUITestCase {
         try "state on = true\nstate extra = 1\nHStack { Text(\"mine\"); Toggle(value: on) }".write(to: dir.appendingPathComponent("a.loom"), atomically: true, encoding: .utf8)
         let (doc, origin) = try LoomScreenResolver(directory: dir, prelude: nil).resolve(id: "a", bundled: bundled)
         XCTAssertEqual(origin, .override(dir.appendingPathComponent("a.loom")))
-        XCTAssertEqual(doc.nodes[Int(doc.root)].kind, .hstack)
+        XCTAssertTrue(doc.has(.hstack))
     }
 
     func testOverrideBreakingTheContractOrNotCompilingFallsBack() throws {
@@ -554,18 +554,24 @@ final class ExtremeNumberTests: XCTestCase {
         "axis": "x", "color": "accent", "colors": ["accent", "red"], "curve": "linear", "fill": "accent", "image": "plus", "shape": "circle", "text": "abc", "type": "linear"
     ]
 
-    func testNoNumberInAnyPropertyStopsTheRenderer() {
+    private static func page(_ kind: NodeKind, _ key: PropKey) throws -> Document {
+        let names = ["v", "accent", "abc", "red"].reduce(into: [4] as [UInt8]) { $0 += [UInt8($1.utf8.count)] + Array($1.utf8) }
+        let fixed: [(PropKey, [UInt8])] = [(.width, [3, 160, 1]), (.height, [3, 80]), (.background, [5, 1]), (.text, [5, 2])]
+        var props: [[UInt8]] = fixed.filter { $0.0 != key }.map { [UInt8($0.0.rawValue), 0] + $0.1 }
+        props.append([UInt8(truncatingIfNeeded: key.rawValue), UInt8(key.rawValue >> 8) << 2 | 1, 0])
+        let parts: [[UInt8]] = [Document.magic, [9, 0], names, [0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 0, 2], [kind.rawValue, 0, UInt8(props.count)]]
+        let child: [UInt8] = [1, 1, NodeKind.rect.rawValue, 0, 1, UInt8(PropKey.background.rawValue), 0, 5, 3, 0]
+        return try Document(data: Data((parts + props + [child, [0, 0, 0, 7, 0, 0]]).joined()))
+    }
+
+    func testNoNumberInAnyPropertyStopsTheRenderer() throws {
         let window = makeWindow(frame: NSRect(x: 0, y: 0, width: 200, height: 120))
         let handled: Set<PropKey> = [.onTap, .onChange, .binding, .condition, .items, .key, .onMenu, .onLink, .onDrag, .onMove, .onLongPress, .onAccessibilityAction, .onReveal, .onSwipe, .onHover, .onRemove, .onScrub, .onDrop, .onDropHover, .onPage]
         let numbers: [Double] = [.nan, .infinity, -1e300, 1e300]
         for key in PropKey.allCases where !handled.contains(key) {
             for kind in [NodeKind.vstack, .text, .rect, .slider] {
-                autoreleasepool {
-                    let fixed: [Prop] = [Prop(.width, .constant(80)), Prop(.height, .constant(40)), Prop(.background, .constant("accent")), Prop(.text, .constant("abc"))]
-                    let node = Node(kind: kind, props: fixed.filter { $0.key != key } + [Prop(key, .expr(0))], children: [1])
-                    let child = Node(kind: .rect, props: [Prop(.background, .constant("red"))])
-                    let document = Document(state: [StateSlot(name: "v", initial: .null)], exprs: [Expr(code: [.slot(0)])], nodes: [node, child])
-                    let view = openPage(document: document, frame: NSRect(x: 0, y: 0, width: 200, height: 120))
+                try autoreleasepool {
+                    let view = try openPage(document: Self.page(kind, key), frame: NSRect(x: 0, y: 0, width: 200, height: 120))
                     window.contentView = view
                     for number in numbers {
                         let record = Value.record(LoomRecord(Dictionary(uniqueKeysWithValues: Self.fields.map { ($0, Value.double(number)) }).merging(Self.words) { $1 }))

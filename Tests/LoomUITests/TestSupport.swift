@@ -543,7 +543,7 @@ extension XCTestCase {
 }
 
 func editorPage(_ frame: NSRect) -> LoomMacPageView {
-    let app = LoomApplicationPage(id: nil, document: Document(nodes: [Node(kind: .spacer)]), context: LoomUIContext(theme: .light, localize: { $0 }), initialState: [:], frame: frame, trust: .app)
+    let app = LoomApplicationPage(id: nil, document: Document(), context: LoomUIContext(theme: .light, localize: { $0 }), initialState: [:], frame: frame, trust: .app)
     guard let view = app.platformView as? LoomMacPageView else { preconditionFailure("The editor needs a direct page") }
     view.backgroundToken = "clear"
     view.onWindowWillChange = { _ in withExtendedLifetime(app) {} }

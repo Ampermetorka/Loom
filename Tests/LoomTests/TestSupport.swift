@@ -42,6 +42,27 @@ class FixedEnvironment: LoomEnvironment {
     func localized(_ key: String) -> String { key }
 }
 
+private var builtins: [String: LoomValuePlan] = [:]
+
+func builtin(_ name: String, _ arguments: [Value], _ environment: LoomEnvironment?) -> Value {
+    let call = "\(name)(\(arguments.indices.map { "input[\($0)]" }.joined(separator: ", ")))"
+    if builtins[call] == nil {
+        let page = try? LoomCompiler.compile("state input = []\nVStack { let result = \(call); Text(str(result)) }")
+        builtins[call] = page.flatMap { LoomValuePlan(document: $0, input: "input") }
+    }
+    guard let plan = builtins[call] else {
+        XCTFail(call)
+        return .null
+    }
+    return plan.evaluate(.list(arguments), environment: environment)
+}
+
+func encodedPage(_ state: [UInt8] = [0], vectors: [[UInt8]] = []) -> Data {
+    let names: [UInt8] = [6, 0, 1, 1, 97, 1, 1, 0, 0, 1, 0], spacer: [UInt8] = [0, 0, 0, 1, 5, 0, 0, 0, 0, 0, 0, 7, 0]
+    let parts: [[UInt8]] = [Document.magic, names, state, spacer, [UInt8(vectors.count)]]
+    return Data((parts + vectors).joined())
+}
+
 func texts(_ e: Element) -> [String] {
     (e.kind == .text ? [e.style.text] : []) + e.children.flatMap(texts)
 }

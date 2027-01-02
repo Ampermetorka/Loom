@@ -1326,8 +1326,7 @@ public final class LoomRustSession {
 
     private func open(_ settings: Value?, _ initialState: [String: Value], scope: LoomBridgeObject?, reopening: Bool = false, isScoped: Bool = true, replacing old: LoomBridgeObject? = nil) -> Bool {
         Self.lock.withLock { Self.hosts[id] = Host(session: self) }
-        let bytes = settings != nil ? document.memoized("offscreenBytes") { [UInt8](document.withoutBehaviour().encoded()) }
-            : (trust == .app ? document.bundledBytes : nil) ?? [UInt8](document.encoded())
+        let bytes = document.page, still = settings != nil
         let settings = settings ?? Self.initialSurface
         let initial = runtime?.openingSlots.enumerated().map { slot, value -> Value in
             if let count = Self.streamedRows(value) { return .list([.int(slot), .null, .int(count)]) }
@@ -1343,6 +1342,7 @@ public final class LoomRustSession {
             stats.fontTables &+= 1
             mode += [.string("fonts"), fonts.table]
         }
+        if still { mode.append(.string("still")) }
         if maximumElements < LoomRuntimeLimits.elements, trust < .app || opening == .direct { mode += [.string("elementLimit"), .int(maximumElements)] }
         if !lazyAllowed { mode.append(.string("eagerRows")) }
         if let id = scope.map({ Value.int(Int(truncatingIfNeeded: $0.id)) }) {

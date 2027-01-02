@@ -196,10 +196,6 @@ extension LoomView {
 }
 #endif
 
-extension Document {
-    var isBlank: Bool { nodes.allSatisfy { $0.kind == .spacer } }
-}
-
 public protocol LoomPageView: LoomDocumentHost, LoomSplitPane, LoomHostFramedControl, LoomThemeReader, LoomFrameDriver, LoomFramePlayback where Self: LoomPageHostView {
     func setPlaybackActive(_ active: Bool)
     #if LOOM_PORTABLE

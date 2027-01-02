@@ -294,11 +294,35 @@ fn nodes_tell_what_lists_and_scroll_areas_need_from_a_host() {
 }
 
 #[test]
+fn every_node_above_a_field_says_that_it_holds_one() {
+    use super::node_facts::HOLDS_FIELDS;
+    let holding = |row: &str| {
+        let source = format!("state value = \"\"\nstate day = 0\nVStack {{ Text(\"a\") List {{ for i in range(4) key i {{ if i == 3 {{ {row} }} else {{ Text(\"b\") }} }} }} }}");
+        let document = compiled(&source);
+        let facts = super::node_facts::nodes(&decode(&document.encoded().unwrap(), DecodeProfile::Bundled).unwrap());
+        let kinds = document.nodes.iter().map(|node| node.kind);
+        kinds.zip(facts).filter(|(_, facts)| facts & HOLDS_FIELDS != 0).map(|(kind, _)| kind).collect::<Vec<_>>()
+    };
+    assert_eq!(holding("Slider($day)"), []);
+    for (field, kind) in [
+        ("TextField(text: $value)", NodeKind::TextField),
+        ("SearchField(text: $value)", NodeKind::SearchField),
+        ("TimePicker($day)", NodeKind::TimePicker),
+    ] {
+        let found = holding(field);
+        for above in [NodeKind::Vstack, NodeKind::List, NodeKind::ForEach, NodeKind::Conditional, kind] {
+            assert!(found.contains(&above), "{field}: {above:?} is not in {found:?}");
+        }
+        assert!(!found.contains(&NodeKind::Text), "{field}");
+    }
+}
+
+#[test]
 fn a_node_outside_the_page_takes_no_child_from_it() {
-    use super::node_facts::{HOLDS_SCROLLS, HOLDS_TOOLTIP};
+    use super::node_facts::{HOLDS_FIELDS, HOLDS_SCROLLS, HOLDS_TOOLTIP};
     let tip = Prop { key: PropKey::Tooltip, value: PropValue::Constant(Value::string("tip")) };
     let nodes = [
-        node(NodeKind::Text, vec![tip], &[]),
+        node(NodeKind::TextField, vec![tip], &[]),
         node(NodeKind::Scroll, vec![], &[0]),
         node(NodeKind::List, vec![], &[1]),
         node(NodeKind::Vstack, vec![], &[0, 1]),
@@ -306,6 +330,7 @@ fn a_node_outside_the_page_takes_no_child_from_it() {
     let flags = counted(&nodes, 2);
     let holding = |fact| (0..flags.len()).filter(|&at| flags[at] & fact != 0).collect::<Vec<_>>();
     assert_eq!(holding(HOLDS_TOOLTIP), [0, 1, 2]);
+    assert_eq!(holding(HOLDS_FIELDS), [0, 1, 2]);
     assert_eq!(holding(HOLDS_SCROLLS), [2]);
 }
 
@@ -611,4 +636,23 @@ VStack(spacing: 0) {
         let props = node.properties.slice(&doc.tree.properties).unwrap();
         [PropKey::Reveal, PropKey::OnReveal].iter().all(|key| props.iter().any(|p| p.key == *key as u16))
     }));
+}
+
+#[test]
+fn a_document_says_whether_an_action_of_it_waits() {
+    use super::host_lists::{WAITS, flags};
+    let site = || loom_compiler::AwaitSite { timeout: -1, waits: false, result_local: -1, resume: -1, catch_local: -1, on_error: -1 };
+    let branch = || loom_compiler::AwaitBranch { function: 0, args: vec![] };
+    let waits = |ops: Vec<ActionOp>, overlap| {
+        let mut source = compiled("state on = false\nText(\"a\").onTap { on = true }");
+        source.functions = vec!["network.get".into()];
+        source.actions[0] = Action { ops, overlap };
+        flags(&decode(&source.encoded().unwrap(), DecodeProfile::Bundled).unwrap()) & WAITS != 0
+    };
+    let together = loom_compiler::Overlap::Together;
+    assert!(!waits(vec![ActionOp::Toggle { slot: 0 }], together));
+    assert!(!waits(vec![], together));
+    assert!(waits(vec![], loom_compiler::Overlap::Exclusive));
+    assert!(waits(vec![ActionOp::AwaitHost { function: 0, args: vec![], site: site() }], together));
+    assert!(waits(vec![ActionOp::IfElse { cond: 0, then: vec![], otherwise: vec![ActionOp::AwaitGroup { race: true, branches: vec![branch(), branch()], site: site() }] }], together));
 }

@@ -48,10 +48,10 @@ final class OverrideHistoryTests: XCTestCase {
         let doc = try LoomCompiler.compile("component Badge() { Text(\"a\") }\nBadge()")
         let ranges = Data([0, 1, 2])
         let payload = try XCTUnwrap(doc.symbols).attaching(to: ranges)
-        let decoded = try XCTUnwrap(LoomDebugSymbols.split(payload, nodes: doc.nodes.count))
+        let decoded = try XCTUnwrap(LoomDebugSymbols.split(payload, nodes: doc.nodeCount))
         XCTAssertEqual(decoded.map, ranges)
         XCTAssertEqual(decoded.symbols?.calls, doc.symbols?.calls)
-        XCTAssertNil(LoomDebugSymbols.split(payload.prefix(7), nodes: doc.nodes.count))
+        XCTAssertNil(LoomDebugSymbols.split(payload.prefix(7), nodes: doc.nodeCount))
         XCTAssertNil(LoomDebugSymbols.split(payload, nodes: 0))
     }
 

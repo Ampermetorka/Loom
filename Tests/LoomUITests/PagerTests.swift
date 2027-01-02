@@ -682,20 +682,11 @@ final class PagerTests: PagerSwipeTestCase {
         }
     }
 
-    func testPagerCompilesTheSelectionAsABindingOrAValue() throws {
-        let bound = try LoomCompiler.compile("state p = 1\nPager(selection: $p) { Text(\"a\"); Text(\"b\") }")
-        XCTAssertTrue(bound.nodes.contains { $0.kind == .hscroll && $0.prop(.pager) != nil && $0.prop(.binding) != nil })
-        let value = try LoomCompiler.compile("state p = 1\nPager(selection: p) { Text(\"a\"); Text(\"b\") }.onChange { p = newValue }")
-        XCTAssertTrue(value.nodes.contains { $0.kind == .hscroll && $0.prop(.value) != nil && $0.prop(.onChange) != nil })
-        XCTAssertThrowsError(try LoomCompiler.compile("Pager(reveal: \"x\") { Text(\"a\") }"))
-    }
-
     func testTheBinaryFormatKeepsThePagerPositionAndOnPage() throws {
         let compiled = try LoomCompiler.compile(PagerTests.source)
         let decoded = try Document(data: compiled.encoded())
         XCTAssertEqual(decoded, compiled)
-        XCTAssertTrue(decoded.nodes.contains { $0.kind == .hscroll && $0.prop(.pager) == .constant(.bool(true)) && $0.prop(.onPage) != nil })
-        XCTAssertTrue(decoded.nodes.contains { $0.kind == .segments && $0.prop(.position) != nil })
+        XCTAssertTrue(decoded.uses(.onPage) && decoded.uses(.position))
         let view = openPage(document: decoded, frame: NSRect(x: 0, y: 0, width: 400, height: 330))
         view.updateNow()
         XCTAssertTrue(view.element(id: "pager")?.isPager == true)

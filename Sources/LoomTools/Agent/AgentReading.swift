@@ -149,7 +149,7 @@ extension LoomAgentTools {
             let (doc, found) = try LoomCompilation.capturingWarnings { try compile(source, id: id, useCurrentSource: false) }
             out["findings"] = found.map { LoomCheckIssue($0, file: (id ?? "screen") + ".loom", severity: "warning").dictionary }
             out["compileMs"] = round((ProcessInfo.processInfo.systemUptime - t0) * 10000) / 10
-            out["nodes"] = doc.nodes.count
+            out["nodes"] = doc.nodeCount
             out["bytes"] = doc.encoded().count
             out["state"] = doc.state.map { $0.name }
             if let id = id {

@@ -2102,8 +2102,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
     }
 
-    static let tabKinds = Field.kinds.union([.timePicker])
-
     func clears(_ e: Element, at local: CGPoint) -> Bool { e.kind == .searchField && drawsRustPage && hostedPage?.clears(e, at: local) == true }
 
     func keep(_ e: Element, _ text: String, kind: String) {
@@ -2430,7 +2428,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     func handOverTab(back: Bool) -> Bool { sequence(first: self, next: \.parent).contains { $0.handsOverFocus?(self, back) == true } }
 
     private func tab(back: Bool) {
-        session.realizeAllRows(containing: Self.tabKinds)
+        session.realizeFieldRows()
         let current = focused
         if let current, current === tabStop(back: !back), handOverTab(back: back) { return }
         guard let next = tabStop(after: current, back: back) else { return }

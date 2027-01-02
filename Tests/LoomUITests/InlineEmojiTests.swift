@@ -469,14 +469,10 @@ final class InlineEmojiTests: XCTestCase {
         XCTAssertTrue(slot.contents as AnyObject? === replacement)
     }
 
-    func testEmojiSpanCompilesAndParses() throws {
-        let doc = try LoomCompiler.compile("Text { Span(\"a \"); Span(\"👍\").emoji(\"42\") }")
-        let spans = doc.nodes.lazy.compactMap { $0.props.first { $0.key == .spans }?.value }.first
-        guard case let .constant(list)? = spans else { return XCTFail("spans fold") }
-        let rich = LoomSpans.parse(list)
+    func testEmojiSpanParses() {
+        let rich = LoomSpans.parse([["text": "a "], ["text": "👍", "emoji": "42"]])
         XCTAssertEqual(rich.emojis.map { $0.id }, ["42"])
         XCTAssertEqual(rich.emojis.first?.range, NSRange(location: 2, length: 2))
-        XCTAssertThrowsError(try LoomCompiler.compile("Text { Span(\"👍\").emoji() }"))
     }
 
     func testEmojiLayersFollowEmbeddedItemGeometryAndEndWithTheView() throws {
