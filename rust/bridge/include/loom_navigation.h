@@ -4,8 +4,9 @@
 
 typedef struct { double width, exitX, leading, trailing, depth; } LoomStageInput;
 typedef struct { double keep, inset; bool full; } LoomRouteInput;
-typedef struct { double travel; uint64_t turn; bool slide, stop; } LoomHeaderDeparture;
-LoomHeaderDeparture loom_nav_header_departure(uint64_t id, double top, double height, bool animated, double duration, bool layer);
+typedef struct { double model, target, shown, duration; bool animated, layer, running, fade; } LoomStageMotion;
+typedef struct { double travel, from, to; uint64_t turn; bool animate, stop, accepted; } LoomHeaderDeparture;
+LoomHeaderDeparture loom_nav_header_departure(uint64_t header, LoomStageMotion motion);
 bool loom_nav_header_done(uint64_t id, uint64_t turn);
 
 typedef struct { bool animated, clears, shows_default, immediate, always, primary, main, requested; uint8_t style; } LoomStackPush;
