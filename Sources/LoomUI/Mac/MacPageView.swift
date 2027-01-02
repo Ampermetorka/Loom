@@ -1407,7 +1407,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         get { text.measureMedia }
         set { text.measureMedia = newValue; resourcesChanged() }
     }
-    func resourcesChanged() {
+    package func resourcesChanged() {
         guard page?.closed == false, session.request([.string("mediaChanged"), .null]) != nil else { return }
         session.dirty = true
         needsLayout = true

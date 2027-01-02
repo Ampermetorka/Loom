@@ -2921,63 +2921,6 @@ fn write_pointer(
     (!events.is_empty()).then_some(())
 }
 
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct SceneClock {
-    time: f64,
-    tick: f64,
-    fixed: f64,
-}
-
-impl SceneClock {
-    pub(crate) fn read(s: &loom_runtime::page::Snapshot<'_, '_>, takes_tick: bool, now: f64) -> Self {
-        let tick = takes_tick.then(|| {
-            if s.session.has_scene() { s.session.scene_clock(true) } else { s.display.drawing()?.take_physics_tick() }
-        });
-        Self {
-            time: s.session.scene_clock(false).unwrap_or(0.),
-            tick: tick.flatten().unwrap_or(0.),
-            fixed: s.session.scene_fixed(now).unwrap_or(0.),
-        }
-    }
-}
-
-pub(crate) fn scene_call(id: u64, data: Option<&[u8]>) -> LoomBridgeAnswer {
-    bytes(|| packet(data?, |request| {
-        let [Input::Text(name), Input::List(args), Input::Bool(action)] = list(request)? else { return None };
-        if matches!(*name, "p2d.keys" | "g3d.keys") {
-            return with_page_snapshot(id, |page| scene_keys::command(page, name, args))?;
-        }
-        with_page_snapshot(id, |snapshot| {
-            if !*action && *name == "p2d.events" {
-                let events = snapshot.display.drawing()?.physics_events(args);
-                let mut writer = frame::Writer(Vec::new());
-                writer.byte(6)?;
-                writer.count(events.len())?;
-                for (name, ids, value) in events {
-                    writer.byte(6)?;
-                    writer.count(1 + ids.len() + usize::from(value.is_some()))?;
-                    writer.byte(5)?;
-                    writer.string(name)?;
-                    for id in ids {
-                        writer.byte(5)?;
-                        writer.string(&id)?;
-                    }
-                    if let Some(v) = value {
-                        writer.byte(4)?;
-                        writer.floats(&[v])?;
-                    }
-                }
-                return Some(writer.0);
-            }
-            snapshot.session.scene_call(name, args, *action, |values, value| {
-                let mut out = frame::Writer(Vec::new());
-                out.value(values, value, 0)?;
-                Some(out.0)
-            }).ok().flatten()
-        }).flatten()
-    }))
-}
 
 pub(crate) fn follow_split(id: u64, split: u64) {
     if let Some(handle) = find::<PageHandle>(id)

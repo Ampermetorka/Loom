@@ -886,16 +886,6 @@ extern "C" fn loom_ca_anchor(handle: u64, page: u64, node: u32, ordinal: u32) ->
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_page_scene_call(id: u64, data: *const u8, length: usize) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || lend_short(data, length, |b| crate::page::scene_call(id, b)))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_page_scene_clock(id: u64, takes_tick: bool, now: f64) -> crate::page::SceneClock {
-    guard(Default::default(), || crate::with_page_snapshot(id, |s| crate::page::SceneClock::read(&s, takes_tick, now)).unwrap_or_default())
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn loom_page_motion(id: u64) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || crate::page::motion(id))
 }

@@ -1,6 +1,5 @@
 import CLoomMacDisplay
 import Foundation
-import LoomBridge
 import LoomCore
 
 extension LoomPlugins {
@@ -8,16 +7,7 @@ extension LoomPlugins {
     package static var sceneModel: SceneModel?
 }
 
-package protocol LoomSceneHost: AnyObject {
-    var trust: LoomTrust { get }
-    var runtime: LoomRustSession { get }
-    var models: LoomModelAssetSource? { get }
-    func sceneCall(_ name: String, _ args: [Value], _ action: Bool) -> Value?
-}
-
-extension LoomSceneHost {
-    package var pageSceneTime: Double { runtime.handle.map { LoomRustSceneClock($0.id, false, .nan).time } ?? 0 }
-
+extension LoomMacPageView {
     package var sceneModel: LoomPlugins.SceneModel? {
         guard runtime.document.uses(.scene3d), models != nil || LoomPlugins.sceneModel != nil else { return nil }
         return { [weak self] name, complete in
@@ -26,23 +16,6 @@ extension LoomSceneHost {
             guard trust == .app, let load = LoomPlugins.sceneModel else { return complete(nil) }
             load(name, complete)
         }
-    }
-}
-
-extension LoomBridgeObject {
-    func sceneCall(_ name: String, _ args: [Value], _ action: Bool) -> Value? {
-        let packet = LoomRustPacket(.list([.string(name), .list(args), .bool(action)]), compact: true)
-        let reply = use { LoomRustSceneCall($0, packet.bytes, packet.bytes.count) }
-        return (try? reply.bytes()).map { var reader = LoomRustReader($0); return reader.value() ?? .null }
-    }
-}
-
-extension LoomMacPageView: LoomSceneHost {
-    package func sceneCall(_ name: String, _ args: [Value], _ action: Bool) -> Value? {
-        if action, effectBudget != nil, session.document.uses(.physics, .game), !updatePhysicsBudget() { return nil }
-        let answer = session.handle?.sceneCall(name, args, action)
-        if action, answer != nil { resourcesChanged() }
-        return answer
     }
 }
 

@@ -101,8 +101,6 @@
     "loom_page_motion",
     "loom_page_observe",
     "loom_page_open_hosted",
-    "loom_page_scene_call",
-    "loom_page_scene_clock",
     "loom_paging_handle",
     "loom_paragraphs_close",
     "loom_paragraphs_open",
