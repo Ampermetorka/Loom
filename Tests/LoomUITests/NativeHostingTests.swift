@@ -102,8 +102,7 @@ final class NativeHostingTests: LoomUITestCase {
         let view = openPage(document: try Document(data: LoomCompiler.compile(source).encoded()), frame: container.bounds, trust: .app)
         configure(view)
         container.addSubview(view)
-        let window = makeWindow(container, style: style, deferred: true)
-        windows.append(window)
+        keepWindow(container, style: style, deferred: true)
         view.updateNow()
         CATransaction.flush()
         return (view, container)
@@ -279,9 +278,9 @@ final class NativeHostingTests: LoomUITestCase {
         XCTAssertFalse(path.contains(CGPoint(x: 20 - 20 * cos(.pi / 4) - 0.5, y: 20 - 20 * sin(.pi / 4) - 0.5)))
     }
 
-    func testADefaultNativeInAHorizontalScrollIsNotClippedToItsViewportAndKeepsItsClicks() throws {
+    private func horizontalTiles(clips: Bool) throws -> ([OverflowNative], FlippedContainer) {
         var made: [OverflowNative] = []
-        let (view, container) = try host("""
+        let (_, container) = try host("""
         ZStack(alignment: .topLeading) {
             ScrollView(.horizontal) {
                 HList(spacing: 0) {
@@ -291,49 +290,32 @@ final class NativeHostingTests: LoomUITestCase {
         }.frame(width: 300, height: 200)
         """) { view in
             view.media = { _, _ in
-                let control = OverflowNative(overflows: false, policy: .view)
+                let control = OverflowNative(overflows: false, policy: .view, clips: clips)
                 made.append(control)
                 return control
             }
         }
         let tiles = made.filter { $0.view.superview != nil }.sorted { $0.view.frame.minX < $1.view.frame.minX }
         XCTAssertGreaterThanOrEqual(tiles.count, 3)
+        XCTAssertEqual(tiles[2].view.frame.minX, 180, accuracy: 0.5)
+        XCTAssertIdentical(hit(container, CGPoint(x: 190, y: 50)), tiles[2].view)
+        return (tiles, container)
+    }
+
+    func testADefaultNativeInAHorizontalScrollIsNotClippedToItsViewportAndKeepsItsClicks() throws {
+        let (tiles, container) = try horizontalTiles(clips: false)
         XCTAssertTrue(tiles.allSatisfy { $0.view.layer?.mask == nil }, "without clipsToScrollViewport no native gets a viewport mask")
-        let cut = tiles[2]
-        XCTAssertEqual(cut.view.frame.minX, 180, accuracy: 0.5)
-        _ = view
-        XCTAssertIdentical(hit(container, CGPoint(x: 190, y: 50)), cut.view)
-        XCTAssertIdentical(hit(container, CGPoint(x: 240, y: 50)), cut.view, "the part past the viewport keeps its clicks as before")
+        XCTAssertIdentical(hit(container, CGPoint(x: 240, y: 50)), tiles[2].view, "the part past the viewport keeps its clicks as before")
     }
 
     func testAnOptedInNativeIsClippedToItsHorizontalScrollViewportAndTakesNoClicksOutsideIt() throws {
-        var made: [OverflowNative] = []
-        let (view, container) = try host("""
-        ZStack(alignment: .topLeading) {
-            ScrollView(.horizontal) {
-                HList(spacing: 0) {
-                    for i in [0, 1, 2, 3] key i { Media("tile").frame(width: 80, height: 60) }
-                }
-            }.frame(width: 200, height: 60).margin(leading: 20, top: 20)
-        }.frame(width: 300, height: 200)
-        """) { view in
-            view.media = { _, _ in
-                let control = OverflowNative(overflows: false, policy: .view, clips: true)
-                made.append(control)
-                return control
-            }
-        }
-        let tiles = made.filter { $0.view.superview != nil }.sorted { $0.view.frame.minX < $1.view.frame.minX }
-        XCTAssertGreaterThanOrEqual(tiles.count, 3)
+        let (tiles, container) = try horizontalTiles(clips: true)
         XCTAssertNil(tiles[0].view.layer?.mask)
         XCTAssertNil(tiles[1].view.layer?.mask)
         let cut = tiles[2]
-        XCTAssertEqual(cut.view.frame.minX, 180, accuracy: 0.5)
         let mask = try XCTUnwrap(cut.view.layer?.mask as? CAShapeLayer)
         let path = try XCTUnwrap(mask.path)
         XCTAssertEqual(path.boundingBox.intersection(CGRect(origin: .zero, size: cut.view.frame.size)).width, 40, accuracy: 0.5)
-        _ = view
-        XCTAssertIdentical(hit(container, CGPoint(x: 190, y: 50)), cut.view)
         XCTAssertFalse(hit(container, CGPoint(x: 240, y: 50)) === cut.view)
     }
 

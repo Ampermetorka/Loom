@@ -258,19 +258,13 @@ final class LoomContextInkTests: XCTestCase {
         let ink = LoomContextInk(document: document)
         ink.prepare(state: [:], size: CGSize(width: 72, height: 40), theme: theme)
 
-        for scale: CGFloat in [1, 2] {
-            let expected = try pixels(scale: scale) { context in
-                let path = NSBezierPath(roundedRect: frame, xRadius: 3, yRadius: 3)
-                accent.withAlphaComponent(0.25).setFill()
-                path.fill()
-                path.addClip()
-                accent.setFill()
-                context.fill(CGRect(x: frame.minX, y: frame.minY, width: 3, height: frame.height))
-            }
-            let actual = try pixels(scale: scale) { context in
-                XCTAssertTrue(ink.draw(in: context, dirtyRect: CGRect(x: 0, y: 0, width: 72, height: 40)))
-            }
-            XCTAssertEqual(actual, expected, "contextual paint at \(scale)×")
+        try assertDrawing(ink) { context in
+            let path = NSBezierPath(roundedRect: frame, xRadius: 3, yRadius: 3)
+            accent.withAlphaComponent(0.25).setFill()
+            path.fill()
+            path.addClip()
+            accent.setFill()
+            context.fill(CGRect(x: frame.minX, y: frame.minY, width: 3, height: frame.height))
         }
     }
 
@@ -289,25 +283,19 @@ final class LoomContextInkTests: XCTestCase {
         let ink = LoomContextInk(document: document)
         ink.prepare(state: [:], size: CGSize(width: 72, height: 40), theme: theme)
 
-        for scale: CGFloat in [1, 2] {
-            let expected = try pixels(scale: scale) { _ in
-                let r: CGFloat = 8.5
-                let path = NSBezierPath()
-                path.move(to: NSPoint(x: frame.minX + r, y: frame.minY))
-                path.line(to: NSPoint(x: frame.maxX, y: frame.minY))
-                path.line(to: NSPoint(x: frame.maxX, y: frame.maxY))
-                path.line(to: NSPoint(x: frame.minX + r, y: frame.maxY))
-                path.appendArc(from: NSPoint(x: frame.minX, y: frame.maxY), to: NSPoint(x: frame.minX, y: frame.maxY - r), radius: r)
-                path.line(to: NSPoint(x: frame.minX, y: frame.minY + r))
-                path.appendArc(from: NSPoint(x: frame.minX, y: frame.minY), to: NSPoint(x: frame.minX + r, y: frame.minY), radius: r)
-                path.close()
-                accent.setFill()
-                path.fill()
-            }
-            let actual = try pixels(scale: scale) { context in
-                XCTAssertTrue(ink.draw(in: context, dirtyRect: CGRect(x: 0, y: 0, width: 72, height: 40)))
-            }
-            XCTAssertEqual(actual, expected, "per-corner fill at \(scale)×")
+        try assertDrawing(ink) { _ in
+            let r: CGFloat = 8.5
+            let path = NSBezierPath()
+            path.move(to: NSPoint(x: frame.minX + r, y: frame.minY))
+            path.line(to: NSPoint(x: frame.maxX, y: frame.minY))
+            path.line(to: NSPoint(x: frame.maxX, y: frame.maxY))
+            path.line(to: NSPoint(x: frame.minX + r, y: frame.maxY))
+            path.appendArc(from: NSPoint(x: frame.minX, y: frame.maxY), to: NSPoint(x: frame.minX, y: frame.maxY - r), radius: r)
+            path.line(to: NSPoint(x: frame.minX, y: frame.minY + r))
+            path.appendArc(from: NSPoint(x: frame.minX, y: frame.minY), to: NSPoint(x: frame.minX + r, y: frame.minY), radius: r)
+            path.close()
+            accent.setFill()
+            path.fill()
         }
     }
 
@@ -455,20 +443,14 @@ final class LoomContextInkTests: XCTestCase {
         """)
         let ink = LoomContextInk(document: document)
         ink.prepare(state: [:], size: CGSize(width: 72, height: 40), theme: .light)
-        for scale: CGFloat in [1, 2] {
-            let expected = try pixels(scale: scale) { context in
-                context.setStrokeColor(NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1).cgColor)
-                context.setLineWidth(2)
-                context.setLineCap(.round)
-                context.move(to: CGPoint(x: 7, y: 8))
-                context.addLine(to: CGPoint(x: 11, y: 8))
-                context.addLine(to: CGPoint(x: 11, y: 5))
-                context.strokePath()
-            }
-            let actual = try pixels(scale: scale) { context in
-                XCTAssertTrue(ink.draw(in: context, dirtyRect: CGRect(x: 0, y: 0, width: 72, height: 40)))
-            }
-            XCTAssertEqual(actual, expected)
+        try assertDrawing(ink) { context in
+            context.setStrokeColor(NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1).cgColor)
+            context.setLineWidth(2)
+            context.setLineCap(.round)
+            context.move(to: CGPoint(x: 7, y: 8))
+            context.addLine(to: CGPoint(x: 11, y: 8))
+            context.addLine(to: CGPoint(x: 11, y: 5))
+            context.strokePath()
         }
     }
 
@@ -486,23 +468,17 @@ final class LoomContextInkTests: XCTestCase {
         theme.colors["accentInk"] = accent.cgColor
         let ink = LoomContextInk(document: document)
         ink.prepare(state: [:], size: CGSize(width: 72, height: 40), theme: theme, fonts: ["resolved": font])
-        for scale: CGFloat in [1, 2] {
-            let expected = try pixels(scale: scale) { context in
-                context.setStrokeColor(accent.cgColor)
-                context.setLineWidth(1.5)
-                context.setLineCap(.round)
-                context.setLineJoin(.round)
-                context.move(to: CGPoint(x: 4.25, y: 11))
-                context.addLine(to: CGPoint(x: 7.4, y: 14.3))
-                context.addLine(to: CGPoint(x: 13.25, y: 7.7))
-                context.strokePath()
-                NSAttributedString(string: "◦", attributes: [.font: font, .foregroundColor: accent])
-                    .draw(at: CGPoint(x: 19.375, y: 3.7))
-            }
-            let actual = try pixels(scale: scale) { context in
-                XCTAssertTrue(ink.draw(in: context, dirtyRect: CGRect(x: 0, y: 0, width: 72, height: 40)))
-            }
-            XCTAssertEqual(actual, expected, "contextual path and text at \(scale)×")
+        try assertDrawing(ink) { context in
+            context.setStrokeColor(accent.cgColor)
+            context.setLineWidth(1.5)
+            context.setLineCap(.round)
+            context.setLineJoin(.round)
+            context.move(to: CGPoint(x: 4.25, y: 11))
+            context.addLine(to: CGPoint(x: 7.4, y: 14.3))
+            context.addLine(to: CGPoint(x: 13.25, y: 7.7))
+            context.strokePath()
+            NSAttributedString(string: "◦", attributes: [.font: font, .foregroundColor: accent])
+                .draw(at: CGPoint(x: 19.375, y: 3.7))
         }
     }
 
@@ -525,17 +501,11 @@ final class LoomContextInkTests: XCTestCase {
         let mark = NSAttributedString(string: "\u{201C}", attributes: [.font: font, .foregroundColor: accent])
         let size = mark.size()
         let box = CGRect(x: 50 - size.width, y: 30 - size.height, width: size.width, height: size.height)
-        for scale: CGFloat in [1, 2] {
-            let expected = try pixels(scale: scale) { context in
-                context.translateBy(x: box.midX, y: box.midY)
-                context.rotate(by: .pi)
-                context.translateBy(x: -box.midX, y: -box.midY)
-                mark.draw(at: box.origin)
-            }
-            let actual = try pixels(scale: scale) { context in
-                XCTAssertTrue(ink.draw(in: context, dirtyRect: CGRect(x: 0, y: 0, width: 72, height: 40)))
-            }
-            XCTAssertEqual(actual, expected, "turned measured text at \(scale)×")
+        try assertDrawing(ink) { context in
+            context.translateBy(x: box.midX, y: box.midY)
+            context.rotate(by: .pi)
+            context.translateBy(x: -box.midX, y: -box.midY)
+            mark.draw(at: box.origin)
         }
     }
 
@@ -888,6 +858,16 @@ final class LoomContextInkTests: XCTestCase {
         let ink = LoomContextInk(document: document)
         ink.prepare(state: [:], size: CGSize(width: 72, height: 40), theme: .light)
         return ink
+    }
+
+    private func assertDrawing(_ ink: LoomContextInk, file: StaticString = #filePath, line: UInt = #line, reference: (CGContext) -> Void) throws {
+        for scale: CGFloat in [1, 2] {
+            let expected = try pixels(scale: scale, draw: reference)
+            let actual = try pixels(scale: scale) { context in
+                XCTAssertTrue(ink.draw(in: context, dirtyRect: CGRect(x: 0, y: 0, width: 72, height: 40)), file: file, line: line)
+            }
+            XCTAssertEqual(actual, expected, "drawing at \(scale)×", file: file, line: line)
+        }
     }
 
     private func pixels(scale: CGFloat, installsGraphicsContext: Bool = true, draw: (CGContext) -> Void) throws -> Data {
