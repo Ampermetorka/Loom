@@ -3343,13 +3343,10 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 for &row in &facts.sections { w.count(row)?; }
             }
         }
-        [Input::Text("listKeys"), Input::Int(id)] => {
+        [Input::Text("listKeys"), Input::Int(id), key, hint] => {
             let id = loom_runtime::identity::InstanceId(id as u64);
-            let count = page.snapshot().ok()?.session.lazy_rows(id)?.0;
-            w.u32(count)?;
-            page.with_session(|s| s.with_row_keys(id, 0..count, |values, keys| {
-                keys.iter().try_for_each(|&key| w.value(values, key, 0))
-            })).ok()??;
+            let hint = super::optional_integer(hint)?;
+            w.u32(page.with_session(|s| s.row_key_index(id, key, hint)).ok()??)?;
         }
         [Input::Text("listIndex"), Input::Int(id), key, hint] => {
             let id = loom_runtime::identity::InstanceId(id as u64);

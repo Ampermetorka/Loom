@@ -390,6 +390,33 @@ impl Reads {
 }
 
 #[test]
+fn the_key_query_honors_hints_without_granting_app_row_access() {
+    use super::{Input::{Int, Null, Text}, queries::query};
+    let document = motion_tests::test_document(r#"
+        ScrollView { List { for row in [5, 6, 5, 7] key row { Rect().frame(height: 20) } } }
+    "#);
+    for trust in [0, 1, 2] {
+        let opened = open(Some(&document), trust, Some(&motion_tests::packet(None, None)));
+        assert_eq!(opened.state, crate::DONE);
+        let page = opened.id;
+        let id = super::with_page_snapshot(page, |snapshot| snapshot.session.instances().iter()
+            .find(|item| snapshot.session.lazy_rows(item.identity).is_some()).unwrap().identity.0).unwrap();
+        let find = |command, key, hint| {
+            let bytes = query(page, &[Text(command), Int(id as i64), key, hint])?;
+            Some(u32::from_le_bytes(bytes.try_into().unwrap()))
+        };
+        assert_eq!(find("listIndex", Int(6), Null), (trust == 2).then_some(1));
+        assert_eq!(find("listKeys", Int(6), Null), Some(1));
+        assert_eq!(find("listKeys", Text("6"), Null), None);
+        if trust < 2 {
+            assert_eq!(find("listKeys", Int(5), Int(2)), Some(2));
+            assert_eq!(find("listKeys", Int(5), Int(50)), Some(0));
+        }
+        assert!(crate::free(page));
+    }
+}
+
+#[test]
 fn state_changes_report_only_ordered_slot_numbers_since_a_page_revision() {
     let page = motion_tests::test_page(PAGE);
     let changes = |since| ask(page, &[text("stateChanges"), since]).unwrap();

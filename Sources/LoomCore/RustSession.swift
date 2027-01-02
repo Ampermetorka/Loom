@@ -740,22 +740,11 @@ public final class LoomRustSession {
         if hasDeferredRust { readElements() }
     }
 
-    public func rowKeys(_ list: Element) -> [Value] {
-        guard let id = list.scrollInstance else { return [] }
-        var reply = handle?.observe([.string("listKeys"), .int(Int(truncatingIfNeeded: id))])
-        return reply?.values() ?? []
-    }
-
     public func rowKey(of row: Element) -> Value? { row.parent?.isLazy == true ? row.key : nil }
 
     public func lazyIndex(of key: Value, in list: Element, hint: Int? = nil) -> Int? {
-        if trust < .app {
-            let keys = rowKeys(list)
-            if let hint, keys.indices.contains(hint), keys[hint] == key { return hint }
-            return keys.firstIndex(of: key)
-        }
         guard let id = list.scrollInstance else { return nil }
-        var reply = handle?.observe([.string("listIndex"), .int(Int(truncatingIfNeeded: id)), key, hint.flatMap(UInt32.init(exactly:)).map { .int(Int($0)) } ?? .null])
+        var reply = handle?.observe([.string(trust == .app ? "listIndex" : "listKeys"), .int(Int(truncatingIfNeeded: id)), key, hint.flatMap(UInt32.init(exactly:)).map { .int(Int($0)) } ?? .null])
         return reply?.count()
     }
 
