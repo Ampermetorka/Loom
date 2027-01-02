@@ -559,6 +559,11 @@ fn a_picture_leaves_out_a_page_that_holds_a_secret() {
     assert_eq!(colors(&[&secret]), 1);
     assert_eq!(colors(&[&secret, &letter, &name]), 1);
     assert!(colors(&[&secret, &name]) > 1);
+    let (_, picture) = film(source, [200., 120.], |_, page| {
+        assert!(page.with(|page| page.write_secret_text("password", "test").unwrap()).unwrap());
+        false
+    });
+    assert!(picture.pixels().all(|pixel| pixel == picture.get_pixel(0, 0)));
 }
 
 #[test]

@@ -90,6 +90,10 @@ pub fn uninvite(window: u32) {
 
 pub fn enter(window: u32) {
     let mut page = INVITED.with_borrow_mut(|invited| invited.remove(&window));
+    #[cfg(feature = "capture")]
+    if window::CAPTURING.get() && let Some(guest) = &page {
+        guest.0.view.set(View { is_capturing: true, ..guest.0.view.get() });
+    }
     if page.is_some() {
         swap(&mut page);
     }

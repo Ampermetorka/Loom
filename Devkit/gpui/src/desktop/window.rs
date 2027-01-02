@@ -136,7 +136,7 @@ thread_local! {
     static LINK_TASK: RefCell<Option<Task<()>>> = const { RefCell::new(None) };
     static TURN_TASK: RefCell<Option<Task<()>>> = const { RefCell::new(None) };
     #[cfg(feature = "capture")]
-    static CAPTURING: Cell<bool> = const { Cell::new(false) };
+    pub(super) static CAPTURING: Cell<bool> = const { Cell::new(false) };
     #[cfg(feature = "capture")]
     static TICK: Cell<Option<extern "C" fn() -> f64>> = const { Cell::new(None) };
     #[cfg(feature = "capture")]
@@ -3067,22 +3067,55 @@ pub(super) fn capture([width, height]: [f32; 2], scale: f32, hooks: Hooks, mut s
     HOOKS.set(None);
     CUT.set(None);
     drag_out::released();
+    let active = ACTIVE.get();
+    let mut cx = capture_context();
     let result = (|| -> gpui::Result<Option<image::RgbaImage>> {
-        let mut cx = capture_context();
-        let extent = size(px(width.clamp(16., 8192.)), px(height.clamp(16., 8192.)));
-        let window: gpui::AnyWindowHandle = cx.open_headless_window(extent, screen)?.into();
-        cx.platform().window(window).unwrap().simulate_scale_factor_change(scale.clamp(1., 4.));
+        let scale = scale.clamp(1., 4.);
+        let open = |cx: &gpui::TestAppContext, id, width: f32, height: f32| -> gpui::Result<gpui::AnyWindowHandle> {
+            let extent = size(px(width.clamp(16., 8192.)), px(height.clamp(16., 8192.)));
+            let mut answer = None;
+            let handle = cx.open_headless_window(extent, |window, cx| {
+                let view = cx.new(|cx| pane_view(id, window, cx));
+                answer = HOOKS.get();
+                HOOKS.set(None);
+                view
+            })?;
+            cx.platform().window(handle.into()).unwrap().simulate_scale_factor_change(scale);
+            HOOKS.set(answer);
+            Ok(handle.into())
+        };
+        let main = open(&cx, stay::MAIN, width, height)?;
         HOOKS.set(Some(hooks));
         let draw = |cx: &mut gpui::TestAppContext| -> gpui::Result<()> {
             for _ in 0..16 {
-                cx.update_window(window, |_, window, cx| {
+                if panes::changing() {
+                    for asked in panes::asked() {
+                        let id = asked.id;
+                        if let Err(error) = open(cx, id, asked.width, asked.height) {
+                            panes::failed(id);
+                            return Err(error);
+                        }
+                        if !place::floats(id) || wm::takes_keyboard(id) {
+                            panes::focus(id);
+                        }
+                    }
+                    cx.update(panes::close_captured);
+                }
+                let mut frame = |window| cx.update_window(window, |_, window, cx| {
                     window.refresh();
                     window.draw(cx).clear(cx);
-                })?;
-                if !media::wait() {
+                });
+                frame(main)?;
+                if surface::live() > 1 {
+                    for window in panes::windows() {
+                        if window != main { frame(window)?; }
+                    }
+                }
+                if !media::wait() && !panes::changing() {
                     break;
                 }
             }
+            panes::enter_front();
             Ok(())
         };
         draw(&mut cx)?;
@@ -3091,6 +3124,9 @@ pub(super) fn capture([width, height]: [f32; 2], scale: f32, hooks: Hooks, mut s
                 break;
             }
             for step in QUEUE.take() {
+                if panes::changing() { draw(&mut cx)?; }
+                panes::enter_front();
+                let Some(window) = panes::handle(panes::front_id()) else { return Ok(None) };
                 cx.update_window(window, |_, window, cx| match step {
                     Step::Input(gpui::PlatformInput::KeyDown(event)) => {
                         let keystroke = event.keystroke.with_simulated_ime();
@@ -3108,12 +3144,16 @@ pub(super) fn capture([width, height]: [f32; 2], scale: f32, hooks: Hooks, mut s
             }
             draw(&mut cx)?;
         }
-        panes::drop_asked();
+        panes::enter_front();
+        let Some(window) = panes::handle(panes::front_id()) else { return Ok(None) };
+        let cover = super::program::cover()?.or_else(|| {
+            (surface::live() > 1 && (is_shield_asked() || panes::is_shielded())).then_some([0, 0, 0, 255])
+        });
         let image = cx.update_window(window, |_, window, _| window.render_to_image())??;
         let extent = image.size();
         let mut pixels = image.into_bytes();
         for p in pixels.chunks_exact_mut(4) {
-            p.swap(0, 2);
+            if let Some(color) = cover { p.copy_from_slice(&color); } else { p.swap(0, 2); }
         }
         let (width, height) = (extent.width.0 as u32, extent.height.0 as u32);
         let whole = image::RgbaImage::from_raw(width, height, pixels).ok_or_else(|| std::io::Error::other("a frame without all of its pixels"))?;
@@ -3123,6 +3163,14 @@ pub(super) fn capture([width, height]: [f32; 2], scale: f32, hooks: Hooks, mut s
             Some([x, y, w, h]) => Some(image::imageops::crop_imm(&whole, x, y, w, h).to_image()),
         })
     })();
+    if surface::live() > 1 {
+        cx.update(|cx| panes::each_open(cx, |id, window| {
+            if id != stay::MAIN { window.remove_window(); }
+        }));
+    }
+    panes::finish_capture();
+    drop(cx);
+    ACTIVE.set(active);
     QUEUE.take();
     surface::recycle();
     result
@@ -3355,7 +3403,7 @@ pub fn loom_host_active() -> bool {
 pub(crate) fn is_key_window() -> bool {
     #[cfg(feature = "capture")]
     if CAPTURING.get() {
-        return true;
+        return panes::current() == panes::front_id();
     }
     ACTIVE.get()
 }
@@ -3403,6 +3451,10 @@ pub fn loom_host_activation_token(token: char_p::Ref<'_>) {
 }
 
 fn activate(comes_back: bool) {
+    #[cfg(feature = "capture")]
+    if CAPTURING.get() {
+        return panes::focus(panes::current());
+    }
     PENDING.with_borrow_mut(|p| (p.activate, p.hide) = (!comes_back, false));
     loom_host_signal();
 }

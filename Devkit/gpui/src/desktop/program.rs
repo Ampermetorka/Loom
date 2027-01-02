@@ -667,12 +667,17 @@ impl Page {
         })
     }
 
+    fn holds_secret(&self) -> bool {
+        private::holds(self.0.id) || self.with(|page| page.holds_secret_input()).unwrap_or(true)
+    }
+
     fn frame(&self, size: [f32; 2], scale: f32, time: f64) {
         if self.0.is_guest {
             self.look_as_told();
         }
         let view = self.0.view.get();
-        let [is_active, is_key] = if view.is_capturing { [true; 2] } else { [window::loom_host_active(), window::is_key_window()] };
+        let is_active = view.is_capturing || window::loom_host_active();
+        let is_key = window::is_key_window();
         let [reduces_transparency, blurs] = self.0.panels.drawn(self.0.system.get().reduces_transparency);
         let [width, height] = size.map(f64::from);
         self.0.view.set(View { size: [width, height], scale: scale.into(), is_active, is_key, reduces_transparency, blurs, is_spoken: view.is_spoken || super::access::loom_access_active(), ..view });
@@ -705,8 +710,7 @@ impl Page {
             program.drawn(self);
         }
         let moves = inner.iter().map(|(_, page)| page).chain([self]).fold(false, |moves, page| page.keep_private_text() || moves);
-        let is_secret = |page: &Self| private::holds(page.0.id) || loom_bridge::with_page(page.0.id, |page| page.holds_secret_input()).unwrap_or(true);
-        self.0.is_secret.set(is_secret(self) || inner.iter().any(|(_, page)| is_secret(page)));
+        self.0.is_secret.set(self.holds_secret() || inner.iter().any(|(_, page)| page.holds_secret()));
         window::loom_host_shield(self.0.is_secret.get());
         if view.is_capturing && self.0.is_secret.get() {
             return;
@@ -791,11 +795,15 @@ pub fn picture(
     let _shown = Shown;
     let page = Page::start(document, size, scale, true, Box::new(program))?;
     show(&page);
-    let image = window::capture(size, scale, hooks(), |index| step(index, &page));
-    let mut image = image.map_err(|error| format!("{error:#}"))?.ok_or("the picture is empty")?;
-    if page.0.is_secret.get() {
-        let [red, green, blue, _] = page.background().ok_or("the page is closed")?.map(|part| (part * 255.).round() as u8);
-        image.pixels_mut().for_each(|pixel| *pixel = image::Rgba([red, green, blue, 255]));
-    }
-    Ok(image)
+    let image = window::capture(size, scale, hooks(), |index| step(index, running().as_ref().unwrap_or(&page)));
+    image.map_err(|error| format!("{error:#}"))?.ok_or("the picture is empty".into())
+}
+
+#[cfg(feature = "capture")]
+pub(super) fn cover() -> gpui::Result<Option<[u8; 4]>> {
+    let Some(page) = running() else { return Ok(None) };
+    if !page.0.is_secret.get() && !page.tree().iter().any(Page::holds_secret) { return Ok(None); }
+    let background = page.background().ok_or_else(|| std::io::Error::other("the page is closed"))?;
+    let [red, green, blue, _] = background.map(|part| (part * 255.).round() as u8);
+    Ok(Some([red, green, blue, 255]))
 }
