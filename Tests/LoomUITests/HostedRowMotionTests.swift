@@ -189,7 +189,7 @@ final class HostedRowMotionTests: LoomUITestCase {
     }
 
     private func scroll(_ view: LoomView, to offset: CGFloat) throws {
-        let scroll = try XCTUnwrap(view.runtime.elements { $0.kind == .scroll }.values.joined().first)
+        let scroll = try XCTUnwrap(view.runtime.root.firstScrollDescendant)
         scroll.scrollOffset.y = offset
         view.applyScroll(scroll)
     }

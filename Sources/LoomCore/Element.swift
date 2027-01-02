@@ -42,7 +42,6 @@ final class ScrollState {
     var insetTop: CGFloat = 0, insetBottom: CGFloat = 0
     var contentSize: CGSize = CGSize.zero
     var pageInstance: UInt64?
-    var hostedPage: UInt64?
     var rowMoves: [RowMoves]?
     var pageHeader: (index: Int, dy: CGFloat)?
     weak var headerPage: LoomRustSession?
@@ -120,7 +119,6 @@ public final class Element {
         return s
     }
     public var contentSize: CGSize { get { scroll?.contentSize ?? CGSize.zero } set { scrollState.contentSize = newValue } }
-    var hostedScrollPage: UInt64? { get { scroll?.hostedPage } set { scrollState.hostedPage = newValue } }
     package internal(set) var scrollInstance: UInt64? { get { scroll?.pageInstance } set { scrollState.pageInstance = newValue } }
     package var headerPin: (index: Int, dy: CGFloat)? {
         get {

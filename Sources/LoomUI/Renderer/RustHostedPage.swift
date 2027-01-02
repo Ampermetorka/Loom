@@ -405,7 +405,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         defer { isAwake = false; rowCounts.removeAll(keepingCapacity: true) }
         guard let surface = next ?? currentSurface, !scrolls.isEmpty else { return true }
         let requests = holdsLists ? [] : (positions ?? places(runtime)).compactMap { element, place -> Value? in
-            guard !turnsItself(element), rowCounts[ObjectIdentifier(element)] ?? place.count == place.count, let request = place.request(deferred: false, holdsPull: true) else { return nil }
+            guard !turnsItself(element), rowCounts[ObjectIdentifier(element)] ?? place.count == place.count, let request = place.request() else { return nil }
             if element.kind != .scroll, place.offset != element.scrollOffset, scrollOffsets(of: element)?.shown == element.scrollOffset { return nil }
             (runtime.delegate as? Screen)?.hostingView?.preservePendingScroll(element)
             return request

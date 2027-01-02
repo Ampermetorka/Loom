@@ -56,20 +56,14 @@ package struct LoomRustScroll {
 
 package struct LoomRustPlace {
     package private(set) weak var element: Element?, rows: Element?
-    package var instance: Int
+    private let instance: Int
     package let offset: CGPoint, lead: CGFloat, row: LoomRustScroll.Row?, count: Int, content: CGSize, size: CGSize
-    package var bounce: CGFloat { element.map { $0.rendered && $0.kind == .scroll ? $0.overscroll : 0 } ?? 0 }
-
     package var pull: CGFloat { offset.y - min(max(0, offset.y), max(0, content.height - size.height)) }
 
     private static let scrollStyle: Set<PropKey> = [.scrollIndicators, .contentInsets, .scrollerInsets]
 
-    package init(_ element: Element, _ scroll: LoomRustScroll, in runtime: LoomRustSession, deferred: Bool = false) {
-        if deferred, element.scrollInstance == nil || element.hostedScrollPage != nil {
-            element.scrollInstance = scroll.identity
-            element.hostedScrollPage = runtime.handle?.id
-        }
-        let lists = deferred ? [] : scroll.row.map { row in runtime.lazyForEaches.filter { $0.node == row.node && $0.verticalListPlace?.scroll === element } } ?? []
+    package init(_ element: Element, _ scroll: LoomRustScroll, in runtime: LoomRustSession) {
+        let lists = scroll.row.map { row in runtime.lazyForEaches.filter { $0.node == row.node && $0.verticalListPlace?.scroll === element } } ?? []
         (self.element, rows, count) = (element, lists.count == 1 ? lists[0] : nil, lists.first?.rowCount ?? 0)
         (instance, offset, lead, row, content, size) = (scroll.instance, scroll.offset, scroll.lead, scroll.row, scroll.content, scroll.size)
         var unused: UInt8 = 0
@@ -79,26 +73,18 @@ package struct LoomRustPlace {
         element.updateStyle { style in for (key, value) in props where Self.scrollStyle.contains(key) { style.apply(key, value) } }
     }
 
-    package func distance(deferred: Bool) -> CGFloat? {
+    private func distance() -> CGFloat? {
         guard let element, element.rendered || element.scrollPosition != 0 else { return nil }
-        if !deferred, let rows, let row, rows.offsetsValid, let place = rows.verticalListPlace, place.scroll === element, row.index <= rows.rowOffsets.count {
+        if let rows, let row, rows.offsetsValid, let place = rows.verticalListPlace, place.scroll === element, row.index <= rows.rowOffsets.count {
             let top = row.index < rows.rowOffsets.count ? rows.rowOffsets[row.index] : rows.totalHeight
             return row.place.isFinite ? row.place - (top + place.top - element.scrollPosition) : element.scrollPosition - offset.y
         }
         return element.scrollPosition - (element.kind == .hscroll ? offset.x : offset.y)
     }
 
-    package func request(deferred: Bool, holdsPull: Bool = false) -> Value? {
-        let bounce = holdsPull ? 0 : bounce
-        guard let distance = distance(deferred: deferred).map({ $0 - bounce }), abs(distance) > 0.01 else { return nil }
-        return .list([.int(instance), .double(Double(distance))] + (holdsPull && element?.kind == .scroll ? [.double(Double(offset.y))] : []))
-    }
-
-    package func adopt() {
-        guard let element, element.rendered, element.kind != .hscroll else { return }
-        let target = element.scrollPosition
-        _ = element.adoptRustScroll(content: content, size: size, offset: offset, lead: lead)
-        element.settleScroll(at: target)
+    package func request() -> Value? {
+        guard let distance = distance(), abs(distance) > 0.01 else { return nil }
+        return .list([.int(instance), .double(Double(distance))] + (element?.kind == .scroll ? [.double(Double(offset.y))] : []))
     }
 }
 
