@@ -112,20 +112,22 @@ impl<T: Copy> WindowTable<T> {
             && rest.first().is_none_or(|(x, y)| x >= d && y <= a)
         {
             let added = (*b - *a) as usize;
+            let head = self.start;
             if self.start < added {
-                let room = (self.storage.capacity() - self.storage.len()).min(self.len() / 2);
+                let spare = self.storage.capacity() - self.storage.len();
+                let room = spare.min(self.len() / 2);
                 if room < added * 2 {
                     return false;
                 }
-                let end = self.storage.len();
-                let split = end - room;
+                let room = room.min((spare - added).max(added * 2));
+                let split = self.storage.len() - room;
                 self.storage.extend_from_within(split..);
-                self.storage.copy_within(self.start..split, self.start + room);
+                self.storage.copy_within(head + prefix..split, head + prefix + room);
                 self.start += room;
             }
             let start = self.start;
             self.start -= added;
-            self.storage.copy_within(start..start + prefix, self.start);
+            self.storage.copy_within(head..head + prefix, self.start);
             self.storage
                 .copy_within(start + first.., self.start + prefix);
             if let [(x, y)] = rest {

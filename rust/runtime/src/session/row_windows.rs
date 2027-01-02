@@ -989,6 +989,22 @@ fn making_front_room_keeps_the_prefix_and_suffix_after_a_slide() {
 }
 
 #[test]
+fn prepending_keeps_tail_space_for_a_larger_row() {
+    let mut table = WindowTable::default();
+    table.reserve(128);
+    let values: Vec<u32> = (0..100).collect();
+    table.extend_from_slice(&values);
+    let capacity = table.capacity_bytes();
+    assert!(table.slide(9, &[(92, 100), (9, 92)], 100));
+    let front = table.as_ptr();
+    table.extend_from_within(12..28);
+    assert_eq!(table.as_ptr(), front);
+    let first = [&values[..9], &values[92..], &values[9..92]].concat();
+    assert_eq!(&*table, [&first[..], &first[12..28]].concat());
+    assert_eq!(table.capacity_bytes(), capacity);
+}
+
+#[test]
 fn row_windows_preserve_table_order_across_direction_changes() {
     let mut table = WindowTable::default();
     let mut expected: Vec<u32> = (0..80).collect();
