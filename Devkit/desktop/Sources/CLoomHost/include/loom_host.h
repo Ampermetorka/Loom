@@ -708,14 +708,6 @@ static inline uint32_t loom_movie_add_frame(uint32_t id, const uint8_t *_Nonnull
 static inline uint32_t loom_movie_add_sound(uint32_t id, const uint8_t *_Nonnull data, size_t length) {
     return length > 0 ? loom_movie_sound(id, (LoomVideoPixels){data, length}) : 2;
 }
-bool loom_film_open(uint32_t id, const char *_Nonnull path, void (*_Nonnull picture)(uint32_t id, uint32_t width, uint32_t height), void (*_Nonnull event)(uint32_t id, uint32_t kind, double value));
-typedef enum : uint32_t { LoomFilmPlay, LoomFilmPause, LoomFilmSeek, LoomFilmVolume, LoomFilmTime } __attribute__((enum_extensibility(closed))) LoomFilmAsk;
-double loom_film_ask(uint32_t id, LoomFilmAsk kind, double value);
-bool loom_film_read(uint32_t id, LoomMaskBuffer planes);
-void loom_film_close(uint32_t id);
-static inline bool loom_film_copy(uint32_t id, uint8_t *_Nonnull planes, size_t length) {
-    return length > 0 && loom_film_read(id, (LoomMaskBuffer){planes, length});
-}
 typedef enum : uint32_t {
     LoomToastOpened, LoomToastDismissed, LoomToastReplied, LoomToastForgotten,
 } __attribute__((enum_extensibility(closed))) LoomToastAnswer;
