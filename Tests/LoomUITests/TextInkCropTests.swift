@@ -57,7 +57,8 @@ final class TextInkCropTests: XCTestCase {
         var checked = 0, cropped = 0
         var area = (full: 0, crop: 0)
         view.tree.forEachDescendant { e in
-            guard e.kind == .text, let box = e.textLayout as? TextBox else { return }
+            guard e.kind == .text else { return }
+            let box = view.text.box(e, maxWidth: e.frame.width)
             let size = e.frame.size
             let color = CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)
             for scale in [CGFloat(1), 2] {

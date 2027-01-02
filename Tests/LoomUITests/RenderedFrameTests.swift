@@ -16,7 +16,7 @@ final class RenderedFrameTests: XCTestCase {
         }.frame(width: 200, height: 300)
         """, width: 200, height: 300, encoded: true)
         let window = makeWindow(view); defer { window.close() }
-        view.updateNow(); view.updateNow()
+        view.updateNow()
         XCTAssertTrue(try XCTUnwrap(view.runtime.pageSession).adoptFrames(view.runtime, placed: true))
         let list = try XCTUnwrap(view.runtime.lazyForEaches.first)
         let row = try XCTUnwrap(list.children.first { $0.key == .int(1) })

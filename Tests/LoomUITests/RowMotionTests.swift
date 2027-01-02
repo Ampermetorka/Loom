@@ -21,33 +21,33 @@ final class RowMotionTests: XCTestCase {
         LoomRowMotion.Policy(document: try LoomCompiler.compile(Self.fixture("row-motion-policy").replacingOccurrences(of: "bits => false", with: "bits => \(clips)")))
     }
 
-    private func makeView(_ fixture: String, state: [String: Value] = [:]) throws -> LoomView {
-        let view = try loomView(Self.fixture(fixture), width: 200, height: 200, state: state, trust: .app)
+    private func makeView(_ fixture: String, state: [String: Value] = [:]) throws -> LoomMacPageView {
+        let view = try openPage(Self.fixture(fixture), width: 200, height: 200, state: state, trust: .app)
         view.structuralAnimation = 0
         view.updateNow()
         return view
     }
 
-    private func layer(_ id: String, in view: LoomView) throws -> CALayer {
-        try XCTUnwrap(view.rustPage?.layers(id: id).first, id)
+    private func layer(_ id: String, in view: LoomMacPageView) throws -> CALayer {
+        try XCTUnwrap(view.attachmentLayers(id: id).first, id)
     }
 
-    private func change(_ state: [String: Int], in view: LoomView, _ motion: LoomRowMotion, _ plan: LoomRowMotionPlan, reshaping: Set<AnyHashable> = []) {
+    private func change(_ state: [String: Int], in view: LoomMacPageView, _ motion: LoomRowMotion, _ plan: LoomRowMotionPlan, reshaping: Set<AnyHashable> = []) {
         motion.begin(view: view, reshaping: reshaping, rows: { self.rows(view) })
         for (name, value) in state { view.runtime.set(name, .int(value)) }
         view.updateNow()
         motion.end(plan, view: view, rows: { self.rows(view) })
     }
 
-    private func makeList(_ rows: [Int]) throws -> LoomView {
+    private func makeList(_ rows: [Int]) throws -> LoomMacPageView {
         try makeView("row-motion-list", state: ["rows": .list(rows.map(Value.int))])
     }
 
-    private func targets(_ view: LoomView, root: CALayer) -> [AnyHashable: LoomRowMotion.Target] {
-        rows(view).compactMapValues { LoomRowMotion.drawnTarget(of: $0, view: view, root: root, presented: false, shownBy: view.captureLayers(of: $0)) }
+    private func targets(_ view: LoomMacPageView, root: CALayer) -> [AnyHashable: LoomRowMotion.Target] {
+        rows(view).compactMapValues { LoomRowMotion.drawnTarget(of: $0, view: view, root: root, presented: false, shownBy: view.attachmentLayers(id: $0.style.id)) }
     }
 
-    private func rows(_ view: LoomView) -> [AnyHashable: Element] {
+    private func rows(_ view: LoomMacPageView) -> [AnyHashable: Element] {
         Dictionary(uniqueKeysWithValues: (0 ... 4).compactMap { id in view.element(id: "r\(id)").map { (AnyHashable(id), $0) } })
     }
 

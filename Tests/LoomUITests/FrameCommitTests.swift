@@ -21,15 +21,13 @@ final class FrameCommitTests: XCTestCase {
         return layer.animation(forKey: "mark")?.beginTime == 0
     }
 
-    static func commitsBetweenFrames(of view: LoomView, frames: Int, step: (Int) -> Void) -> Int {
-        let clock = LoomFrameClock(view: view), previous = view.frameClock
-        view.frameClock = clock
+    static func commitsBetweenFrames(of view: LoomMacPageView, frames: Int, step: (Int) -> Void) -> Int {
+        let clock = view.frameClock
         clock.drive(period: 1.0 / 120, from: CACurrentMediaTime())
         view.window?.animationBehavior = .none
         view.window?.orderFrontRegardless()
         defer {
             clock.visibilityOverride = false
-            view.frameClock = previous
             view.window?.orderOut(nil)
         }
         var fewest = Int.max
@@ -248,14 +246,14 @@ final class FrameCommitTests: XCTestCase {
 
     func testHostWorkRunsAtOnceWithoutFrames() {
         var ran = false
-        LoomView.performOnScrollFrame { ran = true }
+        LoomFrameCommit.perform { ran = true }
         XCTAssertTrue(ran)
     }
 
     func testHostWorkWaitsForTheNextFrameAndRunsBeforeTheStep() {
         var order: [String] = []
         LoomFrameCommit.beginFrames()
-        LoomView.performOnScrollFrame { order.append("host") }
+        LoomFrameCommit.perform { order.append("host") }
         XCTAssertEqual(order, [])
         LoomFrameCommit.deliver { order.append("delivery") }
         LoomFrameCommit.frame { order.append("step") }
@@ -267,7 +265,7 @@ final class FrameCommitTests: XCTestCase {
         var order: [String] = []
         LoomFrameCommit.beginFrames()
         LoomFrameCommit.frame(bracket: true) {
-            LoomView.performOnScrollFrame { order.append("host") }
+            LoomFrameCommit.perform { order.append("host") }
             order.append("step")
         }
         XCTAssertEqual(order, ["host", "step"])
@@ -277,13 +275,13 @@ final class FrameCommitTests: XCTestCase {
     func testHostWorkKeepsItsOrderAfterFramesEnd() {
         var order: [String] = []
         LoomFrameCommit.beginFrames()
-        LoomView.performOnScrollFrame { order.append("first") }
+        LoomFrameCommit.perform { order.append("first") }
         LoomFrameCommit.endFrames()
-        LoomView.performOnScrollFrame { order.append("second") }
+        LoomFrameCommit.perform { order.append("second") }
         XCTAssertEqual(order, [])
         waitForDrain()
         XCTAssertEqual(order, ["first", "second"])
-        LoomView.performOnScrollFrame { order.append("third") }
+        LoomFrameCommit.perform { order.append("third") }
         XCTAssertEqual(order, ["first", "second", "third"])
     }
 

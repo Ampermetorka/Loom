@@ -12,15 +12,22 @@ final class RasterSpaceAndColorHelpersTests: XCTestCase {
     }
 
     private func mountedSwitchTrack(tint: String) throws -> [CGFloat] {
-        let view = try openPage("VStack { Toggle(value: true).tint(\"\(tint)\") }", width: 200, height: 100, encoded: true)
+        let view = try openPage("VStack { Toggle(value: true).id(\"switch\").tint(\"\(tint)\") }", width: 200, height: 100, encoded: true)
         let window = makeWindow(view)
         window.orderFrontRegardless()
         defer { window.contentView = nil; window.close() }
         view.updateNow()
-        var found: Element?
-        view.tree.forEachDescendant { if found == nil, $0.kind == .toggle { found = $0 } }
-        let track = try XCTUnwrap(MountedSwitch(view: view, toggle: XCTUnwrap(found)).track)
-        return rgba(try XCTUnwrap(track.backgroundColor)).map { ($0 * 255).rounded() }
+        let toggle = try XCTUnwrap(view.element(id: "switch"))
+        XCTAssertEqual(toggle.kind, .toggle)
+        var layers = Array(view.attachmentLayers(id: toggle.style.id).reversed())
+        while let layer = layers.popLast() {
+            if let color = layer.backgroundColor, layer.cornerRadius > 0, layer.shadowOpacity == 0 {
+                return rgba(color).map { ($0 * 255).rounded() }
+            }
+            if let children = layer.sublayers { layers.append(contentsOf: children.reversed()) }
+        }
+        XCTFail("Missing mounted switch track")
+        return []
     }
 
     func testRasterSpaceContextAndChromaticDetection() throws {
