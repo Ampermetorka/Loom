@@ -253,7 +253,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
                     let key = NSNumber(value: identity << 8 | UInt64(resource.rawValue))
                     let layer = panes.object(forKey: key) ?? LoomLayer()
                     layer.bounds.size = frame.size
-                    renderer.applyGlassGroup(layer, spacing: radiusOrSpacing, width: strengthOrWidth)
+                    renderer.applyGlassGroup(layer, spacing: radiusOrSpacing, width: strengthOrWidth, flags: textFlags)
                     panes.setObject(layer, forKey: key)
                     layer.surface?.page = renderer
                     return layer

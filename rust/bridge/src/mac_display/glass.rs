@@ -110,6 +110,7 @@ fn live(style: &Style) -> bool {
 #[derive(Default)]
 pub(super) struct Pool {
     parked: Vec<(u32, Spec)>,
+    tiers: Vec<(u32, f64)>,
 }
 
 #[derive(PartialEq)]
@@ -136,7 +137,45 @@ impl Spec {
 }
 
 impl Pool {
-    pub(super) fn park(&mut self, style: &Style) -> u32 {
+    pub(super) fn retire(&mut self, style: &Style) -> u32 {
+        match style.kind {
+            super::DISPLACEMENT => 1 << 31,
+            super::GLASS_GROUP => (1 << 30) | self.park_tiers(style),
+            _ => self.park(style),
+        }
+    }
+
+    fn park_tiers(&mut self, style: &Style) -> u32 {
+        let mut parked = 0;
+        for index in 0..style.args[2] as u32 {
+            if self.tiers.len() == 16 { break; }
+            let mut free = u16::MAX;
+            for &(key, _) in &self.tiers { free &= !(1 << (key - 1)); }
+            let key = free.trailing_zeros() + 1;
+            self.tiers.push((key, style.args[0]));
+            parked |= key << (index * 5);
+        }
+        parked
+    }
+
+    fn group(&mut self, old: Option<&Node>, next: &Style) -> u32 {
+        let mut flags = 0;
+        let mut kept = 0;
+        if let Some(last) = old.map(|o| &o.style).filter(|s| s.kind == super::GLASS_GROUP) {
+            if last.args[0] == next.args[0] {
+                kept = last.args[2] as u32;
+            } else {
+                flags = self.park_tiers(last) << 15;
+            }
+        }
+        for index in kept..next.args[2] as u32 {
+            let Some(at) = self.tiers.iter().rposition(|&(_, spacing)| spacing == next.args[0]) else { break };
+            flags |= self.tiers.remove(at).0 << (index * 5);
+        }
+        flags
+    }
+
+    fn park(&mut self, style: &Style) -> u32 {
         if !live(style) || style.flags & PRIVATE != 0 { return 0; }
         let base = bucket(style) * LIMIT + 1;
         let mut free = (1u32 << LIMIT) - 1;
@@ -166,6 +205,7 @@ impl Pool {
 
     pub(super) fn prepare(&mut self, old: Option<&Node>, new: &Node) -> u32 {
         let next = &new.style;
+        if next.kind == super::GLASS_GROUP { return self.group(old, next); }
         let mut flags = 0;
         if let Some(old) = old.filter(|old| live(&old.style)) {
             let last = &old.style;
@@ -269,5 +309,27 @@ mod tests {
             assert_eq!(pool.take(&old.style), (replace >> 22) & 63);
             assert!(pool.parked.is_empty());
         }
+    }
+
+    #[test]
+    fn tiers_reuse_the_last_matching_spacing_and_never_park_more_than_sixteen() {
+        let mut pool = Pool::default();
+        let mut group = Node::default();
+        group.style.kind = super::super::GLASS_GROUP;
+        group.style.args[2] = 3.;
+        let first = pool.park_tiers(&group.style);
+        assert_eq!(first, 1 | 2 << 5 | 3 << 10);
+        let mut other = group.clone();
+        other.style.args[0] = 5.;
+        assert_eq!(pool.prepare(None, &other), 0);
+        let replace = pool.prepare(Some(&other), &group);
+        assert_eq!(replace & 0x7fff, 3 | 2 << 5 | 1 << 10);
+        assert_eq!(replace >> 15, 4 | 5 << 5 | 6 << 10);
+        assert_eq!(pool.prepare(Some(&other), &other), 0);
+        assert_eq!(pool.prepare(None, &other), 6 | 5 << 5 | 4 << 10);
+        for _ in 0..5 { assert_ne!(pool.park_tiers(&group.style), 0); }
+        assert_eq!(pool.park_tiers(&group.style), 16);
+        assert_eq!(pool.park_tiers(&group.style), 0);
+        assert_eq!(pool.tiers.len(), 16);
     }
 }

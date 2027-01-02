@@ -34,7 +34,9 @@ extension LoomGlassTemplates {
     }
 }
 
-final class LoomHostedGlassSlot: GlassHostMount<LoomNativeView> {
+final class LoomHostedGlassSlot {
+    private var wrapper: LoomGlassHostView?
+    private(set) weak var layer: CALayer?
     let glass: LoomHostedGlass
     weak var group: LoomGlassTier?
     var placed: CGRect = .null
@@ -48,12 +50,34 @@ final class LoomHostedGlassSlot: GlassHostMount<LoomNativeView> {
 
     func mount(in host: LoomEffectHost, owner: LoomLayer) -> CALayer? {
         guard let view = host.hostView?.appKitView, let root = view.layer as? LoomRootLayer else { return nil }
-        return mount(surface: glass.view, providesHost: glass.providesHost, wrapper: { LoomGlassHostView(frame: .zero) },
-                     in: view, owner: owner) { root.pinned.insert(ObjectIdentifier($0)) }
+        if layer == nil {
+            if wrapper == nil && !glass.providesHost { wrapper = LoomGlassHostView(frame: .zero) }
+            layer = (wrapper ?? glass.view).prepareGlassLayer()
+        }
+        guard let layer else { return nil }
+        if let wrapper, glass.view.superview !== wrapper { wrapper.addSubview(glass.view) }
+        let host = wrapper ?? glass.view
+        root.pinned.insert(ObjectIdentifier(layer))
+        if host.superview !== view { view.addSubview(host) }
+        if owner.sublayers?.first !== layer { owner.insertSublayer(layer, at: 0) }
+        return layer
+    }
+
+    func resizeWrapper(_ size: CGSize) {
+        wrapper?.frame = CGRect(origin: .zero, size: size)
     }
 
     func unmount(from root: LoomRootLayer?) {
-        unmount { root?.pinned.remove(ObjectIdentifier($0)) }
+        guard let layer else { return }
+        root?.pinned.remove(ObjectIdentifier(layer))
+        (wrapper ?? glass.view).removeFromSuperview()
+        layer.removeFromSuperlayer()
+        if wrapper == nil {
+            layer.mask = nil
+            layer.cornerRadius = 0
+            layer.masksToBounds = false
+        }
+        self.layer = nil
     }
 }
 

@@ -1877,6 +1877,7 @@ impl Presenter {
                                     let current = loom_glass::Rect::new(0., 0., old.args[1], old.frame[3]);
                                     let next = loom_glass::Rect::new(0., 0., frame.width, frame.height);
                                     host.style.args[1] = glass_group::retained_width(current, next, spacing);
+                                    host.style.args[2] = old.args[2];
                                 }
                                 let at = tree.nodes.len();
                                 tree.add(id, host, place);
@@ -1891,6 +1892,7 @@ impl Presenter {
                             style.frame[0] -= frame.x;
                             style.frame[1] -= frame.y;
                             let (group_id, host) = &mut tree.nodes[parent];
+                            host.style.args[2] = host.style.args[2].max((placed.tier + 1) as f64);
                             style.flags |= (placed.tier as u32) << glass::TIER;
                             style.radii[3] = *group_id as f64;
                             if host.style.args[0] > 0. { style.flags |= glass::BLENDS; }
@@ -4144,7 +4146,7 @@ pub(crate) fn present_raised(handle: u64, page: u64, scale: f64, raises: bool, c
                 pending_images = true;
             }
             let flags = n.style.flags;
-            if n.style.kind == 40 {
+            if matches!(n.style.kind, 40 | GLASS_GROUP) {
                 n.style.flags |= state.glass.prepare(next.places[idx].1.map(|at| &old[at].1), n);
             }
             let prepared = send(sink, ctx, 0, *id, n);
@@ -4192,8 +4194,8 @@ pub(crate) fn present_raised(handle: u64, page: u64, scale: f64, raises: bool, c
                 if removed {
                     let style = if state.previous.protected(at) { &protected } else { &empty.style };
                     let prior = &old[at].1.style;
-                    if matches!(prior.kind, 40 | DISPLACEMENT) {
-                        let flags = if prior.kind == DISPLACEMENT { 1 << 31 } else { state.glass.park(prior) };
+                    if matches!(prior.kind, 40 | GLASS_GROUP | DISPLACEMENT) {
+                        let flags = state.glass.retire(prior);
                         let retiring = Style { kind: style.kind, flags, ..Style::default() };
                         send_style(sink, ctx, 4, *id, &retiring);
                     } else {

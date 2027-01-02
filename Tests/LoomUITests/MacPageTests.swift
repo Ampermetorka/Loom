@@ -3620,9 +3620,10 @@ final class MacPageTests: XCTestCase, PageEvents {
     func testGlassOfAGroupGetsTheRoomOfItsGroupWhenADirectPageGrows() throws {
         guard #available(macOS 26, *) else { throw XCTSkip("needs Liquid Glass") }
         let document = try LoomCompiler.compile("""
+        state spacing = 8
         ZStack(alignment: .topLeading) {
             ZStack {}.fillWidth().frame(height: 40).glass(radius: 20).id("pane")
-        }.fillWidth().fillHeight().glassGroup(spacing: 8)
+        }.fillWidth().fillHeight().glassGroup(spacing: spacing)
         """)
         let app = glassPage("grow", document)
         let host = try XCTUnwrap(app.platformView as? LoomMacPageView), window = self.window(host.frame, host)
@@ -3637,6 +3638,14 @@ final class MacPageTests: XCTestCase, PageEvents {
             XCTAssertEqual(tier.members.first?.placed.width, size.width)
             XCTAssertEqual(tier.size, size)
         }
+        app.set(["spacing": .int(3)])
+        host.updateNow()
+        XCTAssertNil(tier.owner)
+        XCTAssertTrue(tier.members.isEmpty)
+        app.set(["spacing": .int(8)])
+        host.updateNow()
+        XCTAssertIdentical(host.renderer.liveGlassGroups.values.first?.tiers.first, tier)
+        XCTAssertEqual(tier.members.count, 1)
     }
 
     func testDirectPagePressesDrawnGlassOfAGroupWhereTheSystemHasNone() throws {
@@ -4776,6 +4785,42 @@ final class MacPageTests: XCTestCase, PageEvents {
         host.scrollPage(to: 0, animated: false)
         host.updateNow()
         XCTAssertEqual(moves, [false])
+    }
+
+    func testGlassStaysAbovePlayingMediaUntilItsLastFrame() throws {
+        let old = (LoomFrames.source, LoomFrameClock.assumeVisible, LoomFramesLayer.reducesMotion)
+        let source = Frames()
+        defer { (LoomFrames.source, LoomFrameClock.assumeVisible, LoomFramesLayer.reducesMotion) = old }
+        (LoomFrames.source, LoomFrameClock.assumeVisible, LoomFramesLayer.reducesMotion) = (source, true, { false })
+        let document = try LoomCompiler.compile("""
+            state events = []
+            ZStack {
+                Media("frames:film:once").frame(width: 160, height: 90).onChange { events = events + [newValue.event] }.id("film")
+                Rect().frame(width: 80, height: 36).glass(radius: 18).aboveNatives().id("controls")
+            }.frame(width: 160, height: 90)
+            """, trust: .app)
+        let app = LoomApplicationPage(id: "film", document: document, context: context(.light, "film"), initialState: [:],
+                                      frame: CGRect(x: 0, y: 0, width: 160, height: 90), trust: .app)
+        let host = try XCTUnwrap(app.platformView as? LoomMacPageView)
+        let window = window(host.frame, host)
+        defer { app.page?.close(); window.close() }
+        app.startSources()
+        host.updateNow()
+        let pane: CALayer = try XCTUnwrap(host.mountedLayer("controls")?.surface?.glass?.root)
+        let film = try XCTUnwrap(host.attachmentLayer(id: "film"))
+        let limit = Date(timeIntervalSinceNow: 5)
+        var events: [String] { host.value(of: "events")?.asList?.compactMap(\.asString) ?? [] }
+        repeat {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
+            host.updateNow()
+            let ancestors = Array(sequence(first: pane, next: \.superlayer))
+            let common = try XCTUnwrap(ancestors.first { film.isDescendant(of: $0) })
+            let layers = common.sublayers ?? []
+            let front = try XCTUnwrap(layers.firstIndex { pane === $0 || pane.isDescendant(of: $0) })
+            let back = try XCTUnwrap(layers.firstIndex { film === $0 || film.isDescendant(of: $0) })
+            XCTAssertTrue(layers[front].zPosition > layers[back].zPosition || layers[front].zPosition == layers[back].zPosition && front > back)
+        } while !events.contains("end") && Date() < limit
+        XCTAssertEqual(events, ["load", "end"])
     }
 
     func testAMovingPictureOfADirectPagePlaysAndTellsItsPageAsOnTheOriginalPage() throws {

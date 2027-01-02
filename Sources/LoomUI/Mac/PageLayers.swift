@@ -33,7 +33,7 @@ final class LoomPageLayers: LoomTextLayerHost {
     var glassPool: [LoomGlassKey: [LoomGlass]] = [:]
     var hostedGlassPool: [UInt32: LoomHostedGlassSlot] = [:]
     var glassFactory: LoomGlassFactory?, glassGroupFactory: LoomGlassGroupFactory?
-    private(set) lazy var glassTierPool = LoomGlassTierPool<LoomGlassTier>()
+    var glassTierPool: [UInt32: LoomGlassTier] = [:]
     var liveGlassGroups: [ObjectIdentifier: LoomHostedGlassGroupSlot] = [:]
     var materialPool: [LoomMaterialKey: [LoomMaterial]] = [:]
     private(set) lazy var followingMaterials = NSHashTable<LoomMaterial>.weakObjects()
@@ -200,6 +200,13 @@ extension LoomPageLayers {
             if let map = pane.sublayers?.first(where: { $0.name == LoomBackdropDisplacement.mapName }) {
                 map.name = nil
                 map.zPosition = 0
+            }
+            return
+        }
+        if park & (1 << 30) != 0 {
+            if let surface = pane.surface, let group = surface.glassGroup {
+                surface.page?.recycleGlassGroup(group, park: park)
+                surface.glassGroup = nil
             }
             return
         }

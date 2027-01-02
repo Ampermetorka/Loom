@@ -5,15 +5,12 @@ import LoomGeometry
 final class LoomGlassTier {
     let host = LoomGlassHostView(frame: .zero)
     let group: LoomHostedGlassGroup
-    let spacing: CGFloat
     weak var owner: LoomHostedGlassGroupSlot?
     var members: [LoomHostedGlassSlot] = []
     var size: CGSize = .zero
-    var pendingSize: CGSize?
 
-    init(_ group: LoomHostedGlassGroup, spacing: CGFloat) {
+    init(_ group: LoomHostedGlassGroup) {
         self.group = group
-        self.spacing = spacing
         host.clipsToBounds = false
         host.wantsLayer = true
         host.layer?.masksToBounds = false
@@ -30,19 +27,18 @@ final class LoomHostedGlassGroupSlot {
     var tiers: [LoomGlassTier] = []
     var membershipDirty = true
     var width: CGFloat = 0
+    var take: UInt32 = 0
 
     init(spacing: CGFloat) { self.spacing = spacing }
 
     var blends: Bool { spacing > 0 }
 }
 
-extension LoomGlassTier: LoomGlassTierMember {}
-
 extension LoomPageLayers {
-    func applyGlassGroup(_ layer: LoomLayer, spacing: CGFloat, width: CGFloat) {
+    func applyGlassGroup(_ layer: LoomLayer, spacing: CGFloat, width: CGFloat, flags: UInt32) {
         let enabled = glassGroupFactory != nil && hostView != nil
         if let previous = layer.surface?.glassGroup, previous.spacing != spacing || !enabled {
-            recycleGlassGroup(previous)
+            recycleGlassGroup(previous, park: flags >> 15)
             layer.surface?.glassGroup = nil
         }
         guard enabled else { return }
@@ -55,13 +51,13 @@ extension LoomPageLayers {
         }
         group.membershipDirty = true
         group.width = width
+        group.take = flags & 0x7fff
         for tier in group.tiers { layoutGlassTier(tier, in: group) }
     }
 
     private func layoutGlassTier(_ tier: LoomGlassTier, in group: LoomHostedGlassGroupSlot) {
         guard let layer = group.layer else { return }
         let size = CGSize(width: group.width, height: layer.bounds.height)
-        tier.pendingSize = size == layer.bounds.size ? nil : layer.bounds.size
         guard tier.size != size else { return }
         tier.size = size
         tier.host.frame = CGRect(origin: .zero, size: size)
@@ -71,10 +67,11 @@ extension LoomPageLayers {
     func glassTier(_ group: LoomHostedGlassGroupSlot?, index: Int) -> LoomGlassTier? {
         guard let group, let layer = group.layer else { return nil }
         if group.tiers.indices.contains(index) { return group.tiers[index] }
-        guard index == group.tiers.count, let view = hostView?.appKitView, let root = view.layer as? LoomRootLayer,
-              let tier = glassTierPool.acquire(existingCount: index, spacing: group.spacing, make: {
-                  glassGroupFactory?(group.spacing).map { LoomGlassTier($0, spacing: group.spacing) }
-              }), let backing = tier.host.layer else { return nil }
+        guard index == group.tiers.count, let view = hostView?.appKitView, let root = view.layer as? LoomRootLayer else { return nil }
+        let key = (group.take >> (5 * index)) & 31
+        let reused = key == 0 ? nil : glassTierPool.removeValue(forKey: key)
+        guard let tier = reused ?? glassGroupFactory?(group.spacing).map(LoomGlassTier.init),
+              let backing = tier.host.layer else { return nil }
         tier.owner = group
         group.tiers.append(tier)
         root.pinned.insert(ObjectIdentifier(backing))
@@ -84,8 +81,8 @@ extension LoomPageLayers {
         return tier
     }
 
-    func recycleGlassGroup(_ group: LoomHostedGlassGroupSlot) {
-        for tier in group.tiers {
+    func recycleGlassGroup(_ group: LoomHostedGlassGroupSlot, park: UInt32 = 0) {
+        for (index, tier) in group.tiers.enumerated() {
             while let member = tier.members.last { leaveGlassGroup(member, from: tier) }
             if let layer = tier.host.layer {
                 (hostView?.hostLayer as? LoomRootLayer)?.pinned.remove(ObjectIdentifier(layer))
@@ -94,7 +91,8 @@ extension LoomPageLayers {
             tier.host.layer?.removeFromSuperlayer()
             tier.owner = nil
             tier.size = .zero
-            glassTierPool.recycle(tier)
+            let key = (park >> (5 * index)) & 31
+            if key != 0 { glassTierPool[key] = tier }
         }
         group.tiers = []
         group.layer = nil

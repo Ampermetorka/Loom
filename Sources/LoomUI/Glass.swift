@@ -147,14 +147,6 @@ final class LoomRootLayer: CALayer {
     }
 }
 
-extension CALayer: GlassMountLayer {
-    func clearGlassClipping() {
-        mask = nil
-        cornerRadius = 0
-        masksToBounds = false
-    }
-}
-
 extension LoomGlassSpecPolicy {
     static func lightness(_ c: CGColor) -> CGFloat {
         guard let rgb = c.converted(to: LoomRasterSpace.sRGB, intent: .defaultIntent, options: nil)?.components, rgb.count >= 3 else { return 1 }

@@ -2388,9 +2388,9 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                     BOOL paint = (label || resource == LoomMacResourcePicture) && (s->flags & 128);
                     uint64_t group = s->kind == LoomMacResourceGlass ? (uint64_t)s->radii[3] : 0;
                     CALayer *host = group ? getLayer(display->_prepared, group) ?: getLayer(display->_layers, group).sublayers.firstObject : nil;
-                    uint32_t flags = label ? ((s->flags >> 8) & 1) | ((s->flags >> 10) & 30) | ((s->flags >> 13) & 32) | ((s->flags & (1 << 20)) ? (uint32_t)s->radii[1] << 6 : 0) : s->kind == LoomMacResourceGlass ? s->flags : s->kind == displacementGroup ? 1 << 14 : 0;
+                    uint32_t flags = label ? ((s->flags >> 8) & 1) | ((s->flags >> 10) & 30) | ((s->flags >> 13) & 32) | ((s->flags & (1 << 20)) ? (uint32_t)s->radii[1] << 6 : 0) : (s->kind == LoomMacResourceGlass || s->kind == LoomMacResourceGlassGroup) ? s->flags : s->kind == displacementGroup ? 1 << 14 : 0;
                     BOOL container = resource == LoomMacResourceGlassGroup;
-                    CGColorRef tint = !label && (flags & (256 | 512)) ? srgb(s->color) : NULL;
+                    CGColorRef tint = s->kind == LoomMacResourceGlass && (flags & (256 | 512)) ? srgb(s->color) : NULL;
                     prepared = display.resourceLayer(resource,identity,instance,name ?: @"",frame,paint,flags,host,
                         container ? s->args[0] : s->radii[0],container ? s->args[1] : s->args[5],tint);
                     if ((surface || label) && !prepared) return false;
