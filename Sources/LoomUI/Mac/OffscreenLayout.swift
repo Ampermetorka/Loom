@@ -2,15 +2,13 @@ import Foundation
 import LoomCore
 
 extension TextSystem: LoomRustMeasurer {
-    package func pageMeasurement(_ kind: UInt32, _ request: LoomRustReader) -> [UInt8]? { measurement(kind, request) }
-
-    func measurement(_ kind: UInt32, _ request: LoomRustReader, keeping kept: LoomRustSpans? = nil) -> [UInt8]? {
+    package func pageMeasurement(_ kind: UInt32, _ request: LoomRustReader) -> [UInt8]? {
         var request = request
         switch kind {
         case 0:
             guard let width = request.double(), request.integer(8) != nil else { return nil }
             var fallback = request, style = Style()
-            guard let leaf = request.readLeaf(into: &style, keeping: kept) else { return nil }
+            guard let leaf = request.readLeaf(into: &style) else { return nil }
             let maxWidth: CGFloat = width.isFinite ? CGFloat(width) : .greatestFiniteMagnitude
             let size: CGSize, broke: Bool?, baseline: CGFloat?
             if !style.hasCounter {

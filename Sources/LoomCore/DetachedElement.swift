@@ -273,7 +273,7 @@ extension LoomRustReader {
         return elements.first
     }
 
-    package mutating func readLeaf(into style: inout Style, keeping kept: LoomRustSpans? = nil, keepsRounding: Bool = false, inspecting: Bool = false, vectors: [LoomVector] = [], wire: ((Prop) -> Void)? = nil) -> (kind: NodeKind, font: FontSpec, foreground: ColorRef?)? {
+    package mutating func readLeaf(into style: inout Style, keepsRounding: Bool = false, inspecting: Bool = false, vectors: [LoomVector] = [], wire: ((Prop) -> Void)? = nil) -> (kind: NodeKind, font: FontSpec, foreground: ColorRef?)? {
         guard let kind = byte().flatMap(NodeKind.init(rawValue:)), let own = count() else { return nil }
         for _ in 0 ..< own {
             guard let code = integer(2) else { return nil }
@@ -286,7 +286,7 @@ extension LoomRustReader {
                 if code == LoomNativeMotion.property { guard let motion = hostedMotion() else { return nil }; style.hostedMotion = StyleBox(motion); continue }
                 guard skipValue() else { return nil }; continue
             }
-            guard let v = key == .spans && kept != nil ? spans(kept!) : value() else { return nil }
+            guard let v = value() else { return nil }
             if key == .binding { style.apply(.value, v); if kind == .text || kind == .textField || kind.isFieldInput { style.apply(.text, v) } }
             else { style.apply(key, v, vectors: vectors) }
         }
