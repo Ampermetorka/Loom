@@ -741,3 +741,92 @@ fn sprite_expressions_validate_actual_fields() {
         ]),
     );
 }
+
+#[test]
+fn non_literal_and_duplicate_physics_properties_are_validated() {
+    let with_physics = |props: Vec<Prop>| {
+        let mut document = one(Node::new(NodeKind::Zstack, props, vec![]));
+        document.state = vec![loom_compiler::StateSlot {
+            name: "cfg".into(),
+            initial: record(&[
+                ("continuous", Value::Bool(true)),
+                ("maxBodies", Value::Int(4000)),
+                ("hz", Value::Int(240)),
+                ("substeps", Value::Int(8)),
+                ("world", Value::Int(1)),
+            ]),
+        }];
+        document.actions = vec![loom_compiler::Action { ops: vec![], overlap: Default::default() }];
+        document
+    };
+    let constant = |fields: &[(&str, Value)]| Prop::new(PropKey::Physics, PropValue::Constant(record(fields)));
+
+    starts(
+        "plugin",
+        &with_physics(vec![Prop::new(PropKey::Physics, PropValue::Binding(0))]),
+        "Add-on Physics option dynamic must be a literal value",
+    );
+    starts(
+        "plugin",
+        &with_physics(vec![Prop::new(PropKey::Physics, PropValue::Action(0))]),
+        "Add-on Physics option dynamic must be a literal value",
+    );
+    for (fields, expected) in [
+        (&[("maxBodies", Value::Int(301))][..], "Add-on Physics holds at most 300"),
+        (&[("hz", Value::Int(121))][..], "Add-on Physics steps at most 120"),
+        (&[("substeps", Value::Int(5))][..], "Add-on Physics uses at most 4 substeps"),
+        (&[("world", Value::Int(1))][..], "Physics(world:) belongs to games"),
+    ] {
+        starts(
+            "plugin",
+            &with_physics(vec![constant(&[("maxBodies", Value::Int(10))]), constant(fields)]),
+            expected,
+        );
+    }
+    starts(
+        "plugin",
+        &with_physics(vec![constant(&[("maxBodies", Value::Int(10))]), Prop::new(PropKey::Physics, PropValue::Binding(0))]),
+        "Add-on Physics option dynamic must be a literal value",
+    );
+    starts(
+        "plugin",
+        &with_physics(vec![
+            constant(&[("maxBodies", Value::Int(301))]),
+            Prop::new(PropKey::Physics, PropValue::Constant(Value::Null)),
+        ]),
+        "Add-on Physics holds at most 300",
+    );
+    let mut ticked = with_physics(vec![
+        constant(&[("continuous", Value::Bool(true))]),
+        constant(&[("continuous", Value::Bool(false))]),
+    ]);
+    ticked.handlers = vec![Handler { name: "tick".into(), parameters: 1, action: 0 }];
+    starts("plugin", &ticked, "on tick is a continuous game loop");
+    ticked.nodes[1] = Node::new(
+        NodeKind::Zstack,
+        vec![constant(&[("continuous", Value::Bool(false))]), constant(&[("continuous", Value::Bool(true))])],
+        vec![],
+    );
+    passes("plugin", &ticked);
+    let mut sprite_doc = with_physics(vec![
+        constant(&[("continuous", Value::Bool(true))]),
+        constant(&[("continuous", Value::Bool(false))]),
+    ]);
+    sprite_doc.nodes.push(with(NodeKind::Rect, PropKey::Game, record(&[("sheet", art(16, 16, 1))])));
+    sprite_doc.nodes[0].children.push(2);
+    starts("plugin", &sprite_doc, "Sprite runs on a continuous game clock");
+    passes(
+        "plugin",
+        &with_physics(vec![
+            constant(&[("maxBodies", Value::Int(10))]),
+            constant(&[("maxBodies", Value::Int(20)), ("hz", Value::Int(60))]),
+        ]),
+    );
+    passes(
+        "plugin",
+        &with_physics(vec![
+            constant(&[("continuous", Value::Bool(true))]),
+            constant(&[("continuous", Value::Bool(true)), ("maxBodies", Value::Int(320)), ("hz", Value::Int(60))]),
+        ]),
+    );
+}

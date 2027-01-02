@@ -169,8 +169,12 @@ pub(crate) fn expression_fields<'a>(
     )
 }
 
-fn literal_options<'a>(page: &'a Page<'a>, node: &Node) -> Option<Vec<(&'a str, Option<Value>)>> {
-    match page.prop(node, PropKey::Physics)? {
+fn physics_values<'a>(page: &'a Page<'a>, node: &'a Node) -> impl Iterator<Item = PropertyValue> + 'a {
+    page.props(node).filter_map(|(key, value)| (key == PropKey::Physics as u16).then_some(value))
+}
+
+fn literal_options<'a>(page: &'a Page<'a>, value: PropertyValue) -> Option<Vec<(&'a str, Option<Value>)>> {
+    match value {
         PropertyValue::Constant(value) => {
             page.record(value).map(|fields| fields.iter().map(|(key, value)| (key, Some(value))).collect())
         }
@@ -179,32 +183,43 @@ fn literal_options<'a>(page: &'a Page<'a>, node: &Node) -> Option<Vec<(&'a str, 
     }
 }
 
-fn keys<'a>(page: &'a Page<'a>, node: &Node) -> Vec<&'a str> {
-    match page.prop(node, PropKey::Physics) {
-        Some(PropertyValue::Constant(value)) => {
+fn keys<'a>(page: &'a Page<'a>, value: PropertyValue) -> Vec<&'a str> {
+    match value {
+        PropertyValue::Constant(value) => {
             page.record(value).map(|fields| fields.iter().map(|(key, _)| key).collect()).unwrap_or_default()
         }
-        Some(PropertyValue::Expression(expr)) => page.built_keys(expr).map(Iterator::collect).unwrap_or_default(),
+        PropertyValue::Expression(expr) => page.built_keys(expr).map(Iterator::collect).unwrap_or_default(),
         _ => Vec::new(),
     }
 }
 
-fn is_continuous<'a>(page: &'a Page<'a>, node: &Node) -> bool {
-    match literal_options(page, node) {
+fn is_continuous_value<'a>(page: &'a Page<'a>, value: PropertyValue) -> bool {
+    match literal_options(page, value) {
         Some(fields) => fields
             .iter()
             .rfind(|(key, _)| loom_strings::equal(key, "continuous"))
             .and_then(|(_, flag)| *flag)
             .is_some_and(|flag| page.truthy(flag)),
-        None => listed(&keys(page, node), "continuous"),
+        None => listed(&keys(page, value), "continuous"),
     }
 }
 
-fn dynamic_physics_option(page: &Page, node: &Node) -> Option<String> {
-    let PropertyValue::Expression(expr) = page.prop(node, PropKey::Physics)? else { return None };
+fn is_continuous<'a>(page: &'a Page<'a>, node: &Node) -> bool {
+    physics_values(page, node)
+        .filter(|&value| !matches!(value, PropertyValue::Constant(Value::Null)))
+        .last()
+        .is_some_and(|value| is_continuous_value(page, value))
+}
+
+fn dynamic_physics_option(page: &Page, value: PropertyValue) -> Option<String> {
+    let expr = match value {
+        PropertyValue::Constant(_) => return None,
+        PropertyValue::Expression(expr) => expr,
+        PropertyValue::Binding(_) | PropertyValue::Action(_) => return Some("dynamic".to_owned()),
+    };
     let Some(keys) = page.built_keys(expr) else { return Some("dynamic".to_owned()) };
     let limited = ["continuous", "maxBodies", "hz", "substeps", "camera", "world", "timeScale", "tickHz"];
-    let Some(fields) = literal_options(page, node) else { return Some("dynamic".to_owned()) };
+    let Some(fields) = literal_options(page, value) else { return Some("dynamic".to_owned()) };
     for key in keys {
         if listed(&limited, key)
             && fields
@@ -238,54 +253,58 @@ fn physics(page: &Page) -> Verdict {
     let mut any_continuous = false;
     for (index, node) in found {
         let refused = |reason: String| Err(Refusal::at(Place::Node(index), reason));
-        if let Some(key) = dynamic_physics_option(page, node) {
-            return refused(format!(
-                "Add-on Physics option {key} must be a literal value; dynamic options are not allowed"
-            ));
-        }
-        let continuous = is_continuous(page, node);
-        if let Some(fields) = literal_options(page, node) {
-            if fields
-                .iter()
-                .rfind(|(key, _)| loom_strings::equal(key, "continuous"))
-                .and_then(|(_, flag)| *flag)
-                .is_some_and(|flag| !matches!(flag, Value::Bool(_)))
-            {
-                return refused("Physics(continuous:) takes true or false".into());
+        for value in physics_values(page, node) {
+            if let Some(key) = dynamic_physics_option(page, value) {
+                return refused(format!(
+                    "Add-on Physics option {key} must be a literal value; dynamic options are not allowed"
+                ));
             }
-            let above = |name, limit: u32| {
-                let number = fields
+            let continuous = is_continuous_value(page, value);
+            if let Some(fields) = literal_options(page, value) {
+                if fields
                     .iter()
-                    .rfind(|(key, _)| loom_strings::equal(key, name))
-                    .and_then(|(_, value)| value.and_then(|value| page.double(value)));
-                number.is_some_and(|n| !(n.is_finite() && n <= f64::from(limit)))
-            };
-            let bodies = if continuous { CONTINUOUS_BODIES } else { BODIES };
-            if above("maxBodies", bodies) {
-                return refused(format!("Add-on Physics holds at most {bodies} bodies; lower maxBodies:"));
+                    .rfind(|(key, _)| loom_strings::equal(key, "continuous"))
+                    .and_then(|(_, flag)| *flag)
+                    .is_some_and(|flag| !matches!(flag, Value::Bool(_)))
+                {
+                    return refused("Physics(continuous:) takes true or false".into());
+                }
+                let above = |name, limit: u32| {
+                    let number = fields
+                        .iter()
+                        .rfind(|(key, _)| loom_strings::equal(key, name))
+                        .and_then(|(_, value)| value.and_then(|value| page.double(value)));
+                    number.is_some_and(|n| !(n.is_finite() && n <= f64::from(limit)))
+                };
+                let bodies = if continuous { CONTINUOUS_BODIES } else { BODIES };
+                if above("maxBodies", bodies) {
+                    return refused(format!("Add-on Physics holds at most {bodies} bodies; lower maxBodies:"));
+                }
+                let hz = if continuous { CONTINUOUS_STEP_HZ } else { STEP_HZ };
+                if above("hz", hz) {
+                    let what = if continuous { "Continuous add-on" } else { "Add-on" };
+                    return refused(format!("{what} Physics steps at most {hz} times a second; lower hz:"));
+                }
+                if above("substeps", 4) {
+                    return refused("Add-on Physics uses at most 4 substeps".into());
+                }
             }
-            let hz = if continuous { CONTINUOUS_STEP_HZ } else { STEP_HZ };
-            if above("hz", hz) {
-                let what = if continuous { "Continuous add-on" } else { "Add-on" };
-                return refused(format!("{what} Physics steps at most {hz} times a second; lower hz:"));
+            if continuous {
+                continue;
             }
-            if above("substeps", 4) {
-                return refused("Add-on Physics uses at most 4 substeps".into());
+            let mut games: Vec<_> = keys(page, value)
+                .into_iter()
+                .filter(|key| listed(&["camera", "world", "timeScale", "tickHz"], key))
+                .collect();
+            games.sort_by(|a, b| loom_strings::order(a, b));
+            if let Some(key) = games.first() {
+                return refused(format!(
+                    "Physics({key}:) belongs to games that run continuously; add continuous: true to the container (it runs continuously in pages, tabs and emptyChat panes) or remove {key}:"
+                ));
             }
         }
-        if continuous {
+        if is_continuous(page, node) {
             any_continuous = true;
-            continue;
-        }
-        let mut games: Vec<_> = keys(page, node)
-            .into_iter()
-            .filter(|key| listed(&["camera", "world", "timeScale", "tickHz"], key))
-            .collect();
-        games.sort_by(|a, b| loom_strings::order(a, b));
-        if let Some(key) = games.first() {
-            return refused(format!(
-                "Physics({key}:) belongs to games that run continuously; add continuous: true to the container (it runs continuously in pages, tabs and emptyChat panes) or remove {key}:"
-            ));
         }
     }
     if !any_continuous {
