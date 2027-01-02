@@ -4247,3 +4247,44 @@ test "drag" { drag("row-1") }
     assert!(cases.iter().filter_map(|t| t.string("error")).all(|e| !e.contains("positional arguments")));
     assert_eq!(error("drag"), Some("unknown test command drag; commands: scenario, set, tap, select, menu, type, focus, key, scroll, swipe, move, handle, advance, expect, expectEvent, expectCall"));
 }
+
+#[test]
+fn a_watched_status_restarts_its_timer_when_the_flags_change() {
+    let dir = document_cases(&[
+        ("tip.loom", r#"state weak = false
+state battery = false
+state statusTick = 0
+state job = nil
+state created = 0
+func statusFlagsKey(w, b) = (w ? "w" : "") + (b ? "b" : "")
+func shownKind(w, b, t) = w && b ? (t % 2 == 0 ? "weak" : "battery") : (w ? "weak" : (b ? "battery" : ""))
+VStack {
+    if shownKind(weak, battery, statusTick) != "" {
+        Text(shownKind(weak, battery, statusTick)).onAppear { created += 1 }.id("tip")
+    }
+}.onChange(of: statusFlagsKey(weak, battery)) {
+    statusTick = 0
+    job.cancel()
+    job = every(4) { statusTick += 1 }
+}"#),
+        ("tip.test.loom", r#"test "restarts the alternation when the set changes" {
+    set(weak: true)
+    expect(element("tip").text == "weak")
+    set(battery: true)
+    expect(statusTick == 0)
+    advance(4000)
+    expect(element("tip").text == "battery")
+    advance(4000)
+    expect(element("tip").text == "weak")
+    advance(4000)
+    expect(statusTick == 3)
+    set(weak: false)
+    expect(statusTick == 0)
+    expect(element("tip").text == "battery")
+    advance(4000)
+    expect(statusTick == 1)
+}"#),
+    ]);
+    let report = runner::run(&dir, &Environment::default(), None, None).unwrap();
+    assert_eq!(report.summary(), "1 passed, 0 failed");
+}

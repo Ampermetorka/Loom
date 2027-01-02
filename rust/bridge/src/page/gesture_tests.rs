@@ -505,3 +505,88 @@ fn a_press_on_a_view_that_hides_ends_where_the_pointer_is() {
         assert_eq!(stage.told_by(1, [160., 110.], &[Null, Bool(false)]).1, ["press false 140 90"], "{gone}");
     }
 }
+
+#[test]
+fn sideways_drift_keeps_vertical_scroll_inside_a_swipe_area() {
+    for horizontal in [false, true] {
+        let mut stage = Stage::open(r#"
+            state n = 0
+            ZStack(alignment: .topLeading) {
+                ScrollView { VStack(spacing: 0) { Rect().frame(height: 900).fillWidth() } }.frame(width: 300, height: 400).id("list")
+            }.frame(width: 300, height: 400).onSwipe { n += direction }
+        "#);
+        stage.size = [300., 400.];
+        stage.draw(0., &[]);
+        let steps: &[_] = if horizontal {
+            &[(-10., 0., 1), (-30., -1., 4), (-30., 0., 4), (0., 0., 8)]
+        } else {
+            &[(0., -10., 1), (-1., -12., 4), (-1., -12., 4), (-1., -12., 4), (0., 0., 8)]
+        };
+        for &(dx, dy, phase) in steps {
+            stage.time += 0.016;
+            stage.told_by(3, [150., 200.], &[Double(dx), Double(dy), Int(phase), Int(0), Bool(true), Int(0), Bool(false)]);
+            stage.draw(stage.time, &[]);
+        }
+        if horizontal {
+            assert_eq!(stage.value("n"), "1");
+            assert_eq!(stage.offset("list"), 0.);
+        } else {
+            assert_eq!(stage.value("n"), "0");
+            assert!(stage.offset("list") >= 40.);
+        }
+    }
+}
+
+#[test]
+fn drag_speed_uses_timed_moves_and_expires_after_a_pause() {
+    for pause in [false, true] {
+        let mut stage = Stage::ready(r#"
+            state speed = 0
+            state vertical = 0
+            state beganAt = []
+            state calls = 0
+            state ends = 0
+            Rect().frame(width: 200, height: 200).onDrag {
+                speed = vx
+                vertical = vy
+                if began { beganAt.append(calls) }
+                calls += 1
+                if ended { ends += 1 }
+            }
+        "#);
+        stage.time = 1.;
+        stage.told_by(0, [20., 20.], &[Int(1)]);
+        let mut point = [20., 20.];
+        for i in 1..=if pause { 2 } else { 6 } {
+            let step = f64::from(i);
+            stage.time = 1. + step * 0.01;
+            point = if pause { [20. + step * 20., 20.] } else { [20. + step * 10., 20. + step * 5.] };
+            stage.told_by(6, point, &[Double(3.)]);
+        }
+        if !pause {
+            super::stage::within(stage.value("speed").parse().unwrap(), 1000., 50.);
+        }
+        stage.time = if pause { 1.5 } else { 1.065 };
+        stage.told_by(1, point, &[Null, Bool(false)]);
+        assert_eq!(stage.value("beganAt"), "[0]");
+        assert_eq!(stage.value("ends"), "1");
+        if pause {
+            assert_eq!(stage.value("speed"), "0");
+        } else {
+            super::stage::within(stage.value("speed").parse().unwrap(), 1000., 50.);
+            super::stage::within(stage.value("vertical").parse().unwrap(), 500., 25.);
+        }
+    }
+}
+
+#[test]
+fn an_immediate_drag_can_begin_and_end_on_release() {
+    let mut stage = Stage::ready(r#"
+        state log = []
+        Rect().frame(width: 200, height: 200).onDrag { log.append([began, ended]) }.dragThreshold(0)
+    "#);
+    stage.told_by(0, [20., 20.], &[Int(1)]);
+    stage.time += 0.01;
+    stage.told_by(1, [22., 20.], &[Null, Bool(false)]);
+    assert_eq!(stage.value("log"), "[[true, true]]");
+}
