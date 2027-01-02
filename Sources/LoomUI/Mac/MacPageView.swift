@@ -76,6 +76,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         }
     }
     let display: LoomMacDisplay
+    private var elementBytes = [UInt8](repeating: 0, count: 4096)
     private var landed: [LoomPresentationHost] = [], routesFlights = false, presented: (id: String, host: LoomPresentationHost)?
     private var presentedKey: UInt64?, presentedOrigin = CGPoint.zero
     var hasPresentedHost: Bool { presented != nil }
@@ -217,10 +218,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         }
         display.wantsFrames = { [weak self] in self?.setFrames($0) }
         display.shaderLayer = { [weak self] identifier, instance, frame, list in
-            guard let self, let page = session.handle else { return nil }
-            var unused: UInt8 = 0
-            guard let bytes = try? loom_page_element_into(page.id, instance, &unused, 0).bytes() else { return nil }
-            var reader = LoomRustReader(bytes)
+            guard let self, var reader = session.handle?.elementReader(instance, into: &elementBytes) else { return nil }
             guard let layer = renderer.pageShader(&reader, list, size: frame.size, reusing: shaders[identifier]) else { return nil }
             shaders[identifier] = layer
             return layer
@@ -258,9 +256,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
                     layer.surface?.page = renderer
                     return layer
                 }
-                var unused: UInt8 = 0
-                guard let page = session.handle, let bytes = try? loom_page_element_into(page.id, instance, &unused, 0).bytes() else { return nil }
-                var reader = LoomRustReader(bytes)
+                guard var reader = session.handle?.elementReader(instance, into: &elementBytes) else { return nil }
                 if resource == .control || resource == .glass {
                     let key = NSNumber(value: identity << 8 | UInt64(resource.rawValue))
                     let pane = panes.object(forKey: key) ?? LoomLayer()
@@ -344,9 +340,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
             }
             var style = Style(), leaf: (kind: NodeKind, font: FontSpec, foreground: ColorRef?)?
             if resource == .picture, !name.isEmpty, let page = session.handle {
-                var unused: UInt8 = 0
-                guard let bytes = try? loom_page_element_into(page.id, instance, &unused, 0).bytes() else { return layer }
-                var reader = LoomRustReader(bytes)
+                guard var reader = page.elementReader(instance, into: &elementBytes) else { return layer }
                 leaf = reader.readLeaf(into: &style)
                 if leaf == nil { return layer }
             }
@@ -580,10 +574,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     package var hitTestRegions: [CGRect]?, passesThroughNonInteractive = false, passesThroughUnpainted = false
     package override func hitTest(_ point: CGPoint) -> LoomPlatformView? { hostHitTest.map { $0(point) { routedHit(point) } } ?? routedHit(point) }
     private func artwork(_ instance: UInt32, _ name: String, _ size: CGSize) -> LoomMediaSlot? {
-        guard layerFactory != nil, name.hasPrefix("layer:"), let page = session.handle else { return nil }
-        var unused: UInt8 = 0
-        guard let bytes = try? loom_page_element_into(page.id, instance, &unused, 0).bytes() else { return nil }
-        var reader = LoomRustReader(bytes)
+        guard layerFactory != nil, name.hasPrefix("layer:"), var reader = session.handle?.elementReader(instance, into: &elementBytes) else { return nil }
         return reader.mediaSlot(size)
     }
     private func routedHit(_ point: CGPoint) -> LoomPlatformView? {
@@ -1683,9 +1674,8 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     }
     private func rightDrag(_ kind: Int, _ event: NSEvent) -> Bool { pointer(kind, event, [.double(dragThreshold), .int(Int(event.modifierFlags.rawValue))]) }
     private func shownText(_ instance: Int) -> TextBox? {
-        var unused: UInt8 = 0, style = Style()
-        guard let page = session.handle, let bytes = try? loom_page_element_into(page.id, UInt32(instance), &unused, 0).bytes() else { return nil }
-        var reader = LoomRustReader(bytes)
+        var style = Style()
+        guard var reader = session.handle?.elementReader(UInt32(instance), into: &elementBytes) else { return nil }
         guard let leaf = reader.readLeaf(into: &style) else { return nil }
         return text.box(style, font: leaf.font, foreground: leaf.foreground, maxWidth: .greatestFiniteMagnitude)
     }
@@ -2298,6 +2288,12 @@ extension LoomMacPageView: LoomOpeningPressSource {
 typealias LoomDustLayer = CAEmitterLayer
 
 extension LoomBridgeObject {
+    func elementReader(_ instance: UInt32, into bytes: inout [UInt8]) -> LoomRustReader? {
+        let result = loom_page_element_into(id, instance, &bytes, bytes.count)
+        guard result.state == 0, let raw = result.id == 0 ? bytes : (try? result.bytes()) else { return nil }
+        return LoomRustReader(raw, count: result.length)
+    }
+
     func nativeState(_ query: [UInt8]) -> UInt8 { (try? loom_page_observe(id, query, query.count).bytes())?.first ?? 1 }
 }
 
