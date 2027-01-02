@@ -9,14 +9,14 @@ struct LoomBackingTarget {
     private let key = "loom.elementBacking." + UUID().uuidString
 
     init(_ element: Element, in view: any LoomPageView, withHosted: Bool) {
-        let shown = (view as? LoomMacPageView)?.layers(of: [element])(element)
+        let shown = (view as? LoomMacPageView)?.layers(of: element)
         let drawn = shown?.drawn ?? []
         pageCount = drawn.count
         layers = withHosted ? drawn + (shown?.natives ?? []) : drawn
     }
 
     func isAttached(_ element: Element, in view: any LoomPageView) -> Bool {
-        guard pageCount > 0, let shown = (view as? LoomMacPageView)?.layers(of: [element])(element).drawn else { return false }
+        guard pageCount > 0, let shown = (view as? LoomMacPageView)?.layers(of: element)?.drawn else { return false }
         return layers.prefix(pageCount).elementsEqual(shown, by: ===)
     }
 

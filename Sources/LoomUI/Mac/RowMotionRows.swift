@@ -2,7 +2,7 @@ import Foundation
 import LoomCore
 import LoomCoreAnimationCA
 
-typealias LoomMovingScroll = (id: AnyHashable, element: Element, layers: [CALayer], natives: [CALayer]?, origin: CGFloat)
+typealias LoomMovingScroll = (id: AnyHashable, element: Element, layers: [CALayer], natives: [CALayer], origin: CGFloat)
 
 extension LoomMacPageView: LoomRowMotionHost {
     package func rect(of element: Element) -> CGRect { element.frame }
@@ -25,12 +25,11 @@ extension LoomMacPageView: LoomRowMotionHost {
         element.adoptSlot(frame, under: nil)
         return (scroll.identity, element, display.layers(page: page.id, node: .max, ordinal: UInt32(instance)), natives(in: .int(Int(truncatingIfNeeded: scroll.identity))), scroll.rowMotionOrigin)
     }
-    func layers(of rows: [Element]) -> (Element) -> (drawn: [CALayer]?, natives: [CALayer]?) {
-        { [self] row in
-            guard let page = session.handle, let row = row.renderObject as? LoomRowReference, var target = page.observe([.string("namedLayer"), .list(row.handle)]),
-                  let key = target.integer(8), let node = target.integer(4), let ordinal = target.integer(4) else { return (nil, nil) }
-            return (pins?.layers[key].map { [$0] } ?? display.layers(page: page.id, node: UInt32(node), ordinal: UInt32(ordinal)), natives(in: .int(Int(truncatingIfNeeded: key))))
-        }
+    func layers(of element: Element) -> (drawn: [CALayer], natives: [CALayer])? {
+        guard let page = session.handle, let row = element.renderObject as? LoomRowReference, var target = page.observe([.string("namedLayer"), .list(row.handle)]),
+              let key = target.integer(8), let node = target.integer(4), let ordinal = target.integer(4) else { return nil }
+        let layers = pins?.layers[key].map { [$0] } ?? display.layers(page: page.id, node: UInt32(node), ordinal: UInt32(ordinal))
+        return (layers, natives(in: .int(Int(truncatingIfNeeded: key))))
     }
 }
 
@@ -73,9 +72,8 @@ public extension LoomRowMotion {
         }
         if wanted?.isEmpty == true { return targets }
         let selected = wanted.map { keys in rows().filter { keys.contains($0.key) } } ?? rows()
-        let layers = view.layers(of: Array(selected.values))
         for (key, element) in selected {
-            let shown = layers(element)
+            guard let shown = view.layers(of: element) else { continue }
             targets[key] = drawnTarget(of: element, view: view, root: root, presented: presented, shownBy: shown.drawn, natives: shown.natives)
         }
         return targets

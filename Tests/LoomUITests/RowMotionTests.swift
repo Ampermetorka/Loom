@@ -3,7 +3,7 @@ import XCTest
 @testable import LoomCompiler
 @testable import LoomCore
 @testable import LoomCoreAnimationCA
-@testable import LoomUI
+@_spi(LoomTools) @testable import LoomUI
 
 final class RowMotionTests: XCTestCase {
     static let behaviors = [
@@ -48,7 +48,10 @@ final class RowMotionTests: XCTestCase {
     }
 
     private func rows(_ view: LoomMacPageView) -> [AnyHashable: Element] {
-        Dictionary(uniqueKeysWithValues: (0 ... 4).compactMap { id in view.element(id: "r\(id)").map { (AnyHashable(id), $0) } })
+        guard let root = view.automationElements else { return [:] }
+        return Dictionary(uniqueKeysWithValues: (0 ... 4).compactMap { id in
+            view.automationElement("r\(id)", in: root).map { (AnyHashable(id), $0) }
+        })
     }
 
     func testPinnedHeaderTracksItsRowInBothDirections() throws {
