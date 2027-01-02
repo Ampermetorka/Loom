@@ -6209,8 +6209,11 @@ impl<'doc> Page<'doc> {
                     as_on_mac: surface.host_row_tracks,
                 };
             }
-            let stays = matches!(inputs, [TimedInput { event: crate::controls::batch::Input::Traverse { forward }, .. }, ..] if self.layout.tab_in_time(*forward));
-            let inputs = if stays { &[] } else { inputs };
+            let tabbed = match inputs {
+                [TimedInput { event: crate::controls::batch::Input::Traverse { forward }, .. }, ..] => self.layout.tab_in_time(*forward),
+                _ => None,
+            };
+            let inputs = if tabbed == Some(true) { &[] } else { inputs };
             let before = self.session.revision();
             let bars = interaction.controls.bars;
             let changed = self.session.project(|session| {
@@ -6269,7 +6272,7 @@ impl<'doc> Page<'doc> {
                     };
                     changed |= self.layout.point_at_in_scene(point, self.display.drawing());
                 }
-                let mut redraws = stays;
+                let mut redraws = tabbed.is_some();
                 let mut chosen = Vec::new();
                 let mut picked_values: Vec<(u32, String)> = Vec::new();
                 for &change in changes {

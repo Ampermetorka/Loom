@@ -614,6 +614,11 @@ fn tab_leaves_a_time_picker_after_its_last_part_and_before_its_first() {
     assert_eq!(screen.focused_id().as_deref(), Some("after"));
     screen.press(&["shift+tab"]);
     assert!(screen.editing());
+    screen.screen.take();
+    screen.enter_text("2");
+    assert_eq!(screen.screen.take(), ["time 9 2"]);
+    screen.press(&["shift+tab"]);
+    assert!(screen.editing());
     screen.press(&["shift+tab"]);
     assert!(!screen.editing());
     assert_eq!(screen.focused_id().as_deref(), Some("before"));
