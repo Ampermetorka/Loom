@@ -530,6 +530,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         guard opening.pageSession != nil else { throw PageFailure(opening.failure, operation: .update) }
         opening.defaultAwaitTimeout = session.defaultAwaitTimeout
         awaited = nil
+        landing = nil
         change(to: next, opening)
         (deliveredImages, opened) = (images, false)
         tokens = LoomDocumentTokenState(document: document, initialState: values)
@@ -641,12 +642,14 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     }
     package func update(context: LoomUIContext, document: Document?) { if let document, document != session.document { reload(context: context, document: document) } else { update(theme: context) } }
     package func reload(context: LoomUIContext, document: Document) {
+        let interrupted = landing?.reply
         guard let next = try? Page("reload", Destination { [self] page, _, values, _ in
             try replace(document, on: page, context: context, values: values, images: deliveredImages); try page.attach(session)
         }, LoomReloadState.slots(of: session), .init(), nil) else { return }
         ownedPage?.close(); ownedPage = next
         if trust == .app || playbackActive { session.activateSources() }
         updateNow()
+        interrupted?(false)
     }
     package func childView(id: String) -> (any LoomPageView)? {
         let matches = slots.mounts.values.filter { $0.element.style.id == id }
@@ -1055,7 +1058,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     private func sendElasticity() { session.pointer([.int(23), .bool(scrollElasticity != .none)], window: .zero, flags: 0, time: Date().timeIntervalSince1970) }
     private var onPageScroll: ((any LoomScrollMetrics) -> Void)?, shownScroll: CGPoint?
     package func followPageScroll(_ report: @escaping (any LoomScrollMetrics) -> Void) { (onPageScroll, shownScroll) = (report, pageScroll?.scrollOffset) }
-    private var landing: (goal: CGFloat?, reply: (Bool) -> Void)?
+    private(set) var landing: (goal: CGFloat?, reply: (Bool) -> Void)?
     func awaitScroll(_ reply: ((Bool) -> Void)?) {
         let replaced = landing
         landing = reply.map { (nil, $0) }
