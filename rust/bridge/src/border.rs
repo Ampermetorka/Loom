@@ -3284,16 +3284,10 @@ extern "C" fn loom_gltf_read(
     length: usize,
     numbers: *const u64,
     count: usize,
-    files: *const u8,
-    files_length: usize,
 ) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || {
         lend(model, length, |model| {
-            lend(numbers, count, |numbers| {
-                lend(files, files_length, |files| {
-                    gltf::read(model, numbers, files)
-                })
-            })
+            lend(numbers, count, |numbers| gltf::read(model, numbers))
         })
     })
 }
