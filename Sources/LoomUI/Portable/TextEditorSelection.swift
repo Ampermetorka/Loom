@@ -72,7 +72,7 @@ extension LoomTextEditor {
 
     func accessibilityLines() -> [NSRange] {
         var ranges = lines.rows.map(\.row)
-        if ranges.isEmpty || lines.endsWithBreak { ranges.append(NSRange(location: length, length: 0)) }
+        if ranges.isEmpty || lines.lastEmptyLine.height > 0 { ranges.append(NSRange(location: length, length: 0)) }
         return ranges
     }
 

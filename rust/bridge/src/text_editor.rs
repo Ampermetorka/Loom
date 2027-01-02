@@ -877,7 +877,12 @@ pub fn hit(id: u64, x: f64, y: f64, touch: Touch) -> Pointed {
             let words = Words::Dictionary(crate::page::interaction::field_rules(None).words);
             point.word = editor.moved(&selection, "selectWord:", 0., &words).map_or(at..at, |next| next.anchor..next.head);
         } else if touch.phase != UP && clicks >= 3 {
-            point.paragraph = editor.layout.paragraph_at(hit.index.min(length));
+            let at = hit.index.min(length);
+            point.paragraph = if at == length && editor.layout.last_empty_line().height > 0. {
+                at..at
+            } else {
+                editor.layout.paragraph_at(at)
+            };
         }
         let selected = touch.anchor.min(touch.head)..touch.anchor.max(touch.head);
         let origin = if touch.phase == DRAG { editor.pointer.origin().unwrap_or(selected) } else { selected };

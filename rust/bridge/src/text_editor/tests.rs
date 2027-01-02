@@ -355,6 +355,18 @@ fn a_double_click_takes_a_word_of_its_paragraph() {
 }
 
 #[test]
+fn hosted_pointer_selects_the_empty_line_after_a_final_break() {
+    for text in ["the\n", "אב\n", "a\n\n", "👍🏽\n"] {
+        let id = opened(text, 200.);
+        let index = text.encode_utf16().count();
+        let given = Hit { index, character: index, ..Default::default() };
+        let down = hit(id, 0., 40., Touch { phase: 1, clicks: 3, given, ..Default::default() });
+        assert_eq!((down.pose.anchor, down.pose.head), (index, index));
+        assert!(free(id));
+    }
+}
+
+#[test]
 fn hosted_pointer_selects_paragraphs_and_accessibility_reads_a_whole_emoji() {
     let id = opened("a👩‍👩‍👧‍👦b\nאב", 200.);
     let given = Hit { index: 2, character: 2, ..Default::default() };

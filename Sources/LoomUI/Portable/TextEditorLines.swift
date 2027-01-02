@@ -185,11 +185,6 @@ class TextEditorLines {
     var characters: NSString { storage.mutableString }
     var whole: NSRange { NSRange(location: 0, length: storage.length) }
 
-    var endsWithBreak: Bool {
-        let length = storage.length
-        return length > 0 && Unicode.Scalar(characters.character(at: length - 1)).map(Self.lineBreaks.contains) == true
-    }
-
     private func ask(_ call: (UInt64) -> LoomBridgeAnswer) -> LoomRustReader? {
         guard let editor, let bytes = try? editor.use(call).bytes() else { return nil }
         return LoomRustReader(bytes)
