@@ -2878,6 +2878,21 @@ const BLUE: Option<[f64; 4]> = Some([0., 0., 1., 1.]);
 fn fading(old: &str, tint: Option<[f64; 4]>, progress: f32) -> (Vec<Fade>, bool) { (vec![(old.to_owned(), tint, progress)], true) }
 
 #[test]
+fn image_crossfade_arguments_reach_the_layout() {
+    for (args, seconds, hosted) in [("", 0.2, false), ("0.3", 0.3, false), ("hosted: true", 0.2, true),
+                                    ("0.4, hosted: true", 0.4, true), ("0.4, hosted: false", 0.4, false)] {
+        let page = PointerPage::open(&format!(r#"Image("x").frame(width: 20, height: 20).contentMode("fill").crossfade({args})"#));
+        let fades = crate::with_page_snapshot(page.0, |shown| {
+            (0..shown.session.instances().len()).filter_map(|i| shown.layout.element(i))
+                .map(|e| (shown.layout.image_fade_duration(e), shown.layout.fades_hosted_image(e)))
+                .filter(|pair| pair.0 > 0.).collect::<Vec<_>>()
+        }).unwrap();
+        assert_eq!(fades, [(seconds, hosted)], "{args}");
+    }
+    assert!(super::form_tests::compiled(r#"Image("a").crossfade(0.4, other: true)"#, loom_compiler::Trust::Untrusted).is_err());
+}
+
+#[test]
 fn an_image_fades_into_its_look_under_the_pointer_and_back() {
     let away = [-1., -1.];
     let up = [vec![0], vec![1]];

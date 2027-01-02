@@ -73,7 +73,6 @@ final class ImagePipelineTests: XCTestCase {
         var image: Element? = rt.root.kind == .image ? rt.root : nil
         rt.root.forEachDescendant { if $0.kind == .image { image = $0 } }
         XCTAssertEqual(image?.style.contentMode, "fill")
-        XCTAssertEqual(image?.style.crossfade, 0.2)
         XCTAssertEqual(ImageLayer.gravity("center"), .center)
         XCTAssertEqual(ImageLayer.gravity("fill"), .resizeAspectFill)
         XCTAssertEqual(ImageLayer.gravity("stretch"), .resize)

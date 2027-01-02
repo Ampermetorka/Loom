@@ -396,8 +396,6 @@ struct RareText: StylePart {
     var fit: Bool = false
     var spans: Value = .null
     var contentMode: String = ""
-    var crossfade: Double = 0
-    var crossfadesHosted: Bool = false
     var counter: String = ""
     var roll: Value = .null
     var alongPath: Value = .null
@@ -923,21 +921,7 @@ struct RareLayout: StylePart {
             self.spans = v
             if !rawText.isEmpty { rawText = "" }
         case .contentMode: self.contentMode = v.text
-        case .crossfade:
-            var seconds = v
-            var hosted = false
-            if case let .record(r) = v {
-                seconds = r["value"] ?? .null
-                hosted = r["hosted"]?.isTruthy ?? false
-            }
-            let n = seconds.asDouble, boolean: Bool
-            if case .bool = seconds { boolean = true } else { boolean = false }
-            let duration = n.map { boolean ? ($0 != 0 ? 0.2 : 0) : Double.maximum($0, 0) } ?? 0.2
-            if duration != 0 || hosted || rare?.v.text != nil {
-                let text = own(\.text)
-                text.v.crossfade = duration
-                text.v.crossfadesHosted = hosted
-            }
+        case .crossfade: break
         case .counter:
             if case let .string(mode) = v { self.counter = mode } else { self.counter = v.isTruthy ? "numeric" : "" }
         case .roll: self.roll = v
