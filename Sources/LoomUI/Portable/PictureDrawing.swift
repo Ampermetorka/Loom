@@ -6,6 +6,9 @@ public struct LoomPictureDrawing {
     public enum Quality { case automatic, none, low, medium, high }
     public enum Blend { case normal, copy, softLight, sourceIn, destinationIn, destinationOut, difference }
 
+    static let qualities: [Quality] = [.automatic, .none, .low, .medium, .high]
+    static let blends: [Blend] = [.normal, .copy, .softLight, .sourceIn, .destinationIn, .destinationOut, .difference]
+
     public struct Mask: Equatable {
         public enum Shape: Equatable {
             case image(LoomPixelImage, Quality)

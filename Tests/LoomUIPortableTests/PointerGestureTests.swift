@@ -7,6 +7,21 @@ import XCTest
 final class PointerGestureTests: XCTestCase {
     private let size = CGSize(width: 400, height: 300)
 
+    func testOnlyAnElasticTopEdgeStretchesUnderTheFingers() throws {
+        for edge in ["top", "bottom", "none"] {
+            let page = try XCTUnwrap(LoomHeadlessPage.open(document: LoomCompiler.compile("""
+            ScrollView { Rect().frame(width: 200, height: 1000) }.fillWidth().fillHeight().elastic("\(edge)").id("feed")
+            """), trust: .app))
+            XCTAssertTrue(page.render([200, 200, 0, 1, 1, .int(4096 | 16777216), .null, 1], []))
+            XCTAssertNotNil(page.pointer([3, 100, 100, 0, 40, 1, 0, true, 0, false], window: .zero, flags: 0, time: 0.1))
+            let scroll = try XCTUnwrap(page.handle?.motion?.scrolls.first)
+            XCTAssertEqual(scroll.isPulled, edge == "top", edge)
+            XCTAssertGreaterThan(scroll.offset.y, -40)
+            if edge == "top" { XCTAssertLessThan(scroll.offset.y, 0) }
+            else { XCTAssertEqual(scroll.offset.y, 0) }
+        }
+    }
+
     func testRestingFingersKeepOneLiveScrollUntilLift() throws {
         let page = try XCTUnwrap(LoomHeadlessPage.open(document: LoomCompiler.compile("""
         state live = []
