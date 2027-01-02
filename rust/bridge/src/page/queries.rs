@@ -3322,13 +3322,6 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         [Input::Text("built"), Input::Text(name)] => {
             w.byte(page.snapshot().ok()?.session.has_built_element(name).ok()?.into())?;
         }
-        [Input::Text("boundLists"), slot, field] => {
-            let session = page.snapshot().ok()?.session;
-            let field = match field { Input::Null => None, Input::Text(name) => Some(name), _ => return None };
-            for at in session.bound_lists(loom_runtime::model::SlotId(integer(slot)?), field).ok()? {
-                w.u64(session.instances().get(at as usize)?.identity.0)?;
-            }
-        }
         [Input::Text(mode @ ("listFacts" | "stickyRows")), Input::Int(id)] => {
             let id = loom_runtime::identity::InstanceId(id as u64);
             let facts = page.host_row_facts(id).ok()?;

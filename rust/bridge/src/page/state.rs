@@ -390,6 +390,7 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
             let mut revision_result = None;
             let mut placement = None;
             let mut positions = None;
+            let mut moved_rows = None;
             let mut record = None;
             match *request {
                 [Input::Text("present"), generation, revision, Input::Bool(success)] => {
@@ -1376,6 +1377,10 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                             record = Some((SlotId(integer(*slot)?), Vec::new()));
                             Input::List(&list(input)?[..3])
                         }
+                        [Input::Int(7), _, _, Input::Null, _, Input::Text("moves")] => {
+                            moved_rows = Some(frame::Writer(Vec::new()));
+                            Input::List(&list(input)?[..5])
+                        }
                         [Input::Int(7), slot, Input::Null, _, _, Input::Bool(true)] => {
                             let Value::List(rows) = session.state().get(integer::<usize>(*slot)?)? else { return None };
                             positions = Some((rows.count, 0, Vec::new()));
@@ -1480,6 +1485,19 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                                 revision_result = stale.then_some(0);
                                 return Ok(());
                             }
+                            if let (Some(rows), Event::ListOps { slot, field, ops, .. }) = (&mut moved_rows, &command) {
+                                for at in s.bound_lists(*slot, *field)? {
+                                    let id = s.instances()[at as usize].identity;
+                                    for (op, change) in ops.iter().enumerate() {
+                                        let ListOp::Move { key, from, .. } = *change else { continue };
+                                        let hint = from.and_then(|i| u32::try_from(i).ok());
+                                        if let Ok(Some(index)) = s.row_key_index(id, key, hint) {
+                                            rows.u64(id.0).and_then(|_| rows.count(op)).and_then(|_| rows.u32(index))
+                                                .ok_or(loom_runtime::values::Error::Limit("row moves"))?;
+                                        }
+                                    }
+                                }
+                            }
                             let events = asked.into_iter().chain([command]).chain(updates).collect();
                             let edits = s.step_at(now, events, hosted, tracing, (positions.is_some() || record.is_some()) && current)?;
                             if let Some((_, count, resolved)) = &mut positions {
@@ -1514,6 +1532,11 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                     let keys = values.record(id).ok()?.0;
                     for index in fields { writer.string(values.string(*keys.get(index)?).ok()?)?; }
                 }
+                return Some(writer.0);
+            }
+            if let Some(rows) = moved_rows {
+                let mut writer = frame::Writer(reply);
+                writer.put(&rows.0)?;
                 return Some(writer.0);
             }
             if let Some((old, count, resolved)) = positions {

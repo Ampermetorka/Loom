@@ -390,6 +390,36 @@ impl Reads {
 }
 
 #[test]
+fn a_list_edit_reports_the_old_row_for_each_bound_list() {
+    let page = motion_tests::test_page(r#"
+        state rows = [1, 2, 3, 4, 5]
+        VStack {
+            ScrollView { List { for row in rows key row { Rect().frame(height: 20) } } }
+            ScrollView { List { for row in rows key row { Rect().frame(height: 30) } } }
+        }
+    "#);
+    let mut bound = super::with_page_snapshot(page, |snapshot| snapshot.session.instances().iter()
+        .filter(|item| snapshot.session.lazy_rows(item.identity).is_some())
+        .map(|item| item.identity.0).collect::<Vec<_>>()).unwrap();
+    assert_eq!(bound.len(), 2);
+    let insert = list(&[int(0), int(0), int(42)]);
+    let shift = list(&[int(4), int(3), int(4), int(1)]);
+    let event = list(&[int(7), int(0), vec![0], vec![0], list(&[insert, shift]), text("moves")]);
+    let reply = ask(page, &[text("send"), int(1), event]).unwrap();
+    assert_eq!(&reply[12..16], &1u32.to_le_bytes());
+    let mut reported = Vec::new();
+    for entry in reply[24..].chunks_exact(16) {
+        reported.push(u64::from_le_bytes(entry[..8].try_into().unwrap()));
+        assert_eq!(&entry[8..12], &1u32.to_le_bytes());
+        assert_eq!(&entry[12..], &2u32.to_le_bytes());
+    }
+    bound.sort_unstable();
+    reported.sort_unstable();
+    assert_eq!(reported, bound);
+    assert!(crate::free(page));
+}
+
+#[test]
 fn the_key_query_honors_hints_without_granting_app_row_access() {
     use super::{Input::{Int, Null, Text}, queries::query};
     let document = motion_tests::test_document(r#"

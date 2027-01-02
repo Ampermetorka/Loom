@@ -566,23 +566,21 @@ public final class LoomRustSession {
                 list.lazyState.readFacts()
             }
         }
-        let moves = captureMoves(slot: slot, field: field, ops)
-        guard send((event ?? Self.listEvent(slot, field, ops)) + (askedCurve?.event ?? [])).contains(slot) else { return false }
-        pending.lazyRowMoves += moves
-        return true
-    }
-
-    private func captureMoves(slot: Int, field: String?, _ ops: [LoomListOp]) -> [LoomLazyRowMove] {
-        guard !usesPlatformNodes, !lazyForEaches.isEmpty, ops.contains(where: { if case .move = $0 { return true }; return false }),
-              var lists = handle?.observe([.string("boundLists"), .int(slot), field.map(Value.string) ?? .null]) else { return [] }
+        var input = event ?? Self.listEvent(slot, field, ops)
+        let capture = !usesPlatformNodes && !lazyForEaches.isEmpty && ops.contains { if case .move = $0 { return true }; return false }
+        if capture { input.append(.string("moves")) }
+        input += askedCurve?.event ?? []
+        guard capture else { return send(input).contains(slot) }
         var moves: [LoomLazyRowMove] = []
-        while let id = lists.integer(8), let list = instances[id] {
-            for case let .move(key, _, from) in ops {
-                guard let i = lazyIndex(of: key, in: list, hint: from), let rows = list.lazyRows, rows.indices.contains(i) else { continue }
-                moves.append(LoomLazyRowMove(list: list, key: key, oldIndex: i))
+        let changed = deliver(input) { reader in
+            while let id = reader.integer(8), let op = reader.count(), let index = reader.count() {
+                guard let list = self.instances[id], ops.indices.contains(op), case let .move(key, _, _) = ops[op] else { continue }
+                moves.append(LoomLazyRowMove(list: list, key: key, oldIndex: index))
             }
         }
-        return moves
+        guard changed?.contains(slot) == true else { return false }
+        pending.lazyRowMoves += moves
+        return true
     }
 
     private lazy var handlerNames = Set(document.handlers.map(\.name))
