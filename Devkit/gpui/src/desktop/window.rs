@@ -65,6 +65,7 @@ struct Pending {
     full_screen: Option<Option<bool>>,
     moves: Option<u32>,
     drags: bool,
+    background_drags: bool,
     takes_mouse: Option<bool>,
 }
 
@@ -1615,6 +1616,9 @@ pub fn settle(window: &mut Window, cx: &mut App) {
     }
     field::attend(window, cx);
     drag_out::settle(window);
+    if !surface::visible() {
+        super::program::keep_time_unseen();
+    }
     let pending = PENDING.take();
     panes::settle_others(cx);
     if let Some(text) = pending.copy {
@@ -1648,7 +1652,7 @@ pub fn settle(window: &mut Window, cx: &mut App) {
     if let Some(clicks) = pending.moves.filter(|_| turns) {
         if clicks == 2 { window.titlebar_double_click() } else { window.start_window_move() }
     }
-    if pending.drags && turns {
+    if (pending.drags || pending.background_drags && !window.is_fullscreen()) && turns {
         carry::start(window, cx);
     }
     if let Some(takes) = pending.takes_mouse {
@@ -1733,6 +1737,8 @@ pub fn settle(window: &mut Window, cx: &mut App) {
             if surface::request_redraw() {
                 frame_log::asked(Why::Wake);
                 request_frame(window, cx);
+            } else {
+                settle(window, cx);
             }
         });
     })));
@@ -2755,6 +2761,10 @@ pub(super) fn ask_full_screen(wanted: Option<bool>) {
 
 pub(super) fn ask_move(clicks: u32) {
     PENDING.with_borrow_mut(|p| p.moves = Some(clicks));
+}
+
+pub(super) fn ask_background_drag() {
+    PENDING.with_borrow_mut(|p| p.background_drags = true);
 }
 
 pub(super) fn ask_drag() {

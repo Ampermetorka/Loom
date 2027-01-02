@@ -1,6 +1,6 @@
 use super::{super::{field, window}, Input, Note, Page, running};
 use field::{Edit, LoomHostRect, REPEATED_TEXT};
-use loom_bridge::{InstanceId, Point, Pointer, PressTravel, Roll, Stand, Step, commands::{self, control, typing}, keyboard, with_page};
+use loom_bridge::{Ground, InstanceId, Point, Pointer, PressTravel, Roll, Stand, Step, commands::{self, control, typing}, keyboard, with_page};
 use std::{cell::{Cell, RefCell}, rc::Rc};
 
 const NONE: u32 = u32::MAX;
@@ -564,6 +564,18 @@ impl Page {
         }
     }
 
+    fn is_background(&self, [x, y]: [f64; 2]) -> bool {
+        if self.has_popup() || self.shows_menu() {
+            return false;
+        }
+        let ground = self.0.holder.borrow().ground(Point { x, y }, self.0.has_views.get(), |slot, at| self.held_at(slot, at));
+        match ground {
+            Ground::Free => true,
+            Ground::Taken => false,
+            Ground::Inner(page, at) => self.held(page).is_some_and(|page| page.is_background([at.x, at.y])),
+        }
+    }
+
     pub(super) fn pointer(&self, kind: u32, at: [f64; 2], button: u32, clicks: u32, modifiers: u32) {
         let hands = &self.0.hands;
         if matches!(kind, 1 | 2) || kind == 0 && hands.pointer.get() != Some(at) {
@@ -1015,9 +1027,13 @@ extern "C" fn mouse(kind: u32, x: f32, y: f32, button: u32, clicks: u32, modifie
         };
         let was_looking = page.is_looking();
         let Some(at) = page.lead_pointer(told, [x.into(), y.into()], button) else { return };
+        let drags = told == 1 && button == 0 && super::super::wm::is_bare(super::super::panes::current()) && page.is_background(at);
         page.pointer(told, at, button, clicks, modifiers);
         if !was_looking {
             page.begun_look(at);
+        }
+        if drags && !page.is_looking() {
+            window::ask_background_drag();
         }
     }
     if kind == SHOWN_PRESS && let Some(page) = running() {

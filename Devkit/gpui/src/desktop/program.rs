@@ -5,6 +5,7 @@ mod guest;
 mod input;
 mod look;
 mod menu;
+mod picture;
 mod popup;
 mod system;
 #[cfg(feature = "capture")]
@@ -32,6 +33,7 @@ use std::{
 const ROUNDS: usize = 8;
 const MOST_CALLS: usize = 4096;
 const SHORTEST: f64 = 0.001;
+const UNSEEN_STEP: f64 = 0.021;
 const TOGGLED: u32 = 2;
 
 fn full_screen(args: &[Input<'_>]) -> Option<u32> {
@@ -239,6 +241,7 @@ impl Drop for Shown {
 #[cfg(feature = "capture")]
 pub use steps::Mouse;
 pub(super) use guest::{enter, invite, leave, swap, uninvite};
+pub(super) use picture::held_picture;
 pub use loom_strings::characters;
 
 #[derive(Clone)]
@@ -654,6 +657,25 @@ impl Page {
         }
     }
 
+    fn keep_time(&self, now: f64, drawn: Option<&[(String, Self)]>) -> f64 {
+        let is_drawn = |page: &Self| drawn.is_some_and(|drawn| {
+            Rc::ptr_eq(&page.0, &self.0) || drawn.iter().any(|(_, shown)| Rc::ptr_eq(&page.0, &shown.0))
+        });
+        let mut soonest = f64::INFINITY;
+        for page in self.tree() {
+            if is_drawn(&page) || page.read(|page| page.session.keeps_timers()) != Some(true) {
+                continue;
+            }
+            page.move_clock(now);
+            if page.deadline() <= now {
+                page.tick();
+                page.tell();
+            }
+            soonest = soonest.min(page.deadline());
+        }
+        soonest
+    }
+
     fn render(&self) {
         #[cfg(all(test, feature = "capture"))]
         RENDERS.with_borrow_mut(|renders| *renders.entry(self.0.id).or_insert(0) += 1);
@@ -770,12 +792,22 @@ impl Page {
             page.0.timers.borrow().iter().map(|timer| timer.at).chain([page.deadline(), page.hold(), page.tip_due()]).collect::<Vec<_>>()
         });
         let soonest = self.0.timers.borrow().iter().map(|timer| timer.at).chain(within).fold(self.deadline().min(self.hold()).min(self.tip_due()).min(self.show_popup()).min(self.describe()).min(self.show_notice()), f64::min);
+        let soonest = soonest.min(self.keep_time(now, Some(&inner)));
         if !view.is_capturing {
             window::loom_host_wake((soonest - now).max(0.));
         }
         if moves || self.is_stirred() || self.0.is_changed.get() || inner.iter().any(|(_, page)| page.0.is_changed.get()) {
             window::loom_host_redraw();
         }
+    }
+}
+
+pub(super) fn keep_time_unseen() {
+    let Some(page) = running().filter(|page| !page.0.view.get().is_capturing) else { return };
+    let now = window::now();
+    let next = page.keep_time(now, None);
+    if next.is_finite() {
+        window::loom_host_wake((next - now).max(UNSEEN_STEP));
     }
 }
 

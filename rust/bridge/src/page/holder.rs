@@ -29,7 +29,7 @@ pub struct Step {
 }
 
 pub struct Slot {
-    media: InstanceId,
+    pub media: InstanceId,
     pub name: String,
     pub size: [f64; 2],
     pub is_in_list: bool,
@@ -39,6 +39,13 @@ pub struct Slot {
 pub struct Held {
     pub page: u64,
     pub passes_through: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Ground {
+    Taken,
+    Free,
+    Inner(u64, Point),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -192,6 +199,28 @@ impl Holder {
 
     pub fn takes(&self, at: Point, inner: impl Fn(&str, Point) -> Option<Held>) -> bool {
         self.choose(at, &inner).is_some()
+    }
+
+    pub fn ground(&self, at: Point, holds_views: bool, inner: impl Fn(&str, Point) -> Option<Held>) -> Ground {
+        with(self.page, |page| {
+            let targets = pointer::targets(page, at, None, &[])?;
+            if targets.bar.is_some() { return None; }
+            let mut is_over_view = false;
+            let found = pointer::inner_at(page, targets.children, |name, slot, local| {
+                let refused = Some((!slot.blocks).then_some(None));
+                let Some(held) = inner(name, local) else {
+                    is_over_view |= holds_views;
+                    return refused?;
+                };
+                if held.passes_through && !pointer::takes_pointer(held.page, local.x, local.y, 0)? { return refused? }
+                Some(Some(held.page))
+            })?;
+            Some(match found {
+                Some((next, _, local)) => Ground::Inner(next, local),
+                None if !is_over_view && page.is_window_background(at).ok()? => Ground::Free,
+                None => Ground::Taken,
+            })
+        }).unwrap_or(Ground::Taken)
     }
 
     pub fn stand(&self, page: u64, inner: impl Fn(&str) -> Option<Held>) -> Option<Stand> {

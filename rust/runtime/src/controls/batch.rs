@@ -168,6 +168,14 @@ impl Target {
         }
     }
 
+    pub(crate) fn keeps_window_still(&self) -> bool {
+        self.control.kind == Kind::Field
+            || self.is_picker
+            || !self.control.disabled && self.on_drag.is_some()
+            || self.scrolls_content()
+            || self.control.interactive()
+    }
+
     fn scrolls_content(&self) -> bool {
         self.scroll.is_some_and(|s| s.furthest > 0.) && !(self.scroll_policy.pager && self.control.disabled)
     }

@@ -116,6 +116,11 @@ impl Render for Carried {
     }
 }
 
+#[cfg(test)]
+pub(super) fn picture_frame() -> Option<Bounds<Pixels>> {
+    PICTURE.with_borrow(|picture| picture.as_ref().map(|picture| picture.frame))
+}
+
 fn forget() {
     FILES.take();
     TEXT.take();
@@ -331,6 +336,12 @@ pub fn loom_host_drag_file(path: char_p::Ref<'_>) -> bool {
                 files.push(path);
             }
         });
+        if PICTURE.with_borrow(Option::is_none)
+            && let Some((image, [x, y, w, h])) = super::program::held_picture()
+        {
+            loom_host_drag_picture(image, x, y, w, h);
+            media::loom_image_close(image);
+        }
         window::redraw_for(273);
         window::loom_host_signal();
     }
