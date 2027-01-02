@@ -3626,6 +3626,17 @@ ScrollView {
 }
 
 #[test]
+fn a_tap_with_only_x_fails_once() {
+    let dir = document_cases(&[
+        ("status.loom", r#"Text("Ready").onTap { emit("tapped") }.id("title")"#),
+        ("status.test.loom", r#"test "half a point" { tap("title", x: 3) }"#),
+    ]);
+    let report = runner::run(&dir.join("status.loom"), &Environment::default(), None, None).unwrap();
+    assert_eq!(report.failed(), 1);
+    assert!(report.summary().contains("x and y together"));
+}
+
+#[test]
 fn developer_fixtures_count_haptics_and_reject_partial_points() {
     let dir = document_cases(&[
         (
