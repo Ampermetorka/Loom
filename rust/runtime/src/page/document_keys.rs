@@ -438,7 +438,7 @@ impl Page<'_> {
             || super::typing_lines(&self.session, node.kind, props).1;
         let send = key_name == "return"
             && super::sends_with_command(self.session.values(), props).filter(|_| !secret).map_or_else(
-                || flags & (SHIFT | OPTION) == 0 || flags & (CONTROL | COMMAND) != 0,
+                || flags & (SHIFT | OPTION) == 0 || flags & COMMAND != 0,
                 |command| crate::controls::typing::submits_with(command, flags),
             );
         if self.offers_key(key_name, Some(instance), send, flags, surface, host)? {

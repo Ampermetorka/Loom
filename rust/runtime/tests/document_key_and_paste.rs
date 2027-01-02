@@ -759,3 +759,30 @@ fn escape_cancels_active_drag_and_open_swipe_before_field_key_and_on_key() {
     assert!(out.handled);
     assert_eq!(screen.list("fieldKeys"), vec!["escape:draft"]);
 }
+
+#[test]
+fn field_key_return_with_control_and_newline_modifier_keeps_instead_of_sending() {
+    let data = fixture("shortcuts_and_field_key");
+    let mut screen = Screen::open(&data);
+
+    screen.focus_field("draft");
+    for flags in [
+        CONTROL | SHIFT,
+        CONTROL | OPTION,
+        CONTROL | SHIFT | OPTION,
+        COMMAND | SHIFT,
+        COMMAND | OPTION,
+    ] {
+        screen.type_input(Typed::Key {
+            code: code("enter").unwrap(),
+            letter: None,
+            flags,
+        });
+    }
+    let sends: Vec<bool> = screen
+        .list("fieldLog")
+        .into_iter()
+        .map(|entry| entry.starts_with("return:draft:send:"))
+        .collect();
+    assert_eq!(sends, vec![false, false, false, true, true]);
+}
