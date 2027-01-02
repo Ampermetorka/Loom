@@ -7,14 +7,14 @@ import XCTest
 private final class HostedBox: LoomHostProvider {
     let box = NSView(frame: NSRect(x: 0, y: 0, width: 20, height: 10))
     var nativeHost: LoomHost { box }
-    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+    func update(_ element: LoomMediaSlot, theme: LoomTheme, animated: Bool) {}
 }
 
 private final class HostedDot: LoomLayerProvider {
     let dot = CALayer()
     weak var attachedHost: LoomHost?
     var nativeContent: LoomHostLayer { dot }
-    func update(_ element: any LoomMediaSlot, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
+    func update(_ element: LoomMediaSlot, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
     func attached(to host: LoomHost?) { attachedHost = host }
 }
 

@@ -11,8 +11,8 @@ private final class MockLottieMedia: LoomMediaPlaybackControl {
     var revisions: [Int] = []
     var payloadText: String?
 
-    func update(_ element: Element, theme: LoomTheme, animated: Bool) {
-        let parsed = LoomMediaSource(element.style.image)
+    func update(_ element: LoomMediaSlot, theme: LoomTheme, animated: Bool) {
+        let parsed = LoomMediaSource(element.image)
         source = parsed
         guard let payload = parsed?.payload else { return }
         if revisions.last != payload.revision { revisions.append(payload.revision) }
@@ -26,7 +26,7 @@ private final class MockLottieLayer: LoomHostedPlaybackLayer {
     var source: LoomMediaSource?
     var revisions: [Int] = []
 
-    func update(_ element: any LoomMediaSlot, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {
+    func update(_ element: LoomMediaSlot, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {
         let parsed = LoomMediaSource(element.image)
         source = parsed
         guard let payload = parsed?.payload else { return }
@@ -51,7 +51,7 @@ final class MediaDataTests: XCTestCase {
     private func view(_ source: String) throws -> LoomMacPageView {
         let view = try openPage(source, width: 200, height: 100)
         view.media = { [unowned self] e, _ in
-            guard LoomMediaSource(e.style.image)?.kind == "lottie" else { return nil }
+            guard LoomMediaSource(e.image)?.kind == "lottie" else { return nil }
             let m = MockLottieMedia()
             self.made.append(m)
             return m

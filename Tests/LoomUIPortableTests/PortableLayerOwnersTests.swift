@@ -14,7 +14,7 @@ final class PortableLayerOwnersTests: XCTestCase {
         var playsMedia: Bool { true }
         func attached(to host: LoomHost?) { hosts += host == nil ? -1 : 1 }
         func setPlayable(_ playable: Bool) { plays.append(playable) }
-        func update(_ element: any LoomMediaSlot, size: CGSize, scale: CGFloat, space: LoomColorSpace, theme: LoomTheme) {}
+        func update(_ element: LoomMediaSlot, size: CGSize, scale: CGFloat, space: LoomColorSpace, theme: LoomTheme) {}
     }
 
     private final class MovingSticker: Sticker, LoomHostedMotionLayer {

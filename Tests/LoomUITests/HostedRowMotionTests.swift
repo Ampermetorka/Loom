@@ -418,7 +418,7 @@ final class HostedRowMotionTests: LoomUITestCase {
     func testAHostedViewFollowsARowThatGrowsWithoutAStateChange() throws {
         var height: CGFloat = 40
         let cell = { (box: String) in "VStack(spacing: 0) { \(box).frame(width: 60, height: 30); Media(\"tall\") }.frame(width: 150)" + self.motion("scale: on ? [0.5, 1] : []") }
-        measure = { element, _ in element.style.image == "tall" ? CGSize(width: 40, height: height) : nil }
+        measure = { element, _ in element.image == "tall" ? CGSize(width: 40, height: height) : nil }
         let view = try open(lazy(##"HStack(spacing: 0) { \##(cell(##"Media("m")"##)); \##(cell(##"Rect().fill("#ff0000")"##)) }.fillWidth()"##, rows: "range(1)"))
         try compare(view, at: 1, "low", count: 1)
         height = 140

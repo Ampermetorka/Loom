@@ -32,7 +32,7 @@ final class LoomFramesLayer: LoomHostedPlaybackLayer {
         DispatchQueue.main.async { [number, key] in LoomFramesLayer.reels.forget(number, key: key) }
     }
 
-    func update(_ element: any LoomMediaSlot, size: CGSize, scale: CGFloat, space: LoomColorSpace, theme: LoomTheme) {
+    func update(_ element: LoomMediaSlot, size: CGSize, scale: CGFloat, space: LoomColorSpace, theme: LoomTheme) {
         show(element.image, size: size, scale: scale, tint: theme.color(element.foreground, default: "accent"), ink: theme.color(nil, default: "text"))
     }
 

@@ -279,7 +279,7 @@ final class PagerTests: PagerSwipeTestCase {
             return page
         }()
         var followsAncestorMotion: Bool { true }
-        func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+        func update(_ element: LoomMediaSlot, theme: LoomTheme, animated: Bool) {}
     }
 
     private func nativeLayer(_ view: LoomMacPageView, _ id: String) throws -> CALayer {

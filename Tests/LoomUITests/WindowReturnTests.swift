@@ -14,7 +14,7 @@ private final class ShownWindow: NSWindow {
 private final class FilmControl: LoomNativePlaybackControl {
     let view = NSView()
     var playable: [Bool] = []
-    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+    func update(_ element: LoomMediaSlot, theme: LoomTheme, animated: Bool) {}
     func setPlayable(_ playable: Bool) { self.playable.append(playable) }
 }
 
@@ -22,7 +22,7 @@ private final class FilmLayer: LoomHostedLayer {
     let layer = CALayer()
     var playable: [Bool] = []
     var playsMedia: Bool { true }
-    func update(_ element: any LoomMediaSlot, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
+    func update(_ element: LoomMediaSlot, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
     func setPlayable(_ playable: Bool) { self.playable.append(playable) }
 }
 

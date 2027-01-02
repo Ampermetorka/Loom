@@ -190,7 +190,7 @@ extension Screen: LoomWordSurface {
         return paintingWindow.map { [$0] } ?? (view.window == nil ? RenderWindows.all : [])
     }
 
-    public var measuresMedia: LoomNativeControlMeasure? {
+    public var measuresMedia: ((Element, CGFloat) -> CGSize?)? {
         get { hostMeasure }
         set { (hostMeasure, type.measureChild) = (newValue, newValue.map { measure in { measure($0, $1.width) } }) }
     }

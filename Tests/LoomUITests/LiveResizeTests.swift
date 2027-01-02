@@ -893,7 +893,7 @@ final class LiveResizeTests: LoomUITestCase {
     func testLiveResizeSkipsRedundantNativeControlUpdates() throws {
         final class CountingControl: EmptyControl {
             var updates = 0
-            override func update(_ element: Element, theme: LoomTheme, animated: Bool) { updates += 1 }
+            override func update(_ element: LoomMediaSlot, theme: LoomTheme, animated: Bool) { updates += 1 }
         }
         let source = """
         state title: string = "Hello"
@@ -917,7 +917,7 @@ final class LiveResizeTests: LoomUITestCase {
         })
         let mediaFactory: LoomNativeControlFactory = { e, _ in
             let c = CountingControl()
-            if e.style.image == "fixed" { fixedMedia = c } else { flexMedia = c }
+            if e.image == "fixed" { fixedMedia = c } else { flexMedia = c }
             return c
         }
         let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 320, height: 200), native: ctx, media: mediaFactory)

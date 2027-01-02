@@ -11,7 +11,7 @@ private final class GridPlayer: LoomHostedLayer {
 
     init(key: String) { self.key = key }
 
-    func update(_ element: any LoomMediaSlot, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
+    func update(_ element: LoomMediaSlot, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
     var playsMedia: Bool { true }
     func setPlayable(_ playable: Bool) { self.playable.append(playable) }
 }

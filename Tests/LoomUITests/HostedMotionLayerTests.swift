@@ -19,12 +19,12 @@ private final class MotionLayer: LoomHostedMotionLayer {
     }
 
     func setShown(_ shown: Bool) { self.shown.append(shown) }
-    func update(_ element: any LoomMediaSlot, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
+    func update(_ element: LoomMediaSlot, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
 }
 
 private final class PlainLayer: LoomHostedLayer {
     let layer = CALayer()
-    func update(_ element: any LoomMediaSlot, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
+    func update(_ element: LoomMediaSlot, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
 }
 
 final class HostedMotionLayerTests: XCTestCase {

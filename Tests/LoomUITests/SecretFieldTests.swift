@@ -17,8 +17,8 @@ private final class SecretInput: LoomSecretInput {
         self.changed = changed
     }
 
-    func update(_ element: Element, theme: LoomTheme, animated: Bool) {
-        if element.style.secretField.isEmpty, field.stringValue != element.style.text { field.stringValue = element.style.text }
+    func update(_ element: LoomMediaSlot, theme: LoomTheme, animated: Bool) {
+        if element.secretField.isEmpty, field.stringValue != element.text { field.stringValue = element.text }
     }
 
     func frame(for rect: CGRect) -> CGRect { rect }

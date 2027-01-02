@@ -19,7 +19,7 @@ private final class PageSlot: LoomNativeControl {
         followsAncestorOpacity = fades
         if let page { view.addSubview(page) }
     }
-    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+    func update(_ element: LoomMediaSlot, theme: LoomTheme, animated: Bool) {}
 }
 
 private final class HostWheel: NSEvent {
@@ -1141,8 +1141,8 @@ final class MacPageTests: XCTestCase, PageEvents {
             var made: [String: PageSlot] = [:]
             let app = LoomApplicationPage(id: "fade", document: document, context: context(.light, original ? nil : "fade"), initialState: [:],
                                           frame: CGRect(x: 0, y: 0, width: 220, height: 200), media: { element, _ in
-                let slot = PageSlot(fades: element.style.image == "own")
-                made[element.style.image] = slot
+                let slot = PageSlot(fades: element.image == "own")
+                made[element.image] = slot
                 return slot
             }, trust: .app)
             let host = try XCTUnwrap(app.platformView), window = self.window(host.frame, host)
@@ -1683,7 +1683,7 @@ final class MacPageTests: XCTestCase, PageEvents {
         final class Box: LoomNativeControl {
             let view = NSView(), hitPolicy: LoomNativeHitPolicy
             init(_ policy: LoomNativeHitPolicy) { hitPolicy = policy }
-            func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+            func update(_ element: LoomMediaSlot, theme: LoomTheme, animated: Bool) {}
         }
         let document = try LoomCompiler.compile("""
             state late = false
@@ -1698,7 +1698,7 @@ final class MacPageTests: XCTestCase, PageEvents {
         var answers: [[String]] = []
         for choice in ["default", "clicks"] {
             let app = LoomApplicationPage(id: "clicks", document: document, context: context(.light, choice), initialState: [:], frame: CGRect(x: 0, y: 0, width: 200, height: 120),
-                                          media: { element, _ in Box(element.style.image == "passing" ? .none : .view) }, trust: .app)
+                                          media: { element, _ in Box(element.image == "passing" ? .none : .view) }, trust: .app)
             let host = try XCTUnwrap(app.platformView)
             XCTAssertTrue(app.platformView is LoomMacPageView)
             let below = NSView(frame: host.frame), root = NSView(frame: host.frame)
@@ -1741,7 +1741,7 @@ final class MacPageTests: XCTestCase, PageEvents {
         final class Box: LoomNativeControl {
             let view = NSView()
             init() { view.wantsLayer = true; view.layer?.backgroundColor = CGColor(srgbRed: 0, green: 1, blue: 0, alpha: 1) }
-            func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+            func update(_ element: LoomMediaSlot, theme: LoomTheme, animated: Bool) {}
         }
         let document = try LoomCompiler.compile("""
             state taps = 0
@@ -1777,17 +1777,17 @@ final class MacPageTests: XCTestCase, PageEvents {
         final class Box: LoomNativeControl {
             let view = NSView(), hitPolicy: LoomNativeHitPolicy
             var updates = 0
-            init(_ element: Element) {
-                hitPolicy = element.style.image == "pass" ? .none : .view
+            init(_ element: LoomMediaSlot) {
+                hitPolicy = element.image == "pass" ? .none : .view
                 view.wantsLayer = true
-                let level = CGFloat(element.style.image.utf8.reduce(0) { $0 &+ Int($1) } % 7) / 7
+                let level = CGFloat(element.image.utf8.reduce(0) { $0 &+ Int($1) } % 7) / 7
                 view.layer?.backgroundColor = CGColor(srgbRed: level, green: 1 - level, blue: 0.4, alpha: 1)
             }
-            func update(_ element: Element, theme: LoomTheme, animated: Bool) { updates += 1 }
+            func update(_ element: LoomMediaSlot, theme: LoomTheme, animated: Bool) { updates += 1 }
         }
         final class Art: LoomHostedLayer {
             let layer = CALayer()
-            func update(_ element: any LoomMediaSlot, size: CGSize, scale: CGFloat, space: LoomColorSpace, theme: LoomTheme) { layer.backgroundColor = theme.color(nil, default: "accent") }
+            func update(_ element: LoomMediaSlot, size: CGSize, scale: CGFloat, space: LoomColorSpace, theme: LoomTheme) { layer.backgroundColor = theme.color(nil, default: "accent") }
         }
         let document = try LoomCompiler.compile("""
             meta nativesFollowPaintOrder = true
@@ -1825,7 +1825,7 @@ final class MacPageTests: XCTestCase, PageEvents {
             for choice in ["default", "order"] {
                 var boxes: [String: Box] = [:]
                 let app = LoomApplicationPage(id: "order", document: document, context: context(theme, choice), initialState: [:], frame: frame,
-                                              media: { element, _ in let box = Box(element); boxes[element.style.image] = box; return box },
+                                              media: { element, _ in let box = Box(element); boxes[element.image] = box; return box },
                                               layers: { $0.image == "layer:art" ? Art() : nil }, trust: .app)
                 let host = try XCTUnwrap(app.platformView), root = NSView(frame: frame)
                 XCTAssertTrue(app.platformView is LoomMacPageView)
@@ -2104,7 +2104,7 @@ final class MacPageTests: XCTestCase, PageEvents {
         final class Box: LoomNativeControl {
             let view: LoomPlatformView = LoomHostView(), inner = NSView(frame: CGRect(x: 0, y: -70, width: 40, height: 110)), drawsOutsideFrame = true
             init() { view.addSubview(inner); (view as? LoomHostView)?.clipsContent(false) }
-            func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+            func update(_ element: LoomMediaSlot, theme: LoomTheme, animated: Bool) {}
         }
         let box = Box(), source = """
             VStack(spacing: 0) {
@@ -2461,7 +2461,7 @@ final class MacPageTests: XCTestCase, PageEvents {
                 view.wantsLayer = true
                 view.layer?.backgroundColor = NSColor.systemRed.cgColor
             }
-            override func update(_ element: Element, theme: LoomTheme, animated: Bool) { updates += 1 }
+            override func update(_ element: LoomMediaSlot, theme: LoomTheme, animated: Bool) { updates += 1 }
         }
         let document = try LoomCompiler.compile("""
             ScrollView { List(spacing: 0) { for row in range(40) key row {
@@ -3169,7 +3169,7 @@ final class MacPageTests: XCTestCase, PageEvents {
     func testBothPagesTellTheSameTabsMenusActionsAndHostedViews() throws {
         final class Box: LoomNativeControl {
             let view: NSView = NSButton(title: "Hosted", target: nil, action: nil)
-            func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+            func update(_ element: LoomMediaSlot, theme: LoomTheme, animated: Bool) {}
         }
         let source = """
             state tab = 0
@@ -4889,7 +4889,7 @@ private final class HostField: LoomNativeTextInput {
 
     init(_ changed: @escaping (LoomApp.Value) -> Void) { self.changed = changed }
 
-    func update(_ element: Element, theme: LoomTheme, animated: Bool) { (field.string, updates) = (element.style.text, updates + 1) }
+    func update(_ element: LoomMediaSlot, theme: LoomTheme, animated: Bool) { (field.string, updates) = (element.text, updates + 1) }
     private(set) var shakes = 0
     func shake() { shakes += 1 }
 }

@@ -9,7 +9,7 @@ private final class TestNativePlayer: LoomMediaPlaybackControl, LoomNativePlayba
     let view = NSView(frame: .zero)
     var playable: [Bool] = []
 
-    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+    func update(_ element: LoomMediaSlot, theme: LoomTheme, animated: Bool) {}
     func setPlayable(_ playable: Bool) { self.playable.append(playable) }
 }
 
@@ -36,7 +36,7 @@ final class HostedPlaybackTests: XCTestCase {
         let document = try Document(data: LoomCompiler.compile("ScrollView { VStack(spacing: 10) {\n\(rows)\n}.fillWidth() }.fillHeight()").encoded())
         let view = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: 200, height: 200), rendersInitially: false)
         view.pacesHostedStartsWhileScrolling = true
-        func played<P: Playing>(_ player: P, _ element: any LoomMediaSlot) -> P {
+        func played<P: Playing>(_ player: P, _ element: LoomMediaSlot) -> P {
             players[element.image] = player
             return player
         }
@@ -505,7 +505,7 @@ final class HostedPlaybackTests: XCTestCase {
         var context = LoomUIContext(theme: .light, localize: { $0 })
         context.platform.directPage = "players"
         let app = LoomApplicationPage(id: "players", document: document, context: context, initialState: [:], frame: CGRect(x: 0, y: 0, width: 100, height: 100),
-                                      media: { element, _ in let player = TestNativePlayer(); made[element.style.image] = player; return player }, trust: .app)
+                                      media: { element, _ in let player = TestNativePlayer(); made[element.image] = player; return player }, trust: .app)
         defer { app.page?.close() }
         XCTAssertNil(app.view)
         let window = makeWindow(app.platformView)
@@ -531,7 +531,7 @@ final class HostedPlaybackTests: XCTestCase {
     func testStillHostedLayersRegisterNoPlayback() throws {
         final class Still: LoomHostedLayer {
             let layer = CALayer()
-            func update(_ element: any LoomMediaSlot, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
+            func update(_ element: LoomMediaSlot, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
         }
         let doc = try Document(data: LoomCompiler.compile("VStack { Media(\"x\").frame(width: 16, height: 16) }").encoded())
         let view = LoomView(document: doc, context: LoomUIContext(theme: .light, localize: { $0 }), frame: NSRect(x: 0, y: 0, width: 400, height: 200))
@@ -550,7 +550,7 @@ final class MovingPicturePageTests: LoomUITestCase, LoomFrameSource {
         private(set) var playable: [Bool] = []
         init() { Player.live += 1 }
         deinit { Player.live -= 1 }
-        func update(_ element: any LoomMediaSlot, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
+        func update(_ element: LoomMediaSlot, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
         func setPlayable(_ playable: Bool) {
             self.playable.append(playable)
             guard self.playable == [true] else { return }

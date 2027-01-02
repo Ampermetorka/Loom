@@ -178,7 +178,7 @@ package extension LoomMacPageView {
             let existing = element.renderObject as? LoomNativeControl
             if existing == nil, isReleased(element) { continue }
             weak var made: LoomNativeControl?
-            guard let control = existing ?? (isField ? nil : child(element) ?? reusableMedia[element.style.image]?.popLast()) ?? factory(element)?(element, { [weak self] value in
+            guard let control = existing ?? (isField ? nil : child(element) ?? reusableMedia[element.style.image]?.popLast()) ?? factory(element)?(element.slot, { [weak self] value in
                 guard let self, let made, let element = slots.mounts.values.first(where: { $0.element.renderObject === made })?.element else { return }
                 if element.kind == .textField {
                     LoomNativeControlChange.apply(value, to: element, in: session) { _ in [] }
@@ -205,7 +205,7 @@ package extension LoomMacPageView {
             let place = element.frame, before = shown.removeValue(forKey: id), last = existing == nil ? nil : before
             let style = isField ? element.styleCopy : nil, stamp = LoomHostedStamp(style: isField ? 0 : element.styleStamp, theme: text.theme.identity, size: place.size)
             if control.view.superview !== self, !(control.view.superview is LoomPresentationHost) { addSubview(control.view) }
-            if last?.stamp != stamp || last?.style != style { control.update(element, theme: text.theme, animated: existing != nil && !isField) }
+            if last?.stamp != stamp || last?.style != style { control.update(element.slot, theme: text.theme, animated: existing != nil && !isField) }
             guard page?.closed == false, element.renderObject === control else { return nil }
             let view = control.view, frame = control.frame(for: place)
             guard let (level, clips) = show(control, mount, frame, last?.frame, before == nil) else { continue }

@@ -7,7 +7,7 @@ import XCTest
 private final class VisibilityPlayer: LoomHostedLayer {
     let layer = CALayer()
     var owners: [NSView?] = []
-    func update(_ element: any LoomMediaSlot, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
+    func update(_ element: LoomMediaSlot, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
     func hosted(in view: NSView?) { owners.append(view) }
 }
 

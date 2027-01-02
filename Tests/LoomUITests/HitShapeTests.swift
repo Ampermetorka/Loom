@@ -74,7 +74,7 @@ final class HitShapeTests: XCTestCase {
     private final class StripeLayer: LoomHostedHitShape {
         let layer = CALayer()
         var taken: ClosedRange<CGFloat> = 40 ... 60
-        func update(_ element: any LoomMediaSlot, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
+        func update(_ element: LoomMediaSlot, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
         func takesPointer(at point: CGPoint) -> Bool { taken.contains(point.x) }
     }
 

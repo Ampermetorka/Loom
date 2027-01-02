@@ -13,7 +13,7 @@ final class CoveredPlaybackTests: HeldMotionTestCase {
         var isPlaying = false
 
         init(background: Bool = false, ancestor: String? = nil) { (playsInBackgroundWindow, playbackVisibleAncestorID) = (background, ancestor) }
-        func update(_ element: any LoomMediaSlot, size: CGSize, scale: CGFloat, space: LoomColorSpace, theme: LoomTheme) {}
+        func update(_ element: LoomMediaSlot, size: CGSize, scale: CGFloat, space: LoomColorSpace, theme: LoomTheme) {}
         func setPlayable(_ playable: Bool) { isPlaying = playable }
     }
 

@@ -150,7 +150,7 @@ public final class TextSystem: TextMeasurer {
 
     public var measureNativeControl: LoomNativeControlMeasure?
     public var measureMedia: LoomNativeControlMeasure?
-    var measureChildDocument: LoomNativeControlMeasure?
+    var measureChildDocument: ((Element, CGFloat) -> CGSize?)?
 
     public var warmed: Int { lock.withLock { warmedCount } }
     public var layouts: Int { lock.withLock { layoutCount } }
@@ -183,8 +183,8 @@ public final class TextSystem: TextMeasurer {
     }
 
     public func measureControl(_ element: Element, maxWidth: CGFloat) -> CGSize? {
-        if element.kind == .media { return measureChildDocument?(element, maxWidth) ?? measureMedia?(element, maxWidth) }
-        if let m = measureNativeControl?(element, maxWidth) { return m }
+        if element.kind == .media { return measureChildDocument?(element, maxWidth) ?? measureMedia?(element.slot, maxWidth) }
+        if let m = measureNativeControl?(element.slot, maxWidth) { return m }
         if element.kind == .textField, LoomFieldStep.takesLines(element) {
             return LoomMultilineField.size(element, font: cachedFont(element.effectiveFont), maxWidth: maxWidth)
         }

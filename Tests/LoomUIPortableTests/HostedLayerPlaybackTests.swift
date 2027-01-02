@@ -17,7 +17,7 @@ final class HostedLayerPlaybackTests: XCTestCase {
         var endsOnPause = false
         var isPlayable: Bool { changes.last == true }
 
-        func update(_ element: any LoomMediaSlot, size: CGSize, scale: CGFloat, space: LoomColorSpace, theme: LoomTheme) {}
+        func update(_ element: LoomMediaSlot, size: CGSize, scale: CGFloat, space: LoomColorSpace, theme: LoomTheme) {}
         func setPlayable(_ playable: Bool) {
             changes.append(playable)
             if !playable, endsOnPause { onPlaybackEvent?(.string("end")) }

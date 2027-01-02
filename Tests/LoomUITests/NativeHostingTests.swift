@@ -8,7 +8,7 @@ import LoomCoreAnimationCA
 private final class SharedViewControl: LoomNativeControl {
     let view: NSView
     init(_ view: NSView) { self.view = view }
-    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+    func update(_ element: LoomMediaSlot, theme: LoomTheme, animated: Bool) {}
 }
 
 private final class PlaybackNative: LoomNativePlaybackControl {
@@ -20,7 +20,7 @@ private final class PlaybackNative: LoomNativePlaybackControl {
         playsInBackgroundWindow = background
         clipsToScrollViewport = clips
     }
-    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+    func update(_ element: LoomMediaSlot, theme: LoomTheme, animated: Bool) {}
     func setPlayable(_ playable: Bool) { self.playable.append(playable) }
 }
 
@@ -29,7 +29,7 @@ private final class PlaybackLayer: LoomHostedLayer {
     let playsInBackgroundWindow: Bool
     var playable: [Bool] = []
     init(background: Bool) { playsInBackgroundWindow = background }
-    func update(_ element: any LoomMediaSlot, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
+    func update(_ element: LoomMediaSlot, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
     var playsMedia: Bool { true }
     func setPlayable(_ playable: Bool) { self.playable.append(playable) }
 }
@@ -42,7 +42,7 @@ private final class PolicyNative: LoomNativeControl {
         hitPolicy = policy
         view.addSubview(inner)
     }
-    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+    func update(_ element: LoomMediaSlot, theme: LoomTheme, animated: Bool) {}
 }
 
 private final class OverflowNative: LoomNativeControl {
@@ -57,7 +57,7 @@ private final class OverflowNative: LoomNativeControl {
         hitPolicy = policy
         view.addSubview(part)
     }
-    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+    func update(_ element: LoomMediaSlot, theme: LoomTheme, animated: Bool) {}
 }
 
 private final class RecordingLayer: CALayer {
@@ -76,13 +76,13 @@ private final class RecordingView: NSView {
 private final class FadingNative: LoomNativeControl {
     let view: NSView = RecordingView()
     var followsAncestorOpacity: Bool { true }
-    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+    func update(_ element: LoomMediaSlot, theme: LoomTheme, animated: Bool) {}
 }
 
 private final class MotionNative: LoomNativeControl {
     let view: NSView = RecordingView()
     var followsAncestorMotion: Bool { true }
-    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+    func update(_ element: LoomMediaSlot, theme: LoomTheme, animated: Bool) {}
 }
 
 private final class LayerHostingNative: LoomNativeControl {
@@ -93,7 +93,7 @@ private final class LayerHostingNative: LoomNativeControl {
         view.layer = surface
         view.wantsLayer = true
     }
-    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+    func update(_ element: LoomMediaSlot, theme: LoomTheme, animated: Bool) {}
 }
 
 final class NativeHostingTests: LoomUITestCase {
@@ -149,9 +149,9 @@ final class NativeHostingTests: LoomUITestCase {
         }.frame(width: 300, height: 200)
         """, style: [.titled]) { view in
             view.media = { e, _ in
-                guard e.style.image.hasPrefix("native:") else { return nil }
-                let n = PlaybackNative(background: e.style.image.hasSuffix("bg"))
-                natives[e.style.image] = n
+                guard e.image.hasPrefix("native:") else { return nil }
+                let n = PlaybackNative(background: e.image.hasSuffix("bg"))
+                natives[e.image] = n
                 return n
             }
             view.hostedLayers = { e in
@@ -188,7 +188,7 @@ final class NativeHostingTests: LoomUITestCase {
         var controls: [String: PolicyNative] = [:]
         let (view, container) = try host(Self.fixture("native-hit-policies-let-clicks-and")) { view in
             view.media = { e, _ in
-                let name = e.style.image
+                let name = e.image
                 let policy: LoomNativeHitPolicy = name == "none" || name == "over" || name == "through" ? .none : name == "subviews" ? .subviews : .view
                 let control = PolicyNative(policy)
                 controls[name] = control
@@ -222,8 +222,8 @@ final class NativeHostingTests: LoomUITestCase {
         var made: [String: OverflowNative] = [:]
         let (view, container) = try host(Self.fixture("native-an-overflowing-native-is-masked")) { view in
             view.media = { e, _ in
-                let control = OverflowNative(overflows: e.style.image == "diamond", policy: e.style.image == "diamond" ? .subviews : .view)
-                made[e.style.image] = control
+                let control = OverflowNative(overflows: e.image == "diamond", policy: e.image == "diamond" ? .subviews : .view)
+                made[e.image] = control
                 return control
             }
         }
@@ -506,7 +506,7 @@ final class NativeHostingTests: LoomUITestCase {
         let (view, container) = try host(Self.fixture("native-a-layer-hosting-surface-is")) { view in
             view.media = { e, _ in
                 let control = LayerHostingNative()
-                made[e.style.image] = control
+                made[e.image] = control
                 return control
             }
         }

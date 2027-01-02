@@ -16,7 +16,7 @@ private final class ProjectedRow: LoomHostedControl, LoomSceneProjectedControl {
         super.init(projectedView)
     }
 
-    override func update(_ element: Element, theme: LoomTheme, animated: Bool) {
+    override func update(_ element: LoomMediaSlot, theme: LoomTheme, animated: Bool) {
         if projectedView.frame.size != element.frame.size { projectedView.setFrameSize(element.frame.size) }
         projectedView.updateNow()
     }

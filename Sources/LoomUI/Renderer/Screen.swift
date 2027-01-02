@@ -559,7 +559,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var offersSelected = true
     public var pointerCursor: ((CGPoint) -> String?)?
     var selectionRules = LoomSurfaceTextRules()
-    var hostMeasure: LoomNativeControlMeasure?
+    var hostMeasure: ((Element, CGFloat) -> CGSize?)?
     var pinchPaths: [LoomEventKind: [PinchedView]] = [:]
     var claimedSwipe: ((LoomInputEvent) -> Void)?
     var publishedSize: CGSize?

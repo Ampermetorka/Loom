@@ -13,7 +13,7 @@ final class NativeControlStageTests: OpenStageTestCase {
         var focusTarget: LoomFocusTarget? { field }
         var onSubmit: ((String) -> Void)?
         var shakes = 0
-        func update(_ element: Element, theme: LoomTheme, animated: Bool) { field.backgroundColor = theme.isDark ? .white : .black }
+        func update(_ element: LoomMediaSlot, theme: LoomTheme, animated: Bool) { field.backgroundColor = theme.isDark ? .white : .black }
         func shake() { shakes += 1 }
     }
 
@@ -35,7 +35,7 @@ final class NativeControlStageTests: OpenStageTestCase {
 
     private func context(_ theme: LoomTheme = .light, hosted input: Input?) -> LoomUIContext {
         LoomUIContext(theme: theme, localize: { $0 }, nativeControls: [.textField], makeNativeControl: input.map { input in { element, _ in element.kind == .textField ? input : nil } },
-                      measureNativeControl: { element, _ in element.style.id == "tall" ? CGSize(width: 50, height: 61) : nil })
+                      measureNativeControl: { element, _ in element.id == "tall" ? CGSize(width: 50, height: 61) : nil })
     }
 
     private func show(_ source: String, _ context: LoomUIContext) throws -> (view: LoomView, screen: Screen) {

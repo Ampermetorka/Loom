@@ -13,7 +13,7 @@ private final class SearchInput: EmptyControl {
     var text = "", writes: [String] = []
     let changed: (Value) -> Void
     init(_ changed: @escaping (Value) -> Void) { self.changed = changed }
-    override func update(_ element: Element, theme: LoomTheme, animated: Bool) { if text != element.style.text { text = element.style.text; writes.append(text) } }
+    override func update(_ element: LoomMediaSlot, theme: LoomTheme, animated: Bool) { if text != element.text { text = element.text; writes.append(text) } }
     func type(_ letter: String) { text += letter; changed(.string(text)) }
 }
 
@@ -53,7 +53,7 @@ final class RustPageChangeTests: XCTestCase {
     }
 
     func testAFieldOfTheAppKnowsTheLookOfItsPage() throws {
-        final class Field: EmptyControl { var style: ElementStyle?; override func update(_ element: Element, theme: LoomTheme, animated: Bool) { style = element.style } }
+        final class Field: EmptyControl { var style: LoomMediaSlot?; override func update(_ element: LoomMediaSlot, theme: LoomTheme, animated: Bool) { style = element } }
         try withPageDisplay { rust in
             let field = Field(), context = LoomUIContext(theme: .light, localize: { $0 }, nativeControls: [.textField], makeNativeControl: { _, _ in field })
             let (view, _) = try makeHostedView("state ground = \"#00000000\"\nTextField(\"Code\").secure(true).secretField(\"code\").background(ground).frame(width: 90, minHeight: 20)", state: [:], size: CGSize(width: 120, height: 40), native: context)
@@ -674,7 +674,7 @@ final class RustPageChangeTests: XCTestCase {
         let movies = (0..<6).map { LoomHostedArtwork(SimpleLayer(), visibleAncestor: "pin:\($0)") }
         let editor = EmptyControl()
         let pins = openPage(document: try LoomCompiler.compile(Self.fixture("media-layer-pinned")), frame: CGRect(origin: .zero, size: size), media: { e, _ in
-            e.style.image == "composer:field" ? editor : nil
+            e.image == "composer:field" ? editor : nil
         }, layers: { e in
             e.image.hasPrefix("layer:movie:") ? Int(e.image.suffix(1)).map { movies[$0] } : nil
         }, trust: .app, rendersInitially: false)
@@ -744,7 +744,7 @@ final class RustPageChangeTests: XCTestCase {
                 $0[$1] = LoomViewSlot(openPage(document: try LoomCompiler.compile("Rect().fill(.accent).fillWidth().fillHeight()"), frame: .zero, trust: .app, rendersInitially: false))
             }
             let (list, _) = try makeHostedView("ScrollView { List(spacing: 0) { for i in range(200) key i { Rect().frame(height: 30 + i % 3) }.rowHeight(30 + i % 3) } }", state: [:], size: size)
-            let (page, _) = try makeHostedView(Self.fixture("media-slot-pinned"), state: [:], size: size, media: { e, _ in slots[e.style.image] })
+            let (page, _) = try makeHostedView(Self.fixture("media-slot-pinned"), state: [:], size: size, media: { e, _ in slots[e.image] })
             page.pinRows(to: list)
             return (list, page, slots)
         }
@@ -767,7 +767,7 @@ final class RustPageChangeTests: XCTestCase {
         let shown = try picturesFromSwift("clip")
         try withPageDisplay { rust in
             let slots = try ["card", "plain", "fixed", "over"].map { ($0, LoomViewSlot(openPage(document: try LoomCompiler.compile("Rect().fill(\"#ff0000\").fillWidth().fillHeight()"), frame: .zero, trust: .app, rendersInitially: false))) }
-            let (view, window) = try makeHostedView(Self.fixture("media-slot-clipped"), state: [:], size: CGSize(width: 200, height: 160), media: { e, _ in slots.first { $0.0 == e.style.image }?.1 })
+            let (view, window) = try makeHostedView(Self.fixture("media-slot-clipped"), state: [:], size: CGSize(width: 200, height: 160), media: { e, _ in slots.first { $0.0 == e.image }?.1 })
             for (step, offset) in [0, 15, 60, 118, 7].enumerated() {
                 view.scroll(try XCTUnwrap(view.firstScroll()), toOffset: CGFloat(offset), animated: false); flush(view)
                 let hits = [CGPoint(x: 23, y: 62), CGPoint(x: 60, y: 90), CGPoint(x: 60, y: 10), CGPoint(x: 130, y: 90), CGPoint(x: 12, y: 153), CGPoint(x: 188, y: 8), CGPoint(x: 20, y: 143), CGPoint(x: 40, y: 143)].map { point in
@@ -854,7 +854,7 @@ final class RustPageChangeTests: XCTestCase {
                                  "ZStack { Media(\"#ff0000\").frame(width: 80, height: 60) }.disabled(true)",
                                  "ZStack { for c in [\"#ff0000\", \"#00ff00\", \"#0000ff\", \"#ffff00\"] { Media(c).frame(width: c == \"#ff0000\" ? 80 : c == \"#00ff00\" ? 60 : c == \"#0000ff\" ? 40 : 20, height: 60) } }"].map { source in
                 let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 100, height: 100), media: { e, _ in
-                    LoomViewSlot(openPage(document: try! LoomCompiler.compile("Rect().fill(\"\(e.style.image)\").fillWidth().fillHeight()"), frame: .zero, trust: .app))
+                    LoomViewSlot(openPage(document: try! LoomCompiler.compile("Rect().fill(\"\(e.image)\").fillWidth().fillHeight()"), frame: .zero, trust: .app))
                 })
                 for _ in 0 ..< 2 { view.updateNow(); flush(view) }
                 XCTAssertTrue(view.session.hasDeferredRust)
@@ -867,12 +867,12 @@ final class RustPageChangeTests: XCTestCase {
     }
 
     func testAViewOfTheAppTakesItsOwnOpacityOnceAsInSwift() throws {
-        final class Icon: EmptyControl { override func update(_ element: Element, theme: LoomTheme, animated: Bool) { view.alphaValue = element.style.opacity } }
+        final class Icon: EmptyControl { override func update(_ element: LoomMediaSlot, theme: LoomTheme, animated: Bool) { view.alphaValue = element.opacity } }
         let source = "state volume = 1.0\nZStack { ZStack { Media(\"on\").opacity(volume > 0 ? 1 : 0)\nMedia(\"off\").opacity(volume > 0 ? 0 : 1) }.opacity(0.5) }.frame(width: 60, height: 60)"
         try withPageDisplay { rust in
             for follows in [false, true] {
                 let icons = ["on", "off"].map { ($0, Icon(layerBacked: true, followsOpacity: follows)) }
-                let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 60, height: 60), media: { e, _ in icons.first { $0.0 == e.style.image }?.1 })
+                let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 60, height: 60), media: { e, _ in icons.first { $0.0 == e.image }?.1 })
                 for volume in [1.0, 0, 1] {
                     view.publish("volume", .double(volume)); view.updateNow(); flush(view); XCTAssertEqual(view.session.hasDeferredRust, rust)
                     XCTAssertEqual(icons.map { $0.1.view.layer?.opacity }, [volume, 1 - volume].map { Float($0 * (follows ? 0.5 : 1)) }, "rust \(rust) \(follows) \(volume)")
@@ -885,7 +885,7 @@ final class RustPageChangeTests: XCTestCase {
         try withPageDisplay { rust in
             let slots = try ["one", "two"].map { ($0, LoomViewSlot(openPage(document: try LoomCompiler.compile("Rect().fill(\"#ff0000\").fillWidth().fillHeight()"), frame: .zero, trust: .app))) }
             let source = "state page = 0\nZStack { Pager(selection: $page) { for tab in [\"one\", \"two\"] key tab { Media(tab).fillWidth().fillHeight().id(\"page.\" + tab) } }.fillWidth().fillHeight()\nMedia(\"\").frame(width: 10, height: 10) }.fillWidth().fillHeight()"
-            let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 200, height: 120), media: { e, _ in slots.first { $0.0 == e.style.image }?.1 })
+            let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 200, height: 120), media: { e, _ in slots.first { $0.0 == e.image }?.1 })
             func place(_ slot: Int) -> CGRect? { let shown = slots[slot].1.view; return shown.window == nil ? nil : view.convert(shown.bounds, from: shown) }
             for page in [0, 1, 0] {
                 view.publish("page", .int(page)); view.updateNow(); flush(view)
@@ -1249,7 +1249,7 @@ final class RustPageChangeTests: XCTestCase {
     func testASwiftTreeBuiltAfterTheRustPageIsLaidOutWhole() throws {
         let child = openPage(document: try LoomCompiler.compile("Rect().fill(.accent).fillWidth().fillHeight()"), frame: .zero, trust: .app, rendersInitially: false)
         let control = LoomViewSlot(child)
-        let (view, _) = try makeHostedView(Self.fixture("media-slot-late-size"), state: [:], size: CGSize(width: 200, height: 100), media: { e, _ in e.style.image == "history" ? control : nil })
+        let (view, _) = try makeHostedView(Self.fixture("media-slot-late-size"), state: [:], size: CGSize(width: 200, height: 100), media: { e, _ in e.image == "history" ? control : nil })
 
         XCTAssertTrue(view.runtime.usesPlatformNodes)
         view.setFrameSize(CGSize(width: 220, height: 110)); view.updateNow(); flush(view)
@@ -1342,7 +1342,7 @@ final class RustPageChangeTests: XCTestCase {
         let child = openPage(document: try LoomCompiler.compile("Rect().fill(.accent).fillWidth().fillHeight()"), frame: .zero, trust: .app, rendersInitially: false)
         let aux = openPage(document: child.runtime.document, frame: .zero, trust: .app, rendersInitially: false)
         let control = LoomViewSlot(child), extra = LoomViewSlot(aux)
-        let (view, _) = try makeHostedView(Self.fixture("media-slot-placement"), state: [:], size: CGSize(width: 200, height: 100), media: { e, _ in e.style.image == "history" ? control : e.style.image == "aux" ? extra : nil })
+        let (view, _) = try makeHostedView(Self.fixture("media-slot-placement"), state: [:], size: CGSize(width: 200, height: 100), media: { e, _ in e.image == "history" ? control : e.image == "aux" ? extra : nil })
         for width in [110, 120, 130, 140, 150] {
             view.publish("width", .int(width)); view.updateNow(); flush(view)
             XCTAssertTrue(view.session.hasDeferredRust)
@@ -1406,7 +1406,7 @@ final class RustPageChangeTests: XCTestCase {
             let child = openPage(document: try LoomCompiler.compile("Rect().fill(.accent).fillWidth().fillHeight()"), frame: .zero, trust: .app, rendersInitially: false)
             let aux = openPage(document: child.runtime.document, frame: .zero, trust: .app, rendersInitially: false)
             let control = LoomViewSlot(child), extra = LoomViewSlot(aux)
-            let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 200, height: 100), media: { e, _ in e.style.image == "history" ? control : e.style.image == "aux" ? extra : nil })
+            let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 200, height: 100), media: { e, _ in e.image == "history" ? control : e.image == "aux" ? extra : nil })
             XCTAssertTrue(child.superview === view && aux.superview === view)
             XCTAssertEqual(view.accessibilityChildren()?.compactMap { $0 as? LoomMacPageView }, [child, aux])
             XCTAssertEqual(aux.frame, CGRect(x: 170, y: 50, width: 15, height: 12))
@@ -2033,7 +2033,7 @@ final class RustPageChangeTests: XCTestCase {
         func play(_ isRust: Bool) throws -> [String] {
             try withWindows {
                 var made: [String: NSView] = [:]
-                let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 100, height: 240), media: { element, _ in let control = EmptyControl(layerBacked: true, followsOpacity: true); made[element.style.image ?? ""] = control.view; return control })
+                let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 100, height: 240), media: { element, _ in let control = EmptyControl(layerBacked: true, followsOpacity: true); made[element.image ?? ""] = control.view; return control })
                 XCTAssertEqual(view.session.handle != nil, isRust)
                 func seen(_ layer: CALayer?) -> Float { sequence(first: layer, next: { $0?.superlayer }).prefix { $0 != nil && $0 !== view.layer }.reduce(1) { $0 * ($1?.presentation()?.opacity ?? $1?.opacity ?? 1) } }
                 func look(_ step: String) -> String { view.updateNow(); flush(view); return step + ["one", "two", "three", "own", "top"].map { String(format: " %.2f", seen(made[$0]?.layer)) }.joined() + (made["one"].map { view.hitTest(view.convert(CGPoint(x: 50, y: 20), to: view.superview)) === $0 } == true ? " hit" : "") }

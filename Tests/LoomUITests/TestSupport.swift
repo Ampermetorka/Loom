@@ -70,7 +70,7 @@ class HostedTransitionTestCase: LoomUITestCase {
     func opening(_ content: String, over shown: String = "") throws -> LoomMacPageView {
         let view = try hostedPage("state open = false\nZStack(alignment: .topLeading) {\n\(shown)\nif open {\n\(content)\n}\n}.frame(width: 300, height: 300)") { [unowned self] element, _ in
             let control = EmptyControl(layerBacked: true)
-            made[element.style.image] = control
+            made[element.image] = control
             return control
         }
         return view
@@ -399,7 +399,7 @@ func swipe(_ sections: LoomSections, _ phase: Int64, finger: Int32) throws -> Bo
 class FramedBox: LoomHostFramedControl {
     let view = NSView()
     var slots: [CGRect] = []
-    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+    func update(_ element: LoomMediaSlot, theme: LoomTheme, animated: Bool) {}
     func slotChanged(_ frame: CGRect) { slots.append(frame) }
 }
 
@@ -507,12 +507,12 @@ class EmptyControl: LoomNativeControl {
         if layerBacked { view.wantsLayer = true }
     }
 
-    func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+    func update(_ element: LoomMediaSlot, theme: LoomTheme, animated: Bool) {}
 }
 
 final class ThemeRecordingControl: EmptyControl {
     var themes: [Bool] = []
-    override func update(_ element: Element, theme: LoomTheme, animated: Bool) { themes.append(theme.isDark) }
+    override func update(_ element: LoomMediaSlot, theme: LoomTheme, animated: Bool) { themes.append(theme.isDark) }
 }
 
 class HostTextTestCase: XCTestCase {
@@ -616,7 +616,7 @@ final class TestSheet: PageEvents {
         let destination = LoomPlatformView.destination(id: "sheet", document: document, context: .init(theme: .light, localize: { $0 }), frame: .zero, trust: .app, over: window, covering: parent) { [unowned self] (view: LoomPlatformView) in
             guard let page = view as? any LoomPageView else { return }
             self.view = page
-            page.media = { [content] element, _ in element.style.image == "modal:content" ? LoomHostedControl(content) : nil }
+            page.media = { [content] element, _ in element.image == "modal:content" ? LoomHostedControl(content) : nil }
             sheet = ModalSheet.live.first { $0.frame.page === page }
         }
         do { page = try LoomApp.open(document: "sheet", in: destination, values: state.merging(["modal": .record(facts)]) { $1 }, environment: .init(), events: self) } catch { XCTFail("\(error)") }

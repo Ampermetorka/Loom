@@ -8,7 +8,7 @@ final class HostedEditorPageTests: XCTestCase {
     private final class Slot: LoomNativeControl {
         let view: NSView
         init(_ view: NSView) { self.view = view }
-        func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+        func update(_ element: LoomMediaSlot, theme: LoomTheme, animated: Bool) {}
     }
 
     private func editor(_ text: String, _ size: CGSize) -> (editor: LoomTextKitEditor, view: LoomMacPageView) {

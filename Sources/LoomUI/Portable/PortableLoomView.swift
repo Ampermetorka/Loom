@@ -40,7 +40,7 @@ public protocol LoomViewSurface: AnyObject {
     func openingPressDidFinish(at point: CGPoint?)
     func dragFiles(_ paths: [String], picture: (image: LoomPixelImage, frame: CGRect)?) -> Bool
     func dragApp(_ token: String, to point: CGPoint?, lands: Bool) -> Bool
-    var measuresMedia: LoomNativeControlMeasure? { get set }
+    var measuresMedia: ((Element, CGFloat) -> CGSize?)? { get set }
     var measuresControls: LoomNativeControlMeasure? { get set }
     var nativeControls: Set<NodeKind> { get set }
     func scroll(_ event: LoomInputEvent, at point: CGPoint) -> Bool
@@ -201,7 +201,7 @@ public extension LoomViewSurface {
     func openingPressDidFinish(at point: CGPoint?) {}
     func dragFiles(_ paths: [String], picture: (image: LoomPixelImage, frame: CGRect)?) -> Bool { false }
     func dragApp(_ token: String, to point: CGPoint?, lands: Bool) -> Bool { false }
-    var measuresMedia: LoomNativeControlMeasure? { get { nil } set {} }
+    var measuresMedia: ((Element, CGFloat) -> CGSize?)? { get { nil } set {} }
     var measuresControls: LoomNativeControlMeasure? { get { nil } set {} }
     var nativeControls: Set<NodeKind> { get { [] } set {} }
     var textFieldInset: CGFloat { get { 8 } set {} }
@@ -301,7 +301,7 @@ final class LoomPlainSurface: LoomViewSurface {
 
     var measuresControls: LoomNativeControlMeasure? { get { measurer.measureNativeControl } set { measurer.measureNativeControl = newValue } }
 
-    var measuresMedia: LoomNativeControlMeasure? { get { measurer.measureMedia } set { measurer.measureMedia = newValue } }
+    var measuresMedia: ((Element, CGFloat) -> CGSize?)? { get { measurer.measureChildDocument } set { measurer.measureChildDocument = newValue } }
 
     init(_ request: LoomViewSurfaceRequest) {
         session = LoomLayoutSession(document: request.document, state: request.state, measurer: measurer, environment: request.environment,
@@ -1002,7 +1002,9 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         (quietSlots, nativeExits) = (true, [:])
         adoptControls()
         guard hasControls, slots == nil else { return }
-        slots = LoomNativeSlotRegistry(host: self, factory: { [weak self] element, changed in self?.makeControl(element, changed) }, attach: { parent, child in
+        slots = LoomNativeSlotRegistry(host: self, factory: { [weak self] slot, changed in
+            slot.kind == .media ? self?.media?(slot, changed) : self?.context.makeNativeControl?(slot, changed)
+        }, attach: { parent, child in
             guard let parent = parent.hostView, let child = child.hostView else { return }
             LoomNativeMotion.stay(child)
             parent.addSubview(child)
@@ -1162,7 +1164,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         pendingChildViews.bind(pageSlots)
         var live = change == nil ? [] : pageSlots.elements
         if let hostedLayers {
-            mountHostedLayers(live.filter { $0.kind == .media && (hostedLayerFilter?($0) ?? true) }, factory: hostedLayers, collecting: collecting, edits: edits)
+            mountHostedLayers(live.filter { $0.kind == .media && (hostedLayerFilter?($0.slot) ?? true) }, factory: hostedLayers, collecting: collecting, edits: edits)
             if !mountedLayers.isEmpty { live.removeAll { mountedLayer($0) != nil } }
         }
         if let slots {
@@ -1415,9 +1417,9 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
 
     private func adoptHostSettings() {
         if structuralAnimation > 0 { surface.session.structuralAnimation = structuralAnimation }
-        surface.measuresMedia = childDocuments.isEmpty ? mediaMeasure : { [weak self] element, maxWidth in
+        surface.measuresMedia = childDocuments.isEmpty && mediaMeasure == nil ? nil : { [weak self] element, maxWidth in
             guard let self else { return nil }
-            guard let id = (runtime.pageSession ?? layoutEngine.hostedSession)?.measuringMedia, childDocuments[element.style.image] != nil else { return measureChildDocument(element, maxWidth: maxWidth) ?? mediaMeasure?(element, maxWidth) }
+            guard let id = (runtime.pageSession ?? layoutEngine.hostedSession)?.measuringMedia, childDocuments[element.style.image] != nil else { return measureChildDocument(element, maxWidth: maxWidth) ?? mediaMeasure?(element.slot, maxWidth) }
             let slot = pendingChildViews.target(id, pageSlots, element)
             return measureChildDocument(element, maxWidth: maxWidth, slot: slot)
         }

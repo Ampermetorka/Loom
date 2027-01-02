@@ -317,12 +317,12 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
             }
             if resource == .media, let element = slots.mounts[identity]?.element ?? artwork(identity, instance, name, frame.size) {
                 let previous = element.renderObject as? LoomHostedLayer
-                if let hosted = previous ?? (name.hasPrefix("frames:") ? LoomFramesLayer() : layerFactory?(element)) {
+                if let hosted = previous ?? (name.hasPrefix("frames:") ? LoomFramesLayer() : layerFactory?(element.slot)) {
                     if previous == nil {
                         element.renderObject = hosted
                         hosted.mount(in: self)
                     }
-                    LoomHostedLayersPlan.syncLayer(hosted, element: element, bounds: CGRect(origin: .zero, size: frame.size),
+                    LoomHostedLayersPlan.syncLayer(hosted, element: element.slot, bounds: CGRect(origin: .zero, size: frame.size),
                         previousSize: previous?.layer.bounds.size, scale: text.scale, space: LoomRasterSpace.of(window), theme: text.theme)
                     (hosted as? LoomHostedPlaybackLayer)?.tell({ [weak self] in self?.session }, as: identity)
                     return hosted.layer
@@ -1454,9 +1454,9 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     @objc private func mediaDataChanged(_ notification: Notification) {
         guard let id = notification.userInfo?[LoomMediaData.changedIDKey] as? String else { return }
         for element in slots.elements where LoomMediaSource(element.style.image)?.dataID == id {
-            (element.renderObject as? LoomNativeControl)?.update(element, theme: text.theme, animated: true)
+            (element.renderObject as? LoomNativeControl)?.update(element.slot, theme: text.theme, animated: true)
             if let hosted = element.renderObject as? LoomHostedLayer {
-                LoomLayerTransaction.still { hosted.update(element, size: hosted.layer.bounds.size, scale: text.scale, space: LoomRasterSpace.of(window), theme: text.theme) }
+                LoomLayerTransaction.still { hosted.update(element.slot, size: hosted.layer.bounds.size, scale: text.scale, space: LoomRasterSpace.of(window), theme: text.theme) }
             }
         }
     }
