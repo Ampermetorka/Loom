@@ -297,6 +297,7 @@ fn quoted_values_keep_the_word_and_operators() {
         r#"[
             {"kind":"text","depth":0,"id":"terms","text":"Terms and Conditions"},
             {"kind":"text","depth":0,"id":"sum","text":"a=b, 5 > 3"},
+            {"kind":"text","depth":0,"id":"title","text":"Hello \"you\""},
             {"kind":"button","depth":0,"id":"and","text":"Terms"}
         ]"#,
     )
@@ -309,6 +310,12 @@ fn quoted_values_keep_the_word_and_operators() {
         ("text~\"5 > 3\" and kind=text", &["sum"]),
         ("text~Terms and kind!=text", &["and"]),
         ("text=\"Terms\" and kind=button", &["and"]),
+        (r#"text=Hello "you""#, &["title"]),
+        (r#"text="Hello "you"""#, &["title"]),
+        (r#"id=title and text!=Hello "you""#, &[]),
+        (r#"text~"Terms"""#, &[]),
+        (r#"text=Terms""#, &[]),
+        (r#"text="Terms"#, &[]),
     ] {
         let answer = Value::Record(find(rows, selector, 2000).unwrap());
         let ids: Vec<_> = answer
