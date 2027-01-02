@@ -636,8 +636,12 @@ fn a_wheel_turn_rebounds_a_stretched_glide_at_the_rate_of_its_row_and_none_witho
 #[test]
 fn a_touch_stops_a_glide_where_it_is() {
     let mut host = list(200);
+    let handle = find::<PageHandle>(host.id).unwrap();
+    let running = || handle.lock().unwrap().as_ref().unwrap().page.running_glide();
+    assert!(running().is_none());
     host.flick(-60.);
     assert!(host.glide().is_some());
+    assert!(running().is_some());
     for _ in 0..6 {
         host.advance();
     }
@@ -645,6 +649,7 @@ fn a_touch_stops_a_glide_where_it_is() {
     host.now += FRAME / 2.;
     host.wheel(0., MAY_BEGIN);
     assert!(host.glide().is_none());
+    assert!(running().is_none());
     assert_eq!(host.offset(), plan(&values).offset(host.now));
     let caught = host.offset();
     for _ in 0..30 {

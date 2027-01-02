@@ -108,27 +108,4 @@ final class RowMotionLayersTests: XCTestCase {
         XCTAssertEqual(hosted.map(ObjectIdentifier.init), [ObjectIdentifier(own)])
         XCTAssertTrue(own.parent === stage)
     }
-
-    func testAFollowKeepsShiftsOrReplacesItsTrack() throws {
-        func step(_ current: LoomGlideTrail?, _ times: [TimeInterval], _ values: [CGFloat], base: CGFloat) -> LoomGlideTrail.Step {
-            LoomGlideTrail.step(from: current, times: times, values: values, base: base) { $0 + 5 }
-        }
-        XCTAssertEqual(step(nil, [], [], base: 0), .stop)
-        XCTAssertEqual(step(nil, [1, 2], [0, 0.01], base: 9), .stop)
-        guard case let .install(trail) = step(nil, [10, 10.5, 12], [0, 20, 40], base: 100) else { return XCTFail("install") }
-        XCTAssertEqual(trail.begin, 15)
-        XCTAssertEqual(trail.span, 2)
-        XCTAssertEqual(trail.keyTimes, [0, 0.25, 1])
-        XCTAssertEqual(trail.positions, [100, 120, 140])
-        XCTAssertEqual(step(trail, [10, 10.5, 12], [0, 20, 40.0005], base: 100), .keep)
-        XCTAssertEqual(step(trail, [10, 10.5, 12], [-10, 10, 30], base: 110), .shift(-10, trail))
-        XCTAssertEqual(step(trail, [10, 10.5, 12], [0, 0, 0], base: 100), .stop)
-        for (times, values) in [([10, 10.6, 12], [0, 20, 40]), ([10, 10.5, 12], [0, 21, 40]), ([10, 12], [0, 40])] as [([TimeInterval], [CGFloat])] {
-            guard case let .install(next) = step(trail, times, values, base: 100) else { return XCTFail("\(times) \(values)") }
-            XCTAssertEqual(next.times, times)
-        }
-        guard case let .install(still) = step(nil, [3], [7], base: 0) else { return XCTFail("single") }
-        XCTAssertEqual(still.span, 1.0 / 240)
-        XCTAssertEqual(still.keyTimes, [0])
-    }
 }

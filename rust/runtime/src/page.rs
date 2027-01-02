@@ -1671,7 +1671,8 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn running_glide(&self) -> Option<crate::identity::InstanceId> {
-        self.interaction.as_ref()?.controls.running_glide()
+        self.native.as_ref().and_then(|scroll| scroll.running_glide())
+            .or_else(|| self.interaction.as_ref()?.controls.running_glide())
     }
 
     pub fn flies_past(&self, instance: Option<u32>, now: f64) -> bool {

@@ -490,10 +490,12 @@ pub struct NativeScroll {
 }
 
 impl NativeScroll {
+    pub(crate) fn running_glide(&self) -> Option<InstanceId> {
+        self.glide.as_ref().map(|g| g.scroll)
+    }
+
     fn moving(&self) -> Option<InstanceId> {
-        self.glide
-            .as_ref()
-            .map(|g| g.scroll)
+        self.running_glide()
             .or(self.pending.map(|p| p.0))
             .or(self.trackpad.as_ref().map(|t| t.scroll))
     }
