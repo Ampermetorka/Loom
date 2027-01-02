@@ -1238,6 +1238,7 @@ mod field_menu;
 mod inner_menus;
 mod page_clock;
 mod page_rules;
+mod rest_wheel;
 mod row_keeps;
 mod row_wheel;
 

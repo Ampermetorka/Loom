@@ -1,4 +1,4 @@
-use super::{super::{pinch, touch}, Input, Page, Point, input::{LINE, PHASE_CANCELLED, PHASE_CHANGED, PHASE_ENDED, PHASE_NONE, point, touched}};
+use super::{super::{pinch, touch, window}, Input, Page, Point, input::{LINE, PHASE_CANCELLED, PHASE_CHANGED, PHASE_ENDED, PHASE_NONE, point, touched}};
 use loom_bridge::{Roll, commands::control};
 
 const PHASES: [i64; 4] = [1, PHASE_CHANGED, PHASE_ENDED, PHASE_CANCELLED];
@@ -163,7 +163,7 @@ impl Page {
             let [x, y] = point(at);
             let [phase, momentum] = phases.map(Input::Int);
             vec![
-                vec![Input::Int(control::HOST_RESTS), Input::Bool(false)],
+                vec![Input::Int(control::HOST_RESTS), Input::Bool(window::ends_scroll_at_rest())],
                 vec![Input::Int(control::WHEEL), x, y, dx, dy, phase, momentum, Input::Bool(is_precise), Input::Int(0), Input::Bool(true)],
             ]
         });

@@ -116,6 +116,10 @@ thread_local! {
     #[cfg(test)]
     static GLIDES_AFTER_LIFT: Cell<Option<bool>> = const { Cell::new(None) };
     #[cfg(test)]
+    static MOVES: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+    #[cfg(test)]
+    static ENDS_SCROLL_AT_REST: Cell<Option<bool>> = const { Cell::new(None) };
+    #[cfg(test)]
     static TEST_TIME: Cell<Option<f64>> = const { Cell::new(None) };
     #[cfg(test)]
     static TEST_COVERED: Cell<Option<Pixels>> = const { Cell::new(None) };
@@ -257,6 +261,11 @@ pub(super) fn take_asked() -> Vec<String> {
 #[cfg(test)]
 pub(super) fn set_test_left(left: bool) {
     LEFT.set(left);
+}
+
+#[cfg(test)]
+pub(super) fn asked_wake() -> Option<f64> {
+    PENDING.with_borrow(|p| p.wake)
 }
 
 #[cfg(test)]
@@ -1553,6 +1562,8 @@ pub fn forget() {
     #[cfg(test)]
     GLIDES_AFTER_LIFT.set(None);
     #[cfg(test)]
+    ENDS_SCROLL_AT_REST.set(None);
+    #[cfg(test)]
     KEYBOARD_REQUESTS.set(0);
     GLIDE_GENERATION.set(GLIDE_GENERATION.get().wrapping_add(1));
     WAKE_AT.set(None);
@@ -2254,6 +2265,19 @@ fn glides_after_lift() -> bool {
     cfg!(target_os = "linux")
 }
 
+pub(super) fn ends_scroll_at_rest() -> bool {
+    #[cfg(test)]
+    if let Some(enabled) = ENDS_SCROLL_AT_REST.get() {
+        return enabled;
+    }
+    !cfg!(target_os = "linux")
+}
+
+#[cfg(test)]
+pub(super) fn end_scroll_at_rest(enabled: bool) {
+    ENDS_SCROLL_AT_REST.set(Some(enabled));
+}
+
 pub(super) fn stop_fling(keeping_samples: bool) -> bool {
     let interrupted = contact::flight::stop_trackpad();
     let Some(at) = TRACKPAD_FLING.with_borrow_mut(|fling| fling.stop(keeping_samples)) else {
@@ -2896,7 +2920,14 @@ pub(super) fn ask_full_screen(wanted: Option<bool>) {
 }
 
 pub(super) fn ask_move(clicks: u32) {
+    #[cfg(test)]
+    MOVES.with_borrow_mut(|moves| moves.push(clicks));
     PENDING.with_borrow_mut(|p| p.moves = Some(clicks));
+}
+
+#[cfg(test)]
+pub(super) fn moves_asked() -> Vec<u32> {
+    MOVES.take()
 }
 
 pub(super) fn ask_background_drag() {

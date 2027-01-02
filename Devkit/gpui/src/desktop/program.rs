@@ -34,7 +34,7 @@ use std::{
 const ROUNDS: usize = 8;
 const MOST_CALLS: usize = 4096;
 const SHORTEST: f64 = 0.001;
-const UNSEEN_STEP: f64 = 0.021;
+const UNSEEN_STEP: f64 = 1. / 60.;
 const TOGGLED: u32 = 2;
 
 fn full_screen(args: &[Input<'_>]) -> Option<u32> {
@@ -447,7 +447,14 @@ impl Page {
         self.leave_lost_drag(&mut told);
         told.iter().for_each(Self::changed);
         self.close_left(&slots);
+        self.end_unseen_scrolls(&shown);
         shown
+    }
+
+    fn end_unseen_scrolls(&self, shown: &[(String, Self)]) {
+        let is_unseen = |held: &&Embedded| !shown.iter().any(|(_, page)| page.0.id == held.page.0.id);
+        let unseen: Vec<_> = self.0.inner.borrow().iter().filter(is_unseen).flat_map(|held| held.page.tree()).collect();
+        unseen.iter().for_each(Self::end_sweep);
     }
 
     fn close_left(&self, slots: &[Slot]) {

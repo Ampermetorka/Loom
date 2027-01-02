@@ -30,6 +30,7 @@ pub(super) const PHASE_ENDED: i64 = 8;
 pub(super) const PHASE_CANCELLED: i64 = 16;
 
 const CONSUMED: u8 = 1;
+const REST: f64 = 0.25;
 const COPIED: u8 = 2;
 const RETURNED: u8 = 16;
 const HOVER_CHANGED: u8 = 1;
@@ -130,6 +131,9 @@ pub(super) struct Hands {
     sweeps: Cell<bool>,
     begins: Cell<bool>,
     is_swept: Cell<bool>,
+    is_finger: Cell<bool>,
+    resting: Cell<Option<([f64; 2], u64)>>,
+    rests: Cell<u64>,
     looked: Cell<Option<[u64; 2]>>,
     editor: Cell<Option<Editor>>,
     pub(super) selected: Cell<[u32; 2]>,
@@ -466,7 +470,7 @@ impl Page {
     }
 
     fn turn(&self, at: [f64; 2], modifiers: u32, rows: &[Input<'_>]) -> bool {
-        let rests = [Input::List(&[Input::Int(control::HOST_BOUNCES), Input::Bool(true)]), Input::List(&[Input::Int(control::HOST_RESTS), Input::Bool(false)])];
+        let rests = [Input::List(&[Input::Int(control::HOST_BOUNCES), Input::Bool(true)]), Input::List(&[Input::Int(control::HOST_RESTS), Input::Bool(window::ends_scroll_at_rest())])];
         let reply = self.give(at, flags(modifiers), None, &[&rests[..], rows].concat());
         let is_consumed = reply.is_some_and(|reply| reply[4] & CONSUMED != 0);
         self.0.hands.turns.set(is_consumed);
@@ -541,6 +545,12 @@ impl Page {
         }
     }
 
+    pub(super) fn end_sweep(&self) {
+        if self.0.hands.sweeps.get() {
+            self.wheel([0.; 2], [0.; 2], true, [PHASE_CANCELLED, PHASE_NONE], 0);
+        }
+    }
+
     pub(super) fn cancel_rolling(&self) {
         self.0.holder.borrow_mut().stop_rolling();
         let inner = self.0.inner.borrow().iter().map(|held| held.page.clone()).collect::<Vec<_>>();
@@ -550,6 +560,7 @@ impl Page {
     }
 
     pub(super) fn scroll(&self, at: [f64; 2], by: [f64; 2], is_precise: bool, modifiers: u32) {
+        self.await_rest(at, is_precise);
         if self.has_popup() {
             self.over_popup(at, |page, at| page.scroll(at, by, is_precise, modifiers));
         } else if !self.shows_menu() && !self.host_takes_wheel(Turn::First, at, by, is_precise, modifiers) {
@@ -577,13 +588,36 @@ impl Page {
         self.roll(Roll::Momentum, at, by, [PHASE_NONE, momentum], None, 0)
     }
 
-    fn begin_sweep(&self, is_started: bool) {
+    fn await_rest(&self, at: [f64; 2], is_precise: bool) {
+        let hands = &self.0.hands;
+        hands.resting.set(None);
+        if self.0.is_inner || !is_precise || hands.is_finger.get() || !window::ends_scroll_at_rest() {
+            return;
+        }
+        let rest = hands.rests.get() + 1;
+        hands.rests.set(rest);
+        hands.resting.set(Some((at, rest)));
+        self.after(REST, move |page| {
+            if page.0.hands.resting.get().is_some_and(|(_, awaited)| awaited == rest) {
+                page.end_scroll([0.; 2]);
+            }
+        });
+    }
+
+    fn end_scroll(&self, velocity: [f64; 2]) -> bool {
+        self.0.hands.resting.set(None);
+        !self.is_looking() && (self.host_takes_wheel(Turn::Ended, [0.; 2], velocity, true, 0) || self.lift(velocity))
+    }
+
+    fn begin_sweep(&self, is_started: bool, is_finger: bool) {
+        self.0.hands.resting.set(None);
+        self.0.hands.is_finger.set(is_finger);
         self.0.hands.begins.set(is_started);
         self.0.hands.is_swept.set(is_started);
     }
 
     fn lift(&self, velocity: [f64; 2]) -> bool {
-        self.begin_sweep(false);
+        self.begin_sweep(false, false);
         if let Some(page) = self.menu_under() {
             return page.lift(velocity);
         }
@@ -616,6 +650,9 @@ impl Page {
 
     pub(super) fn pointer(&self, kind: u32, at: [f64; 2], button: u32, clicks: u32, modifiers: u32) {
         let hands = &self.0.hands;
+        if kind == 0 && hands.resting.get().is_some_and(|(rested, _)| rested != at) {
+            self.end_scroll([0.; 2]);
+        }
         if matches!(kind, 1 | 2) || kind == 0 && hands.pointer.get() != Some(at) {
             hands.keyed.set(None);
         }
@@ -1112,7 +1149,10 @@ extern "C" fn mouse(kind: u32, x: f32, y: f32, button: u32, clicks: u32, modifie
         };
         let was_looking = page.is_looking();
         let Some(at) = page.lead_pointer(told, [x.into(), y.into()], button) else { return };
-        let drags = told == 1 && button == 0 && super::super::wm::is_bare(super::super::panes::current()) && page.is_background(at);
+        let id = super::super::panes::current();
+        let is_bare = super::super::wm::is_bare(id);
+        let on_ground = told == 1 && button == 0 && (is_bare || super::super::place::covers_title_bar(id)) && page.is_background(at);
+        let drags = on_ground && is_bare;
         let is_taken = page.host_takes_pointer(told, at, button, clicks, modifiers);
         if told == 1 && button == 2 {
             page.0.hands.took_press.set(is_taken || page.has_popup() || page.shows_menu());
@@ -1126,6 +1166,9 @@ extern "C" fn mouse(kind: u32, x: f32, y: f32, button: u32, clicks: u32, modifie
         }
         if drags && !page.is_looking() {
             window::ask_background_drag();
+        } else if on_ground && !page.is_looking() {
+            page.pointer(2, at, button, clicks, modifiers);
+            window::ask_move(clicks);
         }
     }
     if kind == SHOWN_PRESS && let Some(page) = running() {
@@ -1153,7 +1196,7 @@ extern "C" fn glide(x: f32, y: f32, dx: f32, dy: f32) -> bool {
 }
 
 extern "C" fn lift(x: f64, y: f64, _: window::LoomScrollState) -> bool {
-    touched().is_some_and(|page| !page.is_looking() && (page.host_takes_wheel(Turn::Ended, [0.; 2], [x, y], true, 0) || page.lift([x, y])))
+    touched().is_some_and(|page| page.end_scroll([x, y]))
 }
 
 extern "C" fn scrolls_for_press(x: f32, y: f32) -> bool {
@@ -1163,12 +1206,12 @@ extern "C" fn scrolls_for_press(x: f32, y: f32) -> bool {
     })
 }
 
-extern "C" fn reset_scroll(is_started: bool, _: bool, _: window::LoomScrollState) {
+extern "C" fn reset_scroll(is_started: bool, is_finger: bool, _: window::LoomScrollState) {
     if let Some(page) = touched() {
         if !page.host_takes_wheel(Turn::Cancelled, [0.; 2], [0.; 2], true, 0) {
             page.cancel_rolling();
         }
-        page.begin_sweep(is_started);
+        page.begin_sweep(is_started, is_finger);
     }
 }
 
