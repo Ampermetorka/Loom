@@ -124,23 +124,16 @@ fn retain_consumers(mut ids: Cow<'_, [usize]>, mut keep: impl FnMut(usize) -> bo
         ids.to_mut().retain(|&id| keep(id));
         return ids;
     };
-    let mut kept = 0..0;
-    for (i, &id) in slice.iter().enumerate() {
-        if !keep(id) {
-            continue;
-        }
-        if kept.is_empty() {
-            kept.start = i;
-        } else if kept.end != i {
-            let mut out = Vec::with_capacity(kept.len() + slice.len() - i);
-            out.extend_from_slice(&slice[kept]);
-            out.push(id);
-            out.extend(slice[i + 1..].iter().copied().filter(|&id| keep(id)));
-            return Cow::Owned(out);
-        }
-        kept.end = i + 1;
-    }
-    Cow::Borrowed(&slice[kept])
+    let mut rest = slice.iter().copied();
+    let Some(first) = rest.position(&mut keep) else { return Cow::Borrowed(&[]) };
+    let Some(more) = rest.position(|id| !keep(id)) else { return Cow::Borrowed(&slice[first..]) };
+    let run = &slice[first..=first + more];
+    let Some(next) = rest.find(|&id| keep(id)) else { return Cow::Borrowed(run) };
+    let mut out = Vec::with_capacity(run.len() + 1 + rest.len());
+    out.extend_from_slice(run);
+    out.push(next);
+    out.extend(rest.filter(|&id| keep(id)));
+    Cow::Owned(out)
 }
 
 impl Turn<'_, '_> {
