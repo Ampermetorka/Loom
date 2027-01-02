@@ -356,3 +356,30 @@ fn sticky_rows_and_height_hints_follow_separated_snapshot_edits() {
         update(&items, &[0, 1, 48, 51, 81], 43);
     }
 }
+
+#[test]
+fn scattered_insertions_stop_at_the_collection_limit() {
+    use loom_runtime::values::COLLECTION_LIMIT;
+    assert_eq!(COLLECTION_LIMIT, 100_000);
+    let row = |id: i64| [("h", Input::Int(20 + id.abs() % 7)), ("id", Input::Int(id))];
+    let items: Vec<_> = (1..=COLLECTION_LIMIT as i64 - 2).map(row).collect();
+    let mut expected: Vec<_> = items.iter().map(|r| Input::Record(r)).collect();
+    let mut view = list(r#"
+        state rows = []
+        ScrollView {
+            List(spacing: 0) {
+                for row in rows key row.id { Text(row.id).frame(height: row.h) }.rowHeight(row.h)
+            }
+        }
+    "#, &expected);
+    let extra = [0, -1, -2, -3].map(row);
+    let ops: Vec<_> = extra.iter().zip(0..).map(|(r, i)| ListOp::Insert {
+        at: 10 + i * 3,
+        record: Input::Record(r),
+    }).collect();
+    view.edit(&ops);
+    expected.insert(10, Input::Record(&extra[0]));
+    expected.insert(13, Input::Record(&extra[1]));
+    assert_eq!(view.0.page.session().lazy_rows(view.list()).unwrap().0 as usize, COLLECTION_LIMIT);
+    view.holds(&expected);
+}
