@@ -1,6 +1,6 @@
-use super::{super::{access, door::lead_to_page, field, text::private, window}, Call, Embedded, Input, Own, input::Reader, Page, Program, RUNNING, View, hooks, panels, system::System};
+use super::{super::{access, door::lead_to_page, field::{self, Edit, LoomHostRect}, text::private, window}, Call, Embedded, Input, Own, input::{COMMAND, CONTROL, OPTION, PASTE, PLATFORM, Reader}, Page, Program, RUNNING, View, hooks, panels, system::System, waiting::Waiting};
 use loom_render::word_dust::HostedWord;
-use std::{cell::RefCell, collections::HashMap};
+use std::{cell::{Cell, RefCell}, collections::HashMap};
 
 thread_local! {
     static INVITED: RefCell<HashMap<u32, Page>> = RefCell::default();
@@ -9,6 +9,54 @@ thread_local! {
 const DESCRIBE: u8 = 1;
 const ACT: u8 = 2;
 const NOTICE: u8 = 3;
+const GATHER: u8 = 4;
+const OFFER: u8 = 5;
+const PLACE: u8 = 6;
+const INDEX: u8 = 7;
+
+const POINTER: u8 = 0;
+const WHEEL: u8 = 1;
+const KEY: u8 = 2;
+const RELEASE: u8 = 3;
+const TEXT: u8 = 4;
+const MOVES_TEXT: u8 = 5;
+const PAGE_TYPES: u8 = 6;
+
+const FIELD_IS_FOCUSED: u8 = 16;
+const FIELD_HOLDS_TEXT: u8 = 32;
+
+const HAS_VIEWS: u8 = 1;
+const IS_SHIELDED: u8 = 2;
+const WAITS: u8 = 4;
+const OPENED: u8 = 8;
+
+const TAKEN: u8 = 1;
+const KEEPS: u8 = 2;
+const TYPES: u8 = 4;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Turn {
+    First,
+    Left,
+    Ended,
+    Cancelled,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum KeyTurn {
+    First,
+    Second,
+    Modifiers,
+}
+
+#[derive(Default)]
+pub(super) struct Host {
+    keeps: Cell<bool>,
+    types: Cell<bool>,
+    scrolls: Cell<bool>,
+    offered: RefCell<Vec<String>>,
+    pub(super) waiting: Waiting,
+}
 
 const PASSES_THROUGH: u8 = 1;
 const READ_BY_HOST: u8 = 2;
@@ -104,6 +152,7 @@ pub fn enter(window: u32) {
 
 pub fn leave() {
     if RUNNING.with_borrow(|page| page.as_ref().is_some_and(|page| page.0.is_guest)) {
+        field::forget_host();
         swap(&mut None);
     }
 }
@@ -121,6 +170,7 @@ impl Page {
         let page = Self::new((id, slots), view, own, true);
         page.look_as_told();
         page.with(|page| page.set_keeps_tooltip(true));
+        page.with(|page| page.set_heeds_focus_calls(true));
         Some(page)
     }
 
@@ -131,18 +181,25 @@ impl Page {
     }
 
     pub(super) fn is_stirred(&self) -> bool {
-        self.0.is_guest && (self.0.has_views.get() || !self.0.inner.borrow().is_empty()) && self.0.gathered.get() != Some(self.stirred())
+        let holds = || self.0.has_views.get() || !self.0.inner.borrow().is_empty();
+        self.0.is_guest && (loom_bridge::stirs(self.0.id) != self.0.stirs.get() || holds() && self.0.gathered.get() != Some(self.stirred()))
     }
 
     pub(super) fn gather(&self) {
-        if !self.0.is_guest || self.0.gathered.get() == Some(self.stirred()) {
+        let stirs = loom_bridge::stirs(self.0.id);
+        let was_stirred = self.0.stirs.replace(stirs) != stirs || !self.0.is_inner && window::follows_link();
+        if !self.0.is_guest || !was_stirred && self.0.gathered.get() == Some(self.stirred()) {
+            self.follow_host_editor();
             return;
         }
-        if self.0.has_views.get() || !self.0.inner.borrow().is_empty() || !loom_bridge::inner_slots(self.0.id).is_empty() {
+        if was_stirred || self.0.gathered.get().is_none() || self.0.has_views.get() || !self.0.inner.borrow().is_empty() || !loom_bridge::inner_slots(self.0.id).is_empty() {
             let drawn = self.revision();
-            if let Some(answer) = loom_bridge::ask_children(self.0.id, Vec::new()) {
-                self.take_children(Reader(&answer));
-            }
+            let view = self.0.view.get();
+            let told = [view.size[0], view.size[1], view.scale, view.now].map(f64::to_le_bytes).concat();
+            let answer = loom_bridge::ask_children(self.0.id, [&[GATHER][..], &told].concat());
+            let is_open = answer.and_then(|answer| self.take_children(Reader(&answer)));
+            self.0.is_shielded.set(is_open != Some(true));
+            self.follow_host_editor();
             if self.revision() != drawn {
                 self.render();
             }
@@ -169,11 +226,162 @@ impl Page {
         told.and_then(|text| String::from_utf8(text).ok()).unwrap_or_default()
     }
 
+    fn ask_host(&self, kind: u8, told: &[u8]) -> bool {
+        let host = &self.0.host;
+        (self.0.has_views.get() || host.keeps.get() || host.types.get()) && self.ask_app(kind, told)
+    }
+
+    fn ask_app(&self, kind: u8, told: &[u8]) -> bool {
+        let host = &self.0.host;
+        if !self.is_led() {
+            return false;
+        }
+        let answer = loom_bridge::ask_children(self.0.id, [&[OFFER, kind], told].concat());
+        let flags = match answer.as_deref() {
+            Some(&[flags @ 0..=7]) => flags,
+            _ => 0,
+        };
+        host.keeps.set(flags & KEEPS != 0);
+        host.types.set(flags & TYPES != 0);
+        self.follow_host_editor();
+        flags & TAKEN != 0
+    }
+
+    fn follow_host_editor(&self) {
+        if self.is_led() && field::host_began() {
+            self.rest();
+            self.hand_keys();
+            field::leave_to_host();
+        }
+    }
+
+    pub(super) fn tell_typing(&self, page: u64, editor: Option<[i64; 2]>) {
+        if editor.is_some() {
+            field::host_began();
+        }
+        self.ask_app(PAGE_TYPES, &[&page.to_le_bytes()[..], &editor.map_or(Vec::new(), |editor| editor.map(i64::to_le_bytes).concat())].concat());
+    }
+
+    pub(super) fn host_place(&self, session: u32, start: u32, end: u32) -> Option<LoomHostRect> {
+        let told = [session, start, end].map(u32::to_le_bytes).concat();
+        let answer = loom_bridge::ask_children(self.0.id, [&[PLACE][..], &told].concat()).filter(|_| self.is_led())?;
+        let mut answer = Reader(&answer);
+        let [x, y] = answer.pair()?;
+        let [w, h] = answer.pair()?;
+        Some(LoomHostRect { x: x as f32, y: y as f32, w: w as f32, h: h as f32, found: true })
+    }
+
+    pub(super) fn host_index(&self, session: u32, x: f32, y: f32) -> Option<u32> {
+        let told = [&session.to_le_bytes()[..], &[x, y].map(|side| f64::from(side).to_le_bytes()).concat()].concat();
+        let answer = loom_bridge::ask_children(self.0.id, [&[INDEX][..], &told].concat()).filter(|_| self.is_led())?;
+        Reader(&answer).count()
+    }
+
+    pub(super) fn is_led(&self) -> bool {
+        self.0.is_guest && !self.0.is_inner
+    }
+
+    pub(super) fn host_types(&self) -> bool {
+        self.0.host.types.get() || field::host_writes()
+    }
+
+    pub(super) fn learn(&self) {
+        if self.is_led() && loom_bridge::stirs(self.0.id) != self.0.stirs.get() {
+            self.gather();
+            self.0.gathered.set(None);
+            window::loom_host_redraw();
+        }
+    }
+
+    pub(super) fn host_moves_text(&self) -> bool {
+        self.ask_app(MOVES_TEXT, &[])
+    }
+
+    fn withholds_letters(&self) -> bool {
+        !field::host_writes() && self.tree().iter().any(|page| page.0.hands.editor().is_some() || page.with(|page| page.focused_identity().is_some()) != Some(false))
+    }
+
+    fn notes_offer(&self, name: String) {
+        let mut offered = self.0.host.offered.borrow_mut();
+        if !offered.contains(&name) {
+            offered.push(name);
+        }
+    }
+
+    pub(super) fn host_takes_key(&self, turn: KeyTurn, name: &str, modifiers: u32) -> bool {
+        if !self.is_led() {
+            return false;
+        }
+        let is_written = name.chars().count() == 1 || matches!(name, "space" | "backspace" | "delete");
+        let is_command = modifiers & (CONTROL | COMMAND | PLATFORM) != 0 && modifiers & OPTION == 0;
+        if is_written && !is_command && self.withholds_letters() {
+            return false;
+        }
+        if turn != KeyTurn::Modifiers {
+            self.notes_offer(name.to_owned());
+        }
+        let [is_focused, holds_text] = self.writing();
+        let turn = turn as u8 | if is_focused { FIELD_IS_FOCUSED } else { 0 } | if holds_text { FIELD_HOLDS_TEXT } else { 0 };
+        self.ask_app(KEY, &[&[turn][..], &modifiers.to_le_bytes(), name.as_bytes()].concat())
+    }
+
+    pub(super) fn host_takes_text(&self, edit: &Edit<'_>) -> bool {
+        let is_of_host = field::is_of_host(edit.session);
+        if !self.is_led() || edit.text.is_empty() && !is_of_host || self.withholds_letters() {
+            return false;
+        }
+        if edit.kind != PASTE && !is_of_host {
+            self.notes_offer(edit.text.to_lowercase());
+        }
+        let [(start, end), (from, to)] = [&edit.range, &edit.selected].map(|range| field::ends(range.clone()));
+        let told = [edit.kind, edit.physical, edit.session, start, end, from, to].map(u32::to_le_bytes).concat();
+        self.ask_app(TEXT, &[&told, edit.text.as_bytes()].concat())
+    }
+
+    pub(super) fn host_hears_release(&self, name: &str, physical: u32) {
+        let is_offered = {
+            let mut offered = self.0.host.offered.borrow_mut();
+            let at = offered.iter().position(|offered| offered == name);
+            at.map(|at| offered.swap_remove(at)).is_some()
+        };
+        if is_offered {
+            self.ask_app(RELEASE, &[&physical.to_le_bytes()[..], name.as_bytes()].concat());
+        }
+    }
+
+    pub(super) fn host_takes_pointer(&self, kind: u32, at: [f64; 2], button: u32, clicks: u32, modifiers: u32) -> bool {
+        if !self.0.host.keeps.get() && (self.has_popup() || self.shows_menu()) || button == 3 && field::composes() {
+            return false;
+        }
+        let told = [kind, button, clicks, modifiers].map(u32::to_le_bytes).concat();
+        let is_taken = self.ask_host(POINTER, &[told, at.map(f64::to_le_bytes).concat()].concat());
+        if is_taken && self.0.hands.pointer.get().is_some() && !self.0.hands.is_pressed.get() {
+            self.leave_all(None);
+        }
+        if is_taken && let Some(typist) = self.hand_keys().0 {
+            typist.publish();
+        }
+        is_taken
+    }
+
+    pub(super) fn host_takes_wheel(&self, turn: Turn, at: [f64; 2], by: [f64; 2], is_precise: bool, modifiers: u32) -> bool {
+        let is_end = matches!(turn, Turn::Ended | Turn::Cancelled);
+        if is_end && !self.0.host.scrolls.take() || self.has_popup() || self.shows_menu() {
+            return false;
+        }
+        let told = [&[turn as u8, is_precise.into()][..], &modifiers.to_le_bytes(), &[at, by].concat().into_iter().flat_map(f64::to_le_bytes).collect::<Vec<_>>()].concat();
+        let is_taken = self.ask_host(WHEEL, &told);
+        if !is_end && is_precise {
+            self.0.host.scrolls.set(is_taken);
+        }
+        is_taken
+    }
+
     fn revision(&self) -> Option<u64> {
         self.read(|page| page.session.revision())
     }
 
-    fn take_children(&self, mut answer: Reader<'_>) -> Option<()> {
+    fn take_children(&self, mut answer: Reader<'_>) -> Option<bool> {
         let count = answer.count()?;
         let child = |answer: &mut Reader<'_>| {
             let (slot, id) = (answer.text()?, answer.whole()? as u64);
@@ -181,16 +389,19 @@ impl Page {
             Some((slot, id, kind))
         };
         let children = (0..count).map(|_| child(&mut answer)).collect::<Option<Vec<_>>>()?;
-        let has_views = answer.flag()?;
+        let [flags @ 0..=11] = answer.take()? else { return None };
         let count = answer.count()?;
         let list = (0..count).map(|_| Some((answer.text()?, Plane::read(&mut answer)?))).collect::<Option<Vec<_>>>()?;
-        self.0.has_views.set(has_views);
+        self.0.has_views.set(flags & HAS_VIEWS != 0);
+        if !self.0.is_inner {
+            self.0.host.waiting.follow(flags & WAITS != 0, flags & OPENED != 0, self.0.view.get().now);
+        }
         *self.0.planes.borrow_mut() = Planes { taken: self.0.view.get().now, list };
         self.seat_children(children);
         if !answer.0.is_empty() {
             loom_bridge::take_packet(self.0.id, answer.0);
         }
-        Some(())
+        Some(flags & IS_SHIELDED == 0)
     }
 
     pub(super) fn name_children(&self, inner: &[(String, Self)]) {
@@ -256,7 +467,7 @@ impl Page {
             }
         }
         self.0.inner.replace(held);
-        left.iter().flat_map(|held| held.page.tree()).for_each(|page| page.silence());
+        left.iter().for_each(|held| held.page.leave_the_window());
     }
 
     pub(super) fn keep_private_text(&self) -> bool {

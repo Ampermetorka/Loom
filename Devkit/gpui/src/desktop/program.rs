@@ -8,6 +8,7 @@ mod menu;
 mod picture;
 mod popup;
 mod system;
+mod waiting;
 #[cfg(feature = "capture")]
 mod steps;
 #[cfg(all(test, feature = "capture"))]
@@ -176,6 +177,9 @@ struct Running {
     inner: RefCell<Vec<Embedded>>,
     gathered: Cell<Option<u64>>,
     has_views: Cell<bool>,
+    host: guest::Host,
+    stirs: Cell<u64>,
+    is_shielded: Cell<bool>,
     planes: RefCell<guest::Planes>,
     holder: RefCell<Holder>,
     described: RefCell<access::Described>,
@@ -241,6 +245,8 @@ impl Drop for Shown {
 #[cfg(feature = "capture")]
 pub use steps::Mouse;
 pub(super) use guest::{enter, invite, leave, swap, uninvite};
+#[cfg(all(test, feature = "capture"))]
+pub(super) use input::{index, rect};
 pub(super) use picture::held_picture;
 pub use loom_strings::characters;
 
@@ -304,6 +310,9 @@ impl Page {
             inner: RefCell::default(),
             gathered: Cell::default(),
             has_views: Cell::default(),
+            host: guest::Host::default(),
+            stirs: Cell::default(),
+            is_shielded: Cell::new(is_guest),
             planes: RefCell::default(),
             holder: RefCell::new(Holder::new(id)),
             described: RefCell::default(),
@@ -748,6 +757,7 @@ impl Page {
         self.run_timers(now);
         self.move_clock(now);
         self.run_menu();
+        self.release_typing();
         self.step_look();
         self.render();
         self.gather();
@@ -772,9 +782,12 @@ impl Page {
             program.drawn(self);
         }
         let moves = inner.iter().map(|(_, page)| page).chain([self]).fold(false, |moves, page| page.keep_private_text() || moves);
-        self.0.is_secret.set(self.holds_secret() || inner.iter().any(|(_, page)| page.holds_secret()));
+        let is_secret = |page: &Self| {
+            page.0.is_shielded.get() || page.holds_secret() || page.read(|page| page.display.drawing().is_none_or(|drawing| drawing.guarded)).unwrap_or(true)
+        };
+        self.0.is_secret.set(is_secret(self) || inner.iter().any(|(_, page)| is_secret(page)));
         window::loom_host_shield(self.0.is_secret.get());
-        if view.is_capturing && self.0.is_secret.get() {
+        if (view.is_capturing || window::is_capturing()) && self.0.is_secret.get() {
             return;
         }
         let Some(background) = self.background() else { return };
@@ -791,7 +804,7 @@ impl Page {
         let within = inner.iter().flat_map(|(_, page)| {
             page.0.timers.borrow().iter().map(|timer| timer.at).chain([page.deadline(), page.hold(), page.tip_due()]).collect::<Vec<_>>()
         });
-        let soonest = self.0.timers.borrow().iter().map(|timer| timer.at).chain(within).fold(self.deadline().min(self.hold()).min(self.tip_due()).min(self.show_popup()).min(self.describe()).min(self.show_notice()), f64::min);
+        let soonest = self.0.timers.borrow().iter().map(|timer| timer.at).chain(within).fold(self.deadline().min(self.hold()).min(self.tip_due()).min(self.show_popup()).min(self.describe()).min(self.show_notice()).min(self.0.host.waiting.due()), f64::min);
         let soonest = soonest.min(self.keep_time(now, Some(&inner)));
         if !view.is_capturing {
             window::loom_host_wake((soonest - now).max(0.));
@@ -842,7 +855,7 @@ fn show(page: &Page) {
     page.tell();
 }
 
-fn hooks() -> window::Hooks {
+pub(super) fn hooks() -> window::Hooks {
     window::Hooks { frame, input: Some(input::hooks()) }
 }
 
