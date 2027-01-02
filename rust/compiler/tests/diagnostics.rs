@@ -163,6 +163,7 @@ fn modifier_failures_point_at_the_invalid_argument() {
         ("crossfade(host: true)", "1:21: crossfade takes seconds and hosted:"),
         ("counter(mode: \"b\")", "1:11: counter() has one behaviour; it takes count:, kerned: and reversed:"),
         ("glassGroup(4, 5)", "1:11: glassGroup takes one value, spacing:"),
+        ("scrollPath(at: [0])", "1:11: scrollPath needs offset:, the scroll offset the view is drawn for, and at:, the offsets of its stops"),
         ("aboveNatives(bad: true)", "1:24: aboveNatives takes a condition and inScroll:"),
     ] {
         let diagnostic = compiled(&format!("Text(\"a\").{modifier}")).err().unwrap();

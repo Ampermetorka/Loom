@@ -505,6 +505,28 @@ fn path_tracks_keep_plateau_edges_and_rebase_the_scale() {
 }
 
 #[test]
+fn a_scroll_path_keeps_only_the_edges_of_its_final_rest() {
+    let stops = [0., 0., 0., 1., 1., 2., 0., 2., 1., 1.];
+    let times = [0., 1., 2., 3., 4., 5.];
+    let mut frames = [PathFrame::default(); 6];
+    let run = path_run(&stops, 0., &times, &times, 0., &mut frames).unwrap();
+    let shown: Vec<_> = frames[..run.count].iter().map(|frame| (frame.time, frame.y)).collect();
+    assert_eq!(shown, [(0., 0.), (1., 1.), (2., 2.), (5., 2.)]);
+}
+
+#[test]
+fn a_scroll_path_clamps_its_stops_relative_to_its_drawn_offset() {
+    let stops = [0., 0., 20., 1., 1., 10., 0., 10., 1., 1.];
+    let mut frames = [PathFrame::default(); 2];
+    for (offset, y) in [(-5., 5.), (0., 5.), (4., 1.), (10., -5.), (50., -5.)] {
+        let run = path_run(&stops, 5., &[0., 1.], &[offset; 2], 0., &mut frames).unwrap();
+        assert_eq!(run.count, 2);
+        assert_eq!(frames.map(|frame| frame.y), [y; 2]);
+    }
+    assert_eq!(path_run(&stops, 5., &[0., 1.], &[0.; 2], 5., &mut frames).unwrap().count, 0);
+}
+
+#[test]
 fn a_path_turns_where_the_offset_crosses_a_stop_between_two_frames() {
     let stops = [0., 0., 0., 1., 1., 10., 0., 20., 1., 1.];
     let mut frames = [PathFrame::default(); 4];
