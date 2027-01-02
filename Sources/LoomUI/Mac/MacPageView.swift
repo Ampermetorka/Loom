@@ -646,7 +646,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     }
     package func update(context: LoomUIContext, document: Document?) { if let document, document != session.document { reload(context: context, document: document) } else { update(theme: context) } }
     package func reload(context: LoomUIContext, document: Document) {
-        let interrupted = landing?.reply
+        let interrupted = landing
         guard let next = try? Page("reload", Destination { [self] page, _, values, _ in
             try replace(document, on: page, context: context, values: values, images: deliveredImages); try page.attach(session)
         }, session.carriedSlots(), .init(), nil) else { return }
@@ -1059,30 +1059,25 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         didSet { if scrollElasticity != oldValue { sendElasticity() } }
     }
     private func sendElasticity() { session.pointer([.int(23), .bool(scrollElasticity != .none)], window: .zero, flags: 0, time: Date().timeIntervalSince1970) }
-    private var onPageScroll: ((any LoomScrollMetrics) -> Void)?, shownScroll: CGPoint?
-    package func followPageScroll(_ report: @escaping (any LoomScrollMetrics) -> Void) { (onPageScroll, shownScroll) = (report, pageScroll?.scrollOffset) }
-    private(set) var landing: (goal: CGFloat?, reply: (Bool) -> Void)?
+    private var onPageScroll: ((any LoomScrollMetrics) -> Void)?
+    package func followPageScroll(_ report: @escaping (any LoomScrollMetrics) -> Void) {
+        _ = session.handle?.observe([.string("scrollView"), .null, .null])
+        onPageScroll = report
+    }
+    private(set) var landing: ((Bool) -> Void)?
     func awaitScroll(_ reply: ((Bool) -> Void)?) {
         let replaced = landing
-        landing = reply.map { (nil, $0) }
-        replaced?.reply(false)
+        landing = reply
+        replaced?(false)
     }
     private(set) var scrollFollowers = LoomThemeListeners()
     private func reportScroll() {
         scrollFollowers.notify()
-        guard onPageScroll != nil || landing != nil, page?.closed == false, let scroll = LoomPageScroll(session.handle) else { return }
-        defer { land(scroll) }
-        guard let onPageScroll, scroll.scrollOffset != shownScroll else { return }
-        let moved = shownScroll != nil
-        shownScroll = scroll.scrollOffset
-        if moved { onPageScroll(scroll) }
-    }
-
-    private func land(_ scroll: LoomPageScroll) {
-        guard let landing else { return }
-        if let goal = scroll.goal { self.landing?.goal = goal; return }
-        self.landing = nil
-        landing.reply(landing.goal.map { abs($0 - scroll.scrollOffset.y) < 0.5 } ?? true)
+        guard onPageScroll != nil || landing != nil, isLive, let scroll = LoomPageScroll(session.handle, report: .bool(landing != nil)) else { return }
+        let finished = scroll.flags & 2 != 0 ? landing : nil
+        if finished != nil { landing = nil }
+        if scroll.flags & 1 != 0 { onPageScroll?(scroll) }
+        finished?(scroll.flags & 4 != 0)
     }
 
     private var hostFlags: Int {

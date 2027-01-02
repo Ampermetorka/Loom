@@ -541,7 +541,67 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         return Some(vec![u8::from(moves), u8::from(jumped)]);
     }
     if let [Input::Text("scrollFlight"), Input::Int(owner), Input::List(jump)] = *request {
-        return super::navigation::fly(id, &mut live.page, loom_runtime::identity::InstanceId(owner as u64), jump);
+        let motion = super::navigation::fly(id, &mut live.page, loom_runtime::identity::InstanceId(owner as u64), jump)?;
+        live.awaited_scroll = None;
+        return Some(motion);
+    }
+    if let [Input::Text("scrollFlight"), Input::Null, target, Input::Bool(glides)] = *request {
+        let at = live.page.scroll_instance(None)?;
+        let snap = live.page.snapshot().ok()?;
+        let owner = snap.session.instances().get(at as usize)?.identity;
+        let element = snap.layout.element(at as usize)?;
+        let rest = snap.layout.scroll_goal(element).or_else(|| Some(live.page.scroll_landing(owner)?.0))
+            .unwrap_or_else(|| snap.layout.layout.tree.offset(element).y);
+        live.page.scroll_by_key(owner, number(target)? - rest, glides)?;
+        live.awaited_scroll = None;
+        return Some(Vec::new());
+    }
+    if let [Input::Text("scrollFlight"), Input::Text(name), ref action @ ..] = *request {
+        let at = if name.is_empty() { live.page.scroll_instance(None)? } else { live.page.named_instance(name)? };
+        let snap = live.page.snapshot().ok()?;
+        let tree = &snap.layout.layout.tree;
+        let element = snap.layout.element(at as usize)?;
+        if !matches!(tree.n(element).kind, Kind::Scroll | Kind::HScroll) { return None }
+        let owner = snap.session.instances().get(at as usize)?.identity;
+        match *action {
+            [Input::List(jump @ [target, duration, _, _, row]), Input::Bool(visible), Input::Bool(reduced)] => {
+                let result = if visible && !reduced && number(*duration)? > 0. {
+                    super::navigation::fly(id, &mut live.page, owner, jump)?
+                } else {
+                    match *row {
+                        Input::Null => {
+                            let request = crate::scroll::request(name, 2, "", number(*target)?, false, f64::NAN)?;
+                            live.page.interrupt_scroll(owner, false)?;
+                            live.page.release_row(name);
+                            live.page.request_scroll_after(request, None);
+                        }
+                        Input::List([key, offset]) if tree.n(element).kind == Kind::Scroll => {
+                            let offset = number(*offset)?;
+                            live.page.interrupt_scroll(owner, false)?;
+                            live.page.hold_row(Some(at), Some(*key), offset, true).ok()?;
+                        }
+                        _ => return None,
+                    }
+                    vec![2]
+                };
+                live.awaited_scroll = None;
+                return Some(result);
+            }
+            [Input::Bool(keyed)] => live.page.interrupt_scroll(owner, keyed)?,
+            [y, limit] if !name.is_empty() => {
+                let y = number(y).filter(|y| y.is_finite())?;
+                let limit = number(limit)?;
+                if tree.content(element).height <= tree.n(element).frame.height { return None }
+                let (top, bottom) = tree.scroll(element).map_or((0., 0.), |s| (s.inset_top, s.inset_bottom));
+                let frame = named_rect(live, name, false, Some(None), false, reason)?;
+                let (top, bottom) = (frame.y + top, frame.y + frame.height - bottom);
+                let past = y - y.max(top.min(bottom)).min(top.max(bottom));
+                if past == 0. { return None }
+                live.page.scroll_by_key(owner, past.max(-limit).min(limit), false)?;
+            }
+            _ => return None,
+        }
+        return Some(Vec::new());
     }
     if let [Input::Text("scrollFlight"), Input::Int(owner), ref rest @ ..] = *request {
         let id = loom_runtime::identity::InstanceId(owner as u64);
@@ -2242,11 +2302,26 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             page.hold_for_host(id, number(time)?).ok()?;
             w.byte(1)?;
         }
-        [Input::Text("movedByReveal"), Input::Int(scroll)] => {
-            w.byte(page.moved_by_reveal(loom_runtime::identity::InstanceId(scroll as u64)).into())?;
+        [Input::Text("movedByReveal"), scroll] => {
+            let id = match scroll {
+                Input::Int(scroll) => loom_runtime::identity::InstanceId(scroll as u64),
+                Input::Null => page.session().instances().get(page.scroll_instance(None)? as usize)?.identity,
+                _ => return None,
+            };
+            w.byte(page.moved_by_reveal(id).into())?;
         }
-        [Input::Text("keepOffset"), Input::Int(scroll)] => {
-            page.keep_offset(loom_runtime::identity::InstanceId(scroll as u64));
+        [Input::Text("keepOffset"), scroll] => {
+            let id = match scroll {
+                Input::Int(scroll) => loom_runtime::identity::InstanceId(scroll as u64),
+                Input::Text(name) => {
+                    let at = if name.is_empty() { page.scroll_instance(None)? } else { page.named_instance(name)? };
+                    let item = page.session().instances().get(at as usize)?;
+                    if !matches!(Kind::from_code(item.kind)?, Kind::Scroll | Kind::HScroll) { return None }
+                    item.identity
+                }
+                _ => return None,
+            };
+            page.keep_offset(id);
             w.byte(1)?;
         }
         [Input::Text("structuralAnimation"), duration] => {
@@ -3217,7 +3292,8 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.u32(at)?;
             w.floats(&[frame.x, frame.y, frame.width, frame.height, origin])?;
         }
-        [Input::Text("scrollView"), name] => {
+        [Input::Text("scrollView"), name, ref mode @ ..] => {
+            if matches!(mode, [Input::Null]) { live.reported_scroll = None; }
             let at = match name {
                 Input::Null => page.scroll_instance(None)?,
                 Input::Text(name) => page.named_instance(name)?,
@@ -3230,10 +3306,35 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let (offset, content, size) = (tree.offset(e), tree.content(e), tree.n(e).frame);
             let [top, bottom, lead] = tree.scroll(e).map_or([0.; 3], |s| [s.inset_top, s.inset_bottom, s.lead]);
             let id = snapshot.session.instances().get(at as usize)?.identity;
+            if matches!(mode, [Input::Null]) {
+                live.reported_scroll = Some(offset);
+                return Some(Vec::new());
+            }
+            let goal = snapshot.layout.scroll_goal(e).or_else(|| Some(page.scroll_landing(id)?.0));
+            match mode {
+                [] => {}
+                [Input::Text("motion")] => {
+                    w.byte(u8::from(goal.is_some() || page.running_glide() == Some(id)))?;
+                }
+                [Input::Bool(waiting)] => {
+                    let moved = live.reported_scroll.replace(offset).is_some_and(|old| old != offset);
+                    let mut flags = u8::from(moved);
+                    if *waiting {
+                        if let Some(y) = goal {
+                            live.awaited_scroll = Some(y);
+                        } else {
+                            let landed = live.awaited_scroll.take().is_none_or(|y| (y - offset.y).abs() < 0.5);
+                            flags |= if landed { 6 } else { 2 };
+                        }
+                    }
+                    if flags == 0 { return Some(Vec::new()); }
+                    w.byte(flags)?;
+                }
+                _ => return None,
+            }
             w.u64(id.0)?;
             w.floats(&[offset.x, offset.y, content.width, content.height, size.width, size.height, top, bottom, lead])?;
-            let goal = snapshot.layout.scroll_goal(e);
-            if let Some(goal) = goal.or_else(|| Some(page.scroll_landing(id)?.0)) { w.floats(&[goal])?; }
+            if let Some(goal) = goal { w.floats(&[goal])?; }
         }
         [Input::Text("heldRow"), target, slide] => {
             let at = match target {
@@ -6606,6 +6707,41 @@ fn a_row_under_the_top_inset_is_found_at_a_point_but_is_not_listed_as_seen() {
     assert_eq!(at(110.), []);
     assert_eq!(at(27.), [(1, 25.)]);
     assert_eq!(at(10.), [(0, 5.)]);
+    assert!(crate::free(id));
+}
+
+#[test]
+fn scroll_reports_skip_resting_frames_and_distinguish_interruption_from_landing() {
+    use super::{Output, motion_tests, step};
+    use Input::{Bool, Int, Null, Text};
+    let id = motion_tests::test_page(r#"ScrollView { Rect().frame(width: 420, height: 2400) }.id("feed")"#);
+    let report = |waiting| query(id, &[Text("scrollView"), Null, Bool(waiting)]).unwrap();
+    let advance = || assert_eq!(step(id, Some(&motion_tests::packet(None, None)), Output::Advance).state, crate::DONE);
+    let flight = |y, animated| query(id, &[Text("scrollFlight"), Null, Int(y), Bool(animated)]).unwrap();
+    query(id, &[Text("scrollView"), Null, Null]).unwrap();
+    assert!(report(false).is_empty());
+    flight(120, false);
+    advance();
+    let landed = report(true);
+    assert_eq!(landed[0], 7);
+    assert_eq!(f64::from_le_bytes(landed[17..25].try_into().unwrap()), 120.);
+    assert!(report(false).is_empty());
+    flight(400, true);
+    advance();
+    assert!(report(true).first().is_none_or(|flags| flags & 2 == 0));
+    query(id, &[Text("scrollFlight"), Text("feed"), Bool(false)]).unwrap();
+    assert_eq!(report(true)[0] & 6, 2);
+    let jump = |duration, visible, reduced| query(id, &[
+        Text("scrollFlight"), Text("feed"), Input::List(&[Int(240), duration, Int(1), Null, Null]), Bool(visible), Bool(reduced)
+    ]).unwrap();
+    assert_eq!(jump(Int(1), true, false), [1]);
+    assert_eq!(jump(Int(0), true, false), [2]);
+    advance();
+    let now = report(false);
+    assert_eq!(f64::from_le_bytes(now[17..25].try_into().unwrap()), 240.);
+    assert_eq!(jump(Int(1), true, true), [2]);
+    assert_eq!(jump(Int(1), false, false), [2]);
+    assert!(query(id, &[Text("scrollFlight"), Text("missing"), Bool(false)]).is_none());
     assert!(crate::free(id));
 }
 
