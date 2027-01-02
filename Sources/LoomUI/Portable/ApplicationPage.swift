@@ -39,13 +39,15 @@ extension LoomUIContext {
         nativeControls.isEmpty && makeNativeControl == nil && measureNativeControl == nil
     }
 
-    func permitsSandbox(_ id: DocumentID, trust: LoomTrust) -> Bool {
-        if id == "widget" { return isWidgetHost(trust: trust) }
+    func permitsSandbox(_ id: DocumentID, document: Document, trust: LoomTrust, assets: Bool = false) -> Bool {
+        if id == "widget" { return !assets && isWidgetHost(trust: trust) }
         guard trust == .user, let sandboxHost, id == sandboxHost.rawValue,
               maximumElements <= LoomRuntimeLimits.elements, !usesFrameTimers, virtualizesLists,
               nativeControls.isEmpty, makeNativeControl == nil, measureNativeControl == nil else { return false }
         switch sandboxHost {
-        case .miniApp: return pageRules == nil && theme.images == nil
+        case .miniApp: return !assets && pageRules == nil && theme.images == nil
+        case .studioPreview, .studioOverlay:
+            return pageRules == (sandboxHost == .studioOverlay ? "overlay" : nil) && !document.uses(.physics, .game, .scene3d)
         }
     }
 }
@@ -151,7 +153,7 @@ public extension LoomView {
             var base = context
             try base.bind(page, document: document, trust: trust)
             #if os(macOS) && !LOOM_PORTABLE
-            let allowed = trust == .app || (base.permitsSandbox(id, trust: trust) && mediaVersion == nil)
+            let allowed = trust == .app || (base.permitsSandbox(id, document: document, trust: trust) && mediaVersion == nil)
             if base.platform.directPage == id, !allowed { throw PageFailure(.refused, .open) }
             if allowed, LoomMacPageView.self is Host.Type, base.platform.opensDirectly(id: id) {
                 let view = LoomMacPageView(page: page, document: document, context: base.applying(environment), values: values, frame: frame,
@@ -375,7 +377,7 @@ public final class LoomApplicationPage: PageEvents {
         (self.id, requests, base) = (id ?? "embedded", events, context)
         #if os(macOS) && !LOOM_PORTABLE
         if mountsPlatformView, context.platform.opensDirectly(id: self.id),
-           trust == .app || (context.permitsSandbox(self.id, trust: trust) && images == nil && models == nil &&
+           trust == .app || (context.permitsSandbox(self.id, document: document, trust: trust, assets: images != nil || models != nil) &&
                              media == nil && layers == nil && mediaMeasure == nil && hostTextRegistry == nil) {
             let destination = Destination { [self] page, _, values, _ in
                 if requests != nil { try base.bind(page, document: document, trust: trust) }

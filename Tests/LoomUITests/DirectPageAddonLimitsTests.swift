@@ -114,6 +114,42 @@ final class DirectPageAddonLimitsTests: LoomUITestCase {
         XCTAssertNotNil(limited.platformView.limitExceeded)
     }
 
+    func testStudioPreviewKeepsOverlayRulesAndExcludesGames() throws {
+        let doc = try LoomCompiler.compile("Text(\"preview\")", trust: .user)
+        let game = try LoomCompiler.compile("Physics { Circle().body(.dynamic) }", trust: .user)
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.platform.directPage = nil
+        context.sandboxHost = .studioPreview
+        func preview(_ id: String, _ document: Document) -> LoomApplicationPage {
+            LoomApplicationPage(id: id, document: document, context: context, initialState: [:],
+                                frame: CGRect(x: 0, y: 0, width: 200, height: 80), trust: .user)
+        }
+        let page = preview("studio.preview", doc)
+        let direct = try XCTUnwrap(page.platformView as? LoomMacPageView)
+        XCTAssertEqual(direct.session.trust, .user)
+        XCTAssertNotNil(preview("studio.preview", game).view)
+        XCTAssertNotNil(preview("studio.preview.other", doc).view)
+        XCTAssertNotNil(preview("addon", doc).view)
+        XCTAssertNotNil(preview("game", doc).view)
+        context.maximumElements = 128
+        let large = try LoomCompiler.compile(#"state items = range(70)\#nHStack { for i in items key i { Text("\(i)") } }"#, trust: .user)
+        for trust in [LoomTrust.user, .app] {
+            let limited = LoomApplicationPage(id: "studio.preview", document: large, context: context, initialState: [:],
+                                              frame: CGRect(x: 0, y: 0, width: 390, height: 44), trust: trust)
+            limited.platformView.updateNow()
+            XCTAssertNotNil(limited.platformView.limitExceeded)
+        }
+        context.sandboxHost = .studioOverlay
+        XCTAssertNotNil(preview("studio.preview.overlay", doc).view)
+        context.pageRules = "overlay"
+        XCTAssertNil(preview("studio.preview.overlay", doc).view)
+        var refused = false
+        page.onFailure = { refused = $0.reason == .refused }
+        page.reload(context: context, document: try LoomCompiler.compile("Text(\"mixed\")", trust: .user))
+        XCTAssertTrue(refused)
+        XCTAssertEqual(direct.session.document, doc)
+    }
+
     func testAppOnlyMeasuresUpdatesWhileObserved() throws {
         let view = try openPage("state count = 0\nText(count)", trust: .app)
         XCTAssertEqual(view.metrics.lastLayout, 0)
