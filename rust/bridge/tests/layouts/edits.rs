@@ -547,3 +547,36 @@ ScrollView { List(spacing: 0) {
     }
     assert_eq!(glitches.len(), 18);
 }
+
+#[test]
+fn list_ops_only_reevaluate_the_badge_and_muted_bindings() {
+    let rows = list((0..20).map(|i| record([
+        ("id", Value::string(&format!("r{i}"))),
+        ("title", Value::string(&format!("Title {i}"))),
+        ("date", Value::string(&format!("12:0{}", i % 10))),
+        ("preview", Value::string(&format!("Preview {i}"))),
+        ("sender", Value::string(&format!("Sender {i}"))),
+        ("badge", "1".into()),
+        ("muted", false.into()),
+        ("extra1", "a".into()),
+        ("extra2", "b".into()),
+        ("extra3", "c".into()),
+    ])));
+    let source = include_str!("../../../../Tests/Fixtures/list-ops-local-field.loom");
+    let opening = Opening { trust: loom_runtime::model::Trust::Untrusted, size: [400., 600.], ..CHAT };
+    let mut view = View::new(source, &[("rows", rows)], opening);
+    let patch = |view: &mut View, name, value| {
+        let op = ListOp::Patch { key: loom_runtime::session::Input::Text("r0"), fields: &[(name, value)], at: Some(0) };
+        assert!(view.page.with_session(|s| s.apply_list_ops(loom_runtime::model::SlotId(0), None, &[op])).unwrap());
+    };
+    let before = view.session().evaluations();
+    patch(&mut view, "badge", loom_runtime::session::Input::Text("42"));
+    assert!(view.session().evaluations() - before <= 3);
+    view.tap("r0");
+    assert_eq!(view.value("tapped"), "42".into());
+    let before = view.session().evaluations();
+    patch(&mut view, "muted", loom_runtime::session::Input::Bool(true));
+    assert!(view.session().evaluations() - before <= 5);
+    view.layout();
+    assert_eq!(view.value_of("r0", PropKey::Opacity), Some(0.5.into()));
+}
