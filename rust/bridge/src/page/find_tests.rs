@@ -1305,6 +1305,33 @@ extern "C" fn finds(host: u64, kind: u32, request: u64, length: usize) {
 }
 
 #[test]
+fn changing_a_short_article_restarts_the_hosts_completed_search() {
+    let source = r#"
+state items = [1]
+ScrollView { List(spacing: 0) { for i in items key i {
+    Text("row \(i) Needle").frame(height: 32)
+} } }
+"#;
+    let opened = bridge::open_hosted(Some(&test_document(source)), 2, Some(&host::tests::opening()), host::Asker::new(1, finds));
+    let page = TestPage(opened.id);
+    let next = || {
+        let mut reply = page.ask("findNext", &[Int(4)]).unwrap();
+        (reply.bytes(1)[0], reply.count())
+    };
+    page.ask("findText", &[word("needle"), List(Vec::new()), Bool(false)]).unwrap();
+    assert_eq!(next(), (1, 1));
+    for count in [3, 1, 2] {
+        page.set(0, List((1..=count).map(Int).collect()));
+        assert_eq!(next().0, 0);
+        let mut result = next();
+        while result.0 == 0 { result = next(); }
+        assert_eq!(result, (1, count as usize));
+        page.set(0, List((1..=count).map(Int).collect()));
+        assert_eq!(next(), result);
+    }
+}
+
+#[test]
 fn the_page_finds_reveals_and_marks_a_text_itself() {
     let opened = bridge::open_hosted(Some(&test_document(ROWS)), 2, Some(&host::tests::opening()), host::Asker::new(1, finds));
     let page = TestPage(opened.id);
