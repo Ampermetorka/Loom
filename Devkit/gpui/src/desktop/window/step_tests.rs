@@ -2870,6 +2870,13 @@ extern "C" fn draw_page(_: f32, _: f32, scale: f32, time: f64) {
     assert!(loom_host_page_place(page, 200., 100., scale, x, y, zoom, opacity.into(), false, back, c"".into(), 0., 0., 0, 0, 0).success);
 }
 
+extern "C" fn draw_only_page(_: f32, _: f32, scale: f32, _: f64) {
+    STAGED.set(STAGED.get() + 1);
+    let Some((page, _)) = SPINS.get() else { return };
+    loom_host_page_begin();
+    assert!(loom_host_page_place(page, 120., 90., scale, 0., 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0).success);
+}
+
 fn scroll_page(page: u64, scale: f64, time: f64, distance: i64) {
     let list = |count: u32| [vec![6], count.to_le_bytes().to_vec()].concat();
     let int = |value: i64| [vec![3], value.to_le_bytes().to_vec()].concat();
@@ -4401,6 +4408,35 @@ fn a_spinner_of_a_rust_page_turns_and_the_page_is_built_once() {
     let after = stand.0.painted();
     assert_eq!((after.0 - before.0, ADVANCED.get() - built), (0, 0));
     assert!((10..=11).contains(&(after.1 - before.1)), "painted {} times", after.1 - before.1);
+}
+
+#[test]
+fn a_frame_the_host_asked_for_is_not_taken_by_a_rust_pace() {
+    let _guard = exclusive();
+    let options = loom_compiler::Options {
+        trust: loom_compiler::Trust::App, prelude: None, libraries: &loom_compiler::libraries::Libraries::standard(),
+        resolver: None, source_id: None, lints: false, pixels: false,
+    };
+    let document = loom_compiler::compile(r##"Rect().fill("#ff0000").frame(width: 200, height: 100)"##, &options).unwrap().document.encoded().unwrap();
+    let config = super::tests::page_config(2., 0, &[]);
+    let page = loom_bridge::loom_page_open(document.as_ptr(), document.len(), 2, config.as_ptr(), config.len());
+    assert_eq!(page.state, 0);
+    SPINS.set(Some((page.id, PAGE)));
+    let mut stand = PageStand(Stand::of(draw_only_page, 2.));
+    let mut drawn = stand.0.painted().0;
+    let asks: [(&str, fn(), u32); 3] = [
+        ("redraw", || loom_host_redraw(), 1),
+        ("wake", || loom_host_wake(0.), 1),
+        ("pace alone", || {}, 0),
+    ];
+    for (step, (name, ask, host)) in (1..).zip(asks) {
+        ask();
+        super::pace_window(1. / 60., false);
+        stand.0.cx.update_window(stand.0.window, |_, window, cx| settle(window, cx)).unwrap();
+        stand.0.pass(moment(step * 2));
+        assert_eq!(stand.0.painted().0 - drawn, host, "{name}");
+        drawn = stand.0.painted().0;
+    }
 }
 
 #[test]

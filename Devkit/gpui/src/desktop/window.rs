@@ -141,6 +141,7 @@ thread_local! {
     static TURN_AT: Cell<Option<f64>> = const { Cell::new(None) };
     static PACED: Cell<Option<f64>> = const { Cell::new(None) };
     static PACED_WAIT: Cell<bool> = const { Cell::new(false) };
+    static HOST_DUE: Cell<bool> = const { Cell::new(false) };
     static LINKED: Cell<Option<f64>> = const { Cell::new(None) };
     static FOLLOWS_LINK: Cell<bool> = const { Cell::new(false) };
     static FOLLOWING: Cell<bool> = const { Cell::new(false) };
@@ -223,6 +224,7 @@ pub struct Kept {
     turn_at: Option<f64>,
     paced: Option<f64>,
     paced_wait: bool,
+    host_due: bool,
     linked: Option<f64>,
     following: bool,
     awaited: Option<Instant>,
@@ -356,6 +358,7 @@ pub fn swap(kept: &mut Kept) {
     kept.turn_at = TURN_AT.replace(kept.turn_at);
     kept.paced = PACED.replace(kept.paced);
     kept.paced_wait = PACED_WAIT.replace(kept.paced_wait);
+    kept.host_due = HOST_DUE.replace(kept.host_due);
     kept.linked = LINKED.replace(kept.linked);
     kept.following = FOLLOWING.replace(kept.following);
     kept.awaited = AWAITED.replace(kept.awaited);
@@ -453,7 +456,7 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
             #[cfg(feature = "desktop")]
             let pure_scroll = scroll_only && !PENDING.with_borrow(|p| p.feedback || p.updates && !p.scroll_only);
             #[cfg(feature = "desktop")]
-            if (prepared.is_some() || pure_scroll || pace.is_some() && !pace_wait) && !retry && !had_redraw && !access::is_active()
+            if (prepared.is_some() || pure_scroll || pace.is_some() && !pace_wait) && !HOST_DUE.get() && !retry && !had_redraw && !access::is_active()
                 && !pace_wait && link.is_none_or(|due| due > time && LINK_TASK.with_borrow(|task| task.as_ref().is_some_and(|t| !t.is_ready())))
                 && !PENDING.with_borrow(|p| p.redraw || p.redraw_alone) {
                 let surface = stage::runtime_render::Surface { width: w, height: h, scale: window.scale_factor(), effects: glass::loom_glass_supported() };
@@ -469,6 +472,7 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
                     stage::begin(viewport, window.scale_factor());
                 }
             }
+            HOST_DUE.set(false);
             let is_link_new = PENDING.with_borrow(|p| p.link.is_some_and(f64::is_finite));
             FOLLOWS_LINK.set(LINKED.take().is_some() || is_link_new);
             LINK_TASK.take();
@@ -1577,6 +1581,7 @@ pub fn forget() {
     TURN_AT.set(None);
     PACED.set(None);
     PACED_WAIT.set(false);
+    HOST_DUE.set(false);
     LINKED.set(None);
     FOLLOWING.set(false);
     AWAITED.set(None);
@@ -1811,6 +1816,10 @@ pub fn settle(window: &mut Window, cx: &mut App) {
         NEXT.set(Some(next));
     }
     let urgent = pending.redraw || pending.redraw_alone;
+    let woken_now = pending.wake.is_some_and(|wait| wait <= 0.02);
+    if urgent || woken_now || pending.feedback || pending.updates && !pending.scroll_only {
+        HOST_DUE.set(true);
+    }
     if (urgent || pending.feedback || pending.updates) && surface::request_redraw() {
         let scroll_only = !urgent && !pending.feedback && pending.updates && pending.scroll_only
             && (!STAGING.get() || STAGED_SCROLL_ONLY.get());
@@ -1867,6 +1876,7 @@ pub fn settle(window: &mut Window, cx: &mut App) {
             panes::enter(window);
             if WAKE_AT.get().is_none_or(|(kept, _)| kept != due) { return; }
             WAKE_AT.set(None);
+            HOST_DUE.set(true);
             if surface::request_redraw() {
                 frame_log::asked(Why::Wake);
                 request_frame(window, cx);
