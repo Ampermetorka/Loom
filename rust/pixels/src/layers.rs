@@ -322,7 +322,7 @@ impl Canvas {
         } else {
             Vec::new()
         };
-        let across_f32: Vec<f32> = if gradient.spread == Spread::Conic && by_parts {
+        let across_f32: Vec<f32> = if matches!(gradient.spread, Spread::Conic | Spread::Radial) && by_parts {
             across.iter().map(|&x| x as f32).collect()
         } else {
             Vec::new()
@@ -383,17 +383,18 @@ impl Canvas {
                         );
                     }
                     Spread::Radial => {
-                        if safe_across && down.abs() < 1e100 {
-                            let down_sq = down * down;
-                            over_table(out, value, &table, precomputed, all_opaque, Some(lut), |at| {
-                                let a = row_across[at];
-                                step((a * a + down_sq).sqrt())
-                            });
-                        } else {
-                            over_table(out, value, &table, precomputed, all_opaque, Some(lut), |at| {
-                                step(row_across[at].hypot(down))
-                            });
-                        }
+                        crate::canvas::over_table_radial(
+                            out,
+                            value,
+                            &table,
+                            precomputed,
+                            all_opaque,
+                            Some(lut),
+                            &across_f32[base..base + out.len()],
+                            row_across,
+                            down,
+                            safe_across,
+                        );
                     }
                     Spread::Conic => {
                         let turn_turns = (turn * (1.0 / (2.0 * PI))).rem_euclid(1.0) as f32;
