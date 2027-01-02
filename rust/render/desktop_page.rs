@@ -1273,6 +1273,7 @@ impl Split {
 
 #[derive(Default)]
 pub(crate) struct DesktopPages {
+    inline: Option<Box<Self>>,
     detached_text: desktop_text::PictureTexts,
     shielded: bool,
     failures: std::collections::HashMap<u64, (Option<Change>, Error, u32)>,
@@ -1291,6 +1292,14 @@ pub(crate) struct DesktopPages {
 }
 
 impl DesktopPages {
+    pub(crate) fn swap_inline(&mut self, pages: &mut Self) {
+        if let Some(inline) = self.inline.as_deref_mut() {
+            std::mem::swap(inline, pages);
+        } else if !pages.pages.is_empty() {
+            self.inline = Some(Box::new(std::mem::take(pages)));
+        }
+    }
+
     pub(crate) fn confirm_shield(&mut self, shielded: bool) {
         if self.shielded != shielded {
             self.forget_protected();
@@ -1304,7 +1313,7 @@ impl DesktopPages {
         self.pages.retain(|(_, _, page)| {
             page.root.unprotected.is_some() && page.children.iter().all(|child| child.2.unprotected.is_some())
         });
-        self.pages.len() != count
+        self.inline.as_mut().is_some_and(|pages| pages.forget_protected()) || self.pages.len() != count
     }
 
     #[cfg(test)]
@@ -1352,6 +1361,7 @@ impl DesktopPages {
     }
 
     pub(crate) fn frame(&mut self) {
+        if let Some(inline) = &mut self.inline { inline.frame(); }
         self.detached_text.retire();
         self.attempts = 0;
         self.placed = 0;
@@ -2961,6 +2971,69 @@ mod tests {
             READY.take();
             media::loom_image_close(id);
             assert_eq!(events, [MediaEvent::Loaded { frames: 4 }, MediaEvent::Ended { frame: 3 }]);
+        }
+
+        #[cfg(feature = "capture")]
+        #[test]
+        fn hosted_emoji_paints_its_first_frame() {
+            use crate::desktop::{media::frame_pictures::*, window};
+            use stage::soft::panel::{finish_texture, loom_panel_begin};
+            use super::super::super::loom_host_page_inline_media;
+            thread_local! {
+                static CHILD: Cell<u64> = const { Cell::new(0) };
+                static ASK: Cell<LoomFrameAsk> = Cell::default();
+                static GREEN: Cell<bool> = const { Cell::new(false) };
+            }
+            fn place(handle: u64) -> bool {
+                window::loom_host_page_begin();
+                let width = if handle == CHILD.get() { 120. } else { 200. };
+                window::loom_host_page_place(handle, width, 100., 1., 0., 0., 1., 1., false, 0, c"".into(), 0., 0., 0, 0, 0).success
+            }
+            extern "C" fn emoji(_: u64, _: u32, _: u32, _: u32, _: char_p::Raw, _: f64, _: f64, _: f64, _: f64, _: bool) {
+                loom_panel_begin(120., 100.);
+                place(CHILD.get());
+                let mut key = [0; 16];
+                let ask = loom_frames_take_ask(key.as_mut_slice().into());
+                if ask.kind != 0 { ASK.set(ask); }
+                GREEN.set(finish_texture(1.).is_some_and(|(_, _, pixels)| pixels.chunks_exact(4).any(|p| p == [0, 255, 0, 255])));
+            }
+            let _guard = exclusive();
+            crate::desktop::text::tests::install_bundled();
+            let source = r#"component TintedMedia(name, ink = "text", tint = nil) { Media(name).color(ink).tint(tint) }
+                ZStack { TintedMedia(name: "frames:k:still").frame(width: 22, height: 20) }.fillWidth().fillHeight()"#;
+            let draw = |child: &Hosted| {
+                CHILD.set(child.0);
+                let options = loom_compiler::Options {
+                    trust: loom_compiler::Trust::App, prelude: None, libraries: &loom_compiler::libraries::Libraries::standard(),
+                    resolver: None, source_id: None, lints: false, pixels: false,
+                };
+                let text = r#"Text(spans: [["emoji": "inline:k:loop", "text": "x"]]).font(size: 18)"#;
+                let bytes = loom_compiler::compile(text, &options).unwrap().document.encoded().unwrap();
+                let config = window::tests::text_page_config(1., 4096 | 512, "x", &[(0, 200., 16., 18.)]);
+                let host = Hosted(loom_bridge::loom_page_open(bytes.as_ptr(), bytes.len(), 2, config.as_ptr(), config.len()).id);
+                assert_ne!(host.0, 0);
+                stage::begin(stage::rect(0., 0., 200., 100.), 1.);
+                loom_host_page_inline_media(Some(emoji));
+                let placed = place(host.0);
+                loom_host_page_inline_media(None);
+                stage::end();
+                assert!(placed);
+                GREEN.take()
+            };
+            let other = owner();
+            begin(other, true);
+            show(other, 1, "frames:k:still", 16, 16, true);
+            end(other);
+            answer_two_frames();
+            let child = Hosted::open(source);
+            assert!(!draw(&child));
+            let ask = ASK.take();
+            assert_eq!(ask.kind, 2);
+            let pixels = [0, 255, 0, 255].repeat((ask.width * ask.height * ask.count) as usize);
+            let delivered = loom_frames_deliver(ask, ask.width * 4, pixels.as_slice().into());
+            close(other);
+            assert!(draw(&child), "delivered: {delivered}");
+            assert!(draw(&Hosted::open(source)));
         }
 
         #[test]

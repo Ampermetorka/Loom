@@ -703,12 +703,14 @@ fn show_rust_page(
     let mut page = RUST_PAGE.take();
     let _child = crate::desktop::media::named_pictures::ChildImages::enter(0);
     page.confirm_shield(protected_surface());
+    RUST_PAGE.with_borrow_mut(|nested| page.swap_inline(nested));
     let shown = draw(&mut page).map_err(|error| page.failed(handle, error)).ok().map(|is_seen| {
         let pace = if !is_seen { None } else if page.plays() { Some(1. / 60.) } else {
             page.release().filter(|_| !contact::moving()).into_iter().chain(page.next_frame()).reduce(f64::min).map(|wait| wait + EARLY)
         };
         (page.is_guarded(), pace, if is_seen { page.wait(handle, STAGED_AT.get()) } else { f64::INFINITY })
     });
+    RUST_PAGE.with_borrow_mut(|nested| page.swap_inline(nested));
     RUST_PAGE.set(page);
     let Some((guarded, pace, wait)) = shown else {
         note_rust_page_shield(true);
