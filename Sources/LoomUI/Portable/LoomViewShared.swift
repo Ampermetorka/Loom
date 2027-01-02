@@ -168,13 +168,13 @@ public extension LoomView {
         interactionView(id: id, capturesSnapshot: true)
     }
 
-    func nativeView(id: String) -> LoomPlatformView? { pageElement(id: id).flatMap(nativeView(for:)) }
+    func nativeView(id: String) -> LoomPlatformView? { element(id: id).flatMap(nativeView(for:)) }
 
     @discardableResult
-    func releaseNative(id: String) -> LoomPlatformView? { pageElement(id: id).flatMap(releaseNative(for:)) }
+    func releaseNative(id: String) -> LoomPlatformView? { element(id: id).flatMap(releaseNative(for:)) }
 
     @discardableResult
-    func releaseNativeControl(id: String) -> LoomNativeControl? { pageElement(id: id).flatMap(releaseNativeControl(for:)) }
+    func releaseNativeControl(id: String) -> LoomNativeControl? { element(id: id).flatMap(releaseNativeControl(for:)) }
 
     func renderedImage(ofElement id: String, scale: CGFloat) -> (image: LoomPixelImage, frame: CGRect)? {
         prepareRenderedImage()
