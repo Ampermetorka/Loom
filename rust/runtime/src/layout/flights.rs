@@ -806,7 +806,11 @@ impl<H: TextHost> Mover<'_, '_, H> {
             }
             let Some(e) = page.live(target) else { continue };
             let to_row = matches!(request.aim, Aim::Centered(_) | Aim::Minimal { .. });
-            let goal = self.goal(page, if to_row { page.nearest(e, false).unwrap_or(e) } else { e })?;
+            let goal = if !request.animated && matches!(request.aim, Aim::By(_)) && page.layout.tree.n(e).kind == Kind::HScroll {
+                None
+            } else {
+                self.goal(page, if to_row { page.nearest(e, false).unwrap_or(e) } else { e })?
+            };
             let found = page.destination(request.aim, e, goal);
             let start = self.moment.now;
             let light = |page: &mut PageLayout, delay: f64| {

@@ -871,6 +871,31 @@ fn a_revealed_row_starts_the_gap_under_the_top_inset() {
 }
 
 #[test]
+fn a_manual_step_on_the_folder_strip_starts_where_the_tabs_are_drawn() {
+    for animated in [true, false] {
+        let mut view = Pointer::sized(r#"
+            ScrollView(.horizontal) {
+                HStack(spacing: 0) { for i in range(10) { Rect().frame(width: 80, height: 36) } }
+            }.frame(width: 180, height: 36).id("folderStrip")
+        "#, 180., 36.);
+        let request = |aim, animated| ScrollRequest { id: "folderStrip".into(), aim, animated, duration: None };
+        view.page.request_scroll(request(Aim::Offset(400.), true));
+        view.step(&[], &[]);
+        view.surface.now += 0.06;
+        view.step(&[], &[]);
+        let shown = view.offset("folderStrip").x;
+        assert!(shown > 20. && shown < 380., "{shown}");
+        view.page.request_scroll(request(Aim::By(-20.), animated));
+        view.step(&[], &[]);
+        let expected = if animated { 380. } else { shown - 20. };
+        if !animated { assert_eq!(view.offset("folderStrip").x, expected); }
+        view.surface.now += 1.;
+        view.step(&[], &[]);
+        assert_eq!(view.offset("folderStrip").x, expected);
+    }
+}
+
+#[test]
 fn far_rows_are_let_go_except_the_nearest_ones_with_a_scrolled_strip() {
     for moves_strips in [false, true] {
         let mut view = Pointer::sized(r#"
