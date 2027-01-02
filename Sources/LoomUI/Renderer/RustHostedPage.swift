@@ -68,7 +68,6 @@ final class RustHostedPage: ElementBodies, HostTextCache {
     private(set) var listsMoved = false, scrollGeneration = 0, scrolls: [LoomRustScroll] = [], surface: Surface?
     private var marked: (way: [Value]?, others: Int?) = (nil, nil), markedText: HostedText?, rowCounts: [ObjectIdentifier: Int] = [:]
     private(set) var raisedScrolls: [Int] = []
-    private var drawsPlanes = false
     private(set) var scrolling = false
     private(set) var turnedList: LoomRustPlace?
     var holdsLists: Bool { (hasRow || !isAwake) && !scrolls.isEmpty }
@@ -121,13 +120,13 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         let screen = runtime.delegate as? Screen
         let refreshPins = screen?.painter.rowPins?.beginFrame() == true
         let next = Appearance(theme: theme, isDark: palette.isDark, locale: runtime.environment?.localized("Language.Name") ?? "")
-        let opens = next != appearance, spoken = (runtime.delegate as? Screen)?.hostingView?.accessibilityRowID
+        let opens = next != appearance, spoken = screen?.hostingView?.accessibilityRowID
         if spoken != surface?.spoken || opens && spoken != nil,
            runtime.handle?.observe([.string("keepSpokenRow"), .string(spoken ?? "")]) == nil { return false }
         let namesToSend = opens || names?.version != sentTextVersion ? names?.list : nil
         sentTextVersion = names?.version
         let fields = Value.list([.double(Double(type.textFieldInset)), .bool(type.alignsTextFieldsByWritingDirection), .bool(type.secrets.isEmpty)])
-        let nextSurface = Surface(size: size, scale: scale, flags: flags, resources: runtime.layoutRevision &+ type.imageRevision, below: (runtime.delegate as? Screen)?.painter.below ?? 0, fields: [
+        let nextSurface = Surface(size: size, scale: scale, flags: flags, resources: runtime.layoutRevision &+ type.imageRevision, below: screen?.painter.below ?? 0, fields: [
             insets.map { .double(Double($0.top)) } ?? .null, insets.map { .double(Double($0.bottom)) } ?? .null, .list([]), fields, pause
         ], indicator: LoomScrollIndicator.pageStyle(dark: palette.isDark), spoken: spoken)
         guard runtime.leasePageRows(runtime.pageResourceLists ?? []) else { return false }
@@ -139,7 +138,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
                 appearance = next
             } else {
                 usesSwipes = runtime.document.uses(.reveal, .onSwipe)
-                if let painter = (runtime.delegate as? Screen)?.painter, !painter.reusesChildren || !painter.reusesRows {
+                if let painter = screen?.painter, !painter.reusesChildren || !painter.reusesRows {
                     _ = handle.observe([.string("listChildren"), .bool(painter.reusesChildren), .bool(painter.reusesRows)])
                 }
                 guard render(nextSurface.values(now, namesToSend), [], theme: (colors, .null)), runtime.handle?.id == generation else { return false }
@@ -377,7 +376,9 @@ final class RustHostedPage: ElementBodies, HostTextCache {
         isAwake = true
         guard let runtime = session else { return layout() }
         if needsPlaces, let view = (runtime.delegate as? Screen)?.hostingView, view.followsScroll {
-            for (element, _) in places(runtime) { view.preservePendingScroll(element) }
+            for scroll in scrolls {
+                if let position = place(scroll, in: runtime) { view.preservePendingScroll(position.element) }
+            }
         }
         if !needsPlaces || runtime.hasPendingChanges && runtime.dirty { layout() }
         else if !framesCurrent {
@@ -385,7 +386,8 @@ final class RustHostedPage: ElementBodies, HostTextCache {
             if !framesCurrent { layout() }
         }
         rowCounts.removeAll(keepingCapacity: true)
-        for (element, place) in places(runtime) {
+        for scroll in scrolls {
+            guard let (element, place) = place(scroll, in: runtime) else { continue }
             rowCounts[ObjectIdentifier(element)] = place.count
             guard needsPlaces else { continue }
             element.rendered = true
@@ -411,7 +413,7 @@ final class RustHostedPage: ElementBodies, HostTextCache {
             return request
         }
         if requests.isEmpty { return true }
-        if !requests.isEmpty, restoring || (runtime.delegate as? Screen)?.painter.scrolled == nil { _ = observe([.string("restoreScroll")]) }
+        if restoring || (runtime.delegate as? Screen)?.painter.scrolled == nil { _ = observe([.string("restoreScroll")]) }
         return step(surface, [], requests)
     }
 
@@ -553,10 +555,9 @@ final class RustHostedPage: ElementBodies, HostTextCache {
             if case let .over(id) = plane { return (id, 1) }
             return plane.host.map { ($0, 0) }
         }.sorted { $0 < $1 }
-        let presented = runtime.handles(painter.presentedElements?() ?? [], observe: observe).map { Value.int($0.id) }
+        let presented = handles(painter.presentedElements?() ?? []).map { Value.int($0.id) }
+        guard !planes.isEmpty || !presented.isEmpty || !raisedScrolls.isEmpty else { return true }
         raisedScrolls = planes.map(\.id) + (presented.isEmpty ? [] : [-1])
-        guard !raisedScrolls.isEmpty || drawsPlanes else { return true }
-        drawsPlanes = !raisedScrolls.isEmpty
         var reply = observe([.string("raiseInScrolls"), .list(planes.flatMap { [.int($0.kind), .int($0.id)] }), .list(presented)])
         guard let changed = reply?.byte() else { return false }
         return changed == 0 || tick()

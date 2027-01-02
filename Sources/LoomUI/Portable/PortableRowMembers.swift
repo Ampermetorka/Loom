@@ -10,10 +10,6 @@ public protocol LoomFocusTargetProvider: AnyObject {
 
 public protocol LoomFocusProvider: LoomNativeTextInput, LoomFocusTargetProvider {}
 
-public struct LoomHostedGlassGroup {
-    public let view: LoomHostView
-}
-
 public enum LoomInterfaceDirection {
     case leftToRight, rightToLeft
 }
@@ -73,7 +69,6 @@ public extension LoomView {
 
     func isGlassGrouped(id: String) -> Bool { element(id: id).map { sequence(first: $0, next: \.parent).contains { $0.style.glassGroup > 0 } } ?? false }
     func hostedGlassView(id: String) -> LoomHostView? { nil }
-    func hostedGlassGroup(id: String) -> LoomHostedGlassGroup? { nil }
     func removeLayerAnimations(id: String) {
         surface.wakeForReading()
         element(id: id).map { surface.finishMotion(of: $0) }

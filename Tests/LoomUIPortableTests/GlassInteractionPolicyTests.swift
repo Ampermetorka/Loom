@@ -14,7 +14,9 @@ final class GlassInteractionPolicyTests: XCTestCase {
         XCTAssertEqual(off.damping, 21.8)
     }
 
-    func testAnUnchangedTransformNeedsNoPressAnimation() {
+    func testOnlyAChangedTransformWithASpringAnimates() {
+        XCTAssertTrue(LoomGlassTouchPolicy.shouldAnimatePress(hasSpring: true, transformsEqual: false))
+        XCTAssertFalse(LoomGlassTouchPolicy.shouldAnimatePress(hasSpring: false, transformsEqual: false))
         XCTAssertFalse(LoomGlassTouchPolicy.shouldAnimatePress(hasSpring: true, transformsEqual: true))
     }
 }
