@@ -18,6 +18,7 @@ final class LettersTests: Loom2DTestCase {
         import p2d
         state settled = 0
         on settle() { settled += 1 }
+        on jump() { p2d.jump("msg") }
         Physics(gravity: [0, 1500]) {
             VStack(alignment: .leading) {
                 Text("\(text)").font(size: 15).color("#000000").padding(h: 12, v: 8)\(modifiers).letters(\(extra)).id("msg")
@@ -58,7 +59,7 @@ final class LettersTests: Loom2DTestCase {
         let v = try view(bubble("Hover me and watch the letters jump"))
         let before = pixels(v)
         let restBodies = try v.solver().bodies
-        _ = v.sceneCall("p2d.jump", [.string("msg")], true)
+        XCTAssertTrue(v.handle("jump"))
         XCTAssertEqual(try v.letters().sets, 1)
         XCTAssertGreaterThan(try v.letters().bodies, 20)
         XCTAssertTrue(try v.solver().running)
@@ -83,7 +84,7 @@ final class LettersTests: Loom2DTestCase {
     func testUnsupportedTextsDoNothing() throws {
         for modifiers in [".markdown(.rich)", ".underline()", ".strikethrough()"] {
             let v = try view(bubble(modifiers == ".markdown(.rich)" ? "secret ||spoiler|| here" : "plain", modifiers: modifiers))
-            _ = v.sceneCall("p2d.jump", [.string("msg")], true)
+            XCTAssertTrue(v.handle("jump"))
             XCTAssertEqual(try v.letters().sets, 0, modifiers)
         }
     }
@@ -93,7 +94,7 @@ final class LettersTests: Loom2DTestCase {
         weak var weakLetters: LoomRustSession?
         try autoreleasepool {
             let v = try view(bubble("Free me"))
-            _ = v.sceneCall("p2d.jump", [.string("msg")], true)
+            XCTAssertTrue(v.handle("jump"))
             XCTAssertEqual(try v.letters().sets, 1)
             weakLetters = v.runtime
             XCTAssertNotNil(weakLetters)
@@ -106,7 +107,7 @@ final class LettersTests: Loom2DTestCase {
     }
 
     func testLettersFlyInAWindow() throws {
-        let source = try String(contentsOfFile: #filePath.replacingOccurrences(of: "Loom2DTests/LettersTests.swift", with: "Fixtures/bubble-letters.loom"), encoding: .utf8)
+        let source = try String(contentsOfFile: #filePath.replacingOccurrences(of: "Loom2DTests/LettersTests.swift", with: "Fixtures/bubble-letters.loom"), encoding: .utf8) + "\non jump() { p2d.jump(\"m2\") }"
         let doc = try LoomCompiler.compile(source)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 380, height: 420), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -114,7 +115,7 @@ final class LettersTests: Loom2DTestCase {
         let v = LoomMacPageView.chrome(doc, context: .init(theme: .light, localize: { $0 }), frame: NSRect(x: 0, y: 0, width: 380, height: 420))
         window.contentView = v
         v.updateNow()
-        _ = v.sceneCall("p2d.jump", [.string("m2")], true)
+        XCTAssertTrue(v.handle("jump"))
         XCTAssertEqual(try v.letters().sets, 1)
         v.updateNow()
         XCTAssertEqual(try v.letters().sets, 1, "a render pass keeps them")

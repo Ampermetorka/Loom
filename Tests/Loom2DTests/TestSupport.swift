@@ -32,9 +32,6 @@ extension LoomMacPageView {
         return (count, Int(steps), try XCTUnwrap(r.byte()) == 1, try XCTUnwrap(r.byte()) == 1)
     }
 
-    func sample(_ id: String, _ key: String) -> Double {
-        sceneCall("p2d.body", [.string(id)], false)?.asRecord?[key]?.asDouble ?? .nan
-    }
     func drawn(_ name: String) throws -> CGRect {
         let item = try XCTUnwrap(attachmentLayers(id: name).first)
         XCTAssertNotNil(item.superlayer)
@@ -44,12 +41,5 @@ extension LoomMacPageView {
     func unposed(_ name: String) throws -> CGRect {
         var reader = try XCTUnwrap(runtime.handle?.observe([.string("bodyLayout"), .string(name)]))
         return try XCTUnwrap(reader.rect())
-    }
-}
-
-extension Value {
-    var asRecord: LoomRecord? {
-        if case let .record(r) = self { return r }
-        return nil
     }
 }

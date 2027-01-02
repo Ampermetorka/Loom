@@ -3,7 +3,7 @@ import AppKit
 @testable import Loom2D
 import LoomCompiler
 import LoomCore
-@testable import LoomUI
+@_spi(LoomTools) @testable import LoomUI
 
 final class PluginTests: Loom2DTestCase {
     func view(_ source: String, size: CGSize = CGSize(width: 400, height: 600)) throws -> LoomMacPageView {
@@ -18,10 +18,10 @@ final class PluginTests: Loom2DTestCase {
         import p2d
         Physics {
             Rect().frame(width: 20, height: 20).body(.dynamic).id("ball")
-            Button("Go") { p2d.burst(100, 100, 20) }
+            Button("Go") { p2d.burst(100, 100, 20) }.id("go")
         }.frame(width: 200, height: 200).id("stage")
         """)
-        _ = v.sceneCall("p2d.burst", [.double(100), .double(100), .double(20)], true)
+        XCTAssertTrue(v.automationTap("go"))
         var confetti = try XCTUnwrap(v.runtime.handle?.observe([.string("confetti"), .string("stage")]))
         XCTAssertEqual(confetti.count(), 20)
         XCTAssertFalse(Mirror(reflecting: v).children.contains { $0.label == "bodies" })
@@ -33,14 +33,16 @@ final class PluginTests: Loom2DTestCase {
         state ticks = 0
         on fixedTick(dt) { ticks += 1 }
         on launch() { p2d.push("ball", 100, 0) }
-        on inspect() { let ball = p2d.body("ball") }
+        state ball = nil
+        on inspect() { ball = p2d.body("ball") }
         Physics(gravity: [0, 0]) {
             Rect().frame(width: 20, height: 20).body(.dynamic, drag: true).id("ball")
         }.frame(width: 200, height: 200)
         """)
         XCTAssertTrue(v.handle("launch"))
         v.updateNow()
-        guard case let .record(body) = v.sceneCall("p2d.body", [.string("ball")], false) else { return XCTFail("missing ball") }
+        XCTAssertTrue(v.handle("inspect"))
+        guard case let .record(body)? = v.runtime.value(of: "ball") else { return XCTFail("missing ball") }
         XCTAssertEqual(try XCTUnwrap(body["vx"]?.asDouble), 100, accuracy: 0.01)
         let before = try v.drawn("ball")
         let start = Date().timeIntervalSince1970

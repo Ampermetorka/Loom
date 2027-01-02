@@ -20,11 +20,15 @@ final class DeformablePhysicsTests: XCTestCase {
         weak var drawing: CALayer?
         try autoreleasepool {
             let view = try makeView("""
+            import p2d
+            state soft = nil
+            on inspect() { soft = p2d.body("soft") }
             Physics { Circle().frame(width: 50, height: 50).body(.soft).id("soft") }.frame(width: 180, height: 120)
             """)
             _ = view.display.advance(to: Date().timeIntervalSince1970 + 1 / 60)
             released = view
-            XCTAssertNotNil(view.sceneCall("p2d.body", [.string("soft")], false)?.asRecord)
+            XCTAssertTrue(view.handle("inspect"))
+            guard case .record? = view.runtime.value(of: "soft") else { return XCTFail("missing soft body") }
             let shape = try XCTUnwrap(view.shapes().first)
             drawing = shape
             XCTAssertNotNil(shape.path)
