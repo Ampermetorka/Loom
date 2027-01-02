@@ -338,13 +338,14 @@ impl<P> FrameStore<P> {
                 let stands = resting.is_some() || ["paused", "manual"].iter().any(|flag| source.has(flag));
                 (resting.unwrap_or(first), is_shown && self.is_active && !holds && !stands && info.frames > 1)
             } else if !is_shown {
-                let elapsed = self.clocks.get(&id).map_or(0., |clock| clock.clock.elapsed(now));
+                let elapsed = self.clocks.get(&id).map_or(0., |clock| clock.clock.elapsed(now.max(clock.at)));
                 let passed = (elapsed * f64::from(info.rate) + 1e-9) as usize;
                 let stands = resting.unwrap_or(match () {
                     _ if is_over(&source, range, info.rate, elapsed) => end_frame(&source, range),
                     _ => first + passed % (range.1 - first + 1) / every * every,
                 });
                 let held = index.filter(|at| pictures.frames.contains_key(at))
+                    .or_else(|| pictures.late(&clip, index, stands, source.repeats()))
                     .or_else(|| self.clocks.contains_key(&id).then_some(pictures.on_screen).flatten().filter(|at| in_clip(*at, info.frames) && pictures.frames.contains_key(at)))
                     .unwrap_or(first);
                 (if pictures.frames.contains_key(&stands) { stands } else { held }, false)
@@ -357,11 +358,12 @@ impl<P> FrameStore<P> {
                 if clock.key != frame.key {
                     clock.key.clone_from(&frame.key);
                 }
+                let at = if is_new_clock { now } else { now.max(clock.at) };
                 let media = match &clock.shown {
-                    Some(media) if clock.at == now && matches!(id, ClockId::Shared(..)) => media.clone(),
+                    Some(media) if clock.at == at && matches!(id, ClockId::Shared(..)) => media.clone(),
                     _ => {
-                        let media = clock.clock.show(&source, timeline, now, self.is_active);
-                        (clock.at, clock.shown) = (now, Some(media.clone()));
+                        let media = clock.clock.show(&source, timeline, at, self.is_active);
+                        (clock.at, clock.shown) = (at, Some(media.clone()));
                         media
                     }
                 };
@@ -372,11 +374,11 @@ impl<P> FrameStore<P> {
                 if retained { kept = clock.clip; }
                 shown.next_event = clock.clip.map(|_| {
                     let next = clock.clock.next_event(&source, range, every, pictures.failed) as f64 - 1e-9;
-                    next / f64::from(info.rate) - clock.clock.elapsed(now)
+                    next / f64::from(info.rate) - clock.clock.elapsed(at)
                 });
                 shown.events = media.events;
                 shown.events.retain(|event| !matches!(event, MediaEvent::Loaded { .. }));
-                let is_done = is_over(&source, range, info.rate, clock.clock.elapsed(now)) || resting.is_some();
+                let is_done = is_over(&source, range, info.rate, clock.clock.elapsed(at)) || resting.is_some();
                 let wanted = match () {
                     _ if holds => first,
                     _ if is_done => media.frame,
@@ -2383,5 +2385,17 @@ mod tests {
         while host.answer() {}
         let back = glimpse(&mut host, 9., &[(1, once, true)]);
         assert_eq!((back[0].0, back[0].1), (Some(3), false));
+    }
+
+    #[test]
+    fn a_playing_clock_never_steps_backward_after_a_lookahead_turn() {
+        let mut host = Host::started(4, 10, LOOP);
+        host.see(0., &[(1, LOOP)]);
+        while host.answer() {}
+        assert_eq!(glimpse(&mut host, 0., &[(1, LOOP, true)])[0].0, Some(0));
+        assert_eq!(glimpse(&mut host, 0.25, &[(1, LOOP, true)])[0].0, Some(2));
+        assert_eq!(glimpse(&mut host, 0.15, &[(1, LOOP, true)])[0].0, Some(2));
+        assert_eq!(glimpse(&mut host, 0.15, &[(1, LOOP, false)])[0].0, Some(2));
+        assert_eq!(glimpse(&mut host, 0.35, &[(1, LOOP, true)])[0].0, Some(3));
     }
 }

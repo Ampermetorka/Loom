@@ -96,7 +96,9 @@ mod inner {
                     state.stats.last_back = Some((key.to_owned(), prev, shown, total));
                 }
             }
-            *entry = (shown, now);
+            if shown != prev {
+                *entry = (shown, now);
+            }
         });
     }
 
