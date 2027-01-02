@@ -220,11 +220,18 @@ typedef struct { uint32_t id; float w, h; } LoomSymbolImage;
 LoomSymbolImage loom_image_symbol(const char *_Nonnull name, float points, float weight, float scale, bool fills_pixels);
 void loom_image_symbol_close(uint32_t id);
 size_t loom_image_lottie_limit(void);
-LoomLottieImage loom_image_open_lottie(LoomImageBytes json);
+enum { LoomLottieFind, LoomLottieUse, LoomLottieForget, LoomLottieClear };
+typedef struct {
+    uint64_t owner, revision;
+    size_t length;
+    uint32_t action;
+    bool upload, removed;
+} LoomLottieRequest;
+LoomLottieImage loom_image_open_lottie(LoomImageBytes json, LoomImageBytes name, LoomLottieRequest *_Nullable request);
 void loom_image_close_lottie(LoomLottieImage image);
-static inline LoomLottieImage loom_image_load_lottie(const uint8_t *_Nonnull data, size_t length) {
-    if (length == 0) return (LoomLottieImage){0, 0};
-    return loom_image_open_lottie((LoomImageBytes){data, length});
+static inline LoomLottieImage loom_image_load_lottie(LoomLottieRequest *_Nonnull request, const char *_Nonnull name, size_t size, const uint8_t *_Nullable data, size_t length) {
+    LoomImageBytes key = {(const uint8_t *)name, size};
+    return loom_image_open_lottie(data ? (LoomImageBytes){data, length} : (LoomImageBytes){(const uint8_t *)name, 0}, key, request);
 }
 uint32_t loom_image_create(void);
 bool loom_image_push(uint32_t id, uint32_t width, uint32_t height, LoomImageBytes rgba);

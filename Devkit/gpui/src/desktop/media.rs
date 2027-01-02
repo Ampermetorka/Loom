@@ -582,6 +582,7 @@ struct Store {
     vacant: Vec<u32>,
     samples: HashMap<u32, Vec<u32>>,
     pending_lottie: HashMap<u32, PendingLottie>,
+    registered_lottie: HashMap<u64, HashMap<Vec<u8>, (u64, LottieImage)>>,
     items: Vec<Media>,
     paths: HashMap<String, u32>,
     closed: VecDeque<u32>,
@@ -793,6 +794,7 @@ pub fn reset() {
         }
         s.vacant.clear();
         s.samples.clear();
+        s.registered_lottie.clear();
         for pending in s.pending_lottie.drain().map(|(_, pending)| pending) {
             if let Ok(mut json) = pending.lock() { json.take(); }
         }
@@ -1145,9 +1147,62 @@ pub struct LottieImage {
     pub ticket: u64,
 }
 
+#[derive_ReprC]
+#[repr(C)]
+#[derive(Default)]
+pub struct LottieRequest {
+    pub owner: u64,
+    pub revision: u64,
+    pub length: usize,
+    pub action: u32,
+    pub upload: bool,
+    pub removed: bool,
+}
+
 #[ffi_export]
-pub fn loom_image_open_lottie(json: Option<safer_ffi::slice::Ref<'_, u8>>) -> LottieImage {
-    let Some(json) = json.filter(|data| !data.is_empty() && data.len() <= MAX_LOTTIE_JSON_BYTES) else { return LottieImage::default() };
+pub fn loom_image_open_lottie(json: Option<safer_ffi::slice::Ref<'_, u8>>, name: safer_ffi::slice::Ref<'_, u8>, mut registration: Option<&mut LottieRequest>) -> LottieImage {
+    const FIND: u32 = 0;
+    const USE: u32 = 1;
+    const FORGET: u32 = 2;
+    const CLEAR: u32 = 3;
+    let empty = LottieImage::default();
+    let bytes = json.filter(|data| !data.is_empty() && data.len() <= MAX_LOTTIE_JSON_BYTES);
+    if let Some(r) = registration.as_deref_mut() {
+        r.upload = false;
+        r.removed = false;
+        let owner = r.owner;
+        let key: &[u8] = &name;
+        if r.action == CLEAR {
+            let old = STORE.with_borrow_mut(|s| s.registered_lottie.remove(&owner));
+            if let Some(all) = old {
+                for (_, image) in all.into_values() { loom_image_close_lottie(image); }
+            }
+            return empty;
+        }
+        let known = STORE.with_borrow(|s| s.registered_lottie.get(&owner)?.get(key).copied());
+        if r.action == FIND {
+            return known.filter(|(revision, _)| *revision == r.revision).map_or(empty, |(_, image)| image);
+        }
+        if r.action != USE && r.action != FORGET { return empty; }
+        if let Some((revision, image)) = known {
+            if r.action == USE && revision == r.revision { return image; }
+            STORE.with_borrow_mut(|s| s.registered_lottie.get_mut(&owner)?.remove(key));
+            loom_image_close_lottie(image);
+        }
+        if r.action == FORGET {
+            r.removed = known.is_some();
+            return empty;
+        }
+        if r.length == 0 || r.length > MAX_LOTTIE_JSON_BYTES {
+            STORE.with_borrow_mut(|s| s.registered_lottie.entry(owner).or_default().insert(key.to_vec(), (r.revision, empty)));
+            return empty;
+        }
+        if bytes.as_ref().is_none_or(|data| data.len() != r.length) {
+            r.upload = true;
+            return empty;
+        }
+    }
+    let Some(json) = bytes else { return empty };
     STORE.with_borrow_mut(|s| {
         let Some(ticket) = s.last_ticket.checked_add(1) else { return LottieImage::default() };
         s.last_ticket = ticket;
@@ -1156,7 +1211,11 @@ pub fn loom_image_open_lottie(json: Option<safer_ffi::slice::Ref<'_, u8>>) -> Lo
         let pending = Arc::new(Mutex::new(Some(json.to_vec())));
         s.pending_lottie.insert(id, Arc::clone(&pending));
         submit(Job::Open(request, OpenInput::Lottie(pending)));
-        LottieImage { id: id + 1, ticket }
+        let image = LottieImage { id: id + 1, ticket };
+        if let Some(r) = registration {
+            s.registered_lottie.entry(r.owner).or_default().insert(name.to_vec(), (r.revision, image));
+        }
+        image
     })
 }
 

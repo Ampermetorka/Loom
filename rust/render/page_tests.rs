@@ -2731,7 +2731,7 @@ fn closing_a_registered_lottie_invalidates_its_media_player_and_replaces_it() {
         .into_bytes()
     };
     let red_bytes = lottie("#FF0000");
-    let first = media::loom_image_open_lottie(Some(red_bytes.as_slice().into()));
+    let first = media::loom_image_open_lottie(Some(red_bytes.as_slice().into()), [].as_slice().into(), None);
     media::tests::wait_until(|| media::loom_image_state(first.id) == 1);
     let mut players = resources::MediaPlayers::default();
     players.begin(0., true, [7].into_iter());
@@ -2743,7 +2743,7 @@ fn closing_a_registered_lottie_invalidates_its_media_player_and_replaces_it() {
     assert!(!players.waits(true));
 
     let blue_bytes = lottie("#0000FF");
-    let second = media::loom_image_open_lottie(Some(blue_bytes.as_slice().into()));
+    let second = media::loom_image_open_lottie(Some(blue_bytes.as_slice().into()), [].as_slice().into(), None);
     media::tests::wait_until(|| media::loom_image_state(second.id) == 1);
     assert_eq!(second.id, first.id);
     assert_ne!(second.ticket, first.ticket);

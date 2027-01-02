@@ -83,8 +83,8 @@ public final class Images {
     private var frame = 0, isPainting = false
     private(set) var handles: [String: UInt32] = [:]
     var symbols: [SystemSymbol.Look: CGSize?] = [:]
-    private var registeredImages: [String: (revision: Int, image: LoomLottieImage, session: UInt64)] = [:]
-    private var registryObserver: NSObjectProtocol?, awaitingData: Set<String> = []
+    private var registryObserver: NSObjectProtocol?
+    private var owner: UInt64 { UInt64(UInt(bitPattern: ObjectIdentifier(self))) }
     typealias ThemePicture = (pixels: [UInt8], width: Int, scale: Double)
 
     enum NamedPicture { case vector(LoomVector), bitmap(ThemePicture) }
@@ -134,8 +134,9 @@ public final class Images {
             let name = String(cString: name)
             guard let screen = Images.pageOwner, screen.images.host == nil || screen.images.hostUsesDeclaredNames else { return LoomRegisteredAsset() }
             guard let source = screen.painter.mediaPlayers.source(name), let id = source.dataID, !screen.images.hostHandles(name) else { return LoomRegisteredAsset(version: .max, handle: 0) }
-            let image = screen.images.registeredImages[id]
-            return LoomRegisteredAsset(version: UInt64(source.payload?.revision ?? 0) + 1, handle: image.flatMap { $0.session == loom_image_session() ? $0.image.id : nil } ?? 0)
+            var request = LoomLottieRequest(owner: screen.images.owner, revision: UInt64(source.payload?.revision ?? 0), length: 0, action: UInt32(LoomLottieFind), upload: false, removed: false)
+            let image = loom_image_load_lottie(&request, id, id.utf8.count, nil, 0)
+            return LoomRegisteredAsset(version: request.revision + 1, handle: image.id)
         }, { old, new in
             Images.pageOwner?.images.sameContent(String(cString: old), String(cString: new)).map { $0 ? 2 : 1 } ?? 0
         }, { owner, tint, index, count, name, x, y, width, height, hidden in
@@ -163,37 +164,33 @@ public final class Images {
 
     deinit {
         if let registryObserver { NotificationCenter.default.removeObserver(registryObserver) }
-        for item in registeredImages.values { loom_image_close_lottie(item.image) }
+        if registryObserver != nil {
+            var request = LoomLottieRequest(owner: owner, revision: 0, length: 0, action: UInt32(LoomLottieClear), upload: false, removed: false)
+            _ = loom_image_load_lottie(&request, "", 0, nil, 0)
+        }
         for (name, note) in notes where note.asked { asking(name, false) }
         if session == loom_image_session() {
             handles.values.forEach(close)
         }
     }
 
-    private func closeRegisteredImage(_ id: String) {
-        guard let item = registeredImages.removeValue(forKey: id) else { return }
-        loom_image_close_lottie(item.image)
-    }
-
     func registeredPicture(_ source: LoomMediaSource) -> (image: LoomLottieImage, revision: Int)? {
         guard source.kind == "lottie", let id = source.dataID else { return nil }
         if registryObserver == nil {
             registryObserver = NotificationCenter.default.addObserver(forName: LoomMediaData.didChange, object: nil, queue: nil) { [weak self] notification in
-                guard let self, let key = notification.userInfo?[LoomMediaData.changedIDKey] as? String,
-                      self.awaitingData.remove(key) != nil || self.registeredImages[key] != nil else { return }
-                self.closeRegisteredImage(key)
+                guard let self, let key = notification.userInfo?[LoomMediaData.changedIDKey] as? String else { return }
+                var request = LoomLottieRequest(owner: self.owner, revision: 0, length: 0, action: UInt32(LoomLottieForget), upload: false, removed: false)
+                _ = loom_image_load_lottie(&request, key, key.utf8.count, nil, 0)
+                guard request.removed else { return }
                 loom_host_page_registered_image_changed()
                 RenderWindows.current.redraw(64)
             }
         }
-        guard let payload = source.payload, !payload.data.isEmpty, payload.data.count <= loom_image_lottie_limit() else { awaitingData.insert(id); return nil }
-        if let known = registeredImages[id], known.revision == payload.revision, known.image.id == 0 || known.session == loom_image_session() {
-            return known.image.id == 0 ? nil : (known.image, known.revision)
-        }
-        closeRegisteredImage(id)
-        let image = loom_image_load_lottie(Array(payload.data), payload.data.count)
-        registeredImages[id] = (payload.revision, image, loom_image_session())
-        return image.id == 0 ? nil : (image, payload.revision)
+        let payload = source.payload
+        var request = LoomLottieRequest(owner: owner, revision: UInt64(payload?.revision ?? 0), length: payload?.data.count ?? 0, action: UInt32(LoomLottieUse), upload: false, removed: false)
+        var image = loom_image_load_lottie(&request, id, id.utf8.count, nil, 0)
+        if request.upload, let payload { image = loom_image_load_lottie(&request, id, id.utf8.count, Array(payload.data), payload.data.count) }
+        return image.id == 0 ? nil : (image, Int(request.revision))
     }
 
     private func open(_ url: URL) -> UInt32 {
@@ -266,7 +263,7 @@ public final class Images {
         let current = loom_image_session()
         if session != current {
             session = current
-            (handles, symbols, registeredImages, awaitingData) = ([:], [:], [:], [])
+            (handles, symbols) = ([:], [:])
             wear(icons: iconSet, pictures: themed, named: named)
         }
         for name in leaving where !mayShow(name) || isWatched(name) { drop(name) }
