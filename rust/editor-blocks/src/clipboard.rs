@@ -5,6 +5,7 @@ use crate::editor::Joins;
 use crate::positions::length;
 use crate::repair::Mend;
 use crate::runs::{join, slice};
+use crate::tables::{Map, TableSelection};
 use crate::tree::{Stack, starts};
 use crate::{Block, Editor, Field, Group, Kind, Media, Paragraph, Run, Table};
 
@@ -114,6 +115,22 @@ fn unquoted(blocks: &[Block]) -> Vec<Block> {
             _ => vec![block.clone()],
         })
         .collect()
+}
+
+fn selection_range(
+    table: &Table,
+    selection: &TableSelection,
+) -> Option<(std::ops::RangeInclusive<usize>, std::ops::RangeInclusive<usize>)> {
+    if table.rows.is_empty() || table.column_widths.is_empty() {
+        return None;
+    }
+    if selection.columns {
+        let last = selection.last.min(table.column_widths.len() - 1);
+        (selection.first <= last).then_some((0..=table.rows.len() - 1, selection.first..=last))
+    } else {
+        let last = selection.last.min(table.rows.len() - 1);
+        Some((selection.first.min(last)..=last, 0..=table.column_widths.len() - 1))
+    }
 }
 
 impl Editor {
@@ -227,24 +244,30 @@ impl Editor {
         let (index, ..) = self.active_table()?;
         let block = &self.document.blocks[index];
         let Kind::Table(table) = &block.kind else { return None };
-        if block.id != selection.table || table.rows.is_empty() || table.column_widths.is_empty() {
+        if block.id != selection.table {
             return None;
         }
-        let range = selection.first..=selection.last;
+        let (rows, columns) = selection_range(table, &selection)?;
+        let clipped = Map::new(table).clip_rows(rows.clone(), columns.clone());
         let mut selected = table.clone();
-        if selection.columns {
-            let columns: Vec<usize> = range.filter(|column| *column < table.column_widths.len()).collect();
-            if columns.is_empty() {
-                return None;
-            }
-            selected.column_widths = columns.iter().map(|column| table.column_widths[*column]).collect();
-            for row in &mut selected.rows {
-                row.cells = columns.iter().filter_map(|column| row.cells.get(*column).cloned()).collect();
-            }
-        } else {
-            let last = selection.last.min(table.rows.len() - 1);
-            selected.rows = table.rows[selection.first.min(last)..=last].to_vec();
-        }
+        selected.column_widths = table.column_widths[columns].to_vec();
+        selected.rows = table.rows[rows]
+            .iter()
+            .zip(clipped)
+            .map(|(row, cells)| {
+                let mut row = row.clone();
+                row.cells = cells
+                    .into_iter()
+                    .map(|clipped| {
+                        let mut cell = table.rows[clipped.source.0].cells[clipped.source.1].clone();
+                        cell.row_span = clipped.row_span;
+                        cell.column_span = clipped.column_span;
+                        cell
+                    })
+                    .collect();
+                row
+            })
+            .collect();
         let mut table = Block { id: block.id.clone(), kind: Kind::Table(selected) };
         self.renew(&mut table);
         Some(table)
@@ -258,22 +281,20 @@ impl Editor {
         if block.id != selection.table {
             return None;
         }
-        let range = selection.first..=selection.last;
-        let mut rows = Vec::new();
-        for (at, row) in table.rows.iter().enumerate() {
-            if !selection.columns && !range.contains(&at) {
-                continue;
-            }
-            let cells = row.cells.iter().enumerate().filter(|(column, _)| !selection.columns || range.contains(column));
-            let texts = cells.map(|(_, cell)| {
-                cell.blocks.iter().filter_map(|block| match &block.kind {
+        let (rows, columns) = selection_range(table, selection)?;
+        let clipped = Map::new(table).clip_rows(rows, columns);
+        let rows = clipped.into_iter().map(|row| {
+            let texts = row.into_iter().map(|clipped| {
+                let cell = &table.rows[clipped.source.0].cells[clipped.source.1];
+                let paragraphs = cell.blocks.iter().filter_map(|block| match &block.kind {
                     Kind::Paragraph(paragraph) => Some(string(&paragraph.runs)),
                     _ => None,
-                })
+                });
+                paragraphs.collect::<Vec<_>>().join("\n")
             });
-            rows.push(texts.map(|cell| cell.collect::<Vec<_>>().join("\n")).collect::<Vec<_>>().join("\t"));
-        }
-        Some(rows.join("\n"))
+            texts.collect::<Vec<_>>().join("\t")
+        });
+        Some(rows.collect::<Vec<_>>().join("\n"))
     }
 
     /// The plain text between two places: cells of a row are apart by tabs.

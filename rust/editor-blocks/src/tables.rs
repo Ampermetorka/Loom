@@ -117,8 +117,15 @@ struct Anchor {
     at: (usize, usize),
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct ClippedCell {
+    pub(crate) source: (usize, usize),
+    pub(crate) row_span: u32,
+    pub(crate) column_span: u32,
+}
+
 /// Which cell covers each slot of a table whose cells may span rows and columns.
-struct Map {
+pub(crate) struct Map {
     rows: usize,
     columns: usize,
     anchors: Vec<Anchor>,
@@ -126,7 +133,7 @@ struct Map {
 }
 
 impl Map {
-    fn new(table: &Table) -> Self {
+    pub(crate) fn new(table: &Table) -> Self {
         let (rows, columns) = (table.rows.len(), table.column_widths.len());
         let mut owners = vec![None; rows * columns];
         let mut anchors: Vec<Anchor> = Vec::new();
@@ -171,6 +178,39 @@ impl Map {
 
     fn covering(&self, mut wanted: impl FnMut(&Anchor) -> bool) -> impl Iterator<Item = &Anchor> {
         self.anchors.iter().filter(move |anchor| wanted(anchor))
+    }
+
+    pub(crate) fn clip_rows(
+        &self,
+        rows: std::ops::RangeInclusive<usize>,
+        columns: std::ops::RangeInclusive<usize>,
+    ) -> Vec<Vec<ClippedCell>> {
+        let (&first_row, &last_row) = (rows.start(), rows.end());
+        let (&first_col, &last_col) = (columns.start(), columns.end());
+        let mut clipped: Vec<Vec<(usize, ClippedCell)>> = vec![Vec::new(); last_row - first_row + 1];
+        for anchor in &self.anchors {
+            let row_start = anchor.row.max(first_row);
+            let row_end = (anchor.row + anchor.row_span).min(last_row + 1);
+            let col_start = anchor.column.max(first_col);
+            let col_end = (anchor.column + anchor.column_span).min(last_col + 1);
+            if row_start < row_end && col_start < col_end {
+                clipped[row_start - first_row].push((
+                    col_start,
+                    ClippedCell {
+                        source: anchor.at,
+                        row_span: (row_end - row_start) as u32,
+                        column_span: (col_end - col_start) as u32,
+                    },
+                ));
+            }
+        }
+        clipped
+            .into_iter()
+            .map(|mut row| {
+                row.sort_unstable_by_key(|(column, _)| *column);
+                row.into_iter().map(|(_, cell)| cell).collect()
+            })
+            .collect()
     }
 }
 

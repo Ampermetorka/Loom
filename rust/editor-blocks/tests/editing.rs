@@ -1071,6 +1071,213 @@ fn a_caret_key_and_select_all_drop_the_selected_column() {
     }
 }
 
+fn copied_table_snapshot(clip: &Clip) -> (Vec<f64>, Vec<Vec<(u32, u32)>>, String) {
+    assert_eq!(clip.blocks.len(), 1);
+    let Kind::Table(table) = &clip.blocks[0].kind else { panic!("a table") };
+    let spans = table
+        .rows
+        .iter()
+        .map(|row| row.cells.iter().map(|cell| (cell.column_span, cell.row_span)).collect())
+        .collect();
+    (table.column_widths.clone(), spans, shape(&clip.blocks))
+}
+
+fn cell_block(id: &str, text: &str, column_span: u32, row_span: u32) -> Cell {
+    Cell {
+        id: BlockId(id.into()),
+        blocks: vec![paragraph(&format!("{id}p"), text)],
+        background: None,
+        alignment: Alignment::Center,
+        vertical_alignment: VerticalAlignment::Top,
+        header: false,
+        column_span,
+        row_span,
+    }
+}
+
+#[test]
+fn copying_selected_columns_and_rows_follows_visual_grid_with_row_spans() {
+    let table_id = BlockId("table".into());
+
+    let mut editor_col0 = editor(vec![row_spanning(2)], 0, 0);
+    select_columns(&mut editor_col0, 0, 0);
+    let col0 = editor_col0.copy(ClipMedia::Withheld).expect("col 0");
+    assert_eq!(
+        copied_table_snapshot(&col0),
+        (vec![120.], vec![vec![(1, 2)], vec![], vec![(1, 1)]], "table('tall'|'left')".into())
+    );
+    assert_eq!(col0.text, "tall\n\nleft");
+
+    let mut editor_col1 = editor(vec![row_spanning(2)], 0, 0);
+    select_columns(&mut editor_col1, 1, 1);
+    let col1 = editor_col1.copy(ClipMedia::Withheld).expect("col 1");
+    assert_eq!(
+        copied_table_snapshot(&col1),
+        (vec![120.], vec![vec![(1, 1)], vec![(1, 1)], vec![(1, 1)]], "table('top'|'mid'|'right')".into())
+    );
+    assert_eq!(col1.text, "top\nmid\nright");
+
+    let mut editor_row0 = editor(vec![row_spanning(2)], 0, 0);
+    editor_row0.execute(Command::SelectTable { table: table_id.clone(), columns: false, first: 0, last: 0 });
+    let row0 = editor_row0.copy(ClipMedia::Withheld).expect("row 0");
+    assert_eq!(
+        copied_table_snapshot(&row0),
+        (vec![120., 120.], vec![vec![(1, 1), (1, 1)]], "table('tall'|'top')".into())
+    );
+    assert_eq!(row0.text, "tall\ttop");
+
+    let mut editor_row1 = editor(vec![row_spanning(2)], 0, 0);
+    editor_row1.execute(Command::SelectTable { table: table_id.clone(), columns: false, first: 1, last: 1 });
+    let row1 = editor_row1.copy(ClipMedia::Withheld).expect("row 1");
+    assert_eq!(
+        copied_table_snapshot(&row1),
+        (vec![120., 120.], vec![vec![(1, 1), (1, 1)]], "table('tall'|'mid')".into())
+    );
+    assert_eq!(row1.text, "tall\tmid");
+
+    let mut editor_row2 = editor(vec![row_spanning(2)], 0, 0);
+    editor_row2.execute(Command::SelectTable { table: table_id, columns: false, first: 2, last: 2 });
+    let row2 = editor_row2.copy(ClipMedia::Withheld).expect("row 2");
+    assert_eq!(
+        copied_table_snapshot(&row2),
+        (vec![120., 120.], vec![vec![(1, 1), (1, 1)]], "table('left'|'right')".into())
+    );
+    assert_eq!(row2.text, "left\tright");
+}
+
+#[test]
+fn copying_selected_columns_and_rows_clips_column_spans_and_mixed_spans() {
+    let table_id = BlockId("table".into());
+
+    let mut col0_editor = editor(vec![spanning()], 0, 0);
+    select_columns(&mut col0_editor, 0, 0);
+    let col0 = col0_editor.copy(ClipMedia::Withheld).expect("col 0");
+    assert_eq!(
+        copied_table_snapshot(&col0),
+        (vec![120.], vec![vec![(1, 1)], vec![(1, 1)]], "table('over'|'one')".into())
+    );
+    assert_eq!(col0.text, "over\none");
+
+    let mut col1_editor = editor(vec![spanning()], 0, 0);
+    select_columns(&mut col1_editor, 1, 1);
+    let col1 = col1_editor.copy(ClipMedia::Withheld).expect("col 1");
+    assert_eq!(
+        copied_table_snapshot(&col1),
+        (vec![120.], vec![vec![(1, 1)], vec![(1, 1)]], "table('over'|'two')".into())
+    );
+    assert_eq!(col1.text, "over\ntwo");
+
+    let mut both_editor = editor(vec![spanning()], 0, 0);
+    select_columns(&mut both_editor, 0, 1);
+    let both = both_editor.copy(ClipMedia::Withheld).expect("cols 0..=1");
+    assert_eq!(
+        copied_table_snapshot(&both),
+        (vec![120., 120.], vec![vec![(2, 1)], vec![(1, 1), (1, 1)]], "table('over'|'one'|'two')".into())
+    );
+    assert_eq!(both.text, "over\none\ttwo");
+
+    let mixed = block(
+        "table",
+        Kind::Table(Table {
+            column_widths: vec![100., 120., 140.],
+            rows: vec![
+                Row { id: BlockId("r0".into()), height: None, cells: vec![cell_block("big", "big", 2, 2), cell_block("r0c2", "r0c2", 1, 1)] },
+                Row { id: BlockId("r1".into()), height: None, cells: vec![cell_block("r1c2", "r1c2", 1, 1)] },
+                Row {
+                    id: BlockId("r2".into()),
+                    height: None,
+                    cells: vec![cell_block("r2c0", "r2c0", 1, 1), cell_block("r2c1", "r2c1", 1, 1), cell_block("r2c2", "r2c2", 1, 1)],
+                },
+            ],
+            compact: false,
+            bordered: true,
+        }),
+    );
+
+    let mut mixed_cols = editor(vec![mixed.clone()], 0, 0);
+    select_columns(&mut mixed_cols, 1, 2);
+    let cols12 = mixed_cols.copy(ClipMedia::Withheld).expect("cols 1..=2");
+    assert_eq!(
+        copied_table_snapshot(&cols12),
+        (
+            vec![120., 140.],
+            vec![vec![(1, 2), (1, 1)], vec![(1, 1)], vec![(1, 1), (1, 1)]],
+            "table('big'|'r0c2'|'r1c2'|'r2c1'|'r2c2')".into(),
+        )
+    );
+    assert_eq!(cols12.text, "big\tr0c2\nr1c2\nr2c1\tr2c2");
+
+    let mut mixed_col1 = editor(vec![mixed.clone()], 0, 0);
+    select_columns(&mut mixed_col1, 1, 1);
+    let mcol1 = mixed_col1.copy(ClipMedia::Withheld).expect("col 1");
+    assert_eq!(
+        copied_table_snapshot(&mcol1),
+        (vec![120.], vec![vec![(1, 2)], vec![], vec![(1, 1)]], "table('big'|'r2c1')".into())
+    );
+    assert_eq!(mcol1.text, "big\n\nr2c1");
+
+    let mut mixed_rows = editor(vec![mixed.clone()], 0, 0);
+    mixed_rows.execute(Command::SelectTable { table: table_id.clone(), columns: false, first: 1, last: 2 });
+    let rows12 = mixed_rows.copy(ClipMedia::Withheld).expect("rows 1..=2");
+    assert_eq!(
+        copied_table_snapshot(&rows12),
+        (
+            vec![100., 120., 140.],
+            vec![vec![(2, 1), (1, 1)], vec![(1, 1), (1, 1), (1, 1)]],
+            "table('big'|'r1c2'|'r2c0'|'r2c1'|'r2c2')".into(),
+        )
+    );
+    assert_eq!(rows12.text, "big\tr1c2\nr2c0\tr2c1\tr2c2");
+
+    let mut mixed_row0 = editor(vec![mixed], 0, 0);
+    mixed_row0.execute(Command::SelectTable { table: table_id.clone(), columns: false, first: 0, last: 0 });
+    let row0 = mixed_row0.copy(ClipMedia::Withheld).expect("row 0");
+    assert_eq!(
+        copied_table_snapshot(&row0),
+        (vec![100., 120., 140.], vec![vec![(2, 1), (1, 1)]], "table('big'|'r0c2')".into())
+    );
+    assert_eq!(row0.text, "big\tr0c2");
+
+    let center_span = block(
+        "table",
+        Kind::Table(Table {
+            column_widths: vec![120., 120., 120.],
+            rows: vec![
+                Row {
+                    id: BlockId("r0".into()),
+                    height: None,
+                    cells: vec![cell_block("a", "a", 1, 1), cell_block("b", "b", 1, 2), cell_block("c", "c", 1, 1)],
+                },
+                Row {
+                    id: BlockId("r1".into()),
+                    height: None,
+                    cells: vec![cell_block("d", "d", 1, 1), cell_block("e", "e", 1, 1)],
+                },
+                Row {
+                    id: BlockId("r2".into()),
+                    height: None,
+                    cells: vec![cell_block("f", "f", 1, 1), cell_block("g", "g", 1, 1), cell_block("h", "h", 1, 1)],
+                },
+            ],
+            compact: false,
+            bordered: true,
+        }),
+    );
+
+    let mut center_editor = editor(vec![center_span], 0, 0);
+    center_editor.execute(Command::SelectTable { table: table_id, columns: false, first: 1, last: 2 });
+    let center_clip = center_editor.copy(ClipMedia::Withheld).expect("rows 1..=2 with center row_span");
+    assert_eq!(
+        copied_table_snapshot(&center_clip),
+        (
+            vec![120., 120., 120.],
+            vec![vec![(1, 1), (1, 1), (1, 1)], vec![(1, 1), (1, 1), (1, 1)]],
+            "table('d'|'b'|'e'|'f'|'g'|'h')".into(),
+        )
+    );
+    assert_eq!(center_clip.text, "d\tb\te\nf\tg\th");
+}
+
 /// An app that draws what the answers say: the copy stays equal to the document, and a number reported free
 /// is never seen again.
 #[test]
