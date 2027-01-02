@@ -650,7 +650,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         let interrupted = landing?.reply
         guard let next = try? Page("reload", Destination { [self] page, _, values, _ in
             try replace(document, on: page, context: context, values: values, images: deliveredImages); try page.attach(session)
-        }, LoomReloadState.slots(of: session), .init(), nil) else { return }
+        }, session.carriedSlots(), .init(), nil) else { return }
         ownedPage?.close(); ownedPage = next
         if trust == .app || playbackActive { session.activateSources() }
         updateNow()

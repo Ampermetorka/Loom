@@ -151,7 +151,7 @@ extension LoomMacPageView {
             try replace(document, on: page, context: context, values: values, images: nil)
             try page.attach(session) { [weak self] in self?.apply($0, context: context) }
         }
-        guard let next = try? Page("test", destination, LoomReloadState.slots(of: session), settings, opened) else { return }
+        guard let next = try? Page("test", destination, session.carriedSlots(), settings, opened) else { return }
         opened.page = next
         session.activateSources()
         updateNow()

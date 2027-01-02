@@ -458,7 +458,7 @@ public final class LoomApplicationPage: PageEvents {
         perform {
             let typing = host.hostedTyping
             let interrupted = host.landing?.reply
-            page = try Page(id, destination, LoomReloadState.slots(of: old), .init(), self)
+            page = try Page(id, destination, old.carriedSlots(), .init(), self)
             if hasStarted { startSources() }
             host.updateNow()
             if let typing { host.resume(typing) }

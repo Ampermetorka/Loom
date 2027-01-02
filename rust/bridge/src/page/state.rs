@@ -414,6 +414,29 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                     }
                     return Some(out.0);
                 }
+                [Input::Text("stateChanges"), Input::Text(mode @ ("reload" | "reopen"))] => {
+                    let hidden = (mode == "reload").then(|| super::document::node_facts::secrets(session.document()));
+                    let mut out = frame::Writer(Vec::new());
+                    out.u32(0)?;
+                    for index in 0..session.state().len() {
+                        if hidden.as_ref().is_some_and(|secret| secret[index]) { continue }
+                        let slot = SlotId(index.try_into().ok()?);
+                        if live.supplied_slots.get(index) == Some(&true) || session.slot_revision(slot)? > 1 {
+                            out.u32(slot.0)?;
+                        }
+                    }
+                    let count = u32::try_from(out.0.len() / 4 - 1).ok()?;
+                    out.0[..4].copy_from_slice(&count.to_le_bytes());
+                    for at in (4..out.0.len()).step_by(4) {
+                        let index = u32::from_le_bytes(out.0[at..at + 4].try_into().ok()?);
+                        let start = out.0.len();
+                        if out.value(session.values(), session.state()[index as usize], 0).is_none() {
+                            out.0.truncate(start);
+                            break;
+                        }
+                    }
+                    return Some(out.0);
+                }
                 [Input::Text("stateChanges"), cursor] => {
                     let since = match cursor {
                         Input::Null => before,

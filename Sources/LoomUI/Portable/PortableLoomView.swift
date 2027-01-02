@@ -889,7 +889,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         adoptContext(context)
         let margin = surface.session.lazyMargin
         pendingReveal = nil
-        let retired = runtime, state = LoomReloadState.slots(of: retired)
+        let retired = runtime, state = retired.carriedSlots()
         let old = surface, swipe = old.allowsSwipe, secretTexts = old.secretTexts, textRules = old.textRules, cursor = old.pointerCursor
         retired.stopSources()
         retired.cancelPendingAwaits()

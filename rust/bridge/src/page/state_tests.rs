@@ -6907,6 +6907,30 @@ fn a_rejected_press_restores_the_hosted_hit_area() {
 }
 
 #[test]
+fn a_reload_keeps_explicit_defaults_and_writes_but_omits_secure_fields() {
+    extern "C" fn noop(_: u64, _: u32, _: u64, _: usize) {}
+    let document = motion_tests::test_document(r#"
+        state supplied = 1
+        state untouched = 2
+        state changed = 3
+        state hidden = ""
+        TextField("Private", text: $hidden).secure()
+    "#);
+    let supplied = list(&[list(&[int(0), int(1)]), list(&[int(3), text("sample")])]);
+    let config = commands(&[supplied, vec![7, 0, 0, 0, 0], vec![0], vec![2], text("rawInputs")]);
+    let page = open_hosted(Some(&document), 2, Some(&config), host::Asker::new(0, noop));
+    assert_eq!(page.state, crate::DONE);
+    let carried = |mode| ask(page.id, &[text("stateChanges"), text(mode)]).unwrap();
+    assert_eq!(carried("reload"), [[1u32, 0].map(u32::to_le_bytes).concat(), int(1)].concat());
+    for n in [4, 3] {
+        ask(page.id, &[text("send"), int(1), list(&[int(0), int(2), int(n)])]).unwrap();
+    }
+    assert_eq!(carried("reload"), [[2u32, 0, 2].map(u32::to_le_bytes).concat(), int(1), int(3)].concat());
+    assert_eq!(carried("reopen"), [[3u32, 0, 2, 3].map(u32::to_le_bytes).concat(), int(1), int(3), text("sample")].concat());
+    assert!(crate::free(page.id));
+}
+
+#[test]
 fn a_reload_carries_the_slots_written_since_the_page_opened() {
     let page = motion_tests::test_page("state kept = 10\nstate untouched = 10\nRect().frame(width: kept + untouched, height: 1)");
     let carried = || ask(page, &[text("stateChanges"), list(&[int(page as usize), int(1)])]).unwrap();

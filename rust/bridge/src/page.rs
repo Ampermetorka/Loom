@@ -128,6 +128,7 @@ struct LivePage {
     shown_rects: Vec<queries::ShownRect>,
     projection: Option<Box<projection::Projection>>,
     pending_row_ranges: Vec<u32>,
+    supplied_slots: Vec<bool>,
     audio: audio::Audio,
     selection: Option<selection::Selection>,
     drag_revision: Option<u64>,
@@ -284,6 +285,7 @@ impl LivePage {
             shown_rects: Vec::new(),
             projection: None,
             pending_row_ranges: Vec::new(),
+            supplied_slots: Vec::new(),
             audio: audio::Audio::default(),
             selection: None,
             drag_revision: None,
@@ -2004,7 +2006,16 @@ pub(crate) fn open_with_facts(
                 };
                 if let (Ok(page), Some(names)) = (&mut page, names) { page.set_host_texts(&names); }
                 if let (Ok(page), true) = (&mut page, lookup) { page.set_hosts_text(); }
-                Some(page.map(|page| (LivePage::boxed(page, surface, metrics, library), previous, swiped, replaced)))
+                Some(page.map(|page| {
+                    let mut live = LivePage::boxed(page, surface, metrics, library);
+                    if !initial.is_empty() || !streamed.is_empty() {
+                        live.supplied_slots.resize(live.page.session().state().len(), false);
+                        for slot in initial.iter().map(|s| s.0).chain(streamed.iter().map(|s| s.0)) {
+                            if let Some(supplied) = live.supplied_slots.get_mut(slot.0 as usize) { *supplied = true; }
+                        }
+                    }
+                    (live, previous, swiped, replaced)
+                }))
             });
             match opened {
                 None if checked.is_some() || broken.is_some() => {

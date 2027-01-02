@@ -134,9 +134,8 @@ public final class LoomTestPage: LoomRules {
         self.trust = trust
         self.libraries = libraries
         bindings = libraries?.resolve(document, trust: trust)
-        let state = document.state.reduce(into: initialState) { if $0[$1.name] == nil { $0[$1.name] = $1.initial } }
-        super.init(document, environment, state, libraries, trust, bindings)
-        if pageSession == nil { refusedState = document.state.map { state[$0.name] ?? $0.initial } }
+        super.init(document, environment, initialState, libraries, trust, bindings)
+        if pageSession == nil { refusedState = document.state.map { initialState[$0.name] ?? $0.initial } }
     }
 
     public override func value(of name: String) -> Value? {
@@ -236,12 +235,16 @@ public final class LoomRustSession {
     package private(set) var hierarchyGeneration = 0
     package private(set) var scrollTargetGeneration = 0
     package var traceInput: ((String, String, [Value]) -> Void)?
-    private var openingSlots: [Value]
-    private var suppliedSlots: Set<String> = []
+    private var openingSlots: [String: Value]
     package var pageSession: LoomRustSession? { handle == nil ? nil : self }
     package var rustOnly: Bool { LoomSwiftTrial.rustOnly && pageSession != nil }
-    public var slots: [Value] { pageSession?.snapshot() ?? openingSlots }
-    package func slotValue(_ slot: Int) -> Value { pageSession?.read(slot) ?? (openingSlots.indices.contains(slot) ? openingSlots[slot] : .null) }
+    public var slots: [Value] { pageSession?.snapshot() ?? document.state.map { openingSlots[$0.name] ?? $0.initial } }
+    package func slotValue(_ slot: Int) -> Value {
+        if let pageSession { return pageSession.read(slot) }
+        guard document.state.indices.contains(slot) else { return .null }
+        let state = document.state[slot]
+        return openingSlots[state.name] ?? state.initial
+    }
     package var observedPageState: [Value]? {
         #if DEBUG || LOOM_DIAGNOSTICS
         if diagnostics?.onEntry != nil { return slots }
@@ -282,8 +285,7 @@ public final class LoomRustSession {
             let isScoped = documentScope != nil || libraries?.documentScope != nil
             let previous = oldValue != newValue && (isScoped || document.uses(.reveal)) ? handle : nil
             if oldValue != newValue, let session = pageSession {
-                openingSlots = session.snapshot()
-                suppliedSlots = session.carriedSlots() ?? suppliedSlots
+                openingSlots = session.carriedSlots(reopening: true)
                 retire()
                 handle = nil
             }
@@ -590,9 +592,9 @@ public final class LoomRustSession {
     var permitsPageSession: Bool { trust == .app || exceeded == nil }
     private func resetSlotLimits() {
         var remaining = LoomRuntimeLimits.stateBytes
-        for i in openingSlots.indices {
-            guard let size = LoomRuntimeLimits.externalSize(openingSlots[i], byteLimit: remaining) else {
-                openingSlots[i] = .null
+        for state in document.state {
+            guard let size = LoomRuntimeLimits.externalSize(openingSlots[state.name] ?? state.initial, byteLimit: remaining) else {
+                openingSlots[state.name] = .null
                 exceeded = "state memory limit"
                 continue
             }
@@ -1261,8 +1263,7 @@ public final class LoomRustSession {
         self.environment = environment
         self.imageSizes = imageSizes
         self.spanTextLayout = spanTextLayout
-        openingSlots = mode == .borrowed ? [] : document.state.map { initialState[$0.name] ?? $0.initial }
-        suppliedSlots = Set(initialState.keys)
+        openingSlots = mode == .borrowed ? [:] : initialState
         guard mode != .borrowed else { return }
         if trust < .app { resetSlotLimits() }
         resolveHost()
@@ -1288,8 +1289,8 @@ public final class LoomRustSession {
 
     private func releaseOpeningSlots() {
         let slots = openingSlots
-        openingSlots = []
-        guard slots.contains(where: { Self.streamedRows($0) != nil }) else { return }
+        openingSlots = [:]
+        guard slots.values.contains(where: { Self.streamedRows($0) != nil }) else { return }
         DispatchQueue.global(qos: .utility).async { withExtendedLifetime(slots) {} }
     }
 
@@ -1319,10 +1320,11 @@ public final class LoomRustSession {
         Self.lock.withLock { Self.hosts[id] = Host(session: self) }
         let bytes = document.page, still = settings != nil
         let settings = settings ?? Self.initialSurface
-        let initial = runtime?.openingSlots.enumerated().map { slot, value -> Value in
-            if let count = Self.streamedRows(value) { return .list([.int(slot), .null, .int(count)]) }
+        let initial = (runtime?.openingSlots ?? initialState).compactMap { name, value -> Value? in
+            guard let slot = document.slot(named: name) else { return nil }
+            if runtime != nil, let count = Self.streamedRows(value) { return .list([.int(slot), .null, .int(count)]) }
             return .list([.int(slot), value])
-        } ?? initialState.compactMap { name, value in document.slot(named: name).map { .list([.int($0), value]) } }
+        }
         var mode: [Value] = [.bool(true), .string(drawsPins ? "drawsPins" : "rawInputs")]
         if text is LoomHostLinkMeasurer { mode.append(.string("drawsTexts")) }
         if let rule, !(rule is LoomTestPage) { mode.append(.string("rule")) }
@@ -1496,17 +1498,20 @@ public final class LoomRustSession {
         stats.elements &+= current.count
         return true
     }
-    package func stateChanges(since cursor: inout Value) -> [String]? {
-        guard var reader = request([.string("stateChanges"), cursor]), let page = reader.integer(8), let revision = reader.integer(8),
-              let slots = reader.counts(), reader.isAtEnd, slots.allSatisfy(document.state.indices.contains) else { return nil }
-        cursor = .list([.int(Int(truncatingIfNeeded: page)), .int(Int(truncatingIfNeeded: revision))])
-        return slots.map { document.state[$0].name }
-    }
-    package func carriedSlots() -> Set<String>? {
-        guard let handle else { return nil }
-        var cursor = Value.list([.int(Int(truncatingIfNeeded: handle.id)), .int(1)])
-        guard let written = stateChanges(since: &cursor) else { return nil }
-        return suppliedSlots.union(written)
+    package func carriedSlots(reopening: Bool = false) -> [String: Value] {
+        if handle == nil {
+            let hidden = secretSlots
+            return document.state.enumerated().reduce(into: [:]) { slots, item in
+                if !hidden.contains(item.offset) { slots[item.element.name] = slotValue(item.offset) }
+            }
+        }
+        guard var reader = request([.string("stateChanges"), .string(reopening ? "reopen" : "reload")]), let slots = reader.counts() else { return [:] }
+        var values: [String: Value] = [:]
+        for slot in slots {
+            guard document.state.indices.contains(slot), let value = reader.isAtEnd ? read(slot) : reader.value() else { return [:] }
+            values[document.state[slot].name] = value
+        }
+        return reader.isAtEnd ? values : [:]
     }
     package func snapshot() -> [Value] {
         let count = document.state.count
