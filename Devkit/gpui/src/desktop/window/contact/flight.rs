@@ -27,6 +27,7 @@ pub(in super::super) struct Flight {
     pub(super) placing: Option<(f64, f64)>,
     curve: FlingCurve,
     pub(super) pending: bool,
+    pictures: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -58,7 +59,7 @@ pub(super) fn launch(at: Point<Pixels>, speed: f64, dy: f32, time: f64, curve: F
         || curve == FlingCurve::Loom && (band.motion.target() <= 0. || band.motion.target() >= limit || !shown.scene.takes_wheel(at, band.origin, -speed)) { return None; }
     let motion = band.motion;
     shown.scene.carry(band, time)?;
-    Some((Flight { at, generation, position, motion, placing: None, curve, pending: false }, shown.scene, dy))
+    Some((Flight { at, generation, position, motion, placing: None, curve, pending: false, pictures: false }, shown.scene, dy))
 }
 
 pub(in super::super) fn observe(event: &mut TouchEvent) {
@@ -174,6 +175,13 @@ pub(in super::super) fn attach(scene: &mut stage::Scene, time: f64, covered: boo
     true
 }
 
+pub(super) fn gather_picture() -> bool {
+    let Some(flight) = FLIGHT.get() else { return false };
+    FLIGHT.set(Some(Flight { pictures: true, ..flight }));
+    super::frame_log::count(super::frame_log::Work::Gathered);
+    true
+}
+
 pub(super) fn gather() -> bool {
     let Some(mut flight) = FLIGHT.get() else { return false };
     flight.pending = true;
@@ -182,7 +190,7 @@ pub(super) fn gather() -> bool {
 }
 
 fn report(flight: Flight) {
-    if flight.pending { super::super::redraw_alone(); }
+    if flight.pending || flight.pictures { super::super::redraw_alone(); }
     #[cfg(feature = "desktop")]
     super::super::release_pictures();
     super::frame_log::rested();
@@ -216,6 +224,7 @@ pub(super) fn defer_placement(time: f64, distance: f64) -> bool {
     restage(time);
     let Some(mut flight) = FLIGHT.get().filter(|f| f.generation == before.generation) else { return false };
     flight.pending |= before.pending;
+    flight.pictures |= before.pictures;
     flight.placing = Some((time, distance));
     FLIGHT.set(Some(flight));
     true

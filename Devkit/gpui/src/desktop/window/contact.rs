@@ -64,9 +64,10 @@ pub(super) fn flush_fling() {
     if HELD.get().is_some_and(|change| change.source == Source::Fling) { flush(); }
 }
 
+const ASYNC_PICTURE: u32 = 59;
+
 pub(super) fn batchable(reason: u32) -> bool {
     const PAGE_FLUSH: u32 = 52;
-    const ASYNC_PICTURE: u32 = 59;
     const REGISTERED_PICTURE: u32 = 64;
     const VIEW_RENDERED: u32 = 71;
     const ROW_MEMBERSHIP: u32 = 75;
@@ -77,6 +78,7 @@ pub(super) fn batchable(reason: u32) -> bool {
 
 pub(in crate::desktop) fn gather(reason: u32) -> bool {
     const SCROLL_REPORT: u32 = 51;
+    if reason == ASYNC_PICTURE && flight::gather_picture() { return true; }
     (reason == SCROLL_REPORT || batchable(reason)) && defer_until_refill()
 }
 
@@ -791,8 +793,17 @@ fn portraits_of_new_rows_enter_while_they_wait_and_when_they_arrive_without_host
 }
 
 #[cfg(all(test, feature = "capture", feature = "desktop"))]
+#[test]
+fn arriving_pictures_in_a_fling_do_not_cancel_the_refill() {
+    let expected = scroll_rows(Source::Drag, false, false, true, false, RowBinding::Arriving);
+    let actual = scroll_rows(Source::Drag, false, false, false, false, RowBinding::Arriving);
+    assert_eq!(actual.len(), 5);
+    assert!(expected == actual);
+}
+
+#[cfg(all(test, feature = "capture", feature = "desktop"))]
 #[derive(Clone, Copy, PartialEq)]
-enum RowBinding { Plain, Linked, Reserved, Vacant, Portraits, Photo, Resized, Hosted, Mounted, Icon, Vector, Button, Ring, Sparks, Frames(bool), Cold, Bare, Beside(bool), Redraw { night: bool, refresh: bool } }
+enum RowBinding { Plain, Linked, Reserved, Vacant, Portraits, Arriving, Photo, Resized, Hosted, Mounted, Icon, Vector, Button, Ring, Sparks, Frames(bool), Cold, Bare, Beside(bool), Redraw { night: bool, refresh: bool } }
 
 #[cfg(all(test, feature = "capture", feature = "desktop"))]
 #[test]
@@ -1276,6 +1287,9 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
                     }
                     super::wake_from_host(1. / 60., 103);
                     super::settle(window, cx);
+                } else if binding == RowBinding::Arriving {
+                    super::redraw_from_host(ASYNC_PICTURE);
+                    super::settle(window, cx);
                 }
                 if redraw && painted == 101 {
                     let before = WHEELS.get();
@@ -1329,9 +1343,12 @@ fn scroll_rows(source: Source, echo: bool, picture: bool, full: bool, busy: bool
                 assert_eq!(total(Work::Redraw), if echo { 7 } else { 0 });
                 assert_eq!(total(Work::Window), if echo { 7 } else { 0 });
                 assert_eq!(total(Work::Replaced), if echo && picture { 100 } else { 0 });
-                assert_eq!(total(Work::Gathered), if busy { 2702 } else { 0 });
+                assert_eq!(total(Work::Gathered), if busy { 2702 } else if binding == RowBinding::Arriving { 100 } else { 0 });
                 assert_eq!(total(Work::Queued), 0);
             }
+        }
+        if binding == RowBinding::Arriving {
+            assert!(super::PENDING.with_borrow(|p| p.redraw_alone) || STAGING.get());
         }
         frame_log::system::open(false);
         if trackpad {
