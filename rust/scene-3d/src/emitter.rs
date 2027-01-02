@@ -163,10 +163,13 @@ impl Field {
     pub fn new(kind: &str, at: V, axis: V, strength: f32, size: Option<V>) -> Option<Self> {
         let axis = match kind {
             "radial" => None,
-            "vortex" => Some(if length(axis) > 1e-4 {
-                normalized(axis)
-            } else {
-                [0., 1., 0.]
+            "vortex" => Some({
+                let len = length(axis);
+                if len.is_finite() && len > 1e-4 {
+                    normalized(axis)
+                } else {
+                    [0., 1., 0.]
+                }
             }),
             _ => return None,
         };
