@@ -6963,6 +6963,38 @@ fn holding_a_key_keeps_the_same_row_in_the_window_across_insertions() {
 }
 
 #[test]
+fn mounted_row_span_follows_rendered_rows_after_two_hundred_scrolls() {
+    use super::{motion_tests::compiled, stage::Stage};
+    use Input::{Double, Int, List, Null, Record, Text};
+    let source = include_str!("../../../../Tests/Fixtures/list-scroll-variable-heights.loom").replace("SPACING", "0");
+    let mut stage = Stage::open_document(&source, compiled(&source), 0);
+    stage.size = [400., 600.];
+    let rows: Vec<_> = (0..2000).map(|i| {
+        let color = if i % 2 == 0 { "#3366cc" } else { "#66cc33" };
+        [("id", Int(i)), ("c", Text(color)), ("h", Double(44.))]
+    }).collect();
+    let items: Vec<_> = rows.iter().map(|row| Record(row)).collect();
+    stage.draw(0., &[("items", List(&items))]);
+    for step in 1..=200 {
+        stage.scroll("feed", stage.offset("feed") + 37.);
+        stage.draw(step as f64 / 120., &[]);
+    }
+    assert_eq!(stage.offset("feed"), 7400.);
+    assert!(crate::page_presented(stage.id, crate::with_page_snapshot(stage.id, |s| s.revision).unwrap()));
+    let rendered = query(stage.id, &[Text("renderedRows"), Null, Null, Double(0.)]).unwrap();
+    let mounted = query(stage.id, &[Text("pinRows"), Text("feed"), Text("mounted")]).unwrap();
+    assert_eq!(&mounted[8..12], &2000u32.to_le_bytes());
+    let keys = &mounted[12 + 2000 * 16..];
+    assert_eq!(keys.len() % 13, 0);
+    assert_eq!(rendered.len() % 49, 0);
+    let keys = keys.chunks_exact(13).map(|row| u32::from_le_bytes(row[..4].try_into().unwrap()));
+    let indices = rendered.chunks_exact(49).map(|row| u32::from_le_bytes(row[4..8].try_into().unwrap()));
+    assert_eq!(keys.clone().min().unwrap(), indices.clone().min().unwrap());
+    assert_eq!(keys.clone().max().unwrap(), indices.max().unwrap());
+    assert!(keys.len() as f64 <= 600. * (1. + 2. * 4.) / 44. + 8.);
+}
+
+#[test]
 fn a_host_that_scrolls_a_list_to_an_offset_lets_its_held_row_go() {
     use super::{Event, SlotId, Output};
     for (target, places) in [(200., [200., 260.]), (0., [0., 0.])] {
