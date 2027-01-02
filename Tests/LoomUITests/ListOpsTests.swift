@@ -182,23 +182,23 @@ final class ListOpsTests: XCTestCase {
             ])
         }
         let view = try makeView(src, initial: ["rows": .list(initial)])
+        XCTAssertTrue(view.runtime.readElements())
         let evalsBefore = view.runtime.stats.evaluations
 
         XCTAssertTrue(view.runtime.applyListOps("rows", [.patch(key: .string("r0"), fields: ["badge": .string("42")], at: 0)]))
         _ = view.runtime.flush()
-        let evalsAfterBadge = view.runtime.stats.evaluations - evalsBefore
-        XCTAssertLessThanOrEqual(evalsAfterBadge, 3, "field patch evaluated too many expressions: \(evalsAfterBadge)")
+        XCTAssertLessThanOrEqual(view.runtime.stats.evaluations - evalsBefore, 3, "field patch evaluated too many expressions")
 
         let row0 = try XCTUnwrap(view.element(id: "r0"))
         let tapAction = try XCTUnwrap(row0.style.onTap)
         view.runtime.perform(action: tapAction, on: row0)
         XCTAssertEqual(view.runtime.value(of: "tapped"), .string("42"))
 
+        XCTAssertTrue(view.runtime.readElements())
         let evalsBeforeMuted = view.runtime.stats.evaluations
         XCTAssertTrue(view.runtime.applyListOps("rows", [.patch(key: .string("r0"), fields: ["muted": .bool(true)], at: 0)]))
         _ = view.runtime.flush()
-        let evalsAfterMuted = view.runtime.stats.evaluations - evalsBeforeMuted
-        XCTAssertLessThanOrEqual(evalsAfterMuted, 5, "bind cascade evaluated too many expressions: \(evalsAfterMuted)")
+        XCTAssertLessThanOrEqual(view.runtime.stats.evaluations - evalsBeforeMuted, 5, "bind cascade evaluated too many expressions")
         view.updateNow(); XCTAssertEqual(try XCTUnwrap(view.element(id: "r0")).style.opacity, 0.5, accuracy: 0.001)
     }
 
