@@ -1266,6 +1266,11 @@ impl Scene {
 
     #[cfg(feature = "desktop")]
     pub(super) fn leaving(&self, items: &Range<usize>, moves: impl Fn(&Range<usize>) -> bool) -> Option<Self> {
+        let has_cycles = !self.cycles_in(items).is_empty();
+        let has_arcs = self.arcs().iter().any(|arc| items.contains(&arc.item));
+        if self.parts.is_empty() && !has_cycles && !has_arcs {
+            return None;
+        }
         let is_in = |part: &Part| !part.items.is_empty() && items.start <= part.items.start && part.items.end <= items.end;
         let goes_on = |part: &&Part| is_in(part) && match &part.draw {
             Draw::Particles(step, _) => !step.is_leaf() || !moves(&part.items),
@@ -1273,11 +1278,12 @@ impl Scene {
             Draw::Dust(step, _) => !step.hosted(),
             _ => false,
         };
-        let mut scene = Self::default();
-        scene.parts = self.parts.iter().filter(goes_on).cloned().collect::<Vec<_>>().into();
-        if scene.parts.is_empty() && self.cycles_in(items).is_empty() && !self.arcs().iter().any(|arc| items.contains(&arc.item)) {
+        let parts: Vec<_> = self.parts.iter().filter(goes_on).cloned().collect();
+        if parts.is_empty() && !has_cycles && !has_arcs {
             return None;
         }
+        let mut scene = Self::default();
+        scene.parts = parts.into();
         scene.frame = self.frame.clone();
         Some(scene)
     }
