@@ -25,11 +25,11 @@ private final class SilentEvents: PageEvents {
 
 func openPage(document: Document, context: LoomUIContext, initialState: [String: Value] = [:], frame: CGRect = .zero, images: LoomImageSource? = nil,
               media: LoomNativeControlFactory? = nil, layers: LoomHostedLayerFactory? = nil, trust: LoomTrust = .untrusted, startsSources: Bool = true, rendersInitially: Bool = true,
-              hostTextRegistry: LoomHostText? = nil) -> LoomMacPageView {
+              hostTextRegistry: LoomHostText? = nil, usesContextInk: Bool = false) -> LoomMacPageView {
     let events = SilentEvents()
     var made: LoomMacPageView?
     let destination = Destination { page, _, values, _ in
-        let view = LoomMacPageView(page: page, document: document, context: context, values: values, frame: frame, images: nil, media: media, layers: layers, source: images, trust: trust, texts: hostTextRegistry)
+        let view = LoomMacPageView(page: page, document: document, context: context, values: values, frame: frame, images: nil, media: media, layers: layers, source: images, trust: trust, texts: hostTextRegistry, usesContextInk: usesContextInk)
         try page.attach(view.session) { [weak view] in view?.apply($0, context: context) }
         made = view
     }
@@ -45,9 +45,9 @@ func openPage(document: Document, context: LoomUIContext, initialState: [String:
 
 func openPage(document: Document, theme: LoomTheme = .light, initialState: [String: Value] = [:], frame: CGRect = .zero, images: LoomImageSource? = nil,
               media: LoomNativeControlFactory? = nil, layers: LoomHostedLayerFactory? = nil, trust: LoomTrust = .untrusted, startsSources: Bool = true, rendersInitially: Bool = true,
-              hostTextRegistry: LoomHostText? = nil) -> LoomMacPageView {
+              hostTextRegistry: LoomHostText? = nil, usesContextInk: Bool = false) -> LoomMacPageView {
     openPage(document: document, context: LoomUIContext(theme: theme, localize: { $0 }), initialState: initialState, frame: frame, images: images, media: media, layers: layers, trust: trust,
-             startsSources: startsSources, rendersInitially: rendersInitially, hostTextRegistry: hostTextRegistry)
+             startsSources: startsSources, rendersInitially: rendersInitially, hostTextRegistry: hostTextRegistry, usesContextInk: usesContextInk)
 }
 
 func openPage(_ source: String, width: CGFloat = 400, height: CGFloat = 600, theme: LoomTheme = .light, state: [String: Value] = [:], images: LoomImageSource? = nil, trust: LoomTrust = .untrusted, encoded: Bool = false) throws -> LoomMacPageView {
