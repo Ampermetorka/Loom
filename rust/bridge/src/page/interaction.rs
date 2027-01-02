@@ -1425,7 +1425,7 @@ pub(super) fn receive(id: u64, asked: Asked<'_>) -> super::LoomBridgeAnswer {
             };
             let window = point(wx, wy)?;
             let modifiers = integer(mods)?;
-            let surface = surface(*settings)?;
+            let mut surface = surface(*settings)?;
             let pause = super::loop_pause(*settings)?;
             let rows = list(*inputs)?;
             if rows.is_empty() || rows.len() > 32 {
@@ -1505,7 +1505,13 @@ pub(super) fn receive(id: u64, asked: Asked<'_>) -> super::LoomBridgeAnswer {
                     }
                     continue;
                 }
-                let mut event = control(row)?;
+                let mut event = match list(row) {
+                    Some(&[Input::Int(control::CHECK_HOLD), x, y, Input::Bool(shown), Input::Bool(true)]) => {
+                        surface.now = guard.as_ref()?.page.row_hold().map_or(surface.now, |(due, _)| surface.now.max(due));
+                        Control::CheckHold { point: point(x, y)?, window_hit: shown, shown }
+                    }
+                    _ => control(row)?,
+                };
                 clicked |= matches!(event, Control::ClickPress { .. });
                 if program && matches!(event, Control::Release { .. } | Control::CheckHold { .. }) {
                     let page = &mut guard.as_mut()?.page;
@@ -3628,6 +3634,25 @@ pub(crate) mod tests {
         send(&[Int(0), x, y, Int(1)]);
         send(&[Int(16), Null, x, y, Int(1), Bool(false)]);
         send(&[Int(1), x, y, Null, Bool(false), Int(1)])
+    }
+
+    #[test]
+    fn a_press_that_leaves_a_composing_field_names_its_text_to_the_host_once() {
+        use Input::{Bool, Double, Int, List, Null, Text};
+        install_field_host();
+        let id = hosted(r#"VStack(spacing: 0) { TextField("Note").limit(3).id("note").frame(height: 30); Text("Next").frame(width: 200, height: 60) }"#);
+        let send = |event: &[Input<'_>]| reported(id, 0., &[List(event)]);
+        send(&[Int(16), Text("note"), Int(0)]);
+        send(&[Int(14), Text("abcdef"), Int(6), Int(6)]);
+        let (x, y) = (Double(60.), Double(60.));
+        let replies = [
+            send(&[Int(0), x, y, Int(1)]),
+            send(&[Int(16), Null, x, y, Int(1), Bool(false)]),
+            send(&[Int(1), x, y, Null, Bool(false), Int(1)]),
+        ];
+        assert_eq!(replies.iter().map(|reply| says(reply, "abc")).collect::<Vec<_>>().iter().sum::<usize>(), 1, "{replies:?}");
+        assert_eq!(replies.iter().map(|reply| says(reply, "note")).sum::<usize>(), 1, "{replies:?}");
+        assert!(crate::free(id));
     }
 
     #[test]

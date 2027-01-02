@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use super::{super::{access as screen_access, field, media::tests::exclusive}, *};
 use gpui::{KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, Pixels, Point, point, px};
 use loom_compiler::{Options, libraries::{Libraries, Library}};
@@ -2370,3 +2371,4 @@ fn only_an_app_document_turns_full_screen() {
 
 #[cfg(test)]
 mod keys;
+mod rules;

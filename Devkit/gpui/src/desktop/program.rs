@@ -716,6 +716,9 @@ impl Page {
         self.render();
         self.gather();
         let inner = self.render_inner();
+        if self.0.hands.is_uncovered.take() && !self.has_popup() {
+            self.hover_again();
+        }
         let typist = self.hand_keys().0;
         self.keep_look();
         let pointed = self.pointed().collect::<Vec<_>>();
