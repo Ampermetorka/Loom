@@ -3702,8 +3702,6 @@ mod menu_exports {
     }
 }
 
-use loom_runtime::controls::shown_text;
-
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct ShownRange {
@@ -3716,19 +3714,6 @@ const NO_RANGE: ShownRange = ShownRange { start: -1, end: -1 };
 fn shown_string<T>(text: *const u8, length: usize, work: impl FnOnce(&str) -> Option<T>) -> Option<T> {
     if length > 16 * 1024 * 1024 { return None; }
     lend(text, length, |data| work(std::str::from_utf8(data?).ok()?))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_shown_range(text: *const u8, count: usize, offset: isize, utf16: bool, paragraph: bool) -> ShownRange {
-    guard(NO_RANGE, || code_text(text, count, None, |s| {
-        let range = if paragraph {
-            shown_text::paragraph(s, offset.max(0) as usize, utf16)
-        } else {
-            if utf16 && offset < 0 { return None; }
-            crate::page::interaction::shown_word(s, offset.max(0) as usize, utf16)?
-        };
-        Some(ShownRange { start: range.start as isize, end: range.end as isize })
-    }).unwrap_or(NO_RANGE))
 }
 
 use loom_render::text::block_layout;
