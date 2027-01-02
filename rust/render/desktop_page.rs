@@ -196,7 +196,9 @@ fn stable_player_id(snapshot: &Snapshot<'_, '_>, index: usize, element: u32, fal
                         mix(text.as_bytes());
                     }
                 }
-                _ => return fallback,
+                _ => {
+                    if id.is_empty() { return fallback; }
+                }
             }
             mix(&[0xff]);
         }
@@ -559,9 +561,9 @@ impl NativePage {
             return;
         }
         use loom_render::{geometry::{Affine, Edges}, page_paint::ScrollClip, runtime::DisplayLayer};
-        let mut places = std::collections::HashMap::<u64, Vec<(u32, Affine, Option<ScrollClip>)>>::new();
+        let mut places = std::collections::HashMap::<u64, Vec<(usize, u32, Affine, Option<ScrollClip>)>>::new();
         let mut place = |layer: DisplayLayer, transform, opacity, clip| if opacity > 0. {
-            places.entry(snapshot.layout.identity(layer.element).0).or_default().push((layer.element, transform, clip));
+            places.entry(snapshot.layout.identity(layer.element).0).or_default().push((layer.instance as usize, layer.element, transform, clip));
         };
         if let Some(drawing) = snapshot.display.drawing() {
             if PagePaint::new(snapshot.session).visit_texts(snapshot.layout, drawing, place).is_err() {
@@ -575,11 +577,13 @@ impl NativePage {
         let mut counts = std::collections::HashMap::<u64, u64>::new();
         for media in mounted {
             let (identity, reels) = media.reels();
+            let base = places.get(&identity).and_then(|list| list.first())
+                .map_or(identity, |&(inst, at, ..)| stable_player_id(snapshot, inst, at, identity));
             for reel in reels {
-                let count = counts.entry(identity).or_default();
+                let count = counts.entry(base).or_default();
                 *count += 1;
-                let element = identity.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ *count;
-                let play = places.get(&identity).and_then(|places| places.iter().find_map(|&(at, transform, clip)| {
+                let element = base.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ *count;
+                let play = places.get(&identity).and_then(|places| places.iter().find_map(|&(_, at, transform, clip)| {
                     players.playback.visible_playback(snapshot, element, at, clip, transform.bounds(reel.frame), &reel.name)
                 }));
                 let mut handle = 0;
@@ -788,6 +792,7 @@ impl NativePage {
         let empty_secret_host = !self.redacting && (strict || snapshot.layout.fields.empty_secret_host);
         if self.empty_secret_host != empty_secret_host || self.pictures.proof_appearance.is_some() != strict {
             let stands_in = self.pictures.stands_in.take();
+            let players = if !strict && !self.redacting { std::mem::take(&mut self.players) } else { Default::default() };
             *self = Self {
                 empty_secret_host,
                 redacting: self.redacting,
@@ -800,6 +805,7 @@ impl NativePage {
                 background: self.background,
                 background_changes: self.background_changes,
                 scenes: self.scenes.restarted(),
+                players,
                 ..Self::default()
             };
             self.pictures.stands_in = stands_in;
@@ -1614,6 +1620,7 @@ impl DesktopPages {
                     background: offered.background,
                     media_only: offered.media_only,
                     redacting: child.redacting,
+                    players: std::mem::take(&mut child.players),
                     ..NativePage::default()
                 };
                 changed = true;
@@ -2075,7 +2082,14 @@ impl DesktopPage {
                 .push((name.to_owned(), handle, NativePage::default()));
         } else if self.children[self.used].0 != name || self.children[self.used].1 != handle {
             self.invalidate_slots();
-            self.children[self.used] = (name.to_owned(), handle, NativePage::default());
+            if let Some(found) = self.children[self.used..].iter().position(|c| c.1 == handle) {
+                self.children.swap(self.used, self.used + found);
+                if self.children[self.used].0 != name {
+                    self.children[self.used].0 = name.to_owned();
+                }
+            } else {
+                self.children.insert(self.used, (name.to_owned(), handle, NativePage::default()));
+            }
         }
         let child = &mut self.children[self.used].2;
         if child.background != background || child.media_only != media_only {
@@ -2219,6 +2233,7 @@ impl DesktopPage {
             let prepare = hides >> planes::BELOW & 1 == 0 || self.ready != Some(stamp.1);
             if prepare {
                 self.root.scenes.owner = handle;
+                if !self.root.redacting { self.root.players.set_page(handle); }
                 self.root.prepare_page(&snapshot, active, |name| {
                     self.empty.iter().any(|s| s == name)
                         || self.dust.contains_key(name) || self.blinks.contains_key(name) || keys.contains(&(handle, name))
@@ -2707,6 +2722,7 @@ fn borrow_children(
         } else {
             let _images = crate::desktop::media::named_pictures::ChildImages::enter(*handle);
             page.scenes.owner = *handle;
+            if !page.redacting { page.players.set_page(*handle); }
             page.prepare_page(&snapshot, child_active, |source| find(source).is_some() || empty.iter().any(|s| s == source))?;
             let snapshot = protection::snapshot(&snapshot, page.public.as_ref());
             let paint = PagePaint::new(snapshot.session);

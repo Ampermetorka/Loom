@@ -90,10 +90,23 @@ impl Drop for Reservation {
     }
 }
 
+const PAGE_OWNER_BIT: u64 = 1 << 62;
 static OWNERS: AtomicU64 = AtomicU64::new(1);
 
 pub fn owner() -> u64 {
     OWNERS.fetch_add(1, Ordering::Relaxed)
+}
+
+pub fn page_owner(handle: u64) -> u64 {
+    handle | PAGE_OWNER_BIT
+}
+
+pub fn is_page_owner_kept(owner: u64) -> bool {
+    owner & PAGE_OWNER_BIT != 0 && loom_bridge::is_kept(owner & !PAGE_OWNER_BIT)
+}
+
+fn prune_closed(store: &mut FrameStore<Picture>) {
+    store.close_owners(|owner| owner & PAGE_OWNER_BIT != 0 && !loom_bridge::is_kept(owner & !PAGE_OWNER_BIT));
 }
 
 pub fn arrived() -> u64 {
@@ -105,7 +118,10 @@ pub(crate) fn is_asking() -> bool {
 }
 
 pub fn age() {
-    STORE.with_borrow_mut(|store| store.age(picture_time()));
+    STORE.with_borrow_mut(|store| {
+        prune_closed(store);
+        store.age(picture_time());
+    });
 }
 
 #[cfg(test)]
@@ -116,6 +132,10 @@ pub fn begin(owner: u64, is_active: bool) {
 pub(super) fn begin_with_motion(owner: u64, is_active: bool, reduced: bool) {
     let (now, generation) = (picture_time(), super::GENERATION.load(Ordering::Acquire));
     STORE.with_borrow_mut(|store| {
+        prune_closed(store);
+        if owner & PAGE_OWNER_BIT != 0 {
+            store.keep_owner(owner);
+        }
         if FORGOTTEN.replace(generation) != generation {
             store.retain_pixels(|picture| still::loom_image_derived_exists(picture.0));
         }
