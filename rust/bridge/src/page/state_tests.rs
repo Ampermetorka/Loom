@@ -3239,6 +3239,54 @@ fn page_pointer_charts() {
     }
 }
 
+fn bound_code_page(count: usize, code: &str) -> PointerPage {
+    PointerPage::at_size(&format!(r#"
+        state code = "{code}"
+        state locked = false
+        state edits = []
+        state submits = []
+        VStack(spacing: 0) {{ CodeField(count: {count}, code: $code).frame(width: {}, height: 40).disabled(locked).id("code").accessibility("Code").onChange {{ edits = edits + [newValue] }}.onTap {{ submits = submits + [code] }} }}.padding(20)
+    "#, count * 48 + 12), 0, [400, 100], 1., 8 | 4096)
+}
+
+fn code_cells(page: &PointerPage) -> (Vec<Option<u8>>, Option<usize>) {
+    crate::with_page_snapshot(page.0, |s| {
+        let node = s.access.iter().find(|node| node.role == loom_runtime::access::Role::CodeField).unwrap();
+        let cells = loom_runtime::access::code_cells(s.session, s.layout, node).unwrap().items;
+        (cells.iter().map(|cell| cell.value).collect(), cells.iter().position(|cell| cell.is_focused))
+    }).unwrap()
+}
+
+#[test]
+fn bound_code_page_only_places_decimal_digits_and_does_not_submit_until_full() {
+    use loom_runtime::controls::typing::Typed;
+    let page = bound_code_page(5, "十2345");
+    assert_eq!(code_cells(&page).0, [Some(2), Some(3), Some(4), Some(5), None]);
+    let edit = |input| super::interaction::tests::type_field(page.0, input);
+    edit(Typed::Focus(Some(0), None));
+    edit(Typed::Key { code: 36, letter: None, flags: 0 });
+    let submits = || ask(page.0, &[text("read"), int(3)]).unwrap();
+    assert_eq!(submits(), list(&[]));
+    assert_eq!(code_cells(&page).1, Some(4));
+    edit(Typed::Text("6"));
+    assert_eq!(ask(page.0, &[text("read"), int(0)]).unwrap(), text("23456"));
+    assert_eq!(submits(), list(&[text("23456")]));
+}
+
+#[test]
+fn bound_code_page_refills_the_cells_and_moves_focus_without_an_edit() {
+    use loom_runtime::controls::typing::Typed;
+    let page = bound_code_page(4, "1234");
+    super::interaction::tests::type_field(page.0, Typed::Focus(Some(0), None));
+    assert_eq!(code_cells(&page), (vec![Some(1), Some(2), Some(3), Some(4)], Some(3)));
+    for (value, wanted, focus) in [("", [None; 4], 0), ("98", [Some(9), Some(8), None, None], 2)] {
+        ask(page.0, &[text("send"), int(2), list(&[int(0), int(0), text(value)])]).unwrap();
+        ask(page.0, &[text("render"), list(&[400, 100, 2, 1, 1, 8 | 4096, 0, 0].map(int)), list(&[])]).unwrap();
+        assert_eq!(code_cells(&page), (wanted.to_vec(), Some(focus)));
+    }
+    assert_eq!(ask(page.0, &[text("read"), int(2)]).unwrap(), list(&[]));
+}
+
 #[test]
 fn page_pointer_scrub_hover() {
     let page = PointerPage::open(r#"
