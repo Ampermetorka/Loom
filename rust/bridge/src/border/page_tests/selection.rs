@@ -737,6 +737,23 @@ fn shift_drag(page: &Direct, from: [i64; 2], to: [i64; 2]) {
 }
 
 #[test]
+fn a_shift_click_after_selecting_a_word_stops_at_the_clicked_letter() {
+    for way in ["selectable()", r#"selectable("page")"#] {
+        let page = Direct::open(&TWO.replace(r#"selectable("page")"#, way), &WORDS);
+        page.press([9, 10], 2, 0);
+        page.pointer("pointer", [41, 10], 0, &[int(6), int(2)]);
+        page.release([41, 10]);
+        assert_eq!(page.copy().as_deref(), Some("one two"));
+        page.press([9, 10], 2, 0);
+        page.release([9, 10]);
+        assert_eq!(page.copy().as_deref(), Some("one"));
+        page.press([41, 10], 1, SHIFT);
+        page.release([41, 10]);
+        assert_eq!(page.copy().as_deref(), Some("one t"), "{way}");
+    }
+}
+
+#[test]
 fn a_shift_drag_extends_the_selection_it_started_from() {
     for (text, first, second) in [("one two", "one", "one two"), ("אב 12 גד", "אב", "אב 12 גד"), ("a🙂b cd e", "a🙂b", "a🙂b cd e")] {
         let source = format!(r#"VStack(alignment: .leading, spacing: 0) {{ Text("{text}").selectable().frame(height: 20) Spacer() }}.fillWidth().fillHeight()"#);

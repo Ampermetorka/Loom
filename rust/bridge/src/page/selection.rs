@@ -748,6 +748,7 @@ impl LivePage {
             return self.selection.take();
         }
         if shift && self.selection.as_ref().is_some_and(|selection| selection.joins && !selection.is_empty()) {
+            self.selection.as_mut()?.unit = CHARACTER;
             self.reach_point(point);
             let selection = self.selection.as_mut()?;
             (selection.press, selection.dragged) = (Some(point), false);
@@ -861,6 +862,7 @@ impl LivePage {
             let held = self.selection.as_mut().filter(|held| held.identity == id && held.range == s.range);
             if s.joins && let Some(page) = page && let Some(held) = held {
                 held.press = None;
+                held.unit = CHARACTER;
                 self.reach_point(page)?;
             } else {
                 s.anchor = s.range.clone();
