@@ -1261,3 +1261,49 @@ fn a_reader_focuses_either_part_of_a_time_picker() {
         assert_eq!(page.rows().iter().find(|row| row.focused).map(|row| row.part), Some(part));
     }
 }
+
+#[test]
+fn a_scroll_bar_takes_back_the_value_it_tells_without_moving() {
+    let axes = [
+        r#"ScrollView { VStack(spacing: 0) { for i in range(150) { Text("Row \(i)").frame(width: 80, height: 70) } } }.fillWidth().fillHeight()"#,
+        r#"ScrollView(.horizontal) { HStack(spacing: 0) { for i in range(150) { Text("Row \(i)").frame(width: 70, height: 40) } } }.fillWidth().fillHeight()"#,
+    ];
+    for source in axes {
+        let mut reader = Reader::with(source, [320., 480.], SPOKEN);
+        let bar = |reader: &Reader| reader.rows().into_iter().find(|row| row.part == u32::MAX).unwrap();
+        let offset = |reader: &Reader| crate::with_page_snapshot(reader.id, |shown| {
+            let node = shown.access.iter().find_map(|node| node.scroll_bar(shown.layout)).unwrap();
+            node.value
+        }).unwrap();
+        for percent in [0., 100., 5., 33., 0.] {
+            let row = bar(&reader);
+            assert!(reader.perform(&row, EDIT, Some(percent)));
+            reader.now += 5.;
+                reader.draw();
+            for step in [2, 2, 3] {
+                let row = bar(&reader);
+                assert!(reader.perform(&row, step, None));
+                reader.now += 5.;
+                reader.draw();
+                let before = offset(&reader);
+                let row = bar(&reader);
+                assert!(reader.perform(&row, EDIT, Some(row.range[0])));
+                reader.now += 5.;
+                reader.draw();
+                assert!((offset(&reader) - before).abs() < 0.01, "{percent} {step}: {before} {}", offset(&reader));
+            }
+        }
+        for (near, told, end) in [(99.8, 99., 100.), (0.2, 1., 0.)] {
+            let row = bar(&reader);
+            assert!(reader.perform(&row, EDIT, Some(near)));
+            reader.now += 5.;
+            reader.draw();
+            assert_eq!(bar(&reader).range[0], told);
+            let row = bar(&reader);
+            assert!(reader.perform(&row, EDIT, Some(end)));
+            reader.now += 5.;
+            reader.draw();
+            assert_eq!(bar(&reader).range[0], end);
+        }
+    }
+}
