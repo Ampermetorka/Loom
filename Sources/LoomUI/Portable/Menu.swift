@@ -310,27 +310,26 @@ public final class LoomMenuPresenter {
     }
     #endif
 
-    public func update(source: AnyObject, entries: [LoomMenuEntry]) {
-        guard !isClosed else { return }
-        let entries = LoomMenuEntry.purify(entries)
-        for (index, level) in levels.enumerated() where level.source === source {
+    @discardableResult
+    public func update(source: AnyObject? = nil, entries: [LoomMenuEntry], replaceSubmenu: Bool = false) -> Bool {
+        guard !isClosed else { return false }
+        var entries = LoomMenuEntry.purify(entries)
+        for (index, level) in levels.enumerated() where source == nil || level.source === source {
             guard index < levels.count, levels[index] === level else { continue }
             let step = hand(entries, at: index, parentRow: level.parentRow)
             apply(step)
-            if step.dismiss == index { return }
+            if step.dismiss == index { return false }
             level.entries = entries
             if index + 1 < levels.count { levels[index + 1].parentRow = row(step.childParent) }
             display(step, on: level)
             level.content.runtime.set("items", .list(entries.map { $0.data }))
             resize(level, at: index)
             if let row = row(step.present) { presentSubmenu(from: level, row: row) }
+            if source == nil, entries.indices.contains(step.childParent) {
+                entries = entries[step.childParent].submenu
+            }
         }
-    }
-
-    @discardableResult
-    public func updateSubmenu(source: AnyObject, entries: [LoomMenuEntry]) -> Bool {
-        guard !isClosed else { return false }
-        let entries = LoomMenuEntry.purify(entries); guard !entries.isEmpty else { return false }
+        guard replaceSubmenu, let source, !entries.isEmpty else { return !replaceSubmenu }
         var found = false
         for (index, level) in levels.enumerated() where LoomMenuSubtree.replaceSubmenu(&level.entries, source: source, with: entries) {
             found = true
