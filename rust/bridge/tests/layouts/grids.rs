@@ -725,6 +725,31 @@ fn a_grid_builds_the_whole_rows_near_the_screen_and_pins_the_header_above_them()
     assert_eq!(view.geometry().offsets[3], 110.);
 }
 
+#[test]
+fn inserting_a_row_above_the_grid_keeps_the_visible_cells_in_place() {
+    let plain = THREE.replace("== 99", "== 100").replace("HEAD", "section()");
+    let mut view = numbered(&plain, 0..600, [347., 400.]);
+    view.scroll_to(2200.);
+    let before = view.tops()["c63"];
+    view.change("items", ids(-3..600));
+    view.layout();
+    assert!((view.tops()["c63"] - before).abs() <= 0.5);
+}
+
+#[test]
+fn a_horizontal_list_builds_the_selected_column_outside_the_initial_viewport() {
+    let source = include_str!("../../../../Tests/Fixtures/platform-scroll-column.loom");
+    let mut view = numbered(source, 0..0, [300., 30.]);
+    view.change("items", ids(0..300));
+    for id in ["c250", "c20"] {
+        if id == "c20" {
+            view.change("selected", id);
+        }
+        let [x, _, width, _] = view.visible(view.first(Kind::HScroll))[id];
+        assert!(x >= -0.5 && x + width <= 300.5, "{id} at {x}");
+    }
+}
+
 fn sections(grid: &str, header: &str) -> String {
     format!(
         "state items = []

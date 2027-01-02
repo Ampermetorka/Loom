@@ -1615,6 +1615,65 @@ fn pending_changes_list_records_that_wait_and_move_on() {
 }
 
 #[test]
+fn semantic_selectors_on_truncated_text() {
+    let repo = Repo::new("truncated-selectors");
+    let page = r#"VStack { Text("Clip me").color(.accent).lineLimit(1).frame(width: 18).id("title"); Text("other") }"#;
+    fs::write(repo.0.join("overrides/shop.empty.loom"), page).unwrap();
+    for selector in [
+        "kind=text and truncated",
+        "ancestor=vstack and width < 24 and id=title",
+        "color=#2481cc and text~clip",
+        "state.disabled=false and id=title",
+    ] {
+        let reply = repo.tool("query", &format!(r#"{{"screen":"shop.empty","selector":"{selector}"}}"#));
+        assert_eq!(reply.integer("count"), Some(1), "{selector} {reply:?}");
+    }
+}
+
+#[test]
+fn inspection_explains_clipping_layout_and_color() {
+    let repo = Repo::new("truncated-explanation");
+    let page = r#"VStack(spacing: 7) { Text("A long line of text").color(.secondary).lineLimit(1).frame(width: 30).id("title"); Text("next") }"#;
+    fs::write(repo.0.join("overrides/shop.empty.loom"), page).unwrap();
+    for question in ["why truncated", "why here", "why this color"] {
+        let reply = repo.tool("why", &format!(r#"{{"screen":"shop.empty","element":"title","question":"{question}"}}"#));
+        let [row] = reply.field("elements").as_list().unwrap() else { panic!("{reply:?}") };
+        match question {
+            "why truncated" => {
+                assert_eq!(row.field("measurement").field("truncated"), &Value::Bool(true));
+                assert!(row.string("source").unwrap().contains("shop.empty.loom"));
+            }
+            "why here" => assert!(row.contains("layout")),
+            _ => assert!(row.string("why").unwrap().contains("secondary")),
+        }
+    }
+}
+
+#[test]
+fn visual_diff_takes_fractional_point_thresholds() {
+    let repo = Repo::new("fractional-points");
+    let page = r#"VStack { Text("a").frame(width: 80).id("title") }"#;
+    fs::write(repo.0.join("packages/Shop/Sources/ShopUI/Loom/shop.home.loom"), page).unwrap();
+    let edit = repo.tool("edit_screen", r#"{"id":"shop.home","edits":[{"old":"80","new":"81"}]}"#);
+    assert_eq!(edit.integer("version"), Some(1));
+    for (points, changed) in [(0.5, true), (1.5, false)] {
+        let diff = repo.tool("diff", &format!(r#"{{"id":"shop.home","version":0,"points":{points}}}"#));
+        assert_eq!(!diff.field("changes").as_list().unwrap().is_empty(), changed, "{points}");
+    }
+}
+
+#[test]
+fn visual_diff_respects_size_and_color_thresholds() {
+    let repo = Repo::new("visual-thresholds");
+    let page = r#"VStack { Text("🎨").color(.secondary).frame(width: 80).id("title") }"#;
+    fs::write(repo.0.join("packages/Shop/Sources/ShopUI/Loom/shop.home.loom"), page).unwrap();
+    let edit = repo.tool("edit_screen", r#"{"id":"shop.home","edits":[{"old":"80","new":"90"},{"old":"secondary","new":"accent"}]}"#);
+    assert_eq!(edit.integer("version"), Some(1));
+    let diff = repo.tool("diff", r#"{"id":"shop.home","version":0,"points":10,"color":255}"#);
+    assert!(diff.field("changes").as_list().unwrap().is_empty());
+}
+
+#[test]
 fn inspection_tools_answer_like_the_commands() {
     let repo = Repo::new("inspect");
     let tree = repo.tool("tree", r#"{"screen":"shop.empty"}"#);

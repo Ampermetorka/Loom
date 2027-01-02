@@ -32,7 +32,8 @@ final class LazyGridTests: LoomUITestCase {
     }
 
     @discardableResult private func gridRows(_ view: LoomMacPageView) throws -> Element {
-        XCTAssertTrue(adoptPlacedRows(view))
+        view.updateNow()
+        XCTAssertTrue(view.session.adoptFrames(view.runtime, placed: true))
         return try XCTUnwrap(view.runtime.lazyForEaches.first)
     }
 
@@ -136,17 +137,6 @@ final class LazyGridTests: LoomUITestCase {
         XCTAssertEqual(from.x, mid.x, accuracy: 0.5)
         XCTAssertEqual(from.y, mid.y, accuracy: 0.5)
         XCTAssertEqual(frame(view, 4)?.origin, CGPoint(x: 238, y: 0))
-    }
-
-    func testInsertAboveTheViewportKeepsTheVisibleRowsInPlace() throws {
-        let view = try make(plain, keys: Array(0..<600))
-        let scroll = try XCTUnwrap(view.firstScroll())
-        view.scroll(scroll, by: 2200); view.updateNow(); view.updateNow()
-        let anchor = Int(2200 / 110) * 3 + 3
-        let before = try XCTUnwrap(view.pageRect(id: "c\(anchor)", skipHidden: false)).minY
-        set(view, "items", items([-3, -2, -1] + Array(0..<600))); view.updateNow()
-        let after = try XCTUnwrap(view.pageRect(id: "c\(anchor)", skipHidden: false)).minY
-        XCTAssertEqual(before, after, accuracy: 0.5)
     }
 
     private func mouse(_ type: NSEvent.EventType, _ p: NSPoint, in view: LoomMacPageView) -> NSEvent { event(view, type, p, at: 0) }
@@ -359,19 +349,6 @@ final class LazyGridTests: LoomUITestCase {
         XCTAssertTrue(view.reveal(id: "c1001", animated: false, flash: false))
         XCTAssertNotNil(view.element(id: "c1001"))
         XCTAssertFalse(view.reveal(id: "missing", animated: false, flash: false))
-    }
-
-    func testHorizontalRevealRealisesAnUnrealisedColumn() throws {
-        let view = try openPage(Self.fixture("platform-scroll-column"), width: 300, height: 30)
-        set(view, "items", items(Array(0..<300)))
-        let cell = try XCTUnwrap(view.element(id: "c250"))
-        let r = view.rect(of: cell)
-        XCTAssertGreaterThanOrEqual(r.minX, -0.5)
-        XCTAssertLessThanOrEqual(r.maxX, 300.5)
-        set(view, "selected", .string("c20"))
-        let r2 = view.rect(of: try XCTUnwrap(view.element(id: "c20")))
-        XCTAssertGreaterThanOrEqual(r2.minX, -0.5)
-        XCTAssertLessThanOrEqual(r2.maxX, 300.5)
     }
 
     func testResizeKeepsLeadingCellOfPartiallyVisibleRow() throws {
