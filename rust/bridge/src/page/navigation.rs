@@ -557,7 +557,7 @@ mod tests {
             let (mut stage, order) = list();
             let request = [Text("scrollFlight"), Int(order.owner as i64), Double(200.), Bool(true)];
             crate::page::queries::query(stage.id, &request).unwrap();
-            assert_eq!(goal(&stage), Some(300.));
+            assert_eq!(goal(&stage, "list"), Some(300.));
             if let Some(phase) = phase {
                 input(&stage, &[Int(3), Double(200.), Double(200.), Double(0.), Double(0.), Int(phase), Int(0), Bool(true), Int(0), Bool(true)]);
             }
@@ -825,8 +825,8 @@ mod tests {
         crate::page::queries::query(stage.id, &[Input::Text("scrollFlight"), owner, Input::List(&order)])
     }
 
-    fn goal(stage: &Stage) -> Option<f64> {
-        let view = crate::page::queries::query(stage.id, &[Input::Text("scrollView"), Input::Text("list")]).unwrap();
+    fn goal(stage: &Stage, name: &str) -> Option<f64> {
+        let view = crate::page::queries::query(stage.id, &[Input::Text("scrollView"), Input::Text(name)]).unwrap();
         view.get(80..88).map(|goal| f64::from_le_bytes(goal.try_into().unwrap()))
     }
 
@@ -871,14 +871,14 @@ ScrollView {
     #[test]
     fn a_page_that_draws_itself_jumps_on_the_curve_it_is_given_and_tells_where_it_goes() {
         let (mut stage, _) = list();
-        assert_eq!(goal(&stage), None);
+        assert_eq!(goal(&stage, "list"), None);
         assert_eq!(jump(&stage, 300., None), Some(vec![1]));
-        assert_eq!((goal(&stage), stage.offset("list")), (Some(300.), 100.));
+        assert_eq!((goal(&stage, "list"), stage.offset("list")), (Some(300.), 100.));
         frame(&mut stage, 5.);
         frame(&mut stage, 5.1);
         near(stage.offset("list"), 150.);
         assert_eq!(frame(&mut stage, 5.41).len(), 1);
-        assert_eq!((goal(&stage), stage.offset("list")), (None, 300.));
+        assert_eq!((goal(&stage, "list"), stage.offset("list")), (None, 300.));
         assert_eq!(jump(&stage, 300., None), Some(vec![0]));
     }
 
@@ -888,12 +888,12 @@ ScrollView {
         stage.size = [420., 400.];
         stage.draw(1., &[]);
         assert_eq!(jump(&stage, 0., Some((Input::Int(12), 30.))), Some(vec![1]));
-        assert_eq!(goal(&stage), Some(450.));
+        assert_eq!(goal(&stage, "list"), Some(450.));
         frame(&mut stage, 2.);
         let more: Vec<_> = (100..103).chain(0..30).collect();
         stage.draw(2.2, &[("rows", Input::List(&numbers(more)))]);
         frame(&mut stage, 2.5);
-        assert_eq!((goal(&stage), stage.offset("list")), (None, 570.));
+        assert_eq!((goal(&stage, "list"), stage.offset("list")), (None, 570.));
         assert_eq!(jump(&stage, 0., Some((Input::Int(999), 0.))), None);
     }
 
@@ -905,7 +905,7 @@ ScrollView {
         frame(&mut stage, 5.1);
         let owner = Input::Int(stage.identity("list") as i64);
         crate::page::queries::query(stage.id, &[Input::Text("scrollFlight"), owner, Input::Double(40.), Input::Bool(true)]).unwrap();
-        assert_eq!(goal(&stage), Some(340.));
+        assert_eq!(goal(&stage, "list"), Some(340.));
     }
 
     #[test]
@@ -1252,5 +1252,68 @@ ScrollView {
         assert!(!test_landed(second.ticket, 300., 1040.));
         assert!(!super::test_decide(order, Some(Input::Null)).accepted);
         assert!(crate::free(stage.id));
+    }
+
+    const FEED: &str = r##"
+        state ids = range(0, 400)
+        state tick = 0
+        ZStack(alignment: .topLeading) {
+            ScrollView {
+                List(spacing: 0) {
+                    for i in ids key i {
+                        Rect().fill(i % 2 == 0 ? "#3366cc" : "#66cc33").frame(height: 40).fillWidth().onTap { tick = i }.id("row_\(i)")
+                    }
+                }.fillWidth()
+            }.fillWidth().fillHeight().id("feed")
+            Text("tick \(tick)").id("tick")
+        }.fillWidth().fillHeight()
+    "##;
+
+    #[test]
+    fn feed_jump_keeps_its_deadline_through_one_or_many_updates() {
+        use Input::{Double, Int, List, Null, Text};
+        for (ticks, interval, end) in [(9, 0.03, 0.301), (1, 0.08, 0.4)] {
+            let mut stage = Stage::open_document(FEED, crate::page::motion_tests::compiled(FEED), 0);
+            stage.size = [300., 400.];
+            stage.draw(0., &[]);
+            let owner = Int(stage.identity("feed") as i64);
+            let order = [Double(3000.), Double(0.3), Double(1.), Null, Null];
+            let request = [Text("scrollFlight"), owner, List(&order)];
+            assert_eq!(crate::page::queries::query(stage.id, &request), Some(vec![1]));
+            frame(&mut stage, 1.);
+            for tick in 1..=ticks {
+                let now = 1. + interval * tick as f64;
+                frame(&mut stage, now);
+                stage.draw(now, &[("tick", Int(tick))]);
+                assert_eq!(goal(&stage, "feed"), Some(3000.));
+            }
+            frame(&mut stage, 1. + end);
+            assert_eq!(goal(&stage, "feed"), None);
+            assert_eq!(stage.offset("feed"), 3000.);
+        }
+    }
+
+    #[test]
+    fn feed_jump_follows_the_new_bottom_without_moving_its_deadline() {
+        use Input::{Double, Int, List, Null, Text};
+        let mut stage = Stage::open_document(FEED, crate::page::motion_tests::compiled(FEED), 0);
+        stage.size = [300., 400.];
+        stage.draw(0., &[]);
+        let owner = Int(stage.identity("feed") as i64);
+        let feed = stage.element("feed");
+        let limit = |stage: &Stage| stage.page(|live| live.page.snapshot().unwrap().layout.layout.tree.max_offset(feed));
+        let line = [0., 0., 1., 1.].map(Double);
+        let order = [Double(limit(&stage)), Double(2.), Double(1.), List(&line), Null];
+        let request = [Text("scrollFlight"), owner, List(&order)];
+        assert_eq!(crate::page::queries::query(stage.id, &request), Some(vec![1]));
+        frame(&mut stage, 1.);
+        let before = stage.offset("feed");
+        stage.draw(1., &[("ids", List(&numbers(0..401)))]);
+        let bottom = limit(&stage);
+        assert_eq!(goal(&stage, "feed"), Some(bottom));
+        crate::page::stage::within(stage.offset("feed"), before, 10.);
+        frame(&mut stage, 3.001);
+        assert_eq!(goal(&stage, "feed"), None);
+        assert_eq!(stage.offset("feed"), bottom);
     }
 }
