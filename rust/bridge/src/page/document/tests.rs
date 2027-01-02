@@ -294,6 +294,33 @@ fn nodes_tell_what_lists_and_scroll_areas_need_from_a_host() {
 }
 
 #[test]
+fn a_node_outside_the_page_takes_no_child_from_it() {
+    use super::node_facts::{HOLDS_SCROLLS, HOLDS_TOOLTIP};
+    let tip = Prop { key: PropKey::Tooltip, value: PropValue::Constant(Value::string("tip")) };
+    let nodes = [
+        node(NodeKind::Text, vec![tip], &[]),
+        node(NodeKind::Scroll, vec![], &[0]),
+        node(NodeKind::List, vec![], &[1]),
+        node(NodeKind::Vstack, vec![], &[0, 1]),
+    ];
+    let flags = counted(&nodes, 2);
+    let holding = |fact| (0..flags.len()).filter(|&at| flags[at] & fact != 0).collect::<Vec<_>>();
+    assert_eq!(holding(HOLDS_TOOLTIP), [0, 1, 2]);
+    assert_eq!(holding(HOLDS_SCROLLS), [2]);
+}
+
+#[test]
+fn nodes_outside_the_page_hold_nothing_of_it() {
+    let tip = Prop { key: PropKey::Tooltip, value: PropValue::Constant(Value::string("tip")) };
+    let nodes = [
+        node(NodeKind::Vstack, vec![tip], &[1]),
+        node(NodeKind::Vstack, vec![], &[0]),
+        node(NodeKind::Spacer, vec![], &[]),
+    ];
+    assert_eq!(answers(&nodes, 2).tooltips, BTreeSet::new());
+}
+
+#[test]
 fn the_decoder_answers_which_kinds_the_nodes_of_a_document_have() {
     let document = compiled("VStack { Text(\"a\") if true { HStack { Rect() } } }");
     let bytes = document.encoded().unwrap();
