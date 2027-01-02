@@ -7040,6 +7040,54 @@ fn measure_honors_both_limits_without_replacing_placed_frames() {
 }
 
 #[test]
+fn fitted_segments_scroll_to_the_selection_and_follow_fractional_positions() {
+    use super::stage::{Reply, Stage, within};
+    use Input::{Double, Text};
+    for (width, source, count, moving) in [
+        (260., r#"Segments(titles: ["Posts", "Media", "Files", "Links", "Voice", "Music", "Groups"], selected: 6, fit: true)"#, 7, false),
+        (260., r#"Segments(titles: ["Posts", "Media", "Files", "Links", "Voice", "Music", "Groups"], selected: 0, position: pos, fit: true)"#, 7, true),
+        (600., r#"Segments(titles: ["One", "Two", "Three"], selected: 1, position: 1.5)"#, 3, false),
+    ] {
+        let state = if moving { "state pos = 0" } else { "" };
+        let document = format!(r#"{state}
+            VStack(alignment: .leading) {{ {source}.id("s") }}"#);
+        let mut stage = Stage::open(&document);
+        stage.size = [width, 200.];
+        stage.draw(0., &[]);
+        let id = stage.id;
+        let read = |name| query(id, &[Text(name), Text("s")]).unwrap();
+        if moving {
+            assert_eq!(Reply(&read("segmentInteraction")[2..]).number(), 0.);
+            stage.draw(1., &[("pos", Double(5.5))]);
+        }
+        let layout = read("segmentSlots");
+        let mut layout = Reply(&layout);
+        let [_, _, frame_width, _] = layout.numbers();
+        assert_eq!(layout.count(), count);
+        let slots: Vec<[f64; 4]> = (0..count).map(|_| layout.numbers()).collect();
+        assert!(layout.0.is_empty());
+        let [offset, limit] = Reply(&read("segmentInteraction")[2..]).numbers();
+        if count == 7 && !moving {
+            assert_eq!(frame_width, 260.);
+            assert!(limit > 0.);
+            assert_eq!(offset, limit);
+            within(slots[0][0], 3. - limit, 0.5);
+            within(slots[6][0] + slots[6][2], frame_width - 3., 0.5);
+            continue;
+        }
+        let [x, _, w, _] = Reply(&read("segmentSelection")[5..]).numbers();
+        let center = |i: usize| slots[i][0] + slots[i][2] / 2.;
+        within(x + w / 2., (center(count - 2) + center(count - 1)) / 2., 0.5);
+        if moving {
+            assert!(offset > 0.);
+            assert!(x >= 2.5 && x + w <= frame_width - 2.5);
+        } else {
+            assert!(x + w / 2. > center(1) + 1.);
+        }
+    }
+}
+
+#[test]
 fn context_menu_handles_segments_empty_space_and_natural_measure() {
     let document = super::motion_tests::test_document(r#"state picked = -1
 VStack(spacing: 0) {
