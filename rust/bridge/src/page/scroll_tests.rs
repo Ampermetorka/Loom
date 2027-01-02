@@ -1,4 +1,4 @@
-use super::{motion_tests::test_document, pointer_tests::{Host, Pointer, at}};
+use super::{stage::Stage, motion_tests::test_document, pointer_tests::{Host, Pointer, at}};
 use loom_runtime::{
     controls::{Point, actions::Tap, batch::{Input as Touch, PagerInput, TimedInput}, wheel::Phase},
     identity::InstanceId,
@@ -1334,4 +1334,216 @@ fn eager_and_lazy_rows_leave_in_document_order() {
         }).collect::<Vec<_>>();
         assert_eq!(view.read("gone"), format!("[{}]", rows.join(", ")), "{name}");
     }
+}
+
+const CHAT: &str = r#"
+    import scroll
+    state rows = map(range(300), i => ["id": i + 1])
+    VStack(spacing: 0) {
+        ScrollView(anchor: .bottom) {
+            List { for r in rows key r.id { Text("Row \(r.id)").frame(height: 30).fillWidth().id("r-\(r.id)") } }
+        }.grow().id("s")
+    }
+    on add() { rows.append(["id": count(rows) + 1]); scroll.to("s", "bottom", false) }
+    on top() { scroll.to("s", "top", false) }
+    on row(id, anchor) { scroll.to("r-\(id)", anchor, false) }
+    on offset(y) { scroll.toOffset("s", y, false) }
+    on shifted(id, shift) { scroll.to("r-\(id)", "top", false, shift) }
+    on by(delta) { scroll.by("s", delta, false) }
+"#;
+
+fn scroll_page(source: &str) -> Stage {
+    let mut page = Stage::open_document(source, super::motion_tests::compiled(source), 0);
+    page.size = [400., 600.];
+    page.draw(1., &[]);
+    page.draw(1., &[]);
+    page
+}
+
+fn handle(page: &mut Stage, name: &str, args: &[Input<'_>]) {
+    use Input::{Double, Int, List, Text};
+    page.ask(&[Text("send"), Double(page.time), List(&[Int(1), Text(name), List(args)])]);
+    page.draw(page.time + 0.01, &[]);
+}
+
+fn maximum(page: &Stage) -> f64 {
+    let scroll = page.element("s");
+    page.page(|live| live.page.snapshot().unwrap().layout.layout.tree.max_offset(scroll))
+}
+
+#[test]
+fn scroll_to_edges_after_appending_a_row() {
+    let mut page = scroll_page(CHAT);
+    page.scroll("s", 1000.);
+    page.draw(2., &[]);
+    assert!(!page.sticks("s"));
+    handle(&mut page, "add", &[]);
+    assert_eq!(page.offset("s"), maximum(&page));
+    assert!(page.sticks("s"));
+    page.instance("r-301");
+    handle(&mut page, "top", &[]);
+    assert_eq!(page.offset("s"), 0.);
+    handle(&mut page, "offset", &[Input::Int(450)]);
+    assert_eq!(page.offset("s"), 450.);
+}
+
+#[test]
+fn scroll_to_rows_inside_content_insets() {
+    let mut page = scroll_page(&CHAT.replace(".grow()", ".contentInsets(top: 100, bottom: 50).grow()"));
+    for (row, anchor, offset) in [
+        (50, "top", 49. * 30.),
+        (100, "bottom", 100. + 100. * 30. + 50. - 600.),
+        (150, "center", 149. * 30. - (600. - 150. - 30.) / 2.),
+    ] {
+        handle(&mut page, "row", &[Input::Int(row), Input::Text(anchor)]);
+        assert_eq!(page.offset("s"), offset, "{anchor}");
+    }
+}
+
+#[test]
+fn scroll_to_unbuilt_rows_and_keep_a_visible_row_in_place() {
+    let mut page = scroll_page(CHAT);
+    assert!(page.page(|live| live.page.named_instance("r-5")).is_none());
+    for (row, anchor, offset) in [
+        (5, "top", 120.),
+        (100, "center", 99. * 30. - (600. - 30.) / 2.),
+        (150, "bottom", 150. * 30. - 600.),
+        (148, "", 150. * 30. - 600.),
+    ] {
+        handle(&mut page, "row", &[Input::Int(row), Input::Text(anchor)]);
+        assert_eq!(page.offset("s"), offset, "{anchor}");
+    }
+}
+
+#[test]
+fn scroll_to_shifted_rows_and_clamp_relative_moves() {
+    use Input::Int;
+    let mut page = scroll_page(CHAT);
+    assert!(page.page(|live| live.page.named_instance("r-50")).is_none());
+    handle(&mut page, "shifted", &[Int(50), Int(-10)]);
+    assert_eq!(page.offset("s"), 49. * 30. - 10.);
+    handle(&mut page, "shifted", &[Int(1), Int(-10)]);
+    assert_eq!(page.offset("s"), 0.);
+    for (delta, offset) in [(75, 75.), (-50, 25.), (100000, maximum(&page))] {
+        handle(&mut page, "by", &[Int(delta)]);
+        assert_eq!(page.offset("s"), offset, "{delta}");
+    }
+}
+
+#[test]
+fn scroll_to_unknown_id_does_nothing() {
+    let mut page = scroll_page(CHAT);
+    let before = page.offset("s");
+    handle(&mut page, "row", &[Input::Int(9999), Input::Text("top")]);
+    assert_eq!(page.offset("s"), before);
+}
+
+fn built_rows(page: &Stage) -> usize {
+    page.page(|live| {
+        let shown = live.page.snapshot().unwrap();
+        let tree = &shown.layout.layout.tree;
+        let mut lists = shown.session.instances().iter().enumerate()
+            .filter(|(_, item)| shown.session.lazy_rows(item.identity).is_some())
+            .map(|(at, _)| tree.children(shown.layout.element(at).unwrap()).len());
+        lists.next().unwrap() + lists.sum::<usize>()
+    })
+}
+
+fn top_of(page: &Stage, name: &str) -> f64 {
+    let at = page.instance(name);
+    page.page(|live| live.page.inspected_frame(at).unwrap().y)
+}
+
+#[test]
+fn scroll_to_rows_after_replacing_and_growing_the_list() {
+    let mut page = scroll_page(r#"
+        import scroll
+        state rows = [["id": 1, "h": 2600], ["id": 28, "h": 400]]
+        ScrollView {
+            List(spacing: 0) { for r in rows key r.id { Rect().frame(height: r.h).fillWidth().id("r-\(r.id)") } }
+        }.fillWidth().fillHeight().id("s")
+        on row(id) { scroll.to("r-\(id)", "top", false) }
+        on replace() { rows = [["id": 2, "h": 2600], ["id": 29, "h": 400]] }
+        on grow() { rows = map(range(300), i => ["id": i + 100, "h": 40]) }
+    "#);
+    assert!(page.page(|live| live.page.named_instance("r-28")).is_none());
+    handle(&mut page, "row", &[Input::Int(28)]);
+    page.instance("r-28");
+    assert_eq!(page.offset("s"), maximum(&page));
+    for (name, id) in [("replace", 2), ("grow", 250)] {
+        page.ask(&[Input::Text("send"), Input::Double(page.time), Input::List(&[Input::Int(1), Input::Text(name), Input::List(&[])])]);
+        handle(&mut page, "row", &[Input::Int(id)]);
+        if id == 2 {
+            page.instance("r-2");
+            assert_eq!(page.offset("s"), 0.);
+        } else {
+            assert_eq!(top_of(&page, "r-250"), top_of(&page, "s"));
+            assert!(built_rows(&page) < 80);
+        }
+    }
+}
+
+#[test]
+fn scroll_to_a_message_in_an_unbuilt_day() {
+    let mut page = scroll_page(r#"
+        import scroll
+        state days = map(range(80), d => ["id": d, "messages": map(range(5), m => ["id": d * 5 + m])])
+        ScrollView {
+            List(spacing: 0) {
+                for day in days key day.id {
+                    VStack(spacing: 0) {
+                        Text("Day \(day.id)").frame(height: 20).fillWidth()
+                        for m in day.messages key m.id { Rect().frame(height: 40).fillWidth().id("m-\(m.id)") }
+                    }
+                }
+            }
+        }.fillWidth().fillHeight().id("s")
+        on show(id) { scroll.to("m-\(id)", "top", false) }
+    "#);
+    assert!(page.page(|live| live.page.named_instance("m-302")).is_none());
+    handle(&mut page, "show", &[Input::Int(302)]);
+    assert_eq!(page.offset("s"), 60. * 220. + 20. + 2. * 40.);
+    assert_eq!(top_of(&page, "m-302"), top_of(&page, "s"));
+}
+
+#[test]
+fn scroll_to_a_tile_in_an_unbuilt_strip() {
+    let mut page = scroll_page(r#"
+        import scroll
+        state shelves = map(range(80), s => ["id": s, "books": map(range(60), b => ["id": s * 100 + b])])
+        ScrollView {
+            List(spacing: 0) {
+                for shelf in shelves key shelf.id {
+                    ScrollView(.horizontal) {
+                        List(.horizontal, spacing: 0) { for b in shelf.books key b.id { Rect().frame(width: 60, height: 40).id("b-\(b.id)") } }
+                    }.frame(height: 40).fillWidth().id("shelf-\(shelf.id)")
+                }
+            }
+        }.fillWidth().fillHeight().id("s")
+        on show(id) { scroll.to("b-\(id)", "leading", false) }
+    "#);
+    handle(&mut page, "show", &[Input::Int(7030)]);
+    assert_eq!(page.offset("shelf-70"), 30. * 60.);
+    page.instance("b-7030");
+}
+
+#[test]
+fn scroll_to_an_unchosen_alternative_builds_only_one_row() {
+    let mut page = scroll_page(r#"
+        import scroll
+        ScrollView {
+            List(spacing: 0) {
+                for row in range(400) key row {
+                    ViewThatFits {
+                        Rect().frame(height: 40).fillWidth()
+                        Rect().frame(height: 40).fillWidth().id("spare")
+                    }
+                }
+            }
+        }.fillWidth().fillHeight()
+        on show() { scroll.to("spare", "top", false) }
+    "#);
+    let created = built_rows(&page);
+    handle(&mut page, "show", &[]);
+    assert_eq!(built_rows(&page), created + 1);
 }
