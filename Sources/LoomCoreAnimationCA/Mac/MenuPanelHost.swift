@@ -418,8 +418,7 @@ public final class LoomMenuWindow: NSPanel {
 
 package struct LoomMenuScreen {
     package let visibleFrame: CGRect, scale: CGFloat
-    package var menuHeight: CGFloat { visibleFrame.height }
-    package var menuWidth: CGFloat { visibleFrame.width }
+    package static let overlay = false
     static func of(_ screen: NSScreen) -> Self { Self(visibleFrame: screen.visibleFrame, scale: screen.backingScaleFactor) }
     package static var main: LoomMenuScreen? { NSScreen.main.map(of) }
     package static var pointer: CGPoint { NSEvent.mouseLocation }

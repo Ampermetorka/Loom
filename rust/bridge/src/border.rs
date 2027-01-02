@@ -3676,14 +3676,6 @@ mod text_checking {
     }
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn loom_menu_size(width: f64, height: f64, min: f64, max: f64, screen_width: f64, screen_height: f64, limits: *const f64, count: usize) -> menu::Dimensions {
-    guard(menu::Dimensions::default(), || {
-        if count > 200_000 { return menu::Dimensions::default(); }
-        lend(limits, count, |data| menu::size(width, height, min, max, screen_width, screen_height, data.unwrap_or_default()))
-    })
-}
-
 mod menu_exports {
     use super::{LoomBridgeAnswer, Number, guard, lend, lend_mut};
     use crate::menu_stack::{self, Event, PointerSpot, RowText, Step};
@@ -4021,7 +4013,10 @@ numbers!(ControlRect DustWord);
 use loom_motion::menu as placement;
 
 control_calls! {
-    fn loom_menu_place(place:placement::Place) -> placement::Placed = placement::Placed::default(), place.placed();
+    fn loom_menu_place(place: placement::Place, min: f64, max: f64, screen_width: f64, screen_height: f64, overlay: bool, limits: *const f64, count: usize) -> placement::Placed = placement::Placed::default(), {
+        if count > 200_000 { return placement::Placed::default(); }
+        lend(limits, count, |data| menu::place(place, min, max, screen_width, screen_height, overlay, data.unwrap_or_default()))
+    };
 }
 
 control_calls! {

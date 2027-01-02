@@ -141,6 +141,8 @@ final class MenuPointerRowsTests: XCTestCase {
         inert.inert = true
         let entries = [LoomMenuEntry(title: "First"), LoomMenuEntry(title: "Disabled", enabled: false), LoomMenuEntry(title: "Duplicate"), inert, LoomMenuEntry(title: "", separator: true)]
 
+        let presenter = LoomMenuPresenter(entries: entries, style: .init(backdrop: .veil, dark: false, fill: CGColor(gray: 1, alpha: 1))) { _ in view }
+        _ = presenter.hand(entries, at: 0, parentRow: nil)
         func reference(_ point: CGPoint, highlight: Bool) -> Int? {
             entries.indices.first { index in
                 guard entries[index].selectable, let row = view.element(id: "menu.\(index)") else { return false }
@@ -149,7 +151,7 @@ final class MenuPointerRowsTests: XCTestCase {
         }
 
         func hit(_ x: CGFloat, _ y: CGFloat) -> (Int?, Int?) {
-            let rows = LoomMenuPresenter.pointerRows(in: view, entries: entries, at: CGPoint(x: x, y: y), includingHighlight: true)
+            let rows = presenter.pointerRows(in: view, level: 0, at: CGPoint(x: x, y: y), includingHighlight: true)
             return (rows.hovered, rows.highlighted)
         }
         XCTAssertEqual(hit(15, 42).0, 1)
@@ -163,8 +165,8 @@ final class MenuPointerRowsTests: XCTestCase {
         for y in 0..<75 {
             for x in 0..<95 {
                 let point = CGPoint(x: x, y: y)
-                let both = LoomMenuPresenter.pointerRows(in: view, entries: entries, at: point, includingHighlight: true)
-                let hover = LoomMenuPresenter.pointerRows(in: view, entries: entries, at: point, includingHighlight: false)
+                let both = presenter.pointerRows(in: view, level: 0, at: point, includingHighlight: true)
+                let hover = presenter.pointerRows(in: view, level: 0, at: point, includingHighlight: false)
                 XCTAssertEqual(both.hovered, reference(point, highlight: false))
                 XCTAssertEqual(both.highlighted, reference(point, highlight: true))
                 XCTAssertEqual(hover.hovered, both.hovered)

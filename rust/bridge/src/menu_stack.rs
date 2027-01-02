@@ -40,6 +40,9 @@ pub const CHILD: isize = 8;
 pub const LOADED: isize = 9;
 pub const ROUTE: isize = 10;
 pub const STATE: isize = 11;
+pub const HIT: isize = 12;
+pub const PRESS: isize = 13;
+pub const DRAG: isize = 14;
 
 /// What a key or a deadline asks for, in the order of `loom_menu.h`.
 pub const PASS: u8 = 0;
@@ -62,6 +65,7 @@ pub struct Event {
     pub row: isize,
     pub reveals: bool,
     pub mouse: bool,
+    pub covered: bool,
     pub opening: Opening,
     pub pointer: PointerEvent,
     pub exit: Exit,
@@ -95,6 +99,18 @@ pub fn event(
         CHILD => child(id, level, row, event.child),
         LOADED => loaded(id, level, row, event.arrival),
         ROUTE => route(id, event.seen),
+        HIT | PRESS | DRAG => on(id, |stack| {
+            let p = event.pointer;
+            let hit = if p.page == 0 { menu::HitRow::EMPTY } else {
+                menu::live_rows(p.page, stack.flags(level), p.x, p.y, p.handles)
+            };
+            if event.kind == PRESS {
+                stack.begin_press(level, index(hit.hovered), event.covered);
+            } else if event.kind == DRAG && !stack.drag(level, index(hit.hovered)) {
+                return Step::NONE;
+            }
+            Step { hovered: hit.hovered, selected: hit.highlighted, ..Step::NONE }
+        }),
         STATE => on(id, |stack| Step {
             selected: output(stack.selected(level)),
             hovered: output(stack.hovered(level)),
@@ -276,8 +292,7 @@ pub struct PointerEvent {
 
 fn pointer(id: u64, level: usize, event: PointerEvent) -> Step {
     on(id, |stack| {
-        let flags = stack.flags(level).collect::<Vec<_>>();
-        let hit = menu::live_rows(event.page, &flags, event.x, event.y, true);
+        let hit = menu::live_rows(event.page, stack.flags(level), event.x, event.y, true);
         let change = stack.pointer(
             level,
             Pointer {
@@ -424,7 +439,7 @@ fn due(id: u64, spots: &[PointerSpot], path: &mut [usize]) -> Step {
     on(id, |stack| {
         let due = stack.due(now(), |level, flags| {
             spots.get(level).map_or_else(Spot::default, |s| Spot {
-                row: index(menu::live_rows(s.page, flags, s.x, s.y, false).hovered),
+                row: index(menu::live_rows(s.page, flags.iter().copied(), s.x, s.y, false).hovered),
                 inside: s.inside,
             })
         });

@@ -200,6 +200,7 @@ pub struct MenuStack {
     cancels: Vec<Cancel>,
     leaving: Option<f64>,
     shortcut: Option<Shortcut>,
+    opening: Option<super::opening::OpeningRow<(usize, usize)>>,
 }
 
 impl MenuStack {
@@ -216,6 +217,7 @@ impl MenuStack {
             cancels: Vec::new(),
             leaving: None,
             shortcut: None,
+            opening: None,
         }
     }
 
@@ -237,6 +239,14 @@ impl MenuStack {
 
     pub fn hovered(&self, level: usize) -> Option<usize> {
         self.levels.get(level)?.hovered
+    }
+
+    pub fn begin_press(&mut self, level: usize, row: Option<usize>, covered: bool) {
+        self.opening = Some(super::opening::OpeningRow::new(row.map(|i| (level, i)), covered));
+    }
+
+    pub fn drag(&mut self, level: usize, row: Option<usize>) -> bool {
+        self.opening.as_mut().is_some_and(|press| press.picks(row.map(|i| (level, i))))
     }
 
     pub fn flags(&self, level: usize) -> impl Iterator<Item = u8> + '_ {
