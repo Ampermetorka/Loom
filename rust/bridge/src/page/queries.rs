@@ -2427,9 +2427,13 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let hit = page.look_target_at(Point { x: number(x)?, y: number(y)? }).ok()??;
             w.u64(hit.target.0)?;
         }
+        [Input::Text("lookTarget"), x, y, kind, Input::Bool(delivering)] => {
+            super::pointer_lock::gesture(page, kind, Point { x: number(x)?, y: number(y)? }, delivering, &mut w)?;
+        }
         [Input::Text("lookState"), Input::Int(target)] => {
             w.byte(page.look_target_status(loom_runtime::identity::InstanceId(target as u64)).ok()?)?;
         }
+        [Input::Text("lookState"), ref args @ ..] => super::pointer_lock::look_state(page, id, args, &mut w)?,
         [Input::Text("pinchHandler"), x, y, Input::Bool(rotate), slid, distance] => {
             let kind = if rotate { loom_runtime::controls::batch::Pinch::Rotate } else { loom_runtime::controls::batch::Pinch::Magnify };
             let index = page.pinch_handler(kind, Point { x: number(x)?, y: number(y)? }, slide(slid, distance)?).ok()??;
