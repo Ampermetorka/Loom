@@ -2401,7 +2401,7 @@ impl<'doc> Page<'doc> {
             AccessAction::Press | AccessAction::Menu(_) | AccessAction::SetSlider(_) | AccessAction::Increment | AccessAction::Decrement | AccessAction::ScrollTo(_) | AccessAction::Link(_) | AccessAction::Segment(_)
                 | AccessAction::StepField(..) | AccessAction::SetField(..) | AccessAction::Token(_)
         );
-        let permitted_tap = action == AccessAction::Press && self.session.trust() != Trust::App
+        let permitted_tap = action == AccessAction::Press
             && access::allowed(&self.session, node)?.has(access::Allowed::PRESS);
         if revision != self.revision || on_control && !node.enabled && !permitted_tap {
             return Ok(false);
