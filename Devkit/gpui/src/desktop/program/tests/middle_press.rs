@@ -50,6 +50,7 @@ fn a_pressed_wheel_asks_the_page_inside_under_the_pointer() {
     }
 }
 
+#[cfg(feature = "desktop-tools")]
 #[test]
 fn a_pressed_wheel_scrolls_nothing_while_a_menu_is_shown_and_the_press_that_closes_it() {
     let menu = MenuPage { bytes: loom_tools::runner::menus::chrome().unwrap().into(), environment: Rc::new(|_| loom_tools::runner::menus::environment(&[])) };
