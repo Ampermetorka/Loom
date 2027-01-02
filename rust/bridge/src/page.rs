@@ -3026,7 +3026,9 @@ pub fn settling_edge(id: u64) -> Option<(f64, f64, loom_motion::GlidePlan, f64, 
     let guard = handle.try_lock().ok()?;
     let live = guard.as_ref()?;
     let (offset, limit, plan, now, sole) = live.page.settling_edge()?;
-    let animating = live.pins.as_deref().is_some_and(|pins| pins.schedule().0)
+    let (_, due) = live.page.schedule_without(true);
+    let (pins_moving, next) = live.with_pins_wait((false, due), true);
+    let animating = pins_moving || next < plan.finish()
         || live.screen_stack.as_ref().is_some_and(|nav| nav.turning())
         || crate::split::moves(live.split)
         || live.page.effect_needs_turn(crate::reels::effect_needs_turn);
