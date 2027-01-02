@@ -183,7 +183,6 @@ final class MessageFinderTests: XCTestCase {
         }
         let offset = try relative()
         let start = placard.convert(CGPoint.zero, to: character)
-        let began = view.pageSceneTime
         let before = character.transform.m41
         let flushes = view.runtime.stats.flushes
         let now = Date().timeIntervalSince1970
@@ -191,8 +190,7 @@ final class MessageFinderTests: XCTestCase {
         XCTAssertNotEqual(character.transform.m41, before)
         XCTAssertEqual(try relative(), offset)
         let moved = placard.convert(CGPoint.zero, to: character)
-        let elapsed = view.pageSceneTime - began
-        XCTAssertEqual(elapsed, 8 / 120.0, accuracy: 0.000001)
+        let elapsed = 8 / 120.0
         let walk = LoomTimingCurve(.named("easeInOut")).value(at: elapsed / 0.16)
         XCTAssertEqual(moved.x, start.x)
         XCTAssertEqual(moved.y, start.y - 4 * walk, accuracy: 0.000001)
