@@ -403,13 +403,17 @@ func segmentInteraction(_ view: LoomMacPageView, _ id: String = "tabs") throws -
     return try (XCTUnwrap(state.byte()) != 0, XCTUnwrap(state.byte()) != 0, XCTUnwrap(state.double()), XCTUnwrap(state.double()))
 }
 
-func segmentSelection(_ view: LoomMacPageView, _ id: String = "tabs") throws -> (index: Int?, frame: CGRect?, moving: Bool) {
+func segmentSelection(_ view: LoomMacPageView, _ id: String = "tabs") throws -> (index: Int?, frame: CGRect?, moving: Bool, slots: [CGRect]) {
     view.updateNow()
     let page = try XCTUnwrap(view.session.handle)
     var state = try XCTUnwrap(page.observe([.string("segmentSelection"), .string(id)]))
     let index = try XCTUnwrap(state.count()), moving = try XCTUnwrap(state.byte())
     let frame = state.isAtEnd && index == 0 ? nil : try XCTUnwrap(state.rect())
-    return (index == 0 ? nil : index - 1, frame, moving != 0)
+    var layout = try XCTUnwrap(page.observe([.string("segmentSlots"), .string(id)]))
+    XCTAssertNotNil(layout.rect())
+    let slots = try XCTUnwrap(layout.items(minimum: 32) { $0.rect() })
+    XCTAssertTrue(layout.isAtEnd)
+    return (index == 0 ? nil : index - 1, frame, moving != 0, slots)
 }
 
 func click(_ view: LoomMacPageView, _ p: CGPoint) {
