@@ -41,6 +41,7 @@ mod deliveries;
 mod scenarios;
 #[cfg(feature = "page-tests")]
 mod live;
+mod mocks;
 mod mockups;
 mod manifest;
 mod sheets;
@@ -169,18 +170,6 @@ fn inspect_validate(request: &loom_compiler::Value) -> Result<String, String> {
     Ok(text)
 }
 
-fn mock_bind(request: &loom_compiler::Value) -> Result<String, String> {
-    use loom_compiler::{Record, Value, json, language::Fields};
-    let live = request.field("live").is_truthy();
-    let scripts = request.field("scripts").as_record().ok_or("missing scripts")?;
-    let compiled = scripts
-        .iter()
-        .map(|(name, script)| (name.clone(), deliveries::bind_script(script, live)));
-    let mut text = String::new();
-    json::write_value(&Value::Record(Record::from_pairs(compiled)), &mut text);
-    Ok(text)
-}
-
 pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
     use loom_compiler::language::Fields;
     use std::sync::Mutex;
@@ -188,6 +177,9 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
         let request = loom_compiler::json::read(input, 65_536, 8, true);
         if let Some(request) = request.as_ref().filter(|r| r.string("action") == Some("recordingOpen")) {
             return recordings::open(request);
+        }
+        if request.as_ref().is_some_and(|r| r.string("action") == Some("mockOpen")) {
+            return mocks::open();
         }
         #[cfg(feature = "page-tests")]
         if let Some(request) = request.as_ref().filter(|r| r.string("action") == Some("open")) {
@@ -222,7 +214,7 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
             fixtures::on_page(input)?
         } else if kind == 1 {
             use loom_compiler::language::Fields;
-            let request = loom_compiler::json::read(input, 2_000_032, 12, true)?;
+            let request = loom_compiler::json::read(input, 2_000_032, 52, true)?;
             if request.string("operation") == Some("readBytes") {
                 return Some(read_bytes_reply(&request));
             }
@@ -230,6 +222,7 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
                 "toolSpecs" => Ok(tool_catalog::bind(&request)),
                 #[cfg(feature = "page-tests")]
                 "live" => live::call(&request),
+                "mock" => mocks::call(&request),
                 "mockup" => mockups::call(&request),
                 "step" => fixtures::call(&request),
                 "contracts" => contracts::call(&request),
@@ -283,9 +276,6 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
                         }
                         if request.string("operation") == Some("matches") {
                             return Some(matches(&request));
-                        }
-                        if request.string("operation") == Some("mockBind") {
-                            return Some(mock_bind(&request));
                         }
                         #[cfg(feature = "page-tests")]
                         if let Some(result) = profiles::call(&request) {
