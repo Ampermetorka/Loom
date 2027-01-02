@@ -118,6 +118,15 @@ final class ElementCaptureTests: XCTestCase {
         XCTAssertEqual(LoomLayerSnapshot.image(of: long, native: (1, CGColorSpaceCreateDeviceRGB()))?.height, 9000)
     }
 
+    func testSnapshotRestoresTheMaskOfALoomLayer() throws {
+        let layer = LoomLayer(), mask = CALayer()
+        layer.bounds = CGRect(x: 0, y: 0, width: 12, height: 12)
+        layer.mask = mask
+        let context = try XCTUnwrap(LoomRasterSpace.context(width: 12, height: 12))
+        LoomLayerSnapshot.renderWithoutMask(layer, in: context)
+        XCTAssertTrue(layer.mask === mask)
+    }
+
     func testLayerCopyRestoresMaskAndCropsInTheParentsCoordinates() throws {
         let root = CALayer(), branch = CALayer(), stop = CALayer()
         root.bounds = CGRect(x: 0, y: 0, width: 20, height: 20)

@@ -32,75 +32,6 @@ extension CALayer {
     var shownContents: AnyObject? { contents as AnyObject? }
 }
 
-class LoomMotionLayer: CALayer {
-    final private(set) var appliedGravity: CALayerContentsGravity?
-    final private(set) var modelAnchorPoint = CGPoint(x: 0.5, y: 0.5)
-    final private(set) var modelShadowOpacity: Float = 0
-    final private(set) var modelMasksToBounds = false
-    final private(set) var modelHasSublayerTransform = false
-    final private(set) var modelHasTransform = false
-
-    override var transform: CATransform3D {
-        get { super.transform }
-        set {
-            super.transform = newValue
-            modelHasTransform = !CATransform3DIsIdentity(newValue)
-        }
-    }
-
-    override func setAffineTransform(_ m: CGAffineTransform) {
-        super.setAffineTransform(m)
-        modelHasTransform = !m.isIdentity
-    }
-
-    override func add(_ anim: CAAnimation, forKey key: String?) {
-        super.add(anim, forKey: key)
-        added(anim, forKey: key)
-    }
-
-    func added(_ anim: CAAnimation, forKey key: String?) {}
-
-    override var contentsGravity: CALayerContentsGravity {
-        get { super.contentsGravity }
-        set {
-            super.contentsGravity = newValue
-            appliedGravity = newValue
-        }
-    }
-
-    override var anchorPoint: CGPoint {
-        get { super.anchorPoint }
-        set {
-            super.anchorPoint = newValue
-            modelAnchorPoint = newValue
-        }
-    }
-
-    override var shadowOpacity: Float {
-        get { super.shadowOpacity }
-        set {
-            super.shadowOpacity = newValue
-            modelShadowOpacity = newValue
-        }
-    }
-
-    override var masksToBounds: Bool {
-        get { super.masksToBounds }
-        set {
-            super.masksToBounds = newValue
-            modelMasksToBounds = newValue
-        }
-    }
-
-    override var sublayerTransform: CATransform3D {
-        get { super.sublayerTransform }
-        set {
-            super.sublayerTransform = newValue
-            modelHasSublayerTransform = !CATransform3DIsIdentity(newValue)
-        }
-    }
-}
-
 extension CALayer: LoomPausableLayer {
     var holdsAnimations: Bool { speed == 0 }
     var animationNames: [String] { animationKeys() ?? [] }
@@ -121,7 +52,16 @@ extension CALayer: LoomPausableLayer {
 
 extension LoomLayer: LoomPauseMarkedLayer {}
 
-class LoomLayer: LoomMotionLayer {
+final class LoomLayer: CALayer {
+    private(set) var modelShadowOpacity: Float = 0
+    override var shadowOpacity: Float {
+        get { super.shadowOpacity }
+        set {
+            super.shadowOpacity = newValue
+            modelShadowOpacity = newValue
+        }
+    }
+
     private final var ownerLink: ElementLink?
     final var owner: Element? {
         get { ownerLink?.element }
@@ -129,7 +69,6 @@ class LoomLayer: LoomMotionLayer {
     }
     final var surface: LoomSurface?
     final var inactivePauseMark: UInt32 = 0
-    var rasterSpace = LoomRasterSpace.sRGB
     var hosted: LoomHostedLayer?
     var hostedKey: String?
     var hostedPlaying = false
@@ -159,13 +98,6 @@ class LoomLayer: LoomMotionLayer {
         guard mask != modelMaskedCorners else { return }
         modelMaskedCorners = mask
         maskedCorners = mask
-    }
-
-    final func renderWithoutMask(in context: CGContext) {
-        let mask = super.mask
-        super.mask = nil
-        render(in: context)
-        super.mask = mask
     }
 
     override var cornerRadius: CGFloat {
@@ -835,7 +767,7 @@ enum TextLayer {
     }
 }
 
-final class LiveTextLayer: LoomMotionLayer {
+final class LiveTextLayer: CALayer {
     static func removeAll(from layer: CALayer) {
         for case let ink as LiveTextLayer in layer.sublayers ?? [] { ink.removeFromSuperlayer() }
     }
