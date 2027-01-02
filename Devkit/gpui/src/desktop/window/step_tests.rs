@@ -5079,7 +5079,7 @@ impl HandImage {
                 let left = (y * 24 + 11) * 4;
                 pixels[left..left + 8].fill(255);
             }
-            let made = media::loom_image_derive(pixels.as_slice().into(), 24);
+            let made = media::loom_image_derive(pixels.as_slice().into(), 24, None);
             media::named_pictures::HostPicture { id: made.id, ticket: made.ticket, width: 24., height: 24., ..Default::default() }
         }
         media::named_pictures::loom_host_page_image_source(Some(image::<BYTE>));

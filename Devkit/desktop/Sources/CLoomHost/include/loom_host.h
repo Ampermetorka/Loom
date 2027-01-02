@@ -250,10 +250,17 @@ typedef struct { double scale, duration, fade, elapsed; bool spring, dropping; }
 bool loom_image_paint(uint32_t id, double time, float x, float y, float w, float h, float ix, float iy, float iw, float ih, float tl, float tr, float br, float bl, uint32_t tint, float opacity, float grows, const LoomImagePose *_Nullable pose);
 typedef struct { const uint8_t *_Nonnull data; size_t length; } LoomPixels;
 typedef struct { uint32_t id; uint64_t ticket; } LoomDerivedImage;
-LoomDerivedImage loom_image_derive(LoomPixels bgra, uint32_t width);
+typedef struct {
+    double width, height, scale, zoom, side, inset;
+    uint64_t tint;
+    uint32_t current, color;
+    uint8_t corner;
+    bool flip, mirror;
+} LoomVectorRequest;
+LoomDerivedImage loom_image_derive(LoomPixels source, uint32_t width, LoomVectorRequest *_Nullable vector);
 void loom_image_close_derived(LoomDerivedImage image);
 static inline LoomDerivedImage loom_image_derived_made(const uint8_t *_Nonnull data, size_t length, uint32_t width) {
-    return length > 0 ? loom_image_derive((LoomPixels){data, length}, width) : (LoomDerivedImage){0, 0};
+    return length > 0 ? loom_image_derive((LoomPixels){data, length}, width, NULL) : (LoomDerivedImage){0, 0};
 }
 void loom_snapshot_begin(void);
 bool loom_snapshot_end(uint32_t image, float x, float y, float w, float h);
@@ -345,9 +352,13 @@ typedef enum { LoomPicturePending = 0, LoomPictureAbsent = 1, LoomPictureFailed 
 typedef struct { uint32_t id; uint8_t miss; bool registered, borrowed, animated; double width, height; uint64_t ticket; bool is_template; bool has_tint; bool is_hosted; bool is_lent; uint32_t fallback_tint, fallback_end, leaving; double leaving_width, leaving_height, arrival, arrival_rate, scale; uint64_t source; uint32_t waiting; } LoomPageImage;
 static inline LoomPageImage loom_page_image_miss(LoomPictureMiss miss) { return (LoomPageImage){.miss = (uint8_t)miss}; }
 static inline LoomPageImage loom_page_registered(LoomPageImage image) { image.registered = true; return image; }
-static inline LoomPageImage loom_page_vector(LoomDerivedImage made, double width, double height, bool is_template, bool has_tint, uint32_t tint) {
+static inline LoomPageImage loom_page_vector(const uint8_t *_Nonnull data, size_t length, LoomVectorRequest vector, bool is_template) {
+    if (!length) return loom_page_image_miss(LoomPictureFailed);
+    LoomDerivedImage made = loom_image_derive((LoomPixels){data, length}, 0, &vector);
     if (!made.id) return loom_page_image_miss(LoomPictureFailed);
-    return (LoomPageImage){.id = made.id, .width = width, .height = height, .ticket = made.ticket, .is_template = is_template, .has_tint = has_tint, .fallback_tint = tint};
+    return (LoomPageImage){.id = made.id, .width = vector.width, .height = vector.height, .ticket = made.ticket, .is_template = is_template,
+                           .has_tint = vector.side > 0 || vector.tint <= UINT32_MAX,
+                           .fallback_tint = vector.side > 0 || vector.tint > UINT32_MAX ? 0 : (uint32_t)vector.tint};
 }
 typedef LoomPageImage (*LoomPageImageSource)(const char *_Nonnull name, const char *_Nonnull mode, double width, double height, double scale, uint32_t current, uint64_t request);
 typedef struct { double x, y, width, height, scale, r, g, b, a; } LoomPageTextImageRequest;

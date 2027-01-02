@@ -59,13 +59,13 @@ fn grayscale_follows_new_pixels_in_a_reused_image_slot() {
     let mut samples = Samples::default();
     let gray = |samples: &mut Samples, id| copy(samples.gray(id).unwrap(), [1, 1]).unwrap();
     let black = [0, 0, 0, 255];
-    let first = still::loom_image_derive(black.as_slice().into(), 1);
+    let first = still::loom_image_derive(black.as_slice().into(), 1, None);
     assert_eq!(gray(&mut samples, first.id), black);
     still::loom_image_close_derived(first);
 
     samples.begin_frame();
     let white = [255; 4];
-    let second = still::loom_image_derive(white.as_slice().into(), 1);
+    let second = still::loom_image_derive(white.as_slice().into(), 1, None);
     assert_eq!(second.id, first.id);
     assert_eq!(gray(&mut samples, second.id), white);
     still::loom_image_close_derived(second);

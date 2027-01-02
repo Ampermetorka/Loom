@@ -360,7 +360,7 @@ fn derived_from_file(path: &str) -> Option<(still::DerivedImage, [f64; 2])> {
     let pixels = frame(media, 0., u32::MAX);
     loom_media_close(media);
     let pixels = pixels?;
-    let image = still::loom_image_derive(pixels.bytes().into(), pixels.width);
+    let image = still::loom_image_derive(pixels.bytes().into(), pixels.width, None);
     (image.id != 0).then_some((image, [pixels.width, pixels.height].map(f64::from)))
 }
 

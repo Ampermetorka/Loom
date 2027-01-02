@@ -61,18 +61,6 @@ public final class Images {
         let mirror: Bool?
         let zoom: Double?
 
-        func parts(_ size: CGSize, in picture: CGRect) -> (plate: (CGRect, Radii, ColorRef)?, picture: CGRect, turn: Affine?) {
-            var picture = picture, plate: (CGRect, Radii, ColorRef)?
-            if let base {
-                let k = picture.width / CGFloat(base.side), rect = picture.insetBy(dx: k * CGFloat(base.inset), dy: k * CGFloat(base.inset))
-                plate = (rect, Radii(base.shape == "circle" ? Double(rect.width) / 2 : base.shape == "round" ? Double(k) * 5 : 0), base.color)
-                picture = CGRect(x: picture.midX - size.width * k / 2, y: picture.midY - size.height * k / 2, width: size.width * k, height: size.height * k)
-            }
-            guard flip == true || mirror == true else { return (plate, picture, nil) }
-            let x = Double(picture.midX), y = Double(picture.midY)
-            return (plate, picture, Affine.translation(-x, -y).then(.scale(mirror == true ? -1 : 1, flip == true ? -1 : 1)).then(.translation(x, y)))
-        }
-
         init(file: String, tint: String? = nil) {
             (self.file, self.tint) = (file, tint.flatMap { ColorRef(string: $0) })
             (base, flip, mirror, zoom) = (nil, nil, nil, nil)
@@ -416,17 +404,15 @@ public final class Images {
             let image = HostPicture(id: id, scale: scale, hosted: false, template: takesInk(name))
             return isWatched(name) ? image : loom_page_registered(image)
         case let .vector(vector, icon)?:
-            guard let natural = self.size(name, mask: mask), natural.width > 0, natural.height > 0,
-                  let palette = painter?.palette ?? inkPalette else { return loom_page_image_miss(LoomPictureFailed) }
-            let factor = min((size == .zero ? 1 : max(size.width / natural.width, size.height / natural.height)) * scale,
-                             PictureFrame.side / max(natural.width, natural.height),
-                             sqrt(PictureFrame.pixels / (natural.width * natural.height)))
-            guard factor.isFinite, factor > 0 else { return loom_page_image_miss(LoomPictureFailed) }
-            let width = max(1, Int((natural.width * factor).rounded())), height = max(1, Int((natural.height * factor).rounded()))
-            let tint = icon.tint.map { palette.ink($0, "text").packed }, hasPlate = icon.base != nil
-            guard let pixels = vector.pixels(width: width, height: height, current: current, icon: icon, plate: icon.base.flatMap { palette.ink($0.color) }, tint: tint) else { return loom_page_image_miss(LoomPictureFailed) }
-            let made = loom_image_derived_made(pixels, pixels.count, UInt32(width))
-            return loom_page_vector(made, natural.width, natural.height, takesInk(name), tint != nil || hasPlate, hasPlate ? 0 : tint ?? 0)
+            guard let palette = painter?.palette ?? inkPalette else { return loom_page_image_miss(LoomPictureFailed) }
+            let bytes = vector.encoded(), plate = icon.base
+            let request = LoomVectorRequest(width: size.width, height: size.height, scale: scale, zoom: icon.zoom ?? 1,
+                                            side: plate?.side ?? 0, inset: plate?.inset ?? 0,
+                                            tint: icon.tint.map { UInt64(palette.ink($0, "text").packed) } ?? .max,
+                                            current: current.packed, color: plate.flatMap { palette.ink($0.color)?.packed } ?? 0,
+                                            corner: plate?.shape == "circle" ? 2 : plate?.shape == "round" ? 1 : 0,
+                                            flip: icon.flip == true, mirror: icon.mirror == true)
+            return loom_page_vector(bytes, bytes.count, request, takesInk(name))
         case nil:
             var image = LoomPageImage()
             if mask || (!media && awaits(name)) {

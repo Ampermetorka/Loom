@@ -13,7 +13,7 @@ pub(super) struct Picture(pub still::DerivedImage);
 
 impl Picture {
     pub fn empty() -> Self {
-        Self(still::loom_image_derive([0u8; 4].as_slice().into(), 1))
+        Self(still::loom_image_derive([0u8; 4].as_slice().into(), 1, None))
     }
 
     pub fn slot(&self, [width, height]: [u32; 2]) -> HostPicture {
