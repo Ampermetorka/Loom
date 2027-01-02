@@ -722,7 +722,7 @@ mod tests {
     fn typing_a_topic_name_one_key_at_a_time_picks_the_same_topic_as_one_text_event() {
         let choose = |topic: &str, keys: &[&str]| {
             let rows = [row("QA", "", ENABLED, 1), row(topic, "", ENABLED, 2)];
-            let stack = open(&rows, &format!("QAQA{topic}{topic}"));
+            let stack = open(&rows, &format!("QA{topic}"));
             for key in keys {
                 press(stack, "", key, false);
             }
