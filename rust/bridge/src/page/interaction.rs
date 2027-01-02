@@ -1923,7 +1923,7 @@ fn act_spoken(live: &mut super::LivePage, part: u32, mode: u32, args: &[Input<'_
                 },
                 6 if token && item.allowed.has(Allowed::REVEAL) => Some(Act::Reveal(Some(token_index()?))),
                 6 if item.allowed.has(Allowed::REVEAL) => {
-                    let linked = part > 0 && !loom_runtime::access::text_links(snapshot.session, snapshot.layout, &nodes[row]).ok()?.is_empty();
+                    let linked = part > 0 && item.link.is_some();
                     Some(Act::Reveal(if linked { Some(part - 1) } else { segment.then_some(part) }))
                 }
                 7 => {

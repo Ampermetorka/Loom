@@ -2580,8 +2580,16 @@ impl<'doc> Page<'doc> {
                 slots.and_then(|slots| slots.get(index).copied())
             }
             (_, Some(index)) => {
-                let Some(frame) = self.link_frames(row, host)?.into_iter().nth(index) else { return Ok(false) };
-                frame
+                let frames = self.link_frames(row, host)?;
+                if frames.is_empty() && let Some(target) = self.access[row as usize].link.as_deref() {
+                    let Some(spot) = self.layout.text_spot(&self.session, instance, Point::default())? else { return Ok(false) };
+                    let links = host.hosted_links(&self.session, instance, spot.inner);
+                    let Some((_, _, frame)) = links.get(index).filter(|(_, url, _)| url == target) else { return Ok(false) };
+                    Some(*frame)
+                } else {
+                    let Some(frame) = frames.get(index) else { return Ok(false) };
+                    *frame
+                }
             }
         };
         if self.layout.has_tokens(&self.session, instance) {

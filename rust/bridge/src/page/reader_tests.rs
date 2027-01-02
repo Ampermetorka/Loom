@@ -1172,6 +1172,27 @@ fn a_reader_shows_a_link_inside_the_content_insets() {
 }
 
 #[test]
+fn a_reader_shows_a_hosted_link_below_the_fold_of_a_caption() {
+    let mut page = Reader::open(r#"
+        ScrollView { VStack(spacing: 0) {
+            Text(spans: [["host": "caption", "gen": 1, "text": "Read the rules"]]).frame(width: 300, height: 600)
+            Text("End").frame(width: 300, height: 60)
+        } }.fillWidth().fillHeight()
+    "#);
+    assert_eq!(page.row("rules").frame, Frame::default());
+    for _ in 0..2 {
+        assert!(page.act("rules", REVEAL));
+        let link = page.row("rules").frame;
+        assert_eq!(link.height, 16., "{link:?}");
+        assert!(link.y >= 0. && link.y + link.height <= 200.);
+    }
+    assert!(page.act("End", REVEAL));
+    assert_eq!(page.row("rules").frame, Frame::default());
+    assert!(page.act("rules", REVEAL));
+    assert_eq!(page.row("rules").frame.height, 16.);
+}
+
+#[test]
 fn a_secret_field_keeps_its_text() {
     let mut page = Reader::with(r#"VStack { TextField("Password").secretField("password").frame(width: 200, height: 40) }"#, [200., 100.], SPOKEN);
     assert_eq!(query(page.id, &[Words("secretField"), Words("password"), Words("hunter")]).unwrap(), [1]);
