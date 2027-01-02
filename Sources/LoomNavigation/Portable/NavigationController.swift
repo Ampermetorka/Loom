@@ -39,16 +39,17 @@ public final class LoomNavigationController<Screen: AnyObject> {
         displayed = root
         known = [Self.id(root): root]
         stage = LoomNavigationStage(frame: .zero)
-        stack = try! LoomBridgeObject(loom_stack_insert(0, Self.id(root), 0, nil, 0).state)
+        stack = try! LoomBridgeObject(loom_stack_insert(0, Self.id(root), 0, false, nil, 0).state)
     }
 
     private static func id(_ screen: Screen) -> UInt64 { UInt64(UInt(bitPattern: ObjectIdentifier(screen))) }
 
     @discardableResult
     package func change(_ screens: Screen..., with call: (_ stack: UInt64, _ id: (Screen) -> UInt64, _ left: inout [UInt64], _ room: Int) -> LoomStackOutcome) -> (outcome: LoomStackOutcome, removed: [Screen]) {
-        for screen in screens { known[Self.id(screen)] = screen }
         var left = [UInt64](repeating: 0, count: self.screens.count + 2)
         let outcome = stack.use { call($0, Self.id, &left, left.count) }
+        if outcome.unchanged { return (outcome, []) }
+        for screen in screens { known[Self.id(screen)] = screen }
         let before = self.screens
         self.screens = left.prefix(outcome.count).compactMap { known[$0] }
         let kept = Set(left.prefix(outcome.count))
@@ -66,12 +67,11 @@ public final class LoomNavigationController<Screen: AnyObject> {
     }
 
     public func setRoot(_ screen: Screen) {
-        if let root = screens.first, root !== screen { remove(root) }
-        insert(screen, at: 0)
+        change(screen) { loom_stack_insert($0, $1(screen), 0, true, &$2, $3) }
     }
 
     public func insert(_ screen: Screen, at index: Int) {
-        change(screen) { loom_stack_insert($0, $1(screen), index, &$2, $3) }
+        change(screen) { loom_stack_insert($0, $1(screen), index, false, &$2, $3) }
     }
 
     @discardableResult
@@ -85,7 +85,7 @@ public final class LoomNavigationController<Screen: AnyObject> {
     public func pop() -> Screen? { change { stack, _, left, room in loom_stack_back(stack, 0, 0, false, false, false, false, &left, room) }.removed.first }
 
     @discardableResult
-    public func popToRoot() -> [Screen] { change { stack, _, left, room in loom_stack_keep(stack, 1, &left, room) }.removed }
+    public func popToRoot() -> [Screen] { change { stack, _, left, room in loom_stack_keep(stack, 1, .init(), &left, room) }.removed }
 
     public func beginSwipe<View: LoomHost>(active: LoomPage<View>, previous: LoomPage<View>, distanceThreshold: Bool) {
         locked = true

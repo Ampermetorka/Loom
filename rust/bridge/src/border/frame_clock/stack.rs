@@ -1,7 +1,7 @@
 use super::guard;
-use crate::{LoomBridgeAnswer, border::lend_mut, find, keep};
+use crate::{LoomBridgeAnswer, border::lend_mut, find, keep, navigation};
 use loom_motion::pages::{PageMetrics, StageGeometry, SwipeBackPlan};
-use loom_motion::stack::{Change, Command, Departure, Plan, Push, Stack, Style};
+use loom_motion::stack::{Change, Command, Departure, Outcome, Plan, Push, Stack, Style};
 use std::sync::{Mutex, PoisonError};
 
 fn with<T: Default>(stack: u64, work: impl FnOnce(&mut Stack) -> T) -> T {
@@ -10,14 +10,20 @@ fn with<T: Default>(stack: u64, work: impl FnOnce(&mut Stack) -> T) -> T {
         .unwrap_or_default()
 }
 
-fn insert(stack: u64, screen: u64, index: isize, out: Option<&mut [u64]>) -> OutcomeOutput {
+fn insert(stack: u64, screen: u64, index: isize, replace_root: bool, out: Option<&mut [u64]>) -> OutcomeOutput {
     let (stack, state) = if stack == 0 {
         let state = keep(|_: &Mutex<Stack>| 0, || Some(Mutex::new(Stack::new(screen))));
         (state.id, state)
     } else {
         (stack, LoomBridgeAnswer::default())
     };
-    OutcomeOutput { state, ..apply(stack, Command::Insert(screen, index), out) }
+    with(stack, |stack| {
+        if replace_root && let Some(&root) = stack.screens().first() && root != screen {
+            stack.apply(Command::Drop(root));
+        }
+        stack.apply(Command::Insert(screen, index));
+        OutcomeOutput { state, ..output(stack, Outcome::default(), out) }
+    })
 }
 
 #[repr(C)]
@@ -58,24 +64,68 @@ struct OutcomeOutput {
     style: u8,
     release: u8,
     empty_back: bool,
+    unchanged: bool,
+}
+
+fn output(stack: &Stack, outcome: Outcome, out: Option<&mut [u64]>) -> OutcomeOutput {
+    let screens = stack.screens();
+    if let Some(out) = out.and_then(|out| out.get_mut(..screens.len())) {
+        out.copy_from_slice(screens);
+    }
+    OutcomeOutput {
+        state: LoomBridgeAnswer::default(),
+        show: outcome.show,
+        drop_after: outcome.drop_after,
+        count: screens.len(),
+        style: outcome.style as u8,
+        release: outcome.release as u8,
+        empty_back: outcome.empty_back,
+        unchanged: false,
+    }
 }
 
 fn apply(stack: u64, command: Command, out: Option<&mut [u64]>) -> OutcomeOutput {
     with(stack, |stack| {
         let outcome = stack.apply(command);
-        let screens = stack.screens();
-        if let Some(out) = out.and_then(|out| out.get_mut(..screens.len())) {
-            out.copy_from_slice(screens);
-        }
-        OutcomeOutput {
-            state: LoomBridgeAnswer::default(),
-            show: outcome.show,
-            drop_after: outcome.drop_after,
-            count: screens.len(),
-            style: outcome.style as u8,
-            release: outcome.release as u8,
-            empty_back: outcome.empty_back,
-        }
+        output(stack, outcome, out)
+    })
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct Target {
+    root: u64,
+    close: bool,
+    empty: bool,
+    shows_root: bool,
+    animated: bool,
+}
+
+fn retain(stack: u64, index: isize, target: Target, out: Option<&mut [u64]>) -> OutcomeOutput {
+    if target.root == 0 {
+        return apply(stack, Command::Keep(index.max(0) as usize), out);
+    }
+    with(stack, |stack| {
+        let destination = navigation::target(
+            target.close, target.empty, index, !target.close && !target.empty,
+            stack.screens().len() as isize, stack.locked(), target.shows_root,
+        );
+        let outcome = match destination {
+            -2 => {
+                let mut outcome = stack.to_root(target.root);
+                if target.animated {
+                    outcome.style = Style::Pop;
+                }
+                outcome
+            }
+            -1 => return OutcomeOutput { unchanged: true, count: stack.screens().len(), ..Default::default() },
+            i => {
+                let show = stack.screens()[i as usize];
+                stack.apply(Command::Keep(i as usize + 1));
+                Outcome { show, ..Outcome::default() }
+            }
+        };
+        output(stack, outcome, out)
     })
 }
 
@@ -252,12 +302,12 @@ fn swipe(
 }
 
 control_calls! {
-    fn loom_stack_insert(stack:u64,screen:u64,index:isize,screens:*mut u64,capacity:usize) -> OutcomeOutput = OutcomeOutput::default(),
-        lend_mut(screens,capacity,|out|insert(stack,screen,index,out));
+    fn loom_stack_insert(stack:u64,screen:u64,index:isize,replace_root:bool,screens:*mut u64,capacity:usize) -> OutcomeOutput = OutcomeOutput::default(),
+        lend_mut(screens,capacity,|out|insert(stack,screen,index,replace_root,out));
     fn loom_stack_remove(stack:u64,screen:u64,root:u64,up_next:bool,screens:*mut u64,capacity:usize) -> OutcomeOutput = OutcomeOutput::default(),
         lend_mut(screens,capacity,|out|apply(stack,Command::Remove { screen, empty: root, up_next },out));
-    fn loom_stack_keep(stack:u64,count:usize,screens:*mut u64,capacity:usize) -> OutcomeOutput = OutcomeOutput::default(),
-        lend_mut(screens,capacity,|out|apply(stack,Command::Keep(count),out));
+    fn loom_stack_keep(stack:u64,index:isize,target:Target,screens:*mut u64,capacity:usize) -> OutcomeOutput = OutcomeOutput::default(),
+        lend_mut(screens,capacity,|out|retain(stack,index,target,out));
     fn loom_stack_push(stack:u64,screen:u64,root:u64,push:PushInput,screens:*mut u64,capacity:usize) -> OutcomeOutput = OutcomeOutput::default(),
         lend_mut(screens,capacity,|out|apply(stack,Command::Push(screen,root,push.into()),out));
     fn loom_stack_back(stack:u64,style:u8,default_empty:u64,animated:bool,main:bool,always:bool,forced:bool,screens:*mut u64,capacity:usize) -> OutcomeOutput = OutcomeOutput::default(),
@@ -274,9 +324,53 @@ mod tests {
     use super::*;
 
     #[test]
+    fn destinations_distinguish_close_empty_and_index_while_locked() {
+        let stack = insert(0, 1, 0, false, None).state.id;
+        insert(stack, 2, 1, false, None);
+        insert(stack, 3, 2, false, None);
+        lock(stack, true);
+        let mut screens = [0; 3];
+        let close = Target { root: 1, close: true, animated: true, ..Default::default() };
+        let stayed = retain(stack, 0, close, Some(&mut screens));
+        assert!(stayed.unchanged);
+        assert_eq!((stayed.show, stayed.count), (0, 3));
+        assert!(with(stack, |s| s.screens() == [1, 2, 3]));
+        for index in [3, isize::MAX, -1] {
+            let target = Target { root: 1, shows_root: true, ..Default::default() };
+            let stayed = retain(stack, index, target, None);
+            assert_eq!((stayed.show, stayed.count), (0, 3));
+        }
+        let indexed = retain(stack, 1, Target { root: 1, ..Default::default() }, Some(&mut screens));
+        assert_eq!((indexed.show, indexed.count, indexed.release, indexed.style), (2, 2, 0, Style::None as u8));
+        assert_eq!(screens[..2], [1, 2]);
+        let target = Target { root: 4, empty: true, animated: true, ..Default::default() };
+        let reset = retain(stack, 0, target, Some(&mut screens));
+        assert_eq!((reset.show, reset.count, reset.release, reset.style), (4, 1, 2, Style::Pop as u8));
+        assert_eq!(screens[0], 4);
+        assert!(crate::free(stack));
+    }
+
+    #[test]
+    fn replacing_a_root_and_revisiting_a_screen_preserve_identity() {
+        let stack = insert(0, 1, 0, false, None).state.id;
+        insert(stack, 2, 1, false, None);
+        insert(stack, 3, 2, false, None);
+        let mut screens = [0; 3];
+        let replaced = insert(stack, 3, 0, true, Some(&mut screens));
+        assert_eq!(replaced.count, 2);
+        assert_eq!(screens[..2], [3, 2]);
+        with(stack, |s| s.transition(2));
+        let indexed = retain(stack, 1, Target { root: 3, ..Default::default() }, None);
+        assert_eq!((indexed.show, indexed.count), (2, 2));
+        let root = retain(stack, isize::MIN, Target { root: 3, ..Default::default() }, None);
+        assert_eq!((root.show, root.count, root.style), (3, 1, Style::None as u8));
+        assert!(crate::free(stack));
+    }
+
+    #[test]
     fn navigation_plan_commits_the_turn_finished_by_the_host() {
-        let stack = insert(0, 1, 0, None).state.id;
-        insert(stack, 2, 1, None);
+        let stack = insert(0, 1, 0, false, None).state.id;
+        insert(stack, 2, 1, false, None);
         let page = || PageInput { keep: 0., inset: 0., full: false };
         let plan = loom_stack_plan(stack, 2, ChangeInput {
             stage: StageInput { width: 400., exit_x: 400., leading: 0., trailing: 0., depth: 4. },
@@ -294,10 +388,10 @@ mod tests {
     fn every_command_answers_with_the_screens_it_left() {
         let mut screens = [0; 4];
         let count = |outcome: OutcomeOutput| outcome.count;
-        let opened = insert(0, 1, 0, None);
+        let opened = insert(0, 1, 0, false, None);
         let stack = opened.state.id;
         assert_eq!(count(opened), 1);
-        assert_eq!(count(insert(stack, 2, isize::MAX, Some(&mut screens))), 2);
+        assert_eq!(count(insert(stack, 2, isize::MAX, false, Some(&mut screens))), 2);
         assert_eq!(screens[..2], [1, 2]);
         assert_eq!(count(apply(stack, Command::Keep(1), Some(&mut screens))), 1);
         assert_eq!(screens[..1], [1]);

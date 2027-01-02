@@ -15,15 +15,3 @@ struct NavigationTransition: Equatable {
         (style, abortsSwipe, removesPrevious) = (attached ? requested : .none, attached && (requested == .none || (requested == .push && swiping)), leavesStack || keepLeft > 0)
     }
 }
-
-enum NavigationTarget: Equatable {
-    enum Action: String { case index, empty, close }
-
-    case root, stay
-    case screen(Int)
-
-    init(_ action: Action, index: Int? = nil, depth: Int, locked: Bool, showsRoot: Bool) {
-        let root = action == .close ? depth > 1 && !locked : action == .empty ? !showsRoot : depth > 1 && (index ?? 0) < 0 && !showsRoot
-        self = root ? .root : index.flatMap { depth > 1 && $0 >= 0 && $0 < depth ? .screen($0) : nil } ?? .stay
-    }
-}
