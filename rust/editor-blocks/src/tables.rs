@@ -324,7 +324,10 @@ impl Editor {
 
     pub(crate) fn insert_table_column(&mut self, left: bool) {
         self.edit_table(|editor, table, caret| {
-            let (first, last) = editor.structural(true).unwrap_or((caret.1, caret.1));
+            let (first, last) = editor.structural(true).unwrap_or_else(|| {
+                let column = Map::new(table).column_of(caret.0, caret.1);
+                (column, column)
+            });
             caret.1 = if left { first } else { last + 1 };
             let width = match table.column_widths.len() {
                 0 => DEFAULT_COLUMN,
@@ -338,8 +341,10 @@ impl Editor {
         let Some((index, row, column)) = self.active_table() else { return };
         let Some(table) = self.table_at(index) else { return };
         let selection = self.structural(columns);
-        let current = if columns { column } else { row };
-        let (first, last) = selection.unwrap_or((current, current));
+        let (first, last) = selection.unwrap_or_else(|| {
+            let current = if columns { Map::new(table).column_of(row, column) } else { row };
+            (current, current)
+        });
         let count = if columns { table.column_widths.len() } else { table.rows.len() };
         let drops_table = first == 0 && last + 1 >= count;
         if columns && drops_table && selection.is_none() {
