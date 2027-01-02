@@ -464,6 +464,66 @@ Text(routes[next] ?? "").onTap { next = "settings.main" } }
 }
 
 #[test]
+fn each_use_of_a_hidden_component_keeps_its_ids_in_the_contract() {
+    use loom_runtime::model::{StringId, Value as WireValue};
+    let ids = |body: &str, uses: &str, other: &str| {
+        let source = format!("{other}component Row(name, shown = false) {{ {body} }}\nVStack {{ {uses} }}");
+        let page = compiled(&source);
+        let bytes = page.encoded().unwrap();
+        let decoded = decode(&bytes, DecodeProfile::Standard).unwrap();
+        assert!(page.meta.get("contractVersion").is_none());
+        if let Some(WireValue::Record(meta)) = decoded.meta {
+            let (keys, _) = decoded.constants.record(meta).unwrap();
+            assert!(!keys.iter().any(|&key| decoded.constants.string(key) == Some("contractVersion")));
+        }
+        assert!(page.handlers.is_empty() && decoded.handlers.is_empty());
+        assert!(page.actions.is_empty() && super::host_lists::events(&decoded).is_empty());
+        assert_eq!(page.state.len(), decoded.slots.len());
+        for (slot, read) in page.state.iter().zip(&decoded.slots) {
+            assert_eq!(decoded.constants.string(read.name), Some(slot.name.as_ref()));
+            assert!(slot.initial.as_list().is_some() && matches!(read.initial, WireValue::List(_)));
+        }
+        let mut ids: Vec<_> = super::host_lists::ids(&decoded).into_iter()
+            .map(|id| decoded.constants.string(StringId(id)).unwrap().to_owned())
+            .collect();
+        ids.sort();
+        let original: BTreeSet<_> = page.nodes.iter().filter_map(|node| match node.prop(PropKey::Id) {
+            Some(PropValue::Constant(Value::String(id))) => Some(id.to_string()),
+            _ => None,
+        }).collect();
+        assert_eq!(original.into_iter().collect::<Vec<_>>(), ids);
+        ids
+    };
+    let direct = r#"if shown { Text(name).id(name) } else { Text(name) }"#;
+    let rows = r#"Row("a") Row("b") Row("c")"#;
+    assert_eq!(ids(direct, rows, ""), ["a", "b", "c"]);
+    assert_eq!(ids(direct, r#"Row("a", shown: true) Row("b") Row("c", shown: true)"#, ""), ["a", "b", "c"]);
+    let nested = r#"if shown { VStack { if name == "b" { Text("x") } else { Text(name).id("row-" + name) } } } else { Text(name) }"#;
+    assert_eq!(ids(nested, rows, ""), ["row-a", "row-b", "row-c"]);
+    let fixed = r#"if shown { Text(name).id("title") } else { Text(name) }"#;
+    assert_eq!(ids(fixed, r#"Row("a") Row("b")"#, ""), ["title"]);
+    let inner = r#"if shown { Mark(name) Mark("fixed") } else { Text(name) }"#;
+    let mark = "component Mark(id, visible = false) { if visible { Text(id).id(id) } else { Text(id) } }\n";
+    assert_eq!(ids(inner, r#"Row("a") Mark("b") Row("b") Row("c") Row("c")"#, mark), ["a", "b", "c", "fixed"]);
+    assert_eq!(ids(inner, r#"Mark("a") Row("a") Row("b") Mark("d")"#, mark), ["a", "b", "d", "fixed"]);
+    for body in [
+        r#"let key = name + "!" if shown { Text(key).id(key) }"#,
+        r#"if shown { let key = name + "!" Text(key).id(key) }"#,
+        r#"let row = ["key": name + "!"] if shown { Text(name).id(row.key) }"#,
+    ] {
+        let stack = format!("VStack {{ {body} }}");
+        let repeated = r#"for item in rows { Row(item) } Row("a") Row("b") for item in rows { Row(item) }"#;
+        assert_eq!(ids(&stack, repeated, "state rows = [\"x\"]\n"), ["a!", "b!"]);
+        assert_eq!(ids(&stack, r#"Row("a") Row("b") Row("c", shown: true) Row("b")"#, ""), ["a!", "b!", "c!"]);
+        let outer = "component Outer(title, open = false) { VStack { if open { Row(title) Row(\"in-\" + title) } } }\n";
+        assert_eq!(ids(&stack, r#"Outer("a") Outer("b") Outer("a", open: true)"#, outer), ["a!", "b!", "in-a!", "in-b!"]);
+    }
+    let joined = r#"let key = name + "!" if shown { VStack { slot part(key) } } else { Text(name) }"#;
+    let slots = r#"Row("a") { slot part(key) { Text(key).id("s" + key) } } Row("b") { slot part(key) { Text(key).id("t" + key) } }"#;
+    assert_eq!(ids(joined, slots, ""), ["sa!", "tb!"]);
+}
+
+#[test]
 fn a_contract_is_told_the_events_ids_and_roles_of_a_page() {
     use super::host_lists::{events, ids, roles};
     let source = r#"
