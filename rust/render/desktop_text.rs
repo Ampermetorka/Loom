@@ -639,6 +639,7 @@ fn inline_names_wait_for_the_provider_to_announce_a_change() {
     MEDIA.set(previous);
 }
 
+#[derive(Clone)]
 pub(super) struct Reel {
     pub at: usize,
     pub name: String,
@@ -647,6 +648,14 @@ pub(super) struct Reel {
 }
 
 impl InlineMedia {
+    pub(super) fn from_reels(identity: u64, reels: Vec<Reel>) -> Self {
+        Self { identity, tint: 0, items: Vec::new(), frames: Vec::new(), fallback: Default::default(), reels }
+    }
+
+    pub(super) fn only_reels(&self) -> Option<&[Reel]> {
+        (self.items.is_empty() && !self.reels.is_empty()).then_some(&self.reels)
+    }
+
     pub(super) fn reels(&self) -> (u64, &[Reel]) {
         (self.identity, &self.reels)
     }
@@ -711,8 +720,12 @@ impl InlineMedia {
         if !media.items.is_empty() || !media.reels.is_empty() {
             mounted.push(media);
         }
-        let missing = requests.into_iter().zip(&frames).filter_map(|(request, frame)| frame.is_none().then_some(request)).collect();
-        let mut answers = loom_render::page_images::PageImages::resolve_inline(missing, resolve)?.into_iter();
+        let missing: Vec<_> = requests.into_iter().zip(&frames).filter_map(|(request, frame)| frame.is_none().then_some(request)).collect();
+        let mut answers = if missing.is_empty() {
+            Vec::new().into_iter()
+        } else {
+            loom_render::page_images::PageImages::resolve_inline(missing, resolve)?.into_iter()
+        };
         for (picture, frame) in pictures.iter_mut().zip(frames) {
             if let Some((handle, frame, _)) = frame {
                 if handle == 0 { continue; }

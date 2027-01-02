@@ -905,21 +905,21 @@ impl NativePage {
 
             #[cfg(feature = "redraw_log")]
             let _span_text = crate::desktop::redraw_log::span(crate::desktop::redraw_log::StageKind::Text);
-            let mut caches = (&mut self.text_cache, &mut self.labels, &mut self.host_images);
+            let mut caches = (&mut self.text_cache, &mut self.labels, &mut self.host_images, &mut self.media);
             let prepared = self.resources
                 .text
                 .prepare_layers_cached(
                     snapshot,
                     kept,
                     &mut caches,
-                    |(text_cache, labels, _), layer, text, output| {
+                    |(text_cache, labels, _, media), layer, text, output| {
                         let layout = &snapshot.layout;
                         Ok(layout.text_path(layer.element).is_none()
                             && layout.text_roll(layer.element).is_none()
-                            && (text_cache.reuse_kept(text, layer.frame, output)?
+                            && (text_cache.reuse_kept(text, layer.frame, output, media)?
                                 || labels.reuse_kept(text, [layer.frame, layout.shifted_frame(layer.element)], layout.text_morph(layer.element), output)?))
                     },
-                    |(text_cache, labels, images), layer, fast_key, output| {
+                    |(text_cache, labels, images, media), layer, fast_key, output| {
                         if let Some(scale) = self.detached
                             && images.prepare_picture(snapshot, layer, fast_key, scale, output)?
                         {
@@ -928,19 +928,19 @@ impl NativePage {
                         if snapshot.layout.text_path(layer.element).is_some() || snapshot.layout.text_roll(layer.element).is_some() {
                             return Ok(false);
                         }
-                        if text_cache.reuse_fast(fast_key, output)? {
+                        if text_cache.reuse_fast(fast_key, output, media)? {
                             return Ok(true);
                         }
                         labels.reuse_fast(fast_key, snapshot.layout.text_morph(fast_key.element), output)
                     },
-                    |(text_cache, labels, _), key, output| {
+                    |(text_cache, labels, _, media), key, output| {
                         let (layout, fast) = (&snapshot.layout, &key.fast);
                         Ok(layout.text_path(fast.element).is_none()
                             && layout.text_roll(fast.element).is_none()
-                            && (text_cache.reuse(key, snapshot.session, output)?
+                            && (text_cache.reuse(key, snapshot.session, output, media)?
                                 || labels.reuse_laid(fast, text_cache.laid(fast), layout.text_morph(fast.element), output)?))
                     },
-                    |(text_cache, labels, host_images), layer, field_lines, mut request, cache_key, output| {
+                    |(text_cache, labels, host_images, media), layer, field_lines, mut request, cache_key, output| {
                     let kind = snapshot.layout.layout.tree.n(layer.element).kind;
                     if self.detached.is_some() && kind == loom_render::Kind::Text
                         && let Some(cache) = request.host_text_layouts.filter(|cache| !cache.is_empty())
@@ -1021,14 +1021,14 @@ impl NativePage {
                                 let interleaved =
                                     desktop_text::shape_host_text(origin, layout, &request, output, &mut self.blocks)?;
                                 if let Some(held) = images { held.draw(place, output)?; }
-                                let emoji = desktop_rows::host_media(images, &request, output, &mut self.media, |batch| self.pictures.prepare(batch, snapshot))?;
+                                let emoji = desktop_rows::host_media(images, &request, output, media, |batch| self.pictures.prepare(batch, snapshot))?;
                                 if !interleaved && !emoji
                                     && let Some(cache_key) = cache_key
                                     && self.blocks.len() > blocks_before
                                 {
                                     let mut produced = self.blocks.split_off(blocks_before);
                                     let first = produced.remove(0);
-                                    if let Some((block, headers)) = text_cache.store(cache_key, output, first, produced, None) {
+                                    if let Some((block, headers)) = text_cache.store(cache_key, output, first, produced, None, &[]) {
                                         self.blocks.extend(headers);
                                         self.blocks.push(block);
                                     }
@@ -1048,7 +1048,7 @@ impl NativePage {
                             }
                         }
                     }
-                    let before = self.media.len();
+                    let before = media.len();
                     let mut lookup = cache_key
                         .filter(|_| kind == loom_render::Kind::Text && !request.is_keyframed)
                         .and_then(|key| text_cache.lookup(key.fast.identity.0, page_text));
@@ -1067,7 +1067,7 @@ impl NativePage {
                         field_lines,
                         search.as_ref(),
                         snapshot.layout.layout.scale,
-                        &mut self.media,
+                        media,
                         |batch| {
                             used_inline = true;
                             self.pictures.prepare(batch, snapshot)
@@ -1084,14 +1084,14 @@ impl NativePage {
                     );
                     match snapshot.session.with_text_palette(Some(&snapshot.layout.theme), shape).ok_or(Error::Resource)?.and_then(|laid| {
                         let images = host_images.inline(&request, snapshot.layout.layout.scale);
-                        desktop_rows::host_media(images, &request, output, &mut self.media, |batch| {
+                        desktop_rows::host_media(images, &request, output, media, |batch| {
                             used_inline = true;
                             self.pictures.prepare(batch, snapshot)
                         })?;
                         Ok(laid)
                     }) {
                         Ok((block, _)) if request.is_keyframed => self.blocks.push(block),
-                        Ok((block, _)) if field_lines.is_none() && before == self.media.len() && !used_inline && output.written_backgrounds().is_empty()
+                        Ok((block, _)) if field_lines.is_none() && before == media.len() && !used_inline && output.written_backgrounds().is_empty()
                             && output.written_spoilers().is_empty() && output.written_quotes().is_empty()
                             && snapshot.layout.text_path(layer.element).is_some() =>
                         {
@@ -1108,8 +1108,9 @@ impl NativePage {
                             }
                             self.blocks.push(block);
                         }
-                        Ok((block, _)) if before < self.media.len() => self.blocks.push(block),
+                        Ok((block, _)) if before < media.len() && !(before + 1 == media.len() && media[before].only_reels().is_some()) => self.blocks.push(block),
                         Ok((mut block, spans)) if field_lines.is_none()
+                            && before == media.len()
                             && (!ranged || !used_inline && request.content_transition() == "textMorph")
                             && desktop_morph::Labels::tracked(&request) => {
                             if ranged {
@@ -1134,7 +1135,7 @@ impl NativePage {
                                 snapshot.layout.text_morph_lasts(layer.element, seconds);
                             }
                         }
-                        Ok((block, spans)) if field_lines.is_none() && !ranged && desktop_counter::Counters::tracked(layer, &request, &spans)? => {
+                        Ok((block, spans)) if field_lines.is_none() && before == media.len() && !ranged && desktop_counter::Counters::tracked(layer, &request, &spans)? => {
                             self.counters.prepare(
                                 &mut self.paragraphs,
                                 &request,
@@ -1151,13 +1152,19 @@ impl NativePage {
                             if ranged && !used_inline {
                                 desktop_range::cut(&request, &mut block, output)?;
                             }
+                            let reels = if before + 1 == media.len() {
+                                media[before].only_reels().unwrap_or(&[])
+                            } else {
+                                &[]
+                            };
                             if let Some(cache_key) = cache_key
                                 && !used_inline
                                 && search.is_none()
-                                && output.written_pictures().is_empty()
+                                && output.written_pictures().len() == reels.len()
+                                && output.written_icons().is_empty()
                             {
                                 let headers = self.blocks.split_off(blocks_before);
-                                if let Some((block, headers)) = text_cache.store(cache_key, output, block, headers, lookup) {
+                                if let Some((block, headers)) = text_cache.store(cache_key, output, block, headers, lookup, reels) {
                                     self.blocks.extend(headers);
                                     self.blocks.push(block);
                                 }
