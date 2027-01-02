@@ -325,11 +325,6 @@ func slot(_ view: any LoomPageView, _ name: String) -> Value {
     view.runtime.value(of: name) ?? .null
 }
 
-func field(_ view: any LoomPageView, _ name: String, _ key: String) -> Double? {
-    guard case let .record(r) = slot(view, name) else { return nil }
-    return r[key]?.asDouble
-}
-
 func click(_ point: CGPoint, _ w: NSWindow) {
     for (type, pressure) in [(NSEvent.EventType.leftMouseDown, Float(1)), (.leftMouseUp, 0)] {
         let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: pressure)!
