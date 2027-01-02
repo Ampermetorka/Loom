@@ -136,8 +136,6 @@ public enum LoomAlphaFilter {
     }
 }
 
-public typealias LoomLayerPlaybackTarget = LoomKeyframePlaybackTarget<CALayer>
-
 public extension CALayer {
     var shownCornerRadius: CGFloat { (presentation() ?? self).cornerRadius }
 

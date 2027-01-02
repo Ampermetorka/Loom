@@ -1268,7 +1268,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         if session.dirty || session.hasPendingChanges { return present() }
         guard let changes = pins.prepare(), session.render(surface, [], pins: changes) else { return }
         if session.dirty || session.hasPendingChanges { return present() }
-        if changes.changed || pins.transition != nil || pins.glide == nil && !pins.follower.isEmpty {
+        if changes.changed || pins.transition != nil {
             LoomLayerTransaction.still { pins.show(on: display, rebind: changes.reset) }
         }
     }
@@ -1281,7 +1281,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
             if let framed = control as? LoomHostFramedControl { framed.slotChanged(frame) }
             else if control.view.frame != frame { control.view.frame = frame }
             if let move = pins.changes.movements[mount.pin], let layer = control.view.layer {
-                pins.apply(move, to: layer, shift: shift)
+                pins.apply(move, to: layer)
             }
         }
     }

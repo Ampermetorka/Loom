@@ -51,6 +51,19 @@ final class RowMotionTests: XCTestCase {
         Dictionary(uniqueKeysWithValues: (0 ... 4).compactMap { id in view.element(id: "r\(id)").map { (AnyHashable(id), $0) } })
     }
 
+    func testPinnedHeaderTracksItsRowInBothDirections() throws {
+        let list = try openPage("ScrollView { List(spacing: 0) { for i in range(40) key i { Rect().frame(height: 50) }.rowHeight(50) } }", width: 200, height: 200, trust: .app)
+        let pins = try makeView("rust-page-row-pins")
+        list.updateNow()
+        pins.pinRows(to: list)
+        let scroll = try XCTUnwrap(list.firstScroll())
+        for (offset, y) in [(400, 100), (550, 8), (400, 100)] {
+            list.scroll(scroll, toOffset: CGFloat(offset))
+            let header = try layer("d1", in: pins)
+            XCTAssertEqual(header.convert(header.bounds, to: pins.layer).minY, CGFloat(y), accuracy: 0.5)
+        }
+    }
+
     func testThePolicyIsReadFromTheDocument() throws {
         let policy = try policy()
         XCTAssertEqual(policy.duration, 0.3)

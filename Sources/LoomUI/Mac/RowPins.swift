@@ -8,12 +8,10 @@ final class LoomRowPins {
     weak var source: LoomMacPageView?
     var layers: [UInt64: CALayer] = [:]
     let changes = LoomPinLayers()
-    let follower = LoomGlideFollower(key: "loom.rowPin.glide")
     private var heldOrigin: CGFloat?
     private var motionSerial = 0, placing = false, pending = false
     var releaseTrack: (layer: CALayer, key: String)?
     private var reducesMotion: Bool { LoomStandardLibrary.reduceMotionOverride ?? LoomMotionPreferences.reduceMotion }
-    private(set) var glide: LoomGlidePath?
     private(set) var rowSlide: (animation: CABasicAnimation, distance: CGFloat)? {
         didSet { releaseTrack = nil }
     }
@@ -24,7 +22,6 @@ final class LoomRowPins {
     func nextMotionKey() -> String { motionSerial &+= 1; return "loom.rowPin.move.\(motionSerial)" }
 
     func sourceChanged() {
-        follower.stopAll()
         heldOrigin = nil
         rowSlide = nil
         transition = nil
@@ -37,7 +34,6 @@ final class LoomRowPins {
         guard source != nil || changes.source != 0 else { return nil }
         let page = source?.rowSession?.handle, id = page?.id ?? 0
         changes.source = id
-        glide = nil
         if let scroll = LoomPageScroll(page), var reply = page?.observe([.string("scrollInstance"), .null]), let instance = reply.count() {
             changes.presentation = .list([.int(instance), .double(scroll.scrollOffset.y), .bool(view?.window == nil || reducesMotion), .bool(rowSlide != nil), .list([]), .list([])])
         } else {
@@ -100,19 +96,17 @@ final class LoomRowPins {
             let old = layers
             layers = changes.layers.compactMapValues { display.pinnedLayer(node: $0.node, ordinal: $0.ordinal) }
             for (id, layer) in old where layers[id] !== layer {
-                follower.stop(layer)
                 if !layers.values.contains(layer) { display.placePin(layer, at: 0, fixed: true) }
             }
         }
-        if glide == nil, !follower.isEmpty { follower.stopAll() }
         for (id, layer) in layers where rebind || changes.movements[id] != nil {
             guard let pin = changes.layers[id] else { continue }
             display.placePin(layer, at: pin.local, fixed: pin.fixed)
         }
         display.scrollPins(changes.offset)
         for (id, move) in changes.movements {
-            guard let shift = changes.shift(id) else { continue }
-            if let layer = layers[id] { apply(move, to: layer, shift: shift) }
+            guard changes.layers[id] != nil else { continue }
+            if let layer = layers[id] { apply(move, to: layer) }
         }
         view?.placePinnedSlots(self)
         if transition != nil { finish() }
