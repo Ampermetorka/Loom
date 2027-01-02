@@ -18,11 +18,12 @@ fn insert(stack: u64, screen: u64, index: isize, replace_root: bool, out: Option
         (stack, LoomBridgeAnswer::default())
     };
     with(stack, |stack| {
+        let mut outcome = Outcome::default();
         if replace_root && let Some(&root) = stack.screens().first() && root != screen {
-            stack.apply(Command::Drop(root));
+            outcome = stack.apply(Command::Drop(root));
         }
         stack.apply(Command::Insert(screen, index));
-        OutcomeOutput { state, ..output(stack, Outcome::default(), out) }
+        OutcomeOutput { state, ..output(stack, outcome, out) }
     })
 }
 
@@ -61,6 +62,7 @@ struct OutcomeOutput {
     show: u64,
     drop_after: u64,
     count: usize,
+    removed: usize,
     style: u8,
     release: u8,
     empty_back: bool,
@@ -69,14 +71,21 @@ struct OutcomeOutput {
 
 fn output(stack: &Stack, outcome: Outcome, out: Option<&mut [u64]>) -> OutcomeOutput {
     let screens = stack.screens();
-    if let Some(out) = out.and_then(|out| out.get_mut(..screens.len())) {
-        out.copy_from_slice(screens);
+    let removed = outcome.removed.screens();
+    let mut written = 0;
+    if let Some((kept, rest)) = out.and_then(|out| out.split_at_mut_checked(screens.len())) {
+        kept.copy_from_slice(screens);
+        if let Some(retired) = rest.get_mut(..removed.len()) {
+            retired.copy_from_slice(removed);
+            written = removed.len();
+        }
     }
     OutcomeOutput {
         state: LoomBridgeAnswer::default(),
         show: outcome.show,
         drop_after: outcome.drop_after,
         count: screens.len(),
+        removed: written,
         style: outcome.style as u8,
         release: outcome.release as u8,
         empty_back: outcome.empty_back,
@@ -121,8 +130,7 @@ fn retain(stack: u64, index: isize, target: Target, out: Option<&mut [u64]>) -> 
             -1 => return OutcomeOutput { unchanged: true, count: stack.screens().len(), ..Default::default() },
             i => {
                 let show = stack.screens()[i as usize];
-                stack.apply(Command::Keep(i as usize + 1));
-                Outcome { show, ..Outcome::default() }
+                Outcome { show, ..stack.apply(Command::Keep(i as usize + 1)) }
             }
         };
         output(stack, outcome, out)
@@ -312,7 +320,8 @@ control_calls! {
         lend_mut(screens,capacity,|out|apply(stack,Command::Push(screen,root,push.into()),out));
     fn loom_stack_back(stack:u64,style:u8,default_empty:u64,animated:bool,main:bool,always:bool,forced:bool,screens:*mut u64,capacity:usize) -> OutcomeOutput = OutcomeOutput::default(),
         lend_mut(screens,capacity,|out|apply(stack,Command::Back { style: Style::from(style), animated, default_empty, main, always, forced },out));
-    fn loom_stack_lock(stack:u64,locked:bool) -> u64 = 0, lock(stack,locked);
+    fn loom_stack_lock(stack:u64,locked:bool,request:navigation::Request) -> navigation::Transition = Default::default(),
+        request.transition(if stack == 0 { 0 } else { lock(stack,locked) });
     fn loom_stack_plan(stack:u64,screen:u64,input:ChangeInput) -> PlanOutput = PlanOutput::default(), plan(stack,screen,input);
     fn loom_stack_finish(stack:u64,turn:u64,animated:bool,keeps:bool,previous_keeps:bool) -> FinishOutput = FinishOutput::default(), finish(stack,turn,animated,keeps,previous_keeps);
     fn loom_stack_unlock(stack:u64,turn:u64) -> bool = false, with(stack,|stack|{stack.unlock(turn); stack.locked()});
@@ -322,6 +331,25 @@ control_calls! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transition_resolves_attachment_swipe_interruption_and_departure_together() {
+        let stack = insert(0, 9, 0, false, None).state.id;
+        let step = |style: Style, attached, swiping, leaves, keep| {
+            let request = navigation::Request { style: style as u8, attached, swiping, leaves, keep };
+            loom_stack_lock(stack, true, request)
+        };
+        let detached = step(Style::Push, false, true, true, 0.);
+        assert_eq!((detached.displayed, detached.motion), (9, Style::None as u8));
+        assert!(!detached.animated && !detached.aborts_swipe && detached.removes_previous);
+        let push = step(Style::Push, true, true, false, 10.);
+        assert!(push.animated && push.aborts_swipe && push.removes_previous);
+        let pop = step(Style::Pop, true, true, false, 0.);
+        assert!(pop.animated && !pop.aborts_swipe && !pop.removes_previous);
+        let instant = step(Style::None, true, false, false, 0.);
+        assert!(!instant.animated && instant.aborts_swipe);
+        assert!(crate::free(stack));
+    }
 
     #[test]
     fn destinations_distinguish_close_empty_and_index_while_locked() {
@@ -342,11 +370,11 @@ mod tests {
         }
         let indexed = retain(stack, 1, Target { root: 1, ..Default::default() }, Some(&mut screens));
         assert_eq!((indexed.show, indexed.count, indexed.release, indexed.style), (2, 2, 0, Style::None as u8));
-        assert_eq!(screens[..2], [1, 2]);
+        assert_eq!((screens, indexed.removed), ([1, 2, 3], 1));
         let target = Target { root: 4, empty: true, animated: true, ..Default::default() };
         let reset = retain(stack, 0, target, Some(&mut screens));
         assert_eq!((reset.show, reset.count, reset.release, reset.style), (4, 1, 2, Style::Pop as u8));
-        assert_eq!(screens[0], 4);
+        assert_eq!((screens, reset.removed), ([4, 1, 2], 2));
         assert!(crate::free(stack));
     }
 
@@ -358,12 +386,41 @@ mod tests {
         let mut screens = [0; 3];
         let replaced = insert(stack, 3, 0, true, Some(&mut screens));
         assert_eq!(replaced.count, 2);
-        assert_eq!(screens[..2], [3, 2]);
+        assert_eq!((screens, replaced.removed), ([3, 2, 1], 1));
         with(stack, |s| s.transition(2));
         let indexed = retain(stack, 1, Target { root: 3, ..Default::default() }, None);
         assert_eq!((indexed.show, indexed.count), (2, 2));
         let root = retain(stack, isize::MIN, Target { root: 3, ..Default::default() }, None);
         assert_eq!((root.show, root.count, root.style), (3, 1, Style::None as u8));
+        assert!(crate::free(stack));
+    }
+
+    #[test]
+    fn retained_and_retired_screens_share_the_original_buffer() {
+        let stack = insert(0, 1, 0, false, None).state.id;
+        let mut screens = [0; 6];
+        for i in 2..=4 {
+            insert(stack, i, isize::MAX, false, None);
+        }
+        let mut check = |command, kept: &[u64], removed: &[u64]| {
+            let result = apply(stack, command, Some(&mut screens));
+            assert_eq!(result.count, kept.len());
+            assert_eq!(result.removed, removed.len());
+            assert_eq!(&screens[..kept.len()], kept);
+            assert_eq!(&screens[kept.len()..kept.len() + removed.len()], removed);
+        };
+        check(Command::Insert(2, 3), &[1, 3, 4, 2], &[]);
+        check(Command::Remove { screen: 2, empty: 1, up_next: true }, &[1, 3, 4, 2], &[]);
+        check(Command::Remove { screen: 2, empty: 1, up_next: false }, &[1, 3, 4], &[2]);
+        check(Command::Push(4, 5, Push { clears: true, ..Push::default() }), &[5, 4], &[1, 3]);
+        let back = Command::Back {
+            style: Style::Pop, animated: true, default_empty: 5, main: true, always: false, forced: false,
+        };
+        check(back, &[5], &[4]);
+        check(back, &[5], &[]);
+        check(Command::Remove { screen: 5, empty: 1, up_next: true }, &[1], &[5]);
+        check(Command::Keep(0), &[], &[1]);
+        check(Command::Push(2, 1, Push { primary: true, ..Push::default() }), &[1, 2], &[]);
         assert!(crate::free(stack));
     }
 
@@ -395,7 +452,7 @@ mod tests {
         assert_eq!(screens[..2], [1, 2]);
         assert_eq!(count(apply(stack, Command::Keep(1), Some(&mut screens))), 1);
         assert_eq!(screens[..1], [1]);
-        assert_eq!(lock(stack, true), 1);
+        assert_eq!(loom_stack_lock(stack, true, navigation::Request::default()).displayed, 1);
         assert!(with(stack, |stack| stack.locked()));
         assert_eq!(count(apply(stack, Command::Keep(0), Some(&mut screens))), 0);
         assert!(crate::free(stack));

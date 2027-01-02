@@ -1,4 +1,6 @@
+import CLoomBridge
 import Foundation
+import LoomNavigation
 
 public enum ViewControllerStyle: UInt8 {
     case push, pop, none
@@ -6,12 +8,13 @@ public enum ViewControllerStyle: UInt8 {
     init(_ code: UInt8) { self = Self(rawValue: code) ?? .none }
 }
 
-struct NavigationTransition: Equatable {
-    let style: ViewControllerStyle, abortsSwipe: Bool, removesPrevious: Bool
+typealias NavigationTransition = LoomStackLock
 
-    var animated: Bool { style != .none }
+extension LoomStackLock {
+    var style: ViewControllerStyle { ViewControllerStyle(motion) }
 
-    init(_ requested: ViewControllerStyle, attached: Bool, swiping: Bool, leavesStack: Bool, keepLeft: CGFloat) {
-        (style, abortsSwipe, removesPrevious) = (attached ? requested : .none, attached && (requested == .none || (requested == .push && swiping)), leavesStack || keepLeft > 0)
+    init(_ requested: ViewControllerStyle, attached: Bool, swiping: Bool, leavesStack: Bool, keepLeft: CGFloat, navigation: LoomNavigationController<LoomScreenHost>? = nil) {
+        let request = LoomStackRequest(keep: keepLeft, style: requested.rawValue, attached: attached, swiping: swiping, leaves: leavesStack)
+        self = navigation?.lock(true, request) ?? loom_stack_lock(0, true, request)
     }
 }

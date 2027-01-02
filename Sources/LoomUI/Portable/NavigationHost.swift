@@ -369,10 +369,9 @@ open class LoomNavigationHost: LoomScreenHost {
     }
 
     func show(_ controller: LoomScreenHost, _ requestedStyle: ViewControllerStyle) {
-        navigation.locked = true
         let window = hostWindow
         let transition = NavigationTransition(requestedStyle, attached: window != nil, swiping: window.map { LoomPlatformView.windowBridge.inLiveSwiping($0) } == true,
-                                              leavesStack: self.controller.removeAfterDisapper, keepLeft: self.controller.stake.keepLeft)
+                                              leavesStack: self.controller.removeAfterDisapper, keepLeft: self.controller.stake.keepLeft, navigation: navigation)
         let style = transition.style
         let animated = transition.animated
         if let window, transition.abortsSwipe {
