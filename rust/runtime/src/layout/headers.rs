@@ -98,14 +98,26 @@ impl Headers<'_> {
         }
     }
 
-    fn at(&self, top: f64) -> Option<usize> {
+    fn at(&self, top: f64) -> (usize, Option<Span>, Option<f64>) {
         let offsets = &self.layout.layout.tree.rows(self.rows).offsets;
         let found = self.sticky.partition_point(|&row| offsets.get(row).is_some_and(|&o| o <= top));
-        let row = *self.sticky.get(found.checked_sub(1)?)?;
-        if found > 1 && offsets[row] + self.span(row).lead > top {
-            return Some(self.sticky[found - 2]);
+        if found <= 1 {
+            return (found, None, None);
         }
-        Some(row)
+        let row = self.sticky[found - 1];
+        let span = self.span(row);
+        let start = offsets[row] + span.lead;
+        if start > top {
+            (found - 1, None, Some(start))
+        } else {
+            (found, Some(span), None)
+        }
+    }
+
+    fn start(&self, position: usize) -> Option<f64> {
+        let row = *self.sticky.get(position)?;
+        let offset = *self.layout.layout.tree.rows(self.rows).offsets.get(row)?;
+        Some(offset + self.span(row).lead)
     }
 }
 
@@ -142,15 +154,13 @@ impl PageLayout {
             nodes: &facts.sticky_nodes,
         };
         let top = seen.top + inset(tree, rows);
-        let row = headers.at(top)?;
-        let span = headers.span(row);
+        let (next, measured, next_start) = headers.at(top);
+        let row = facts.sticky[next.checked_sub(1)?];
+        let span = measured.unwrap_or_else(|| headers.span(row));
         let origin = state.offsets[row];
         let mut y = top - span.lead;
-        if !facts.fixed {
-            let next = facts.sticky.partition_point(|&i| i <= row);
-            if let Some(&i) = facts.sticky.get(next).filter(|&&i| i < state.count()) {
-                y = y.min(state.offsets[i] + headers.span(i).lead - span.end);
-            }
+        if !facts.fixed && let Some(start) = next_start.or_else(|| headers.start(next)) {
+            y = y.min(start - span.end);
         }
         Some((row as u32, (y.min(end - span.end) - origin).max(0.0)))
     }
@@ -166,12 +176,11 @@ impl PageLayout {
             nodes: &facts.sticky_nodes,
         };
         let top = seen.top + inset(tree, rows);
-        let start = |index: usize| state.offsets.get(index).map(|&offset| offset + headers.span(index).lead);
-        let row = headers.at(top);
-        let next_pos = facts.sticky.partition_point(|&index| row.is_some_and(|row| index <= row));
-        let next_start = facts.sticky.get(next_pos).copied().and_then(start);
+        let (next_pos, measured, next_start) = headers.at(top);
+        let next_start = next_start.or_else(|| headers.start(next_pos));
         let next = next_start.map_or(f64::INFINITY, |start| start - top);
-        let Some(row) = row else { return Some([f64::NEG_INFINITY, next]) };
+        let Some(position) = next_pos.checked_sub(1) else { return Some([f64::NEG_INFINITY, next]) };
+        let row = facts.sticky[position];
         let list = tree.host(rows)?;
         if facts.sticky.is_empty() || seen.scroll.is_none() || seen.across || !seen.length.is_finite() {
             return None;
@@ -185,7 +194,7 @@ impl PageLayout {
         if !settled || seen.top >= end {
             return None;
         }
-        let span = headers.span(row);
+        let span = measured.unwrap_or_else(|| headers.span(row));
         let origin = *state.offsets.get(row)?;
         let free = top - span.lead;
         let mut y = free;
