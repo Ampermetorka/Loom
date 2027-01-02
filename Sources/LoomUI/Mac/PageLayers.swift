@@ -32,7 +32,7 @@ final class LoomPageLayers: LoomTextLayerHost {
     var nativeKinds: Set<NodeKind> = [.searchField, .tokenField]
 
     var glassPool: [LoomGlassKey: [LoomGlass]] = [:]
-    private(set) lazy var hostedGlassPool = LoomHostedGlassPool<LoomHostedGlassSlot>()
+    var hostedGlassPool: [UInt32: LoomHostedGlassSlot] = [:]
     var glassFactory: LoomGlassFactory?, glassGroupFactory: LoomGlassGroupFactory?
     private(set) lazy var glassTierPool = LoomGlassTierPool<LoomGlassTier>()
     var liveGlassGroups: [ObjectIdentifier: LoomHostedGlassGroupSlot] = [:]
@@ -194,8 +194,15 @@ final class ArrivingPicture {
 }
 
 extension LoomPageLayers {
-    static func pressPane(_ layer: CALayer, _ frame: CGRect, _ press: CGAffineTransform, _ motion: Int) {
+    static func pressPane(_ layer: CALayer, _ frame: CGRect, _ press: CGAffineTransform, _ motion: Int, _ park: UInt32) {
         guard let pane = layer as? LoomLayer else { return }
+        if park != 0 {
+            if let surface = pane.surface, let member = surface.hostedGlass {
+                surface.page?.recycleHostedGlass(member, park: park)
+                surface.hostedGlass = nil
+            }
+            return
+        }
         if let member = pane.surface?.hostedGlass, let tier = member.group {
             let alpha = CGFloat(pane.opacity)
             if member.glass.view.alphaValue != alpha { member.glass.view.alphaValue = alpha }
@@ -319,7 +326,7 @@ extension LoomPageLayers {
         return LoomMacPaintImage(r?.image, scale, ImageLayer.gravity(mode), clips, r?.center ?? ImageLayer.fullCenter, false)
     }
 
-    func pageSurface(_ rows: [LoomElementRow], _ frame: CGRect, group: LoomHostedGlassGroupSlot?, tier: Int, scale: CGFloat, reusing previous: LoomLayer? = nil) -> LoomLayer? {
+    func pageSurface(_ rows: [LoomElementRow], _ frame: CGRect, group: LoomHostedGlassGroupSlot?, flags: UInt32, radius: CGFloat, strength: CGFloat, tint: CGColor?, scale: CGFloat, reusing previous: LoomLayer? = nil) -> LoomLayer? {
         guard let row = rows.first else { return nil }
         var style = Style()
         for (key, value) in row.properties where key == .backdrop || key == .corners || key == .cornerRadius || key == .pathData || key == .clip || key == .mask { style.apply(key, value) }
@@ -331,7 +338,7 @@ extension LoomPageLayers {
         layer.setCornerCurve(continuous: corners?.continuous == true)
         layer.contentsScale = scale
         layer.masksToBounds = style.clip
-        applyGlass(layer, descriptor, group: group, tier: tier)
+        applyGlass(layer, descriptor, group: group, flags: flags, radius: radius, strength: strength, tint: tint)
         applyMaterial(layer, descriptor)
         applyVariableBlur(layer, descriptor.backdrop)
         applyDisplacement(layer, descriptor.backdrop)

@@ -242,7 +242,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
             else if let image = theme.images?(name) { use(image) }
             return nil
         }
-        display.resourceLayer = { [weak self] resource, identity, instance, name, frame, paint, textFlags, group, spacing, glassWidth in
+        display.resourceLayer = { [weak self] resource, identity, instance, name, frame, paint, textFlags, group, radiusOrSpacing, strengthOrWidth, tint in
             guard let self else { return nil }
             if !rowIcons.isEmpty, let button = rowIcons[name] { return button.holder }
             if resource == .text || paint || resource == .glass || resource == .glassGroup || resource == .control {
@@ -250,7 +250,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
                     let key = NSNumber(value: identity << 8 | UInt64(resource.rawValue))
                     let layer = panes.object(forKey: key) ?? LoomLayer()
                     layer.bounds.size = frame.size
-                    renderer.applyGlassGroup(layer, spacing: spacing, width: glassWidth)
+                    renderer.applyGlassGroup(layer, spacing: radiusOrSpacing, width: strengthOrWidth)
                     panes.setObject(layer, forKey: key)
                     layer.surface?.page = renderer
                     return layer
@@ -268,7 +268,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
                 if resource == .glass {
                     guard let rows = reader.rows() else { return nil }
                     let key = NSNumber(value: identity << 8 | UInt64(resource.rawValue))
-                    let pane = renderer.pageSurface(rows, frame, group: (group as? LoomLayer)?.surface?.glassGroup, tier: Int(textFlags), scale: text.scale, reusing: panes.object(forKey: key))
+                    let pane = renderer.pageSurface(rows, frame, group: (group as? LoomLayer)?.surface?.glassGroup, flags: textFlags, radius: radiusOrSpacing, strength: strengthOrWidth, tint: tint, scale: text.scale, reusing: panes.object(forKey: key))
                     panes.setObject(pane, forKey: key)
                     pane?.surface?.page = renderer
                     return pane
@@ -1086,6 +1086,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
 
     private var hostFlags: Int {
         LoomPlatformView.buttonFeedbackFlags | (renderer.dustFrozen ? 64 : 0) | (session.document.uses(.glassWave) && LoomPlatformView.appIsActive() ? 512 : 0)
+            | (renderer.glassFactory == nil ? 0 : 1 << 31)
             | (LoomControlLens.enabled() && LoomLensLayers.available ? 1048576 : 0)
             | (session.document.meta["tabGroup"] == nil ? 0 : (LoomTabGroup.lensEnabled() ? 0 : 2048) | (LoomTabGroup.reduceMotion() == reducedMotion ? 0 : 131072))
     }

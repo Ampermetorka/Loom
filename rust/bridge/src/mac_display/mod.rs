@@ -1,4 +1,5 @@
 mod counters;
+mod glass;
 pub(crate) mod effects;
 mod steps;
 mod wave;
@@ -299,11 +300,12 @@ impl Node {
 
 #[derive(Default)]
 struct Presenter {
+    glass: glass::Pool,
     pending_images: bool,
     failures: loom_render::recovery::Failures,
     direct_controls: bool,
     raises_in_scrolls: bool,
-    stamp: Option<(u64, u64, u64, u64, bool)>,
+    stamp: Option<(u64, u64, u64, u64, (bool, bool))>,
     media_fades: Vec<(u32, f64)>,
     keys: LayerKeys,
     next: u64,
@@ -1217,7 +1219,7 @@ fn grouped_panel(tree: &Tree, groups: &[(usize, usize, usize)], parent: usize, o
             }
             if style.kind == 40 && let Some((parent, origin)) = group && style.radii[3] == parent as f64 {
                 let placed = loom_glass::Rect::new(x + origin[0], y + origin[1], w, h);
-                tier = tier.max(glass_group::above(style.radii[0] as usize, placed, target, spacing));
+                tier = tier.max(glass_group::above(((style.flags >> glass::TIER) & 3) as usize, placed, target, spacing));
                 if tier >= glass_group::TIER_LIMIT { break; }
             } else if w > 0. && h > 0. && x < left + width && y < top + height && x + w > left && y + h > top {
                 tier = glass_group::TIER_LIMIT;
@@ -1836,6 +1838,16 @@ impl Presenter {
                     style.kind = 40;
                     style.rect(snap_frame(panel?.frame));
                     style.resize(s.layout.bottom_resize(cmd.element));
+                    if let Some((_, glass)) = surface {
+                        if style.flags & RESIZE_FROM_BOTTOM != 0 {
+                            node.operands = tree.take_operands();
+                            node.operands.extend(style.color);
+                        }
+                        glass::configure(style, glass, corner_radius_prop, prop_value(87), s.session.values(), &s.layout.theme,
+                            labels.as_ref().is_some_and(|host| host.hosts_glass));
+                    } else {
+                        style.flags |= glass::MATERIAL;
+                    }
                     node.resource = s.resources;
                     if let Some((_, glass)) = surface
                         && let Some(index) = scene.hosted_glass_group(s.session, s.layout, i, glass)
@@ -1880,9 +1892,10 @@ impl Presenter {
                             style.frame[0] -= frame.x;
                             style.frame[1] -= frame.y;
                             let (group_id, host) = &mut tree.nodes[parent];
-                            style.radii[0] = placed.tier as f64;
+                            style.flags |= (placed.tier as u32) << glass::TIER;
                             style.radii[3] = *group_id as f64;
-                            style.args[5] = host.style.args[0];
+                            if host.style.args[0] > 0. { style.flags |= glass::BLENDS; }
+                            node.look = host.style.args[0].to_bits();
                             let [x, y, w, h] = style.frame;
                             host.style.args[1] = glass_group::fitting_width(host.style.args[1],
                                 loom_glass::Rect::new(0., 0., frame.width, frame.height), loom_glass::Rect::new(x, y, w, h));
@@ -3532,11 +3545,13 @@ impl Presenter {
                 return None;
             }
             if matches!(style.kind, 9..=13 | 29 | 40 | 41 | DISPLACEMENT) {
-                if style.kind != 40 || style.radii[3] == 0. { style.args[5] = scale; }
+                if style.kind != 40 { style.args[5] = scale; }
                 if style.kind == 40 && matches!(Kind::from_code(item.kind), Some(Kind::Text | Kind::Image))
                     && let Some(resources) = labels.as_deref_mut()
                 {
-                    (node.resource_instance, node.look) = resources.panel(s.session, cmd.instance)?;
+                    let (instance, look) = resources.panel(s.session, cmd.instance)?;
+                    node.resource_instance = instance;
+                    node.look ^= look;
                 } else {
                     node.look ^= self.looks.of(&s, cmd.element, cmd.instance);
                 }
@@ -3973,7 +3988,7 @@ pub(crate) fn present_raised(handle: u64, page: u64, scale: f64, raises: bool, c
     let snapshot = crate::page::with_display(page, |s, labels| {
         if let Some(routes) = routes { state.set_routes(&s, routes) }
         next_frame = u32::from(labels.next_frame) << 2;
-        let stamp = (s.session_id, s.revision, s.resources, scale.to_bits(), labels.reduces_motion);
+        let stamp = (s.session_id, s.revision, s.resources, scale.to_bits(), (labels.reduces_motion, labels.hosts_glass));
         if Some(stamp) == state.stamp
             && (tick || !state.pending_images)
             && !state.files.is_refused
@@ -4129,7 +4144,13 @@ pub(crate) fn present_raised(handle: u64, page: u64, scale: f64, raises: bool, c
                 n.style.flags |= PENDING_IMAGE;
                 pending_images = true;
             }
-            if !send(sink, ctx, 0, *id, n) {
+            let flags = n.style.flags;
+            if n.style.kind == 40 {
+                n.style.flags |= state.glass.prepare(next.places[idx].1.map(|at| &old[at].1), n);
+            }
+            let prepared = send(sink, ctx, 0, *id, n);
+            n.style.flags = flags;
+            if !prepared {
                 let scope = if n.children.is_empty() { Scope::Item } else { Scope::Group };
                 state.failures.note(n.identity, scope, "layer unavailable", report_recovery);
                 *n = Node {
@@ -4171,12 +4192,17 @@ pub(crate) fn present_raised(handle: u64, page: u64, scale: f64, raises: bool, c
             for (at, ((id, _), &removed)) in old.iter().zip(&state.gone).enumerate() {
                 if removed {
                     let style = if state.previous.protected(at) { &protected } else { &empty.style };
-                    send_style(sink, ctx, 4, *id, style);
+                    if old[at].1.style.kind == 40 {
+                        let retiring = Style { kind: style.kind, flags: state.glass.park(&old[at].1.style), ..Style::default() };
+                        send_style(sink, ctx, 4, *id, &retiring);
+                    } else {
+                        send_style(sink, ctx, 4, *id, style);
+                    }
                 }
             }
         }
         for &idx in &state.changes {
-            let (id, n) = &next.nodes[idx];
+            let (id, n) = &mut next.nodes[idx];
             if n.style.kind == 9 && !renewed
                 && let Some(before) = next.places[idx].1
             {
@@ -4187,7 +4213,11 @@ pub(crate) fn present_raised(handle: u64, page: u64, scale: f64, raises: bool, c
                     send_style(sink, ctx, 12, *id, &n.style);
                 }
             }
-            if n.pixels.is_some() && next.places[idx].1.is_some_and(|at| old[at].1.pixels == n.pixels) {
+            if n.style.kind == 40 && n.operands.len() == 4 {
+                n.style.color.swap_with_slice(&mut n.operands);
+                send_style(sink, ctx, 2, *id, &n.style);
+                n.style.color.swap_with_slice(&mut n.operands);
+            } else if n.pixels.is_some() && next.places[idx].1.is_some_and(|at| old[at].1.pixels == n.pixels) {
                 send_style(sink, ctx, 2, *id, &n.style);
             } else if n.list.is_some() {
                 let is_shown = send(sink, ctx, 2, *id, n);

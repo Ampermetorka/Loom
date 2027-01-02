@@ -317,7 +317,7 @@ fn glass_panels_and_groups_hold_no_content() {
         ZStack { Rect().fill("#0000ff").frame(width: 10, height: 10) }.frame(width: 40, height: 40)
             .glass(radius: 8, contentLensing: true).margin(leading: 120, top: 12)
     }.fillWidth().fillHeight()"##);
-    assert!(tree.nodes.iter().all(|(_, n)| n.style.kind != 40 || n.children.is_empty() && n.style.flags == 0));
+    assert!(tree.nodes.iter().all(|(_, n)| n.style.kind != 40 || n.children.is_empty() && n.style.flags == glass::TINT));
     assert!(tree.nodes.iter().all(|(_, n)| n.style.kind != GLASS_GROUP || n.style.flags == 0));
 }
 
@@ -500,7 +500,7 @@ fn zero_spacing_panes_use_the_lowest_clear_tier_and_overflow_covers_later_panes(
     let (id, host) = tree.nodes.iter().find(|(_, n)| n.style.kind == GLASS_GROUP).unwrap();
     assert_eq!(host.children.len(), 4);
     let panes = tree.nodes.iter().filter(|(_, n)| n.style.kind == 40)
-        .map(|(_, n)| (n.style.radii[3] as u64, n.style.radii[0] as usize)).collect::<Vec<_>>();
+        .map(|(_, n)| (n.style.radii[3] as u64, ((n.style.flags >> glass::TIER) & 3) as usize)).collect::<Vec<_>>();
     assert_eq!(panes, [(*id, 0), (*id, 1), (*id, 2), (0, 0), (0, 0), (*id, 0)]);
 }
 
@@ -562,4 +562,14 @@ fn pressing_a_button_above_a_scrolled_list_stretches_only_its_glass_at_rest() {
     assert!(first[0] > 1.1 && first[4] < 1.1 && first[1] > 0.);
     assert_eq!(second, [0.; 6]);
     assert!(crate::free(handle) && crate::free(page.id));
+}
+
+#[test]
+fn baked_panes_use_the_same_quantized_tint_with_or_without_a_shadow() {
+    let tree = collect(r#"HStack {
+        Rect().frame(width: 40, height: 20).glass(radius: 10, appearance: "dark", tint: [0, 0, 1], tintAlpha: 0.96, look: "baked")
+        Rect().frame(width: 40, height: 20).glass(radius: 10, appearance: "dark", tint: [0, 0, 1], tintAlpha: 0.96, shadow: false, look: "baked")
+    }"#);
+    let panes: Vec<_> = tree.nodes.iter().filter(|(_, n)| n.style.kind == 40).map(|(_, n)| n.style.color).collect();
+    assert_eq!(panes, [[2., 2., 247., 240.].map(|v| v / 255.); 2]);
 }

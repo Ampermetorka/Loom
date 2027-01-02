@@ -416,6 +416,7 @@ fn surface(value: Input<'_>) -> Option<Surface> {
         accessibility: flags & 8 != 0,
         reduces_transparency: flags & 32 != 0,
         flat_glass: flags & 65536 != 0,
+        hosts_glass: flags & (1 << 31) != 0,
         raises_thumbs: flags & 1048576 != 0,
         overflows_viewport: flags & 524288 != 0,
         button_feedback: loom_runtime::page::ButtonFeedback { enabled: flags & 16384 != 0, hover: flags & 32768 != 0, keeps_size: flags & 2097152 != 0 },
@@ -2060,6 +2061,7 @@ pub(crate) fn open_with_facts(
 }
 
 pub(crate) struct ControlResources<'a> {
+    pub(crate) hosts_glass: bool,
     pub(crate) direct: bool,
     pub(crate) reduces_motion: bool,
     pub(crate) fonts: Option<&'a PageFonts>,
@@ -2163,6 +2165,7 @@ pub(crate) fn with_display<T>(
     let entries = &mut live.control_resources;
     let fonts = if live.display_link { Some(live.library.fonts.read().ok()?) } else { None };
     let mut labels = ControlResources {
+        hosts_glass: live.surface.hosts_glass,
         direct: live.display_link,
         reduces_motion: live.surface.reduces_motion,
         fonts: fonts.as_deref().map(AsRef::as_ref),

@@ -15,6 +15,22 @@ final class GlassPageTests: LoomUITestCase {
         XCTAssertEqual(filter.value(forKey: kCIInputRadiusKey) as? CGFloat, 20)
     }
 
+    func testBakedGlassReusesOneImageForEachTint() throws {
+        let (view, window) = try mount("""
+        VStack(spacing: 4) {
+            for i in range(6) {
+                HStack { Text("\\(i)") }.frame(width: 40, height: 20)
+                    .glass(radius: 10, tint: i % 2 == 0 ? "accent" : "red", tintAlpha: 0.96, appearance: "dark", border: true, shadow: false, interactive: false, look: "baked").id("g\\(i)")
+            }
+        }
+        """)
+        let baked = try (0..<6).map { try XCTUnwrap(try layer(view, "g\($0)").surface?.baked?.contents) as CFTypeRef }
+        XCTAssertTrue(baked[0] === baked[2] && baked[2] === baked[4])
+        XCTAssertTrue(baked[1] === baked[3] && baked[3] === baked[5])
+        XCTAssertFalse(baked[0] === baked[1])
+        window.close()
+    }
+
     func testBakedPartsGoWhenTemplateGlassArrivesAndItGoesWithTheBackdrop() throws {
         let view = try hostedPage("""
         ZStack(alignment: .topLeading) {
@@ -29,12 +45,12 @@ final class GlassPageTests: LoomUITestCase {
         layer.addSublayer(baked)
         let surface = layer.surfaceIfNeeded()
         surface.baked = baked
-        element.withStyle { view.renderer.applyGlass(layer, LoomBackdropStyle($0)) }
+        element.withStyle { view.renderer.applyGlass(layer, LoomBackdropStyle($0), group: nil, flags: 512, radius: 12, strength: 0.3, tint: LoomTheme.rgb(0xFFFFFF, 0.3)) }
         XCTAssertNil(surface.baked)
         XCTAssertNil(baked.superlayer)
         let legacy = try XCTUnwrap(surface.glass)
         XCTAssertTrue(legacy.root.superlayer === layer)
-        view.tree.withStyle { view.renderer.applyGlass(layer, LoomBackdropStyle($0)) }
+        view.tree.withStyle { view.renderer.applyGlass(layer, LoomBackdropStyle($0), group: nil, flags: 1 << 14, radius: 0, strength: 0, tint: nil) }
         XCTAssertNil(surface.glass)
         XCTAssertNil(legacy.root.superlayer)
     }

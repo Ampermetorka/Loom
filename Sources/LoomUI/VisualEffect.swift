@@ -36,22 +36,14 @@ extension LoomGlassTemplates {
 
 final class LoomHostedGlassSlot: GlassHostMount<LoomNativeView> {
     let glass: LoomHostedGlass
-    let poolKey: String
-    var spec: LoomGlassSpec?
-    var backdrop = Value.null
-    var cornerRadius: CGFloat = 0
-    var size: CGSize = .zero
-    var generation = -1
     weak var group: LoomGlassTier?
-    weak var owner: CALayer?
     var placed: CGRect = .null
     var placedLayers: [CALayer] = []
     var refreshPlacement = false
     var pressTransform: CATransform3D?
 
-    init(_ glass: LoomHostedGlass, poolKey: String) {
+    init(_ glass: LoomHostedGlass) {
         self.glass = glass
-        self.poolKey = poolKey
     }
 
     func mount(in host: LoomEffectHost, owner: LoomLayer) -> CALayer? {

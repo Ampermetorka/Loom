@@ -61,6 +61,7 @@ pub struct Surface {
     pub reduces_motion: bool,
     pub reduces_transparency: bool,
     pub flat_glass: bool,
+    pub hosts_glass: bool,
     pub raises_thumbs: bool,
     pub overflows_viewport: bool,
     pub inactive: bool,

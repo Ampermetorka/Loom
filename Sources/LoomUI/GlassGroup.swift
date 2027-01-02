@@ -120,8 +120,6 @@ extension LoomPageLayers {
         member.placed = .null
         member.placedLayers = []
         member.refreshPlacement = false
-        member.size = .zero
-        member.generation = -1
     }
 
     func placeGlassGroups() {
