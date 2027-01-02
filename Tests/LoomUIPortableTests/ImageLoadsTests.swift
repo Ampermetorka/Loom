@@ -42,7 +42,7 @@ final class ImageLoadsTests: XCTestCase {
         init(render: LoomImageLoads.Render? = nil) {
             queue.maxConcurrentOperationCount = 1
             var committed: () -> Void = {}
-            deliveries = LoomImageDeliveries(schedule: turns.add, commit: { committed(); $0() })
+            deliveries = LoomImageDeliveries(limit: 12, schedule: turns.add, commit: { committed(); $0() })
             loads = LoomImageLoads(cache: cache, queue: queue, deliveries: deliveries, schedule: turns.add)
             committed = { [unowned self] in commits += 1 }
             loads.register(.init(prefix: "photo:", start: { [unowned self] key, deliver in
@@ -164,17 +164,87 @@ final class ImageLoadsTests: XCTestCase {
     }
 
     func testStagesThatWaitForAWorkerAreReplacedByTheNewest() {
-        let bench = Bench()
+        let bench = Bench(), names = (0 ..< 50).map { "photo:\($0)" }
         bench.queue.isSuspended = true
+        var widths: [Int?] = []
+        let requests = names.map { bench.load($0) { image, _ in widths.append(image?.width) } }
+        bench.turns.runAll()
+        for (width, final) in [(1, false), (2, false), (3, true), (4, false), (5, true)] {
+            for name in names { bench.senders[name]?(image(width), final) }
+        }
+        bench.settle()
+        XCTAssertEqual(bench.rendered, Array(repeating: 3, count: 50))
+        XCTAssertEqual(widths, Array(repeating: 3, count: 50))
+        requests.forEach { $0?.cancel() }
+    }
+
+    func testAStageThatComesWhileAnotherIsDrawnIsNotLost() {
+        var bench: Bench!, drawn: [Int] = []
+        bench = Bench { [unowned self] image, _ in
+            drawn.append(image.width)
+            if image.width == 1 { for width in 2 ... 4 { bench.senders["photo:1"]?(self.image(width), width > 2) } }
+            return image
+        }
+        let request = bench.load("photo:1")
+        bench.turns.runAll()
+        bench.senders["photo:1"]?(image(1), false)
+        bench.settle()
+        XCTAssertEqual(drawn, [1, 3])
+        request?.cancel()
+    }
+
+    func testANewerDrawnStageKeepsThePlaceOfTheOneItReplaces() {
+        let bench = Bench()
+        var updates: [String] = []
+        let requests = ["photo:1", "photo:2"].map { name in
+            bench.load(name) { image, _ in updates.append("\(name) \(image?.width ?? 0)") }
+        }
+        bench.turns.runAll()
+        for (name, width, final) in [("photo:1", 1, false), ("photo:2", 5, false), ("photo:1", 2, false), ("photo:1", 3, true)] {
+            bench.senders[name]?(image(width), final)
+            bench.queue.waitUntilAllOperationsAreFinished()
+        }
+        XCTAssertEqual(bench.rendered, [1, 5, 2, 3])
+        XCTAssertEqual(bench.turns.count, 1)
+        bench.turns.runAll()
+        XCTAssertEqual(updates, ["photo:1 3", "photo:2 5"])
+        XCTAssertEqual(bench.commits, 1)
+        requests.forEach { $0?.cancel() }
+    }
+
+    func testABusyMainThreadGetsOneDeliveryForEachPicture() {
+        let bench = Bench(), names = (0 ..< 12).map { "photo:\($0)" }
+        var widths: [Int?] = []
+        let requests = names.map { bench.load($0) { image, _ in widths.append(image?.width) } }
+        bench.turns.runAll()
+        for stage in 1 ... 3 {
+            for name in names { bench.senders[name]?(image(stage), stage == 3) }
+            bench.queue.waitUntilAllOperationsAreFinished()
+        }
+        XCTAssertEqual(bench.rendered.count, 36)
+        bench.turns.run()
+        XCTAssertEqual(widths, Array(repeating: 3, count: 12))
+        XCTAssertEqual(bench.turns.count, 0)
+        requests.forEach { $0?.cancel() }
+    }
+
+    func testASlowEarlierStageDoesNotReplaceALaterOne() {
+        let started = DispatchSemaphore(value: 0), gate = DispatchSemaphore(value: 0)
+        let bench = Bench { image, _ in
+            if image.width == 1 { started.signal(); gate.wait() }
+            return image
+        }
+        bench.queue.maxConcurrentOperationCount = 2
         var widths: [Int?] = []
         let request = bench.load("photo:1") { image, _ in widths.append(image?.width) }
         bench.turns.runAll()
-        for (width, final) in [(1, false), (2, false), (3, true), (4, false), (5, true)] {
-            bench.senders["photo:1"]?(image(width), final)
-        }
+        bench.senders["photo:1"]?(image(1), false)
+        started.wait()
+        bench.senders["photo:1"]?(image(2), false)
+        while bench.turns.count == 0 { Thread.sleep(forTimeInterval: 0.001) }
+        gate.signal()
         bench.settle()
-        XCTAssertEqual(bench.rendered, [3])
-        XCTAssertEqual(widths, [3])
+        XCTAssertEqual(widths, [2])
         request?.cancel()
     }
 
@@ -237,9 +307,8 @@ final class ImageLoadsTests: XCTestCase {
         bench.turns.runAll()
         bench.senders["photo:1"]?(image(1), false)
         bench.queue.waitUntilAllOperationsAreFinished()
-        XCTAssertEqual(bench.deliveries.count, 1)
+        XCTAssertEqual(bench.turns.count, 1)
         request?.cancel()
-        XCTAssertEqual(bench.deliveries.count, 0)
         bench.senders["photo:1"]?(image(1), true)
         bench.settle()
         XCTAssertEqual(updates, 0)
@@ -291,6 +360,34 @@ final class ImageLoadsTests: XCTestCase {
         XCTAssertEqual(cache.delivery(1)?.image.width, 2)
         cache.stage(3, image(4))
         XCTAssertNil(cache.delivery(1))
+    }
+
+    func testDeliveriesComeInOrderTwelveATurn() {
+        let turns = Turns()
+        var commits = 0, order: [Int] = []
+        let deliveries = LoomImageDeliveries(limit: 12, schedule: turns.add, commit: { commits += 1; $0() })
+        for index in 0 ..< 30 { deliveries.add { order.append(index) } }
+        for (turn, count) in [12, 24, 30].enumerated() {
+            XCTAssertEqual(turns.count, 1)
+            turns.run()
+            XCTAssertEqual(order, Array(0 ..< count))
+            XCTAssertEqual(commits, turn + 1)
+        }
+        XCTAssertEqual(turns.count, 0)
+    }
+
+    func testActionsAddedTogetherRunInOneCommit() {
+        let turns = Turns()
+        var commits = 0, order: [Int] = []
+        let batch = LoomImageDeliveries(limit: .max, schedule: turns.add, commit: { commits += 1; $0() })
+        for index in 0 ..< 20 { batch.add { order.append(index); if index == 0 { batch.add { order.append(99) } } } }
+        XCTAssertEqual(turns.count, 1)
+        turns.run()
+        XCTAssertEqual(order, Array(0 ..< 20))
+        XCTAssertEqual(commits, 1)
+        turns.run()
+        XCTAssertEqual(order.last, 99)
+        XCTAssertEqual(commits, 2)
     }
 
     func testDroppingTheLoadsStopsEveryLoader() {

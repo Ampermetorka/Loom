@@ -20,7 +20,8 @@ public final class LoomImagePipeline: LoomImageSource {
         q.qualityOfService = .userInitiated
         return q
     }()
-    private static let deliveries = LoomImageDeliveries(commit: { LoomFrameCommit.deliver($0) })
+    private static let deliveries = LoomImageDeliveries(limit: 12, commit: { LoomFrameCommit.deliver($0) })
+    private static let actions = LoomImageDeliveries(limit: .max, commit: { LoomFrameCommit.deliver($0) })
 
     private let requests = LoomImageLoads(cache: LoomImagePipeline.cache,
                                           queue: LoomImagePipeline.work, deliveries: LoomImagePipeline.deliveries)
@@ -44,7 +45,7 @@ public final class LoomImagePipeline: LoomImageSource {
     }
 
     public static func background(_ block: @escaping () -> Void) { work.addOperation(block) }
-    public static func onMain(_ action: @escaping () -> Void) { deliveries.add(action) }
+    public static func onMain(_ action: @escaping () -> Void) { actions.add(action) }
 
     public func register(_ prefix: String, loader: @escaping Loader) {
         requests.register(.init(prefix: prefix, start: { key, deliver in loader(key.name, key.size, key.scale, deliver) },
