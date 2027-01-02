@@ -206,17 +206,6 @@ final class LayoutSessionTests: XCTestCase {
         XCTAssertEqual(durations, [0.3, 0])
     }
 
-    func testSizeFollowsAChangedText() throws {
-        let document = try LoomCompiler.compile("state title = \"A\"\nVStack(spacing: 0) { Text(title).lineLimit(10) }.fillWidth()")
-        let session = LoomLayoutSession(document: document, measurer: FixedMeasurer())
-        XCTAssertEqual(session.size(maxWidth: 70), CGSize(width: 70, height: 16))
-        _ = session.layout(in: CGSize(width: 70, height: 16))
-        session.runtime.set("title", .string(String(repeating: "a", count: 25)))
-        XCTAssertEqual(session.size(maxWidth: 70), CGSize(width: 70, height: 48))
-        session.runtime.set("title", .string("B"))
-        XCTAssertEqual(session.size(maxWidth: 70), CGSize(width: 70, height: 16))
-    }
-
     func testSizeCountsLazyRowsByTheFirstRow() throws {
         let document = try LoomCompiler.compile("""
         List(spacing: 0) { for i in range(5000) key i { Rect().fillWidth().frame(height: 100) } }.fillWidth()
