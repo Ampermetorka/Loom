@@ -414,6 +414,13 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 w.floats(&[part.x, part.y, part.width, part.height])?;
                 return Some(w.0);
             }
+            [Input::Text("selectionMenu"), x, y, Input::Bool(keyboard)] => {
+                if !keyboard && let Some(editor) = super::interaction::active_editor(live) {
+                    live.page.follow_session(live.surface, &mut live.metrics).ok()?;
+                    if editor_at(live, *x, *y)? != Some(editor) { return None }
+                }
+                return live.selection_menu();
+            }
             [Input::Text("selectionMenu")] => return live.selection_menu(),
             _ => {}
         }
@@ -2409,11 +2416,14 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let point = Point { x: number(x)?, y: number(y)? };
             w.put(&page.field_at(u8::try_from(kind).ok()?, point).ok()??.to_le_bytes())?;
         }
+        [Input::Text("fieldTakesPress"), x, y, Input::Bool(edited)] => {
+            let takes = if edited {
+                super::interaction::active_editor(live).is_some_and(|editor| editor_at(live, x, y) == Some(Some(editor)))
+            } else { editor_at(live, x, y)?.is_some() };
+            w.byte(takes.into())?;
+        }
         [Input::Text("fieldTakesPress"), x, y] => {
-            let (route, _) = live.pointer_target(Point { x: number(x)?, y: number(y)? }, true, false)?;
-            if let loom_runtime::controls::page::PointerRoute::Editor(field) = route {
-                w.u64(live.page.snapshot().ok()?.session.instances().get(field as usize)?.identity.0)?;
-            }
+            if let Some(field) = editor_at(live, x, y)? { w.u64(field.0)?; }
         }
         [Input::Text("wheelHandler"), x, y, slid, distance] => {
             let index = page.wheel_handler(Point { x: number(x)?, y: number(y)? }, slide(slid, distance)?).ok()??;
@@ -2610,6 +2620,16 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         }
         [Input::Text("takesClick"), x, y] => {
             w.byte(page.takes_click(Point { x: number(x)?, y: number(y)? }, false).ok()?.into())?;
+        }
+        [Input::Text("tap"), x, y, Input::Bool(true)] => {
+            let hit = page.control_hit(super::interaction::point(x, y)?).ok()??;
+            let frame = page.anchor(hit.instance, None).ok()??;
+            let snapshot = page.snapshot().ok()?;
+            let element = snapshot.layout.element(hit.instance as usize)?;
+            let name = snapshot.layout.id(snapshot.session, element);
+            if name.is_empty() { return None }
+            w.string(&name)?;
+            w.floats(&[frame.x, frame.y, frame.width, frame.height])?;
         }
         [Input::Text("tap"), x, y, wanted] => {
             let hit = page.control_hit(Point { x: number(x)?, y: number(y)? }).ok()??;
@@ -4103,6 +4123,14 @@ fn write_lent_target(page: &loom_runtime::page::Page<'_>, at: u32, frame: loom_r
     }
     if matches!(loan, Loan::Pointer) { host::append_target(session, at, &mut w.0) }
     else { write_target(session, at, w) }
+}
+
+fn editor_at(live: &mut LivePage, x: Input<'_>, y: Input<'_>) -> Option<Option<loom_runtime::identity::InstanceId>> {
+    let (route, _) = live.pointer_target(super::interaction::point(x, y)?, true, false)?;
+    Some(match route {
+        loom_runtime::controls::page::PointerRoute::Editor(field) => Some(live.page.session().instances().get(field as usize)?.identity),
+        _ => None,
+    })
 }
 
 pub(super) fn instance(page: &loom_runtime::page::Page<'_>, identity: i64) -> Option<u32> {
