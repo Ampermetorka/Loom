@@ -752,6 +752,8 @@ fn read_properties_iter<'a>(
         embed_states,
     } = sink;
     let control = &mut target.control;
+    let mut corner_radius = 0.;
+    let mut glass_radius = None;
     let mut z = 0.;
     let mut has_background = false;
     let mut has_fill = false;
@@ -776,7 +778,7 @@ fn read_properties_iter<'a>(
         match p.key {
             17 => has_background = color(v)?,
             19 => {
-                target.corner_radius = values
+                corner_radius = values
                     .double(v)
                     .filter(|n| n.is_finite())
                     .map(|n| {
@@ -826,7 +828,7 @@ fn read_properties_iter<'a>(
             87 => {
                 has_effects |= v != Value::Null;
                 target.covers |= v != Value::Null;
-                target.glass_radius = read_glass_radius(values, v)?;
+                glass_radius = read_glass_radius(values, v)?;
             }
             77 => has_effects |= values.double(v).is_some_and(|n| n.is_finite() && n > 0.),
             79 => {
@@ -955,6 +957,7 @@ fn read_properties_iter<'a>(
             _ => (),
         }
     }
+    target.morph_fallback = if corner_radius <= 0. { glass_radius.unwrap_or(corner_radius) } else { corner_radius };
     control.mirrored = target.rtl
         && (control.mirrored
             || matches!(kind, Element::Toggle | Element::StepSlider | Element::Progress)
@@ -967,7 +970,7 @@ fn read_properties_iter<'a>(
     target.covers |= has_background;
     has_fill |= has_background || target.hover_color;
     if node.clips {
-        node.clip_radii = clip_radii(values, corners, target.corner_radius)?;
+        node.clip_radii = clip_radii(values, corners, corner_radius)?;
     }
     let is_stack = matches!(
         kind,
@@ -4763,7 +4766,8 @@ mod tests {
 
         let auto_menu = read_target(&[prop(87, menu_r20), prop(287, Value::Bool(true))]);
         assert_eq!(auto_menu.morph_corner_radius(0.0, 100.0, 60.0), 0.0);
-        assert_eq!(auto_menu.glass_radius, None);
+        assert_eq!(read_glass_radius(values, menu_r20).unwrap(), None);
+        assert_eq!(auto_menu.morph_fallback, 0.);
 
         let overwritten = read_target(&[
             prop(87, glass_r20),
@@ -4771,6 +4775,19 @@ mod tests {
             prop(287, Value::Bool(true)),
         ]);
         assert_eq!(overwritten.morph_corner_radius(0.0, 100.0, 60.0), 0.0);
+
+        let props = [
+            prop(287, Value::Bool(true)),
+            prop(87, glass_r20),
+            prop(19, Value::Double(14.0)),
+            prop(19, Value::Double(0.0)),
+            prop(42, Value::Bool(true)),
+        ];
+        let (node, _, target, _) = read_test_properties(values, &props, Element::Rect);
+        assert!(node.clips);
+        assert_eq!(node.clip_radii, [0.; 4]);
+        assert_eq!(target.morph_corner_radius(0., 100., 60.), 20.);
+        assert_eq!(target.morph_corner_radius(7., 100., 60.), 7.);
     }
 
     #[test]

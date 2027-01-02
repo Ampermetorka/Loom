@@ -142,8 +142,7 @@ pub struct Target {
     pub embed_state: Option<u32>,
     pub content_type: Option<TextContentType>,
     pub morph_radius: Option<MorphRadius>,
-    pub corner_radius: f64,
-    pub glass_radius: Option<f64>,
+    pub morph_fallback: f64,
     pub drag_threshold: Option<f64>,
     pub yields_to_controls: bool,
     pub declines_focus: bool,
@@ -206,15 +205,7 @@ impl Target {
             None => layer_radius,
             Some(MorphRadius::Fixed(fixed)) => super::swift_max(0.0, super::swift_min(fixed, limit)),
             Some(MorphRadius::Auto) => {
-                let mut radius = layer_radius;
-                if radius <= 0.0 {
-                    radius = self.corner_radius;
-                }
-                if radius <= 0.0
-                    && let Some(glass) = self.glass_radius
-                {
-                    radius = glass;
-                }
+                let radius = if layer_radius <= 0.0 { self.morph_fallback } else { layer_radius };
                 super::swift_max(0.0, super::swift_min(radius, limit))
             }
         }
