@@ -149,7 +149,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     }
     package var reducedMotion = false { didSet { if reducedMotion != oldValue { needsLayout = true } } }
     private var storedFrameClock: LoomFrameClock?
-    private var frameClock: LoomFrameClock {
+    var frameClock: LoomFrameClock {
         if let storedFrameClock { return storedFrameClock }
         let clock = LoomFrameClock(view: self)
         if windowClosed || !isLive { clock.visibilityOverride = false }
