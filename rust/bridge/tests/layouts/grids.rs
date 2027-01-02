@@ -943,3 +943,41 @@ fn lazy_grid_resize_keeps_the_leading_cell_of_a_partial_row() {
     view.layout();
     assert!((view.tops()["c63"] - before).abs() <= 0.5);
 }
+
+#[test]
+fn emoji_picker_cells_keep_their_columns_and_sizes_across_appearance_changes() {
+    let source = r#"state items = []
+ScrollView {
+    LazyGrid(columns: 4, spacing: 4, cellHeight: 44) {
+        for it in items key it.id {
+            if it.header { Text(it.title).font(size: 12).fillWidth().background(.background).section().sticky().id("h\(it.id)") }
+            else if it.animated { Media("emoji:\(it.hue)").frame(width: 34, height: 34).id("c\(it.id)") }
+            else { Text(it.title).font(size: 22).fillWidth().fillHeight().id("c\(it.id)") }
+        }
+    }.padding(h: 8)
+}.grow()"#;
+    let items = list((0..120).map(|id: i64| {
+        let header = id % 20 == 0;
+        let title = if header { format!("S{}", id / 20) } else { format!("c{id}") };
+        record([("id", id.into()), ("header", header.into()), ("title", title.as_str().into()), ("animated", false.into()), ("hue", id.into())])
+    }));
+    let mut view = View::new(source, &[], Opening { trust: Trust::Untrusted, size: [360., 480.], ..CHAT });
+    view.change("items", items);
+    let frames = |view: &View| (0..120).filter_map(|id| {
+        let at = view.page.named_instance(&format!("c{id}"))?;
+        Some(view.frame(view.element(at as usize)))
+    }).collect::<Vec<_>>();
+    view.scroll_to(64.);
+    let day = frames(&view);
+    assert!(!day.is_empty());
+    view.surface.dark = true;
+    view.layout();
+    view.scroll_to(68.);
+    let night = frames(&view);
+    assert_eq!(day.len(), night.len());
+    for (a, b) in day.iter().zip(night) {
+        for i in [0, 2, 3] {
+            assert!((a[i] - b[i]).abs() <= 0.5, "{a:?} vs {b:?}");
+        }
+    }
+}

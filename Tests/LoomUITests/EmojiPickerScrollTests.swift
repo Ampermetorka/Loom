@@ -201,22 +201,4 @@ final class EmojiPickerScrollTests: LoomUITestCase {
         XCTAssertFalse(visiblePlayers.isEmpty)
         for (key, player) in visiblePlayers { XCTAssertEqual(player.playable.last, true, key) }
     }
-
-    @MainActor func testDayAndNightGridScrollKeepsTheSameCellFrames() throws {
-        let (view, _) = try host(grid, items: cells(120, headersEvery: 20))
-        let scroll = try XCTUnwrap(view.firstScroll())
-        view.scroll(scroll, by: 64)
-        func frames() -> [CGRect] {
-            (0..<120).compactMap { view.element(id: "c\($0)")?.frame }
-        }
-        let day = frames()
-        view.update(context: LoomUIContext(theme: .dark, localize: { $0 }))
-        view.scroll(scroll, by: 4)
-        XCTAssertEqual(frames().count, day.count)
-        for (a, b) in zip(day, frames()) {
-            XCTAssertEqual(a.minX, b.minX, accuracy: 0.5)
-            XCTAssertEqual(a.width, b.width, accuracy: 0.5)
-            XCTAssertEqual(a.height, b.height, accuracy: 0.5)
-        }
-    }
 }
