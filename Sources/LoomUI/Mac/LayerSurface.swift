@@ -3,7 +3,7 @@ import LoomCore
 import LoomCoreAnimationCA
 
 final class LoomSurface {
-    var emitter: LoomEmitterLayer?
+    var emitter: CAEmitterLayer?
     var glass: LoomGlass?
     var hostedGlass: LoomHostedGlassSlot?
     var baked: CALayer?

@@ -80,7 +80,7 @@ final class LoomPageLayers: LoomTextLayerHost {
         }
     }
 
-    var particleEmitters: NSHashTable<LoomEmitterLayer>?
+    var particleEmitters: NSHashTable<CAEmitterLayer>?
     var dustFrozen = false {
         didSet {
             guard dustFrozen != oldValue else { return }

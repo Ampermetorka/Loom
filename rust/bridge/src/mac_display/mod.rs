@@ -3667,6 +3667,27 @@ impl Presenter {
             }
             let kind = if progress { node.style.kind | PROGRESS_FILL } else { node.style.kind };
             let (place, id) = reserve(node.identity, kind)?;
+            if kind == 13 && node.style.flags == Kind::Particles as u32 && item.kind == Kind::Particles as u8
+                && let Some(labels) = labels.as_deref_mut()
+            {
+                let previous = place.1.and_then(|at| known.nodes.get(at)).map(|(_, n)| n)
+                    .filter(|n| n.style.kind == kind && n.style.flags == node.style.flags);
+                if let Some(old) = previous.filter(|n| n.look == node.look && n.style.frame[2..] == node.style.frame[2..]
+                    && self.stamp.is_some_and(|stamp| stamp.2 == s.resources && stamp.3 == scale.to_bits()))
+                {
+                    node.resource = old.resource;
+                    node.style.args[0] = old.style.args[0];
+                } else {
+                    let [_, _, width, height] = node.style.frame;
+                    let kept = previous.filter(|_| !labels.direct).map(|n| (n.resource, n.style.args[0] != 0.));
+                    let (bytes, cells, playing) = crate::page::host::emitter(&s, cmd.element, prop_value(82), [width, height], kept)?;
+                    node.resource_instance = labels.keep(bytes)?;
+                    if !labels.direct {
+                        node.resource = cells;
+                        node.style.args[0] = f64::from(playing);
+                    }
+                }
+            }
             if node.style.kind == 42 && node.style.args[1] != 0. {
                 let last = tree.nodes.get(parent)?.1.children.last().copied();
                 let paper = last.filter(|&id| tree.nodes.iter().rev().any(|(other, n)| *other == id && n.identity == node.identity));
