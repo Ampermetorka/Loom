@@ -1328,6 +1328,29 @@ fn the_page_finds_reveals_and_marks_a_text_itself() {
 }
 
 #[test]
+fn the_first_complete_count_includes_visible_one_line_titles() {
+    let source = r#"
+ScrollView { List(spacing: 0) { for i in range(0, 3) key i {
+    Text("row \(i) Needle hidden").lineLimit(1).frame(height: 32)
+} } }
+"#;
+    let opened = bridge::open_hosted(Some(&test_document(source)), 2, Some(&host::tests::opening()), host::Asker::new(1, finds));
+    let page = TestPage(opened.id);
+    for (query, count) in [("hidden", 0), ("needle", 3), ("row", 3), ("hidden", 0)] {
+        page.ask("findText", &[word(query), List(Vec::new()), Bool(false)]).unwrap();
+        let next = || {
+            let mut answer = page.ask("findNext", &[Int(4)]).unwrap();
+            (answer.bytes(1)[0], answer.count())
+        };
+        let mut first = next();
+        while first.0 == 0 { first = next(); }
+        assert_eq!(first, (1, count), "{query}");
+        page.live(|live| live.show_found());
+        assert_eq!(next(), first);
+    }
+}
+
+#[test]
 fn a_host_without_letters_still_reveals_the_text() {
     let opened = bridge::open_hosted(Some(&test_document(ROWS)), 2, Some(&host::tests::opening()), host::Asker::new(1, host::tests::native));
     let page = TestPage(opened.id);

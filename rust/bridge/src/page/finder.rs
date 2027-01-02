@@ -82,7 +82,12 @@ impl LivePage {
         self.finder.as_ref()?;
         let at = self.held_search().or_else(|| self.begin_search());
         if let Some(at) = at {
+            let searching = self.find.searches[at].status == Status::Searching;
             self.search_rows(at, most)?;
+            let search = &self.find.searches[at];
+            if searching && search.status == Status::Complete && !search.pending.is_empty() {
+                self.read_shown()?;
+            }
         }
         let finder = self.finder.as_ref()?;
         let mut w = Writer(Vec::new());
