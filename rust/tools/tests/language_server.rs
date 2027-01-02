@@ -1292,6 +1292,96 @@ fn named_types_can_come_from_an_import_despite_a_local_parameter() {
 }
 
 #[test]
+fn record_keys_are_not_value_references_but_dictionary_key_types_are() {
+    let mut c = Client::new();
+    let page = "untitled:keys";
+    c.open(
+        page,
+        r#"type URL { part: string }
+state URL = "site"
+state labels: [URL: string] = [:]
+Text(jsonEncode([URL: URL]))
+Text(jsonEncode([id: 1, URL: URL]))"#,
+    );
+    assert!(c.issues()[page].is_empty());
+    assert_eq!(
+        local_references(&mut c, page, 0, 7, false),
+        [[2, 15, 2, 18]]
+    );
+    assert_eq!(
+        local_references(&mut c, page, 1, 7, false),
+        [[3, 22, 3, 25], [4, 29, 4, 32]]
+    );
+    for (row, col) in [(3, 18), (4, 25)] {
+        let reply = c.ask("textDocument/definition", &at(page, row, col));
+        assert_eq!(reply.field("result"), &Value::Null);
+    }
+}
+
+#[test]
+fn json_decode_takes_a_type_even_when_a_state_has_the_same_name() {
+    let mut c = Client::new();
+    let page = "untitled:decode";
+    c.open(
+        page,
+        r#"type Item { count: int }
+state Item: Item = [count: 1]
+state data = "{}"
+Text(jsonDecode(data, Item))
+Text(jsonDecode(data, ((Item))))
+Text(str(Item.count))
+Text(jsonDecode(jsonEncode([id: 1, entry: Item]), Item,))
+func f(Item) = jsonDecode("x", Item)"#,
+    );
+    assert!(c.issues()[page].is_empty());
+    let reply = c.ask("textDocument/definition", &at(page, 3, 23));
+    assert_eq!(span(reply.field("result").field("range")), [0, 5, 0, 9]);
+    assert_eq!(
+        local_references(&mut c, page, 0, 7, false),
+        [
+            [1, 12, 1, 16],
+            [3, 22, 3, 26],
+            [4, 24, 4, 28],
+            [6, 50, 6, 54],
+            [7, 31, 7, 35]
+        ]
+    );
+    assert_eq!(
+        local_references(&mut c, page, 1, 7, false),
+        [[5, 9, 5, 13], [6, 42, 6, 46]]
+    );
+}
+
+#[test]
+fn a_function_named_json_decode_takes_a_value_with_or_without_parentheses() {
+    let root = Folder::new(&[("read.loom", "func jsonDecode(a, b) = b")]);
+    let page = root.uri("page.loom");
+    for (prefix, alias, suffix) in [
+        ("", "", "\nfunc jsonDecode(a, b) = b"),
+        ("import \"./read.loom\"", "", ""),
+        ("import lib from \"./read.loom\"", "lib.", ""),
+    ] {
+        let mut c = Client::new();
+        c.open(
+            &page,
+            &format!(
+                r#"{prefix}
+type Item {{ count: int }}
+state Item = "value"
+Text({alias}jsonDecode("{{}}", Item))
+Text({alias}jsonDecode("{{}}", (Item))){suffix}"#
+            ),
+        );
+        assert!(c.issues()[&page].is_empty());
+        let start = 22 + alias.len() as i64;
+        assert_eq!(
+            local_references(&mut c, &page, 2, 7, false),
+            [[3, start, 3, start + 4], [4, start + 1, 4, start + 5]]
+        );
+    }
+}
+
+#[test]
 fn a_state_and_a_field_type_can_share_a_name_in_either_order() {
     let item = "type Item { count: int }";
     let state = "state Item: Item = [count: 1]";

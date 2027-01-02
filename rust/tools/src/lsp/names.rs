@@ -75,13 +75,18 @@ pub(super) enum Qualification {
     Call,
     ViewOrType,
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Annotation {
+    Declared,
+    Decode,
+}
 pub struct Reference {
     pub name: String,
     pub range: Range<usize>,
     pub owner: Option<String>,
     pub(super) qualification: Qualification,
     next: Option<&'static str>,
-    type_annotation: bool,
+    pub(super) annotation: Option<Annotation>,
 }
 #[derive(Default)]
 pub struct Names {
@@ -188,7 +193,7 @@ struct Scan {
     blocks: Vec<(usize, usize)>,
     declared: HashSet<usize>,
     grammar: HashSet<usize>,
-    type_annotations: HashSet<usize>,
+    type_annotations: HashMap<usize, Annotation>,
     components: HashSet<String>,
     libraries: HashSet<String>,
     fields: Vec<Range<usize>>,
@@ -219,7 +224,7 @@ impl Scan {
             blocks: vec![],
             declared: HashSet::new(),
             grammar: HashSet::new(),
-            type_annotations: HashSet::new(),
+            type_annotations: HashMap::new(),
             components: HashSet::new(),
             libraries: HashSet::new(),
             fields: vec![],
@@ -545,7 +550,7 @@ impl Scan {
             range,
             owner: None,
             qualification: Qualification::Event,
-            type_annotation: false,
+            annotation: None,
             next: None,
         })
     }
@@ -608,7 +613,7 @@ impl Scan {
         }
         for i in first..=last {
             if self.word(i).is_some() {
-                self.type_annotations.insert(i);
+                self.type_annotations.insert(i, Annotation::Declared);
             }
         }
         last + 1 + usize::from(self.symbol(last + 1) == Some("?"))
@@ -695,16 +700,6 @@ impl Scan {
                     self.scoped(found, Kind::Parameter, i, close)
                 }
                 continue;
-            }
-            if self.symbol(i) == Some(",")
-                && (self.symbol(i + 2) == Some(".") || self.symbol(i + 1) == Some("("))
-                && self.callee(i).and_then(|at| self.word(at)) == Some("jsonDecode")
-            {
-                let mut start = i + 1;
-                while self.symbol(start) == Some("(") {
-                    start += 1;
-                }
-                self.type_annotation(start);
             }
             if i > 0 && self.symbol(i) == Some("=>") {
                 let open = self.partners[i - 1].filter(|_| self.symbol(i - 1) == Some(")"));
@@ -942,7 +937,12 @@ impl Scan {
             let range = self.pieces[i].range.clone();
             let prev = self.symbol(i.wrapping_sub(1));
             let in_fields = self.fields.get(field).is_some_and(|r| r.contains(&i));
-            let type_annotation = in_fields || self.type_annotations.contains(&i);
+            let annotation = if in_fields {
+                Some(Annotation::Declared)
+            } else {
+                self.type_annotations.get(&i).copied()
+            };
+            let type_annotation = annotation.is_some();
             let mut owner = None;
             if !self.declared.contains(&range.start) {
                 if self.grammar.contains(&i) {
@@ -961,8 +961,7 @@ impl Scan {
                 }
                 if !type_annotation
                     && self.symbol(i + 1) == Some(":")
-                    && (matches!(prev, Some("(" | "," | "{"))
-                        || prev == Some("[") && !word.starts_with(char::is_uppercase))
+                    && matches!(prev, Some("(" | "," | "{" | "["))
                 {
                     if matches!(prev, Some("(" | ","))
                         && let Some(callee) = self.callee(i)
@@ -975,7 +974,7 @@ impl Scan {
                                 owner: None,
                                 qualification: Qualification::Bare,
                                 next: Some(":"),
-                                type_annotation: false,
+                                annotation: None,
                             },
                         ));
                     }
@@ -1014,14 +1013,30 @@ impl Scan {
                 }
                 qualification = Qualification::EventTarget;
             }
-            self.names.references.push(Reference {
+            let reference = Reference {
                 name: word.into(),
                 range,
                 owner,
                 qualification,
                 next,
-                type_annotation,
-            });
+                annotation,
+            };
+            if word == "jsonDecode"
+                && next == Some("(")
+                && reference.owner.is_none()
+                && let Some(&comma) = self.ends.get(i + 2)
+                && self.symbol(comma) == Some(",")
+                && self.names.resolve(&reference).is_none()
+            {
+                let mut start = comma + 1;
+                while self.symbol(start) == Some("(") {
+                    start += 1;
+                }
+                if self.word(start).is_some() && self.type_annotation(start) > start {
+                    self.type_annotations.insert(start, Annotation::Decode);
+                }
+            }
+            self.names.references.push(reference);
         }
         self.names
     }
@@ -1080,9 +1095,13 @@ impl Names {
         self.named(name)
             .find(|d| d.depth == 0 && !matches!(d.kind, Kind::Handler | Kind::Import))
     }
-    pub(super) fn exported_for(&self, r: &Reference) -> Option<&Declaration> {
+    pub(super) fn exported_for(
+        &self,
+        r: &Reference,
+        type_annotation: bool,
+    ) -> Option<&Declaration> {
         let mut declarations = self.named(&r.name).filter(|d| d.depth == 0);
-        if r.type_annotation {
+        if type_annotation {
             return declarations.find(|d| matches!(d.kind, Kind::Type | Kind::Enum));
         }
         let is_call = r.next == Some("(");
@@ -1111,6 +1130,9 @@ impl Names {
             .any(|d| d.range.start == at || d.scope.contains(&at))
     }
     pub fn resolve(&self, r: &Reference) -> Option<&Declaration> {
+        self.binding(r, r.annotation.is_some())
+    }
+    pub(super) fn binding(&self, r: &Reference, type_annotation: bool) -> Option<&Declaration> {
         if r.qualification == Qualification::Event {
             return self.named(&r.name).find(|d| d.kind == Kind::Handler);
         }
@@ -1124,10 +1146,10 @@ impl Names {
         let is_built_in = || features::find(features::Kind::Function, &r.name).is_some();
         let fits = |d: &Declaration| match d.kind {
             Kind::Handler => false,
-            Kind::TypeParameter => r.type_annotation,
+            Kind::TypeParameter => type_annotation,
             Kind::Import => r.next == Some("."),
             Kind::Type | Kind::Enum => true,
-            _ if r.type_annotation => false,
+            _ if type_annotation => false,
             Kind::State | Kind::Constant => !is_call,
             Kind::Parameter | Kind::Local => !is_call || d.is_closure || !is_built_in(),
             _ => true,
@@ -1137,10 +1159,10 @@ impl Names {
             let is_behind = if is_call {
                 !is_function && !d.is_closure
             } else {
-                is_function || !r.type_annotation && matches!(d.kind, Kind::Type | Kind::Enum)
+                is_function || !type_annotation && matches!(d.kind, Kind::Type | Kind::Enum)
             };
             (
-                r.type_annotation && d.kind != Kind::TypeParameter,
+                type_annotation && d.kind != Kind::TypeParameter,
                 is_behind,
                 d.scope.len(),
             )
