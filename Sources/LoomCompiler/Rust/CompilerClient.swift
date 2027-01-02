@@ -100,9 +100,8 @@ extension LoomCompiler {
         }
     }
 
-    static func compileDocument(_ source: String, preparePrelude: () throws -> PreparedPrelude?, libraries: LoomLibraries?, trust: LoomTrust, resources: ((String) -> String?)?, modules: LoomModuleResolver? = nil, sourceID: String? = nil, theme: LoomThemeVocabulary? = nil, performanceChecks: Bool = false, warnings: ((CompileError) -> Void)?, includesSourceMap: Bool, prune: Bool = false) throws -> (document: Document, sourceMap: [Int32: Range<Int>]) {
+    static func compileDocument(_ source: String, prelude: String?, libraries: LoomLibraries?, trust: LoomTrust, resources: ((String) -> String?)?, modules: LoomModuleResolver? = nil, sourceID: String? = nil, theme: LoomThemeVocabulary? = nil, performanceChecks: Bool = false, warnings: ((CompileError) -> Void)?, includesSourceMap: Bool, prune: Bool = false) throws -> (document: Document, sourceMap: [Int32: Range<Int>]) {
         guard trust == .app || source.utf8.count <= LoomRuntimeLimits.sourceBytes else { throw CompileError(message: "source is larger than 1 MiB", line: 1, column: 1) }
-        let prelude = try preparePrelude()
         let registry = libraries ?? LoomLibraries.standard
         var input: [String: Any] = ["operation": "compile", "prune": prune, "source": source, "id": sourceID as Any, "prelude": prelude != nil,
                                     "trust": trust.name, "lints": warnings != nil, "checks": performanceChecks, "resources": resources != nil,
@@ -112,7 +111,7 @@ extension LoomCompiler {
         request.append(10)
         try request.append(CompilerReply.packed(registry))
         request.append(10)
-        if let prelude { request.append(contentsOf: prelude.text.utf8) }
+        if let prelude { request.append(contentsOf: prelude.utf8) }
         let result = try CompilerReply.request(request, modules: modules, resources: resources, warnings: warnings)
         guard let data = result.document else { throw LoomBridgeError.failed }
         var document = try Document(data: data, limits: trust == .app ? .bundled : DecodeLimits())
