@@ -287,7 +287,7 @@ public final class Element {
     var subtreeInvalidated = false
     public var rendered: Bool { get { bit(Element.renderedBit) } set { setBit(Element.renderedBit, newValue) } }
 
-    init(node: Int32, kind: NodeKind, locals: [Value] = []) {
+    package init(node: Int32, kind: NodeKind, locals: [Value] = []) {
         self.node = node
         self.storage = LoomMediaSlot(kind: kind)
         self.traits = kind.traits

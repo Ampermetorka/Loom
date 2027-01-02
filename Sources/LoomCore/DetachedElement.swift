@@ -35,13 +35,6 @@ extension Element {
         }
     }
 
-    package static func hostedLeaf(kind: NodeKind, style: Style, font: FontSpec, foreground: ColorRef?, size: CGSize) -> Element {
-        let element = Element(node: 0, kind: kind)
-        element.updateStyle { $0 = style; $0.font = font; $0.foreground = foreground }
-        element.place(size)
-        return element
-    }
-
     package static func hostedTarget(_ previous: Element?, node: Int32, props: [Prop], locals: [Value], style: Style, font: FontSpec, foreground: ColorRef?, kind: NodeKind = .textField) -> Element {
         let field = previous ?? Element(node: node, kind: kind, locals: locals)
         field.updateStyle { s in

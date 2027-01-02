@@ -117,7 +117,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     }
     package private(set) var metrics = LoomMetrics()
     package var slots = LoomPageSlots()
-    private var artworks: [UInt64: Element] = [:], stillSlots = Set<UInt64>()
+    private var artworks: [UInt64: (image: String, host: LoomHostedLayer)] = [:], stillSlots = Set<UInt64>()
     package var placed: [UInt64: (stamp: LoomHostedStamp, style: Style?, frame: CGRect, clips: [ObjectIdentifier])] = [:]
     private var slotTracks: [ObjectIdentifier: LoomSlotPlay] = [:]
     package var reusableMedia: [String: [LoomNativeControl]] = [:]
@@ -128,9 +128,9 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     var overlayState: LoomOverlayEffects?
     var effectsHost: CALayer? { layer }
     private var planes: [CALayer] { [display.lowerRoot, content, display.upperRoot, display.liftRoot].compactMap { $0 } }
-    private var makeHostField: LoomNativeControlFactory?
+    var makeHostField: LoomNativeControlFactory?
     private var focusWatch: NSKeyValueObservation?
-    private let releasedNatives = NSHashTable<Element>.weakObjects()
+    let releasedNatives = NSHashTable<Element>.weakObjects()
     private var tracking: [NSTrackingArea] = [], hovers = false
     private var owesAppearance = true
     package override var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
@@ -312,14 +312,19 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
                 }
                 return nil
             }
-            if resource == .media, let element = slots.mounts[identity]?.element ?? artwork(identity, instance, name, frame.size) {
-                let previous = element.renderObject as? LoomHostedLayer
-                if let hosted = previous ?? (name.hasPrefix("frames:") ? LoomFramesLayer() : layerFactory?(element.slot)) {
+            let target = resource == .media ? slots.mounts[identity]?.element : nil
+            if resource == .media, let slot = target?.slot ?? artwork(instance, name, frame.size) {
+                if target == nil, let old = artworks[identity], old.image != slot.image {
+                    releaseArtwork(old.host)
+                    artworks[identity] = nil
+                }
+                let previous = target == nil ? artworks[identity]?.host : target?.renderObject as? LoomHostedLayer
+                if let hosted = previous ?? (name.hasPrefix("frames:") ? LoomFramesLayer() : layerFactory?(slot)) {
                     if previous == nil {
-                        element.renderObject = hosted
+                        if let target { target.renderObject = hosted } else { artworks[identity] = (slot.image, hosted) }
                         hosted.mount(in: self)
                     }
-                    LoomHostedLayersPlan.syncLayer(hosted, element: element.slot, bounds: CGRect(origin: .zero, size: frame.size),
+                    LoomHostedLayersPlan.syncLayer(hosted, element: slot, bounds: CGRect(origin: .zero, size: frame.size),
                         previousSize: previous?.layer.bounds.size, scale: text.scale, space: LoomRasterSpace.of(window), theme: text.theme)
                     (hosted as? LoomHostedPlaybackLayer)?.tell({ [weak self] in self?.session }, as: identity)
                     return hosted.layer
@@ -573,16 +578,12 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     package var allowsHitTest: ((CGPoint) -> Bool)?, claimsHitBeforeSubviews: ((CGPoint) -> Bool)?, claimsUnhandledHit: ((CGPoint) -> Bool)?
     package var hitTestRegions: [CGRect]?, passesThroughNonInteractive = false, passesThroughUnpainted = false
     package override func hitTest(_ point: CGPoint) -> LoomPlatformView? { hostHitTest.map { $0(point) { routedHit(point) } } ?? routedHit(point) }
-    private func artwork(_ identity: UInt64, _ instance: UInt32, _ name: String, _ size: CGSize) -> Element? {
+    private func artwork(_ instance: UInt32, _ name: String, _ size: CGSize) -> LoomMediaSlot? {
         guard layerFactory != nil, name.hasPrefix("layer:"), let page = session.handle else { return nil }
         var unused: UInt8 = 0
         guard let bytes = try? loom_page_element_into(page.id, instance, &unused, 0).bytes() else { return nil }
         var reader = LoomRustReader(bytes)
-        guard let element = reader.hostedLeaf(size: size) else { return nil }
-        if let old = artworks.updateValue(element, forKey: identity) {
-            if old.style.image == element.style.image { element.renderObject = old.renderObject } else { releaseSlot(old) }
-        }
-        return element
+        return reader.mediaSlot(size)
     }
     private func routedHit(_ point: CGPoint) -> LoomPlatformView? {
         routeHit(at: convert(point, from: superview), overflowing: {
@@ -1171,8 +1172,8 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
                 (lifted.zPosition, lifted.bounds.size) = (3, bounds.size)
                 layer?.addSublayer(lifted)
             }
-            for (id, element) in artworks where (element.renderObject as? LoomHostedLayer)?.layer.superlayer == nil {
-                releaseSlot(element)
+            for (id, artwork) in artworks where artwork.host.layer.superlayer == nil {
+                releaseArtwork(artwork.host)
                 artworks[id] = nil
             }
             pins?.show(on: display)
@@ -1343,15 +1344,18 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         }
     }
 
+    private func releaseArtwork(_ hosted: LoomHostedLayer) {
+        playing.remove(ObjectIdentifier(hosted))
+        hosted.setPlayable(false)
+        if shownLayers.removeValue(forKey: ObjectIdentifier(hosted)) == true { (hosted as? LoomHostedMotionLayer)?.setShown(false) }
+        hosted.mount(in: nil)
+        hosted.layer.removeFromSuperlayer()
+    }
+
     private func releaseSlot(_ element: Element) {
         if let hosted = element.renderObject as? LoomHostedLayer {
             element.renderObject = nil
-            playing.remove(ObjectIdentifier(hosted))
-            hosted.setPlayable(false)
-            if shownLayers.removeValue(forKey: ObjectIdentifier(hosted)) == true { (hosted as? LoomHostedMotionLayer)?.setShown(false) }
-            hosted.mount(in: nil)
-            hosted.layer.removeFromSuperlayer()
-            return
+            return releaseArtwork(hosted)
         }
         guard let control = element.renderObject as? LoomNativeControl else { return }
         element.renderObject = nil
@@ -1394,8 +1398,8 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
             pendingChildViews = .init()
             for mount in slots.mounts.values where changes[mount.element.style.image] != nil { releaseSlot(mount.element) }
             text.measureChildDocument = childDocuments.isEmpty ? nil : { [weak self] leaf, maxWidth in
-                guard let self, childDocuments[leaf.style.image] != nil, let id = session.measuringMedia else { return nil }
-                return measureChildDocument(leaf, maxWidth: maxWidth, slot: pendingChildViews.target(id, slots, leaf))
+                guard let self, let id = session.measuringMedia else { return nil }
+                return measureChildDocument(leaf.slot, maxWidth: maxWidth, id: id, owner: slots.mounts[id]?.element)
             }
             slots.invalidate()
             resourcesChanged()
@@ -1459,7 +1463,8 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
 
     private func releaseSlots() {
         playTracks([:], in: &slotTracks, frameTime: 0)
-        for element in slots.mounts.values.map(\.element) + artworks.values { releaseSlot(element) }
+        for mount in slots.mounts.values { releaseSlot(mount.element) }
+        for artwork in artworks.values { releaseArtwork(artwork.host) }
         (slots, artworks, placed) = (LoomPageSlots(), [:], [:])
     }
 
@@ -1486,18 +1491,20 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
             if plays { shown.insert(id) }
             if LoomHostedLayersPlan.shouldNotifyPlayable(current: playing.contains(id), next: plays, retriggersWhenPlaying: again) { set(plays) }
         }
-        for element in slots.mounts.values.map(\.element) + artworks.values {
+        func refresh(_ hosted: LoomHostedLayer) {
+            if let motion = hosted as? LoomHostedMotionLayer, shownLayers.updateValue(isVisible, forKey: ObjectIdentifier(motion)) != isVisible { motion.setShown(isVisible) }
+            guard hosted.playsMedia else { return }
+            let layer = hosted.layer, followsAncestor = hosted.playbackVisibleAncestorID != nil
+            let isSeen = isVisible && layer.superlayer != nil && FlatLevels.overlaps(layer.convert(layer.bounds, to: content), visible)
+            play(hosted, inBackground: hosted.playsInBackgroundWindow || followsAncestor && !isCovered, again: followsAncestor, isSeen: isSeen, hosted.setPlayable)
+        }
+        for mount in slots.mounts.values {
+            let element = mount.element
             if let control = element.renderObject as? LoomNativePlaybackControl {
                 play(control, inBackground: control.playsInBackgroundWindow, isSeen: isVisible && LoomHostedPlayback.shows(element, in: viewport) { $0.frame }, control.setPlayable)
-                continue
-            }
-            if let motion = element.renderObject as? LoomHostedMotionLayer, shownLayers.updateValue(isVisible, forKey: ObjectIdentifier(motion)) != isVisible { motion.setShown(isVisible) }
-            if let hosted = element.renderObject as? LoomHostedLayer, hosted.playsMedia {
-                let layer = hosted.layer, followsAncestor = hosted.playbackVisibleAncestorID != nil
-                let isSeen = isVisible && layer.superlayer != nil && FlatLevels.overlaps(layer.convert(layer.bounds, to: content), visible)
-                play(hosted, inBackground: hosted.playsInBackgroundWindow || followsAncestor && !isCovered, again: followsAncestor, isSeen: isSeen, hosted.setPlayable)
-            }
+            } else if let hosted = element.renderObject as? LoomHostedLayer { refresh(hosted) }
         }
+        for artwork in artworks.values { refresh(artwork.host) }
         playing = shown
         if renderer.hasPlayableMedia { renderer.updateInlinePlayback(visible: isShown && isForeground && isVisible ? visible : nil) }
     }
@@ -1509,7 +1516,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         if let presented, landed.contains(presented.host), var reply = session.handle?.observe([.string("mediaInside"), .string(presented.id)]) {
             while let key = reply.integer(8) { if let element = slots.mounts[key]?.element { inside.insert(ObjectIdentifier(element)) } }
         }
-        guard let hosted = hostSlots(factory: { $0.kind == .textField ? makeHostField : media }, child: { makeChildDocumentControl($0) }, isReleased: releasedNatives.contains, { control, mount, frame, last, isNew in
+        guard let hosted = hostSlots({ control, mount, frame, last, isNew in
             let child = control.view, element = mount.element, isField = element.kind == .textField
             if child.layer == nil { child.wantsLayer = true }
             let home = inside.contains(ObjectIdentifier(element)) ? presented?.host ?? self : self, moves = child.superview !== home
@@ -2300,9 +2307,12 @@ extension LoomBridgeObject {
 }
 
 extension LoomRustReader {
-    mutating func hostedLeaf(size: CGSize = .zero) -> Element? {
+    mutating func mediaSlot(_ size: CGSize) -> LoomMediaSlot? {
         var style = Style()
-        return readLeaf(into: &style, keepsRounding: true).map { Element.hostedLeaf(kind: $0.kind, style: style, font: $0.font, foreground: $0.foreground, size: size) }
+        guard let leaf = readLeaf(into: &style, keepsRounding: true) else { return nil }
+        style.font = leaf.font
+        style.foreground = leaf.foreground
+        return LoomMediaSlot(kind: leaf.kind, frame: CGRect(origin: .zero, size: size), properties: style)
     }
 }
 

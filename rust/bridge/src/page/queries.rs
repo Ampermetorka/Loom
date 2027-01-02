@@ -3664,7 +3664,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let snapshot = page.snapshot().ok()?;
             let at = snapshot.layout.laid_instance(snapshot.session, unique(&snapshot, name, None, reason)?)?;
             let f = if op == "frame" {
-                page.control_frame(at).ok()?
+                page.control_frame(at).or_else(|_| page.unposed_frame(at)).ok()?
             } else {
                 let frame = page.scroll_frame(at, None).ok()?;
                 *reason = Reason::Absent;

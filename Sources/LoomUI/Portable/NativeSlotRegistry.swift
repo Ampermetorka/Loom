@@ -75,7 +75,7 @@ public final class LoomNativeSlotRegistry {
                 slot.adopt(control)
             } else {
                 let view = parent as? LoomView
-                slot.control = (element.kind == .media ? view?.makeChildDocumentControl(element) : nil) ?? factory(element.slot) { [weak self, weak slot] value in
+                slot.control = (element.kind == .media ? view?.pendingChildViews.take(for: element) ?? view?.makeChildDocumentControl(element.slot) : nil) ?? factory(element.slot) { [weak self, weak slot] value in
                     guard let self, let slot, self.slots[id] === slot else { return }
                     self.onChange(slot.element, value)
                 }

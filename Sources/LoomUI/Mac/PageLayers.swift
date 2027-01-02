@@ -38,11 +38,10 @@ final class LoomPageLayers: LoomTextLayerHost {
     var materialPool: [LoomMaterialKey: [LoomMaterial]] = [:]
     private(set) lazy var followingMaterials = NSHashTable<LoomMaterial>.weakObjects()
 
-    var onMediaPlaybackEvent: ((Element, Value) -> Void)?
     lazy var emojiLayers = NSHashTable<LoomInlineEmoji>.weakObjects()
     private(set) lazy var inlineMediaLayers = NSHashTable<LoomInlineEmoji>.weakObjects()
     private(set) var playingHosts: [LoomLayer] = []
-    private(set) lazy var dataHostedLayers = NSHashTable<LoomLayer>.weakObjects()
+    var dataHostedLayers: [LoomLayer: LoomMediaSlot] = [:]
     private(set) lazy var activeHosts = NSHashTable<LoomLayer>.weakObjects()
     var playbackViewport: CGRect?
     var unplacedHosts: [LoomLayer] = []
