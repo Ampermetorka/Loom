@@ -3,8 +3,6 @@ import Foundation
 import LoomCore
 
 extension Screen: DocumentEventHost {
-    public var documentEventTime: Double { clock.now }
-
     public func updateNow() {
         layoutChanges()
         requestHostFrame(178)

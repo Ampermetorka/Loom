@@ -584,7 +584,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     static weak var touchedScroll: Element?
     public weak var documentLiveScroll: Element?
     var liveScrollIsGesture = false
-    public var documentLiveScrollOffset: CGFloat = 0
     var cancelLiveEnd: () -> Void = {}
     private var swipePress = false
     private var pendingFieldText: [String: String] = [:]

@@ -13,8 +13,6 @@ public enum DocumentWindowInput {
 public protocol DocumentEventHost: AnyObject {
     var runtime: LoomRustSession { get }
     var documentLiveScroll: Element? { get set }
-    var documentLiveScrollOffset: CGFloat { get set }
-    var documentEventTime: Double { get }
     var observesLiveScroll: Bool { get }
     func liveScrolled(_ e: Element, started: Bool)
     func updateNow()
@@ -22,36 +20,11 @@ public protocol DocumentEventHost: AnyObject {
 
 public extension DocumentEventHost {
     var observesLiveScroll: Bool { false }
-    var followsLiveScroll: Bool { observesLiveScroll || runtime.hasHandler(Self.liveScrollHandler) }
     func liveScrolled(_ e: Element, started: Bool) {}
 
     static var wheelRest: Double { 0.1 }
     static var liveScrollHandler: String { "liveScroll" }
     static var windowInputHandler: String { "windowInput" }
-
-    func reportLiveScroll(_ e: Element, started: Bool) {
-        guard e.kind == .scroll, started ? followsLiveScroll : documentLiveScroll === e else { return }
-        let offset = e.scrollPosition
-        if started { documentLiveScroll = e; documentLiveScrollOffset = offset } else { documentLiveScroll = nil }
-        liveScrolled(e, started: started)
-        reportDocumentEvent(Self.liveScrollHandler, [.string(started ? "began" : "ended"), .double(Double(offset)), scrollIdentifier(e), .double(documentEventTime)], now: true)
-    }
-
-    func reportLiveScrollStep(_ e: Element, now: Bool = true) {
-        let offset = e.scrollPosition
-        guard e.kind == .scroll, documentLiveScroll === e, documentLiveScrollOffset != offset else { return }
-        documentLiveScrollOffset = offset
-        reportDocumentEvent(Self.liveScrollHandler, [.string("changed"), .double(Double(offset)), scrollIdentifier(e), .double(documentEventTime)], now: now)
-    }
-
-    private func reportDocumentEvent(_ name: String, _ arguments: [Value], now: Bool) {
-        guard runtime.handle(name, arguments), now, runtime.hasPendingChanges else { return }
-        updateNow()
-    }
-
-    private func scrollIdentifier(_ e: Element) -> Value {
-        e.style.id.isEmpty ? .null : .string(e.style.id)
-    }
 
     func reportWindowInput(_ input: DocumentWindowInput, over: Bool) {
         let arguments: [Value]
@@ -62,6 +35,6 @@ public extension DocumentEventHost {
             let kind = if case .primary(control: false) = input { "press" } else { "menu" }
             arguments = [.string(kind), .double(0), .double(0), .string(""), .bool(false), .bool(over), .bool(false)]
         }
-        reportDocumentEvent(Self.windowInputHandler, arguments, now: true)
+        if runtime.handle(Self.windowInputHandler, arguments), runtime.hasPendingChanges { updateNow() }
     }
 }

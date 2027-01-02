@@ -102,22 +102,6 @@ package struct LoomRustPlace {
     }
 }
 
-extension LoomRustSession {
-    package func elements(_ isWanted: (Element) -> Bool, pruned: Bool = false) -> [Int32: [Element]] {
-        var result: [Int32: [Element]] = [:]
-        func visit(_ e: Element) {
-            if isWanted(e) { result[e.node, default: []].append(e) }
-            if !pruned || document.node(e.node, is: LOOM_NODE_HOLDS_SCROLLS) { e.children.forEach(visit) }
-        }
-        visit(root)
-        return result
-    }
-
-    package func scrollElements() -> [Int32: [Element]] {
-        elements(\.kind.isScroll, pruned: true)
-    }
-}
-
 public struct LoomPinRows: Equatable {
     public let offsets, heights: [CGFloat]
     public let origin: CGFloat
