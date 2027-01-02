@@ -1149,9 +1149,9 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
             }
         }
         let t2 = measure ? CACurrentMediaTime() : 0
-        let flying = routeFlights(on: handle.id)
+        let (flying, routes) = routeFlights()
         let changedSlots = session.document.has(.media) || makeHostField != nil ? updateSlots() : false
-        let shown = changedSlots != nil && display.present(page: handle.id, scale: text.scale) != .fallback
+        let shown = changedSlots != nil && display.present(page: handle.id, scale: text.scale, routes: routes, count: UInt(routes.count)) != .fallback
         if shown, !renderer.liveGlassGroups.isEmpty { renderer.placeGlassGroups() }
         if !shown {
             releaseSlots()
@@ -1225,24 +1225,22 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         return self
     }
 
-    private func routePresented(on page: UInt64, _ curve: LoomCurve?) -> [(LoomPresentationHost, CGPoint)] {
-        guard let (id, host) = presented, let handle = session.handle, let frame = handle.pageRect(id, false, false),
-              var reply = handle.observe([.string("namedLayer"), .string(id)]), let key = reply.integer(8), let node = reply.integer(4), let ordinal = reply.integer(4) else { return [] }
-        (presentedKey, presentedOrigin) = (key, frame.origin)
-        display.route(page: page, index: 0, node: UInt32(node), ordinal: UInt32(ordinal))
-        if host.followsElementFrame, host.superview === self, host.frame != frame {
-            if let curve { host.follow(to: frame, curve) } else { host.frame = frame }
-        }
-        return [(host, frame.origin)]
-    }
-
-    private func routeFlights(on page: UInt64) -> [LoomFlightRoute] {
+    private func routeFlights() -> ([LoomFlightLanding], [UInt64]) {
         let curve = session.takeRustCurve()
-        guard presented != nil || !landed.isEmpty || !LoomFlights.landings.isEmpty else { return [] }
+        guard presented != nil || !landed.isEmpty || !LoomFlights.landings.isEmpty else { return ([], []) }
         routesFlights = true
         defer { routesFlights = false }
-        let shown = routePresented(on: page, curve)
-        let (landings, lifted) = routeLandings(on: page, after: shown.count), hosts = shown + landings
+        var hosts: [(LoomPresentationHost, CGPoint)] = [], routes: [UInt64] = []
+        if let (id, host) = presented, let handle = session.handle, let frame = handle.pageRect(id, false, false),
+           var reply = handle.observe([.string("namedLayer"), .string(id)]), let identity = reply.integer(8) {
+            (presentedKey, presentedOrigin) = (identity, frame.origin)
+            if host.followsElementFrame, host.superview === self, host.frame != frame {
+                if let curve { host.follow(to: frame, curve) } else { host.frame = frame }
+            }
+            hosts.append((host, frame.origin))
+            routes.append(identity)
+        }
+        let lifted = routeLandings(hosts: &hosts, routes: &routes)
         LoomLayerTransaction.still {
             for index in 0 ..< max(hosts.count, landed.count) {
                 for isForeground in [false, true] {
@@ -1255,7 +1253,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
             }
         }
         landed = hosts.map(\.0)
-        return lifted
+        return (lifted, routes)
     }
 
     private func releaseFlights() {

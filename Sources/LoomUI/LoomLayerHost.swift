@@ -265,7 +265,7 @@ final class LoomRustLayerPage {
         let upper = host.pipeline.renderer.raisedHost?() ?? host.content
         if display.upperRoot.superlayer !== upper { upper.addSublayer(display.upperRoot) }
         for plane in [host.content, display.lowerRoot, root, display.upperRoot] { plane.frame = CGRect(origin: .zero, size: size); plane.contentsScale = scale }
-        if display.present(page: page.id, scale: scale) == .fallback { return fail(display.fallbackReason ?? "display") }
+        if display.present(page: page.id, scale: scale, routes: nil, count: 0) == .fallback { return fail(display.fallbackReason ?? "display") }
         finishShaders()
         let motion = page.motion
         deadline = motion.map { $0.flags & 1 == 0 ? $0.deadline : 0 } ?? .infinity

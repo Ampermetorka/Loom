@@ -7,9 +7,8 @@ typedef struct { uint32_t kind, flags; double frame[4], color[4], radii[4], args
 typedef bool (*Sink)(uintptr_t,uint32_t,uint64_t,uint64_t,uint32_t,const LayerStyle *,const uint8_t *,size_t,const uint64_t *,size_t);
 extern bool loom_ca_scene_asset(uint64_t,size_t,size_t,const uint8_t *,size_t) __attribute__((weak_import));
 
-extern uint32_t loom_ca_present(uint64_t *,uint64_t,double,bool,uintptr_t,Sink,double) __attribute__((weak_import));
+extern uint32_t loom_ca_present(uint64_t *,uint64_t,double,bool,uintptr_t,Sink,double,const uint64_t *,size_t) __attribute__((weak_import));
 extern bool loom_ca_inside(uint64_t,uint64_t,uint32_t,uint32_t,uintptr_t,Sink) __attribute__((weak_import));
-extern bool loom_ca_route(uint64_t *,uint64_t,uint32_t,uint32_t,uint32_t) __attribute__((weak_import));
 extern bool loom_bridge_free(uint64_t) __attribute__((weak_import));
 
 typedef struct { size_t count; double place[4]; bool stretches; } PictureFit;
@@ -2014,11 +2013,6 @@ static void finishPooledLayers(LoomMacDisplay *display) {
     return [_pinned objectForKey:@((uint64_t)node << 32 | ordinal)];
 }
 
-- (void)routePage:(uint64_t)page index:(NSUInteger)index node:(uint32_t)node ordinal:(uint32_t)ordinal {
-    if (!loom_bridge_free || !loom_ca_route) return;
-    loom_ca_route(&_handle,page,(uint32_t)index,node,ordinal);
-}
-
 static NSArray<CALayer *> *wallpaperTiles(CALayer *layer, BOOL tiles) {
     NSIndexSet *found = [layer.sublayers indexesOfObjectsPassingTest:^BOOL(CALayer *part, NSUInteger i, BOOL *stop) {
         return [part.name isEqual:@"tile"] == tiles;
@@ -3555,7 +3549,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
 }
 
 - (BOOL)advanceTo:(CFTimeInterval)time {
-    uint32_t result = loom_ca_present(&_handle,_presentingPage,_backing,_raisesInScrolls,(uintptr_t)(__bridge void *)self,apply,time);
+    uint32_t result = loom_ca_present(&_handle,_presentingPage,_backing,_raisesInScrolls,(uintptr_t)(__bridge void *)self,apply,time,NULL,0);
     if ((result & 3) == 1 && _afterPresent) _afterPresent();
     if (result & 4) return (result & 8) != 0;
     if (result == 2) _fallbackReason = @"Cannot advance the Mac page";
@@ -3563,7 +3557,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
     return (result & 8) != 0;
 }
 
-- (LoomMacDisplayResult)presentPage:(uint64_t)page scale:(CGFloat)scale {
+- (LoomMacDisplayResult)presentPage:(uint64_t)page scale:(CGFloat)scale routes:(const uint64_t *)routes count:(NSUInteger)count {
     _fallbackReason = nil;
     if (!_enabled) _fallbackReason = @"Rust UI is switched off";
     else if (!NSThread.isMainThread) _fallbackReason = @"Core Animation requires the main thread";
@@ -3572,7 +3566,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
         _presentingPage = page;
         CALayer *content = contentLayer(_root);
         content.bounds = (CGRect){content.bounds.origin,_root.bounds.size};
-        uint32_t result = loom_ca_present(&_handle,page,scale,_raisesInScrolls,(uintptr_t)(__bridge void *)self,apply,0);
+        uint32_t result = loom_ca_present(&_handle,page,scale,_raisesInScrolls,(uintptr_t)(__bridge void *)self,apply,0,routes,count);
         _backing = scale;
         if (_wantsFrames) _wantsFrames((result & 4) != 0);
         result &= ~4u;

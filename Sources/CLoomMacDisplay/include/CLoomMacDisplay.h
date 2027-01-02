@@ -67,7 +67,6 @@ void LoomMacPlayMorph(CALayer *container, const LoomTextMorphLayer *layers, Loom
 - (void)placePin:(nullable CALayer *)layer at:(CGFloat)y fixed:(BOOL)fixed;
 - (void)scrollPins:(CGFloat)offset;
 - (nullable CALayer *)pinnedLayerOfNode:(uint32_t)node ordinal:(uint32_t)ordinal NS_SWIFT_NAME(pinnedLayer(node:ordinal:));
-- (void)routePage:(uint64_t)page index:(NSUInteger)index node:(uint32_t)node ordinal:(uint32_t)ordinal NS_SWIFT_NAME(route(page:index:node:ordinal:));
 @property (nonatomic) BOOL requiresResolvedPictures;
 @property (nonatomic) BOOL providesTextFields;
 @property (nonatomic, copy, nullable) id _Nullable (^resourceLayer)(LoomMacResource resource, uint64_t identity, uint32_t instance, NSString *name, CGRect frame, BOOL paint, uint32_t textFlags);
@@ -79,7 +78,7 @@ void LoomMacPlayMorph(CALayer *container, const LoomTextMorphLayer *layers, Loom
 @property (nonatomic, copy, nullable) BOOL (^protectLayer)(CALayer *layer, BOOL active);
 @property (nonatomic, copy, nullable) void (^detachInline)(id slot);
 - (NSArray<CALayer *> *)layersInsidePage:(uint64_t)page node:(uint32_t)node ordinal:(uint32_t)ordinal NS_SWIFT_NAME(layers(page:node:ordinal:));
-- (LoomMacDisplayResult)presentPage:(uint64_t)page scale:(CGFloat)scale NS_SWIFT_NAME(present(page:scale:));
+- (LoomMacDisplayResult)presentPage:(uint64_t)page scale:(CGFloat)scale routes:(const uint64_t *_Nullable)routes count:(NSUInteger)count NS_SWIFT_NAME(present(page:scale:routes:count:));
 @end
 
 NS_ASSUME_NONNULL_END

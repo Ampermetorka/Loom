@@ -839,25 +839,29 @@ extern "C" fn loom_ca_scene_asset(id: u64, width: usize, height: usize, input: *
     }))
 }
 
-fn direct_display(slot: &std::cell::Cell<u64>) -> u64 {
-    let handle = slot.get();
-    if handle != 0 { return handle }
-    let handle = crate::mac_display::open_with_controls(true).id;
-    slot.set(handle);
-    handle
-}
-
 #[unsafe(no_mangle)]
-pub(crate) extern "C" fn loom_ca_present(slot: &std::cell::Cell<u64>, page: u64, scale: f64, raises: bool, context: usize, sink: Option<crate::mac_display::Sink>, now: f64) -> u32 {
+pub(crate) extern "C" fn loom_ca_present(
+    slot: &std::cell::Cell<u64>, page: u64, scale: f64, raises: bool, context: usize,
+    sink: Option<crate::mac_display::Sink>, now: f64, routes: *const u64, count: usize,
+) -> u32 {
     guard(FAILED, || {
         use crate::page::host::DISPLAY_TICK;
         let Some(sink) = sink else { return FAILED };
-        let present = |handle| crate::mac_display::present_raised(handle, page, scale, raises, context, sink).unwrap_or(FAILED);
-        if now == 0. { return present(direct_display(slot)) }
+        let present = |routes: Option<&[u64]>| {
+            crate::mac_display::present_raised(slot.get(), page, scale, raises, context, sink, routes).unwrap_or(FAILED)
+        };
+        if now == 0. {
+            if slot.get() == 0 { slot.set(crate::mac_display::open_with_controls(true).id) }
+            if count == 0 { return present(Some(&[])) }
+            return lend(routes, count.min(crate::mac_display::MOST_ROUTES), |ids| match ids {
+                Some(ids) => present(Some(ids)),
+                None => FAILED,
+            });
+        }
         if !now.is_finite() || now < 0. || !scale.is_finite() || scale <= 0. || DISPLAY_TICK.replace(true) { return FAILED }
         let result = guard(FAILED, || {
             match crate::page::advance_display(page, now) {
-                Some(true) => present(slot.get()),
+                Some(true) => present(None),
                 Some(false) => 8,
                 None => FAILED,
             }
@@ -870,14 +874,6 @@ pub(crate) extern "C" fn loom_ca_present(slot: &std::cell::Cell<u64>, page: u64,
 #[unsafe(no_mangle)]
 extern "C" fn loom_ca_picture_fit(page: u64, style: Option<&crate::mac_display::Style>, width: usize, height: usize) -> PictureFit {
     guard(PictureFit::default(), || style.and_then(|style| fits::picture_fit(page, style, [width, height])).unwrap_or_default())
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_ca_route(slot: &std::cell::Cell<u64>, page: u64, index: u32, node: u32, ordinal: u32) -> bool {
-    guard(false, || {
-        let element = (node != u32::MAX).then_some((node, ordinal));
-        crate::mac_display::route(direct_display(slot), page, index as usize, element).is_some()
-    })
 }
 
 #[unsafe(no_mangle)]
@@ -1386,14 +1382,22 @@ mod tests {
         use crate::mac_display::slide_tests::accept;
         let page = crate::page::motion_tests::test_page("Rect().fill(\"#ff0000\").frame(width: 20, height: 10)");
         let display = std::cell::Cell::new(0);
-        let node = crate::with_page_snapshot(page, |s| s.session.instances()[0].node.0).unwrap();
-        assert!(loom_ca_route(&display, page, 0, node, 0));
+        let target = crate::with_page_snapshot(page, |s| s.session.instances()[0].identity.0).unwrap();
+        let show = |ids: &[u64]| loom_ca_present(&display, page, 2., false, 0, Some(accept), 0., ids.as_ptr(), ids.len());
+        assert_eq!(show(&[target]), 1);
         let id = display.get();
         assert_ne!(id, 0);
-        assert_eq!(loom_ca_present(&display, page, 2., false, 0, Some(accept), 0.), 1);
+        assert_eq!(show(&[target]), 0);
+        let mut many = [u64::MAX; crate::mac_display::MOST_ROUTES + 1];
+        many[crate::mac_display::MOST_ROUTES - 1] = target;
+        assert_eq!(show(&many), 1);
+        assert_eq!(show(&many[..crate::mac_display::MOST_ROUTES]), 0);
+        many.swap(0, crate::mac_display::MOST_ROUTES - 1);
+        assert_eq!(show(&many), 1);
+        assert_eq!(loom_ca_present(&display, page, 2., false, 0, Some(accept), 0., null(), 1), FAILED);
         assert_eq!(display.get(), id);
-        assert!(loom_ca_route(&display, page, 0, u32::MAX, 0));
-        assert_eq!(loom_ca_present(&display, page, 2., false, 0, Some(accept), 0.), 1);
+        assert_eq!(show(&[]), 1);
+        assert_eq!(show(&[]), 0);
         assert_eq!(display.get(), id);
         assert!(free(id) && free(page));
     }
