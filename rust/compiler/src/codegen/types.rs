@@ -221,7 +221,9 @@ impl Codegen<'_> {
     }
 
     fn merges_records(&self, name: &str, scope: &Scope) -> bool {
-        name == "$mergeRecord" || (name == "mergeRecord" && self.pure_declaration(&self.symbol(name, scope.module())).is_none())
+        name == "$mergeRecord" || (name == "mergeRecord"
+            && scope.lookup_param(name).is_none_or(|(value, origin)| self.closure(&value, &origin).is_none())
+            && self.pure_declaration(&self.symbol(name, scope.module())).is_none())
     }
 
     fn check_record_fields(

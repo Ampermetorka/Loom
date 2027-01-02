@@ -185,6 +185,38 @@ Text("")"#)
 }
 
 #[test]
+fn a_local_merge_record_closure_takes_its_own_arguments() {
+    let source = |assignment: &str| format!(r#"type Score {{ total: int }}
+state score: Score = ["total": 0]
+state scores: [string: int] = [:]
+Button("Add") {{
+    let mergeRecord = (a, b) => ["total": a + b]
+    {assignment}
+}}"#);
+    for target in ["score", "scores"] {
+        compiled(&source(&format!("{target} = mergeRecord(1, 2)"))).unwrap();
+    }
+    assert_eq!(
+        diagnostic(&source("scores = mergeRecord(1)")).message,
+        "wrong number of closure arguments for mergeRecord"
+    );
+    assert_eq!(
+        diagnostic(&source(r#"scores = [...scores, "bob": "two"]"#)).message,
+        "expected int, got string"
+    );
+}
+
+#[test]
+fn a_local_number_does_not_replace_the_merge_record_builtin() {
+    let source = r#"state scores: [string: int] = [:]
+Button("Add") {
+    let mergeRecord = 1
+    scores = mergeRecord(scores, ["bob": "two"])
+}"#;
+    assert_eq!(diagnostic(source).message, "expected int, got string");
+}
+
+#[test]
 fn a_rejected_name_is_reported_at_the_name() {
     let many = (0..17).map(|i| format!("p{i}")).collect::<Vec<_>>().join(", ");
     for (source, line, column, message) in [
