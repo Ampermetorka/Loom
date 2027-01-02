@@ -849,7 +849,34 @@ pub(super) fn update_inline(id: u32, index: u32, frame: loom_render::Frame) -> b
 }
 
 pub fn still(id: u32) -> Option<Arc<RenderImage>> {
-    STORE.with_borrow(|s| prepare(s.items.get(id.wrapping_sub(1) as usize)?.pixels.as_ref()?, 0))
+    still_tinted(id, 0)
+}
+
+pub fn still_tinted(id: u32, tint: u32) -> Option<Arc<RenderImage>> {
+    let tint = seen(tint);
+    if tint == 0 {
+        return STORE.with_borrow(|s| prepare(s.items.get(id.wrapping_sub(1) as usize)?.pixels.as_ref()?, 0));
+    }
+    STORE.with_borrow_mut(|s| {
+        let media = s.items.get_mut(id.wrapping_sub(1) as usize)?;
+        media.painted.show();
+        media.idle = 0;
+        media.uses(tint);
+        if let Some(image) = media.prepared.get(&tint) {
+            return Some(image.clone());
+        }
+        let pixels = media.pixels.as_ref()?;
+        let image = prepare(pixels, tint)?;
+        if media.prepared.len() >= crate::budget::PREPARED_COPY_CAP {
+            let neutral = media.prepared.remove(&0);
+            s.retired.extend(media.prepared.drain().map(|(_, image)| image));
+            if let Some(neutral) = neutral {
+                media.prepared.insert(0, neutral);
+            }
+        }
+        media.prepared.insert(tint, image.clone());
+        Some(image)
+    })
 }
 
 pub fn retire(image: Arc<RenderImage>) {
