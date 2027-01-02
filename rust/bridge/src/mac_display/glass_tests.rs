@@ -118,12 +118,12 @@ fn pressing_a_card_keeps_panes_at_rest_and_scales_about_the_card_center() {
     tree.nodes.push((1, card));
     let frame = [218., 152., 20., 20.];
     let groups = [(0, 1, 0), (1, 0, 0)];
-    let GroupedPanel { frame: resting, press, .. } = grouped_panel(&tree, &groups, 0, 1, 0, frame, 5., |_| Some(1.)).unwrap();
+    let GroupedPanel { frame: resting, press, .. } = grouped_panel(&tree, &groups, 0, 1, 0, None, frame, 5., |_| Some(1.)).unwrap();
     assert_eq!(resting, frame);
     assert_eq!([press[0], press[3], press[4]], [1.1, 1.1, 1.]);
     assert!((press[1] - 2.8).abs() < 1e-8 && (press[2] - 1.2).abs() < 1e-8);
     tree.nodes[0].1.style.flags = 0;
-    assert!(grouped_panel(&tree, &groups, 0, 1, 0, frame, 5., |_| None).is_none());
+    assert!(grouped_panel(&tree, &groups, 0, 1, 0, None, frame, 5., |_| None).is_none());
 }
 
 #[test]
@@ -135,9 +135,9 @@ fn an_entering_pane_stays_in_its_blending_group_and_carries_its_fade() {
     tree.nodes.push((1, fade));
     let frame = [20., 14., 40., 40.];
     let groups = [(0, 1, 0), (1, 0, 0)];
-    let pane = grouped_panel(&tree, &groups, 0, 1, 0, frame, 5., |_| None).unwrap();
+    let pane = grouped_panel(&tree, &groups, 0, 1, 0, None, frame, 5., |_| None).unwrap();
     assert_eq!((pane.frame, pane.opacity), (frame, 0.25));
-    assert!(grouped_panel(&tree, &groups, 0, 1, 0, frame, 0., |_| None).is_none());
+    assert!(grouped_panel(&tree, &groups, 0, 1, 0, None, frame, 0., |_| None).is_none());
 }
 
 #[test]
@@ -485,4 +485,81 @@ fn only_glass_outside_a_row_pin_joins_its_group() {
         .collect::<Vec<_>>();
     assert_eq!(widths, [100., 40.]);
     assert_eq!(tree.nodes.iter().filter(|(_, n)| n.style.kind == 40).count(), 3);
+}
+
+#[test]
+fn zero_spacing_panes_use_the_lowest_clear_tier_and_overflow_covers_later_panes() {
+    let tree = collect(r#"ZStack(alignment: .topLeading) {
+        ZStack {}.frame(width: 40, height: 20).glass()
+        ZStack {}.frame(width: 40, height: 20).glass().offsetX(30)
+        ZStack {}.frame(width: 40, height: 20).glass().offsetX(60)
+        ZStack {}.frame(width: 40, height: 20).glass().offsetX(90)
+        ZStack {}.frame(width: 40, height: 20).glass().offsetX(120)
+        ZStack {}.frame(width: 40, height: 20).glass().offsetX(170)
+    }.frame(width: 220, height: 40).glassGroup().offsetX(12)"#);
+    let (id, host) = tree.nodes.iter().find(|(_, n)| n.style.kind == GLASS_GROUP).unwrap();
+    assert_eq!(host.children.len(), 4);
+    let panes = tree.nodes.iter().filter(|(_, n)| n.style.kind == 40)
+        .map(|(_, n)| (n.style.radii[3] as u64, n.style.radii[0] as usize)).collect::<Vec<_>>();
+    assert_eq!(panes, [(*id, 0), (*id, 1), (*id, 2), (0, 0), (0, 0), (*id, 0)]);
+}
+
+#[test]
+fn reordering_members_changes_the_order_of_the_native_group() {
+    let page = test_page(r#"state reverseOrder = false
+        HStack {
+            for item in (reverseOrder ? ["b", "a"] : ["a", "b"]) key item {
+                ZStack {}.frame(width: 20, height: 20).glass().id(item)
+            }
+        }.glassGroup(spacing: 4)"#);
+    let handle = open().id;
+    let order = || {
+        assert!(present(handle, page, 2., 0, slide_tests::accept).is_some());
+        let state = crate::find::<Mutex<Presenter>>(handle).unwrap();
+        let state = state.lock().unwrap();
+        let (id, group) = state.previous.nodes.iter().find(|(_, n)| n.style.kind == GLASS_GROUP).unwrap();
+        let members = state.previous.nodes.iter().filter(|(_, n)| n.style.kind == 40 && n.style.radii[3] == *id as f64)
+            .map(|(key, _)| *key).collect::<Vec<_>>();
+        assert_eq!(members.len(), 2);
+        assert_eq!(members, group.children);
+        members
+    };
+    let first = order();
+    crate::page::motion_tests::turn(page, true);
+    assert_eq!(order(), [first[1], first[0]]);
+    assert!(crate::free(handle) && crate::free(page));
+}
+
+#[test]
+fn pressing_a_button_above_a_scrolled_list_stretches_only_its_glass_at_rest() {
+    use loom_runtime::controls::batch::Input as Touch;
+    let mut page = GlassPage::open(r#"ZStack(alignment: .topLeading) {
+        ScrollView {
+            List(spacing: 0) {
+                for item in [1, 2, 3, 4, 5, 6, 7, 8] key item {
+                    Rect().fill(.accent).frame(width: 420, height: 300)
+                }
+            }
+        }.frame(width: 420, height: 1360)
+        HStack(spacing: 10) {
+            ZStack {}.frame(width: 40, height: 40).glass(interactive: true).onTap { }.id("first")
+            ZStack {}.frame(width: 40, height: 40).glass(interactive: true).onTap { }.id("second")
+        }.glassGroup(spacing: 5)
+    }.frame(width: 420, height: 1360)"#);
+    let handle = open().id;
+    assert!(present(handle, page.id, 2., 0, slide_tests::accept).is_some());
+    let scroll = with_page_snapshot(page.id, |s| s.session.instances().iter().position(|one| one.kind == Kind::Scroll as u8)).flatten().unwrap();
+    let packet = crate::page::motion_tests::packet(None, Some(scroll as u32));
+    assert_eq!(crate::page::step(page.id, Some(&packet), crate::page::Output::Host).state, crate::DONE);
+    let frames = |tree: &Tree| tree.nodes.iter().filter(|(_, n)| n.style.kind == 40).map(|(_, n)| n.style.frame).collect::<Vec<_>>();
+    let rest = page.touch(0., Touch::CancelPress);
+    let pressed = page.touch(0.1, Touch::ClickPress { point: at(20., 20.), clicks: 1 });
+    let dragged = page.touch(0.05, Touch::MovePress { point: at(40., 20.), threshold: 3. });
+    assert_eq!(with_page_snapshot(page.id, |s| s.layout.layout.tree.offset(s.layout.element(scroll).unwrap()).y), Some(23.));
+    assert_eq!(frames(&rest), frames(&pressed));
+    assert_eq!(frames(&rest), frames(&dragged));
+    let [first, second] = panes(&dragged)[..] else { panic!() };
+    assert!(first[0] > 1.1 && first[4] < 1.1 && first[1] > 0.);
+    assert_eq!(second, [0.; 6]);
+    assert!(crate::free(handle) && crate::free(page.id));
 }

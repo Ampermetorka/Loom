@@ -194,11 +194,23 @@ final class ArrivingPicture {
 }
 
 extension LoomPageLayers {
-    static func pressPane(_ layer: CALayer, _ press: CGAffineTransform, _ motion: Int) {
-        guard let pane = layer.rustGlassLayer ?? layer as? LoomLayer else { return }
+    static func pressPane(_ layer: CALayer, _ frame: CGRect, _ press: CGAffineTransform, _ motion: Int) {
+        guard let pane = layer as? LoomLayer else { return }
+        if let member = pane.surface?.hostedGlass, let tier = member.group {
+            let alpha = CGFloat(pane.opacity)
+            if member.glass.view.alphaValue != alpha { member.glass.view.alphaValue = alpha }
+            if member.placed != frame || member.refreshPlacement {
+                let resize = member.placed != frame && tier.owner?.blends == true ? pane.animation(forKey: "loom.resize.bounds") as? CABasicAnimation : nil
+                let transition = resize.map { LoomGlassTransition(duration: $0.duration, timingFunction: $0.timingFunction ?? CAMediaTimingFunction(name: .easeOut)) }
+                member.placed = frame
+                member.refreshPlacement = false
+                member.placedLayers = tier.group.place(member.glass, frame: frame, transition: transition)
+            }
+        }
+        guard press.a != 0 else { return }
         let transform = CATransform3DMakeAffineTransform(press), spring: LoomSpring? = [nil, .pressScale, .liftOn, .liftOff][motion]
-        guard let tier = pane.surface?.hostedGlass?.group else { return LoomGlassTouch.apply(pane, press.isIdentity ? nil : transform, spring: spring) }
-        LoomGlassMemberPress.apply(to: pane, in: tier, transform: transform, spring: spring)
+        guard let member = pane.surface?.hostedGlass, member.group != nil else { return LoomGlassTouch.apply(pane, press.isIdentity ? nil : transform, spring: spring) }
+        member.press(transform, spring: spring)
     }
 
     func leaf(_ text: TextSystem, _ kind: LoomMacResource, _ s: borrowing Style, _ font: FontSpec, _ foreground: ColorRef?, _ size: CGSize, _ textFlags: UInt32, always: Bool = false) -> Any? {
@@ -307,23 +319,22 @@ extension LoomPageLayers {
         return LoomMacPaintImage(r?.image, scale, ImageLayer.gravity(mode), clips, r?.center ?? ImageLayer.fullCenter, false)
     }
 
-    func pageSurface(_ rows: [LoomElementRow], _ frame: CGRect, group: Bool, scale: CGFloat, reusing previous: LoomLayer? = nil) -> LoomLayer? {
+    func pageSurface(_ rows: [LoomElementRow], _ frame: CGRect, group: LoomHostedGlassGroupSlot?, tier: Int, scale: CGFloat, reusing previous: LoomLayer? = nil) -> LoomLayer? {
         guard let row = rows.first else { return nil }
         var style = Style()
-        for (key, value) in row.properties where key == .backdrop || key == .corners || key == .cornerRadius || key == .pathData || key == .glassGroup || key == .clip || key == .mask { style.apply(key, value) }
+        for (key, value) in row.properties where key == .backdrop || key == .corners || key == .cornerRadius || key == .pathData || key == .clip || key == .mask { style.apply(key, value) }
         let descriptor = LoomBackdropStyle(style), layer = previous ?? LoomLayer()
         layer.bounds.size = frame.size
-        if group {
-            applyGlassGroup(layer, spacing: descriptor.glassGroup)
-            return layer
-        }
         let corners = LoomCornerRadii(descriptor.corners, fallback: descriptor.cornerRadius)
         layer.cornerRadius = min(corners?.uniform ?? descriptor.cornerRadius, min(frame.width, frame.height) / 2)
         layer.setMaskedCorners(corners?.maskedCorners ?? LoomCornerRadii.all)
         layer.setCornerCurve(continuous: corners?.continuous == true)
         layer.contentsScale = scale
         layer.masksToBounds = style.clip
-        applyBackdropSurface(layer, descriptor)
+        applyGlass(layer, descriptor, group: group, tier: tier)
+        applyMaterial(layer, descriptor)
+        applyVariableBlur(layer, descriptor.backdrop)
+        applyDisplacement(layer, descriptor.backdrop)
         return layer
     }
 }

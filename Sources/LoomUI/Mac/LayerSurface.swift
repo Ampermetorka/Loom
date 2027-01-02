@@ -16,7 +16,7 @@ final class LoomSurface {
     deinit {
         guard let page else { return }
         if let hostedGlass { page.recycleHostedGlass(hostedGlass) }
-        if let glassGroup { page.recycleGlassGroup(glassGroup, reattachMembers: false) }
+        if let glassGroup { page.recycleGlassGroup(glassGroup) }
     }
 }
 

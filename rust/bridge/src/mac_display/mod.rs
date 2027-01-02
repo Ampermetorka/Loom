@@ -45,7 +45,7 @@ use loom_runtime::page::Snapshot;
 use loom_runtime::session::EvaluatedProperty;
 use loom_runtime::values::Values;
 use loom_vectors::geometry::Transform;
-use loom_glass::lens_plan;
+use loom_glass::{group as glass_group, lens_plan};
 use std::{collections::HashMap, sync::Mutex};
 
 #[repr(C)]
@@ -1167,12 +1167,13 @@ struct OwnBlur {
 }
 
 struct GroupedPanel {
+    tier: usize,
     frame: [f64; 4],
     press: [f64; 5],
     opacity: f64,
 }
 
-fn grouped_panel(tree: &Tree, groups: &[(usize, usize, usize)], parent: usize, owner: usize, first: usize,
+fn grouped_panel(tree: &Tree, groups: &[(usize, usize, usize)], parent: usize, owner: usize, first: usize, container: Option<usize>,
                  mut frame: [f64; 4], spacing: f64, pressed: impl Fn(u32) -> Option<f64>) -> Option<GroupedPanel> {
     let mut press = [0.; 5];
     let mut opacity = 1.;
@@ -1200,15 +1201,30 @@ fn grouped_panel(tree: &Tree, groups: &[(usize, usize, usize)], parent: usize, o
             }
         }
     }
+    let mut tier = 0;
     if spacing == 0. {
         let [left, top, width, height] = frame;
+        let target = loom_glass::Rect::new(left, top, width, height);
+        let group = container.map(|at| (tree.nodes[at].0, tree.nodes[at].1.style.frame));
         for (_, node) in &tree.nodes[first..] {
-            if matches!(node.style.kind, GLASS_GROUP | 40 | 6) { continue; }
-            let [x, y, w, h] = node.style.frame;
-            if x < left + width && y < top + height && x + w > left && y + h > top { return None; }
+            let style = &node.style;
+            if matches!(style.kind, GLASS_GROUP | 6) { continue; }
+            let [mut x, mut y, w, h] = style.frame;
+            if style.kind == 40 {
+                x += style.inner[0];
+                y += style.inner[1];
+            }
+            if style.kind == 40 && let Some((parent, origin)) = group && style.radii[3] == parent as f64 {
+                let placed = loom_glass::Rect::new(x + origin[0], y + origin[1], w, h);
+                tier = tier.max(glass_group::above(style.radii[0] as usize, placed, target, spacing));
+                if tier >= glass_group::TIER_LIMIT { break; }
+            } else if w > 0. && h > 0. && x < left + width && y < top + height && x + w > left && y + h > top {
+                tier = glass_group::TIER_LIMIT;
+                break;
+            }
         }
     }
-    Some(GroupedPanel { frame, press, opacity })
+    Some(GroupedPanel { frame, press, opacity, tier })
 }
 
 fn local_transform([a, b, c, d, tx, ty]: [f64; 6], x: f64, y: f64) -> [f64; 6] {
@@ -1823,34 +1839,53 @@ impl Presenter {
                     if let Some((_, glass)) = surface
                         && let Some(index) = scene.hosted_glass_group(s.session, s.layout, i, glass)
                         && let Some((owner, start, first, container)) = containers.get_mut(index)
-                        && let Some(placed) = grouped_panel(&tree, &groups, parent, *owner, *first, style.frame, scene.glass_groups[index].1,
+                        && let Some(placed) = grouped_panel(&tree, &groups, parent, *owner, *first, *container, style.frame, scene.glass_groups[index].1,
                             |at| Some(s.layout.pressed_pose(s.layout.element(at as usize)?)?.1))
                     {
-                        style.frame = placed.frame;
-                        let [across, x, y, down, motion] = placed.press;
-                        style.args[..5].copy_from_slice(&[across, x, y, 1. - placed.opacity, down]);
-                        style.radii[2] = motion;
-                        parent = *owner;
-                        let (instance, frame) = scene.glass_group_hosts[index];
-                        let frame = snapped(frame, scale);
-                        parent = if let Some(at) = *container {
-                            at
+                        if placed.tier == glass_group::TIER_LIMIT {
+                            style.inner = [placed.frame[0] - style.frame[0], placed.frame[1] - style.frame[1]];
                         } else {
-                            let identity = s.session.instances().get(instance as usize)?.identity.0 | copy;
-                            let (place, id) = reserve(identity, GLASS_GROUP)?;
-                            let host = glass_host(identity, instance, s.resources, frame, scene.glass_groups[index].1);
-                            let at = tree.nodes.len();
-                            tree.add(id, host, place);
-                            let owner = &mut tree.nodes[parent].1;
-                            owner.children.insert(*start, id);
-                            if stencil_starts.get(&parent).is_some_and(|&start| i < start) {
-                                owner.style.args[0] += 1.;
-                            }
-                            *container = Some(at);
-                            at
-                        };
-                        style.frame[0] -= frame.x;
-                        style.frame[1] -= frame.y;
+                            style.frame = placed.frame;
+                            let [across, x, y, down, motion] = placed.press;
+                            style.args[..5].copy_from_slice(&[across, x, y, 1. - placed.opacity, down]);
+                            style.radii[2] = motion;
+                            parent = *owner;
+                            let (instance, frame) = scene.glass_group_hosts[index];
+                            let frame = snapped(frame, scale);
+                            parent = if let Some(at) = *container {
+                                at
+                            } else {
+                                let identity = s.session.instances().get(instance as usize)?.identity.0 | copy;
+                                let (place, id) = reserve(identity, GLASS_GROUP)?;
+                                let spacing = scene.glass_groups[index].1;
+                                let mut host = glass_host(identity, instance, s.resources, frame, spacing);
+                                if let Some(old) = place.1.map(|at| &self.previous.nodes[at].1.style)
+                                    && old.args[0] == spacing
+                                {
+                                    let current = loom_glass::Rect::new(0., 0., old.args[1], old.frame[3]);
+                                    let next = loom_glass::Rect::new(0., 0., frame.width, frame.height);
+                                    host.style.args[1] = glass_group::retained_width(current, next, spacing);
+                                }
+                                let at = tree.nodes.len();
+                                tree.add(id, host, place);
+                                let owner = &mut tree.nodes[parent].1;
+                                owner.children.insert(*start, id);
+                                if stencil_starts.get(&parent).is_some_and(|&start| i < start) {
+                                    owner.style.args[0] += 1.;
+                                }
+                                *container = Some(at);
+                                at
+                            };
+                            style.frame[0] -= frame.x;
+                            style.frame[1] -= frame.y;
+                            let (group_id, host) = &mut tree.nodes[parent];
+                            style.radii[0] = placed.tier as f64;
+                            style.radii[3] = *group_id as f64;
+                            style.args[5] = host.style.args[0];
+                            let [x, y, w, h] = style.frame;
+                            host.style.args[1] = glass_group::fitting_width(host.style.args[1],
+                                loom_glass::Rect::new(0., 0., frame.width, frame.height), loom_glass::Rect::new(x, y, w, h));
+                        }
                     }
                 }
                 Step::Path { frame, .. }
@@ -3493,7 +3528,7 @@ impl Presenter {
                 return None;
             }
             if matches!(style.kind, 9..=13 | 29 | 40 | 41 | DISPLACEMENT) {
-                style.args[5] = scale;
+                if style.kind != 40 || style.radii[3] == 0. { style.args[5] = scale; }
                 if style.kind == 40 && matches!(Kind::from_code(item.kind), Some(Kind::Text | Kind::Image))
                     && let Some(resources) = labels.as_deref_mut()
                 {
@@ -3776,6 +3811,7 @@ fn glass_host(identity: u64, instance: u32, resource: u64, frame: Frame, spacing
     host.style.kind = GLASS_GROUP;
     host.style.rect(frame);
     host.style.args[0] = spacing;
+    host.style.args[1] = frame.width;
     host
 }
 
@@ -4054,6 +4090,7 @@ pub(crate) fn present_raised(handle: u64, page: u64, scale: f64, raises: bool, c
                     && o.resource == n.resource
                     && (o.instance == n.instance || n.is_leaving || n.keeps_its_look())
                     && o.look == n.look
+                    && (n.style.kind != GLASS_GROUP || o.children == n.children)
                     && (!renewed || n.is_plain()) => match o.style.change(&n.style) {
                     Change::Same if slid(*id) => state.moves.push(idx),
                     Change::Same => {}

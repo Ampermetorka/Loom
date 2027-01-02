@@ -2210,6 +2210,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
         panel.resourceContent = display.resourceContent;
         panel.mediaOpacity = display.mediaOpacity;
         panel.resourceLayer = display.resourceLayer;
+        panel.glassPress = display.glassPress;
         panel.shaderSource = display.shaderSource;
         panel.blurLayer = display.blurLayer;
         panel.shaderLayer = display.shaderLayer;
@@ -2341,7 +2342,10 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 BOOL surface = !display.resourceContent && (resource == LoomMacResourceGlass || resource == LoomMacResourceGlassGroup || resource == LoomMacResourceControl);
                 if ((surface || picture || label || (resource == LoomMacResourcePicture && instance == UINT32_MAX && [name hasPrefix:@"swipe:"])) && display.resourceLayer) {
                     BOOL paint = (label || resource == LoomMacResourcePicture) && (s->flags & 128);
-                    prepared = display.resourceLayer(resource,identity,instance,name ?: @"",frame,paint,label ? ((s->flags >> 8) & 1) | ((s->flags >> 10) & 30) | ((s->flags >> 13) & 32) : 0);
+                    uint64_t group = s->kind == LoomMacResourceGlass ? (uint64_t)s->radii[3] : 0;
+                    CALayer *host = group ? getLayer(display->_prepared, group) ?: getLayer(display->_layers, group).sublayers.firstObject : nil;
+                    uint32_t flags = label ? ((s->flags >> 8) & 1) | ((s->flags >> 10) & 30) | ((s->flags >> 13) & 32) : group ? (uint32_t)s->radii[0] : 0;
+                    prepared = display.resourceLayer(resource,identity,instance,name ?: @"",frame,paint,flags,host,s->args[0],s->args[1]);
                     if ((surface || label) && !prepared) return false;
                     if (paint && prepared) {
                         setObj(display->_prepared, identifier, prepared);
@@ -2533,6 +2537,9 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
         } else {
             layer.position = frame.origin;
             if (group) layer.bounds = bounds;
+        }
+        if (s->kind == LoomMacResourceGlass && s->radii[3] && display.glassPress) {
+            display.glassPress(layer.sublayers.firstObject, frame, (CGAffineTransform){0}, 0);
         }
         if (s->kind == captureGroup) {
             [(LoomProtectedLayer *)layer verifyMask];
@@ -3512,7 +3519,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 content.opacity = 1 - s->args[3];
                 content.position = CGPointMake(bounds.size.width * content.anchorPoint.x, bounds.size.height * content.anchorPoint.y);
                 if (oldSize.height) resizeFromBottom(content, oldSize, *s);
-                if (s->args[0] != 0 && display.glassPress) display.glassPress(content, CGAffineTransformMake(s->args[0], 0, 0, s->args[4], s->args[1], s->args[2]), (NSInteger)s->radii[2]);
+                if ((s->radii[3] || s->args[0]) && display.glassPress) display.glassPress(content, frame, CGAffineTransformMake(s->args[0], 0, 0, s->args[4], s->args[1], s->args[2]), (NSInteger)s->radii[2]);
             } else {
                 content.frame = bounds;
             }

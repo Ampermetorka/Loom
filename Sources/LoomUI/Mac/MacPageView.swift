@@ -242,10 +242,19 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
             else if let image = theme.images?(name) { use(image) }
             return nil
         }
-        display.resourceLayer = { [weak self] resource, identity, instance, name, frame, paint, textFlags in
+        display.resourceLayer = { [weak self] resource, identity, instance, name, frame, paint, textFlags, group, spacing, glassWidth in
             guard let self else { return nil }
             if !rowIcons.isEmpty, let button = rowIcons[name] { return button.holder }
             if resource == .text || paint || resource == .glass || resource == .glassGroup || resource == .control {
+                if resource == .glassGroup {
+                    let key = NSNumber(value: identity << 8 | UInt64(resource.rawValue))
+                    let layer = panes.object(forKey: key) ?? LoomLayer()
+                    layer.bounds.size = frame.size
+                    renderer.applyGlassGroup(layer, spacing: spacing, width: glassWidth)
+                    panes.setObject(layer, forKey: key)
+                    layer.surface?.page = renderer
+                    return layer
+                }
                 var unused: UInt8 = 0
                 guard let page = session.handle, let bytes = try? loom_page_element_into(page.id, instance, &unused, 0).bytes() else { return nil }
                 var reader = LoomRustReader(bytes)
@@ -256,10 +265,10 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
                     renderer.applyEmitter(layer, element, effectBudget == nil && made.isSprite ? nil : made.emitter)
                     return layer
                 }
-                if resource == .glass || resource == .glassGroup {
+                if resource == .glass {
                     guard let rows = reader.rows() else { return nil }
                     let key = NSNumber(value: identity << 8 | UInt64(resource.rawValue))
-                    let pane = renderer.pageSurface(rows, frame, group: resource == .glassGroup, scale: text.scale, reusing: panes.object(forKey: key))
+                    let pane = renderer.pageSurface(rows, frame, group: (group as? LoomLayer)?.surface?.glassGroup, tier: Int(textFlags), scale: text.scale, reusing: panes.object(forKey: key))
                     panes.setObject(pane, forKey: key)
                     pane?.surface?.page = renderer
                     return pane

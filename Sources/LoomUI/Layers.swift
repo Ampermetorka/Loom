@@ -121,13 +121,6 @@ final class LoomLayer: CALayer {
 extension LoomPageLayers {
     var limits: LoomLimits { LoomLimits.of(trust) }
 
-    func applyBackdropSurface(_ l: LoomLayer, _ s: LoomBackdropStyle) {
-        applyGlass(l, s)
-        applyMaterial(l, s)
-        applyVariableBlur(l, s.backdrop)
-        applyDisplacement(l, s.backdrop)
-    }
-
     func applyEmitter(_ l: LoomLayer, _ e: Element, _ made: LoomHostedEmitter?) {
         guard let made else {
             l.surface?.emitter?.retireFromSuperlayer()
