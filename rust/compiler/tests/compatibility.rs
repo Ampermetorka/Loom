@@ -562,3 +562,39 @@ VStack {
         .unwrap();
     assert_eq!(plain_expr.deps(), &[plain_focus]);
 }
+
+#[test]
+fn action_for_each_uses_builtin_count_when_shadowed() {
+    let libraries = Libraries::standard();
+    let options = Options {
+        trust: Trust::App,
+        prelude: None,
+        libraries: &libraries,
+        resolver: None,
+        source_id: None,
+        lints: false,
+        pixels: false,
+    };
+    let cases = [
+        "state items = [\"a\", \"b\"]\nstate seen = []\nButton(\"Run\") { let count = xs => 0\nfor x in items { seen.append(x) } }",
+        "state items = [\"a\", \"b\"]\nstate seen = []\nVStack { let count = xs => 0\nButton(\"Run\") { for x in items { seen.append(x) } } }",
+        "state items = [\"a\", \"b\"]\nstate seen = []\ncomponent C(count) { Button(\"Run\") { for x in items { seen.append(x) } } }\nC(count: (a, b) => a + b)",
+    ];
+    for source in cases {
+        let document = compile(source, &options).unwrap_or_else(|e| panic!("{source}: {e}")).document;
+        let condition = document
+            .actions
+            .iter()
+            .flat_map(|action| &action.ops)
+            .find_map(|op| match op {
+                loom_compiler::ActionOp::IfElse { cond, .. } => Some(&document.exprs[*cond as usize]),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("missing loop condition for {source}"));
+        assert!(
+            condition.code.iter().any(|instr| matches!(instr, loom_compiler::Instr::Call(loom_compiler::Builtin::Count, 1))),
+            "{source}: expected Builtin::Count in {:?}",
+            condition.code
+        );
+    }
+}
