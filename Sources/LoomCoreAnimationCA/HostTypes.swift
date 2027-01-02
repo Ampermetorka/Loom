@@ -290,10 +290,6 @@ package extension LoomHost {
     func point(_ point: CGPoint, from host: LoomHost) -> CGPoint { appKitView?.convert(point, from: host.appKitView) ?? point }
 }
 
-public extension LoomInputEvent {
-    var appKitEvent: NSEvent? { self as? NSEvent }
-}
-
 package extension NSView {
     func embeddedInHost(drawsOutsideFrame: Bool) -> LoomHost {
         let host = NSView()

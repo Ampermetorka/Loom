@@ -393,6 +393,22 @@ fn named(source: &str, list: fn(&loom_runtime::document::Document<'_>) -> Vec<u3
 }
 
 #[test]
+fn component_image_names_keep_first_use_order_and_skip_state() {
+    let source = r#"
+        state custom = "icon.dynamic"
+        component Option(icon, title) { HStack { Image(icon) Text(title).fillWidth() } }
+        VStack {
+            Image("icon.logo").frame(width: 40, height: 40)
+            Option(icon: "symbol:a:18:accent", title: "Reads chats")
+            Option(icon: "symbol:b:18:accent", title: "Asks first")
+            Option(icon: "symbol:a:18:accent", title: "Again")
+            Image(custom)
+        }
+    "#;
+    assert_eq!(named(source, super::host_lists::images), ["icon.logo", "symbol:a:18:accent", "symbol:b:18:accent"]);
+}
+
+#[test]
 fn a_document_names_the_pictures_of_every_branch_once() {
     use super::host_lists::images;
     let source = r#"
