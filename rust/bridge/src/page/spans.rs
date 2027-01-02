@@ -201,6 +201,82 @@ mod tests {
     use Input::{Bool, List, Null, Record, Text};
 
     #[test]
+    fn bold_and_link_runs_are_maximal_and_cover_each_utf16_unit() {
+        let pieces = [
+            "a", "é", "👍", " ", "**", "**", "**", "*", "[", "](", ")", "[b](u)", "[b](u)",
+            "[c **d** e](v)", "[**](w)", "\\", "text",
+        ];
+        let mut seed = 7u64;
+        let mut marked = 0;
+        for _ in 0..3_000 {
+            let mut source = String::new();
+            for _ in 0..9 {
+                seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                source.push_str(pieces[(seed >> 33) as usize % pieces.len()]);
+            }
+            for mode in ["medium", "links"] {
+                let parsed = loom_text_tools::parse(&source, mode != "links");
+                for weight in ["", "medium", "bold"] {
+                    composed(List(&[Text(&source)]), mode, Null, weight, |values, spans| {
+                        assert_eq!(values.string(spans.text).unwrap(), parsed.text, "{source}");
+                        let mut end = 0;
+                        let mut previous = None;
+                        for run in spans.runs {
+                            let attribute = |name| match values.lookup(run.attributes, name).unwrap() {
+                                Value::Null => None,
+                                Value::String(id) => Some(values.string(id).unwrap()),
+                                _ => panic!("invalid {name}"),
+                            };
+                            let mark = (attribute("weight"), attribute("link"));
+                            assert_eq!(run.location, end, "{source}");
+                            assert_ne!(previous, Some(mark), "{source}");
+                            previous = Some(mark);
+                            end += run.length;
+                            for unit in run.location..end {
+                                let unit = unit as usize;
+                                let link = parsed.links.iter().find(|l| l.range.contains(&unit)).map(|l| l.target.as_ref());
+                                let expected = if link.is_some() && !weight.is_empty() {
+                                    Some(weight)
+                                } else {
+                                    parsed.bold.iter().any(|range| range.contains(&unit)).then_some(mode)
+                                };
+                                assert_eq!(mark, (expected, link), "{source}");
+                            }
+                        }
+                        if spans.runs.is_empty() {
+                            assert!(parsed.links.is_empty() && parsed.bold.is_empty(), "{source}");
+                        } else {
+                            assert_eq!(end as usize, parsed.text.encode_utf16().count(), "{source}");
+                        }
+                        marked += usize::from(spans.runs.len() > 1);
+                        Some(())
+                    }).unwrap();
+                }
+            }
+        }
+        assert!(marked > 5_000);
+    }
+
+    #[test]
+    fn marked_spans_keep_unmarked_runs_and_obey_links_only() {
+        let span = |text| [("text", Text(text)), ("weight", Text("medium"))];
+        let plain = [Record(&span("One ~ two | three ")), Record(&span("привет ⭐ e\u{301}"))];
+        let original = composed(List(&plain), "", Null, "", encode).unwrap();
+        assert_eq!(composed(List(&plain), "rich", Null, "", encode).unwrap(), original);
+        let marked = [Record(&span("Plain ")), Record(&span("a **bold** word")), Record(&span(" and `code`"))];
+        composed(List(&marked), "rich", Null, "", |values, spans| {
+            assert_eq!(values.string(spans.text).unwrap(), "Plain a bold word and code");
+            assert!(spans.runs.iter().any(|run| values.lookup(run.attributes, "code").unwrap() == Value::Bool(true)));
+            Some(())
+        }).unwrap();
+        let links = [Record(&span("a **b** ")), Record(&span("[c](d)"))];
+        composed(List(&links), "links", Null, "", |values, spans| {
+            assert_eq!(values.string(spans.text).unwrap(), "a **b** c");
+            Some(())
+        }).unwrap();
+    }
+
+    #[test]
     fn direct_and_stored_styles_agree_on_inline_attributes() {
         for source in [
             "🙂**a**",
