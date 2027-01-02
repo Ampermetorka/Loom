@@ -68,8 +68,6 @@ final class LoomLayer: LoomActionlessCALayer {
 }
 
 extension LoomPageLayers {
-    var limits: LoomLimits { LoomLimits.of(trust) }
-
     static let burstKey = "loom.burst"
 
     func applyEmitter(_ layer: LoomLayer, _ reader: inout LoomRustReader) -> Bool {
@@ -92,7 +90,6 @@ extension LoomPageLayers {
             surface.emitter = emitter
             if particleEmitters == nil { particleEmitters = .weakObjects() }
             particleEmitters?.add(emitter)
-            if dustFrozen { SpoilerDust.freeze(emitter, true) }
         }
         emitter.frame = layer.bounds
         emitter.emitterPosition = area.origin
@@ -110,6 +107,7 @@ extension LoomPageLayers {
             emitter.isHidden = hidden != 0
             emitter.emitterCells = cells
             emitter.beginTime = CACurrentMediaTime()
+            if dustFrozen { SpoilerDust.freeze(emitter, true) }
         }
         if action & 4 != 0 {
             emitter.removeAnimation(forKey: Self.burstKey)

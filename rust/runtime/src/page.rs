@@ -1194,8 +1194,9 @@ impl<'doc> Page<'doc> {
         &self.session
     }
 
-    pub fn follow_frame_ticks(&mut self, follows: bool) {
+    pub fn follow_frame_ticks(&mut self, follows: bool, layer_emitters: bool) {
         self.session.follow_frame_ticks(follows);
+        self.layout.layer_emitters = layer_emitters;
     }
 
     pub fn frame_tick(&mut self) {

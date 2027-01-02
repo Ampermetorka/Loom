@@ -2411,7 +2411,8 @@ impl PageLayout {
     }
 
     fn hosts_emitter(&self, kind: Kind, emitter: &super::sparks::Emitter) -> bool {
-        self.native_loops && kind == Kind::Particles && (self.hosts_emitters.is_some() || self.limits.samples && !self.limits.draws_pins && emitter.loops_image())
+        self.native_loops && kind == Kind::Particles && (self.hosts_emitters.is_some()
+            || self.limits.samples && !self.limits.draws_pins && (emitter.loops_image() || self.layer_emitters && !emitter.is_sprite()))
     }
 
     /// Under an effect budget nothing but the host emits: particles on any other view stay undrawn.
