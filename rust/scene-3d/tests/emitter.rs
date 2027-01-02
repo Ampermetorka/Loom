@@ -431,3 +431,25 @@ fn plain_instances_match_the_scalar_calculation() {
         assert_eq!(actual.extra, expected.extra);
     }
 }
+
+#[test]
+fn non_finite_or_overflowing_facing_is_rejected() {
+    for facing in [
+        [f32::INFINITY, 0., 0.],
+        [f32::NEG_INFINITY, 0., 0.],
+        [1e20, 0., 0.],
+        [f32::NAN, 0., 0.],
+        [0., 0., 0.],
+    ] {
+        let emitter = Emitter::new(&EmitterSpec {
+            facing: Some(facing),
+            ..Default::default()
+        });
+        assert_eq!(emitter.spec().facing, None, "{facing:?}");
+    }
+    let valid = Emitter::new(&EmitterSpec {
+        facing: Some([0., 3., 4.]),
+        ..Default::default()
+    });
+    assert_eq!(valid.spec().facing, Some([0., 0.6, 0.8]));
+}

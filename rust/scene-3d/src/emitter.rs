@@ -613,7 +613,13 @@ impl EmitterSpec {
             }
         }
         s.stretch = bounded(s.stretch, 0., 0., 10.);
-        s.facing = s.facing.filter(|v| length(*v) > 1e-4).map(normalized);
+        s.facing = s
+            .facing
+            .filter(|v| {
+                let len = length(*v);
+                len > 1e-4 && len.is_finite()
+            })
+            .map(normalized);
         s.warm_up = bounded(s.warm_up, 0., 0., 30.);
         s.speed = bounded(s.speed, 1., 0., 20.);
         s
