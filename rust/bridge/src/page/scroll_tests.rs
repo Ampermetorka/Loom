@@ -1098,6 +1098,29 @@ fn only_the_alternative_that_fits_appears() {
 }
 
 #[test]
+fn a_nearest_request_keeps_the_chosen_event_on_screen_during_a_page_step() {
+    use loom_runtime::layout::request::Anchor;
+    for (distance, end) in [(-20., 80.), (-100., 100.), (100., 100.)] {
+        let mut view = Pointer::sized(r#"
+            ScrollView { VStack(spacing: 0) {
+                Rect().frame(height: 140)
+                Rect().frame(height: 20).id("event")
+                Rect().frame(height: 200)
+            } }.id("history")
+        "#, 240., 100.);
+        view.move_to("history", 100.);
+        view.page.scroll_by_key(view.identity("history"), distance, true).unwrap();
+        view.step(&[], &[]);
+        assert_eq!(view.offset("history").y, 100.);
+        view.page.request_scroll(ScrollRequest { id: "event".into(), aim: Aim::Anchor(Anchor::Nearest, 0.), animated: false, duration: None });
+        view.step(&[], &[]);
+        view.surface.now += 1.;
+        view.step(&[], &[]);
+        assert_eq!(view.offset("history").y, end, "step {distance}");
+    }
+}
+
+#[test]
 fn an_instant_scroll_puts_an_unbuilt_row_where_it_was_asked() {
     use loom_runtime::layout::request::Anchor;
     let source = |sticky| format!(r#"
