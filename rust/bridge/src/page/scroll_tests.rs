@@ -1221,3 +1221,69 @@ fn newly_realized_rows_publish_their_geometry() {
     assert!(seen.contains(&150));
     assert!(seen.iter().any(|&id| id != 150));
 }
+
+#[test]
+fn lazy_loop_handlers_precede_their_rows() {
+    let mut view = Pointer::sized(r#"
+        state rows = [1, 2]
+        state shown = true
+        state log = []
+        component Rows() { for row in rows key row {
+            Text(row).onAppear { log.append(row + " in") }.onDisappear { log.append(row + " out") }
+        } }
+        ScrollView { List { if shown {
+            Rows().onAppear { log.append("in") }.onDisappear { log.append("out") }
+        } } }
+    "#, 100., 200.);
+    assert_eq!(view.read("log"), "[in, 1 in, 2 in]");
+    view.write_rows(&[("rows", 1..4)]);
+    assert_eq!(view.read("log"), "[in, 1 in, 2 in, 3 in]");
+    view.write(&[("shown", Input::Bool(false))]);
+    assert_eq!(view.read("log"), "[in, 1 in, 2 in, 3 in, out, 1 out, 2 out, 3 out]");
+}
+
+#[test]
+fn leaving_lazy_rows_and_their_conditional_children_report_the_original_item() {
+    let mut view = Pointer::sized(r#"
+        state items = map(range(200), i => ["id": i])
+        state playing = 3
+        state shown = []
+        state gone = []
+        state stopped = []
+        ScrollView { List { for it in items key it.id { VStack(spacing: 0) {
+            Rect().frame(height: 40).onAppear { shown.append(it.id) }.onDisappear { gone.append(it.id) }
+            if playing == it.id { Rect().frame(height: 4).onDisappear { stopped.append(it.id) } }
+        } } } }.id("feed")
+    "#, 100., 200.);
+    let mut first = view.numbers("shown");
+    assert!(first.contains(&3));
+    let scroll = Scroll { instance: view.named("feed"), distance: 4000. };
+    view.step(&[Event::Set(SlotId(view.slot("playing") as u32), Input::Null)], &[scroll]);
+    assert!(view.numbers("shown").len() > first.len());
+    let mut gone = view.numbers("gone");
+    first.sort_unstable();
+    gone.sort_unstable();
+    assert_eq!(gone, first);
+    assert_eq!(view.numbers("stopped"), [3]);
+}
+
+#[test]
+fn eager_and_lazy_rows_leave_in_document_order() {
+    for (name, value, kept) in [("shown", Input::Bool(false), 0), ("rows", Input::List(&[Input::Int(3)]), 3)] {
+        let mut view = Pointer::sized(r#"
+            state rows = [1, 2, 3, 4, 5, 6]
+            state shown = true
+            state gone = []
+            VStack { if shown {
+                for row in rows key row { Text("a").onDisappear { gone.append("a" + row) } }
+                ScrollView { List { for row in rows key row { Text("b").onDisappear { gone.append("b" + row) } } } }.frame(height: 200)
+                for row in rows key row { Text("c").onDisappear { gone.append("c" + row) } }
+            } }
+        "#, 100., 600.);
+        view.write(&[(name, value)]);
+        let rows = ["a", "b", "c"].into_iter().flat_map(|prefix| {
+            (1..=6).filter(|&i| i != kept).map(move |i| format!("{prefix}{i}"))
+        }).collect::<Vec<_>>();
+        assert_eq!(view.read("gone"), format!("[{}]", rows.join(", ")), "{name}");
+    }
+}
