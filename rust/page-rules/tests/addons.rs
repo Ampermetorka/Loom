@@ -398,6 +398,19 @@ fn mixed_physics_options_keep_literal_limits_and_game_checks() {
         Instr::MakeRecord(["gravity".into(), "hz".into()].into()),
     ]);
     starts("plugin", &computed_before, "Add-on Physics steps at most 120");
+
+    let mut branched = computed_after.clone();
+    branched.state = vec![loom_compiler::StateSlot { name: "flag".into(), initial: Value::Bool(false) }];
+    branched.exprs[0] = Expr::new(vec![
+        Instr::Push(Value::Int(100_000)),
+        Instr::Slot(0),
+        Instr::JumpIfFalse(5),
+        Instr::Push(Value::Int(1)),
+        Instr::Jump(6),
+        Instr::Push(Value::Int(2)),
+        Instr::MakeRecord(["hz".into(), "gravity".into()].into()),
+    ]);
+    starts("plugin", &branched, "Add-on Physics steps at most 120");
 }
 
 #[test]
