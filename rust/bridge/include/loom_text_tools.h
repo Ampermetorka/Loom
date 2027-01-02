@@ -3,6 +3,7 @@
 
 #include "loom_bridge.h"
 #include "loom_text_checking.h"
+#include "loom_text_editor.h"
 
 const char *_Nullable loom_editor_command(bool mac, bool windows, uint16_t code, uint8_t letter, uint32_t flags);
 
@@ -12,11 +13,23 @@ size_t loom_span_plan(intptr_t length, const LoomSpanFields *_Nonnull marks, siz
 size_t loom_text_link_batch(const uint8_t *_Nullable text, size_t length, uint32_t kinds, const uint32_t *_Nullable system, size_t known, uint32_t *_Nonnull answer, size_t count);
 
 typedef struct { bool copy, move, generic; } LoomDropOffer;
+typedef enum __attribute__((enum_extensibility(open))) {
+    LoomEditorOpStorage, LoomEditorOpSelect, LoomEditorOpFilter, LoomEditorOpExtend,
+    LoomEditorOpMark, LoomEditorOpCommit, LoomEditorOpUnmark, LoomEditorOpCancel,
+    LoomEditorOpTyping, LoomEditorOpDeleting, LoomEditorOpOther, LoomEditorOpBreak,
+    LoomEditorOpClamp, LoomEditorOpInsert, LoomEditorOpMove
+} LoomEditorOp;
+typedef struct { size_t end; bool typing, deleting; } LoomEditRun;
 typedef struct {
-    intptr_t anchor, head, caret, press;
+    LoomEditorPose pose;
+    intptr_t caret, press;
     LoomCheckingRange marked, saved, dragged, pending, replacement;
+    LoomCheckingRange selection, changed;
+    LoomEditRun run;
+    bool disjoint, begin, finish;
 } LoomEditorPositions;
-LoomEditorPositions loom_editor_follow(LoomEditorPositions positions, intptr_t delta, intptr_t length, intptr_t original, bool external);
+LoomEditorPositions loom_editor_follow(LoomEditorPositions positions, LoomEditorOp operation, LoomCheckingRange range,
+    LoomCheckingRange clause, intptr_t count, intptr_t length, intptr_t original, bool external);
 
 typedef struct { double lower, upper; } LoomClusterWidths;
 typedef struct { intptr_t end, level, paragraph; } LoomBidiPart;

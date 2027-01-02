@@ -3994,8 +3994,9 @@ fn loom_label_open_refuses_missing_storage() {
 use crate::navigation as nav;
 
 control_calls! {
-    fn loom_editor_follow(positions:text_tools::EditorPositions,delta:isize,length:isize,original:isize,external:bool) -> text_tools::EditorPositions = positions,
-        positions.follow(delta,length,original,external);
+    fn loom_editor_follow(positions:text_tools::EditorPositions,operation:u32,range:loom_runtime::controls::text_checking::Span,clause:loom_runtime::controls::text_checking::Span,
+        count:isize,length:isize,original:isize,external:bool) -> text_tools::EditorPositions = positions,
+        positions.update(operation,range,clause,count,length,original,external);
 }
 
 use loom_render::text::{editor::{self, HOST}, line_fit};

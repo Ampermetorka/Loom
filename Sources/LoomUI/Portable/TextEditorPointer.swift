@@ -1,3 +1,4 @@
+import CLoomBridge
 import Foundation
 import LoomCore
 import LoomGeometry
@@ -97,14 +98,8 @@ extension LoomTextEditor {
         case .word: target = wordRange(at: hit.character)
         case .paragraph: target = paragraphRange(at: index)
         }
-        let start = min(origin.location, target.location)
-        let end = max(NSMaxRange(origin), NSMaxRange(target))
-        (anchor, head) = target.location < origin.location ? (end, start) : (start, end)
-        applySelectionFilter(from: origin)
-        verticalGoal = nil
-        breakUndoCoalescing()
-        updateTypingAttributes()
-        selectionDidChange()
+        positions = loom_editor_follow(positions, .extend, target.checking, origin.checking, 0, length, -1, false)
+        finishSelection(from: origin, user: true)
     }
 
     func setFocused(_ value: Bool) {

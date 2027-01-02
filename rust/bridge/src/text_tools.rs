@@ -2,6 +2,8 @@
 
 use loom_runtime::controls::{text_checking::{NOT_FOUND, Span}, text_drop};
 use loom_text_tools::LinkKinds;
+use crate::text_editor::Pose;
+use loom_runtime::controls::field::{EditKind, EditRun};
 
 #[cfg(test)]
 pub fn dragged(start: isize, count: usize) -> Option<std::ops::Range<usize>> {
@@ -16,11 +18,28 @@ fn follow_drag(start: usize, count: usize, location: usize, length: usize, delta
     isize::try_from(next.start).ok()
 }
 
+pub mod editor_op {
+    pub const STORAGE: u32 = 0;
+    pub const SELECT: u32 = 1;
+    pub const FILTER: u32 = 2;
+    pub const EXTEND: u32 = 3;
+    pub const MARK: u32 = 4;
+    pub const COMMIT: u32 = 5;
+    pub const UNMARK: u32 = 6;
+    pub const CANCEL: u32 = 7;
+    pub const TYPING: u32 = 8;
+    pub const DELETING: u32 = 9;
+    pub const OTHER: u32 = 10;
+    pub const BREAK: u32 = 11;
+    pub const CLAMP: u32 = 12;
+    pub const INSERT: u32 = 13;
+    pub const MOVE: u32 = 14;
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct EditorPositions {
-    pub anchor: isize,
-    pub head: isize,
+    pub pose: Pose,
     pub caret: isize,
     pub press: isize,
     pub marked: Span,
@@ -28,10 +47,122 @@ pub struct EditorPositions {
     pub dragged: Span,
     pub pending: Span,
     pub replacement: Span,
+    pub selection: Span,
+    pub changed: Span,
+    pub run: EditRun,
+    pub disjoint: bool,
+    pub begin: bool,
+    pub finish: bool,
 }
 
 impl EditorPositions {
-    pub fn follow(mut self, delta: isize, length: isize, original: isize, external: bool) -> Self {
+    fn select(&mut self, span: Span, reversed: bool) {
+        let (start, end) = (span.location as usize, span.end() as usize);
+        self.pose = Pose {
+            anchor: if reversed { end } else { start },
+            head: if reversed { start } else { end },
+            ..Pose::default()
+        };
+    }
+
+    fn selected(&self) -> Span {
+        Span::new(self.pose.anchor.min(self.pose.head) as isize, self.pose.head.abs_diff(self.pose.anchor) as isize)
+    }
+
+    pub fn update(mut self, operation: u32, range: Span, clause: Span, count: isize, length: isize, original: isize, external: bool) -> Self {
+        use editor_op::*;
+        const NONE: Span = Span::new(NOT_FOUND, 0);
+        let selected = self.selected();
+        let composing = self.marked.location != NOT_FOUND;
+        let target = if range.location != NOT_FOUND {
+            range.clamp(length)
+        } else if composing {
+            self.marked.clamp(length)
+        } else {
+            selected.clamp(length)
+        };
+        self.begin = false;
+        self.finish = false;
+        match operation {
+            STORAGE => {
+                self.replacement = range;
+                self = self.follow(count, length, original, external);
+                if external {
+                    self.run = EditRun::default();
+                    self.pose.upstream = false;
+                    self.pose.has_goal = false;
+                }
+            }
+            SELECT => self.select(range.clamp(length), false),
+            FILTER => {
+                let filtered = range.clamp(length);
+                if filtered != selected {
+                    self.select(filtered, self.pose.head < self.pose.anchor);
+                }
+            }
+            EXTEND => {
+                let origin = clause.clamp(length);
+                let start = origin.location.min(target.location);
+                let end = origin.end().max(target.end());
+                self.select(Span::new(start, end - start), target.location < origin.location);
+            }
+            MARK | COMMIT => {
+                self.replacement = target;
+                if operation == MARK && count == 0 {
+                    if composing {
+                        self.select(self.saved, false);
+                        self.marked = NONE;
+                    }
+                } else {
+                    if !composing {
+                        self.run = EditRun::default();
+                        self.saved = selected;
+                        self.disjoint = false;
+                    } else if target != self.marked {
+                        self.disjoint = true;
+                    }
+                    self.marked = Span::new(target.location, count.max(0));
+                    let relative = if operation == COMMIT { Span::new(count, 0) } else { clause.clamp(count) };
+                    self.select(Span::new(target.location.saturating_add(relative.location), relative.length), false);
+                }
+            }
+            UNMARK => {
+                self.changed = self.marked.clamp(length);
+                let unchanged = length.saturating_sub(self.changed.length);
+                self.replacement = Span::new(self.changed.location, original.saturating_sub(unchanged)).clamp(original);
+                self.marked = NONE;
+            }
+            CANCEL => {
+                self.select(self.saved.clamp(original), false);
+                self.marked = NONE;
+            }
+            TYPING | DELETING | OTHER => {
+                let kind = match operation {
+                    TYPING => EditKind::Typing,
+                    DELETING => EditKind::Deleting,
+                    _ => EditKind::Other,
+                };
+                let end = target.location.saturating_add(count.max(0));
+                let step = self.run.record(kind, target.location as usize..target.end() as usize, end as usize);
+                self.run = step.run;
+                self.begin = step.begin;
+                self.finish = step.finish;
+                self.select(Span::new(end, 0), false);
+            }
+            BREAK => self.run = EditRun::default(),
+            CLAMP => self.replacement = range.clamp(length),
+            INSERT => self.replacement = target,
+            MOVE => {
+                self.pose.anchor = self.pose.anchor.min(length.max(0) as usize);
+                self.pose.head = self.pose.head.min(length.max(0) as usize);
+            }
+            _ => return self,
+        }
+        self.selection = self.selected();
+        self
+    }
+
+    fn follow(mut self, delta: isize, length: isize, original: isize, external: bool) -> Self {
         let edit = self.replacement;
         let shift = |span: Span| {
             if span.location == NOT_FOUND { return span }
@@ -51,14 +182,13 @@ impl EditorPositions {
             let moved = if at >= old_end { at.saturating_add(delta) } else if at > edit.location { edit.end() } else { at };
             moved.clamp(0, length.max(0))
         };
-        let left = self.anchor.min(self.head);
-        let right = self.anchor.max(self.head);
+        let selected = self.selected();
+        let (left, right) = (selected.location, selected.end());
         if edit.location < old_end && left < old_end && right > edit.location {
-            self.anchor = edit.end().min(length);
-            self.head = self.anchor;
+            self.select(Span::new(edit.end().min(length).max(0), 0), false);
         } else {
-            self.anchor = follow(self.anchor);
-            self.head = follow(self.head);
+            self.pose.anchor = follow(self.pose.anchor as isize) as usize;
+            self.pose.head = follow(self.pose.head as isize) as usize;
         }
         if self.caret >= 0 { self.caret = follow(self.caret) }
         if original < 0 { return self }

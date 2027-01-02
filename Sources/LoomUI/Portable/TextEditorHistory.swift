@@ -27,7 +27,7 @@ final class TextEditorUndoStack: TextEditorHistory {
 
     var groupingLevel: Int { grouping }
     var isApplying: Bool { phase != .editing }
-    var canUndo: Bool { editor?.allowsHistoryChanges?() != false && (editor?.openGroup != nil || !past.isEmpty) }
+    var canUndo: Bool { editor?.allowsHistoryChanges?() != false && (editor?.hasOpenGroup == true || !past.isEmpty) }
     var canRedo: Bool { editor?.allowsHistoryChanges?() != false && !future.isEmpty }
 
     func beginUndoGrouping() { grouping += 1 }

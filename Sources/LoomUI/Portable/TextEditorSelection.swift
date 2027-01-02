@@ -5,17 +5,14 @@ import LoomCore
 extension LoomTextEditor {
     public func select(_ range: NSRange) {
         unmark()
-        setSelection(clamp(range), user: true)
+        setSelection(range, user: true)
     }
 
     public var caretIsUpstream: Bool { isUpstream(at: head) && lines.places(NSRange(location: head, length: 0), upstream: true).isSoftStart }
 
-    private func isUpstream(at index: Int) -> Bool { upstreamIndex == index && head == index }
+    private func isUpstream(at index: Int) -> Bool { positions.pose.isUpstream && head == index }
 
-    var pose: LoomEditorPose {
-        .init(anchor: anchor, head: head, isUpstream: isUpstream(at: head), hasGoal: verticalGoal != nil,
-              x: TextEditorPacket.finite(verticalGoal?.x ?? 0), y: TextEditorPacket.finite(verticalGoal?.y ?? 0))
-    }
+    var pose: LoomEditorPose { positions.pose }
 
     func movement(for name: String) -> LoomEditorPose? {
         let height = view.map { $0.bounds.intersection($0.visibleRect).height } ?? viewport?.height ?? 0
@@ -24,29 +21,24 @@ extension LoomTextEditor {
 
     func move(to pose: LoomEditorPose) {
         let current = selection
-        upstreamIndex = pose.isUpstream ? pose.head : nil
-        (anchor, head) = (pose.anchor, pose.head)
+        positions.pose = pose
+        positions = loom_editor_follow(positions, .move, .init(), .init(), 0, length, -1, false)
         finishSelection(from: current, user: true)
-        verticalGoal = pose.hasGoal ? CGPoint(x: pose.x, y: pose.y) : nil
     }
 
     func moveHead(to index: Int, extending: Bool, upstream: Bool = false) {
-        let head = min(max(0, index), length)
-        move(to: .init(anchor: extending ? anchor : head, head: head, isUpstream: upstream, hasGoal: false, x: 0, y: 0))
+        move(to: .init(anchor: extending ? anchor : index, head: index, isUpstream: upstream, hasGoal: false, x: 0, y: 0))
     }
 
     func setSelection(_ range: NSRange, user: Bool) {
-        upstreamIndex = nil
         let current = selection
-        anchor = range.location
-        head = NSMaxRange(range)
+        positions = loom_editor_follow(positions, .select, range.checking, .init(), 0, length, -1, false)
         finishSelection(from: current, user: user)
     }
 
-    private func finishSelection(from current: NSRange, user: Bool) {
-        if user { applySelectionFilter(from: current) }
-        verticalGoal = nil
+    func finishSelection(from current: NSRange, user: Bool) {
         if user {
+            applySelectionFilter(from: current)
             breakUndoCoalescing()
             updateTypingAttributes()
         }
@@ -55,12 +47,8 @@ extension LoomTextEditor {
 
     func applySelectionFilter(from current: NSRange) {
         guard let selectionFilter, composition == nil else { return }
-        let proposed = selection
-        let filtered = clamp(selectionFilter(proposed, current))
-        guard filtered != proposed else { return }
-        let reversed = head < anchor
-        anchor = reversed ? NSMaxRange(filtered) : filtered.location
-        head = reversed ? filtered.location : NSMaxRange(filtered)
+        let filtered = selectionFilter(selection, current)
+        positions = loom_editor_follow(positions, .filter, filtered.checking, .init(), 0, length, -1, false)
     }
 
     func paragraphRange(at index: Int) -> NSRange {

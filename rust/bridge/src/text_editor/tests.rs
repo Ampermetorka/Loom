@@ -652,3 +652,21 @@ fn an_empty_language_label_uses_the_plain_line_height_until_given_a_number() {
     assert_eq!(height(5), original);
     assert_eq!(height(1), original);
 }
+
+#[test]
+fn disjoint_ime_commit_preserves_whole_surrogate_pairs() {
+    let id = opened("", 80.);
+    let mut packet = Output(vec![7]);
+    for text in ["a😀b", "a🙂b"] {
+        packet.count(text.encode_utf16().count());
+        for unit in text.encode_utf16() {
+            packet.0.extend(unit.to_le_bytes());
+        }
+    }
+    let reply = read(lay(id, &packet.0));
+    let mut ranges = Input(&reply);
+    assert_eq!(ranges.range(), Some(1..3));
+    assert_eq!(ranges.range(), Some(1..3));
+    assert_eq!(ranges.end(()), Some(()));
+    assert!(free(id));
+}

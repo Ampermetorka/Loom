@@ -668,6 +668,27 @@ pub fn spelling_frames(id: u64, x: f64, y: f64) -> LoomBridgeAnswer {
 
 pub fn lay(id: u64, input: &[u8]) -> LoomBridgeAnswer {
     answer(id, |editor, output| {
+        if let Some(bytes) = input.strip_prefix(&[7]) {
+            let mut packet = Input(bytes);
+            let old = packet.list(|r| r.take().map(u16::from_le_bytes))?;
+            let new = packet.list(|r| r.take().map(u16::from_le_bytes))?;
+            packet.end(())?;
+            let mut window = loom_text_tools::unit_window(&old, &new, None);
+            let split = |units: &[u16], at: usize| {
+                at > 0 && matches!(units.get(at), Some(0xdc00..=0xdfff)) && matches!(units[at - 1], 0xd800..=0xdbff)
+            };
+            if split(&old, window.old.start) || split(&new, window.new.start) {
+                window.old.start -= 1;
+                window.new.start -= 1;
+            }
+            if split(&old, window.old.end) || split(&new, window.new.end) {
+                window.old.end += 1;
+                window.new.end += 1;
+            }
+            output.range(&window.old);
+            output.range(&window.new);
+            return Some(());
+        }
         let state = State::read(&mut Input(input))?;
         if let Change::ButtonRow(row) = state.change {
             return row.lay(state.settings.width, output);
@@ -699,12 +720,12 @@ pub fn lay(id: u64, input: &[u8]) -> LoomBridgeAnswer {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pose {
-    anchor: usize,
-    head: usize,
-    upstream: bool,
-    has_goal: bool,
-    x: f64,
-    y: f64,
+    pub(crate) anchor: usize,
+    pub(crate) head: usize,
+    pub(crate) upstream: bool,
+    pub(crate) has_goal: bool,
+    pub(crate) x: f64,
+    pub(crate) y: f64,
 }
 
 impl Default for Pose {
