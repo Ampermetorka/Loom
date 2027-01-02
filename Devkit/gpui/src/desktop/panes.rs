@@ -2485,6 +2485,48 @@ mod tests {
     }
 
     #[test]
+    fn a_page_the_window_lets_go_keeps_no_secret_text_of_it() {
+        use text::private::*;
+        super::super::stage::runtime_render::answer_pages();
+        const PHRASE_PAGE: &str = "state spare = 0\nVStack { Text(\"\").secretText(\"word\") }";
+        two(|cx, _, _| {
+            text::tests::install_bundled();
+            let draws = [[&b"\x05\x0a\0\0\0"[..], b"drawsTexts"].concat()];
+            let outer = page_of(7, OUTER);
+            open_pages(cx, &[(7, outer)]);
+            let window = handle(7).unwrap();
+            let seat = |cx: &mut TestAppContext, held: Option<u64>| {
+                HELD.set(held.map(|page| (7, "inner", page)).into_iter().collect());
+                stir(outer);
+                draw(cx, window);
+                draw(cx, window);
+            };
+            let shows = |page: u64| text::loom_text_ascent(loom_text_private_block(page, 0)) > 0.;
+            let mut left = 0;
+            for _ in 0..3 {
+                let page = page_with(8, PHRASE_PAGE, &draws);
+                seat(cx, Some(page));
+                supply(page, 8, Some(WORD));
+                draw(cx, window);
+                let block = loom_text_private_block(page, 0);
+                assert!(text::loom_text_ascent(block) > 0.);
+                seat(cx, None);
+                seat(cx, Some(page));
+                assert!(shows(page), "the page shows it again when its host puts it back");
+                let block = loom_text_private_block(page, 0);
+                seat(cx, None);
+                assert!(loom_bridge::loom_bridge_free(page));
+                seat(cx, None);
+                left += usize::from(text::loom_text_ascent(block) > 0.);
+            }
+            assert_eq!(left, 0);
+            PHRASE.take();
+            close(cx, window);
+            assert!(loom_bridge::loom_bridge_free(outer));
+        });
+    }
+
+    #[test]
     fn a_secret_text_of_the_host_is_shown_shielded_and_let_go() {
         use text::private::*;
         super::super::stage::runtime_render::answer_pages();
