@@ -431,7 +431,7 @@ impl Page {
         let [dx, dy] = point(by.map(|side| if is_precise { side } else { side / LINE }));
         let phases = [phase, momentum].map(Input::Int);
         let wheel = [
-            Input::Int(control::WHEEL), x, y, dx, dy, phases[0], phases[1], Input::Bool(is_precise), Input::Int(0), Input::Bool(true),
+            Input::Int(control::WHEEL), x, y, dx, dy, phases[0], phases[1], Input::Bool(is_precise), Input::Int(flags(modifiers)), Input::Bool(true),
         ];
         self.0.hands.keyed.set(None);
         if is_precise {
