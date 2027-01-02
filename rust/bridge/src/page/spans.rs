@@ -369,6 +369,36 @@ mod tests {
         )];
         let found = composed(List(&[Record(&styled)]), "", Null, "", encode);
         assert_eq!(found, Some(expected("abc", runs)));
+
+        let title = [("text", Text("Title\n")), ("size", Input::Int(18))];
+        let body = [("text", Text("a **b** [c](u) d")), ("size", Input::Int(13))];
+        let spans = [Record(&title), Record(&body)];
+        let size = 1 << 20;
+        let runs = vec![
+            (0, 6, size, vec![number(18.)]),
+            (6, 2, size, vec![number(13.)]),
+            (8, 1, size | 1 << 12, vec![string("medium"), number(13.)]),
+            (9, 1, size, vec![number(13.)]),
+            (10, 1, size | 1 << 13, vec![string("u"), number(13.)]),
+            (11, 2, size, vec![number(13.)]),
+        ];
+        assert_eq!(composed(List(&spans), "medium", Null, "", encode), Some(expected("Title\na b c d", runs)));
+
+        let plain = [Record(&[("text", Text("a **b**"))])];
+        assert_eq!(simple(&plain, ""), Some(expected("a **b**", vec![(0, 7, 0, vec![])])));
+        let links = [Record(&[("text", Text("t***@g.com [x](y)"))])];
+        let runs = vec![(0, 11, 0, vec![]), (11, 1, 1 << 13, vec![string("y")])];
+        assert_eq!(composed(List(&links), "links", Null, "", encode), Some(expected("t***@g.com x", runs)));
+
+        let rich = [Record(&[("text", Text("a `b` ~~c~~")), ("color", Text("red"))])];
+        let color = 1 << 18;
+        let runs = vec![
+            (0, 2, color, vec![string("red")]),
+            (2, 1, color | 1 << 1 | 1 << 7 | 1 << 19, vec![string("red"), string("secondary@0.12")]),
+            (3, 1, color, vec![string("red")]),
+            (4, 1, color | 1 << 5, vec![string("red")]),
+        ];
+        assert_eq!(simple(&rich, "rich"), Some(expected("a b c", runs)));
     }
 
     #[test]
