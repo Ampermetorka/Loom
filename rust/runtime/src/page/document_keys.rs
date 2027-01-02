@@ -8,7 +8,7 @@ use crate::{
         batch::{Change, Input, TimedInput},
         characters::AsciiCharacters,
         focus::field_id,
-        input_keys::{documented_key, field_key_code, modifier_names, shortcut, shortcut_keys},
+        input_keys::{System, documented_key, field_key_code, modifier_names, shortcut, shortcut_keys},
         keyboard::{COMMAND, CONTROL, KeyResult, OPTION, REPEAT, SHIFT, focused_key},
         widgets::Kind as ControlKind,
     },
@@ -182,7 +182,9 @@ impl Page<'_> {
         surface: Surface,
         host: &mut (impl TextHost + AccessHost),
     ) -> Result<bool> {
-        let (mods, count) = modifier_args(flags);
+        let system = self.interaction.as_ref().and_then(|state| state.typing_system);
+        let stands_for_control = flags & CONTROL != 0 && system.is_some_and(|system| system != System::Mac);
+        let (mods, count) = modifier_args(if stands_for_control { flags & !COMMAND } else { flags });
         let mods = &mods[..count];
         let repeated = flags & REPEAT != 0;
         let direct = !repeated;

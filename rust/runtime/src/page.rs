@@ -3490,7 +3490,11 @@ impl<'doc> Page<'doc> {
 
     pub fn search_press(&mut self, point: Point, scale: f64) -> Result<Option<(InstanceId, bool)>> {
         let Some((identity, local)) = self.search_control_at(point)? else { return Ok(None) };
-        Ok(Some((identity, self.search_clears(identity, local, scale)?)))
+        let clears = self.search_clears(identity, local, scale)?;
+        if clears {
+            self.layout.searches.held_cross = Some(identity);
+        }
+        Ok(Some((identity, clears)))
     }
 
     pub fn search_clear_press(&mut self, point: Point, scale: f64) -> Result<Option<InstanceId>> {
@@ -3500,6 +3504,9 @@ impl<'doc> Page<'doc> {
     pub fn search_clear_release(&mut self, identity: InstanceId, point: Point, scale: f64) -> Result<Option<(u32, bool)>> {
         let Some((_, local)) = self.search_control_at(point)?.filter(|&(under, _)| under == identity) else { return Ok(None) };
         let Some((instance, search, layout, local)) = self.search_at(identity, local)? else { return Ok(None) };
+        if self.layout.searches.held_cross.take() != Some(identity) {
+            return Ok(None);
+        }
         let release = search.release(local, true, true, layout, scale);
         Ok(matches!(release, crate::controls::search::Release::Cancel).then_some((instance, search.cancellation() == crate::controls::search::Cancellation::Clear)))
     }

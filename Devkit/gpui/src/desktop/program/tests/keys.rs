@@ -328,3 +328,5 @@ fn a_held_menu_key_opens_nothing() {
     ]);
     assert_eq!(heard, ["held", "menu"]);
 }
+
+mod inside;
