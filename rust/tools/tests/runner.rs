@@ -4035,3 +4035,215 @@ fn a_viewer_handles_navigation_modifiers_and_escape() {
     assert_eq!(report.0.len(), 1, "{}", report.summary());
     assert_eq!(report.failed(), 0, "{}", report.summary());
 }
+
+const FUNCTION_PAGE: &str = r#"
+    import time
+    state unit = "bot"
+    state peers = [["name": "Ann", "online": true], ["name": "Bo", "online": false], ["name": "Cy", "online": true]]
+    let suffix = "s"
+    func unitFor(n) = n == 1 ? unit : unit + suffix
+    func statusText(info) = info.kind == "bot" ? "\(info.count) \(unitFor(info.count))" : "\(info.count) members"
+    func onlineNames(limit) {
+        let names = map(filter(peers, p => p.online), p => upper(p.name))
+        return join(slice(names, 0, limit), ", ")
+    }
+    func clamp(x, lo, hi) = "document clamp"
+    func half(n: int) -> double = n / 2.0
+    func pair(a, b) = [a, b, ["sum": a + b]]
+    func unused() = 42
+    func applyLabel(value, formatLabel: fn) = formatLabel(value)
+    func reset() { unit = "bot" }
+    async func load() { await time.sleep(10) }
+    on rename(name) { unit = name }
+    VStack {
+        Text(statusText(["kind": "bot", "count": 2])).id("status")
+        Text(onlineNames(5)).id("online")
+    }
+"#;
+
+#[test]
+fn document_functions_accept_literals_state_and_scenario_expectations() {
+    let dir = document_cases(&[
+        ("c.loom", FUNCTION_PAGE),
+        ("c.mock.json", r#"{"scenarios": {"renamed": {"actions": [{"set": {"unit": "user"}}, {"expect": "statusText([\"kind\": \"bot\", \"count\": 2]) == \"2 users\""}]}}}"#),
+        ("c.test.loom", r#"
+        test "record argument" {
+            expect(statusText(["kind": "bot", "count": 3]) == "3 bots")
+            expect(statusText(["kind": "bot", "count": 1]) == "1 bot")
+            expect(statusText(["kind": "group", "count": 7]) == "7 members")
+        }
+        test "reads state and lets" {
+            set(unit: "user")
+            expect(unitFor(2) == "users")
+            handle("rename", args: ["admin"])
+            expect(unitFor(1) == "admin" && unitFor(4) == "admins")
+        }
+        test "lambdas and locals" {
+            expect(onlineNames(5) == "ANN, CY")
+            expect(onlineNames(1) == "ANN")
+            set(peers: [])
+            expect(onlineNames(5) == "")
+        }
+        test "document beats a newer built-in" {
+            expect(clamp(5, 0, 3) == "document clamp")
+        }
+        test "numbers lists and records" {
+            expect(half(3) == 1.5)
+            expect(pair(1, 2) == [1, 2, ["sum": 3]])
+            expect(pair(1, 2)[2].sum == 3)
+            expect(unused() == 42)
+        }
+        test "explicit call" {
+            expect(call("statusText", [["kind": "bot", "count": 3]]) == "3 bots")
+            expect(call("unused") == 42)
+            expect(call("clamp", [1, 2, 3]) == "document clamp")
+        }
+        test "arguments from state" {
+            set(unit: unitFor(5))
+            expect(state("unit") == "bots")
+            expect(statusText(["kind": "bot", "count": count(state("peers"))]) == "3 botss")
+        }
+        test "renamed" {
+            scenario("renamed")
+            expect(unitFor(2) == "users")
+        }
+        "#),
+    ]);
+    let report = runner::run(&dir, &Environment::default(), None, None).unwrap();
+    assert_eq!(report.summary(), "8 passed, 0 failed");
+}
+
+#[test]
+fn function_failures_report_values_and_reject_invalid_calls() {
+    let dir = document_cases(&[
+        ("c.loom", FUNCTION_PAGE),
+        ("c.test.loom", r#"
+        test "wrong" {
+            expect(statusText(["kind": "bot", "count": 3]) == "3 bot")
+        }
+        test "arity" { expect(unitFor(1, 2) == "") }
+        test "handler" { expect(rename("x") == nil) }
+        test "action" { expect(reset() == nil) }
+        test "async" { expect(load() == nil) }
+        test "higher order" { expect(applyLabel(1, 2) == nil) }
+        test "library" { expect(time.now() == nil) }
+        test "unknown" { expect(shownCount() == 3) }
+        test "call form" { expect(call(1) == nil) }
+        test "call list" { expect(call("unitFor", 1) == nil) }
+        "#),
+    ]);
+    let report = cli_tests(&dir, &["c.loom"]);
+    let cases = report.field("tests").as_list().unwrap();
+    let error = |name| cases.iter().find(|t| t.string("name") == Some(name)).unwrap().string("error").unwrap();
+    assert_eq!(error("wrong"), r#"expectation failed: statusText(["kind": "bot", "count": 3]) == "3 bot": statusText(["kind": "bot", "count": 3]) is "3 bots", expected "3 bot""#);
+    assert_eq!(error("arity"), "unitFor takes 1 argument, the test passes 2");
+    for (name, reason) in [
+        ("handler", r#"rename is an on handler, and a test expression calls only pure functions; run it with handle("rename", args: […])"#),
+        ("action", "reset is an action function"),
+        ("async", "load is an async func"),
+        ("higher order", "applyLabel takes a function argument"),
+        ("library", "time.now is a library function"),
+        ("unknown", "unknown function shownCount in a test: the document has no func shownCount."),
+        ("call form", "call takes a function name and a list of arguments"),
+        ("call list", r#"the arguments of call("unitFor", …) must be a list"#),
+    ] {
+        assert!(error(name).starts_with(reason), "{name}: {}", error(name));
+    }
+}
+
+#[test]
+fn a_module_fixture_can_call_local_functions_and_report_a_mismatch() {
+    let dir = document_cases(&[
+        ("m.loom", "func double(n) = n * 2\nfunc label(n) = \"x\" + str(double(n))\n"),
+        ("m.test.loom", r#"test "module" { expect(label(2) == "x4") }
+test "fails" { expect(double(1) == 3) }"#),
+    ]);
+    let report = runner::run(&dir.join("m.test.loom"), &Environment::default(), None, None).unwrap();
+    assert_eq!(report.0.len(), 2);
+    assert_eq!(report.failed(), 1);
+    assert!(report.summary().contains("fails: expectation failed: double(1) == 3"), "{}", report.summary());
+}
+
+const MOVABLE_ROWS: &str = r#"
+    state items = [["id": 1, "t": "A", "missed": true], ["id": 2, "t": "B", "missed": false], ["id": 3, "t": "C", "missed": true], ["id": 4, "t": "D", "missed": false]]
+    state moves = []
+    func moved(l, from, to) {
+        let rest = slice(l, 0, from) + slice(l, from + 1, count(l))
+        return slice(rest, 0, to) + [l[from]] + slice(rest, to, count(rest))
+    }
+    func visible(l, q) = l
+    on move(from, to) { items = moved(items, from, to); moves.append([from, to]) }
+    ScrollView {
+        List {
+            for it in items key it.id {
+                Text(it.t).padding(12).fillWidth().moveDisabled(it.id == 4).id("row-\(it.id)")
+            }.onMove { emit("move", from, to) }
+        }
+    }.grow()
+"#;
+
+#[test]
+fn moving_a_row_uses_its_final_index_and_explains_unavailable_moves() {
+    let dir = document_cases(&[
+        ("r.loom", MOVABLE_ROWS),
+        ("r.test.loom", r#"
+        test "down" {
+            move("row-1", to: 2)
+            expect(state("items")[2].id == 1 && state("items")[0].id == 2 && state("items")[1].id == 3)
+            expect(state("moves")[0] == [0, 2])
+            expect(element("row-1").frame.y > element("row-3").frame.y)
+        }
+        test "up" {
+            move("row-3", to: 0)
+            expect(state("items")[0].id == 3)
+        }
+        test "out of range" { move("row-1", to: 9) }
+        test "fixed" { move("row-4", to: 0) }
+        test "no loop" { move("nothing", to: 0) }
+        test "form" { move("row-1") }
+        "#),
+    ]);
+    let report = cli_tests(&dir, &["r.loom"]);
+    let cases = report.field("tests").as_list().unwrap();
+    let error = |name| cases.iter().find(|t| t.string("name") == Some(name)).unwrap().string("error");
+    assert_eq!(error("down"), None);
+    assert_eq!(error("up"), None);
+    assert_eq!(error("out of range"), Some("cannot move #row-1: index 9 is outside 0…2, where its row can move"));
+    assert_eq!(error("fixed"), Some("cannot move #row-4: its row cannot move (.moveDisabled)"));
+    assert!(error("no loop").unwrap().starts_with("cannot move #nothing: no element has this id"));
+    assert_eq!(error("form"), Some(r#"move takes a row id and its new index: move("row-id", to: 2)"#));
+}
+
+#[test]
+fn test_expressions_describe_supported_syntax_and_commands() {
+    let dir = document_cases(&[
+        ("r.loom", MOVABLE_ROWS),
+        ("r.test.loom", r#"test "document function" {
+    expect(count(visible(state("items"), "cat")) == 2)
+}
+test "unknown" {
+    expect(shownCount() == 3)
+}
+test "each op" {
+    expect(count(filter(state("items"), "missed")) == 2)
+}
+test "lambda" {
+    expect(count(where(state("items"), x => x.missed, true)) == 2)
+}
+test "where" {
+    expect(count(where(state("items"), "missed", true)) == 2)
+}
+test "drag" { drag("row-1") }
+"#),
+    ]);
+    let report = cli_tests(&dir, &["r.loom"]);
+    let cases = report.field("tests").as_list().unwrap();
+    let error = |name| cases.iter().find(|t| t.string("name") == Some(name)).unwrap().string("error");
+    assert_eq!(error("document function"), Some(r#"expectation failed: count(visible(state("items"), "cat")) == 2: count(visible(state("items"), "cat")) is 4, expected 2"#));
+    assert!(error("unknown").unwrap().starts_with("unknown function shownCount in a test: the document has no func shownCount. A test expression holds literals"));
+    assert!(error("each op").unwrap().starts_with(r#"8:18: filter takes a lambda (x => …), which a test expression cannot hold; count matching records with count(where(list, "field", value))"#));
+    assert!(error("lambda").unwrap().starts_with("11:40: a test expression cannot hold a lambda"));
+    assert_eq!(error("where"), None);
+    assert!(cases.iter().filter_map(|t| t.string("error")).all(|e| !e.contains("positional arguments")));
+    assert_eq!(error("drag"), Some("unknown test command drag; commands: scenario, set, tap, select, menu, type, focus, key, scroll, swipe, move, handle, advance, expect, expectEvent, expectCall"));
+}
