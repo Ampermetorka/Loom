@@ -142,7 +142,7 @@ extension ImageLayer {
     }
 }
 
-private final class PaintedText {
+final class PaintedText {
     let box: TextBox, key: TextRasterizer.Key
     private let palette: Int
     let streamed: StreamedText?
