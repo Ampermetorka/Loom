@@ -8131,6 +8131,48 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         assert!(crate::free(id));
     }
 
+    #[test]
+    fn a_dragged_text_lands_in_the_middle_of_another_field_and_a_limit_cuts_its_end() {
+        use loom_runtime::controls::{caret_places::{CaretPlaces, Letter}, keyboard::COMMAND, typing::Row};
+        for (limit, landed) in [("", "abc two def"), (".limit(9)", "abc two d")] {
+            let id = open(&format!(r#"
+                state note = "one two three"
+                state other = "abc def"
+                VStack(spacing: 0) {{
+                    TextField("Note", text: $note).frame(width: 200, height: 50)
+                    TextField("Other", text: $other){limit}.frame(width: 200, height: 50)
+                }}
+            "#));
+            type_field(id, Typed::Focus(Some(0), None));
+            type_field(id, Typed::Select([4, 8]));
+            {
+                let handle = find::<PageHandle>(id).unwrap();
+                let mut guard = handle.lock().unwrap();
+                let live = guard.as_mut().unwrap();
+                let area = Frame { x: 0., y: 0., width: 200., height: 50. };
+                let letters = [Letter { start: 4, end: 8, leading: 40., trailing: 80., rtl: false }];
+                let row = Row { units: 4..8, height: 50., places: CaretPlaces::new(&letters, false, false), ..Row::default() };
+                let press = Press { point: Point { x: 50., y: 25. }, clicks: 1, extends: false };
+                let field = live.page.typing().unwrap();
+                assert!(field.hold_selection(press, 5, &Rows { rows: vec![row], area }));
+                let point = Point { x: 40., y: 75. };
+                assert!(field.lift_text(point));
+                let surface = live.surface;
+                live.page.drop_field(point, 0, &field_rules(None), SYSTEM, surface, &mut live.metrics, |_, _| Some(4)).unwrap();
+            }
+            type_field(id, Typed::Drop { point: Point { x: 40., y: 75. }, offset: None, flags: 0 });
+            let check = |other: &str, selected: &str| crate::with_page_snapshot(id, |s| {
+                let edit = &s.layout.focused_field().unwrap().1.edit;
+                assert_eq!((edit.text(), edit.selected()), (other, selected), "{limit}");
+                assert_eq!(s.session.values().text(s.session.state()[0]).unwrap(), "one two three", "{limit}");
+            }).unwrap();
+            check(landed, "two ");
+            type_field(id, Typed::Key { code: 6, letter: Some("z"), flags: COMMAND });
+            check("abc def", "");
+            assert!(crate::free(id));
+        }
+    }
+
     fn ask_editor(id: u64, question: &str) -> Option<Vec<u8>> {
         let editor = super::super::queries::query(id, &[Input::Text("editing")])?;
         let [lease, field] = [&editor[..8], &editor[12..20]].map(|part| Input::Int(i64::from_le_bytes(part.try_into().unwrap())));
@@ -8274,6 +8316,25 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         }
         assert!(drop_text(id, "text", 0., 10.));
         assert_eq!(edited(id).unwrap().0, "textopen");
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn text_from_outside_fills_a_token_field_and_is_refused_by_allow() {
+        use loom_runtime::controls::keyboard::COMMAND;
+        install_field_host();
+        let id = open(&format!("state note = \"one two three\"\nVStack(spacing: 0) {{ TokenField(\"To\", text: $note, tokens: []).frame(width: 200, height: 40); Rect().frame(width: 200, height: 60) }}"));
+        let dropped = "big ";
+        assert!(drop_text(id, dropped, 40., 20.));
+        let whole = format!("one {dropped}two three");
+        assert_eq!(slot_text(id, 0), whole);
+        assert_eq!(edited(id), Some((whole, 4..4 + dropped.len())));
+        type_field(id, Typed::Key { code: 6, letter: Some("z"), flags: COMMAND });
+        assert_eq!(slot_text(id, 0), "one two three");
+        assert!(crate::free(id));
+        let id = open("state other = \"abc def\"\nVStack(spacing: 0) { TextField(\"Other\", text: $other).allow(\"[a-c]\").frame(width: 200, height: 40); Rect().frame(width: 200, height: 60) }");
+        assert!(!drop_text(id, "xyz", 40., 20.));
+        assert_eq!(slot_text(id, 0), "abc def");
         assert!(crate::free(id));
     }
 

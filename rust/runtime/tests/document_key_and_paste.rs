@@ -544,6 +544,35 @@ fn field_key_routes_text_search_and_key_entry_with_send_flag_pass_and_settle() {
 }
 
 #[test]
+fn a_passed_field_key_goes_on_to_on_key_and_then_to_the_field() {
+    let data = fixture("shortcuts_and_field_key");
+    let mut screen = Screen::open(&data);
+    let key = |name: &str| Typed::Key { code: code(name).unwrap(), letter: None, flags: 0 };
+    screen.focus_field("draft");
+
+    screen.type_input(key("home"));
+    assert_eq!(screen.list("fieldLog"), vec!["home:draft:keep:"]);
+    assert!(screen.list("keyLog").is_empty());
+    screen.type_input(Typed::Text("x"));
+    assert_eq!(screen.text("draft"), "abcx");
+
+    screen.type_input(Typed::Select([0, 0]));
+    screen.set("passField", Argument::Text("end"));
+    screen.type_input(key("end"));
+    assert_eq!(screen.list("fieldLog"), vec!["home:draft:keep:", "end:draft:keep:"]);
+    assert_eq!(screen.list("keyLog"), vec!["end::n"]);
+    screen.type_input(Typed::Text("y"));
+    assert_eq!(screen.text("draft"), "yabcx");
+
+    screen.set("passField", Argument::Text("return"));
+    screen.set("passKey", Argument::Text("return"));
+    screen.type_input(key("enter"));
+    assert_eq!(screen.list("fieldLog"), vec!["home:draft:keep:", "end:draft:keep:", "return:draft:send:"]);
+    assert_eq!(screen.list("keyLog"), vec!["end::n", "return::n"]);
+    assert_eq!(screen.number("submits"), 1.);
+}
+
+#[test]
 fn field_key_respects_ime_marked_text_and_repeats_and_skips_code_and_time_fields() {
     let data = fixture("shortcuts_and_field_key");
     let mut screen = Screen::open(&data);

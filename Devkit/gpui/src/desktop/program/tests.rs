@@ -6,6 +6,8 @@ mod text_menus;
 
 type Heard = Rc<RefCell<Vec<String>>>;
 
+mod switch;
+
 struct Told(Heard);
 
 fn shown(args: &[Input<'_>]) -> String {
