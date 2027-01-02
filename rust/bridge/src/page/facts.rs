@@ -7,7 +7,7 @@ use loom_runtime::{
     session::Session,
 };
 
-const WATCHES_CHANGES: u32 = 1 << 0;
+pub(super) const WATCHES_CHANGES: u32 = 1 << 0;
 const PAGES: u32 = 1 << 1;
 const DECLINES_FOCUS: u32 = 1 << 2;
 const LOADS_MORE: u32 = 1 << 3;

@@ -135,9 +135,14 @@ public final class LoomRustSession {
     #if DEBUG || LOOM_DIAGNOSTICS
     public private(set) var diagnostics = LoomDiagnostics.current
     #endif
-    public private(set) var hasPagers = false, declinesFocus = false, hasLoadMore = false, hasGeometryBindings = false
-    public private(set) var hasDragThresholds = false, hasBusy = false
-    package private(set) var hasTransitions = false
+    private var facts: UInt32 = 0
+    public var hasPagers: Bool { facts & UInt32(LOOM_FACT_PAGES) != 0 }
+    public var declinesFocus: Bool { facts & UInt32(LOOM_FACT_DECLINES_FOCUS) != 0 }
+    public var hasLoadMore: Bool { facts & UInt32(LOOM_FACT_LOADS_MORE) != 0 }
+    public var hasGeometryBindings: Bool { facts & UInt32(LOOM_FACT_BINDS_GEOMETRY) != 0 }
+    public var hasDragThresholds: Bool { facts & UInt32(LOOM_FACT_HAS_DRAG_THRESHOLDS) != 0 }
+    public var hasBusy: Bool { facts & UInt32(LOOM_FACT_BUSY) != 0 }
+    package var hasTransitions: Bool { facts & UInt32(LOOM_FACT_HAS_TRANSITIONS) != 0 }
     public private(set) var busyGeneration = 0
     public private(set) var changeCount = 0
     package private(set) var hierarchyGeneration = 0
@@ -355,7 +360,11 @@ public final class LoomRustSession {
     }
     public package(set) var stats = Stats()
     public private(set) var liveElements = 0
-    public private(set) var hoverHandlers = false, scrubHandlers = false, pressHandlers = false, pinchHandlers = false, scrollHandlers = false, lookHandlers = false
+    public var hoverHandlers: Bool { facts & UInt32(LOOM_FACT_HEARS_HOVER) != 0 }
+    public var pressHandlers: Bool { facts & UInt32(LOOM_FACT_HEARS_PRESS) != 0 }
+    public var pinchHandlers: Bool { facts & UInt32(LOOM_FACT_HEARS_PINCH) != 0 }
+    public var scrollHandlers: Bool { facts & UInt32(LOOM_FACT_HEARS_SCROLL) != 0 }
+    public var lookHandlers: Bool { facts & UInt32(LOOM_FACT_HEARS_LOOK) != 0 }
     public package(set) var dropTargets = false
 
     public struct Stats {
@@ -707,13 +716,8 @@ public final class LoomRustSession {
         dispatchAction(a, on: e, locals: e.locals + [.int(from), .int(to)])
     }
 
-    private var hasWatches = false
     private var projectsChanges = false
     private var collectingHeights = false
-
-    fileprivate func flushWatches() {
-        if projectsChanges, stateChanged { _ = accept([.string("projectChanges"), .list([])]) }
-    }
 
     private var stateChanged = false
     private(set) var treeRevision: UInt64?
@@ -774,7 +778,7 @@ public final class LoomRustSession {
     func show(_ list: Element, row: Int? = nil, including index: Int? = nil) {
         guard !isPreparingLazyRowResource, let id = list.scrollInstance else { return }
         if accept([.string("projectChanges"), .int(Int(truncatingIfNeeded: id)), row.map(Value.int) ?? .null, index.map(Value.int) ?? .null]) != nil {
-            projectsChanges = hasWatches
+            projectsChanges = facts & UInt32(LOOM_FACT_WATCHES_CHANGES) != 0
             readElements(projectingRows: true)
             retirePageRows(afterProjection: true)
         }
@@ -997,7 +1001,7 @@ public final class LoomRustSession {
     public func flush() -> UpdateResult {
         guard !isPreparingLazyRowResource else { return UpdateResult() }
         stats.flushes &+= 1
-        flushWatches()
+        if projectsChanges, stateChanged { _ = accept([.string("projectChanges"), .list([])]) }
         if stateChanged || needsTree {
             stateChanged = false
             readElements()
@@ -1102,7 +1106,7 @@ public final class LoomRustSession {
         default: return nil
         }
     }
-    package var dirty = true, changesFromRender = false, pendingScroll = false
+    package var dirty = true, pendingScroll = false
     private var chunks: [UInt8] = [], chunkShapes: [LoomShape] = [], rowsAhead: LoomRowsAhead?
     package static let initialSurface: Value = .list([.int(0), .int(0), .int(0), .int(1), .int(1), .int(0), .null, .int(0)])
 
@@ -1168,18 +1172,6 @@ public final class LoomRustSession {
         openHost(replacing: old?.handle)
     }
 
-    private func adopt(_ facts: UInt32) {
-        func has(_ bit: Int) -> Bool { facts & UInt32(bit) != 0 }
-        (hasWatches, hasPagers, declinesFocus) = (has(LOOM_FACT_WATCHES_CHANGES), has(LOOM_FACT_PAGES), has(LOOM_FACT_DECLINES_FOCUS))
-        (hasLoadMore, hasGeometryBindings) = (has(LOOM_FACT_LOADS_MORE), has(LOOM_FACT_BINDS_GEOMETRY))
-        (hasDragThresholds, hasBusy) = (has(LOOM_FACT_HAS_DRAG_THRESHOLDS), has(LOOM_FACT_BUSY))
-        hasTransitions = has(LOOM_FACT_HAS_TRANSITIONS)
-        guard opening != .borrowed else { return }
-        (hoverHandlers, scrubHandlers, pressHandlers) = (has(LOOM_FACT_HEARS_HOVER), has(LOOM_FACT_HEARS_SCRUB), has(LOOM_FACT_HEARS_PRESS))
-        (dropTargets, pinchHandlers) = (has(LOOM_FACT_TAKES_DROPS), has(LOOM_FACT_HEARS_PINCH))
-        (scrollHandlers, lookHandlers) = (has(LOOM_FACT_HEARS_SCROLL), has(LOOM_FACT_HEARS_LOOK))
-    }
-
     private static func streamedRows(_ value: Value) -> Int? {
         guard case let .list(items) = value, items.count >= 256 else { return nil }
         return items.count
@@ -1201,7 +1193,7 @@ public final class LoomRustSession {
             root = Element(node: document.root, kind: .spacer)
             return
         }
-        projectsChanges = opening != .direct && !platform && hasWatches && request([.string("projectChanges"), .list([])]) != nil
+        projectsChanges = opening == .hosted && facts & UInt32(LOOM_FACT_WATCHES_CHANGES) != 0
         releaseOpeningSlots()
         if opening == .direct { return }
         treeRevision = nil
@@ -1223,7 +1215,8 @@ public final class LoomRustSession {
             if runtime != nil, let count = Self.streamedRows(value) { return .list([.int(slot), .null, .int(count)]) }
             return .list([.int(slot), value])
         }
-        var mode: [Value] = [.bool(true), .string(drawsPins ? "drawsPins" : "rawInputs")]
+        let input = opening == .hosted ? (drawsPins ? "hostPins" : "hostInputs") : (drawsPins ? "drawsPins" : "rawInputs")
+        var mode: [Value] = [.bool(true), .string(input)]
         if text is LoomHostLinkMeasurer { mode.append(.string("drawsTexts")) }
         if rule != nil { mode.append(.string("rule")) }
         if let pageRules { mode += [.string("rules"), .string(pageRules)] }
@@ -1250,7 +1243,12 @@ public final class LoomRustSession {
         catch LoomPageFailure.elementLimit { failure = LoomPageFailure.elementLimit; runtime?.exceeded = "more than \(runtime?.maximumElements ?? LoomRuntimeLimits.elements) elements"; return false }
         catch LoomPageFailure.timeLimit { failure = LoomPageFailure.timeLimit; runtime?.exceeded = "evaluation ran longer than \(LoomRuntimeLimits.evaluationSeconds) s"; return false }
         catch { failure = error; return false }
-        adopt(answered.facts)
+        facts = answered.facts
+        if opening == .borrowed {
+            facts &= ~UInt32(LOOM_FACT_HEARS_HOVER | LOOM_FACT_HEARS_PRESS | LOOM_FACT_HEARS_PINCH | LOOM_FACT_HEARS_SCROLL | LOOM_FACT_HEARS_LOOK)
+        } else {
+            dropTargets = facts & UInt32(LOOM_FACT_TAKES_DROPS) != 0
+        }
         if defaultAwaitTimeout != LoomRuntimeLimits.defaultAwaitTimeout, !setAwaitTimeout(defaultAwaitTimeout) { return false }
         return runtime == nil && rule == nil || deliver([.int(2), .int(0)]) != nil
     }
@@ -1717,7 +1715,7 @@ public final class LoomRustSession {
                 }
             }
         }
-        if !changed.isEmpty { dirty = true; changesFromRender = command.first == .string("render") }
+        if !changed.isEmpty { dirty = true }
         let pageID = actions.isEmpty ? nil : handle?.id
         schedule(deadline)
         runtime?.pageChanged(changed, animation: Double(ms) / 1000, previous: previous)

@@ -5420,6 +5420,29 @@ fn a_record_write_reports_only_changed_fields_and_falls_back_for_new_keys() {
 }
 
 #[test]
+fn projected_host_writes_start_with_the_opening_packet() {
+    extern "C" fn noop(_: u64, _: u32, _: u64, _: usize) {}
+    let document = motion_tests::test_document(r#"
+        state n = 1
+        state log = []
+        Rect().onChange(of: n) { log.append([oldValue, newValue]) }
+    "#);
+    for mode in ["hostInputs", "hostPins"] {
+        let config = commands(&[list(&[]), vec![7, 0, 0, 0, 0], vec![0], vec![2], text(mode)]);
+        let opened = open_hosted(Some(&document), 2, Some(&config), host::Asker::new(0, noop));
+        assert_eq!(opened.state, crate::DONE);
+        let page = opened.id;
+        for n in [2, 3] {
+            ask(page, &[text("send"), int(1), list(&[int(0), int(0), int(n)])]).unwrap();
+        }
+        assert_eq!(ask(page, &[text("read"), int(1)]).unwrap(), list(&[]));
+        ask(page, &[text("projectChanges"), list(&[])]).unwrap();
+        assert_eq!(ask(page, &[text("read"), int(1)]).unwrap(), list(&[list(&[int(1), int(3)])]));
+        assert!(crate::free(page));
+    }
+}
+
+#[test]
 fn projected_host_writes_compare_the_first_and_last_values_once() {
     let page = motion_tests::test_page(r#"
         state name = "first"

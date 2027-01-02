@@ -1902,11 +1902,13 @@ pub(crate) fn open_with_facts(
                     [mode @ .., Input::Text("drawsTexts")] => (mode, true),
                     _ => (mode, false),
                 };
+                let projects = matches!(mode, [Input::Bool(true), Input::Text("hostInputs" | "hostPins")]);
                 let (deferred, lookup, draws_pins, host_animates) = match mode {
                     [] => (false, false, false, false),
                     [Input::Bool(true)] => (true, false, false, false),
                     [Input::Bool(deferred), Input::Text("rawInputs" | "translations")] => (*deferred, true, false, false),
-                    [Input::Bool(true), Input::Text("drawsPins")] => (true, true, true, true),
+                    [Input::Bool(true), Input::Text("hostInputs")] => (true, true, false, false),
+                    [Input::Bool(true), Input::Text("drawsPins" | "hostPins")] => (true, true, true, true),
                     [Input::Text("drawsPins")] => (false, true, true, false),
                     [Input::Text("drawsPins"), Input::Bool(animates)] => (false, true, true, *animates),
                     _ => return None,
@@ -2014,7 +2016,7 @@ pub(crate) fn open_with_facts(
                             if let Some(supplied) = live.supplied_slots.get_mut(slot.0 as usize) { *supplied = true; }
                         }
                     }
-                    (live, previous, swiped, replaced)
+                    (live, previous, swiped, replaced, projects)
                 }))
             });
             match opened {
@@ -2039,7 +2041,7 @@ pub(crate) fn open_with_facts(
                 Some(Ok((live, ..))) if live.metrics.missing => {
                     refuse("a text or a picture was not measured".into())
                 }
-                Some(Ok((mut live, previous, swiped, replaced))) => {
+                Some(Ok((mut live, previous, swiped, replaced, projects))) => {
                     if let Some(replaced) = replaced {
                         let mut replaced = replaced.try_lock().ok()?;
                         let replaced = replaced.as_mut().filter(|page| page.page.session().trust() == access)?;
@@ -2058,7 +2060,11 @@ pub(crate) fn open_with_facts(
                     {
                         live.take_swiped_rows(previous);
                     }
-                    facts.set(facts::of(live.page.session()));
+                    let flags = facts::of(live.page.session());
+                    if projects && flags & facts::WATCHES_CHANGES != 0 {
+                        live.page.project_changes(Vec::new(), None).ok()?;
+                    }
+                    facts.set(flags);
                     Some(Mutex::new(Some(live)))
                 }
             }
