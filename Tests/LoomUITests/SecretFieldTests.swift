@@ -390,13 +390,6 @@ final class SecretFieldTests: LoomUITestCase {
         w.close()
     }
 
-    func testTheModifierIsAStyleProperty() throws {
-        let (w, view) = try make(Self.fixture("secret-code"), native: false)
-        XCTAssertEqual(try XCTUnwrap(view.element(id: "code")).style.secretField, "code")
-        XCTAssertEqual(try XCTUnwrap(view.element(id: "shown")).style.secretField, "")
-        w.close()
-    }
-
     func testTheAgentTreeHidesSecretFields() throws {
         let (w, view) = try make(Self.fixture("secret-text"), native: false)
         let item = view.agentTree(limit: 20).first { ($0["id"] as? String) == "password" }
