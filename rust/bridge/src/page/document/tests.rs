@@ -100,18 +100,22 @@ fn every_counted_modifier_has_the_answer_of_a_walk_over_the_nodes() {
         "Rect().pointerTransform() Text(\"c\") Image(\"d\").speed(2) }"
     ))
     .nodes;
-    let facts: [(u32, &[PropKey]); 5] = [
-        (ANIMATES, &[Animation, ColorAnimation, Keyframes, MatchedGeometry]),
-        (MATCHES_GEOMETRY, &[MatchedGeometry]),
-        (TIMED, &[Speed, TimeOffset, BeginTime]),
-        (CUBE, &[Cube]),
-        (TILTS, &[PointerTransform]),
+    let rows = compiled(ROWS);
+    let facts: [(u32, usize, &[PropKey]); 5] = [
+        (ANIMATES, 2, &[Animation, ColorAnimation, Keyframes, MatchedGeometry]),
+        (MATCHES_GEOMETRY, 1, &[MatchedGeometry]),
+        (TIMED, 1, &[Speed, TimeOffset, BeginTime]),
+        (CUBE, 1, &[Cube]),
+        (TILTS, 1, &[PointerTransform]),
     ];
-    for (fact, keys) in facts {
+    for (fact, count, keys) in facts {
         let expected: Vec<i32> = (0..nodes.len() as i32)
             .filter(|&at| keys.iter().any(|&key| nodes[at as usize].prop(key).is_some()))
             .collect();
-        assert_eq!(using(&nodes, fact), expected, "{keys:?}");
+        let actual = using(&nodes, fact);
+        assert_eq!(actual.len(), count, "{keys:?}");
+        assert_eq!(actual, expected, "{keys:?}");
+        assert!(using(&rows.nodes, fact).is_empty(), "{keys:?}");
     }
 }
 
@@ -227,7 +231,18 @@ fn tooltip_answers_match_a_walk() {
         found
     };
     let source = compiled(HANDLED);
-    assert_walked(&source.nodes, source.root);
+    let tooltips = assert_walked(&source.nodes, source.root).tooltips;
+    assert!(tooltips.contains(&(source.root as usize)));
+    assert!(tooltips.len() < source.nodes.len());
+    let bytes = source.encoded().unwrap();
+    let decoded = decode(&bytes, DecodeProfile::Bundled).unwrap();
+    let flags = super::node_facts::nodes(&decoded);
+    let restored: BTreeSet<_> = (0..flags.len())
+        .filter(|&at| flags[at] & super::node_facts::HOLDS_TOOLTIP != 0)
+        .collect();
+    assert_eq!(restored, tooltips);
+    let rows = compiled(ROWS);
+    assert!(answers(&rows.nodes, rows.root).tooltips.is_empty());
     let mut edited = source.nodes;
     for node in &mut edited {
         node.props
