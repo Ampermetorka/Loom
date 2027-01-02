@@ -657,6 +657,25 @@ mod tests {
     }
 
     #[test]
+    fn a_moderators_open_menu_follows_the_reactor_even_when_names_match() {
+        let reactor = |source| RowText { source, ..row("Alex", "", ENABLED | SUBMENU, 0) };
+        let names = "AlexAlexAlexAlex";
+        let stack = open(&[reactor(1), reactor(2)], names);
+        assert_eq!(press(stack, "down", "", false).selected, 0);
+        let child = Event { level: 1, opening: Opening { parent: 0, ..Opening::default() }, ..of(ROWS) };
+        send(stack, child, &[row("Profile", "", ENABLED, 0)], "ProfileProfile");
+        for (sources, expected) in [([1, 2], 0), ([2, 1], 1), ([2, 1], 1), ([1, 2], 0)] {
+            let update = send(stack, of(ROWS), &sources.map(reactor), names);
+            assert_eq!((update.dismiss, update.child_parent), (-1, expected));
+            assert_eq!(send(stack, of(STATE), &[], "").selected, expected);
+        }
+        let gone = send(stack, of(ROWS), &[reactor(2)], "AlexAlex");
+        assert_eq!(gone.dismiss, 1);
+        assert_eq!(press(stack, "return", "", false).action, TAKEN);
+        assert!(crate::free(stack));
+    }
+
+    #[test]
     fn a_pick_on_a_level_that_closed_is_ignored() {
         let stack = two();
         let pick = send(stack, Event { level: 1, row: 0, mouse: true, ..of(ACTIVATE) }, &[], "");
