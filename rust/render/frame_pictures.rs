@@ -292,15 +292,6 @@ pub fn loom_frames_opened(key: c_slice::Ref<'_, u8>, width: u32, height: u32, fr
 }
 
 #[ffi_export]
-pub fn loom_frames_open_failed(key: c_slice::Ref<'_, u8>) {
-    let watching = STORE.with_borrow_mut(|store| {
-        store.open_failed(text(&key));
-        store.watching(text(&key))
-    });
-    answered(&watching, false);
-}
-
-#[ffi_export]
 pub fn loom_frames_deliver(ask: LoomFrameAsk, row_bytes: u32, bytes: c_slice::Ref<'_, u8>) -> bool {
     if ask.kind == 4 {
         if row_bytes % 4 != 0 || !still::replace_outline(ask.image, row_bytes / 4, &bytes) { return false; }
@@ -334,16 +325,6 @@ pub fn loom_frames_deliver(ask: LoomFrameAsk, row_bytes: u32, bytes: c_slice::Re
     });
     if !retained { answered(&watching, accepted); }
     accepted
-}
-
-#[ffi_export]
-pub fn loom_frames_failed(request: u64) {
-    let watching = STORE.with_borrow_mut(|store| {
-        let watching = store.awaiting(request);
-        store.frames_failed(request);
-        watching
-    });
-    answered(&watching, false);
 }
 
 #[cfg(test)]

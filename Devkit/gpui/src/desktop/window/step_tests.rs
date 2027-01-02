@@ -3095,8 +3095,8 @@ fn a_cold_loop_takes_its_first_picture_on_the_next_turn_and_ignores_retired_answ
     never_key(SPINS.get().unwrap().0, false);
     drop(stand);
     loom_host_drawing();
-    loom_frames_failed(ask.request);
-    loom_frames_open_failed(b"retired".as_slice().into());
+    assert!(!loom_frames_deliver(ask, 0, [].as_slice().into()));
+    loom_frames_opened(b"retired".as_slice().into(), 0, 0, 0, 0, false);
     assert!(!loom_frames_deliver(ask, ask.width * 4, pixels.as_slice().into()));
     assert!(!PENDING.with_borrow(|p| p.redraw || p.updates || p.inline));
 }
@@ -3687,7 +3687,7 @@ fn a_page_hears_that_the_rest_of_its_playing_picture_failed() {
             let failed = (1..=60).find(|&tick| {
                 play_tick(stand, 10.002 + f64::from(tick) / 90.);
                 let ask = media::frame_pictures::loom_frames_take_ask(key.as_mut_slice().into());
-                if ask.kind == 2 { media::frame_pictures::loom_frames_failed(ask.request); }
+                if ask.kind == 2 { assert!(!media::frame_pictures::loom_frames_deliver(ask, 0, [].as_slice().into())); }
                 ask.kind == 2
             }).expect("the window asks for more pictures");
             stand.cx.update_window(stand.window, |_, window, cx| settle(window, cx)).unwrap();

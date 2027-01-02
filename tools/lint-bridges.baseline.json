@@ -40,8 +40,6 @@
     "loom_field_text_runs",
     "loom_field_unit",
     "loom_frames_deliver",
-    "loom_frames_failed",
-    "loom_frames_open_failed",
     "loom_frames_opened",
     "loom_frames_take_ask",
     "loom_gltf_read",
