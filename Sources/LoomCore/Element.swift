@@ -60,7 +60,7 @@ final class ScrollState {
     var pagerOffset: CGFloat = 0, pagerShown: Int = -1, pagerKeep: Int = -1
     var stickyNodes: [Int32] = []
     var sectionRows: [Int]? = nil
-    var grid: GridGeometry?
+    var gridColumns = 0
     var sticksToBottom = true
     var contentLead: CGFloat = 0
     var elastic = false
@@ -165,7 +165,10 @@ public final class Element {
     }
     var stickyNodes: [Int32] { get { scroll?.stickyNodes ?? [] } set { scrollState.stickyNodes = newValue } }
     public internal(set) var sectionRows: [Int]? { get { scroll?.readFacts(); return scroll?.sectionRows } set { if newValue != nil || scroll != nil { scrollState.sectionRows = newValue } } }
-    public internal(set) var gridGeometry: GridGeometry? { get { scroll?.grid } set { if newValue != nil || scroll != nil { scrollState.grid = newValue } } }
+    var gridColumns: Int {
+        get { scroll?.gridColumns ?? 0 }
+        set { if newValue != 0 || scroll != nil { scrollState.gridColumns = newValue } }
+    }
     package var totalHeight: CGFloat { get { scroll?.totalHeight ?? 0 } set { scrollState.totalHeight = newValue } }
     var revealed: String? { get { scroll?.revealed } set { scrollState.revealed = newValue } }
     public func takeRevealAnimation() -> CGFloat? {

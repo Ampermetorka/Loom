@@ -1096,7 +1096,7 @@ public final class LoomRustSession {
         if !lazyForEaches.elementsEqual(lists, by: { $0 === $1 }) { lazyListGeneration &+= 1 }
         lazyForEaches = lists
         for list in lists {
-            if layout, !projectingRows, list.isLazyGrid, let id = list.scrollInstance, old[id] != nil,
+            if layout, !projectingRows, list.gridColumns > 0, let id = list.scrollInstance, old[id] != nil,
                let scroll = sequence(first: list, next: { $0.layoutParent }).first(where: { $0.kind.isScroll }) {
                 _ = handle?.observe([.string("gridEdit"), .int(Int(truncatingIfNeeded: id)), .double(scroll.scrollOffset.y)])
             }

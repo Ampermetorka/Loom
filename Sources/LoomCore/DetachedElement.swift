@@ -116,11 +116,8 @@ extension Element {
         }
         if flags & 64 != 0 {
             guard let columns = reader.count() else { return false }
-            if columns > 0 {
-                guard let cell = reader.double(), let gap = reader.double(), let rowGap = reader.double(),
-                      let width = reader.double(), let height = reader.double() else { return false }
-                gridGeometry = GridGeometry(columns: columns, cellWidth: cell, spacing: gap, rowSpacing: rowGap, width: width, cellHeight: height)
-            } else { gridGeometry = nil }
+            if columns > 0, reader.slice(5 * 8) == nil { return false }
+            gridColumns = columns
             guard let total = reader.double(),
                   let count = reader.count(), var positions = reader.slice(8 * count), var heights = reader.slice(8 * count),
                   let headers: [Int] = reader.items(minimum: 4, { $0.count() }) else { return false }
