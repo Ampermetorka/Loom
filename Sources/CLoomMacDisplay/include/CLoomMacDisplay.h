@@ -35,6 +35,7 @@ typedef struct {
 } LoomMacMorphCurve;
 // Builds a morph of a text inside its container: the groups of leaving, moving and entering layers, their blur, the
 // reveal of a height that changes from revealFrom, and every layer of the plan with its animations.
+CALayer *_Nullable LoomMacPlayStream(CALayer *layer, CALayer *mask, CGImageRef _Nullable old, LoomTextMorphEdit plan);
 void LoomMacPlayMorph(CALayer *container, const LoomTextMorphLayer *layers, LoomTextMorphPlan plan, CGFloat revealFrom,
                       CGImageRef _Nullable oldLetters, CGImageRef _Nullable newLetters, CGImageRef _Nullable oldText, CGImageRef _Nullable newText,
                       NSArray *fills, LoomMacMorphCurve curve);

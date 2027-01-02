@@ -87,35 +87,17 @@ public struct LoomRowMotionPolicy {
         row.inner = captured?.inner.isEmpty == false
         row.viewport = viewport
         row.visible = visible
-        let answer = loom_layer_tracks(nil, 0, LoomLayerSurface(), nil, 0, &row, entryDirectives, clippingDirectives, &parts, parts.count)
+        let answer = loom_layer_tracks(nil, 0, LoomLayerSurface(), nil, 0, &row, entryDirectives, clippingDirectives, &parts, parts.count, nil, LoomRowEvent())
         precondition(answer.state == LOOM_BRIDGE_DONE)
         return row
     }
 }
 
-package struct LoomRowKeepMargin {
-    private var current: (original: CGFloat, raised: CGFloat)?
-    private var generation = 0
-
-    package init() {}
-
-    package mutating func raise(_ keep: CGFloat, to height: CGFloat) -> CGFloat? {
-        generation &+= 1
-        guard keep < height else { return nil }
-        let original = current.flatMap { $0.raised == keep ? $0.original : nil } ?? keep
-        current = (original, height)
-        return height
-    }
-
-    package mutating func scheduleRestore() -> Int? {
-        guard current != nil else { return nil }
-        generation &+= 1
-        return generation
-    }
-
-    package mutating func finish(_ restore: Int, keep: CGFloat?) -> CGFloat? {
-        guard restore == generation, let current else { return nil }
-        self.current = nil
-        return keep == current.raised ? current.original : nil
+package extension LoomRowBatch {
+    mutating func update(_ kind: UInt8, keep: CGFloat = 0, height: CGFloat = 0, token: UInt64 = 0, motion: Bool = false,
+                         fading: Bool = false, rescaling: Bool = false, present: Bool = false, fadeOut: Bool = false) {
+        let event = LoomRowEvent(keep: keep, height: height, token: token, kind: kind, motion: motion, fading: fading, rescaling: rescaling, present: present, fadeOut: fadeOut)
+        let reply = loom_layer_tracks(nil, 0, LoomLayerSurface(), nil, 0, nil, nil, nil, nil, 0, &self, event)
+        precondition(reply.state == LOOM_BRIDGE_DONE)
     }
 }

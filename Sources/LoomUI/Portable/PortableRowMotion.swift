@@ -10,7 +10,7 @@ public final class LoomRowMotion {
     public typealias Policy = LoomRowMotionPolicy
 
     public var policy: Policy
-    private var depth = 0
+    private var batch = LoomRowBatch()
     private var captured: [AnyHashable: LoomRowCapture] = [:]
     private var ghosts: [AnyHashable: (drawn: AnyObject?, hosted: SimpleLayer?)] = [:]
     private var fading: [AnyHashable: SimpleLayer] = [:]
@@ -19,11 +19,11 @@ public final class LoomRowMotion {
 
     public init(policy: Policy) { self.policy = policy }
 
-    public var isActive: Bool { depth > 0 }
+    public var isActive: Bool { batch.depth > 0 }
 
     public func begin(view: (any LoomPageView)?, removing: Set<AnyHashable> = [], reshaping: Set<AnyHashable> = [], rows: () -> [AnyHashable: Element]) {
-        depth += 1
-        guard depth == 1 else { return }
+        batch.update(LoomBeginRows)
+        guard batch.capture else { return }
         forget()
         guard let view = view as? LoomView, view.window != nil else { return }
         LoomHostMotion.timeline.advance(to: LoomHostMotion.now())
@@ -39,15 +39,17 @@ public final class LoomRowMotion {
 
     public func end(_ motion: LoomRowMotionPlan, view: (any LoomPageView)?, rows: () -> [AnyHashable: Element]) {
         pending.merge(motion)
-        depth -= 1
-        guard depth == 0 else { return }
+        batch.update(LoomEndRows, motion: !pending.isEmpty, fading: !fading.isEmpty || LoomHostMotion.now() < drawnGhostUntil)
+        guard batch.finish else { return }
         defer { forget() }
-        let motion = pending, hasFading = !fading.isEmpty || LoomHostMotion.now() < drawnGhostUntil
-        guard LoomRowMotionRuntimePlan.shouldRunEnd(hasMotion: !motion.isEmpty, hasFading: hasFading, rescaling: false), let view = view as? LoomView, view.window != nil else { return }
-        let rows = rows().filter { !LoomRowMotionRuntimePlan.isRowLifted($0.value, isLifted: view.isLifted) }, surface = view.surface
-        surface.removeGhosts(Set(rows.keys))
-        for id in rows.keys { fading.removeValue(forKey: id)?.removeFromSuperlayer() }
-        guard !motion.isEmpty else { return }
+        guard batch.animate || batch.clear, let view = view as? LoomView, view.window != nil else { return }
+        let motion = pending, surface = view.surface
+        let rows = rows().filter { !LoomRowMotionRuntimePlan.isRowLifted($0.value, isLifted: view.isLifted) }
+        if batch.clear {
+            surface.removeGhosts(Set(rows.keys))
+            for id in rows.keys { fading.removeValue(forKey: id)?.removeFromSuperlayer() }
+            guard batch.animate else { return }
+        }
         let held = motion.anchor.flatMap { anchor in rows[anchor].flatMap { row in captured[anchor]?.heldShift(to: view.rect(of: row), drawnBy: row.needsLayer ? nil : view.drawnParts(of: row), settled: view.rect) } } ?? 0
         var slides: [(part: Element, offset: CGPoint)] = []
         var parts: [LoomRowPart] = []
@@ -91,8 +93,9 @@ public final class LoomRowMotion {
         for (part, offset) in slides where !moving.contains(ObjectIdentifier(part)) {
             surface.moveRow(part, by: offset, fades: false, from: nil, duration: policy.duration, curve: policy.preset)
         }
-        for id in motion.fadeOut where rows[id] == nil {
-            guard let ghost = ghosts[id], let frame = captured[id]?.frame else { continue }
+        for (id, ghost) in ghosts {
+            batch.update(LoomFadeGhost, present: rows[id] != nil, fadeOut: motion.fadeOut.contains(id))
+            guard batch.ghost, let frame = captured[id]?.frame else { continue }
             if let drawn = ghost.drawn {
                 drawnGhostUntil = max(drawnGhostUntil, LoomHostMotion.now() + policy.duration)
                 surface.fade(drawn, as: id, in: frame, duration: policy.duration)

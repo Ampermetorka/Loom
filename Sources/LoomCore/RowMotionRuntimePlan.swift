@@ -22,8 +22,4 @@ public enum LoomRowMotionRuntimePlan {
     public static func shouldCaptureDrawnLayer(isLayerless: Bool, isFirst: Bool) -> Bool {
         isLayerless || !isFirst
     }
-
-    public static func shouldRunEnd(hasMotion: Bool, hasFading: Bool, rescaling: Bool) -> Bool {
-        (hasMotion || hasFading) && !rescaling
-    }
 }

@@ -7,6 +7,7 @@ final class TextMorph {
     static let maxGlyphs = 600, maxBands = 160
 
     let container: CALayer
+    fileprivate var suffix: CALayer?
     let target: UInt64
     let size: CGSize
     let total: Double
@@ -70,7 +71,7 @@ final class TextMorph {
         }
     }
 
-    private init(container: CALayer, target: UInt64, size: CGSize, total: Double, counts: Counts, drawn: Drawn? = nil) {
+    fileprivate init(container: CALayer, target: UInt64, size: CGSize, total: Double, counts: Counts, drawn: Drawn? = nil) {
         self.container = container
         self.target = target
         self.size = size
@@ -218,7 +219,7 @@ final class TextMorph {
     func run(in layer: CALayer, _ done: @escaping () -> Void) {
         container.opacity = 0
         container.masksToBounds = true
-        layer.addSublayer(container)
+        if layer.mask !== container { layer.addSublayer(container) }
         let clock = CABasicAnimation("opacity", from: 1, to: 1, seconds: total)
         container.add(clock, forKey: "morph.clock")
         guard SnapshotReplay.time == nil else { return SnapshotReplay.queue.schedule(after: total, done) }
@@ -228,6 +229,7 @@ final class TextMorph {
     func finish() {
         guard !ended else { return }
         ended = true
+        suffix?.removeFromSuperlayer()
         container.retireFromSuperlayer()
     }
 }
@@ -239,23 +241,36 @@ final class LoomMorphingText: LoomInlineEmoji {
     private weak var layer: CALayer?
     private(set) var morph: TextMorph?
 
-    func show(_ side: TextMorph.Side, in layer: CALayer, scale: CGFloat, space: CGColorSpace, curve: LoomCurve?, morphs: Bool, slides: Bool, plain: Bool) {
+    func show(_ side: TextMorph.Side, in layer: CALayer, scale: CGFloat, space: CGColorSpace, curve: LoomCurve?, morphs: Bool, prefix: Int, slides: Bool, plain: Bool) {
         let old = shown, place = layer.presentation()?.position ?? shown?.position ?? layer.position
         self.layer = layer
         shown = (side, layer.position)
-        guard let old, morphs else { return end() }
+        guard let old else { return end() }
         let changed = old.side.box.string != side.box.string
         guard changed || morph != nil else { return }
+        let edge = prefix >= 0 ? layer.mask?.sublayers?.first : nil
+        let shownEdge: CGFloat = edge?.presentation()?.bounds.width ?? edge?.bounds.width ?? CGFloat.nan
+        let caret = prefix > 0 ? side.box.lines.first?.caret(at: prefix).primary : nil
         let request = LoomTextMorphRequest(x: place.x, y: place.y, width: old.side.bounds.width, height: old.side.bounds.height,
                                            to_x: layer.position.x, to_y: layer.position.y, to_width: side.bounds.width, to_height: side.bounds.height,
                                            changed: changed, same_target: morph?.target == side.box.serial && morph?.size == side.bounds.size,
-                                           slides: slides, plain: plain, empty: isEmpty, uncovered: covers.isEmpty, reduced: changed && TextLayer.reducesMotion(), attached: layer.superlayer != nil)
+                                           slides: slides, plain: plain, empty: isEmpty, uncovered: covers.isEmpty, reduced: changed && TextLayer.reducesMotion(), attached: layer.superlayer != nil,
+                                           morphs: morphs, stream: prefix >= 0, caret: caret ?? 0, shown: shownEdge,
+                                           suffix: prefix < old.side.box.string.length)
         let plan = loom_text_morph_edit(nil, 0, nil, 0, LoomTextMorphSize(), request)
         if plan.keep, let morph { return rest(layer, morph) }
+        if plan.cancel { layer.removeAnimation(forKey: kCATransition) }
         let drawn = morph?.drawn
         end()
         let build = plan.build ? TextMorph.Build(old: old.side, new: side, shift: CGPoint(x: plan.x, y: plan.y), scale: scale, space: space, curve: curve) : nil
-        guard let next = build?.letters(drawn) ?? build?.window() ?? build?.bands() else {
+        let next: TextMorph
+        if plan.stream {
+            next = TextMorph(container: LetterLayer(), target: side.box.serial, size: side.bounds.size, total: plan.delay + plan.duration,
+                             counts: .init(moved: 0, removed: 0, inserted: 0, lines: 0))
+            next.suffix = LoomMacPlayStream(layer, next.container, plan.leave > 0 ? old.side.image(scale: scale, space: space) : nil, plan)
+        } else if let build, let letters = build.letters(drawn) ?? build.window() ?? build.bands() {
+            next = letters
+        } else {
             if plan.fallback, let swap = LoomContentTransition.text("textMorph", from: old.side.box.string as String, to: side.box.string as String, reducesMotion: request.reduced) {
                 layer.add(CATransition(swap), forKey: kCATransition)
             }
@@ -269,6 +284,7 @@ final class LoomMorphingText: LoomInlineEmoji {
     }
 
     private func rest(_ layer: CALayer, _ morph: TextMorph) {
+        guard layer.mask !== morph.container else { return }
         guard let left = LoomFrameCommit.timeLeft(on: morph.container, keys: ["morph.clock"]) ?? (layer.animation(forKey: Self.restKey) == nil ? morph.total : nil) else { return }
         if layer.animation(forKey: Self.restKey) == nil {
             layer.add(CABasicAnimation("contents", from: Self.clear, to: Self.clear, seconds: left), forKey: Self.restKey)
@@ -282,6 +298,7 @@ final class LoomMorphingText: LoomInlineEmoji {
         guard let morph else { return }
         self.morph = nil
         LoomLayerTransaction.still {
+            if layer?.mask === morph.container { layer?.mask = nil }
             morph.finish()
             layer?.removeAnimation(forKey: Self.restKey)
             layer?.sublayers?.forEach { $0.removeAnimation(forKey: Self.restKey) }

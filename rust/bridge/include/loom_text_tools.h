@@ -182,12 +182,15 @@ typedef struct { size_t width, height; double scale, outset_x, outset_y; } LoomT
 typedef struct { size_t old_units, new_units, old_lines, new_lines; bool keeps_lines; } LoomTextMorphSize;
 typedef struct {
     double x, y, width, height, to_x, to_y, to_width, to_height;
-    bool changed, same_target, slides, plain, empty, uncovered, reduced, attached;
+    bool changed, same_target, slides, plain, empty, uncovered, reduced, attached, morphs, stream;
+    double caret, shown;
+    bool suffix;
 } LoomTextMorphRequest;
 typedef struct {
     LoomTextWindow redrawn, lines;
     double x, y;
-    bool whole, windowed, needs_old, keep, build, fallback;
+    bool whole, windowed, needs_old, keep, build, fallback, cancel, stream;
+    double start, end, edge, delay, duration, leave, show, x1, y1, x2, y2;
 } LoomTextMorphEdit;
 typedef struct { size_t unit, line; double x, y, width, height; int64_t style; } LoomTextMorphLetter;
 typedef struct { double x, y, scale, opacity; } LoomTextMorphPose;

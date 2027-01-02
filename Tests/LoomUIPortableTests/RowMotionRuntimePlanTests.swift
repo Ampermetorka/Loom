@@ -11,10 +11,6 @@ final class RowMotionRuntimePlanTests: XCTestCase {
         XCTAssertTrue(LoomRowMotionRuntimePlan.shouldCaptureDrawnLayer(isLayerless: true, isFirst: true))
         XCTAssertFalse(LoomRowMotionRuntimePlan.shouldCaptureDrawnLayer(isLayerless: false, isFirst: true))
         XCTAssertTrue(LoomRowMotionRuntimePlan.shouldCaptureDrawnLayer(isLayerless: false, isFirst: false))
-        XCTAssertTrue(LoomRowMotionRuntimePlan.shouldRunEnd(hasMotion: true, hasFading: false, rescaling: false))
-        XCTAssertTrue(LoomRowMotionRuntimePlan.shouldRunEnd(hasMotion: false, hasFading: true, rescaling: false))
-        XCTAssertFalse(LoomRowMotionRuntimePlan.shouldRunEnd(hasMotion: true, hasFading: true, rescaling: true))
-        XCTAssertFalse(LoomRowMotionRuntimePlan.shouldRunEnd(hasMotion: false, hasFading: false, rescaling: false))
         XCTAssertEqual(LoomRowMotionRuntimePlan.liftedAncestorLimit, 6)
         let chain = (0..<8).map { Element(node: Int32($0), kind: .vstack) }
         for index in 1..<chain.count { chain[index].parent = chain[index - 1] }

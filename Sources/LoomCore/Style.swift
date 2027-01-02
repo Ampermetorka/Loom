@@ -788,7 +788,7 @@ struct RareLayout: StylePart {
         case .contentTransition:
             let name = v.text, fx = own(\.fx)
             fx.v.contentTransition = name
-            fx.v.textTransitionFlags = name.isEmpty ? 1 : name == "textMorph" ? 3 : 0
+            fx.v.textTransitionFlags = name == "textMorph" ? 3 : name.isEmpty || name == "stream" || name == "pushNumeric" ? 1 : 0
         case .placeholderLines: self.placeholderLines = Style.count(key, v)
         case .rich: self.rich = v
         case .glassGroup: self.glassGroup = v == .null || v == .bool(false) ? -1 : max(Style.finite(v) ?? 0, 0)

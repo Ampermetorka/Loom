@@ -35,6 +35,16 @@ pub(crate) struct LoomTextMorphEdit {
     keep: bool,
     build: bool,
     fallback: bool,
+    cancel: bool,
+    stream: bool,
+    start: f64,
+    end: f64,
+    edge: f64,
+    delay: f64,
+    duration: f64,
+    leave: f64,
+    show: f64,
+    reveal: [f64; 4],
 }
 
 #[repr(C)]
@@ -50,6 +60,11 @@ pub(crate) struct LoomTextMorphRequest {
     uncovered: bool,
     reduced: bool,
     attached: bool,
+    morphs: bool,
+    stream: bool,
+    caret: f64,
+    shown: f64,
+    suffix: bool,
 }
 
 impl LoomTextMorphRequest {
@@ -57,6 +72,29 @@ impl LoomTextMorphRequest {
         let clear = self.plain && self.empty && self.uncovered;
         if !self.changed {
             return LoomTextMorphEdit { keep: clear && self.same_target, ..Default::default() };
+        }
+        if !self.morphs {
+            use loom_motion::text_stream::{advance, TextStreamPlan, EDGE_WIDTH, FADE_OUT, FADE_IN, REVEAL};
+            if !self.stream || self.reduced || !clear || !self.attached {
+                return LoomTextMorphEdit { cancel: self.reduced, ..Default::default() };
+            }
+            let width = self.target[2];
+            let shown = self.shown.is_finite().then_some(self.shown);
+            let prefix = advance(0., self.caret, width);
+            let plan = TextStreamPlan::new(width, 0., prefix, shown);
+            return LoomTextMorphEdit {
+                stream: true,
+                cancel: true,
+                start: plan.start,
+                end: plan.end,
+                edge: EDGE_WIDTH,
+                delay: plan.wait,
+                duration: plan.duration,
+                leave: if shown.is_none() && self.suffix { FADE_OUT } else { 0. },
+                show: if shown.is_none() { FADE_IN } else { 0. },
+                reveal: REVEAL,
+                ..Default::default()
+            };
         }
         let visible = |rect: [f64; 4]| rect[2] > 0. && rect[3] > 0.;
         LoomTextMorphEdit {
@@ -559,10 +597,26 @@ mod tests {
     }
 
     #[test]
+    fn an_interrupted_stream_uses_the_visible_edge_and_retires_the_suffix() {
+        let request = LoomTextMorphRequest {
+            target: [0., 0., 300., 20.], changed: true, plain: true, empty: true, uncovered: true, attached: true,
+            stream: true, caret: 65., suffix: true, shown: f64::NAN, ..Default::default()
+        };
+        let first = request.plan();
+        assert!(first.stream && first.cancel);
+        assert_eq!((first.start, first.leave), (65., 0.12));
+        assert!(first.show > 0. && first.delay > 0.);
+        let next = LoomTextMorphRequest { shown: 25., ..request }.plan();
+        assert_eq!((next.start, next.leave, next.show, next.delay), (25., 0., 0., 0.));
+        let reduced = LoomTextMorphRequest { reduced: true, ..request }.plan();
+        assert!(reduced.cancel && !reduced.stream);
+    }
+
+    #[test]
     fn interrupted_text_keeps_only_the_same_uncovered_target() {
         let request = LoomTextMorphRequest {
             source: [4., 5., 30., 20.], target: [0., 0., 30., 20.], same_target: true,
-            plain: true, empty: true, uncovered: true, attached: true, ..Default::default()
+            plain: true, empty: true, uncovered: true, attached: true, morphs: true, ..Default::default()
         };
         assert!(request.plan().keep);
         assert!(!LoomTextMorphRequest { same_target: false, ..request }.plan().keep);

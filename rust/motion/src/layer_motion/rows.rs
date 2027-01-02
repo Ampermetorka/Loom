@@ -223,3 +223,164 @@ mod tests {
         }
     }
 }
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct RowBatch {
+    pub depth: usize,
+    pub generation: u64,
+    pub original: f64,
+    pub raised: f64,
+    pub margin: f64,
+    pub restores: bool,
+    pub capture: bool,
+    pub finish: bool,
+    pub animate: bool,
+    pub clear: bool,
+    pub ghost: bool,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct RowEvent {
+    pub keep: f64,
+    pub height: f64,
+    pub token: u64,
+    pub kind: u8,
+    pub motion: bool,
+    pub fading: bool,
+    pub rescaling: bool,
+    pub present: bool,
+    pub fade_out: bool,
+}
+
+impl RowBatch {
+    pub fn update(&mut self, event: RowEvent) {
+        let RowEvent { kind, keep, height, token, motion, fading, rescaling, present, fade_out } = event;
+        self.margin = f64::NAN;
+        match kind {
+            1 => {
+                self.depth += 1;
+                self.capture = self.depth == 1 && !rescaling;
+            }
+            2 => {
+                self.generation = self.generation.wrapping_add(1);
+                if keep < height {
+                    if !self.restores || self.raised != keep {
+                        self.original = keep;
+                    }
+                    self.restores = true;
+                    self.raised = height;
+                    self.margin = height;
+                }
+            }
+            3 => {
+                self.finish = self.depth == 1;
+                self.depth = self.depth.saturating_sub(1);
+                self.animate = self.finish && motion && !rescaling;
+                self.clear = self.finish && fading && !rescaling;
+                if self.finish && self.restores {
+                    self.generation = self.generation.wrapping_add(1);
+                }
+            }
+            4 if self.restores && token == self.generation => {
+                self.restores = false;
+                if self.raised == keep { self.margin = self.original; }
+            }
+            5 => self.ghost = self.animate && fade_out && !present,
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod batch_tests {
+    use super::*;
+
+    impl RowBatch {
+        fn raise(&mut self, keep: f64, height: f64) -> Option<f64> {
+            self.update(RowEvent { kind: 1, ..Default::default() });
+            self.update(RowEvent { kind: 2, keep, height, ..Default::default() });
+            self.margin.is_finite().then_some(self.margin)
+        }
+
+        fn schedule(&mut self) -> Option<u64> {
+            self.update(RowEvent { kind: 3, ..Default::default() });
+            self.restores.then_some(self.generation)
+        }
+
+        fn restore(&mut self, token: u64, keep: f64) -> Option<f64> {
+            self.update(RowEvent { kind: 4, token, keep, ..Default::default() });
+            self.margin.is_finite().then_some(self.margin)
+        }
+    }
+
+    #[test]
+    fn the_keep_margin_is_raised_once_and_restored_by_the_last_motion() {
+        let mut batch = RowBatch::default();
+        assert_eq!(batch.raise(200., 200.), None);
+        assert_eq!(batch.schedule(), None);
+        assert_eq!(batch.raise(50., 200.), Some(200.));
+        let first = batch.schedule().unwrap();
+        assert_eq!(batch.raise(200., 300.), Some(300.));
+        let second = batch.schedule().unwrap();
+        assert_eq!(batch.restore(first, 300.), None);
+        assert_eq!(batch.restore(second, 300.), Some(50.));
+        assert!(!batch.restores);
+        assert_eq!(batch.raise(50., 200.), Some(200.));
+        let token = batch.schedule().unwrap();
+        assert_eq!(batch.restore(token, 80.), None);
+        assert!(!batch.restores);
+    }
+
+    #[test]
+    fn a_keep_margin_the_host_sets_during_a_motion_is_kept() {
+        let mut batch = RowBatch::default();
+        assert_eq!(batch.raise(50., 200.), Some(200.));
+        batch.schedule();
+        assert_eq!(batch.raise(80., 200.), Some(200.));
+        let token = batch.schedule().unwrap();
+        assert_eq!(batch.restore(token, 200.), Some(80.));
+    }
+
+    #[test]
+    fn a_margin_raised_again_while_a_restore_waits_still_comes_down() {
+        let mut batch = RowBatch::default();
+        assert_eq!(batch.raise(50., 200.), Some(200.));
+        let first = batch.schedule().unwrap();
+        assert_eq!(batch.raise(200., 300.), Some(300.));
+        assert_eq!(batch.restore(first, 300.), None);
+        let last = batch.schedule().unwrap();
+        assert_eq!(batch.restore(last, 300.), Some(50.));
+    }
+
+    #[test]
+    fn only_the_outer_change_plays_and_a_returning_row_never_leaves_a_ghost() {
+        let mut batch = RowBatch::default();
+        let begin = RowEvent { kind: 1, ..Default::default() };
+        let finish = RowEvent { kind: 3, motion: true, fading: true, ..Default::default() };
+        batch.update(begin);
+        assert!(batch.capture);
+        batch.update(begin);
+        assert!(!batch.capture);
+        batch.update(finish);
+        assert!(!batch.finish && !batch.animate && !batch.clear);
+        batch.update(finish);
+        assert!(batch.finish && batch.animate && batch.clear);
+        for (present, fade_out, ghost) in [(true, true, false), (false, false, false), (false, true, true)] {
+            batch.update(RowEvent { kind: 5, present, fade_out, ..Default::default() });
+            assert_eq!(batch.ghost, ghost);
+        }
+    }
+
+    #[test]
+    fn motion_and_cleanup_are_suppressed_while_rescaling() {
+        for (motion, fading, rescaling, run) in [(true, false, false, true), (false, true, false, true),
+            (true, true, true, false), (false, false, false, false)] {
+            let mut batch = RowBatch::default();
+            batch.update(RowEvent { kind: 1, rescaling, ..Default::default() });
+            batch.update(RowEvent { kind: 3, motion, fading, rescaling, ..Default::default() });
+            assert_eq!(batch.animate || batch.clear, run);
+        }
+    }
+}

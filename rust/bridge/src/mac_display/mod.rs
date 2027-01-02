@@ -918,6 +918,7 @@ const ANIMATED_TEXT: u32 = 1 << 11;
 const FIXED_LETTERS: u32 = 1 << 16;
 const FIXED_DIGITS: u32 = 1 << 17;
 const SLIDING_TEXT: u32 = 1 << 18;
+const STREAM_TEXT: u32 = 1 << 20;
 const SMOOTHED_TEXT: u32 = 1 << 19;
 const TEXT_EDITS: u32 = 12;
 const LIFT_ROOT: u64 = u64::MAX - 130;
@@ -3070,7 +3071,9 @@ impl Presenter {
                                     style.args[2..5].copy_from_slice(&[-1., shown, shown]);
                                 }
                             }
-                            let changes_text = last(149) != Value::Null;
+                            let transition = last(149);
+                            let changes_text = transition != Value::Null;
+                            if direct && changes_text && name(transition) == "stream" { style.flags |= STREAM_TEXT; }
                             if changes_text && node.name.is_empty() {
                                 style.frame[3] = 0.;
                             }
@@ -4064,6 +4067,14 @@ pub(crate) fn present_raised(handle: u64, page: u64, scale: f64, raises: bool, c
             pending_images = true;
         }
         if n.style.kind == 9 && n.style.flags & ANIMATED_TEXT == 0 && let Some(prior) = before.filter(|o| o.style.kind == 9) {
+            if n.style.flags & STREAM_TEXT != 0 && n.name != prior.name && n.style.radii[3] > 0. {
+                use loom_motion::text_stream::{is_numeric_update, shared_prefix};
+                if !is_numeric_update(&prior.name, &n.name) {
+                    let prefix = shared_prefix(&prior.name, &n.name);
+                    n.style.radii[1] = (1 + n.name[..prefix].encode_utf16().count()) as f64;
+                    n.style.radii[3] = 0.;
+                }
+            }
             let edits = (prior.style.flags >> TEXT_EDITS) & 3;
             n.style.flags |= (edits + u32::from(n.name != prior.name)).min(2) << TEXT_EDITS;
         }

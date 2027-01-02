@@ -1311,6 +1311,50 @@ static void morphReveal(CALayer *container, CGFloat from, const LoomMacMorphCurv
     container.mask = reveal;
 }
 
+CALayer *LoomMacPlayStream(CALayer *layer, CALayer *mask, CGImageRef old, LoomTextMorphEdit plan) {
+    CAMediaTimingFunction *ease = [CAMediaTimingFunction functionWithControlPoints:plan.x1 :plan.y1 :plan.x2 :plan.y2];
+    mask.frame = layer.bounds;
+    CGFloat height = mask.bounds.size.height;
+    CALayer *solid = [LoomLetterLayer layer];
+    solid.anchorPoint = CGPointZero;
+    solid.bounds = CGRectMake(0, 0, plan.end, height);
+    solid.backgroundColor = CGColorGetConstantColor(kCGColorBlack);
+    [mask addSublayer:solid];
+    CABasicAnimation *grow = [CABasicAnimation animationWithKeyPath:@"bounds.size.width"];
+    grow.fromValue = @(plan.start);
+    grow.toValue = @(plan.end);
+    grow.duration = plan.duration;
+    grow.timingFunction = ease;
+    grow.beginTime = [layer convertTime:CACurrentMediaTime() fromLayer:nil] + plan.delay;
+    grow.fillMode = kCAFillModeBackwards;
+    [solid addAnimation:grow forKey:@"loom.stream.grow"];
+    CAGradientLayer *edge = [CAGradientLayer layer];
+    edge.anchorPoint = CGPointZero;
+    edge.bounds = CGRectMake(0, 0, plan.edge, height);
+    edge.position = CGPointMake(plan.end, 0);
+    edge.colors = @[(__bridge id)CGColorGetConstantColor(kCGColorBlack), (__bridge id)CGColorGetConstantColor(kCGColorClear)];
+    edge.startPoint = CGPointMake(0, 0.5);
+    edge.endPoint = CGPointMake(1, 0.5);
+    [mask addSublayer:edge];
+    grow.keyPath = @"position.x";
+    [edge addAnimation:grow forKey:@"loom.stream.move"];
+    if (plan.show > 0) [edge addAnimation:morphTween(@"opacity", @0, @1, plan.show, plan.delay, [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear]) forKey:@"loom.stream.show"];
+    layer.mask = mask;
+    if (!old) return nil;
+    CALayer *suffix = [LoomLetterLayer layer];
+    suffix.name = @"loom.stream.outgoing";
+    suffix.frame = layer.frame;
+    suffix.contents = (__bridge id)old;
+    suffix.contentsScale = layer.contentsScale;
+    suffix.mask = [LoomLetterLayer layer];
+    suffix.mask.frame = CGRectMake(plan.start, 0, MAX(0, layer.bounds.size.width - plan.start), height);
+    suffix.mask.backgroundColor = CGColorGetConstantColor(kCGColorBlack);
+    suffix.opacity = 0;
+    [layer.superlayer insertSublayer:suffix above:layer];
+    [suffix addAnimation:morphTween(@"opacity", @1, @0, plan.leave, 0, [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut]) forKey:@"loom.stream.leave"];
+    return suffix;
+}
+
 void LoomMacPlayMorph(CALayer *container, const LoomTextMorphLayer *layers, LoomTextMorphPlan plan, CGFloat revealFrom,
                       CGImageRef oldLetters, CGImageRef newLetters, CGImageRef oldText, CGImageRef newText,
                       NSArray *fills, LoomMacMorphCurve curve) {
@@ -2344,7 +2388,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                     BOOL paint = (label || resource == LoomMacResourcePicture) && (s->flags & 128);
                     uint64_t group = s->kind == LoomMacResourceGlass ? (uint64_t)s->radii[3] : 0;
                     CALayer *host = group ? getLayer(display->_prepared, group) ?: getLayer(display->_layers, group).sublayers.firstObject : nil;
-                    uint32_t flags = label ? ((s->flags >> 8) & 1) | ((s->flags >> 10) & 30) | ((s->flags >> 13) & 32) : group ? (uint32_t)s->radii[0] : 0;
+                    uint32_t flags = label ? ((s->flags >> 8) & 1) | ((s->flags >> 10) & 30) | ((s->flags >> 13) & 32) | ((s->flags & (1 << 20)) ? (uint32_t)s->radii[1] << 6 : 0) : group ? (uint32_t)s->radii[0] : 0;
                     prepared = display.resourceLayer(resource,identity,instance,name ?: @"",frame,paint,flags,host,s->args[0],s->args[1]);
                     if ((surface || label) && !prepared) return false;
                     if (paint && prepared) {

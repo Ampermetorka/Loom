@@ -26,8 +26,22 @@ typedef struct {
     uint8_t fade;
 } LoomRowPart;
 static const uint8_t LoomRowSlide = 1, LoomRowDrawn = 2, LoomRowNative = 3, LoomRowEnter = 4;
+typedef struct {
+    size_t depth;
+    uint64_t generation;
+    double original, raised, margin;
+    bool restores, capture, finish, animate, clear, ghost;
+} LoomRowBatch;
+typedef struct {
+    double keep, height;
+    uint64_t token;
+    uint8_t kind;
+    bool motion, fading, rescaling, present, fadeOut;
+} LoomRowEvent;
+static const uint8_t LoomBeginRows = 1, LoomRaiseMargin = 2, LoomEndRows = 3, LoomRestoreMargin = 4, LoomFadeGhost = 5;
 LoomBridgeAnswer loom_layer_tracks(const uint8_t *_Nullable record, size_t count, LoomLayerSurface surface, uint8_t *_Nullable out, size_t capacity,
-                                   LoomRowTrack *_Nullable row, const intptr_t *_Nullable entries, const bool *_Nullable clipping, LoomRowPart *_Nullable parts, size_t length);
+                                   LoomRowTrack *_Nullable row, const intptr_t *_Nullable entries, const bool *_Nullable clipping, LoomRowPart *_Nullable parts, size_t length,
+                                   LoomRowBatch *_Nullable batch, LoomRowEvent event);
 LoomBridgeAnswer loom_host_keyframes(const uint8_t *_Nonnull input, size_t count, uint8_t *_Nonnull out, size_t capacity);
 LoomParsedCurve loom_curve_value(const uint8_t *_Nonnull data, size_t length);
 LoomParsedCurve loom_curve_continue(LoomParsedCurve curve, double distance, double remaining, double next);

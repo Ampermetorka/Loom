@@ -318,7 +318,7 @@ public final class LoomRowMotion {
     package static let fadeKey = LoomRowMotionRuntimePlan.fadeKey
 
     public var policy: Policy
-    public var isActive: Bool { depth > 0 }
+    public var isActive: Bool { batch.depth > 0 }
 
     public struct Target {
         public let layers: [CALayer]
@@ -330,12 +330,11 @@ public final class LoomRowMotion {
         package var followSlide: ((CABasicAnimation) -> Void)?
     }
 
-    private var depth = 0
+    private var batch = LoomRowBatch()
     private var captured: [AnyHashable: LoomRowCapture] = [:]
     private var ghosts: [AnyHashable: (image: CGImage, frame: CGRect)] = [:]
     private var fading: [AnyHashable: CALayer] = [:]
     private var pending = LoomRowMotionPlan(), began = 0.0
-    private var keepMargin = LoomRowKeepMargin()
     public var scheduleRestore: (TimeInterval, @escaping () -> Void) -> Void = { delay, work in
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
@@ -343,13 +342,14 @@ public final class LoomRowMotion {
     public init(policy: Policy) { self.policy = policy }
 
     public func begin<Host: LoomRowMotionHost>(view: Host?, removing: Set<AnyHashable> = [], reshaping: Set<AnyHashable> = [], targets: (Host, CALayer) -> [AnyHashable: Target]) {
-        depth += 1
-        guard depth == 1, let view, !view.isRescaling, let root = view.layer else { return }
+        batch.update(LoomBeginRows, rescaling: view?.isRescaling == true)
+        guard batch.capture, let view, let root = view.layer else { return }
         let targets = targets(view, root)
         guard !targets.isEmpty else { return }
         began = CACurrentMediaTime()
         let margins = view.renderMargins
-        if let raised = keepMargin.raise(margins.keep, to: view.bounds.height) { view.renderMargins = (margins.create, raised) }
+        batch.update(LoomRaiseMargin, keep: margins.keep, height: view.bounds.height)
+        if batch.margin.isFinite { view.renderMargins = (margins.create, batch.margin) }
         func frames(of layers: [CALayer], including include: (CALayer) -> Bool = { _ in true }) -> [ObjectIdentifier: CGRect] {
             layers.reduce(into: [:]) { if include($1) { $0[ObjectIdentifier($1)] = Self.frame(of: $1, presented: true, in: root) } }
         }
@@ -371,8 +371,8 @@ public final class LoomRowMotion {
 
     public func end<Host: LoomRowMotionHost>(_ motion: LoomRowMotionPlan, view: Host?, targets: (Host, CALayer) -> [AnyHashable: Target]) {
         pending.merge(motion)
-        depth -= 1
-        guard depth == 0 else { return }
+        batch.update(LoomEndRows, motion: !pending.isEmpty, fading: !fading.isEmpty, rescaling: view?.isRescaling == true)
+        guard batch.finish else { return }
         defer {
             if let view { restoreKeepMargin(in: view) }
             captured.removeAll(keepingCapacity: true)
@@ -380,11 +380,11 @@ public final class LoomRowMotion {
             pending = LoomRowMotionPlan()
         }
         let motion = pending
-        guard LoomRowMotionRuntimePlan.shouldRunEnd(hasMotion: !motion.isEmpty, hasFading: !fading.isEmpty, rescaling: view?.isRescaling == true), let view, let root = view.layer else { return }
+        guard batch.animate || batch.clear, let view, let root = view.layer else { return }
         let targets = targets(view, root)
-        if !fading.isEmpty {
+        if batch.clear {
             for id in targets.keys { fading.removeValue(forKey: id)?.removeFromSuperlayer() }
-            guard !motion.isEmpty else { return }
+            guard batch.animate else { return }
         }
         let down = LoomRowMotionRuntimePlan.verticalDirection(isFlipped: view.isFlipped)
         let held = motion.anchor.flatMap { anchor in
@@ -449,7 +449,9 @@ public final class LoomRowMotion {
                 target.followSlide?(Self.slide(from: CGPoint(x: 0, y: step.follow), duration: policy.duration, timing: policy.timing))
             }
         }
-        for (id, ghost) in ghosts where motion.fadeOut.contains(id) && targets[id] == nil {
+        for (id, ghost) in ghosts {
+            batch.update(LoomFadeGhost, present: targets[id] != nil, fadeOut: motion.fadeOut.contains(id))
+            guard batch.ghost else { continue }
             let layer = CALayer()
             layer.contents = ghost.image
             layer.contentsGravity = .resize
@@ -505,10 +507,11 @@ public final class LoomRowMotion {
     }
 
     private func restoreKeepMargin(in view: some LoomRowMotionHost) {
-        guard let restore = keepMargin.scheduleRestore() else { return }
-        scheduleRestore(policy.duration) { [weak self, weak view] in
-            guard let self, let keep = self.keepMargin.finish(restore, keep: view?.renderMargins.keep), let view else { return }
-            view.renderMargins = (view.renderMargins.create, keep)
+        guard batch.restores else { return }
+        scheduleRestore(policy.duration) { [weak self, weak view, token = batch.generation] in
+            guard let self else { return }
+            self.batch.update(LoomRestoreMargin, keep: view?.renderMargins.keep ?? .nan, token: token)
+            if let view, self.batch.margin.isFinite { view.renderMargins = (view.renderMargins.create, self.batch.margin) }
         }
     }
 
