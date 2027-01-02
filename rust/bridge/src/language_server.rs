@@ -133,17 +133,6 @@ mod files;
 #[cfg(feature = "language-server")]
 use loom_tools::files;
 
-fn screens(root: &str) -> String {
-    use loom_compiler::{Record, Value, json};
-    let screens = files::screens(std::path::Path::new(root), true);
-    let mut text = String::new();
-    let names = screens.iter().filter(|(_, path)| {
-        path.strip_prefix(root).is_ok_and(|relative| relative.components().count() == 6)
-    }).map(|(id, path)| (id.as_str().into(), Value::string(&path.to_string_lossy())));
-    json::write_value(&Value::Record(Record::from_pairs(names)), &mut text);
-    text
-}
-
 fn inspect_query(request: &loom_compiler::Value) -> Result<String, String> {
     use loom_compiler::{Value, json, language::Fields};
     let rows = request.field("rows").as_list().ok_or("missing rows")?;
@@ -259,9 +248,6 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
                         if request.string("operation") == Some("recording") {
                             return Some(recordings::call(&request));
                         }
-                        if request.string("operation") == Some("screens") {
-                            return Some(Ok(screens(request.string("root")?)));
-                        }
                         if request.string("operation") == Some("budget") {
                             return Some(budgets::call(&request));
                         }
@@ -285,9 +271,6 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
                         if let Some(result) = runs::call(&request, &questions) {
                             return Some(result);
                         }
-                        #[cfg(feature = "language-server")]
-                        return Some(hosted::call(&request));
-                        #[cfg(not(feature = "language-server"))]
                         None
                     })
                     .ok()?;
@@ -306,116 +289,6 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
         reply.extend_from_slice(body.as_bytes());
         Some(reply)
     })
-}
-
-#[cfg(feature = "language-server")]
-mod hosted {
-    use super::runs::{environment, field};
-    use loom_compiler::{Trust, Value, command};
-    use loom_tools::protocol::{Fields, encode, object};
-    use std::path::Path;
-
-    fn words(request: &Value, key: &str) -> Result<Vec<String>, String> {
-        request
-            .field(key)
-            .as_list()
-            .ok_or_else(|| format!("missing {key}"))?
-            .iter()
-            .map(|v| {
-                v.as_str()
-                    .map(String::from)
-                    .ok_or_else(|| format!("invalid {key}"))
-            })
-            .collect()
-    }
-
-    pub(super) fn call(request: &Value) -> Result<String, String> {
-        let directory = || field(request, "directory").map(Path::new);
-        match field(request, "operation")? {
-            "arguments" => {
-                use loom_tools::arguments::Arguments;
-                let args = words(request, "arguments")?;
-                let command = field(request, "command")?;
-                let program = field(request, "program")?;
-                let (parsed, _) = Arguments::for_host(command, &args, program, false)?;
-                let list =
-                    |items: Vec<&str>| Value::list(items.into_iter().map(Value::string).collect());
-                let trust = match parsed.trust()? {
-                    Trust::Untrusted => 0,
-                    Trust::User => 1,
-                    Trust::App => 2,
-                };
-                let values = loom_compiler::Record::from_pairs(
-                    parsed
-                        .values
-                        .into_iter()
-                        .map(|(key, value)| (key.into(), Value::string(value))),
-                );
-                Ok(encode(&object([
-                    ("positionals", list(parsed.words)),
-                    ("trust", Value::Int(trust)),
-                    ("values", Value::Record(values)),
-                    ("libraries", list(parsed.libraries)),
-                ])))
-            }
-            "compile" => {
-                let args = words(request, "arguments")?;
-                let (input, options) = args.split_first().ok_or("missing input")?;
-                let env = environment(request)?;
-                let profile =
-                    command::host_profile(env.libraries, env.prelude, env.modules.into_iter());
-                let out = command::compile_document(
-                    &profile,
-                    directory()?,
-                    input,
-                    options,
-                    std::iter::empty(),
-                    loom_tools::driver::validate_bundled,
-                )
-                .map_err(|e| e.to_string())?;
-                Ok(encode(&object([
-                    ("exitCode", Value::Int(out.status.into())),
-                    ("stdout", Value::string(&out.stdout)),
-                    ("stderr", Value::string(&out.stderr)),
-                ])))
-            }
-            "usage" => Ok(loom_tools::arguments::help(
-                field(request, "command")?,
-                &words(request, "flags")?,
-                request.field("developer").is_truthy(),
-            )),
-            "launch" => Ok(loom_tools::arguments::launch(
-                &words(request, "arguments")?,
-                directory()?,
-                field(request, "command")?,
-                &words(request, "flags")?,
-            ).unwrap_or_else(|| "null".to_owned())),
-            _ => Err("unknown tool operation".into()),
-        }
-    }
-
-    #[test]
-    fn arguments_return_the_checked_trust_level() {
-        use loom_compiler::json;
-        let parse = |args: &[&str]| {
-            let request = object([
-                ("operation", Value::string("arguments")),
-                ("command", Value::string("tree")),
-                ("program", Value::string("loom")),
-                ("arguments", Value::list(args.iter().map(|s| Value::string(s)).collect())),
-            ]);
-            call(&request).map(|reply| json::read(reply.as_bytes(), 32, 4, true).unwrap())
-        };
-        assert_eq!(parse(&["card"]).unwrap().integer("trust"), Some(2));
-        for (level, name) in ["untrusted", "user", "app"].into_iter().enumerate() {
-            let reply = parse(&["card", "--trust", name]).unwrap();
-            assert_eq!(reply.integer("trust"), Some(level as i64));
-        }
-        assert_eq!(
-            parse(&["card", "--trust", "unknown"]).unwrap_err(),
-            "--trust takes untrusted, user or app"
-        );
-    }
 }
 
 fn read_bytes_reply(request: &loom_compiler::Value) -> Vec<u8> {

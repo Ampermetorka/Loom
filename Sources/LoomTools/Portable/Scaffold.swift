@@ -45,12 +45,4 @@ package enum LoomToolRequest {
         }
         return request
     }
-
-    static func usage(_ command: String, _ flags: [String], developer: Bool) -> String {
-        do {
-            return String(decoding: try run("usage", ["command": command, "flags": flags, "developer": developer]), as: UTF8.self)
-        } catch {
-            return String(describing: error)
-        }
-    }
 }

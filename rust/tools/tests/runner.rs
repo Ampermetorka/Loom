@@ -3413,50 +3413,6 @@ fn desktop_recipes_run_through_the_headless_commands() {
     }
 }
 
-fn host_response(root: &std::path::Path, args: &[&str]) -> loom_tools::Value {
-    let arguments = std::iter::once("loomc")
-        .chain(args.iter().copied())
-        .map(str::to_owned)
-        .collect::<Vec<_>>();
-    let output = loom_tools::arguments::launch(&arguments, root, "loomc", &[]).unwrap();
-    json::parse(&output).unwrap()
-}
-
-#[test]
-fn host_redirects_commands_and_names_the_remaining_desktop_options() {
-    let dir = support::Folder::new();
-    for name in [
-        "test", "tree", "validate", "run", "profile", "budget", "record", "shot", "query",
-        "previews", "task", "bench", "new", "check", "contract-test", "graph", "diff", "find", "ast", "docs",
-    ] {
-        let reply = host_response(&dir, &[name, "screen.loom"]);
-        let expected = match name {
-            "shot" | "query" | "previews" => format!(
-                "loomc {name} is only in the macOS loomc. On Linux and Windows use LoomDesktop --{name} from Devkit/desktop\n"
-            ),
-            "task" | "bench" => format!("loomc {name} is only in the macOS loomc\n"),
-            _ => format!("Use the Rust compiler for this command: loomc {name}\n"),
-        };
-        assert_eq!(reply.integer("exitCode"), Some(2), "{name}");
-        assert_eq!(reply.string("stderr"), Some(expected.as_str()));
-        assert_eq!(reply.string("stdout"), Some(""));
-    }
-}
-
-#[test]
-fn host_redirect_is_one_json_object_on_stdout() {
-    let dir = support::Folder::new();
-    let reply = host_response(&dir, &["test", "screen.loom", "--json"]);
-    assert_eq!(reply.integer("exitCode"), Some(2));
-    assert_eq!(reply.string("stderr"), Some(""));
-    let report = json::parse(reply.string("stdout").unwrap()).unwrap();
-    assert_eq!(report.field("ok"), &loom_tools::Value::Bool(false));
-    assert_eq!(
-        report.string("error"),
-        Some("Use the Rust compiler for this command: loomc test")
-    );
-}
-
 #[test]
 fn editor_panels_open_with_their_initial_bindings() {
     let fixtures =

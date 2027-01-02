@@ -30,21 +30,11 @@ public final class LoomDeveloperTools {
         return try testReport(fields, source: screenSource, registry: registry, trust: trust, prelude: nil, context: nil)
     }
 
-    @_spi(LoomDesktop) public func fixtureRegistry(for screen: URL) throws -> LoomLibraries {
-        try LoomPortableCheck.fixtureRegistry(for: screen, base: registry)
-    }
-
     public static let standaloneTheme = LoomThemeVocabulary(colors: Array(LoomTheme.light.colors.keys) + Array(LoomTheme.dark.colors.keys),
                                                              fonts: Array(LoomTheme.light.fontSizes.keys) + Array(LoomTheme.dark.fontSizes.keys))
 
     var themeVocabulary: LoomThemeVocabulary? {
         themes.isEmpty && profile.name == LoomHostProfile.engine.name ? Self.standaloneTheme : nil
-    }
-
-    static func themeVocabulary(root: URL?, profile: LoomHostProfile) -> LoomThemeVocabulary? {
-        guard profile.name == LoomHostProfile.engine.name else { return nil }
-        let themes = root.flatMap { root in profile.tooling.themeDirectory.map { LoomTheme.importThemes(from: root.appendingPathComponent($0)) } } ?? []
-        return themes.isEmpty ? Self.standaloneTheme : nil
     }
 
     func compile(_ file: URL, source: String? = nil, registry: LoomLibraries? = nil, localizationReferences: (([(key: String, line: Int)]) -> Void)? = nil,
@@ -75,13 +65,12 @@ final class LoomDeveloperSession {
     let view: LoomView
     private(set) var prepareMs = 0.0
     let test: LoomTestState
-    var onEvent: ((String, [Value]) -> Void)?
     private let onFrame: ((LoomView) -> Void)?
 
     init(_ document: Document, context: LoomUIContext, registry: LoomLibraries, scenario: LoomScenario,
          diagnostics: LoomDiagnostics?, recordCalls: Bool, trust: LoomTrust = .app, frame overrideFrame: CGRect? = nil,
          trace: ((LoomView) throws -> Void)? = nil,
-         onFrame: ((LoomView) -> Void)? = nil, willOpen: () -> Void = {}) throws {
+         onFrame: ((LoomView) -> Void)? = nil) throws {
         let start = ProcessInfo.processInfo.systemUptime
         self.onFrame = onFrame
         var context = context
@@ -94,15 +83,11 @@ final class LoomDeveloperSession {
             LoomView(document: document, context: context, initialState: scenario.state, frame: frame,
                      trust: trust, startsSources: false, rendersInitially: false)
         }
-        willOpen()
         view = diagnostics.map { $0.withRecording(make) } ?? make()
         view.userInterfaceLayoutDirection = scenario.direction == "rtl" ? .rightToLeft : .leftToRight
         view.shapesOffMain = false
         view.routesKeys = true
-        view.onEmit = { [weak self] name, args in
-            self?.test.record(name, args)
-            self?.onEvent?(name, args)
-        }
+        view.onEmit = { [weak self] name, args in self?.test.record(name, args) }
         test.installClocks(on: view.runtime)
         try trace?(view)
         view.runtime.activateSources()
