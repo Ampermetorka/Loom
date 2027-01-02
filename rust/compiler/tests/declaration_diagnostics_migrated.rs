@@ -147,6 +147,44 @@ state pair: Pair = ["ann": 1, "bob": 2]
 }
 
 #[test]
+fn typed_dictionary_spread_and_merge_check_keys() {
+    let source = |value: &str| {
+        format!(
+            "state scores: [int: int] = [:]\nstate other: [int: int] = [:]\non add() {{ scores = {value} }}\nText(\"\")"
+        )
+    };
+    for value in [
+        r#"[...scores, "bob": 2]"#,
+        r#"["bob": 2, ...scores]"#,
+        r#"mergeRecord(scores, ["bob": 2])"#,
+    ] {
+        assert_eq!(diagnostic(&source(value)).message, "expected int, got string", "{value}");
+    }
+    assert_eq!(
+        diagnostic(r#"state scores: [int: int] = mergeRecord(["a": 1], ["b": 2])
+Text("")"#)
+        .message,
+        "expected int, got string"
+    );
+    assert_eq!(
+        diagnostic(
+            "enum Key { a, b }\nstate scores: [Key: int] = [:]\non add() { scores = [...scores, \"a\": 1] }\nText(\"\")"
+        )
+        .message,
+        "expected Key, got string"
+    );
+    assert_eq!(
+        diagnostic(
+            "type Pair { ann: int, bob: int }\nstate pair: Pair = [\"ann\": 1, \"bob\": 2]\nstate scores: [int: int] = [:]\non add() { scores = [...pair, \"cat\": 3] }\nText(\"\")"
+        )
+        .message,
+        "expected [int: int], got Pair"
+    );
+    assert!(compiled(&source("mergeRecord(scores, other)")).is_ok());
+    assert!(compiled(&source("mergeRecord(scores, [:])")).is_ok());
+}
+
+#[test]
 fn a_rejected_name_is_reported_at_the_name() {
     let many = (0..17).map(|i| format!("p{i}")).collect::<Vec<_>>().join(", ");
     for (source, line, column, message) in [

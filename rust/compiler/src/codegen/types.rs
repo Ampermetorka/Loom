@@ -360,7 +360,8 @@ impl Codegen<'_> {
                 let elements = [element.as_ref(), element.unwrapped()];
                 for argument in arguments {
                     if let Ast::Record(fields) = argument {
-                        for (_, value) in fields {
+                        for (field_name, value) in fields {
+                            self.require_type(&Ast::Literal(Value::string(field_name)), key, scope, loc, depth + 1)?;
                             self.require_type(value, element, scope, loc, depth + 1)?;
                         }
                         continue;
@@ -369,7 +370,8 @@ impl Codegen<'_> {
                     let base = actual.unwrapped();
                     let matches = if let Some(TypeShape::Record(fields)) = self.declaration(base) {
                         self.charge(fields.len());
-                        fields.values().all(|field| elements.iter().any(|ty| self.compatible(field, ty)))
+                        self.compatible(&named("string"), key)
+                            && fields.values().all(|field| elements.iter().any(|ty| self.compatible(field, ty)))
                     } else {
                         elements.iter().any(|ty| self.compatible(base, &LoomType::Dictionary(key.clone(), (*ty).clone().into())))
                             || *base == LoomType::Null || matches!(base, LoomType::Named(n) if matches!(n.as_str(),"record" | "value" | "any"))
