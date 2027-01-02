@@ -282,3 +282,23 @@ fn a_ternary_with_nil_or_optional_list_coalesces_into_a_typed_list() {
     assert_eq!(diagnostic(&source("(flag ? [1, 2] : \"bad\") ?? [3]")).message, "expected [int], got string");
     assert_eq!(diagnostic(&source("(flag ? [1, 2] : nil) ?? [\"bad\"]")).message, "expected int, got string");
 }
+
+#[test]
+fn bare_return_in_a_typed_action_function_checks_the_return_type() {
+    let rejected = diagnostic(
+        "state n = 0\nasync func pick(flag: bool) -> int {\n    if flag {\n        return\n    }\n    return 1\n}\nButton(\"x\") {\n    let r = await pick(true)\n    n = r\n}",
+    );
+    assert_eq!(rejected.message, "expected int, got nil");
+    assert_eq!(rejected.line, 4);
+    let sync_rejected = diagnostic(
+        "state n = 0\nfunc pick() -> int {\n    n += 1\n    if n == 1 {\n        return\n    }\n    return 2\n}\nButton(\"x\") {\n    let r = await pick()\n    n = r\n}",
+    );
+    assert_eq!(sync_rejected.message, "expected int, got nil");
+    assert_eq!(sync_rejected.line, 5);
+    let optional = "state n = 0\nasync func pick(flag: bool) -> int? {\n    if flag {\n        return\n    }\n    return 1\n}\nButton(\"x\") {\n    let r = await pick(true)\n    n = r ?? 0\n}";
+    assert!(compiled(optional).is_ok());
+    let untyped = "state n = 0\nasync func pick(flag: bool) {\n    if flag {\n        return\n    }\n    n = 1\n}\nButton(\"x\") { await pick(true) }";
+    assert!(compiled(untyped).is_ok());
+    let in_timer = "state n = 0\nasync func pick() -> int {\n    after(1) {\n        if n == 0 {\n            return\n        }\n        n = 2\n    }\n    return 1\n}\nButton(\"x\") {\n    let r = await pick()\n    n = r\n}";
+    assert!(compiled(in_timer).is_ok());
+}

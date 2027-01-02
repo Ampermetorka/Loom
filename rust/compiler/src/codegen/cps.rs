@@ -574,6 +574,10 @@ impl Codegen<'_> {
                         if ctx.return_local >= 0 {
                             ops.push(ActionOp::SetLocal { index: ctx.return_local, expr: self.expr_ref(e, &scope)? });
                         }
+                    } else if ctx.in_function
+                        && let Some(result) = scope.lookup_type("return")
+                    {
+                        self.require_type(&Ast::Literal(Value::Null), &result, &scope, Some(*loc), 0)?;
                     }
                     if ctx.return_target >= 0 {
                         ops.push(ActionOp::Jump { action: ctx.return_target });
