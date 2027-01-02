@@ -5,8 +5,8 @@ import XCTest
 @testable import LoomUI
 
 final class ScrollGestureTests: LoomUITestCase {
-    private func handlerView() throws -> LoomView {
-        try hostedView("""
+    private func handlerView() throws -> LoomMacPageView {
+        try hostedPage("""
         state total = 0.0
         state phases = ""
         state momentums = 0
@@ -29,7 +29,7 @@ final class ScrollGestureTests: LoomUITestCase {
         """)
     }
 
-    private func text(_ view: LoomView, _ name: String) -> String {
+    private func text(_ view: LoomMacPageView, _ name: String) -> String {
         if case let .string(s)? = view.runtime.value(of: name) { return s }
         return ""
     }
@@ -37,7 +37,7 @@ final class ScrollGestureTests: LoomUITestCase {
     private let inside = CGPoint(x: 130, y: 70)
 
     func testKeyHandlerHearsAutoRepeat() throws {
-        let view = try hostedView("""
+        let view = try hostedPage("""
         state steps = 0
         on key(name, modifiers, repeated) { if !repeated { steps += 1 } }
         Rect().frame(width: 400, height: 300)
@@ -74,7 +74,7 @@ final class ScrollGestureTests: LoomUITestCase {
     }
 
     func testDocumentsWithoutOnScrollNeverClaimEventsAndScrollViewsStillScroll() throws {
-        let view = try hostedView("""
+        let view = try hostedPage("""
         ScrollView {
             VStack(spacing: 0) {
                 Rect().frame(width: 300, height: 1000).fill("#3366cc")
@@ -82,11 +82,11 @@ final class ScrollGestureTests: LoomUITestCase {
         }.frame(width: 300, height: 200)
         """)
         XCTAssertFalse(view.runtime.scrollHandlers)
-        XCTAssertNil(view.scrollHandler(at: CGPoint(x: 100, y: 100)))
+        XCTAssertNil(view.session.handle?.observe([.string("wheelHandler"), .double(100), .double(100), .null, .null]))
         view.scrollWheel(with: try gesture(0, phase: 1), at: CGPoint(x: 100, y: 100))
         view.scrollWheel(with: try gesture(-40), at: CGPoint(x: 100, y: 100))
-        view.layerScrollMotion.tick(0)
-        XCTAssertNotEqual(view.firstScroll()?.scrollOffset.y ?? 0, 0)
+        view.updateNow()
+        XCTAssertNotEqual(try XCTUnwrap(view.pageScroll).scrollOffset.y, 0)
     }
 
     func testARealWheelEventReachesTheHandlerThroughTheView() throws {

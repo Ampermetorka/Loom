@@ -4633,7 +4633,8 @@ final class MacPageTests: XCTestCase, PageEvents {
             """)
         let rect = CGRect(x: 0, y: 0, width: 240, height: 180)
         try assertBothPagesDrawAlike("path-text", still, rect) { app in
-            app.view?.setDeveloperRasterScale(2)
+            let host = try XCTUnwrap(app.platformView as? LoomMacPageView)
+            if host.prepareScale(.init(percent: 100, backing: 2)) { host.renderAtNewScale() }
             return [try self.pixels(app)]
         }
         let moving = try LoomCompiler.compile("""

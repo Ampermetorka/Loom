@@ -26,7 +26,7 @@ final class DirectPageAddonLimitsTests: LoomUITestCase {
             LoomApplicationPage(id: id, document: doc, context: context, initialState: [:], frame: frame, trust: trust)
         }
         func destination(_ id: String, _ trust: LoomTrust = .untrusted) throws -> Page {
-            let target = LoomView.destination(id: id, document: doc, context: context, frame: frame, trust: trust) { (host: LoomPlatformView) in
+            let target = LoomPlatformView.destination(id: id, document: doc, context: context, frame: frame, trust: trust) { (host: LoomPlatformView) in
                 guard let direct = host as? LoomMacPageView else { return XCTFail("Expected direct host") }
                 XCTAssertEqual(direct.session.trust, .untrusted)
                 XCTAssertFalse(direct.playbackActive)
@@ -45,18 +45,18 @@ final class DirectPageAddonLimitsTests: LoomUITestCase {
         try destination("widget").close()
         for id in ["studio.preview", "miniapp", "addon", "game", "widget.preview"] {
             context.platform.directPage = id
-            XCTAssertNotNil(application(id).view)
+            XCTAssertNil(application(id).platformView)
             XCTAssertThrowsError(try destination(id))
         }
         context.platform.directPage = "widget"
-        XCTAssertNotNil(application("widget", .user).view)
+        XCTAssertNil(application("widget", .user).platformView)
         XCTAssertThrowsError(try destination("widget", .user))
         context.maximumElements += 1
-        XCTAssertNotNil(application("widget").view)
+        XCTAssertNil(application("widget").platformView)
         XCTAssertThrowsError(try destination("widget"))
         context.maximumElements -= 1
         context.pageRules = nil
-        XCTAssertNotNil(application("widget").view)
+        XCTAssertNil(application("widget").platformView)
         XCTAssertThrowsError(try destination("widget"))
         var refused = false
         widget.onFailure = { refused = $0.reason == .refused }
@@ -73,20 +73,20 @@ final class DirectPageAddonLimitsTests: LoomUITestCase {
             LoomApplicationPage(id: id, document: document, context: context, initialState: [:], frame: frame, trust: trust)
         }
         func destination(_ id: String, _ trust: LoomTrust = .user) throws -> Page {
-            let target = LoomView.destination(id: id, document: document, context: context, frame: frame, trust: trust) { (host: LoomPlatformView) in
+            let target = LoomPlatformView.destination(id: id, document: document, context: context, frame: frame, trust: trust) { (host: LoomPlatformView) in
                 XCTAssertEqual((host as? LoomMacPageView)?.session.trust, .user)
             }
             return try Page(id, target, [:], .init(), nil)
         }
         context.platform.directPage = "miniapp"
-        XCTAssertNotNil(application("miniapp").view)
+        XCTAssertNil(application("miniapp").platformView)
         XCTAssertThrowsError(try destination("miniapp"))
         context.sandboxHost = .miniApp
-        XCTAssertNotNil(application("miniapp", .untrusted).view)
+        XCTAssertNil(application("miniapp", .untrusted).platformView)
         XCTAssertThrowsError(try destination("miniapp", .untrusted))
         for id in ["miniapp.other", "addon", "studio.preview", "game", "widget"] {
             context.platform.directPage = id
-            XCTAssertNotNil(application(id).view)
+            XCTAssertNil(application(id).platformView)
             XCTAssertThrowsError(try destination(id))
         }
         context.platform.directPage = nil

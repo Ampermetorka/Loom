@@ -92,7 +92,7 @@ final class BoundedEmitterTests: XCTestCase {
         XCTAssertEqual(view.effectBudget, .plugin)
         let first = try directEmitter(view)
         XCTAssertEqual(first.birthRate, 0)
-        XCTAssertEqual(try XCTUnwrap(first.animation(forKey: LoomPipelineHost.burstKey)).duration, 0.5, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(first.animation(forKey: LoomPageLayers.burstKey)).duration, 0.5, accuracy: 0.001)
         let emitted = try XCTUnwrap(first.emitterCells).reduce(Float(0)) { $0 + $1.birthRate * 0.5 }
         XCTAssertLessThanOrEqual(emitted, 300.5)
         XCTAssertGreaterThan(emitted, 200)
@@ -105,12 +105,12 @@ final class BoundedEmitterTests: XCTestCase {
             view.updateNow()
             return try directEmitter(view)
         }
-        for _ in 2...4 { XCTAssertNotNil(try again().animation(forKey: LoomPipelineHost.burstKey)) }
+        for _ in 2...4 { XCTAssertNotNil(try again().animation(forKey: LoomPageLayers.burstKey)) }
         let refused = try again()
-        XCTAssertNil(refused.animation(forKey: LoomPipelineHost.burstKey))
+        XCTAssertNil(refused.animation(forKey: LoomPageLayers.burstKey))
         XCTAssertEqual(refused.birthRate, 0)
         XCTAssertTrue(view.session.handle("go", directInput: true))
-        XCTAssertNotNil(try again().animation(forKey: LoomPipelineHost.burstKey))
+        XCTAssertNotNil(try again().animation(forKey: LoomPageLayers.burstKey))
     }
 
     func testAppDirectPageClearingBudgetFreesParticles() throws {
@@ -121,7 +121,7 @@ final class BoundedEmitterTests: XCTestCase {
         view.updateNow()
         let free = try directEmitter(view)
         XCTAssertEqual(free.birthRate, 1)
-        XCTAssertNil(free.animation(forKey: LoomPipelineHost.burstKey))
+        XCTAssertNil(free.animation(forKey: LoomPageLayers.burstKey))
     }
 
     func testUntrustedDirectPageEnforcesPhysicsBudgetByDefault() throws {

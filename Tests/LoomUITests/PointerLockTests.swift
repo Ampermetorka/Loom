@@ -382,7 +382,7 @@ final class PointerLockTests: LoomUITestCase {
     }
 
     func testADroppedLockRestoresTheCursor() throws {
-        let view = try loomView("state n = 0\nRect().onLook { n += 1 }", width: 10, height: 10, encoded: true)
+        let view = try openPage("state n = 0\nRect().onLook { n += 1 }", width: 10, height: 10, encoded: true)
         let window = makeWindow(frame: view.frame)
         defer { window.close() }
         var lock: LoomPointerLock? = LoomPointerLock(element: view.runtime.root, point: .zero, window: window, capture: LoomPlatformView.pointerCapture)
