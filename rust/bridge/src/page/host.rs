@@ -857,6 +857,7 @@ pub(crate) fn emitter(
     w.byte(emitter.hidden.into())?;
     w.cells(&emitter)?;
     let mut hash = WordHasher::default();
+    hash.write_u64(page.resources);
     hash.write(&w.0[start..]);
     let key = hash.finish().max(1);
     let replace = previous.is_none_or(|old| old.0 != key);

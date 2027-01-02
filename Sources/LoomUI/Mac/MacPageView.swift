@@ -261,16 +261,17 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
                 var unused: UInt8 = 0
                 guard let page = session.handle, let bytes = try? loom_page_element_into(page.id, instance, &unused, 0).bytes() else { return nil }
                 var reader = LoomRustReader(bytes)
-                if resource == .control {
-                    let layer = LoomLayer()
-                    layer.bounds.size = frame.size
-                    return renderer.applyEmitter(layer, &reader) ? layer : nil
-                }
-                if resource == .glass {
+                if resource == .control || resource == .glass {
                     let key = NSNumber(value: identity << 8 | UInt64(resource.rawValue))
-                    let pane = renderer.pageSurface(&reader, frame, group: (group as? LoomLayer)?.surface?.glassGroup, flags: textFlags, radius: radiusOrSpacing, strength: strengthOrWidth, tint: tint, scale: text.scale, reusing: panes.object(forKey: key))
+                    let pane = panes.object(forKey: key) ?? LoomLayer()
+                    pane.bounds.size = frame.size
+                    if resource == .control {
+                        guard renderer.applyEmitter(pane, &reader) else { return nil }
+                    } else if !renderer.pageSurface(pane, &reader, group: (group as? LoomLayer)?.surface?.glassGroup, flags: textFlags, radius: radiusOrSpacing, strength: strengthOrWidth, tint: tint, scale: text.scale) {
+                        return nil
+                    }
                     panes.setObject(pane, forKey: key)
-                    pane?.surface?.page = renderer
+                    pane.surface?.page = renderer
                     return pane
                 }
                 if paint {
