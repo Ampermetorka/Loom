@@ -102,9 +102,7 @@ final class PresentedNativeOrderTests: XCTestCase {
             }, trust: .app)
             let host = try XCTUnwrap(app.platformView)
             XCTAssertEqual(host is LoomMacPageView, choice == "slots")
-            let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            window.contentView = host
+            let window = makeWindow(host)
             defer { window.close() }
             app.startSources()
             app.set(["on": .bool(true)])
@@ -153,9 +151,7 @@ final class PresentedNativeOrderTests: XCTestCase {
             return control
         }, trust: .app)
         let host = try XCTUnwrap(app.platformView as? LoomMacPageView)
-        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
-        window.isReleasedWhenClosed = false
-        window.contentView = host
+        let window = makeWindow(host, deferred: true)
         defer { window.close() }
         app.startSources()
         host.layoutSubtreeIfNeeded()
