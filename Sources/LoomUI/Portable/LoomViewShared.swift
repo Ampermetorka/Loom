@@ -17,7 +17,6 @@ extension LoomView: LoomSecretFieldHost, LoomPageView {}
 
 public extension LoomPlatformView {
     static var isReplacingAppearance: Bool { LoomAppearance.isChanging }
-    static func afterAppearanceChange(_ action: @escaping () -> Void) { LoomAppearance.afterChange(action) }
     static func replaceAppearance(_ changes: () -> Void) { LoomAppearance.change(changes) }
 
     static var busyLoadingText = "Loading"

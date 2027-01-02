@@ -7,7 +7,7 @@ extension LoomBridgeObject {
         guard var reply = observe([.string("focusRoute"), target, .string(name)]), let takes = reply.byte(), reply.isAtEnd else { return nil }
         return takes == 1
     }
-    func pageRect(_ id: String, _ skipHidden: Bool, _ layoutOnly: Bool, slide: (Value, Double) = (.null, 0)) -> CGRect? {
+    func pageRect(_ id: String, _ skipHidden: Bool, _ layoutOnly: Bool) -> CGRect? {
         id.isEmpty ? nil : readFrame(layoutOnly ? [.string("frame"), .string(id)] : [.string("rect"), .string(id), .bool(skipHidden), .null, .double(0)])
     }
     func readFrame(_ request: [Value]) -> CGRect? {
