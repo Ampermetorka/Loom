@@ -1,6 +1,5 @@
 #if DEBUG
 import Foundation
-import LoomCore
 
 public enum DevInspectorCommand: String, CaseIterable {
     case ping, windows, record_start, record_stop, replay, step, shot, tree, screens, open, back, close, wait, click, key, type, scroll, fling, mock, stubs
@@ -43,31 +42,29 @@ public struct DevInspectorRequest {
     }
 
     public static func parse(_ data: Data, token: String, inputAllowed: Bool) -> Result<DevInspectorRequest, DevInspectorError> {
-        guard let object = LoomJSON.decodeUTF8(data, maxBytes: maxSize, maxNodes: 32_768)?.json as? [String: Any] else {
+        guard data.count <= maxSize,
+              let text = String(data: data, encoding: .utf8),
+              let reply = try? LoomToolRequest.run("inspector", ["action": "parse", "data": text, "token": token, "inputAllowed": inputAllowed]),
+              let object = (try? JSONSerialization.jsonObject(with: reply)) as? [String: Any] else {
             return .failure(.malformed)
         }
-        guard let sent = object["token"] as? String, DevInspectorToken.matches(sent, token) else {
-            return .failure(.unauthorized)
+        if object["ok"] as? Bool == true,
+           let name = object["cmd"] as? String,
+           let command = DevInspectorCommand(rawValue: name) {
+            return .success(DevInspectorRequest(command: command, args: object["args"] as? [String: Any] ?? [:]))
         }
-        guard let name = object["cmd"] as? String else {
-            return .failure(.malformed)
-        }
-        guard let command = DevInspectorCommand(rawValue: name) else {
-            return .failure(.unknownCommand(name))
-        }
-        if command.needsInput && !inputAllowed {
-            return .failure(.inputDisabled)
-        }
-        var args = object
-        args["token"] = nil
-        args["cmd"] = nil
-        return .success(DevInspectorRequest(command: command, args: args))
+        let code = object["code"] as? String ?? "malformed"
+        let message = object["message"] as? String ?? DevInspectorError.malformed.message
+        return .failure(DevInspectorError(code, message))
     }
 
     public func string(_ key: String) -> String? {
         switch args[key] {
         case let value as String: return value.isEmpty ? nil : value
         case let value as NSNumber: return value.stringValue
+        case let value as Int: return String(value)
+        case let value as Double: return String(value)
+        case let value as Bool: return value ? "1" : "0"
         default: return nil
         }
     }
@@ -75,6 +72,9 @@ public struct DevInspectorRequest {
     public func int(_ key: String) -> Int? {
         switch args[key] {
         case let value as NSNumber: return value.intValue
+        case let value as Int: return value
+        case let value as Double: return value.isFinite ? Int(value) : nil
+        case let value as Bool: return value ? 1 : 0
         case let value as String: return Int(value)
         default: return nil
         }
@@ -83,6 +83,9 @@ public struct DevInspectorRequest {
     public func double(_ key: String) -> Double? {
         switch args[key] {
         case let value as NSNumber: return value.doubleValue
+        case let value as Double: return value
+        case let value as Int: return Double(value)
+        case let value as Bool: return value ? 1 : 0
         case let value as String: return Double(value)
         default: return nil
         }
@@ -91,29 +94,41 @@ public struct DevInspectorRequest {
     public func bool(_ key: String) -> Bool {
         switch args[key] {
         case let value as NSNumber: return value.boolValue
+        case let value as Bool: return value
+        case let value as Int: return value != 0
+        case let value as Double: return value != 0
         case let value as String: return value == "1" || value == "true"
         default: return false
         }
     }
 
     public func point(_ key: String) -> CGPoint? {
-        guard let values = args[key] as? [NSNumber], values.count == 2 else { return nil }
-        return CGPoint(x: values[0].doubleValue, y: values[1].doubleValue)
+        guard let values = args[key] as? [Any], values.count == 2 else { return nil }
+        guard let x = Self.number(values[0]), let y = Self.number(values[1]) else { return nil }
+        return CGPoint(x: x, y: y)
+    }
+
+    private static func number(_ value: Any) -> Double? {
+        switch value {
+        case let number as NSNumber: return number.doubleValue
+        case let number as Double: return number
+        case let number as Int: return Double(number)
+        case let number as Bool: return number ? 1 : 0
+        default: return nil
+        }
     }
 }
 
 public enum DevInspectorToken {
     public static func generate() -> String {
-        let bytes = (0 ..< 32).map { _ in UInt8.random(in: 0 ... 255) }
-        return bytes.map { String(format: "%02x", $0) }.joined()
+        guard let data = try? LoomToolRequest.run("inspector", ["action": "generateToken"]) else {
+            return ""
+        }
+        return String(decoding: data, as: UTF8.self)
     }
 
     public static func matches(_ sent: String, _ expected: String) -> Bool {
-        let a = Array(sent.utf8), b = Array(expected.utf8)
-        guard !b.isEmpty, a.count == b.count else { return false }
-        var diff: UInt8 = 0
-        for i in a.indices { diff |= a[i] ^ b[i] }
-        return diff == 0
+        (try? LoomToolRequest.run("inspector", ["action": "matchesToken", "sent": sent, "expected": expected])) == Data("true".utf8)
     }
 }
 
