@@ -3301,6 +3301,66 @@ fn bound_code_page_refills_the_cells_and_moves_focus_without_an_edit() {
     assert_eq!(ask(page.0, &[text("read"), int(2)]).unwrap(), list(&[]));
 }
 
+fn code_edit_kinds(page: &PointerPage) -> Vec<String> {
+    use super::input::{list as items, packet};
+    let state = ask(page.0, &[text("read"), int(2)]).unwrap();
+    packet(&[b"LPI1".as_slice(), &state].concat(), |value| {
+        items(value)?.iter().map(|&entry| {
+            let Input::Record(fields) = entry else { return None };
+            fields.iter().find_map(|&(key, value)| match value {
+                Input::Text(kind) if key == "kind" => Some(kind.to_owned()),
+                _ => None,
+            })
+        }).collect::<Option<Vec<_>>>()
+    }).unwrap()
+}
+
+#[test]
+fn a_bound_code_submits_on_the_last_digit_but_not_when_replacing_an_earlier_one() {
+    use loom_runtime::controls::typing::Typed;
+    let page = bound_code_page(4, "");
+    let edit = |input| super::interaction::tests::type_field(page.0, input);
+    let read = |slot| ask(page.0, &[text("read"), int(slot)]).unwrap();
+    edit(Typed::Focus(Some(0), None));
+    edit(Typed::Text("1"));
+    assert_eq!(code_cells(&page).1, Some(1));
+    edit(Typed::Text("2"));
+    edit(Typed::Text("3"));
+    assert_eq!(read(3), list(&[]));
+    edit(Typed::Text("4"));
+    assert_eq!(read(0), text("1234"));
+    assert_eq!(code_edit_kinds(&page), ["type"; 4]);
+    assert_eq!(read(3), list(&[text("1234")]));
+    assert_eq!(code_cells(&page).1, Some(3));
+    for _ in 0..2 { edit(Typed::Key { code: 123, letter: None, flags: 0 }); }
+    assert_eq!(code_cells(&page).1, Some(1));
+    edit(Typed::Text("7"));
+    assert_eq!(code_cells(&page).1, Some(2));
+    assert_eq!(read(0), text("1734"));
+    assert_eq!(read(3), list(&[text("1234")]));
+}
+
+#[test]
+fn backspace_on_the_first_empty_code_cell_keeps_the_next_digit_and_the_focus() {
+    use loom_runtime::controls::typing::Typed;
+    let page = bound_code_page(4, "123");
+    let edit = |input| super::interaction::tests::type_field(page.0, input);
+    let key = |code| edit(Typed::Key { code, letter: None, flags: 0 });
+    let value = || ask(page.0, &[text("read"), int(0)]).unwrap();
+    edit(Typed::Focus(Some(0), None));
+    key(123);
+    assert_eq!(code_cells(&page).1, Some(2));
+    key(51);
+    assert_eq!(value(), text("12"));
+    assert_eq!(code_cells(&page).1, Some(1));
+    assert_eq!(code_edit_kinds(&page), ["delete"]);
+    key(123);
+    key(51);
+    key(51);
+    assert_eq!(code_cells(&page).1, Some(0));
+    assert_eq!(value(), text("2"));
+}
+
 #[test]
 fn page_pointer_scrub_hover() {
     let page = PointerPage::open(r#"
