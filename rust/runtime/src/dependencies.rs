@@ -256,22 +256,17 @@ impl Dependencies {
         };
         let mut first_drop = None;
         let mut write = start;
-        for read in start..old_len {
-            let consumer = &self.consumers[read];
-            if let Some((instance, property)) = to(consumer.instance, consumer.property) {
-                if property < prev {
-                    first_drop.get_or_insert(write);
-                }
-                prev = property;
-                if write != read {
-                    self.consumers.swap(write, read);
-                }
-                self.consumers[write].instance = instance;
-                self.consumers[write].property = property;
-                write += 1;
+        self.consumers.extract_if(start.., |consumer| {
+            let Some((instance, property)) = to(consumer.instance, consumer.property) else { return true };
+            if property < prev {
+                first_drop.get_or_insert(write);
             }
-        }
-        self.consumers.truncate(write);
+            prev = property;
+            consumer.instance = instance;
+            consumer.property = property;
+            write += 1;
+            false
+        }).for_each(drop);
         if write == old_len && first_drop.is_none() {
             return;
         }
@@ -471,6 +466,28 @@ mod tests {
 
     fn slots(values: &[u32]) -> Vec<SlotId> {
         values.iter().copied().map(SlotId).collect()
+    }
+
+    #[test]
+    fn following_keeps_owned_reads_with_survivors_across_holes() {
+        let mut deps = Dependencies::default();
+        for id in 0..9 {
+            deps.add(id, id as usize, PropertyValue::Expression(ExprId(id)), &mut slots(&[10, 11, id]));
+        }
+        deps.follow(2, |id, property| match id {
+            2 | 4 | 5 | 8 => None,
+            3 | 6 | 7 => Some((id + 10, 2)),
+            _ => Some((id, property)),
+        });
+        for (at, id) in [0, 1, 3, 6, 7].into_iter().enumerate() {
+            let item = deps.consumer(at);
+            assert_eq!(item.instance, if id < 2 { id } else { id + 10 });
+            assert_eq!(item.source, Source::Expression(ExprId(id)));
+            assert_eq!(item.slots(), slots(&[id, 10, 11]));
+            assert_eq!(deps.affected_by(&[SlotId(id)]).as_ref(), &[at]);
+        }
+        assert_eq!(deps.affected_by(&[SlotId(10)]).as_ref(), &[0, 1, 2, 3, 4]);
+        assert!(deps.affected_by(&slots(&[2, 4, 5, 8])).is_empty());
     }
 
     #[test]
