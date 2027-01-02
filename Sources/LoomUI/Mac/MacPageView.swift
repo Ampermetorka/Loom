@@ -2185,29 +2185,28 @@ extension LoomMacPageView: LoomPageView, LoomHorizontalScrollConsumer, NSTextCon
         guard allowsKeys else { return }
         if documentTextInput != nil { return super.keyDown(with: event) }
         updateNow()
-        let name = LoomPlatformView.keyName(event)
-        if let edit = editing {
-            if !hasMarkedText() {
-                let letter = event.charactersIgnoringModifiers.map(LoomApp.Value.string) ?? .null
-                if send([.int(11), .int(Int(event.keyCode)), letter, .int(Int(event.eventModifiers.rawValue))], editor: edit.id) { return }
-            }
-            interpretKeyEvents([event])
-        } else if sceneKey(event) {
+        let code = Int(event.keyCode), flags = event.eventModifiers
+        let letter = flags.isDisjoint(with: [.command, .control]) ? nil : event.charactersIgnoringModifiers
+        guard isLive, var reply = session.handle?.observe([.string("focusRoute"), .int(code), letter.map(Value.string) ?? .null,
+            .int(Int(flags.rawValue)), .bool(event.isARepeat), .bool(window?.focusTarget === self), .bool(routesKeys), .bool(routesShortcutKeys)]),
+              let route = reply.byte() else { return super.keyDown(with: event) }
+        if route == 1, let editor = reply.value() {
+            if !hasMarkedText(), send([.int(11), .int(code), event.charactersIgnoringModifiers.map(Value.string) ?? .null, .int(Int(flags.rawValue))], editor: editor) { return }
+            return interpretKeyEvents([event])
+        }
+        guard !sceneKey(event), let name = reply.text() else { return }
+        let shift = flags.contains(.shift)
+        func navigate() -> Bool { send([.int(4), .string(name), .bool(event.isARepeat), .bool(shift)]) }
+        if route & 2 != 0, navigate() { return }
+        if route & 4 != 0, handleTaking("key", [.string(name), LoomPlatformView.keyModifiers(flags), .bool(event.isARepeat)], directInput: route & 8 != 0) { return }
+        if route & 16 != 0 {
+            traverse(forward: !shift)
             return
-        } else if routesKeys, event.keyCode != 53, let name, reservesNavigationKey(name), send([.int(4), .string(name), .bool(event.isARepeat), .bool(event.modifierFlags.contains(.shift))]) {
-            return
-        } else if routesKeys, let routed = name ?? (routesShortcutKeys ? event.shortcutName : nil),
-                  handleTaking("key", [.string(routed), LoomPlatformView.keyModifiers(event.eventModifiers), .bool(event.isARepeat)], directInput: (routesShortcutKeys || routed == "return" || routed == "space") && !event.isARepeat) {
-            return
-        } else if event.keyCode == 48 {
-            traverse(forward: !event.modifierFlags.contains(.shift))
-        } else if extendsSelection(event) {
-            return
-        } else if event.keyCode != 53, let routed = name ?? event.shortcutName, send([.int(4), .string(routed), .bool(event.isARepeat), .bool(event.modifierFlags.contains(.shift))]) {
-            return
-        } else if event.keyCode == 53, send([.int(16), .int(-1)]) {
-            return
-        } else { super.keyDown(with: event) }
+        }
+        if route & 32 != 0, extendsSelection(event) { return }
+        if route & 64 != 0, navigate() { return }
+        if route & 128 != 0, send([.int(16), .int(-1)]) { return }
+        super.keyDown(with: event)
     }
 
     package override func performKeyEquivalent(with event: NSEvent) -> Bool {

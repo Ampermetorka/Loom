@@ -401,6 +401,35 @@ fn effect_plan(plan: Plan) -> Option<Vec<u8>> {
 }
 
 pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason: &mut Reason) -> Option<Vec<u8>> {
+    if let [Input::Text("focusRoute"), code, letter, flags, Input::Bool(repeat), Input::Bool(focused), Input::Bool(routes), Input::Bool(shortcuts)] = *request {
+        use loom_runtime::controls::{input_keys, keyboard::{COMMAND, CONTROL, OPTION, SHIFT}};
+        let mut w = Writer(Vec::new());
+        if let Some(field) = super::interaction::active_editor(live) {
+            w.byte(1)?;
+            super::library::input(&mut w, Input::List(&[Input::Int(id as i64), Input::Int(field.0 as i64), Input::Int(live.editing.1 as i64)]))?;
+            return Some(w.0);
+        }
+        let code = integer::<u16>(code)?;
+        let flags = integer::<u32>(flags)?;
+        let letter = match letter { Input::Text(s) => Some(s), Input::Null => None, _ => return None };
+        let key = input_keys::navigation(code);
+        let shortcut = if key.is_none() {
+            input_keys::shortcut(&super::interaction::field_rules(None), code, letter, flags).ok()?
+        } else { None };
+        let name = key.or(shortcut.as_deref());
+        let reserves = focused && routes && code != 53 && key.is_some_and(|key| {
+            live.page.focused_identity().and_then(|who| instance(&live.page, who.0 as i64))
+                .and_then(|at| live.page.focus_takes_key(at, key)) == Some(true)
+        });
+        let offer = routes && (key.is_some() || shortcuts && shortcut.is_some());
+        let direct = offer && !repeat && (shortcuts || matches!(key, Some("return" | "space")));
+        let select = focused && matches!(code, 123 | 124) && flags & (SHIFT | CONTROL | OPTION | COMMAND) == SHIFT;
+        w.byte(u8::from(reserves) << 1 | u8::from(offer) << 2 | u8::from(direct) << 3
+            | u8::from(code == 48) << 4 | u8::from(select) << 5
+            | u8::from(code != 48 && code != 53 && name.is_some()) << 6 | u8::from(code == 53) << 7)?;
+        w.string(name.unwrap_or(""))?;
+        return Some(w.0);
+    }
     if live.display_link {
         match request {
             [Input::Text("linkFrame"), Input::Int(revision), instance, from, to, area @ ..] => {
@@ -5747,6 +5776,25 @@ VStack { Rect().frame(width: 40, height: 30).id("row").disabled(locked) }.disabl
         assert_eq!(stop(Bool(false), Int(second)), button);
         assert_eq!(stop(Bool(false), Int(button)), first);
         assert_eq!(stop(Text("editor"), Int(second)), first);
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn host_keys_only_offer_enabled_shortcuts_and_never_count_repeats_as_direct_input() {
+        use Input::{Bool, Int, Text};
+        use loom_runtime::controls::keyboard::{COMMAND, SHIFT};
+        let id = test_page("Rect()");
+        let route = |code, modifiers: u32, repeats, shortcuts| {
+            let answer = query(id, &[Text("focusRoute"), Int(code), Text("A"), Int(modifiers.into()), Bool(repeats), Bool(true), Bool(true), Bool(shortcuts)]).unwrap();
+            (answer[0], String::from_utf8(answer[5..].to_owned()).unwrap())
+        };
+        assert_eq!(route(123, SHIFT, false, false), (4 | 32 | 64, "left".into()));
+        assert_eq!(route(36, 0, false, false), (4 | 8 | 64, "return".into()));
+        assert_eq!(route(36, 0, true, true), (4 | 64, "return".into()));
+        assert_eq!(route(0, COMMAND, false, false), (64, "a".into()));
+        assert_eq!(route(0, COMMAND, false, true), (4 | 8 | 64, "a".into()));
+        assert_eq!(route(48, 0, false, false), (16, "tab".into()));
+        assert_eq!(route(53, 0, false, false), (4 | 128, "escape".into()));
         assert!(crate::free(id));
     }
 
