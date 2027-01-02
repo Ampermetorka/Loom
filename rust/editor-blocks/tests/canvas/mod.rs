@@ -1,5 +1,7 @@
 use super::*;
 
+mod tables;
+
 fn paragraph_at(view: &Editor, index: usize) -> &Paragraph {
     let Kind::Paragraph(p) = &view.document().blocks[index].kind else { panic!("expected paragraph {index}") };
     p
