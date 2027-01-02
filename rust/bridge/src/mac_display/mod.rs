@@ -3070,10 +3070,11 @@ impl Presenter {
                                     style.args[2..5].copy_from_slice(&[-1., shown, shown]);
                                 }
                             }
-                            if last(149) != Value::Null && node.name.is_empty() {
+                            let changes_text = last(149) != Value::Null;
+                            if changes_text && node.name.is_empty() {
                                 style.frame[3] = 0.;
                             }
-                            if last(149) != Value::Null && style.flags & (1 << 14) == 0
+                            if changes_text && style.flags & (1 << 14) == 0
                                 && let Some((movement, duration)) = scene.text_transition(item.identity)
                             {
                                 use loom_runtime::display::{Edge, SwapMove};
@@ -3110,7 +3111,7 @@ impl Presenter {
                             let wraps = style.args[2] <= 0. && style.frame[3] > 2. * style.args[0]
                                 && (node.name.len() as f64 * style.args[0] > style.frame[2] || node.name.contains(['\n', '\r']));
                             let still = style.flags & ANIMATED_TEXT == 0 && (rich || (shaped || wraps) && style.flags & (1 << 14) == 0);
-                            if direct && (spans != Value::Null || still) {
+                            if direct && (changes_text || spans != Value::Null || still) {
                                 style.flags |= SHAPED_TEXT;
                                 node.resource = s.layout.theme.generation();
                             }
@@ -4383,6 +4384,9 @@ fn direct_labels_request_the_measured_layout_only_for_styled_text() {
         Text("Later").firstLineIndent(30)
         Text("169").fontFeatures(["cv09"])
         Text("Two\nlines").font(size: 8)
+        Text("Changing").contentTransition("textMorph")
+        Text("Waiting").contentTransition("")
+        Text("Pushing").contentTransition("push")
     }"#), 1);
     let tree = crate::page::with_display(page, |s, labels| {
         labels.direct = true;
@@ -4390,7 +4394,7 @@ fn direct_labels_request_the_measured_layout_only_for_styled_text() {
     }).flatten().unwrap();
     let texts: Vec<_> = tree.nodes.iter().map(|(_, n)| n).filter(|n| n.style.kind == 9).collect();
     let flags: Vec<_> = texts.iter().map(|n| n.style.flags & SHAPED_TEXT != 0).collect();
-    assert_eq!(flags, [[false].as_slice(), &[true; 12]].concat());
+    assert_eq!(flags, [[false].as_slice(), &[true; 15]].concat());
     assert_ne!(texts[9].look, texts[10].look);
     assert!(crate::free(page));
 }

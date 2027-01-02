@@ -582,7 +582,7 @@ extern "C" fn loom_text_piece_clip(
 use crate::text_morph::{
     self, LoomTextMorphCell, LoomTextMorphChange, LoomTextMorphEdit, LoomTextMorphFill,
     LoomTextMorphLayer, LoomTextMorphLetter, LoomTextMorphLine, LoomTextMorphPlan,
-    LoomTextMorphRaster, LoomTextMorphSize,
+    LoomTextMorphRaster, LoomTextMorphRequest, LoomTextMorphSize,
 };
 
 numbers!(LoomTextMorphLine LoomTextMorphLetter LoomTextMorphCell LoomTextMorphFill LoomTextMorphLayer);
@@ -594,8 +594,10 @@ extern "C" fn loom_text_morph_edit(
     lines: *const LoomTextMorphLine,
     line_count: usize,
     size: LoomTextMorphSize,
+    request: LoomTextMorphRequest,
 ) -> LoomTextMorphEdit {
     guard(LoomTextMorphEdit::default(), || {
+        if units.is_null() && lines.is_null() && count == 0 && line_count == 0 { return request.plan(); }
         lend(units, count, |units| {
             lend(lines, line_count, |lines| text_morph::edit(units?, lines?, size))
         })

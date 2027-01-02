@@ -88,12 +88,7 @@ final class TextMorph {
         #endif
     }
 
-    static func make(from old: Side, to new: Side, shift: CGPoint, scale: CGFloat, space: CGColorSpace, curve: LoomCurve?, drawn: Drawn? = nil) -> TextMorph? {
-        let build = Build(old: old, new: new, shift: shift, scale: scale, space: space, curve: curve)
-        return build.letters(drawn) ?? build.window() ?? build.bands()
-    }
-
-    private final class Build {
+    fileprivate final class Build {
         let old: Side
         let new: Side
         let shift: CGPoint
@@ -105,7 +100,7 @@ final class TextMorph {
         private lazy var oldLines = old.lines(ranged: keepsLines)
         private lazy var lines = oldLines + new.lines(ranged: keepsLines)
         private lazy var size = LoomTextMorphSize(old_units: old.box.string.length, new_units: new.box.string.length, old_lines: oldLines.count, new_lines: lines.count - oldLines.count, keeps_lines: keepsLines)
-        private lazy var edit = loom_text_morph_edit(units, units.count, lines, lines.count, size)
+        private lazy var edit = loom_text_morph_edit(units, units.count, lines, lines.count, size, LoomTextMorphRequest())
 
         init(old: Side, new: Side, shift: CGPoint, scale: CGFloat, space: CGColorSpace, curve: LoomCurve?) {
             (self.old, self.new, self.shift, self.scale, self.space, self.curve) = (old, new, shift, scale, space, curve)
@@ -122,9 +117,9 @@ final class TextMorph {
         }
 
         func window() -> TextMorph? {
-            guard keepsLines else { return nil }
+            guard keepsLines, edit.windowed else { return nil }
             let redrawn = edit.redrawn, a = NSRange(redrawn.old_start..<redrawn.old_end), b = NSRange(redrawn.new_start..<redrawn.new_end)
-            guard LoomGlyphAtlas.supports(old.box), LoomGlyphAtlas.supports(new.box), a.length + b.length <= maxGlyphs * 3,
+            guard LoomGlyphAtlas.supports(old.box), LoomGlyphAtlas.supports(new.box),
                   let before = atlas(old, a, limit: maxGlyphs), let after = atlas(new, b, limit: maxGlyphs - (before.atlas?.glyphs.count ?? 0)),
                   let image = new.image(scale: scale, space: space) else { return nil }
             return play(1, before.atlas, after.atlas, pictures: (image, image))
@@ -133,8 +128,8 @@ final class TextMorph {
         func bands() -> TextMorph? {
             guard [old.box, new.box].allSatisfy({ $0.emojis.isEmpty && $0.spoilers.isEmpty && !$0.lines.isEmpty && $0.origins.count >= $0.lines.count }),
                   let b = new.image(scale: scale, space: space) else { return nil }
-            let isKept = edit.lines.old_start == edit.lines.old_end, a = isKept ? nil : old.image(scale: scale, space: space)
-            guard isKept || a != nil else { return nil }
+            let a = edit.needs_old ? old.image(scale: scale, space: space) : nil
+            guard !edit.needs_old || a != nil else { return nil }
             return play(2, nil, nil, pictures: (a ?? b, b))
         }
 
@@ -169,18 +164,15 @@ final class TextMorph {
             var settings = LoomMacMorphCurve()
             guard let curve else { return settings }
             (settings.duration, settings.delay) = (curve.duration, curve.delay)
-            let timing: CAMediaTimingFunction
+            let points: (Double, Double, Double, Double)
             switch curve.kind {
             case let .spring(mass, stiffness, damping, settle):
                 (settings.kind, settings.mass, settings.stiffness, settings.damping, settings.settle) = (2, Double(mass), Double(stiffness), Double(damping), Double(settle))
                 return settings
-            case let .timing(name): timing = LoomTiming.named(name).function
-            case let .bezier(x1, y1, x2, y2): timing = LoomTiming.bezier(x1, y1, x2, y2).function
+            case let .timing(name): points = LoomCurve.presetPoints[Int(LoomCurve.presetIndex(name))]
+            case let .bezier(x1, y1, x2, y2): points = (x1, y1, x2, y2)
             }
-            var first: [Float] = [0, 0], second: [Float] = [0, 0]
-            timing.getControlPoint(at: 1, values: &first)
-            timing.getControlPoint(at: 2, values: &second)
-            (settings.kind, settings.x1, settings.y1, settings.x2, settings.y2) = (1, first[0], first[1], second[0], second[1])
+            (settings.kind, settings.x1, settings.y1, settings.x2, settings.y2) = (1, Float(points.0), Float(points.1), Float(points.2), Float(points.3))
             return settings
         }
 
@@ -204,11 +196,10 @@ final class TextMorph {
                     }
                 }
             }
-            var springs = false
-            if case .spring = curve?.kind { springs = true }
+            let settings = settings
             let change = LoomTextMorphChange(old_units: old.box.string.length, new_units: new.box.string.length, old_letters: a?.glyphs.count ?? 0, new_letters: b?.glyphs.count ?? 0,
                                              window: mode == 1 ? edit.redrawn : LoomTextWindow(), mode: mode, x: shift.x, y: shift.y, duration: curve?.duration ?? 0, delay: curve?.delay ?? 0,
-                                             recolors: mode == 0 && !CFEqual(old.color, new.color), curved: curve != nil, springs: springs)
+                                             recolors: mode == 0 && !CFEqual(old.color, new.color), curved: settings.kind != 0, springs: settings.kind == 2)
             let none = LoomTextMorphRaster(), carets = carets(windowed: mode == 1)
             var layers = [LoomTextMorphLayer](repeating: LoomTextMorphLayer(), count: glyphs.count * 2 + size.new_lines * 2 + maxGlyphs + TextMorph.maxBands * 2 + fills.count * (lines.count + 1))
             let plan = loom_text_morph_tracks(units, units.count, lines, lines.count, carets, carets.count, size,
@@ -252,22 +243,20 @@ final class LoomMorphingText: LoomInlineEmoji {
         let old = shown, place = layer.presentation()?.position ?? shown?.position ?? layer.position
         self.layer = layer
         shown = (side, layer.position)
-        guard let old, old.side.box.string != side.box.string else {
-            if let morph, morphs, plain, isEmpty, covers.isEmpty, morph.target == side.box.serial, morph.size == side.bounds.size {
-                rest(layer, morph)
-            } else {
-                end()
-            }
-            return
-        }
+        guard let old, morphs else { return end() }
+        let changed = old.side.box.string != side.box.string
+        guard changed || morph != nil else { return }
+        let request = LoomTextMorphRequest(x: place.x, y: place.y, width: old.side.bounds.width, height: old.side.bounds.height,
+                                           to_x: layer.position.x, to_y: layer.position.y, to_width: side.bounds.width, to_height: side.bounds.height,
+                                           changed: changed, same_target: morph?.target == side.box.serial && morph?.size == side.bounds.size,
+                                           slides: slides, plain: plain, empty: isEmpty, uncovered: covers.isEmpty, reduced: changed && TextLayer.reducesMotion(), attached: layer.superlayer != nil)
+        let plan = loom_text_morph_edit(nil, 0, nil, 0, LoomTextMorphSize(), request)
+        if plan.keep, let morph { return rest(layer, morph) }
         let drawn = morph?.drawn
         end()
-        guard morphs else { return }
-        let by = CGPoint(x: place.x - layer.position.x, y: place.y - layer.position.y), near = max(old.side.bounds.width, side.bounds.width)
-        let shift = slides || abs(by.x) > near || abs(by.y) > max(old.side.bounds.height, side.bounds.height) ? .zero : by
-        guard plain, isEmpty, covers.isEmpty, !TextLayer.reducesMotion(), layer.superlayer != nil, !old.side.bounds.isEmpty, !side.bounds.isEmpty,
-              let next = TextMorph.make(from: old.side, to: side, shift: shift, scale: scale, space: space, curve: curve, drawn: drawn) else {
-            if let swap = LoomContentTransition.text("textMorph", from: old.side.box.string as String, to: side.box.string as String, reducesMotion: TextLayer.reducesMotion()) {
+        let build = plan.build ? TextMorph.Build(old: old.side, new: side, shift: CGPoint(x: plan.x, y: plan.y), scale: scale, space: space, curve: curve) : nil
+        guard let next = build?.letters(drawn) ?? build?.window() ?? build?.bands() else {
+            if plan.fallback, let swap = LoomContentTransition.text("textMorph", from: old.side.box.string as String, to: side.box.string as String, reducesMotion: request.reduced) {
                 layer.add(CATransition(swap), forKey: kCATransition)
             }
             return

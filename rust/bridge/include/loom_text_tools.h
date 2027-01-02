@@ -167,7 +167,15 @@ typedef struct { size_t old_start, old_end, new_start, new_end; } LoomTextWindow
 typedef struct { size_t start, end; double x, baseline, ascent, descent; bool mixed; } LoomTextMorphLine;
 typedef struct { size_t width, height; double scale, outset_x, outset_y; } LoomTextMorphRaster;
 typedef struct { size_t old_units, new_units, old_lines, new_lines; bool keeps_lines; } LoomTextMorphSize;
-typedef struct { LoomTextWindow redrawn, lines; bool whole; } LoomTextMorphEdit;
+typedef struct {
+    double x, y, width, height, to_x, to_y, to_width, to_height;
+    bool changed, same_target, slides, plain, empty, uncovered, reduced, attached;
+} LoomTextMorphRequest;
+typedef struct {
+    LoomTextWindow redrawn, lines;
+    double x, y;
+    bool whole, windowed, needs_old, keep, build, fallback;
+} LoomTextMorphEdit;
 typedef struct { size_t unit, line; double x, y, width, height; int64_t style; } LoomTextMorphLetter;
 typedef struct { double x, y, scale, opacity; } LoomTextMorphPose;
 // One layer of a morph. group: 0 leaving, 1 moving, 2 entering. picture: 0 old letters, 1 new letters, 2 old text,
@@ -192,7 +200,7 @@ typedef struct {
 } LoomTextMorphChange;
 typedef struct { size_t count; double total, blur_out, blur_in; size_t moved, removed, inserted, lines; } LoomTextMorphPlan;
 
-LoomTextMorphEdit loom_text_morph_edit(const uint16_t *_Nonnull units, size_t count, const LoomTextMorphLine *_Nonnull lines, size_t line_count, LoomTextMorphSize size);
+LoomTextMorphEdit loom_text_morph_edit(const uint16_t *_Nullable units, size_t count, const LoomTextMorphLine *_Nullable lines, size_t line_count, LoomTextMorphSize size, LoomTextMorphRequest request);
 LoomTextMorphPlan loom_text_morph_tracks(const uint16_t *_Nonnull units, size_t count, const LoomTextMorphLine *_Nonnull lines, size_t line_count, const double *_Nonnull carets, size_t caret_count,
                                          LoomTextMorphSize size, LoomTextMorphRaster old, LoomTextMorphRaster next, const LoomTextMorphLetter *_Nonnull letters, size_t letter_count,
                                          const LoomTextMorphCell *_Nonnull cells, size_t cell_count, const LoomTextMorphFill *_Nonnull fills, size_t fill_count, bool old_hosted,

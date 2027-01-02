@@ -1,7 +1,7 @@
 use crate::text_tools::LoomTextWindow;
 use loom_motion::{
     Curve, CurveKind,
-    letter_morph::{Change, Letter, MAX_LETTERS, Morph, Part, Pose, Shown, Track, fills},
+    letter_morph::{Change, Letter, MAX_LETTERS, Morph, Part, Pose, Shown, Track, fills, resting},
 };
 use loom_render::text_slices::{Edit, Line, Place, Raster, Side};
 use loom_text_tools::{Window, pairs, pairs_in};
@@ -28,7 +28,44 @@ pub(crate) struct LoomTextMorphSize {
 pub(crate) struct LoomTextMorphEdit {
     redrawn: LoomTextWindow,
     lines: LoomTextWindow,
+    shift: [f64; 2],
     is_whole: bool,
+    windowed: bool,
+    needs_old: bool,
+    keep: bool,
+    build: bool,
+    fallback: bool,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub(crate) struct LoomTextMorphRequest {
+    source: [f64; 4],
+    target: [f64; 4],
+    changed: bool,
+    same_target: bool,
+    slides: bool,
+    plain: bool,
+    empty: bool,
+    uncovered: bool,
+    reduced: bool,
+    attached: bool,
+}
+
+impl LoomTextMorphRequest {
+    pub(crate) fn plan(self) -> LoomTextMorphEdit {
+        let clear = self.plain && self.empty && self.uncovered;
+        if !self.changed {
+            return LoomTextMorphEdit { keep: clear && self.same_target, ..Default::default() };
+        }
+        let visible = |rect: [f64; 4]| rect[2] > 0. && rect[3] > 0.;
+        LoomTextMorphEdit {
+            build: clear && !self.reduced && self.attached && visible(self.source) && visible(self.target),
+            shift: resting(self.source, self.target, self.slides),
+            fallback: true,
+            ..Default::default()
+        }
+    }
 }
 
 #[repr(C)]
@@ -136,7 +173,9 @@ pub(crate) fn edit(units: &[u16], lines: &[Line], size: LoomTextMorphSize) -> Op
     let [old, new] = sides(units, lines, None, size, [Raster::default(); 2])?;
     let Edit { redrawn, lines, is_whole, .. } = Edit::new(&old, &new, size.keeps_lines);
     let pair = |[old, new]: [Range<usize>; 2]| LoomTextWindow::from(Window { old, new });
-    Some(LoomTextMorphEdit { redrawn: pair(redrawn), lines: pair(lines), is_whole })
+    let windowed = size.keeps_lines && redrawn[0].len().checked_add(redrawn[1].len())? <= MAX_LETTERS * 3;
+    let needs_old = !lines[0].is_empty();
+    Some(LoomTextMorphEdit { redrawn: pair(redrawn), lines: pair(lines), is_whole, windowed, needs_old, ..Default::default() })
 }
 
 pub(crate) fn slices(
@@ -517,6 +556,25 @@ mod tests {
 
     fn roles(tracks: &[LoomTextMorphTrack]) -> Vec<(u32, bool, usize, bool)> {
         tracks.iter().map(|track| (track.role, track.is_kept, track.index, track.eases)).collect()
+    }
+
+    #[test]
+    fn interrupted_text_keeps_only_the_same_uncovered_target() {
+        let request = LoomTextMorphRequest {
+            source: [4., 5., 30., 20.], target: [0., 0., 30., 20.], same_target: true,
+            plain: true, empty: true, uncovered: true, attached: true, ..Default::default()
+        };
+        assert!(request.plan().keep);
+        assert!(!LoomTextMorphRequest { same_target: false, ..request }.plan().keep);
+        assert!(!LoomTextMorphRequest { uncovered: false, ..request }.plan().keep);
+        let change = LoomTextMorphRequest { changed: true, ..request };
+        assert!(!change.plan().keep);
+        assert!(change.plan().build);
+        assert_eq!(change.plan().shift, [4., 5.]);
+        for change in [LoomTextMorphRequest { reduced: true, ..change }, LoomTextMorphRequest { attached: false, ..change },
+            LoomTextMorphRequest { source: [0.; 4], ..change }, LoomTextMorphRequest { empty: false, ..change }] {
+            assert!(!change.plan().build && change.plan().fallback);
+        }
     }
 
     #[test]
