@@ -96,7 +96,7 @@ struct LoomCapturedProperties {
 
 enum LoomElementCapture {
     static let idle = LoomCaptureRendererCache<CARenderer>.idle
-    private static var cache = LoomCaptureRendererCache<CARenderer>()
+    private(set) static var cache = LoomCaptureRendererCache<CARenderer>()
 
     private static func renderer(_ texture: MTLTexture, device: MTLDevice, queue: MTLCommandQueue) -> CARenderer {
         guard #available(macOS 10.14, *) else { return CARenderer(mtlTexture: texture, options: [kCARendererColorSpace: LoomRasterSpace.sRGB]) }
