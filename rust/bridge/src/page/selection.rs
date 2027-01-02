@@ -729,6 +729,12 @@ impl LivePage {
         } else {
             self.metrics.presses.get_mut(index).and_then(Option::take)
         };
+        if shift && spot.is_none() && let Some(selection) = &mut self.selection
+            && self.page.text_is_covered(point, selection.spot.instance).ok()?
+        {
+            selection.press = None;
+            return self.selection.take();
+        }
         if shift && self.selection.as_ref().is_some_and(|selection| selection.joins && !selection.is_empty()) {
             self.reach_point(point);
             let selection = self.selection.as_mut()?;

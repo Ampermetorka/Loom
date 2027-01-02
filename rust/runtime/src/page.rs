@@ -4776,6 +4776,16 @@ impl<'doc> Page<'doc> {
             .and_then(|state| state.view.selectable_for_identity(id)))
     }
 
+    pub fn text_is_covered(&mut self, point: Point, instance: u32) -> Result<bool> {
+        self.sync_controls()?;
+        let scene = self.interaction.as_mut().and_then(|state| state.view.scene()).ok_or(Error::PageFault)?;
+        let hit = crate::controls::hit::HitWalk::default().first(&scene.tree, scene.root, point, |hit| {
+            let target = &scene.targets[hit.instance as usize];
+            hit.instance == instance || target.takes_text && !target.is_text
+        });
+        Ok(hit.is_some_and(|hit| hit.instance != instance))
+    }
+
     pub fn selectable_text_at(
         &mut self,
         point: Point,

@@ -743,6 +743,26 @@ fn a_shift_drag_keeps_the_first_selection_when_it_turns_back_past_its_start() {
 }
 
 #[test]
+fn shift_clicking_show_more_does_not_select_the_text_beneath_it() {
+    let page = Direct::open(r#"
+        meta textInteractionOccluder = "more"
+        state covered = true
+        ZStack(alignment: .topLeading) {
+            Text("one two six").selectable().frame(height: 20)
+            if covered { Rect().frame(width: 32, height: 20).offset(x: 56).id("more").onTap {} }
+        }.fillWidth().fillHeight()
+    "#, &[plain("one two six")]);
+    page.drag([1, 10], [25, 10]);
+    assert_eq!(page.copy().as_deref(), Some("one"));
+    for covered in [true, true, false] {
+        page.set(0, Value::Bool(covered));
+        page.press([87, 10], 1, SHIFT);
+        page.release([87, 10]);
+        assert_eq!(page.copy().as_deref(), Some(if covered { "one" } else { "one two six" }));
+    }
+}
+
+#[test]
 fn a_shift_click_still_extends_before_and_after_the_selection() {
     let page = Direct::open(r#"VStack(alignment: .leading, spacing: 0) { Text("one two six").selectable().frame(height: 20) Spacer() }.fillWidth().fillHeight()"#, &[plain("one two six")]);
     page.drag([33, 10], [56, 10]);
