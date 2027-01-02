@@ -34,7 +34,6 @@ final class LoomImageLoads {
     private final class Subscriber {
         let update: Update
         var shown: Bool
-        var visible = true
         var cancelled = false
 
         init(update: @escaping Update, shown: Bool) {
@@ -56,8 +55,6 @@ final class LoomImageLoads {
             self.start = start
         }
 
-        func updatePriority() { work.setVisible(subscribers.contains { $0.visible }) }
-
         func stop() {
             work.cancel()
             let cancel = cancelLoad
@@ -74,7 +71,6 @@ final class LoomImageLoads {
     private var jobs: [LoomImageKey: Job] = [:]
     private var pending: [Job] = []
 
-    private(set) var started = 0
     var active: Int { jobs.count }
 
     init(cache: LoomImageCache<LoomImageKey>, queue: OperationQueue, deliveries: LoomImageDeliveries,
@@ -108,25 +104,15 @@ final class LoomImageLoads {
         let job = jobs[key] ?? makeJob(key, loader)
         let subscriber = Subscriber(update: update, shown: cached != nil)
         job.subscribers.append(subscriber)
-        job.updatePriority()
-        return LoomImageRequest(priority: { [weak self, weak job, weak subscriber] visible in
-            guard let self, let job, let subscriber, self.jobs[key] === job, !subscriber.cancelled else { return false }
-            if subscriber.visible != visible {
-                subscriber.visible = visible
-                job.updatePriority()
-            }
-            return true
-        }, cancel: { [weak self, weak job, weak subscriber] in
+        return LoomImageRequest { [weak self, weak job, weak subscriber] in
             subscriber?.cancelled = true
             guard let self, let job, self.jobs[key] === job else { return }
             job.subscribers.removeAll { $0.cancelled }
             if job.subscribers.isEmpty {
                 self.jobs[key] = nil
                 job.stop()
-            } else {
-                job.updatePriority()
             }
-        })
+        }
     }
 
     private func makeJob(_ key: LoomImageKey, _ loader: Loader) -> Job {
@@ -145,7 +131,6 @@ final class LoomImageLoads {
             }
         }
         jobs[key] = job
-        started += 1
         pending.append(job)
         if pending.count == 1 { schedule { [weak self] in self?.startPending() } }
         return job
@@ -154,8 +139,7 @@ final class LoomImageLoads {
     private func startPending() {
         let batch = pending
         pending.removeAll()
-        let visible = batch.filter { $0.work.isVisible }, speculative = batch.filter { !$0.work.isVisible }
-        for job in visible + speculative where !job.work.cancelled {
+        for job in batch where !job.work.cancelled {
             let cancel = job.start(job)
             if job.work.cancelled { cancel?() } else { job.cancelLoad = cancel }
         }

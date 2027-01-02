@@ -79,7 +79,6 @@ final class ImageLoadsTests: XCTestCase {
         let first = bench.load("photo:1"), second = bench.load("photo:1")
         let other = bench.load("photo:1", options: LoomImageOptions(radius: 4))
         XCTAssertEqual(bench.loads.active, 2)
-        XCTAssertEqual(bench.loads.started, 2)
         bench.turns.runAll()
         XCTAssertEqual(bench.starts, ["photo:1", "photo:1"])
         first?.cancel()
@@ -94,10 +93,10 @@ final class ImageLoadsTests: XCTestCase {
     func testARequestCancelledBeforeItsTurnNeverStarts() {
         let bench = Bench()
         bench.load("photo:1")?.cancel()
-        let kept = bench.load("photo:2")
+        let kept = [bench.load("photo:3"), bench.load("photo:2")]
         bench.turns.runAll()
-        XCTAssertEqual(bench.starts, ["photo:2"])
-        kept?.cancel()
+        XCTAssertEqual(bench.starts, ["photo:3", "photo:2"])
+        kept.forEach { $0?.cancel() }
     }
 
     func testUnknownNamesAreNotLoaded() {
@@ -119,30 +118,6 @@ final class ImageLoadsTests: XCTestCase {
         request?.cancel()
     }
 
-    func testVisibleRequestsStartBeforeSpeculativeOnes() {
-        let bench = Bench()
-        let requests = (1 ... 4).map { bench.load("photo:\($0)") }
-        XCTAssertEqual(requests[0]?.setViewportPriority(false), true)
-        XCTAssertEqual(requests[2]?.setViewportPriority(false), true)
-        bench.turns.runAll()
-        XCTAssertEqual(bench.starts, ["photo:2", "photo:4", "photo:1", "photo:3"])
-        requests.forEach { $0?.cancel() }
-    }
-
-    func testOneVisibleRequestKeepsASharedLoadVisible() {
-        let bench = Bench()
-        let hidden = bench.load("photo:1"), shown = bench.load("photo:1"), other = bench.load("photo:2")
-        XCTAssertEqual(hidden?.setViewportPriority(false), true)
-        bench.turns.runAll()
-        XCTAssertEqual(bench.starts, ["photo:1", "photo:2"])
-        let later = bench.load("photo:3"), pair = bench.load("photo:3"), last = bench.load("photo:4")
-        XCTAssertEqual(later?.setViewportPriority(false), true)
-        pair?.cancel()
-        bench.turns.runAll()
-        XCTAssertEqual(bench.starts, ["photo:1", "photo:2", "photo:4", "photo:3"])
-        [hidden, shown, other, later, last].forEach { $0?.cancel() }
-    }
-
     func testStagesReachTheRequestAndTheFinalImageIsKept() {
         let bench = Bench()
         var updates: [(Int?, Bool)] = []
@@ -161,7 +136,7 @@ final class ImageLoadsTests: XCTestCase {
         XCTAssertEqual(updates.last?.0, 9)
         XCTAssertEqual(updates.last?.1, false)
         XCTAssertEqual(bench.cache.previewBytes, 0)
-        XCTAssertEqual(request?.setViewportPriority(false), false)
+        request?.cancel()
         late?.cancel()
         XCTAssertEqual(bench.stops, [])
     }
@@ -201,20 +176,6 @@ final class ImageLoadsTests: XCTestCase {
         XCTAssertEqual(bench.rendered, [3])
         XCTAssertEqual(widths, [3])
         request?.cancel()
-    }
-
-    func testARequestPromotedWhileQueuedIsRenderedFirst() {
-        let bench = Bench()
-        bench.queue.isSuspended = true
-        let first = bench.load("photo:1"), second = bench.load("photo:2")
-        XCTAssertEqual(first?.setViewportPriority(false), true)
-        XCTAssertEqual(second?.setViewportPriority(false), true)
-        bench.turns.runAll()
-        bench.senders["photo:1"]?(image(1), true)
-        bench.senders["photo:2"]?(image(2), true)
-        XCTAssertEqual(second?.setViewportPriority(true), true)
-        bench.settle()
-        XCTAssertEqual(bench.rendered, [2, 1])
     }
 
     func testAFailureIsReportedAndTheNextRequestTriesAgain() {

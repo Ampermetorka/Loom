@@ -25,16 +25,14 @@ public final class LoomImagePipeline: LoomImageSource {
     private let requests = LoomImageLoads(cache: LoomImagePipeline.cache,
                                           queue: LoomImagePipeline.work, deliveries: LoomImagePipeline.deliveries)
 
-    public var loads: Int { requests.started }
-    public var inlineMediaFactory: LoomInlineMediaFactory?
-    public var activeLoads: Int { requests.active }
+    private let inlineMediaFactory: LoomInlineMediaFactory?
 
-    public init() {}
+    public convenience init() { self.init(inlineMedia: nil) }
+    private init(inlineMedia: LoomInlineMediaFactory?) { inlineMediaFactory = inlineMedia }
 
     public static func provideNamedPictures() {
         LoomNamedPictures.provide { names, inlineMedia in
-            let pictures = LoomImagePipeline()
-            pictures.inlineMediaFactory = inlineMedia
+            let pictures = LoomImagePipeline(inlineMedia: inlineMedia)
             for name in names {
                 switch name {
                 case let .plain(prefix, loader): pictures.register(prefix, loader: loader)

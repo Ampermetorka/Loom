@@ -6,7 +6,6 @@ final class LoomImageDeliveries {
     private struct Delivery {
         let order: Int
         let action: () -> Void
-        let work: LoomImageWork
     }
 
     private let lock = NSLock()
@@ -34,7 +33,7 @@ final class LoomImageDeliveries {
         let id = ObjectIdentifier(work)
         let place = waiting[id]?.order ?? order
         if place == order { order += 1 }
-        waiting[id] = Delivery(order: place, action: action, work: work)
+        waiting[id] = Delivery(order: place, action: action)
         if !scheduled {
             scheduled = true
             schedule { [weak self] in self?.drain() }
@@ -47,14 +46,13 @@ final class LoomImageDeliveries {
 
     private func drain() {
         lock.lock()
-        let ordered = waiting.sorted { $0.value.order < $1.value.order }.map { (id: $0.key, visible: $0.value.work.isVisible) }
-        let picked = (ordered.filter(\.visible) + ordered.filter { !$0.visible }).prefix(Self.batchLimit)
-        let batch = picked.compactMap { waiting.removeValue(forKey: $0.id) }
+        let batch = waiting.sorted { $0.value.order < $1.value.order }.prefix(Self.batchLimit)
+        for delivery in batch { waiting[delivery.key] = nil }
         scheduled = !waiting.isEmpty
         if scheduled { schedule { [weak self] in self?.drain() } }
         lock.unlock()
         commit {
-            for delivery in batch { delivery.action() }
+            for delivery in batch { delivery.value.action() }
         }
     }
 
@@ -85,27 +83,14 @@ final class LoomImageWork {
     private var worker: Operation?
     private var stopped = false
     private var receivedFinal = false
-    private var visible = true
 
     init(queue: OperationQueue, deliveries: LoomImageDeliveries) {
         self.queue = queue
         self.deliveries = deliveries
     }
 
-    var isVisible: Bool {
-        lock.withLock { visible }
-    }
-
     var cancelled: Bool {
         lock.withLock { stopped }
-    }
-
-    func setVisible(_ value: Bool) {
-        lock.lock()
-        defer { lock.unlock() }
-        guard visible != value else { return }
-        visible = value
-        worker?.queuePriority = Self.priority(visible: value)
     }
 
     func cancel() {
@@ -131,11 +116,9 @@ final class LoomImageWork {
         deliveries.enqueue(self, action)
     }
 
-    private static func priority(visible: Bool) -> Operation.QueuePriority { visible ? .veryHigh : .low }
-
     private func scheduleWorker() {
         let operation = BlockOperation { [weak self] in self?.run() }
-        operation.queuePriority = Self.priority(visible: visible)
+        operation.queuePriority = .veryHigh
         worker = operation
         queue.addOperation(operation)
     }

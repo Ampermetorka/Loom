@@ -16,22 +16,21 @@ final class ImageWorkTests: XCTestCase {
         for action in batch { action() }
     }
 
-    func testDeliveriesComeInOrderAndVisibleOnesFirst() {
+    func testDeliveriesComeInOrderTwelveATurn() {
         let deliveries = makeDeliveries(), queue = OperationQueue()
         let works = (0 ..< 30).map { _ in LoomImageWork(queue: queue, deliveries: deliveries) }
         var order: [Int] = []
         for (index, work) in works.enumerated() {
-            work.setVisible(index % 2 == 0)
             work.deliver { order.append(index) }
         }
         XCTAssertEqual(turns.count, 1)
         turn()
-        XCTAssertEqual(order, Array(stride(from: 0, to: 24, by: 2)))
+        XCTAssertEqual(order, Array(0 ..< 12))
         XCTAssertEqual(commits, 1)
         turn()
-        XCTAssertEqual(Array(order.dropFirst(12)), [24, 26, 28] + Array(stride(from: 1, to: 19, by: 2)))
+        XCTAssertEqual(Array(order.dropFirst(12)), Array(12 ..< 24))
         turn()
-        XCTAssertEqual(Array(order.dropFirst(24)), [19, 21, 23, 25, 27, 29])
+        XCTAssertEqual(Array(order.dropFirst(24)), Array(24 ..< 30))
         XCTAssertEqual(commits, 3)
         XCTAssertTrue(turns.isEmpty)
         XCTAssertEqual(deliveries.count, 0)
