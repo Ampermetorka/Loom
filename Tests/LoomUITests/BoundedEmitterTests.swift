@@ -32,18 +32,18 @@ final class BoundedEmitterTests: XCTestCase {
     }
     """
 
-    private func render(_ source: String, budget: LoomEffectBudget?, trust: LoomTrust = .user) throws -> (LoomView, NSWindow) {
+    private func render(_ source: String, budget: LoomEffectBudget?, trust: LoomTrust = .user) throws -> (LoomMacPageView, NSWindow) {
         let doc = try Document(data: LoomCompiler.compile(source).encoded())
-        let view = LoomView(document: doc, frame: NSRect(x: 0, y: 0, width: 300, height: 300), trust: trust, rendersInitially: false)
-        view.effectBudget = budget
+        let view = openPage(document: doc, frame: NSRect(x: 0, y: 0, width: 300, height: 300), trust: trust, rendersInitially: false)
+        view.renderer.effectBudget = budget
         let window = makeWindow(view, style: [.titled])
         view.updateNow()
         return (view, window)
     }
 
-    private func emitter(_ view: LoomView) throws -> CAEmitterLayer {
+    private func emitter(_ view: LoomMacPageView) throws -> CAEmitterLayer {
         func find(_ layer: CALayer) -> [CAEmitterLayer] { ((layer as? CAEmitterLayer).map { [$0] } ?? []) + (layer.sublayers ?? []).flatMap(find) }
-        view.rustPage?.flushPendingSync()
+        view.updateNow()
         let found = find(try XCTUnwrap(view.layer))
         XCTAssertEqual(found.count, 1)
         return try XCTUnwrap(found.first)
@@ -53,7 +53,7 @@ final class BoundedEmitterTests: XCTestCase {
         let (view, window) = try render(source, budget: .plugin)
         let fx = try emitter(view)
         XCTAssertEqual(fx.birthRate, 0, "the emitter rests after its burst")
-        XCTAssertEqual(try XCTUnwrap(fx.animation(forKey: LoomPipelineHost.burstKey)).duration, 0.5, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(fx.animation(forKey: LoomPageLayers.burstKey)).duration, 0.5, accuracy: 0.001)
         _ = window
     }
 
@@ -78,24 +78,24 @@ final class BoundedEmitterTests: XCTestCase {
             set(view, "shown", .bool(true))
             return try emitter(view)
         }
-        XCTAssertNotNil(try emitter(view).animation(forKey: LoomPipelineHost.burstKey), "the first")
-        for burst in 2...4 { XCTAssertNotNil(try again().animation(forKey: LoomPipelineHost.burstKey), "burst \(burst)") }
+        XCTAssertNotNil(try emitter(view).animation(forKey: LoomPageLayers.burstKey), "the first")
+        for burst in 2...4 { XCTAssertNotNil(try again().animation(forKey: LoomPageLayers.burstKey), "burst \(burst)") }
         let refused = try again()
-        XCTAssertNil(refused.animation(forKey: LoomPipelineHost.burstKey), "a timer can't keep an emitter going")
+        XCTAssertNil(refused.animation(forKey: LoomPageLayers.burstKey), "a timer can't keep an emitter going")
         XCTAssertEqual(refused.birthRate, 0)
-        XCTAssertTrue(view.handle("go", directInput: true))
-        XCTAssertNotNil(try again().animation(forKey: LoomPipelineHost.burstKey), "a click or key fires the next burst")
+        XCTAssertTrue(view.dispatch("go", directInput: true))
+        XCTAssertNotNil(try again().animation(forKey: LoomPageLayers.burstKey), "a click or key fires the next burst")
         _ = window
     }
 
     func testABudgetTakenFromAnOpenPageFreesItsParticlesAtOnce() throws {
         let (view, window) = try render("Particles(image: \"star\", birthRate: 20, lifetime: 1).frame(width: 40, height: 40)", budget: .plugin, trust: .app)
         XCTAssertEqual(try emitter(view).birthRate, 0)
-        view.effectBudget = nil
+        view.renderer.effectBudget = nil
         view.updateNow()
         let free = try emitter(view)
         XCTAssertEqual(free.birthRate, 1)
-        XCTAssertNil(free.animation(forKey: LoomPipelineHost.burstKey))
+        XCTAssertNil(free.animation(forKey: LoomPageLayers.burstKey))
         _ = window
     }
 
