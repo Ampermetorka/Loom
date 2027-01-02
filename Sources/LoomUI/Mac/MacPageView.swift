@@ -192,7 +192,6 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         renderer.scale = text.scale
         renderer.trust = trust
         renderer.images = source
-        renderer.hostedLayers = layers
         super.init(frame: frame)
         _ = (LoomOverlayEffects.installed, LoomMainStall.installed)
         clipsToBounds = false
@@ -1399,7 +1398,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     func childDocumentControl(of element: Element) -> LoomChildDocumentControl? { element.renderObject as? LoomChildDocumentControl }
     package var hostedLayers: LoomHostedLayerFactory? {
         get { layerFactory }
-        set { layerFactory = newValue; renderer.hostedLayers = newValue; releaseSlots(); resourcesChanged() }
+        set { layerFactory = newValue; releaseSlots(); resourcesChanged() }
     }
     package var mediaMeasure: LoomNativeControlMeasure? {
         get { text.measureMedia }
