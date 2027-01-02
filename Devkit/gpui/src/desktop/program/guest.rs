@@ -112,7 +112,7 @@ impl Page {
         let [reduces_transparency, blurs] = panels.drawn(false);
         let view = View {
             size: size.map(f64::from), scale: 1., now: 0., is_dark: false, is_right_to_left: false, is_fixture: false, is_capturing: false,
-            is_active: true, is_key: true, reduces_transparency, blurs, is_spoken: false, reduces_motion: false,
+            is_active: true, is_key: true, reduces_transparency, blurs, is_spoken: false, reduces_motion: false, forbids_selection: false,
         };
         let own = Own { background: None, panels, menu: None, program: Box::new(Guest), is_inner };
         let page = Self::new((id, slots), view, own, true);

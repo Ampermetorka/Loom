@@ -117,6 +117,8 @@ pub(super) struct Hands {
     pub(super) selected: Cell<[u32; 2]>,
     pub(super) caret: Cell<[f64; 4]>,
     pub(super) dropped: RefCell<super::drops::Dropped>,
+    pub(super) copied: RefCell<Option<(Vec<u64>, String)>>,
+    before_press: RefCell<Option<String>>,
     session: Cell<u32>,
     pub(super) types: Cell<bool>,
     pub(super) pinched: Cell<[Option<u64>; 2]>,
@@ -686,6 +688,7 @@ impl Page {
             (1, 0) => {
                 hands.pointer.set(Some(at));
                 hands.is_pressed.set(true);
+                hands.before_press.replace(self.selected_now());
                 let press = [Input::Int(control::PRESS), x, y, Input::Int(clicks.into())];
                 self.give(at, flags(modifiers), None, &[Input::List(&press), Input::List(&[Input::Int(control::DRAG_BEGIN), x, y])]);
                 match self.closed_search(at) {
@@ -699,7 +702,9 @@ impl Page {
                 let released = [Input::Int(control::RELEASE), x, y, Input::Null, Input::Bool(false), Input::Int(clicks.into())];
                 self.give(at, flags(modifiers), None, &[Input::List(&released), Input::List(&drag(control::DRAG_END, at, modifiers))]);
                 self.publish();
+                self.offer_selection(hands.before_press.take(), clicks > 1 || is_shifted);
             }
+            (1, 2) if cfg!(target_os = "linux") => self.paste_selection_at(at),
             (3, _) => self.leave(None),
             (4, _) => {
                 if let Some(at) = hands.pointer.get().filter(|_| self.is_right_dragged()) {
@@ -816,10 +821,14 @@ impl Page {
             return self.press_menu_key(name);
         }
         let Some(typist) = self.hand_keys().0 else { return };
+        let before = typist.selected_now();
         if Rc::ptr_eq(&typist.0, &self.0) {
             self.own_key(name, modifiers, None);
         } else {
             typist.own_key(name, modifiers, Some(self));
+        }
+        if name != "tab" {
+            typist.offer_selection(before, false);
         }
     }
 
@@ -936,6 +945,8 @@ impl Page {
         }
     }
 }
+
+mod primary;
 
 pub(super) fn touched() -> Option<Page> {
     running().inspect(Page::catch_up)

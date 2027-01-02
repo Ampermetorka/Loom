@@ -232,6 +232,22 @@ pub fn is_title_asked() -> bool {
 }
 
 #[cfg(test)]
+thread_local! {
+    static ASKED: RefCell<Vec<String>> = RefCell::default();
+    static LEFT: Cell<bool> = const { Cell::new(false) };
+}
+
+#[cfg(test)]
+pub(super) fn take_asked() -> Vec<String> {
+    ASKED.take()
+}
+
+#[cfg(test)]
+pub(super) fn set_test_left(left: bool) {
+    LEFT.set(left);
+}
+
+#[cfg(test)]
 pub(super) fn wake_is_asked() -> bool {
     PENDING.with_borrow(|p| p.wake.is_some())
 }
@@ -3403,6 +3419,10 @@ pub fn loom_host_active() -> bool {
 pub(crate) fn is_key_window() -> bool {
     #[cfg(feature = "capture")]
     if CAPTURING.get() {
+        #[cfg(test)]
+        if LEFT.get() {
+            return false;
+        }
         return panes::current() == panes::front_id();
     }
     ACTIVE.get()
@@ -3552,16 +3572,22 @@ pub(super) fn forget_scrolls() {
 
 #[ffi_export]
 pub fn loom_host_paste(primary: bool) {
+    #[cfg(test)]
+    ASKED.with_borrow_mut(|asked| asked.extend(primary.then(|| "paste".into())));
     PENDING.with_borrow_mut(|p| if primary { p.paste_selection = true } else { p.paste = true });
 }
 
 #[ffi_export]
 pub fn loom_host_select(text: char_p::Ref<'_>) {
+    #[cfg(test)]
+    ASKED.with_borrow_mut(|asked| asked.push(format!("offer {}", text.to_str())));
     PENDING.with_borrow_mut(|p| p.selection = Some(text.to_str().to_owned()));
 }
 
 #[ffi_export]
 pub fn loom_host_copy(text: char_p::Ref<'_>) {
+    #[cfg(test)]
+    ASKED.with_borrow_mut(|asked| asked.push(format!("copy {}", text.to_str())));
     PENDING.with_borrow_mut(|p| p.copy = Some(text.to_str().to_owned()));
 }
 

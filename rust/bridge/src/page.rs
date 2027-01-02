@@ -423,6 +423,8 @@ fn surface(value: Input<'_>) -> Option<Surface> {
         rests: flags & 256 != 0,
         host_window_input: flags & 16777216 != 0,
         host_row_tracks: flags & (1 << 25) != 0,
+        forbids_selection: flags & (1 << 29) != 0,
+        guards_private: flags & (1 << 30) != 0,
         fields: fields(value, flags & 128 != 0)?,
         indicator: indicator(value)?,
         row_keep: match row_keep {

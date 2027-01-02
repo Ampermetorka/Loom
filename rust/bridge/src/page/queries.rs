@@ -415,9 +415,11 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 return Some(w.0);
             }
             [Input::Text("selectionMenu")] => return live.selection_menu(),
-            [Input::Text("textMenuAt"), x, y, look @ ..] => return live.text_menu(Point { x: number(*x)?, y: number(*y)? }, !look.is_empty()),
             _ => {}
         }
+    }
+    if let [Input::Text("textMenuAt"), x, y, look @ ..] = request {
+        return live.text_menu(Point { x: number(*x)?, y: number(*y)? }, !look.is_empty());
     }
     if let [Input::Text("markText"), way, Input::List(ask)] = request {
         return live.select_at(*way, ask);

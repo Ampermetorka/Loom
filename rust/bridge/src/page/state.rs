@@ -1061,6 +1061,7 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                         perform(live, surface, &[], &[], Output::Advance)?;
                     }
                     let drawn = live.page.revision().ok()?;
+                    live.drop_guarded();
                     if (live.display_link || !live.is_led_by_host()) && super::interaction::mark_field(live).is_none()
                         && (live.selection.is_none() || live.mark_selection().is_none()) {
                         live.page.mark_text(None, Vec::new());

@@ -631,7 +631,7 @@ fn menu_pointer_rows_keep_entry_order_and_the_first_duplicate() {
     "#);
     let view = View {
         size: [120., 100.], scale: 1., now: 0., is_dark: false, is_right_to_left: false, is_fixture: true, is_capturing: false,
-        is_active: true, is_key: true, reduces_transparency: false, reduces_motion: false, blurs: true, is_spoken: false,
+        is_active: true, is_key: true, reduces_transparency: false, reduces_motion: false, blurs: true, is_spoken: false, forbids_selection: false,
     };
     let (page, _) = open_page(Opening {
         bytes: &bytes, trust: Trust::App, state: &[], functions: &[], environment: Environment::new(&[], &[]).unwrap(),

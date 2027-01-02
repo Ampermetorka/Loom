@@ -2,6 +2,8 @@ use super::{super::{access as screen_access, field, media::tests::exclusive}, *}
 use gpui::{KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, Pixels, Point, point, px};
 use loom_compiler::{Options, libraries::{Libraries, Library}};
 
+mod text_menus;
+
 type Heard = Rc<RefCell<Vec<String>>>;
 
 struct Told(Heard);
