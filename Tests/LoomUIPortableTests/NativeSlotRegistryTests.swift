@@ -123,8 +123,8 @@ final class NativeSlotRegistryTests: XCTestCase {
         weak var host: LoomHost?
         var source = ""
         func attached(to host: LoomHost?) { self.host = host }
-        func update(_ element: Element, size: CGSize, scale: CGFloat, space: LoomColorSpace, theme: LoomTheme) {
-            source = element.style.image
+        func update(_ element: any LoomMediaSlot, size: CGSize, scale: CGFloat, space: LoomColorSpace, theme: LoomTheme) {
+            source = element.image
             nativeContent.frame.size = size
         }
     }

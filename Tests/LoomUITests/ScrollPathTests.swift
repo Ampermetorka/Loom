@@ -54,7 +54,7 @@ final class ScrollPathTests: OneWindowTestCase {
         let host = LoomLayerHost(document: try LoomCompiler.compile(Self.fixture("row-pin-hosted-track")), trust: .app)
         let slot = LoomLayerHostSlot(plane: .content, name: "drops")
         slot.host = host
-        let (view, scroll, _) = try page(path, extra: "Media(\"drops\").fillWidth().fillHeight()", layers: { $0.style.image == "drops" ? slot : nil })
+        let (view, scroll, _) = try page(path, extra: "Media(\"drops\").fillWidth().fillHeight()", layers: { $0.image == "drops" ? slot : nil })
         _ = view.addScrollObserver { element in
             host.set("y", .double(Double(element.scrollOffset.y)))
             host.updateNow()
@@ -78,7 +78,7 @@ final class ScrollPathTests: OneWindowTestCase {
         let slots = ["drops": LoomLayerHostSlot(plane: .content, name: "drops"), "front": LoomLayerHostSlot(plane: .foreground, name: "front")]
         for slot in slots.values { slot.host = host }
         let (view, scroll, _) = try page(path, extra: "Media(\"drops\").fillWidth().fillHeight()\nMedia(\"front\").fillWidth().fillHeight().offset(y: 0 - follows)",
-                                         layers: { slots[$0.style.image] })
+                                         layers: { slots[$0.image] })
         _ = view.addScrollObserver { element in
             view.runtime.set("follows", .double(Double(element.scrollOffset.y)))
             host.update(force: true)
@@ -109,7 +109,7 @@ final class ScrollPathTests: OneWindowTestCase {
         let host = LoomLayerHost(document: try LoomCompiler.compile(Self.fixture("row-pin-hosted-rest")), trust: .app)
         let slot = LoomLayerHostSlot(plane: .content, name: "drops")
         slot.host = host
-        let (view, scroll, _) = try page(path, extra: "Media(\"drops\").fillWidth().fillHeight()", layers: { $0.style.image == "drops" ? slot : nil })
+        let (view, scroll, _) = try page(path, extra: "Media(\"drops\").fillWidth().fillHeight()", layers: { $0.image == "drops" ? slot : nil })
         host.updateNow()
         view.scroll(scroll, by: 100)
         view.updateNow()

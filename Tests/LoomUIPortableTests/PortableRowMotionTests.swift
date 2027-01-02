@@ -153,7 +153,7 @@ final class PortableRowMotionTests: HeldMotionTestCase {
 
     private func hostLayers(in view: LoomView) {
         view.hostedLayers = { element in
-            guard element.style.image == "view" else { return nil }
+            guard element.image == "view" else { return nil }
             let layer = SimpleLayer()
             layer.backgroundColor = .black
             return LoomHostedArtwork(layer)

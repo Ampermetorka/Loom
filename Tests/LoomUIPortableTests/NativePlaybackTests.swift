@@ -191,14 +191,14 @@ final class NativePlaybackTests: XCTestCase {
         }
         """) { element, _ in ["a": a, "b": b, "c": c][element.style.image] }
         window.root.addSubview(view)
-        view.hostedLayerFilter = { $0.style.image == "a" }
-        view.hostedLayers = { $0.style.image == "a" ? first : second }
+        view.hostedLayerFilter = { $0.image == "a" }
+        view.hostedLayers = { $0.image == "a" ? first : second }
         XCTAssertTrue(first.isPlayable)
         XCTAssertEqual(a.changes, [true, false])
         var visits: [String] = []
         view.hostedLayerFilter = {
-            visits.append($0.style.image)
-            return $0.style.image == "b"
+            visits.append($0.image)
+            return $0.image == "b"
         }
         XCTAssertEqual(visits, ["a", "b", "c"])
         XCTAssertNil(first.attachedHost)

@@ -14,7 +14,7 @@ private final class HostedDot: LoomLayerProvider {
     let dot = CALayer()
     weak var attachedHost: LoomHost?
     var nativeContent: LoomHostLayer { dot }
-    func update(_ element: Element, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
+    func update(_ element: any LoomMediaSlot, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
     func attached(to host: LoomHost?) { attachedHost = host }
 }
 

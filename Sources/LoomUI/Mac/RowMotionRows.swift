@@ -49,7 +49,7 @@ public extension LoomRowMotion {
         var targets: [AnyHashable: Target] = [:]
         var wanted: Set<AnyHashable>?
         if slide, let (id, scroll, layers, natives, origin) = view.movingScroll,
-           var content = drawnTarget(frame: scroll, layerless: true, root: root, presented: presented, layers: layers, natives: natives) {
+           var content = drawnTarget(frame: scroll, layerless: true, root: root, presented: presented, shownBy: layers, natives: natives) {
             (wanted, content.holdsRows) = (keys(), true)
             content.movesTogether = presented && wanted?.isEmpty == true
             content.frame.origin.y += origin
@@ -64,7 +64,7 @@ public extension LoomRowMotion {
         let selected = wanted.map { keys in rows().filter { keys.contains($0.key) } } ?? rows()
         for (key, element) in selected {
             guard let shown = view.layers(of: element) else { continue }
-            targets[key] = drawnTarget(of: element, view: view, root: root, presented: presented, shownBy: shown.drawn, natives: shown.natives)
+            targets[key] = drawnTarget(frame: element.frame, layerless: element.kind == .scroll || !element.needsLayer, root: root, presented: presented, shownBy: shown.drawn, natives: shown.natives)
         }
         return targets
     }

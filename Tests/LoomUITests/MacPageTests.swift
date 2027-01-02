@@ -395,7 +395,7 @@ final class MacPageTests: XCTestCase, PageEvents {
             images.synchronous = false
             var players: [String: TestPlayer] = [:]
             let layers: LoomHostedLayerFactory = { element in
-                let player = TestPlayer(key: element.style.image)
+                let player = TestPlayer(key: element.image)
                 players[player.key] = player
                 return player
             }
@@ -1787,7 +1787,7 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
         final class Art: LoomHostedLayer {
             let layer = CALayer()
-            func update(_ element: Element, size: CGSize, scale: CGFloat, space: LoomColorSpace, theme: LoomTheme) { layer.backgroundColor = theme.color(nil, default: "accent") }
+            func update(_ element: any LoomMediaSlot, size: CGSize, scale: CGFloat, space: LoomColorSpace, theme: LoomTheme) { layer.backgroundColor = theme.color(nil, default: "accent") }
         }
         let document = try LoomCompiler.compile("""
             meta nativesFollowPaintOrder = true
@@ -1826,7 +1826,7 @@ final class MacPageTests: XCTestCase, PageEvents {
                 var boxes: [String: Box] = [:]
                 let app = LoomApplicationPage(id: "order", document: document, context: context(theme, choice), initialState: [:], frame: frame,
                                               media: { element, _ in let box = Box(element); boxes[element.style.image] = box; return box },
-                                              layers: { $0.style.image == "layer:art" ? Art() : nil }, trust: .app)
+                                              layers: { $0.image == "layer:art" ? Art() : nil }, trust: .app)
                 let host = try XCTUnwrap(app.platformView), root = NSView(frame: frame)
                 XCTAssertTrue(app.platformView is LoomMacPageView)
                 host.liftsContentOverMedia = lifts

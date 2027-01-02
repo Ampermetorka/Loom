@@ -9,7 +9,7 @@ final class HostedAndControlSlotsTests: XCTestCase {
     private final class PlainHostedLayer: LoomLayerProvider {
         let nativeContent: LoomHostLayer = SimpleLayer()
         var updates: [(CGSize, CGFloat)] = []
-        func update(_ element: Element, size: CGSize, scale: CGFloat, space: LoomColorSpace, theme: LoomTheme) {
+        func update(_ element: any LoomMediaSlot, size: CGSize, scale: CGFloat, space: LoomColorSpace, theme: LoomTheme) {
             updates.append((size, scale))
         }
     }
@@ -19,7 +19,7 @@ final class HostedAndControlSlotsTests: XCTestCase {
         var resizes: [(CGSize, LoomCurve?)] = []
         var updates: [CGSize] = []
         func resize(to size: CGSize, curve: LoomCurve?) { resizes.append((size, curve)) }
-        func update(_ element: Element, size: CGSize, scale: CGFloat, space: LoomColorSpace, theme: LoomTheme) { updates.append(size) }
+        func update(_ element: any LoomMediaSlot, size: CGSize, scale: CGFloat, space: LoomColorSpace, theme: LoomTheme) { updates.append(size) }
     }
 
     func testSlotSurfacePlanResolvesCornerMaskBits() {

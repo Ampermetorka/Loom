@@ -36,14 +36,14 @@ final class HostedPlaybackTests: XCTestCase {
         let document = try Document(data: LoomCompiler.compile("ScrollView { VStack(spacing: 10) {\n\(rows)\n}.fillWidth() }.fillHeight()").encoded())
         let view = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: 200, height: 200), rendersInitially: false)
         view.pacesHostedStartsWhileScrolling = true
-        func played<P: Playing>(_ player: P, _ element: Element) -> P {
-            players[element.style.image] = player
+        func played<P: Playing>(_ player: P, _ element: any LoomMediaSlot) -> P {
+            players[element.image] = player
             return player
         }
         if native {
             view.media = { element, _ in played(TestNativePlayer(), element) }
         } else {
-            view.hostedLayers = { element in played(TestPlayer(key: element.style.image), element) }
+            view.hostedLayers = { element in played(TestPlayer(key: element.image), element) }
         }
         view.renderer.hostedStartClock = { [unowned self] in now }
         LoomFrameClock.assumeVisible = true
@@ -80,7 +80,7 @@ final class HostedPlaybackTests: XCTestCase {
             let doc = try Document(data: LoomCompiler.compile("state k = \"peerStatus:1\"\nVStack(spacing: 0) { Spacer().frame(height: 100); Media(k).frame(width: 16, height: 16) }").encoded())
             let view = LoomView(document: doc, context: LoomUIContext(theme: .light, localize: { $0 }), frame: NSRect(x: 0, y: 0, width: 400, height: 200), rendersInitially: false)
             view.hostedLayers = { element in
-                let player = TestPlayer(key: element.style.image)
+                let player = TestPlayer(key: element.image)
                 made.append(player)
                 return player
             }
@@ -143,7 +143,7 @@ final class HostedPlaybackTests: XCTestCase {
         view.hostedViewsFollowScroll = true
         var player: TestPlayer?
         view.hostedLayers = { element in
-            let next = TestPlayer(key: element.style.image, playbackVisibleAncestorID: "row")
+            let next = TestPlayer(key: element.image, playbackVisibleAncestorID: "row")
             player = next
             return next
         }
@@ -302,8 +302,8 @@ final class HostedPlaybackTests: XCTestCase {
         let document = try Document(data: LoomCompiler.compile(source).encoded())
         let view = LoomView(document: document, context: LoomUIContext(theme: .light, localize: { $0 }), frame: NSRect(x: 0, y: 0, width: 400, height: height), rendersInitially: false)
         view.hostedLayers = { element in
-            let player = TestPlayer(key: element.style.image)
-            made[element.style.image] = player
+            let player = TestPlayer(key: element.image)
+            made[element.image] = player
             return player
         }
         let window = makeWindow(view, style: deferred ? .borderless : [.titled], deferred: deferred)
@@ -358,7 +358,7 @@ final class HostedPlaybackTests: XCTestCase {
             VStack(spacing: 0) { for r in rows key r { Media("p\\(r)").frame(width: 16, height: 16) } }
             """).encoded())
             let view = LoomView(document: doc, context: LoomUIContext(theme: .light, localize: { $0 }), frame: NSRect(x: 0, y: 0, width: 400, height: 400), rendersInitially: false)
-            view.hostedLayers = { TestPlayer(key: $0.style.image) }
+            view.hostedLayers = { TestPlayer(key: $0.image) }
             for rows in [[1, 2, 3], [2, 3], [3, 2, 4, 5], [5], [], [6, 1], [1, 7, 6, 8], [8, 1]] {
                 autoreleasepool {
                     set(view, "rows", .list(rows.map { .int($0) }))
@@ -442,8 +442,8 @@ final class HostedPlaybackTests: XCTestCase {
             view.pacesHostedStartsWhileScrolling = paced
             let players = NSMapTable<NSString, TestPlayer>.strongToWeakObjects()
             view.hostedLayers = { element in
-                let player = TestPlayer(key: element.style.image)
-                players.setObject(player, forKey: element.style.image as NSString)
+                let player = TestPlayer(key: element.image)
+                players.setObject(player, forKey: element.image as NSString)
                 return player
             }
             var now: CFTimeInterval = 1000
@@ -531,7 +531,7 @@ final class HostedPlaybackTests: XCTestCase {
     func testStillHostedLayersRegisterNoPlayback() throws {
         final class Still: LoomHostedLayer {
             let layer = CALayer()
-            func update(_ element: Element, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
+            func update(_ element: any LoomMediaSlot, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
         }
         let doc = try Document(data: LoomCompiler.compile("VStack { Media(\"x\").frame(width: 16, height: 16) }").encoded())
         let view = LoomView(document: doc, context: LoomUIContext(theme: .light, localize: { $0 }), frame: NSRect(x: 0, y: 0, width: 400, height: 200))
@@ -550,7 +550,7 @@ final class MovingPicturePageTests: LoomUITestCase, LoomFrameSource {
         private(set) var playable: [Bool] = []
         init() { Player.live += 1 }
         deinit { Player.live -= 1 }
-        func update(_ element: Element, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
+        func update(_ element: any LoomMediaSlot, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
         func setPlayable(_ playable: Bool) {
             self.playable.append(playable)
             guard self.playable == [true] else { return }

@@ -298,7 +298,6 @@ public protocol LoomRowMotionHost: NSView {
     var renderMargins: (create: CGFloat, keep: CGFloat) { get set }
     var isRescaling: Bool { get }
 
-    func rect(of element: Element) -> CGRect
     func rowImage(of layers: [CALayer], in frame: CGRect, relativeTo root: CALayer) -> CGImage?
 }
 
@@ -596,14 +595,9 @@ public final class LoomRowMotion {
         return node === root ? nil : node
     }
 
-    public static func drawnTarget(of element: Element, view: some LoomRowMotionHost, root: CALayer, presented: Bool, shownBy layers: [CALayer]?, natives: [CALayer] = []) -> Target? {
-        guard let layers else { return nil }
-        return drawnTarget(frame: view.rect(of: element), layerless: element.kind == .scroll || !element.needsLayer, root: root, presented: presented, layers: layers, natives: natives)
-    }
-
-    package static func drawnTarget(frame: CGRect, layerless: Bool, root: CALayer, presented: Bool, layers: [CALayer], natives: [CALayer]) -> Target? {
-        guard !layers.isEmpty || !natives.isEmpty else { return nil }
-        var frame = frame
+    package static func drawnTarget(frame initial: CGRect, layerless: Bool, root: CALayer, presented: Bool, shownBy layers: [CALayer]?, natives: [CALayer] = []) -> Target? {
+        guard let layers, !layers.isEmpty || !natives.isEmpty else { return nil }
+        var frame = initial
         var isClipping = false
         if presented {
             if let moving = (layers + natives).first(where: { $0.animation(forKey: positionKey) != nil || $0.animation(forKey: enterKey) != nil }),

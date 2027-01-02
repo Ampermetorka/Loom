@@ -7,7 +7,7 @@ import XCTest
 private final class DiscShape: LoomHostedHitShape {
     let layer = CALayer()
     var center = CGPoint(x: 40, y: 40)
-    func update(_ element: Element, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
+    func update(_ element: any LoomMediaSlot, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
     func takesPointer(at point: CGPoint) -> Bool { hypot(point.x - center.x, point.y - center.y) < 15 }
 }
 
@@ -128,7 +128,7 @@ final class AboveNativesInScrollTests: LoomUITestCase {
         page.center = CGPoint(x: 200, y: 300)
         let source = try Self.fixture("overlay-raised-shape-events")
         let (view, _) = try makeView(source) { view in
-            view.hostedLayers = { e in e.style.image == "disc" ? inScroll : e.style.image == "page" ? page : nil }
+            view.hostedLayers = { e in e.image == "disc" ? inScroll : e.image == "page" ? page : nil }
         }
         let avatar = try XCTUnwrap(boxes["avatar"])
         let below = try XCTUnwrap(boxes["below"])

@@ -676,7 +676,7 @@ final class RustPageChangeTests: XCTestCase {
         let pins = openPage(document: try LoomCompiler.compile(Self.fixture("media-layer-pinned")), frame: CGRect(origin: .zero, size: size), media: { e, _ in
             e.style.image == "composer:field" ? editor : nil
         }, layers: { e in
-            e.style.image.hasPrefix("layer:movie:") ? Int(e.style.image.suffix(1)).map { movies[$0] } : nil
+            e.image.hasPrefix("layer:movie:") ? Int(e.image.suffix(1)).map { movies[$0] } : nil
         }, trust: .app, rendersInitially: false)
         pins.backgroundToken = "clear"
         list.addSubview(pins); pins.updateNow(); flush(pins); pins.pinRows(to: list)
@@ -2681,7 +2681,7 @@ final class RustPageChangeTests: XCTestCase {
         let art = CALayer(), picture = CALayer(), hosted = LoomHostedArtwork(art, playsMedia: false)
         art.addSublayer(picture)
         let source = "state shown = true\nstate dashed = false\nstate count = 0\nZStack { if shown { Media(\"own:picture\").frame(width: 40, height: 40) }\nText(\"count \\(count)\")\nif dashed { Rect().border(.red, 2, dash: [4, 2]).frame(width: 40, height: 20) } }"
-        let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 120, height: 80), layers: { $0.style.image == "own:picture" ? hosted : nil })
+        let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 120, height: 80), layers: { $0.image == "own:picture" ? hosted : nil })
         try body(view) { shown, step in
             XCTAssertTrue(art.sublayers?.first === picture, "\(step): the layer of the host is empty")
             let above = Array(sequence(first: picture as CALayer, next: \.superlayer))

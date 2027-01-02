@@ -35,7 +35,7 @@ final class PortableViewPictureTests: HeldMotionTestCase {
         let mountLayer: LoomHostLayer
         init(_ layer: SimpleLayer) { mountLayer = layer }
         func mount(in host: LoomHost?) {}
-        func update(_ element: Element, size: CGSize, scale: CGFloat, space: LoomColorSpace, theme: LoomTheme) {}
+        func update(_ element: any LoomMediaSlot, size: CGSize, scale: CGFloat, space: LoomColorSpace, theme: LoomTheme) {}
     }
 
     private let white: [UInt8] = [255, 255, 255, 255], green: [UInt8] = [0, 200, 0, 255], red: [UInt8] = [0, 0, 255, 255], black: [UInt8] = [0, 0, 0, 255]

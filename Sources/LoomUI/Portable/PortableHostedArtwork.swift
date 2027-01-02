@@ -22,7 +22,7 @@ open class LoomHostedArtwork: LoomInlineMedia, LoomLayerProvider {
     open func hostChanged() {}
     open func playbackChanged() {}
 
-    public func update(_ element: Element, size: CGSize, scale: CGFloat, space: LoomColorSpace, theme: LoomTheme) {
+    public func update(_ element: any LoomMediaSlot, size: CGSize, scale: CGFloat, space: LoomColorSpace, theme: LoomTheme) {
         colorSpace = space
         arrange(element, size: size, scale: scale, theme: theme)
     }

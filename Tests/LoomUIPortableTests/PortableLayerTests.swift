@@ -61,7 +61,7 @@ final class PortableLayerTests: HeldMotionTestCase {
         let view = try view("state shown = 1\nVStack(spacing: 0) { VStack(spacing: 0) { Media(\"layer\").frame(width: 10, height: 10) Media(\"view\").frame(width: 10, height: 10) Media(\"own\").frame(width: 10, height: 10) }.opacity(shown).animation(duration: 0.2, curve: \"easeOut\") }.opacity(shown == 1 ? 1 : 0.5)")
         let hosted = LoomHostView(frame: .zero), own = LoomHostView(frame: .zero)
         view.media = { element, _ in element.style.image == "layer" ? nil : LoomHostedControl(element.style.image == "view" ? hosted : own, opacity: element.style.image == "view") }
-        view.hostedLayers = { $0.style.image == "layer" ? Sticker() : nil }
+        view.hostedLayers = { $0.image == "layer" ? Sticker() : nil }
         window.root.addSubview(view)
         view.updateNow()
         let layer = try XCTUnwrap(view.mountedLayers.first?.view)
@@ -82,7 +82,7 @@ final class PortableLayerTests: HeldMotionTestCase {
         let hosted = LoomHostView(frame: .zero)
         made = []
         view.media = { element, _ in element.style.image == "view" ? LoomHostedControl(hosted) : nil }
-        view.hostedLayers = { [weak self] element in element.style.image == "layer" ? self?.sticker() : nil }
+        view.hostedLayers = { [weak self] element in element.image == "layer" ? self?.sticker() : nil }
         window.root.addSubview(view)
         view.updateNow()
         XCTAssertEqual(made.count, 1)
@@ -400,7 +400,7 @@ final class PortableLayerTests: HeldMotionTestCase {
         let layer = SimpleLayer(), first = Motion(layer), second = Motion(layer)
         let view = try view(Self.row)
         window.root.addSubview(view)
-        view.hostedLayers = { $0.style.image == "emoji:1" ? first : second }
+        view.hostedLayers = { $0.image == "emoji:1" ? first : second }
         view.runtime.set("name", .string("emoji:2"))
         view.updateNow()
         XCTAssertEqual(first.shown, [true, false])

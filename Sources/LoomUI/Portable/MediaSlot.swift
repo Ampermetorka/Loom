@@ -2,12 +2,7 @@ import Foundation
 import LoomCore
 
 public protocol LoomMediaSlot: AnyObject {
-    #if LOOM_PORTABLE
-    func release(from view: LoomView)
-    func rect(in view: LoomView) -> CGRect
-    #else
-    func release(from view: any LoomPageView)
-    #endif
+    var kind: NodeKind { get }
     var frame: CGRect { get }
     var image: String { get }
     var value: Double { get }
@@ -21,9 +16,7 @@ public protocol LoomMediaSlot: AnyObject {
     var playback: Value { get }
     var background: ColorRef? { get }
     var slotId: String { get }
-    func bottom(in scroll: any LoomScrollMetrics) -> CGFloat?
     var scrollViewport: (y: CGFloat, height: CGFloat)? { get }
-    func hostedLayer(using factory: LoomHostedLayerFactory) -> LoomHostedLayer?
     var isMedia: Bool { get }
     var isSelectable: Bool { get }
     var hasHeightLimit: Bool { get }
@@ -32,12 +25,6 @@ public protocol LoomMediaSlot: AnyObject {
 }
 
 extension Element: LoomMediaSlot {
-    #if LOOM_PORTABLE
-    public func release(from view: LoomView) { _ = view.releaseNative(for: self) }
-    public func rect(in view: LoomView) -> CGRect { view.rect(of: self) }
-    #else
-    public func release(from view: any LoomPageView) { _ = view.releaseNative(id: style.id) }
-    #endif
     public var image: String { style.image }
     public var value: Double { style.value }
     public var tint: ColorRef? { style.tint }
@@ -50,15 +37,6 @@ extension Element: LoomMediaSlot {
     public var playback: Value { style.playback }
     public var background: ColorRef? { style.background }
     public var slotId: String { style.id }
-    public func bottom(in scroll: any LoomScrollMetrics) -> CGFloat? {
-        var y = frame.maxY, node = layoutParent
-        while let current = node, current !== scroll {
-            y += current.frame.minY
-            node = current.layoutParent
-        }
-        return node === scroll ? y : nil
-    }
-    public func hostedLayer(using factory: LoomHostedLayerFactory) -> LoomHostedLayer? { factory(self) }
     public var scrollViewport: (y: CGFloat, height: CGFloat)? {
         var y: CGFloat = 0, node: Element? = self
         while let current = node {
@@ -82,16 +60,6 @@ extension Element: LoomMediaSlot {
     }
 }
 
-public protocol LoomSlotLayer: LoomLayerProvider {
-    func updateSlot(_ slot: any LoomMediaSlot, size: CGSize, scale: CGFloat, space: LoomColorSpace, theme: LoomTheme)
-}
-
-public extension LoomSlotLayer {
-    func update(_ element: Element, size: CGSize, scale: CGFloat, space: LoomColorSpace, theme: LoomTheme) {
-        updateSlot(element, size: size, scale: scale, space: space, theme: theme)
-    }
-}
-
 public protocol LoomSlotControl: LoomHostProvider {
     func updateSlot(_ slot: any LoomMediaSlot, theme: LoomTheme, animated: Bool)
 }
@@ -111,7 +79,7 @@ open class LoomSlotView: LoomHostedControl {
 
 public protocol LoomFixedLayer: LoomLayerProvider {}
 public extension LoomFixedLayer {
-    func update(_ element: Element, size: CGSize, scale: CGFloat, space: LoomColorSpace, theme: LoomTheme) {}
+    func update(_ element: any LoomMediaSlot, size: CGSize, scale: CGFloat, space: LoomColorSpace, theme: LoomTheme) {}
 }
 
 public protocol LoomFixedControl: LoomHostProvider {}

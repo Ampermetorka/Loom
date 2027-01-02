@@ -33,7 +33,7 @@ final class RowMotionTests: XCTestCase {
     }
 
     private func targets(_ view: LoomMacPageView, root: CALayer) -> [AnyHashable: LoomRowMotion.Target] {
-        rows(view).compactMapValues { LoomRowMotion.drawnTarget(of: $0, view: view, root: root, presented: false, shownBy: view.attachmentLayers(id: $0.style.id)) }
+        rows(view).compactMapValues { LoomRowMotion.drawnTarget(frame: $0.frame, layerless: $0.kind == .scroll || !$0.needsLayer, root: root, presented: false, shownBy: view.attachmentLayers(id: $0.style.id)) }
     }
 
     private func rows(_ view: LoomMacPageView) -> [AnyHashable: Element] {

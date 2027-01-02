@@ -29,7 +29,7 @@ private final class PlaybackLayer: LoomHostedLayer {
     let playsInBackgroundWindow: Bool
     var playable: [Bool] = []
     init(background: Bool) { playsInBackgroundWindow = background }
-    func update(_ element: Element, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
+    func update(_ element: any LoomMediaSlot, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
     var playsMedia: Bool { true }
     func setPlayable(_ playable: Bool) { self.playable.append(playable) }
 }
@@ -155,9 +155,9 @@ final class NativeHostingTests: LoomUITestCase {
                 return n
             }
             view.hostedLayers = { e in
-                guard e.style.image.hasPrefix("layer:") else { return nil }
-                let l = PlaybackLayer(background: e.style.image.hasSuffix("bg"))
-                layers[e.style.image] = l
+                guard e.image.hasPrefix("layer:") else { return nil }
+                let l = PlaybackLayer(background: e.image.hasSuffix("bg"))
+                layers[e.image] = l
                 return l
             }
         }

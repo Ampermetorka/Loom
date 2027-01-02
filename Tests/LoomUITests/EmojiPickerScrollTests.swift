@@ -11,7 +11,7 @@ private final class GridPlayer: LoomHostedLayer {
 
     init(key: String) { self.key = key }
 
-    func update(_ element: Element, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
+    func update(_ element: any LoomMediaSlot, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
     var playsMedia: Bool { true }
     func setPlayable(_ playable: Bool) { self.playable.append(playable) }
 }
@@ -31,8 +31,8 @@ final class EmojiPickerScrollTests: LoomUITestCase {
         made = [:]
         if players {
             view.hostedLayers = { [weak self] element in
-                let player = GridPlayer(key: element.style.image)
-                self?.made[element.style.image] = player
+                let player = GridPlayer(key: element.image)
+                self?.made[element.image] = player
                 return player
             }
         }
