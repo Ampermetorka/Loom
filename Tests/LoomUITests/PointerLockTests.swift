@@ -138,6 +138,11 @@ final class PointerLockTests: LoomUITestCase {
     func testTheCaptureHintDrawsItsTextUprightInTheMiddle() throws {
         let (view, _) = try lockedDirectView()
         let pill = try XCTUnwrap(view.captureHintPill?.layer), label = try XCTUnwrap(pill.sublayers?.first)
+        let fade = try XCTUnwrap(pill.animation(forKey: "fade") as? CAKeyframeAnimation)
+        XCTAssertEqual(fade.keyPath, "opacity")
+        XCTAssertEqual(fade.duration, 2.8)
+        XCTAssertEqual(fade.keyTimes?.map(\.doubleValue), [0, 0.15 / 2.8, 2.5 / 2.8, 1])
+        XCTAssertEqual(fade.values as? [Double], [0, 1, 1, 0])
         let ink = view.theme.color(nil, default: "background"), scale = label.contentsScale
         let caption = LoomCoreTextBackend.Label(try XCTUnwrap(view.inputCaptureHint), font: LoomFont.systemFont(ofSize: 12, weight: .medium), color: ink)
         let plan = LoomCaptureHintPlan(text: caption.size, width: view.bounds.width, top: 0)

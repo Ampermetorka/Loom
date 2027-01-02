@@ -206,11 +206,10 @@ public enum LoomSlotSurface {
         }
         let frame = CGRect(origin: .zero, size: content.bounds.size)
         if gradient.frame != frame { gradient.frame = frame }
-        let locations = fade.locations.map { NSNumber(value: $0) }
-        switch fade.step(from: gradient.locations?.map(\.doubleValue), shown: gradient.presentation()?.locations?.map(\.doubleValue)) {
-        case .stay: return
-        case .place: break
-        case let .move(from, curve): gradient.add(curve.animation(keyPath: "locations", from: from.map { NSNumber(value: $0) }, to: locations), forKey: "locations")
+        guard let track = fade.step(from: gradient.locations?.map(\.doubleValue), shown: gradient.presentation()?.locations?.map(\.doubleValue)) else { return }
+        let locations = track.to.map { NSNumber(value: $0) }
+        if let from = track.from, let curve = fade.curve {
+            gradient.add(curve.animation(keyPath: "locations", from: from.map { NSNumber(value: $0) }, to: locations), forKey: "locations")
         }
         gradient.locations = locations
     }
