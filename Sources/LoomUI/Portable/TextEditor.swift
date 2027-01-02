@@ -290,7 +290,7 @@ public class LoomTextEditor: NSObject {
 
     func validation(_ name: String) -> (allowed: Bool?, toggle: Bool?) {
         if let key = Self.checkingSetting(name) { return (true, self[keyPath: key]) }
-        let query = LoomEditorQuery(command: true, editable: isEditable, secure: isSecret, rich: allowsRichPaste, length: length)
+        let query = LoomEditorQuery(request: .command, editable: isEditable, secure: isSecret, rich: allowsRichPaste, length: length, owner: 0)
         switch loom_editor_target(0, name, name.utf8.count, pose, false, 0, false, false, -1, 0, query).permission {
         case .deny: return (false, nil)
         case .allow: return (true, nil)
@@ -303,7 +303,7 @@ public class LoomTextEditor: NSObject {
     }
 
     func performAction(_ name: String, sender: Any?) -> Bool {
-        let query = LoomEditorQuery(command: true, editable: isEditable, secure: isSecret, rich: allowsRichPaste, length: length)
+        let query = LoomEditorQuery(request: .command, editable: isEditable, secure: isSecret, rich: allowsRichPaste, length: length, owner: 0)
         let action = loom_editor_target(0, name, name.utf8.count, pose, false, 0, false, false, -1, 0, query).command
         switch action {
         case .consume: return true

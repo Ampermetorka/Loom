@@ -6,7 +6,7 @@ use loom_render::text::editor::{
     Room, Rules, Selection, Settings, Style, Typing, Underline, Words,
 };
 use loom_runtime::{controls::{Point, text_checking::{self, Span}}, model::Frame};
-use loom_runtime::controls::editor_menu;
+use loom_runtime::controls::{editor_menu, history::{self, History, request}};
 use loom_runtime::controls::numbers::{Attribute, EmptyTexts, Look, Run};
 use loom_spelling::{Speller, Turn};
 use std::{
@@ -514,7 +514,12 @@ fn answer(id: u64, work: impl FnOnce(&mut Editor, &mut Output) -> Option<()>) ->
     })
 }
 
-pub fn open(previous: u64, _: &[u8]) -> LoomBridgeAnswer {
+type Undo = Mutex<(History<u64>, u64)>;
+
+pub fn open(previous: u64, input: &[u8]) -> LoomBridgeAnswer {
+    if let [1, limit] = input {
+        return keep(|_: &Undo| 0, || Some(Mutex::new((History::new(usize::from(*limit).max(1)), 1))));
+    }
     let mut editor = Editor::new(Layout::new(Settings::default()));
     if previous != 0 {
         edit(previous, |old| {
@@ -720,11 +725,12 @@ pub fn lay(id: u64, input: &[u8]) -> LoomBridgeAnswer {
 
 #[repr(C)]
 pub struct Query {
-    pub command: bool,
+    pub request: u32,
     editable: bool,
     secure: bool,
     rich: bool,
     length: usize,
+    owner: u64,
 }
 
 #[repr(C)]
@@ -733,17 +739,29 @@ pub struct Target {
     pub pose: Pose,
     pub permission: editor_menu::Permission,
     pub command: editor_menu::Command,
+    pub history: history::Status,
+    pub retired: LoomBridgeAnswer,
 }
 
 impl Query {
-    pub fn decide(self, name: &str, pose: Pose) -> Target {
+    pub fn decide(self, id: u64, name: &str, pose: Pose) -> Target {
+        if self.request != request::COMMAND {
+            return with(id, |stack: &Undo| {
+                let mut retired = Vec::new();
+                let mut stack = stack.lock().unwrap_or_else(PoisonError::into_inner);
+                let (history, next) = &mut *stack;
+                let history = history.step(self.request, self.owner, next, &mut retired);
+                let retired = if retired.is_empty() { Default::default() } else { bytes(|| Some(retired)) };
+                Target { history, retired, ..Default::default() }
+            }).unwrap_or_default();
+        }
         let command = editor_menu::command(name, self.secure, self.rich);
         let permission = if command == editor_menu::Command::Consume {
             editor_menu::Permission::Deny
         } else {
             editor_menu::decide(name, self.editable, self.length, pose.anchor != pose.head).permission
         };
-        Target { pose, permission, command }
+        Target { pose, permission, command, ..Default::default() }
     }
 }
 

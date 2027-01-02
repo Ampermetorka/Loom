@@ -16,8 +16,20 @@ typedef enum __attribute__((enum_extensibility(open))) {
     LoomEditorCommandPaste, LoomEditorCommandPasteRich, LoomEditorCommandUndo, LoomEditorCommandRedo,
     LoomEditorCommandNewline, LoomEditorCommandTab
 } LoomEditorCommand;
-typedef struct { bool command, editable, secure, rich; size_t length; } LoomEditorQuery;
-typedef struct { LoomEditorPose pose; LoomEditorPermission permission; LoomEditorCommand command; } LoomEditorTarget;
+typedef enum __attribute__((enum_extensibility(open))) {
+    LoomEditorRequestTarget, LoomEditorRequestCommand, LoomEditorRequestBegin, LoomEditorRequestEnd,
+    LoomEditorRequestRecord, LoomEditorRequestRemove, LoomEditorRequestClear, LoomEditorRequestUndo,
+    LoomEditorRequestRedo, LoomEditorRequestNext
+} LoomEditorRequest;
+typedef struct { LoomEditorRequest request; bool editable, secure, rich; size_t length; uint64_t owner; } LoomEditorQuery;
+typedef struct { uint64_t action, released; size_t level; bool applying, undo, redo; } LoomEditorHistory;
+typedef struct {
+    LoomEditorPose pose;
+    LoomEditorPermission permission;
+    LoomEditorCommand command;
+    LoomEditorHistory history;
+    LoomBridgeAnswer retired;
+} LoomEditorTarget;
 LoomEditorTarget loom_editor_target(uint64_t id, const char *_Nonnull name, size_t length, LoomEditorPose pose,
     bool moving, double height, bool windows, bool mac, intptr_t wordStart, size_t wordLength, LoomEditorQuery query);
 typedef struct { size_t index, character, letter, nearest; bool isUpstream; } LoomEditorHit;

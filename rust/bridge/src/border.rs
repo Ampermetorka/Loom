@@ -4002,7 +4002,7 @@ fn loom_label_open_refuses_missing_storage() {
 use crate::navigation as nav;
 
 control_calls! {
-    fn loom_editor_follow(positions:text_tools::EditorPositions,operation:u32,range:loom_runtime::controls::text_checking::Span,clause:loom_runtime::controls::text_checking::Span,
+    fn loom_editor_follow(positions:text_tools::EditorPositions,operation:text_tools::EditorOp,range:loom_runtime::controls::text_checking::Span,clause:loom_runtime::controls::text_checking::Span,
         count:isize,length:isize,original:isize,external:bool) -> text_tools::EditorPositions = positions,
         positions.update(operation,range,clause,count,length,original,external);
 }
@@ -4060,7 +4060,7 @@ control_calls! {
     fn loom_editor_target(id:u64,name:*const c_char,length:usize,pose:crate::text_editor::Pose,moving:bool,height:f64,
         windows:bool,mac:bool,start:isize,span:usize,query:crate::text_editor::Query) -> crate::text_editor::Target = Default::default(),
         shown_string(name.cast(), length, |name| {
-            if query.command { return Some(query.decide(name, pose)); }
+            if query.request != loom_runtime::controls::history::request::TARGET { return Some(query.decide(id, name, pose)); }
             let words = if start < 0 {
                 loom_render::text::editor::Words::Dictionary(crate::page::interaction::field_rules(None).words)
             } else {

@@ -18,22 +18,28 @@ fn follow_drag(start: usize, count: usize, location: usize, length: usize, delta
     isize::try_from(next.start).ok()
 }
 
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct EditorOp(u32);
+
 pub mod editor_op {
-    pub const STORAGE: u32 = 0;
-    pub const SELECT: u32 = 1;
-    pub const FILTER: u32 = 2;
-    pub const EXTEND: u32 = 3;
-    pub const MARK: u32 = 4;
-    pub const COMMIT: u32 = 5;
-    pub const UNMARK: u32 = 6;
-    pub const CANCEL: u32 = 7;
-    pub const TYPING: u32 = 8;
-    pub const DELETING: u32 = 9;
-    pub const OTHER: u32 = 10;
-    pub const BREAK: u32 = 11;
-    pub const CLAMP: u32 = 12;
-    pub const INSERT: u32 = 13;
-    pub const MOVE: u32 = 14;
+    use super::EditorOp;
+
+    pub const STORAGE: EditorOp = EditorOp(0);
+    pub const SELECT: EditorOp = EditorOp(1);
+    pub const FILTER: EditorOp = EditorOp(2);
+    pub const EXTEND: EditorOp = EditorOp(3);
+    pub const MARK: EditorOp = EditorOp(4);
+    pub const COMMIT: EditorOp = EditorOp(5);
+    pub const UNMARK: EditorOp = EditorOp(6);
+    pub const CANCEL: EditorOp = EditorOp(7);
+    pub const TYPING: EditorOp = EditorOp(8);
+    pub const DELETING: EditorOp = EditorOp(9);
+    pub const OTHER: EditorOp = EditorOp(10);
+    pub const BREAK: EditorOp = EditorOp(11);
+    pub const CLAMP: EditorOp = EditorOp(12);
+    pub const INSERT: EditorOp = EditorOp(13);
+    pub const MOVE: EditorOp = EditorOp(14);
 }
 
 #[repr(C)]
@@ -69,7 +75,7 @@ impl EditorPositions {
         Span::new(self.pose.anchor.min(self.pose.head) as isize, self.pose.head.abs_diff(self.pose.anchor) as isize)
     }
 
-    pub fn update(mut self, operation: u32, range: Span, clause: Span, count: isize, length: isize, original: isize, external: bool) -> Self {
+    pub fn update(mut self, operation: EditorOp, range: Span, clause: Span, count: isize, length: isize, original: isize, external: bool) -> Self {
         use editor_op::*;
         const NONE: Span = Span::new(NOT_FOUND, 0);
         let selected = self.selected();
