@@ -142,6 +142,7 @@ pub struct Target {
     pub embed_state: Option<u32>,
     pub content_type: Option<TextContentType>,
     pub morph_radius: Option<MorphRadius>,
+    pub corner_radius: f64,
     pub morph_fallback: f64,
     pub drag_threshold: Option<f64>,
     pub yields_to_controls: bool,

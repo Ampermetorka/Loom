@@ -957,6 +957,7 @@ fn read_properties_iter<'a>(
             _ => (),
         }
     }
+    target.corner_radius = corner_radius;
     target.morph_fallback = if corner_radius <= 0. { glass_radius.unwrap_or(corner_radius) } else { corner_radius };
     control.mirrored = target.rtl
         && (control.mirrored
@@ -4786,6 +4787,7 @@ mod tests {
         let (node, _, target, _) = read_test_properties(values, &props, Element::Rect);
         assert!(node.clips);
         assert_eq!(node.clip_radii, [0.; 4]);
+        assert_eq!(target.corner_radius, 0.);
         assert_eq!(target.morph_corner_radius(0., 100., 60.), 20.);
         assert_eq!(target.morph_corner_radius(7., 100., 60.), 7.);
     }
