@@ -1432,8 +1432,7 @@ impl Presenter {
         let mut native_controls = Set::default();
         let page = PagePaint::new(s.session);
         let mut containers = Vec::with_capacity(scene.glass_groups.len());
-        let glass: Map<usize, _> = scene
-            .glass
+        let glass: Map<usize, _> = if scene.allows_lenses() { scene.glass.as_slice() } else { &[] }
             .iter()
             .map(|(range, style)| (range.start as usize, ((range.start + range.count) as usize, style)))
             .collect();
@@ -1838,15 +1837,15 @@ impl Presenter {
                     style.kind = 40;
                     style.rect(snap_frame(panel?.frame));
                     style.resize(s.layout.bottom_resize(cmd.element));
+                    if style.flags & RESIZE_FROM_BOTTOM != 0 {
+                        node.operands = tree.take_operands();
+                        node.operands.extend(style.color);
+                    }
                     if let Some((_, glass)) = surface {
-                        if style.flags & RESIZE_FROM_BOTTOM != 0 {
-                            node.operands = tree.take_operands();
-                            node.operands.extend(style.color);
-                        }
                         glass::configure(style, glass, corner_radius_prop, prop_value(87), s.session.values(), &s.layout.theme,
                             labels.as_ref().is_some_and(|host| host.hosts_glass));
-                    } else {
-                        style.flags |= glass::MATERIAL;
+                    } else if let Step::Backdrop { filter, .. } = cmd.step {
+                        glass::material(style, prop_value(87), s.session.values(), s.layout.theme.dark, filter.tint);
                     }
                     node.resource = s.resources;
                     if let Some((_, glass)) = surface
@@ -4192,8 +4191,10 @@ pub(crate) fn present_raised(handle: u64, page: u64, scale: f64, raises: bool, c
             for (at, ((id, _), &removed)) in old.iter().zip(&state.gone).enumerate() {
                 if removed {
                     let style = if state.previous.protected(at) { &protected } else { &empty.style };
-                    if old[at].1.style.kind == 40 {
-                        let retiring = Style { kind: style.kind, flags: state.glass.park(&old[at].1.style), ..Style::default() };
+                    let prior = &old[at].1.style;
+                    if matches!(prior.kind, 40 | DISPLACEMENT) {
+                        let flags = if prior.kind == DISPLACEMENT { 1 << 31 } else { state.glass.park(prior) };
+                        let retiring = Style { kind: style.kind, flags, ..Style::default() };
                         send_style(sink, ctx, 4, *id, &retiring);
                     } else {
                         send_style(sink, ctx, 4, *id, style);

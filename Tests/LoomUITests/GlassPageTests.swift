@@ -6,6 +6,35 @@ import XCTest
 
 /// The glass a page draws with the system's layers, and glass segments.
 final class GlassPageTests: LoomUITestCase {
+    func testReduceTransparencySwitchesGlassAndMaterialOnAnOpenPage() throws {
+        let saved = LoomAccessibilityDisplay.reduceTransparency
+        defer {
+            LoomAccessibilityDisplay.reduceTransparency = saved
+            LoomAccessibilityDisplay.refresh()
+        }
+        LoomAccessibilityDisplay.reduceTransparency = { false }
+        let view = try hostedPage("""
+        VStack {
+            Rect().frame(width: 90, height: 40).glass(radius: 18).id("pane")
+            Rect().frame(width: 90, height: 40).backdrop(material: "menu").id("menu")
+        }
+        """)
+        let glass = try XCTUnwrap(try layer(view, "pane").surface?.glass)
+        let menu = try XCTUnwrap(try layer(view, "menu").surface?.material)
+        LoomAccessibilityDisplay.reduceTransparency = { true }
+        LoomAccessibilityDisplay.refresh()
+        view.updateNow()
+        XCTAssertNil(view.mountedLayer("pane")?.surface?.glass)
+        XCTAssertNil(view.mountedLayer("menu")?.surface?.material)
+        XCTAssertNil(glass.root.superlayer?.superlayer)
+        XCTAssertNil(menu.root.superlayer?.superlayer)
+        LoomAccessibilityDisplay.reduceTransparency = { false }
+        LoomAccessibilityDisplay.refresh()
+        view.updateNow()
+        XCTAssertNotNil(try layer(view, "pane").surface?.glass)
+        XCTAssertNotNil(try layer(view, "menu").surface?.material)
+    }
+
     func testShapedGlassFallbackUsesAnIndependentGaussianBlur() throws {
         let glass = LoomGlass()
         glass.configure(key: LoomGlassKey(dark: false, tint: [0, 0, 0, 1], shaped: true),
@@ -16,7 +45,7 @@ final class GlassPageTests: LoomUITestCase {
     }
 
     func testBakedGlassReusesOneImageForEachTint() throws {
-        let (view, window) = try mount("""
+        let view = try hostedPage("""
         VStack(spacing: 4) {
             for i in range(6) {
                 HStack { Text("\\(i)") }.frame(width: 40, height: 20)
@@ -28,7 +57,6 @@ final class GlassPageTests: LoomUITestCase {
         XCTAssertTrue(baked[0] === baked[2] && baked[2] === baked[4])
         XCTAssertTrue(baked[1] === baked[3] && baked[3] === baked[5])
         XCTAssertFalse(baked[0] === baked[1])
-        window.close()
     }
 
     func testBakedPartsGoWhenTemplateGlassArrivesAndItGoesWithTheBackdrop() throws {

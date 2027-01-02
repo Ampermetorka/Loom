@@ -140,6 +140,9 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
             needsLayout = true
         }
     }
+    var reducedTransparency = LoomAccessibilityDisplay.reduceTransparency() {
+        didSet { if reducedTransparency != oldValue { needsLayout = true } }
+    }
     package var reducedMotion = false { didSet { if reducedMotion != oldValue { needsLayout = true } } }
     private var storedFrameClock: LoomFrameClock?
     var frameClock: LoomFrameClock {
@@ -1086,6 +1089,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
 
     private var hostFlags: Int {
         LoomPlatformView.buttonFeedbackFlags | (renderer.dustFrozen ? 64 : 0) | (session.document.uses(.glassWave) && LoomPlatformView.appIsActive() ? 512 : 0)
+            | (reducedTransparency ? 32 : 0)
             | (renderer.glassFactory == nil ? 0 : 1 << 31)
             | (LoomControlLens.enabled() && LoomLensLayers.available ? 1048576 : 0)
             | (session.document.meta["tabGroup"] == nil ? 0 : (LoomTabGroup.lensEnabled() ? 0 : 2048) | (LoomTabGroup.reduceMotion() == reducedMotion ? 0 : 131072))

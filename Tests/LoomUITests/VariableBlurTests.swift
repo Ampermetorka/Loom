@@ -12,7 +12,7 @@ final class VariableBlurTests: XCTestCase {
         return (view, window)
     }
 
-    private func layer(_ view: LoomMacPageView, id: String) throws -> LoomLayer { try XCTUnwrap(view.tree.descendant(id: id)?.renderObject as? LoomLayer) }
+    private func layer(_ view: LoomMacPageView, id: String) throws -> LoomLayer { try XCTUnwrap(view.mountedLayer(id)) }
 
     private func alpha(_ image: CGImage, row: Int) -> CGFloat {
         var pixel = [UInt8](repeating: 0, count: 4)
@@ -68,11 +68,13 @@ final class VariableBlurTests: XCTestCase {
         }
         ZStack {
             ZStack {
-                for i in range(maps) { Rect().frame(width: 60, height: 60).id("map" + str(i)) }
+                for i in range(maps) { Rect().fill(.accent).frame(width: 60, height: 60).id("map" + str(i)) }
             }.frame(width: 60, height: 60).backdrop(material: on ? "displacement" : nil, displacement: amount, blur: 0.5).id("lens")
         }
         """)
-        let host = try layer(view, id: "lens"), map = try layer(view, id: "map0")
+        let host = try XCTUnwrap(view.mountedLayer("lens"))
+        XCTAssertNil(host.surface?.glass)
+        let map = try XCTUnwrap(view.attachmentLayer(id: "map0")?.superlayer)
         let filter = { (host.filters?.first as? NSObject)?.value(forKey: "inputAmount") as? CGFloat }
         let backdrop = { host.sublayers?.first { String(describing: type(of: $0)) == "CABackdropLayer" } }
         XCTAssertEqual(filter(), 40)
@@ -82,7 +84,7 @@ final class VariableBlurTests: XCTestCase {
         view.runtime.handle("lens", [.bool(true), .double(24), .int(2)])
         view.updateNow()
         XCTAssertEqual(filter(), 24)
-        XCTAssertEqual(try layer(view, id: "map1").name, LoomBackdropDisplacement.mapName)
+        XCTAssertEqual(view.attachmentLayer(id: "map1")?.superlayer?.name, LoomBackdropDisplacement.mapName)
         view.runtime.handle("lens", [.bool(false), .double(24), .int(1)])
         view.updateNow()
         XCTAssertNil(host.filters?.first)

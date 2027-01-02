@@ -291,19 +291,17 @@ final class LoomMaterial {
 }
 
 extension LoomPageLayers {
-    func applyMaterial(_ l: LoomLayer, _ s: LoomBackdropStyle) {
+    func applyMaterial(_ l: LoomLayer, _ s: LoomBackdropStyle, flags: UInt32, tint: CGColor?) {
         let v = s.backdrop
-        guard let name = LoomSurfaceValues.field(v, "material")?.text, let material = LoomMaterialTemplates.material(name) else {
+        guard flags & (1 << 14) != 0, let name = LoomSurfaceValues.field(v, "material")?.text, let material = LoomMaterialTemplates.material(name) else {
             if let m = l.surface?.material {
                 recycleMaterial(m)
                 l.surface?.material = nil
             }
             return
         }
-        let dark = LoomMaterialTemplates.isDark(LoomSurfaceValues.field(v, "appearance")?.text, themeDark: theme.isDark)
-        let follows = LoomSurfaceValues.field(v, "followsWindow")?.isTruthy == true
-        let behind = LoomSurfaceValues.field(v, "blending")?.text == "behindWindow"
-        let key = LoomMaterialKey(material: material, dark: dark, inactive: follows && windowInactive, behindWindow: behind)
+        let follows = flags & 2 != 0
+        let key = LoomMaterialKey(material: material, dark: flags & 1 != 0, inactive: follows && windowInactive, behindWindow: flags & 4 != 0)
         let surface = l.surfaceIfNeeded()
         let m = surface.material ?? materialPool[key]?.popLast() ?? LoomMaterial()
         if surface.material == nil {
@@ -315,26 +313,16 @@ extension LoomPageLayers {
             m.followsWindow = follows
             if follows { followingMaterials.add(m) } else { followingMaterials.remove(m) }
         }
-        let tintValue = LoomSurfaceValues.field(v, "tint") ?? .null
-        let kind = LoomMaterialTint(hasValue: tintValue != .null, behindWindow: behind, material: material)
-        let tint: CGColor
-        if kind == .clear {
-            tint = LoomTheme.rgb(0, 0)
-        } else if let c = materialTint, c.value == tintValue, c.generation == themeGeneration {
-            tint = c.color
-        } else {
-            tint = kind == .standard ? LoomTheme.rgb(0, LoomMaterialRule.standardTintAlpha) : theme.color(ColorRef(tintValue), default: "clear")
-            materialTint = (tintValue, themeGeneration, tint)
-        }
+        let tint = tint ?? LoomTheme.rgb(0, 0)
         m.activeTint = tint
-        m.inactiveTint = follows && kind == .standard ? LoomTheme.rgb(0, 0) : nil
+        m.inactiveTint = follows && flags & 32 != 0 ? LoomTheme.rgb(0, 0) : nil
         m.configure(key: key, tint: tint, inactiveTint: m.inactiveTint)
         m.root.loomCopyCornerCurve(from: l)
-        let edge = LoomMaterialEdge(v)
-        let corners = edge == .template ? LoomCornerRadii.all : l.modelMaskedCorners
+        let template = flags & 8 == 0
+        let corners = template ? LoomCornerRadii.all : l.modelMaskedCorners
         if m.root.maskedCorners != corners { m.root.maskedCorners = corners }
-        m.layout(size: l.bounds.size, radius: edge == .template ? s.cornerRadius : l.modelCornerRadius)
-        m.mask(edge == .layer ? nil : LoomSurfaceValues.field(s.mask, "image").flatMap { theme.images?($0.text) })
+        m.layout(size: l.bounds.size, radius: template ? s.cornerRadius : l.modelCornerRadius)
+        m.mask(flags & 16 != 0 ? nil : LoomSurfaceValues.field(s.mask, "image").flatMap { theme.images?($0.text) })
     }
 
     func setWindowInactive(_ inactive: Bool) {

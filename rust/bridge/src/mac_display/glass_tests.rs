@@ -573,3 +573,46 @@ fn baked_panes_use_the_same_quantized_tint_with_or_without_a_shadow() {
     let panes: Vec<_> = tree.nodes.iter().filter(|(_, n)| n.style.kind == 40).map(|(_, n)| n.style.color).collect();
     assert_eq!(panes, [[2., 2., 247., 240.].map(|v| v / 255.); 2]);
 }
+
+#[test]
+fn reducing_transparency_on_an_open_page_replaces_glass_and_material_with_opaque_fills() {
+    use crate::page::{Output, motion_tests, step};
+    let id = test_page(r#"VStack {
+        Rect().frame(width: 90, height: 40).glass(radius: 18, tint: [1, 0, 0, 0.5])
+        Rect().frame(width: 92, height: 40).glass(radius: 16, look: "baked")
+        Rect().frame(width: 94, height: 40).backdrop(material: "menu")
+    }.glassGroup(spacing: 4)"#);
+    let mut presenter = Presenter::default();
+    for reduced in [false, true, false] {
+        let mut packet = motion_tests::packet(None, None);
+        packet[60] = if reduced { 32 } else { 0 };
+        assert_eq!(step(id, Some(&packet), Output::Host).state, crate::DONE);
+        let tree = with_page_snapshot(id, |s| presenter.collect(s, 2., &mut None)).flatten().unwrap();
+        let count = |kind| tree.nodes.iter().filter(|(_, n)| n.style.kind == kind).count();
+        assert_eq!(count(40), if reduced { 0 } else { 3 });
+        assert_eq!(count(GLASS_GROUP), if reduced { 0 } else { 1 });
+        if reduced {
+            for width in [90., 92., 94.] {
+                assert!(tree.nodes.iter().any(|(_, n)| n.style.frame[2] == width && n.style.color[3] == 1.));
+            }
+        }
+    }
+    assert!(crate::free(id));
+}
+
+#[test]
+fn material_tint_and_edges_follow_the_window_appearance_and_blending() {
+    let tree = collect(r##"VStack {
+        Rect().frame(width: 80, height: 40).backdrop(material: "titlebar", appearance: "dark", followsWindow: true)
+        Rect().frame(width: 82, height: 40).backdrop(material: "titlebar", blending: "behindWindow", edge: "material")
+        Rect().frame(width: 84, height: 40).backdrop(material: "menu", appearance: "light", edge: "layer")
+        Rect().frame(width: 86, height: 40).backdrop(material: "menu", tint: "#ff0000", blending: "behindWindow")
+    }"##);
+    let panel = |width| &tree.nodes.iter().find(|(_, n)| n.style.kind == 40 && n.style.frame[2] == width).unwrap().1.style;
+    assert_eq!(panel(80.).flags, glass::MATERIAL | glass::TINT | 1 | 2 | 32);
+    assert_eq!(panel(80.).color, [0., 0., 0., 0.2]);
+    assert_eq!(panel(82.).flags, glass::MATERIAL | 4 | 8);
+    assert_eq!(panel(84.).flags, glass::MATERIAL | 8 | 16);
+    assert_eq!(panel(86.).flags, glass::MATERIAL | 4 | glass::TINT);
+    assert_eq!(panel(86.).color, [1., 0., 0., 1.]);
+}

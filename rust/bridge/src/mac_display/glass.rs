@@ -20,6 +20,48 @@ const UNCHANGED: u32 = 1 << 29;
 const REPLACE_BLENDING: u32 = 1 << 30;
 const LIMIT: u32 = 8;
 
+const FOLLOWS_WINDOW: u32 = 2;
+const BEHIND_WINDOW: u32 = 4;
+const LAYER_CORNERS: u32 = 8;
+const LAYER_MASK: u32 = 16;
+const STANDARD_TINT: u32 = 32;
+
+pub(super) fn material(style: &mut Style, backdrop: Value, values: Values<'_>, theme_dark: bool, tint: [f64; 4]) {
+    style.flags |= MATERIAL;
+    let Value::Record(id) = backdrop else { return };
+    let Ok((keys, fields)) = values.record(id) else { return };
+    let mut dark = theme_dark;
+    let mut explicit = false;
+    for (&key, &field) in keys.iter().zip(fields) {
+        let text = || match field {
+            Value::String(id) => values.string(id).ok(),
+            _ => None,
+        };
+        match values.string(key) {
+            Ok("appearance") => dark = match text() {
+                Some("dark") => true,
+                Some("light") => false,
+                _ => theme_dark,
+            },
+            Ok("followsWindow") if values.truth(field).unwrap_or(false) => style.flags |= FOLLOWS_WINDOW,
+            Ok("blending") if text() == Some("behindWindow") => style.flags |= BEHIND_WINDOW,
+            Ok("tint") => explicit = field != Value::Null,
+            Ok("edge") => match text() {
+                Some("layer") => style.flags |= LAYER_CORNERS | LAYER_MASK,
+                Some("material") => style.flags |= LAYER_CORNERS,
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+    if dark { style.flags |= DARK; }
+    if explicit || style.flags & BEHIND_WINDOW == 0 && tint[3] > 0. {
+        style.flags |= TINT;
+        style.color = tint;
+        if !explicit { style.flags |= STANDARD_TINT; }
+    }
+}
+
 pub(super) fn configure(style: &mut Style, glass: &GlassStyle, radius: Option<f64>, backdrop: Value, values: Values<'_>, theme: &loom_runtime::display::Theme, hosts_glass: bool) {
     let reuse;
     if let Value::Record(id) = backdrop && let Ok((keys, fields)) = values.record(id) {

@@ -10,7 +10,6 @@ import LoomCoreAnimationCA
 final class LoomPageLayers: LoomTextLayerHost {
     weak var hostView: LoomHost?
     var theme: LoomTheme { didSet { themeGeneration &+= 1 } }
-    var materialTint: (value: Value, generation: Int, color: CGColor)?
     private(set) var themeGeneration = 0
     let root: CALayer
     var scale: CGFloat = 2, interfaceScale: CGFloat = 1
@@ -196,6 +195,14 @@ final class ArrivingPicture {
 extension LoomPageLayers {
     static func pressPane(_ layer: CALayer, _ frame: CGRect, _ press: CGAffineTransform, _ motion: Int, _ park: UInt32) {
         guard let pane = layer as? LoomLayer else { return }
+        if park == 1 << 31 {
+            pane.surface?.page?.removeDisplacement(pane)
+            if let map = pane.sublayers?.first(where: { $0.name == LoomBackdropDisplacement.mapName }) {
+                map.name = nil
+                map.zPosition = 0
+            }
+            return
+        }
         if park != 0 {
             if let surface = pane.surface, let member = surface.hostedGlass {
                 surface.page?.recycleHostedGlass(member, park: park)
@@ -339,7 +346,7 @@ extension LoomPageLayers {
         layer.contentsScale = scale
         layer.masksToBounds = style.clip
         applyGlass(layer, descriptor, group: group, flags: flags, radius: radius, strength: strength, tint: tint)
-        applyMaterial(layer, descriptor)
+        applyMaterial(layer, descriptor, flags: flags, tint: tint)
         applyVariableBlur(layer, descriptor.backdrop)
         applyDisplacement(layer, descriptor.backdrop)
         return layer
