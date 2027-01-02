@@ -38,19 +38,7 @@ package struct LoomGestureState {
     }
 }
 
-package enum LoomPageGesture: Int { case pinch = 16, dragBegin, dragMove, dragEnd }
-package enum LoomPageInput { case scroll, swipe, magnify, rotate }
-
-package protocol LoomInputPage: AnyObject {
-    var monitorsPinches: Bool { get }
-    func gesture(_ kind: LoomPageGesture, at point: CGPoint, time: Double?, extra: [Value]) -> Bool?
-    func target(of input: LoomPageInput, at p: CGPoint) -> Element?
-    func pager(at point: CGPoint) -> Element?
-    func keepPage(_ index: Int, in pager: Element)
-}
-
 package protocol LoomGestureHost: AnyObject {
-    var inputPage: LoomInputPage? { get }
     var runtime: LoomRustSession { get }
     var gestures: LoomGestureState { get set }
     var dragThreshold: CGFloat { get }
@@ -75,8 +63,6 @@ package protocol LoomGestureHost: AnyObject {
 }
 
 package extension LoomGestureHost {
-    var inputPage: LoomInputPage? { nil }
-    var hearsPinches: Bool { runtime.pinchHandlers || inputPage != nil }
     var heldModifiers: LoomModifierFlags { [] }
     var isInWindow: Bool { false }
     var usesDirectInput: Bool { false }
