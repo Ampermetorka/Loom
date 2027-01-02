@@ -3467,10 +3467,19 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             }
         }
         [Input::Text(mode @ ("openingFrames" | "hostFrames" | "placedFrames"))]
-        | [Input::Text(mode @ ("hostFrames" | "placedFrames")), Input::Text("revision")] => {
+        | [Input::Text(mode @ ("hostFrames" | "placedFrames")), Input::Text("revision") | Input::Int(_)] => {
             use loom_runtime::layout::tree::bit;
             let snapshot = page.snapshot().ok()?;
-            if request.len() == 2 {
+            if let Some(Input::Int(since)) = request.get(1) {
+                if live.pending_row_ranges.is_empty() && snapshot.session.elements_unchanged_since(*since as u64) {
+                    w.byte(24)?;
+                    w.u64(snapshot.session.evaluations())?;
+                    w.u64(snapshot.session.row_updates())?;
+                    w.u64(*since as u64)?;
+                } else {
+                    w.byte(0)?;
+                }
+            } else if request.len() == 2 {
                 w.u64(snapshot.session.evaluations())?;
                 w.u64(snapshot.session.row_updates())?;
                 w.u64(snapshot.session.revision())?;
@@ -3658,12 +3667,8 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let frames = props.iter().rev().find(|p| p.key == host::KEYFRAMES_KEY)?;
             w.value(session.values(), frames.value, 0)?;
         }
-        [Input::Text(mode @ ("elements" | "hostElements")), since, ref tail @ ..] => {
-            let retry: &[Input<'_>] = match tail {
-                [] => &[][..],
-                [Input::List(indices)] if mode == "hostElements" => *indices,
-                _ => return None,
-            };
+        [Input::Text(mode @ ("elements" | "hostElements")), since] => {
+            let hosting = mode == "hostElements";
             let snapshot = page.snapshot().ok()?;
             let session = snapshot.session;
             let prior = match since {
@@ -3676,14 +3681,19 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let unchanged = prior.filter(|&since| session.elements_unchanged_since(since));
             w.u64(unchanged.unwrap_or_else(|| session.revision()))?;
             if unchanged.is_some() {
-                for input in retry {
-                    let &Input::Int(index) = input else { return None };
-                    let at = u32::try_from(index).ok()?;
-                    if session.instances().get(at as usize).is_some_and(|item| item.kind == Kind::ForEach as u8)
-                        && let Some(ranges) = loom_runtime::access::row_ranges(session, snapshot.layout, at).ok()? {
-                        w.u32(at)?;
-                        write_row_ranges(&mut w, &ranges)?;
+                if hosting && !live.pending_row_ranges.is_empty() {
+                    let mut pending = 0;
+                    for index in 0..live.pending_row_ranges.len() {
+                        let at = live.pending_row_ranges[index];
+                        if let Some(ranges) = loom_runtime::access::row_ranges(session, snapshot.layout, at).ok()? {
+                            w.u64(session.instances().get(at as usize)?.identity.0)?;
+                            write_row_ranges(&mut w, &ranges)?;
+                        } else {
+                            live.pending_row_ranges[pending] = at;
+                            pending += 1;
+                        }
                     }
+                    live.pending_row_ranges.truncate(pending);
                 }
                 return Some(w.0);
             }
@@ -3721,7 +3731,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             }
             let projected = live.projection.as_deref().filter(|p| prior == Some(p.revision));
             let projection = Projection::capture(session, projected, previous.as_deref(), &mut kept);
-            let hosting = mode == "hostElements";
+            let mut pending = Vec::new();
             let mut pointer_census = 0;
             w.count(changed.len())?;
             for (at, (item, changed)) in session.instances().iter().zip(changed).enumerate() {
@@ -3734,7 +3744,13 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                     snapshot.layout.gained_row(session.instances()[at as usize].identity, row)
                 });
                 let moves = if item.kind == Kind::ForEach as u8 {
-                    loom_runtime::access::row_ranges(session, snapshot.layout, at as u32).ok()?
+                    let ranges = loom_runtime::access::row_ranges(session, snapshot.layout, at as u32).ok()?;
+                    if hosting && ranges.is_none() && item.properties.slice(session.properties())?.iter().rev()
+                        .find(|p| p.key == 114).is_some_and(|p| p.action.is_some())
+                    {
+                        pending.push(at as u32);
+                    }
+                    ranges
                 } else { None };
                 w.byte(u8::from(item.row_key.is_some()) | (u8::from(changed) << 1) | (u8::from(inserted) << 3) | (u8::from(origin.is_some()) << 4) | (u8::from(moves.is_some()) << 5))?;
                 if let Some(id) = origin { w.u64(id.0)?; }
@@ -3744,6 +3760,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             if hosting { w.byte(pointer_census)?; }
             let placement = (!hosting).then_some(snapshot.layout);
             write_tree(session, placement, 0, &mut w, &kept, projection.as_deref(), host::append_inspected)?;
+            if hosting { live.pending_row_ranges = pending; }
             live.projection = projection;
         }
         [Input::Text("placedTree")] => {

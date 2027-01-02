@@ -806,8 +806,7 @@ public final class LoomRustSession {
     }
 
     private var stateChanged = false
-    private var treeRevision: UInt64?
-    private var pendingRowRanges: [Int: UInt64] = [:]
+    private(set) var treeRevision: UInt64?
     private var instances: [UInt64: Element] = [:]
     package func projectedElement(instance id: UInt64) -> Element? { instances[id] }
     package func projectedInstance(of element: Element) -> UInt64? { instances.first { $0.value === element }?.key }
@@ -925,19 +924,16 @@ public final class LoomRustSession {
     @discardableResult
     func readElements(projectingRows: Bool = false, frameRevision: LoomRustReader? = nil) -> Bool {
         let hosting = runtime === self, since = hosting ? treeRevision : nil
-        var request: [Value] = [.string(hosting ? "hostElements" : "elements"), since.map { .int(Int(truncatingIfNeeded: $0)) } ?? .null]
-        if hosting, !pendingRowRanges.isEmpty { request.append(.list(pendingRowRanges.keys.map { .int($0) })) }
+        let request: [Value] = [.string(hosting ? "hostElements" : "elements"), since.map { .int(Int(truncatingIfNeeded: $0)) } ?? .null]
         if frameRevision == nil { stats.treeReads &+= 1 }
         guard var reader = frameRevision ?? handle?.observe(request),
               let evaluations = reader.integer(8), let updates = reader.integer(8), let revision = reader.integer(8) else { return false }
-        if frameRevision != nil, revision != since || !pendingRowRanges.isEmpty { return readElements(projectingRows: projectingRows) }
         (stats.evaluations, stats.rowUpdates) = (Int(clamping: evaluations), Int(clamping: updates))
         if revision == since {
             while !reader.isAtEnd {
-                guard let index = reader.count(), let id = pendingRowRanges[index],
+                guard let id = reader.integer(8),
                       let runs = reader.items(minimum: 16, RowMoves.read) else { return false }
                 instances[id]?.lazyState.rowMoves = runs
-                pendingRowRanges.removeValue(forKey: index)
             }
             needsTree = false
             hasDeferredRust = false
@@ -945,7 +941,6 @@ public final class LoomRustSession {
         }
         var previous: [UInt64: UInt64] = [:]
         var moves: [UInt64: [RowMoves]] = [:]
-        var missingRowRanges: [Int: UInt64] = [:]
         guard let update = reader.byte(),
               let ids: [(UInt64, Int, Value, UInt8)] = reader.items(minimum: 13, { cursor in
                   guard let id = cursor.integer(8), let rows = cursor.count(), let flags = cursor.byte() else { return nil }
@@ -1005,7 +1000,6 @@ public final class LoomRustSession {
             recycled = false
             if element.kind == .forEach {
                 element.lazyState.rowMoves = moves[id]
-                if hosting, moves[id] == nil, element.storedStyle.onMove != nil { missingRowRanges[index] = id }
             }
             if structural && element.kind == .media { media.append(element) }
             if hosting {
@@ -1073,7 +1067,6 @@ public final class LoomRustSession {
         }
         if structural { projectedMedia = media }
         (treeRevision, hasDeferredRust, usesPlatformNodes) = (revision, false, false)
-        pendingRowRanges = missingRowRanges
         (root, instances, liveElements) = (tree, current, current.count)
         if lists.count > 1 { lists.sort { ($0.scrollInstance ?? 0) < ($1.scrollInstance ?? 0) } }
         if !lazyForEaches.elementsEqual(lists, by: { $0 === $1 }) { lazyListGeneration &+= 1 }
@@ -1313,7 +1306,6 @@ public final class LoomRustSession {
         releaseOpeningSlots()
         if opening == .direct { return }
         treeRevision = nil
-        pendingRowRanges.removeAll()
         if platform, lazyAllowed, !hasGeometryBindings, readPlatformNodes() {
             usesPlatformNodes = true
             hasDeferredRust = true
