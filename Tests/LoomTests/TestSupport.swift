@@ -109,11 +109,6 @@ func frames(_ e: Element, _ out: inout [CGRect]) {
     }
 }
 
-func testPage(_ source: String, state: [String: Value] = [:], libraries: LoomLibraries? = nil, trust: LoomTrust = .untrusted, encoded: Bool = false) throws -> LoomTestPage {
-    let document = try LoomCompiler.compile(source, libraries: libraries)
-    return LoomTestPage(document: encoded ? try Document(data: document.encoded()) : document, initialState: state, libraries: libraries, trust: trust)
-}
-
 func loomRuntime(_ source: String, state: [String: Value] = [:], libraries: LoomLibraries? = nil, trust: LoomTrust = .untrusted, maximumElements: Int = LoomRuntimeLimits.elements, encoded: Bool = false) throws -> LoomRustSession {
     let document = try LoomCompiler.compile(source, libraries: libraries)
     return LoomRustSession(document: encoded ? try Document(data: document.encoded()) : document, initialState: state, libraries: libraries, trust: trust, maximumElements: maximumElements)

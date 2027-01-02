@@ -49,7 +49,7 @@ class PlainShaper: LoomTextShaper {
 }
 
 func root<Result>(_ source: String, _ read: (Element) throws -> Result) throws -> Result {
-    let runtime = LoomTestPage(document: try LoomCompiler.compile(source), trust: .app)
+    let runtime = LoomRustSession(document: try LoomCompiler.compile(source), trust: .app)
     return try withExtendedLifetime(runtime) { try read(XCTUnwrap(runtime.root)) }
 }
 
@@ -233,5 +233,5 @@ extension XCTestCase {
 }
 
 func pageForSelection() throws -> LoomBridgeObject {
-    try XCTUnwrap(LoomHeadlessPage.start(document: LoomCompiler.compile("Text(\"\")"), trust: .app)?.pageSession?.handle)
+    try XCTUnwrap(LoomHeadlessPage.open(document: LoomCompiler.compile("Text(\"\")"), trust: .app)?.pageSession?.handle)
 }

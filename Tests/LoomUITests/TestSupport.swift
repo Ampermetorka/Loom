@@ -566,7 +566,7 @@ func textKitEditor(_ size: CGSize, font: NSFont = .systemFont(ofSize: 15), conta
 }
 
 func pageForSelection() throws -> LoomBridgeObject {
-    try XCTUnwrap(LoomHeadlessPage.start(document: LoomCompiler.compile("Text(\"\")"), trust: .app)?.pageSession?.handle)
+    try XCTUnwrap(LoomHeadlessPage.open(document: LoomCompiler.compile("Text(\"\")"), trust: .app)?.pageSession?.handle)
 }
 
 extension XCTestCase {
