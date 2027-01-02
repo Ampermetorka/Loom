@@ -195,6 +195,7 @@ final class LayoutDirectionTests: LoomUITestCase {
         let rtl = try view(source, rtl: true)
         XCTAssertEqual(try XCTUnwrap(rtl.element(id: "t")).style.text, "right")
     }
+
     func testInterfaceDirectionSwitchesLiveViewsAndBack() throws {
         let live = try view(row, rtl: false)
         XCTAssertEqual(try minX(live, "a"), 6)

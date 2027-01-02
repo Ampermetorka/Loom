@@ -155,26 +155,6 @@ final class LayerScrollTests: VisibleWindowTestCase {
         XCTAssertEqual(try XCTUnwrap(view.pageScroll).scrollOffset.y, shown + 25, accuracy: 2)
     }
 
-    func testProgrammaticAnimatedScrollIsCriticallyDamped() throws {
-        let (view, _) = try make(source())
-        view.jumpRows(in: "", to: 600, duration: 0.5)
-        view.updateNow()
-        let start = Date().timeIntervalSince1970
-        var previous = try XCTUnwrap(view.pageScroll).scrollOffset.y
-        for tick in 1...60 {
-            _ = view.display.advance(to: start + Double(tick) / 120)
-            let current = try XCTUnwrap(view.pageScroll).scrollOffset.y
-            XCTAssertGreaterThanOrEqual(current, previous)
-            XCTAssertLessThanOrEqual(current, 600)
-            previous = current
-        }
-        XCTAssertEqual(previous, 600, accuracy: 0.5)
-        view.jumpRows(in: "", to: 0, duration: 1, timing: .named("linear"))
-        view.updateNow()
-        _ = view.display.advance(to: Date().timeIntervalSince1970 + 0.5)
-        XCTAssertEqual(try XCTUnwrap(view.pageScroll).scrollOffset.y, 300, accuracy: 1)
-    }
-
     func testAPageStaysWithinTheContentInsets() throws {
         let (view, window) = try make(source(".contentInsets(top: 136, bottom: 20)"))
         defer { window.close() }

@@ -831,6 +831,44 @@ mod tests {
     }
 
     #[test]
+    fn programmatic_scroll_is_critically_damped_unless_given_linear_timing() {
+        use crate::page::{motion_tests::compiled, queries::query};
+        use Input::{Double, Int, List, Null, Text};
+        let source = r#"state name = "x"
+ScrollView {
+    VStack(spacing: 0) {
+        for i in range(4) { Text("Row \(i)").frame(height: 40).fillWidth().id("r\(i)") }
+        TextField("Name", text: $name).frame(height: 30).fillWidth().id("name")
+        for i in range(60) { Text("Tail \(i)").frame(height: 40).fillWidth() }
+    }
+}"#;
+        let mut stage = Stage::open_document(source, compiled(source), 0);
+        stage.size = [300., 400.];
+        stage.draw(0., &[]);
+        let id = stage.id;
+        let scroll = || query(id, &[Text("scrollView"), Null]).unwrap();
+        let owner = Int(i64::from_le_bytes(scroll()[..8].try_into().unwrap()));
+        let offset = || Reply(&scroll()[16..]).number();
+        let order = [Double(600.), Double(0.5), Double(1.), Null, Null];
+        assert_eq!(query(id, &[Text("scrollFlight"), owner, List(&order)]), Some(vec![1]));
+        frame(&mut stage, 1.);
+        let mut previous = offset();
+        for tick in 1..=60 {
+            frame(&mut stage, 1. + tick as f64 / 120.);
+            let current = offset();
+            assert!(current >= previous && current <= 600., "{previous} -> {current}");
+            previous = current;
+        }
+        assert!((previous - 600.).abs() <= 0.5);
+        let line = [0., 0., 1., 1.].map(Double);
+        let order = [Double(0.), Double(1.), Double(1.), List(&line), Null];
+        assert_eq!(query(id, &[Text("scrollFlight"), owner, List(&order)]), Some(vec![1]));
+        frame(&mut stage, 2.);
+        frame(&mut stage, 2.5);
+        assert!((offset() - 300.).abs() <= 1.);
+    }
+
+    #[test]
     fn a_page_that_draws_itself_jumps_on_the_curve_it_is_given_and_tells_where_it_goes() {
         let (mut stage, _) = list();
         assert_eq!(goal(&stage), None);

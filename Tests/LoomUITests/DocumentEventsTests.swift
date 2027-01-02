@@ -28,6 +28,7 @@ final class DocumentEventsTests: VisibleWindowTestCase {
     private func list(_ view: LoomMacPageView, _ name: String) -> [[Value]] {
         (view.runtime.value(of: name)?.asList ?? []).map { $0.asList ?? [] }
     }
+
     func testWindowInputMonitorFollowsTheHandlerAndTheWindow() throws {
         let (view, window) = try make(source)
         let point = CGPoint(x: 50, y: 50)

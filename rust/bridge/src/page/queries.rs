@@ -6194,6 +6194,35 @@ fn a_press_keeps_the_next_row_from_lighting_or_showing_a_tip() {
 }
 
 #[test]
+fn a_key_entry_requests_an_ibeam_only_inside_its_frame() {
+    use super::stage::{Reply, Stage};
+    use Input::{Bool, Double, Null, Text};
+    let mut stage = Stage::open(r#"state text = "12.5"
+state sel = [4, 4]
+state locked = false
+state edits = []
+state submits = 0
+VStack(spacing: 0) {
+    Button("Before") { }.id("before")
+    ZStack {
+        Text(text)
+        KeyEntry(text: text, selection: sel).fillWidth().fillHeight().id("entry").disabled(locked)
+            .accessibility(label: "Amount", value: text + " TON")
+            .onChange { edits = edits + [newValue] }.onTap { submits += 1 }
+    }.frame(width: 200, height: 40)
+    Button("After") { }.id("after")
+}.padding(20)"#);
+    stage.size = [300., 200.];
+    stage.draw(0., &[]);
+    let entry = stage.instance("entry");
+    let frame = stage.page(|live| live.page.control_frame(entry).unwrap());
+    let cursor = |x, y| query(stage.id, &[Text("cursor"), Double(x), Double(y),
+        Bool(false), Bool(false), Null, Bool(false), Bool(false), Bool(false)]);
+    assert_eq!(Reply(&cursor(frame.x + 30., frame.y + 10.).unwrap()).text(), "iBeam");
+    assert!(cursor(2., 2.).is_none());
+}
+
+#[test]
 fn cursor_uses_text_before_button_and_host_cursor_targets() {
     let id = super::motion_tests::test_page(r#"state hits = 0
 Rect().frame(width: 80, height: 40).onTap { hits += 1 }"#);

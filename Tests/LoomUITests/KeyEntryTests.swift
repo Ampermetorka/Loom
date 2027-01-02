@@ -538,15 +538,6 @@ final class KeyEntryTests: LoomUITestCase {
         XCTAssertEqual(log(view).first, "click")
     }
 
-    func testThePointerIsAnIBeamOverTheEntry() throws {
-        let (_, view) = try make()
-        let point = try XCTUnwrap(view.pageRect(id: "entry")).origin
-        var over = view.session.handle?.observe([.string("cursor"), .double(point.x + 30), .double(point.y + 10), .bool(false), .bool(false), .null, .bool(false), .bool(false), .bool(false)])
-        var outside = view.session.handle?.observe([.string("cursor"), .double(2), .double(2), .bool(false), .bool(false), .null, .bool(false), .bool(false), .bool(false)])
-        XCTAssertEqual(over?.text(), "iBeam")
-        XCTAssertNil(outside?.text().flatMap(LoomHostCursor.named))
-    }
-
     func testRemovingTheEntryDropsItsFocus() throws {
         let doc = try LoomCompiler.compile("""
         state shown = true
