@@ -111,7 +111,7 @@ final class ScrollFrameCommitTests: LoomUITestCase {
     func testJoiningFrameRunsDeferredWorkInTheRunLoopCommit() {
         let probe = CommitProbe()
         LoomFrameCommit.beginFrames()
-        XCTAssertTrue(LoomFrameCommit.deferWork { probe.mark() })
+        LoomFrameCommit.perform { probe.mark() }
         CATransaction.flush()
         LoomFrameCommit.frame { probe.mark() }
         LoomFrameCommit.endFrames()
