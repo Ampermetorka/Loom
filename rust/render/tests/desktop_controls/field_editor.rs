@@ -10,7 +10,7 @@ use loom_runtime::{
         characters::AsciiCharacters,
         input_keys::{System, code},
         keyboard::COMMAND,
-        typing::{Found, InputTarget, Press, Rows, Typed},
+        typing::{Found, InputTarget, Keeper, Press, Rows, Typed},
     },
     session::Input,
 };
@@ -112,8 +112,10 @@ fn compose(screen: &mut Screen, draft: &str) {
 fn a_field_without_a_binding_keeps_typed_text() {
     let mut screen = show(r#"VStack { TextField("Name").id("name") }"#);
     focus(&mut screen, "name", Found::Caret);
-    screen.enter("ab");
-    frame(&mut screen);
+    for letter in ["a", "b"] {
+        screen.enter(letter);
+        frame(&mut screen);
+    }
     assert_eq!(text(&mut screen), "ab");
 }
 
@@ -179,7 +181,11 @@ fn an_equivalent_spelling_from_the_keyboard_reaches_the_document_once() {
 
 #[test]
 fn text_that_the_allow_pattern_does_not_match_is_refused() {
-    let mut screen = note(r#".allow("[0-9.,]")"#, "", "TextField");
+    let mut screen = show(
+        r#"state amount = ""
+        VStack { TextField("Amount", text: $amount).allow("[0-9.,]").id("amount") }"#,
+    );
+    focus(&mut screen, "amount", Found::Caret);
     screen.enter("12");
     screen.typed(Typed::Select([0, 2]));
     screen.enter("abc");
@@ -188,7 +194,7 @@ fn text_that_the_allow_pattern_does_not_match_is_refused() {
     screen.typed(Typed::Unmark);
     assert_eq!(text(&mut screen), "12");
     assert_eq!(selected(&mut screen), (0, 2));
-    assert_eq!(value(&screen, "note"), "12");
+    assert_eq!(value(&screen, "amount"), "12");
 }
 
 #[test]
@@ -245,9 +251,10 @@ fn a_bound_field_shows_a_value_that_its_action_restored() {
         VStack { TextField("Code", text: $code).id("code").onChange { if code == "1234" { code = "123" } } }"#,
     );
     focus(&mut screen, "code", Found::Caret);
-    screen.enter("123");
-    screen.enter("4");
-    frame(&mut screen);
+    for typed in ["123", "4"] {
+        screen.enter(typed);
+        frame(&mut screen);
+    }
     assert_eq!(text(&mut screen), "123");
 }
 
@@ -472,6 +479,28 @@ fn return_in_a_secret_field_is_given_to_the_host_with_the_text_still_there() {
     };
     assert!(screen.outcome(enter).returned);
     assert_eq!(text(&mut screen), "hunter");
+    let field = screen.page.named_instance("password").unwrap();
+    assert_eq!(screen.page.secret_name(field as usize).as_deref(), Some("password"));
+}
+
+#[test]
+fn a_press_that_leaves_a_composing_field_tells_the_host_its_text_once() {
+    let mut screen = show(r#"VStack(spacing: 0) { TextField("Note").limit(3).id("note"); Text("Next").id("next") }"#);
+    focus(&mut screen, "note", Found::Caret);
+    let next = screen.area("next");
+    let point = at(next.x + 5., next.y + 5.);
+    let inputs = [
+        Typed::Marked { text: "abcdef", start: 6, end: 6 },
+        Typed::Focus(None, Some(Press { point, clicks: 1, extends: false })),
+    ];
+    let mut heard = Vec::new();
+    for input in inputs {
+        if let Some((Keeper::Name(name), text)) = screen.outcome(input).stored {
+            heard.push(format!("{name} {text}"));
+        }
+    }
+    frame(&mut screen);
+    assert_eq!(heard, ["note abc"]);
 }
 
 #[test]
@@ -517,8 +546,14 @@ fn the_focused_field_is_named_by_the_nearest_id_and_cleared_on_blur() {
             SearchField("Search", text: $query).id("search").disabled(locked).onFocus { emit("focus", focused, focusedField) }
             if shown { VStack { TextField("Name") }.id("group") }
             TextField("Password").secretField("password")
+            Text("[" + focusedField + "]").id("shown")
         }"#,
     );
+    let label = |screen: &Screen| {
+        let instance = screen.page.named_instance("shown").unwrap();
+        let snapshot = screen.page.snapshot().unwrap();
+        snapshot.layout.content(snapshot.session, instance).unwrap().0
+    };
     let mut heard = Vec::new();
     let check = |screen: &mut Screen, heard: &mut Vec<String>| {
         screen.send("check", &[]);
@@ -528,6 +563,7 @@ fn the_focused_field_is_named_by_the_nearest_id_and_cleared_on_blur() {
     focus(&mut screen, "search", Found::Caret);
     focus(&mut screen, "search", Found::Caret);
     frame(&mut screen);
+    assert_eq!(label(&screen), "[search]");
     screen.traverse(true);
     check(&mut screen, &mut heard);
     screen.traverse(true);
@@ -535,7 +571,7 @@ fn the_focused_field_is_named_by_the_nearest_id_and_cleared_on_blur() {
     check(&mut screen, &mut heard);
     screen.traverse(false);
     check(&mut screen, &mut heard);
-    screen.input(&[Touch::Focus(None)]);
+    key(&mut screen, "escape", 0);
     check(&mut screen, &mut heard);
     assert_eq!(
         heard,
@@ -557,6 +593,7 @@ fn the_focused_field_is_named_by_the_nearest_id_and_cleared_on_blur() {
     screen.set("shown", Input::Bool(false));
     frame(&mut screen);
     frame(&mut screen);
+    assert_eq!(label(&screen), "[]");
     check(&mut screen, &mut heard);
     assert_eq!(heard, ["focus true search", "focus false ", "current group", "current "]);
 }

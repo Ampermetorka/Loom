@@ -23,7 +23,7 @@ use loom_runtime::{
 use loom_motion::{Phase as GesturePhase, ScrollEvent};
 use std::sync::OnceLock;
 
-const SYSTEM: System = if cfg!(windows) { System::Windows } else if cfg!(target_os = "macos") { System::Mac } else { System::Linux };
+pub(super) const SYSTEM: System = if cfg!(windows) { System::Windows } else if cfg!(target_os = "macos") { System::Mac } else { System::Linux };
 
 pub(super) fn scalar(value: Input<'_>) -> Option<f64> {
     let n = number(value)?;
@@ -2162,6 +2162,9 @@ pub(super) fn act_on_page(id: u64, revision: u64, row: u32, action: u32, data: O
 pub(crate) mod tests {
     mod code_finished {
         include!("code_finished_tests.rs");
+    }
+    mod desktop_search {
+        include!("desktop_search_tests.rs");
     }
 
     mod field_affix {

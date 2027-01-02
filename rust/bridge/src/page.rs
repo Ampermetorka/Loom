@@ -28,6 +28,8 @@ mod rules_tests;
 #[cfg(test)]
 mod app_tests;
 #[cfg(test)]
+mod token_field_tests;
+#[cfg(test)]
 mod code_tests;
 #[cfg(test)]
 mod disabled_tests;
@@ -5094,6 +5096,8 @@ mod slanted_views;
 #[cfg(test)]
 mod drawn_press_tests;
 #[cfg(test)]
+mod text_drag_tests;
+#[cfg(test)]
 mod waves_and_shakes;
 
 #[cfg(test)]
@@ -5101,6 +5105,10 @@ mod scene_keys_tests;
 
 #[cfg(test)]
 mod first_list_change;
+#[cfg(test)]
+mod appearance_tests;
+#[cfg(test)]
+mod child_swap_tests;
 #[cfg(test)]
 mod pointer_tests;
 #[cfg(test)]
