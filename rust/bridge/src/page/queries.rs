@@ -3863,7 +3863,7 @@ fn inspect(page: &mut loom_runtime::page::Page<'_>, root: Option<u32>, skip: usi
             }
             seen += 1;
             let chosen = if kind == Kind::Fits { Some(tree.chosen(e)) } else { selected.filter(|_| kind.transparent()) };
-            let level = depth + u32::from(!kind.transparent());
+            let level = depth + 1;
             for (i, &child) in tree.children(e).iter().enumerate().rev() {
                 todo.push((child, level, format!("{path}.{i}"), chosen));
             }
@@ -3886,7 +3886,8 @@ fn inspect(page: &mut loom_runtime::page::Page<'_>, root: Option<u32>, skip: usi
         w.u32(item.node.0)?;
         w.byte(direction)?;
         w.floats(&[f.x, f.y, f.width, f.height])?;
-        write_target(session, at, w)?;
+        write_locals(session, at, w, None, std::iter::empty())?;
+        host::append_inspected(session, at, &mut w.0)?;
         close_record(&mut w.0, start)?;
     }
     Some(())

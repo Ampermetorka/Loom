@@ -70,18 +70,9 @@ final class ReadPage {
     var elements: [UInt64: Element] = [:], root: Element?
 
     func read(_ view: LoomMacPageView) {
-        var branch: [Element] = [], next: [UInt64: Element] = [:]
-        view.session.document.inspect(true, { view.session.handle?.observe($0) }, keeping: { elements[$0] }) { identity, element, depth, _ in
-            view.readScroll(of: element, identity)
-            branch.removeLast(max(0, branch.count - depth))
-            element.children = []
-            element.adoptSlot(element.frame, under: branch.last)
-            branch.last?.children.append(element)
-            branch.append(element)
-            next[identity] = element
-            return true
-        }
-        withExtendedLifetime(elements) { (elements, root) = (next, branch.first) }
+        var next: [UInt64: Element] = [:]
+        root = view.automationElements(keeping: { self.elements[$0] }) { next[$0] = $1 }
+        elements = next
     }
 }
 
@@ -107,7 +98,6 @@ extension LoomMacPageView {
 
     func element(id: String) -> Element? { readElements().flatMap { automationElement(id, in: $0) } }
     func elements(where matches: (Element) -> Bool, limit: Int = .max) -> [Element] { readElements().map { RenderedInspection.elements(in: $0, limit: limit, where: matches) } ?? [] }
-    func absoluteFrame(_ element: Element) -> CGRect { element.frame }
     func findTappable(_ query: String) -> Element? { readElements().flatMap { AutomationInspectionPolicy.findTappable(in: $0, query: query) { $0.isInteractive(nativeKinds: []) } } }
     func tap(_ element: Element, at local: CGPoint? = nil) { _ = automationTap(element, at: local) }
     func firstScroll() -> Element? { elements(where: { $0.kind == .scroll }, limit: 1).first }

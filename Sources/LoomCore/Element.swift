@@ -232,7 +232,10 @@ public final class Element {
     private var storedParent: UnownedElement?
     public package(set) var children: [Element] {
         get { childStorage }
-        set { childStorage = newValue }
+        _modify {
+            dropLayoutChildren()
+            yield &childStorage
+        }
     }
     public internal(set) var parent: Element? { get { storedParent?.element } set { storedParent = newValue.map(UnownedElement.init); cachedLayoutParentKind = nil } }
     var storedKey: Value = .null

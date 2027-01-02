@@ -166,6 +166,7 @@ public extension LoomView {
 #endif
 
 final class LoomRowReference {
+    var parent: Element?
     let handle: [Value]
     init(_ handle: [Value]) { self.handle = handle }
 }
