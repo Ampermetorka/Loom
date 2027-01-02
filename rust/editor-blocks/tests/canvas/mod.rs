@@ -1,5 +1,6 @@
 use super::*;
 
+mod selection;
 mod tables;
 
 fn paragraph_at(view: &Editor, index: usize) -> &Paragraph {
