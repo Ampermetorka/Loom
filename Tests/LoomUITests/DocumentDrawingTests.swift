@@ -874,7 +874,7 @@ final class DocumentDrawingTests: XCTestCase {
         return ink
     }
 
-    private func assertDrawing(_ ink: LoomContextInk, file: StaticString = #filePath, line: UInt = #line, reference: (CGContext) -> Void) throws {
+    private func assertDrawing(_ ink: LoomPictureDrawing.Page, file: StaticString = #filePath, line: UInt = #line, reference: (CGContext) -> Void) throws {
         for scale: CGFloat in [1, 2] {
             let expected = try pixels(scale: scale, draw: reference)
             let actual = try pixels(scale: scale) { context in
