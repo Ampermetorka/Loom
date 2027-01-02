@@ -202,6 +202,32 @@ fn a_list_with_something_raised_in_a_row_follows_a_pull_past_either_end() {
 }
 
 #[test]
+fn a_scroll_and_its_list_content_reuse_their_own_child_lists() {
+    let page = motion_tests::test_page(r##"
+        ScrollView {
+            List(spacing: 0) {
+                for i in range(100) key i {
+                    Rect().fill("#3388cc").frame(width: 116, height: 40)
+                }.rowHeight(40)
+            }
+        }.scrollIndicators(false).fillWidth().fillHeight()
+    "##);
+    let mut presenter = Presenter::default();
+    let mut buffers = None;
+    for _ in 0..3 {
+        let tree = crate::with_page_snapshot(page, |s| presenter.collect(s, 2., &mut None)).flatten().unwrap();
+        let (content, rows) = tree.nodes.iter().find(|(_, n)| n.style.flags == super::LIST_CONTENT).unwrap();
+        let (_, scroll) = tree.nodes.iter().find(|(_, n)| n.children.contains(content)).unwrap();
+        assert_eq!(scroll.children, [*content]);
+        assert!(rows.children.len() > scroll.children.capacity());
+        let current = (scroll.children.as_ptr(), rows.children.as_ptr());
+        assert_eq!(*buffers.get_or_insert(current), current);
+        presenter.spare = tree.emptied();
+    }
+    assert!(crate::free(page));
+}
+
+#[test]
 fn a_slide_goes_on_from_where_a_scrolled_frame_left_the_rows() {
     let page = motion_tests::hosted(motion_tests::test_page(r##"
         ScrollView {

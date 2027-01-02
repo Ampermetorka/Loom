@@ -3704,6 +3704,9 @@ impl Presenter {
                     let mut style = Style { kind: 5, flags: LIST_CONTENT, ..Style::default() };
                     style.args[0] = 1.;
                     let layer = Node { identity: node.identity, instance: node.instance, style, ..Node::default() };
+                    if node.children.capacity() == 0 {
+                        node.children = tree.take_children();
+                    }
                     node.children.push(content);
                     tree.add(id, node, place);
                     groups.push((end, tree.nodes.len(), plane));
