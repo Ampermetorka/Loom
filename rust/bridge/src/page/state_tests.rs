@@ -2623,6 +2623,83 @@ fn slider_input_delivers_every_vertical_wheel_step() {
 }
 
 #[test]
+fn segments_losing_glass_restore_the_pill_at_the_selected_slot() {
+    use super::Input::Text;
+    let page = PointerPage::at_size(r#"
+        state size = "xl"
+        state tab = 1
+        ZStack { Segments(titles: ["One", "Two", "Three"], selected: tab, glassSize: size).id("tabs") }.frame(width: 400, height: 300)
+    "#, 0, [400, 300], 1., 0);
+    let query = |key| super::queries::query(page.0, &[Text(key), Text("tabs")]).unwrap();
+    let set = |slot, value, now| ask(page.0, &[text("send"), int(now), list(&[int(0), int(slot), value])]).unwrap();
+    for tab in [1, 2] {
+        let time = 3 * tab;
+        set(1, int(tab), time);
+        for (size, lens, now) in [("xl", 1, time), ("", 0, time + 1)] {
+            set(0, text(size), now);
+            let surface = list(&[int(400), int(300), int(now), int(1), int(1), int(0), int(0), int(0)]);
+            ask(page.0, &[text("render"), surface, list(&[])]).unwrap();
+            assert_eq!(query("glassSegments")[4], lens);
+            assert_eq!(&query("segmentSlots")[32..36], &3u32.to_le_bytes());
+        }
+        let surface = list(&[int(400), int(300), int(time + 2), int(1), int(1), int(0), int(0), int(0)]);
+        ask(page.0, &[text("render"), surface, list(&[])]).unwrap();
+        let choice = query("segmentSelection");
+        assert_eq!(&choice[..5], &[tab as u8 + 1, 0, 0, 0, 0]);
+        let start = 36 + tab * 32;
+        assert_eq!(&choice[5..], &query("segmentSlots")[start..start + 32]);
+    }
+}
+
+#[test]
+fn a_pinch_without_a_drag_reaches_only_the_view_under_the_pointer() {
+    let page = PointerPage::at_size(r#"
+        state scale = 1.0
+        state otherScale = 1.0
+        ZStack(alignment: .topLeading) {
+            Rect().frame(width: 80, height: 60).margin(leading: 20, top: 50)
+                .onMagnify { scale = scale * (1.0 + magnification) }.onDrag { }
+            Rect().frame(width: 120, height: 60).margin(leading: 200, top: 50)
+                .onMagnify { otherScale = otherScale * (1.0 + magnification) }
+        }
+    "#, 0, [400, 300], 1., 0);
+    let reply = page.send(16, [250., 80.], &[vec![1], int(1), num(1.)]);
+    let changed = u32::from_le_bytes(reply[12..16].try_into().unwrap()) as usize;
+    assert_ne!(reply[21 + 4 * changed] & 4, 0);
+    for (slot, scale) in [(0, 1.), (1, 2.)] {
+        assert_eq!(ask(page.0, &[text("read"), int(slot)]), Some(num(scale)));
+    }
+}
+
+#[test]
+fn pinch_and_rotation_report_row_coordinates_and_phases_unless_disabled() {
+    use super::Input::{Bool, Double, Null, Text};
+    for (rotate, handler, value) in [(false, "onMagnify", "magnification"), (true, "onRotate", "degrees")] {
+        for disabled in [false, true] {
+            let page = PointerPage::at_size(&format!(r##"
+                state picked = ""
+                ScrollView {{ List(spacing: 0) {{
+                    for i in range(60) key i {{
+                        Rect().fill("#dddddd").{handler} {{
+                            picked += str({value} > 0) + " " + str(i) + " " + str(x) + " " + str(y) + " " + str(ended) + "|"
+                        }}.disabled({disabled}).frame(height: 60).fillWidth()
+                    }}.rowHeight(60)
+                }} }}
+            "##), 0, [300, 300], 1., 0);
+            let target = super::queries::query(page.0, &[Text("pinchHandler"), Double(200.), Double(90.), Bool(rotate), Null, Null]);
+            assert_eq!(target.map(|v| v.len()), (!disabled).then_some(8));
+            for (phase, amount) in [(1, 0.), (4, 1.), (8, 0.)] {
+                let reply = page.send(16, [200., 90.], &[vec![1 + rotate as u8], int(phase), num(amount)]);
+                let changed = u32::from_le_bytes(reply[12..16].try_into().unwrap()) as usize;
+                assert_eq!(reply[21 + 4 * changed] & 4 != 0, !disabled);
+            }
+            let expected = if disabled { "" } else { "false 1 200 30 false|true 1 200 30 false|false 1 200 30 true|" };
+            assert_eq!(ask(page.0, &[text("read"), int(0)]), Some(text(expected)));
+        }
+    }
+}
+
+#[test]
 fn page_pointer_owns_magnify_and_rotate_while_dragging() {
     for event in ["onMagnify", "onRotate"] {
         let page = PointerPage::open(&format!(r#"

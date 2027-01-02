@@ -117,42 +117,6 @@ final class GlassPageTests: LoomUITestCase {
         }
     }
 
-    func testSegmentsThatLoseTheirGlassShowThePillOfTheirValue() throws {
-        let view = try hostedPage("""
-        state size = "xl"
-        state tab = 1
-        ZStack { Segments(titles: ["One", "Two", "Three"], selected: tab, glassSize: size).id("tabs") }.frame(width: 400, height: 300)
-        """)
-        let page = try XCTUnwrap(view.session.handle)
-        func hasSizedLens() throws -> Bool {
-            view.updateNow()
-            var state = try XCTUnwrap(page.observe([.string("glassSegments"), .string("tabs")]))
-            _ = try XCTUnwrap(state.count())
-            return try XCTUnwrap(state.byte()) != 0
-        }
-        for tab in [1, 2] {
-            view.runtime.set("size", .string("xl"))
-            set(view, "tab", .int(tab))
-            var before = try XCTUnwrap(page.observe([.string("segmentSlots"), .string("tabs")]))
-            _ = try XCTUnwrap(before.rect())
-            XCTAssertEqual(before.items(minimum: 32) { $0.rect() }?.count, 3)
-            XCTAssertTrue(try hasSizedLens())
-            set(view, "size", .string(""))
-            XCTAssertFalse(try hasSizedLens())
-            var surface = view.surface
-            surface[2] = .double(Date().timeIntervalSince1970 + 1)
-            XCTAssertTrue(view.session.render(surface, []))
-            let state = try segmentSelection(view)
-            XCTAssertFalse(state.moving)
-            XCTAssertEqual(state.index, tab)
-            var after = try XCTUnwrap(page.observe([.string("segmentSlots"), .string("tabs")]))
-            _ = try XCTUnwrap(after.rect())
-            let slots = try XCTUnwrap(after.items(minimum: 32) { $0.rect() })
-            XCTAssertEqual(slots.count, 3)
-            XCTAssertEqual(try XCTUnwrap(state.frame), slots[tab], "\(tab)")
-        }
-    }
-
     func testTheFirstTitleOfGlassSegmentsWithoutASelectionCanBePicked() throws {
         let view = try hostedPage("""
         state tab = -1
