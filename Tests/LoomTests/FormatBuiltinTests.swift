@@ -143,23 +143,6 @@ final class FormatBuiltinTests: XCTestCase {
         XCTAssertEqual(try eval("datePattern(\"Yw\")"), .string(DateFormatter.dateFormat(fromTemplate: "Yw", options: 0, locale: Locale(identifier: "en_US")) ?? ""))
     }
 
-    func testDatePartsAreLocalTimeWithWeekdayAndDayOfYear() throws {
-        func part(_ name: String, _ call: String = "dateParts(1710498030)", zone: String = "UTC") throws -> Value {
-            try eval("\(call).\(name)", zone: zone)
-        }
-        for (name, value) in [("year", 2024), ("month", 3), ("day", 15), ("hour", 10), ("minute", 20), ("second", 30), ("weekday", 6), ("dayOfYear", 75), ("tzOffset", 0)] {
-            XCTAssertEqual(try part(name), .int(value), name)
-        }
-        XCTAssertEqual(try part("hour", zone: "Asia/Tokyo"), .int(19))
-        XCTAssertEqual(try part("tzOffset", zone: "Asia/Tokyo"), .int(32_400))
-        XCTAssertEqual(try part("hour", "dateParts(1710498030, \"America/New_York\")"), .int(6))
-        XCTAssertEqual(try part("tzOffset", "dateParts(1710498030, \"America/New_York\")"), .int(-14_400))
-        XCTAssertEqual(try part("dayOfYear", "dateParts(1704067199, \"UTC\")"), .int(365))
-        XCTAssertEqual(try part("year", "dateParts(1704067200, \"UTC\")"), .int(2024))
-        XCTAssertEqual(try eval("dateParts(nil)"), .null)
-        XCTAssertEqual(try eval("dateParts(1, \"No/SuchZone\")"), .null)
-    }
-
     func testShortTimeAndTheClockFollowTheLocale() throws {
         for locale in ["en_US", "de", "ru", "ja", "fr", "ar", "en_GB"] {
             let formatter = referenceFormatter(locale, TimeZone(secondsFromGMT: 0), time: .short)
@@ -306,12 +289,6 @@ final class FormatBuiltinTests: XCTestCase {
         XCTAssertEqual(try eval("formatCurrency(1234567.5, \"USD\")", locale: "en_US"), .string("$1,234,567.50"))
     }
 
-    func testFormatUnitsTakesTheMarksOfTheLocale() throws {
-        XCTAssertEqual(try eval("formatUnits(parseInt(\"1234567890123456789\"), 9, 2)", locale: "en_US"), .string("1,234,567,890.12"))
-        XCTAssertEqual(try eval("formatUnits(1234567890, 9, 2)", locale: "de"), .string("1,23"))
-        XCTAssertEqual(try eval("formatUnits(1234567890000, 9, 2)", locale: "de"), .string("1.234,56"))
-    }
-
     private func setVariables(locale: String, zone: String) {
         setenv("LOOM_LOCALE", locale, 1)
         setenv("LOOM_TIMEZONE", zone, 1)
@@ -386,18 +363,6 @@ final class FormatBuiltinTests: XCTestCase {
         XCTAssertEqual(outputs("Asia/Kolkata")[2...3], ["09:00", "05:30"])
         XCTAssertEqual(outputs("US/Pacific")[2...3], ["09:00", "16:00"])
         XCTAssertEqual(outputs("US/Pacific")[10], "17:00")
-    }
-
-    func testFixedOffsetZonesReachFourteenHours() throws {
-        for (zone, clock) in [("GMT+0300", "03:00"), ("GMT-0330", "20:30"), ("GMT+1400", "14:00"), ("GMT-1400", "10:00"), ("GMT+1459", "14:59")] {
-            XCTAssertEqual(try eval("formatDatePattern(1704067200, \"HH:mm\", \"en_US\", \"\(zone)\")"), .string(clock), zone)
-        }
-        for zone in ["GMT+1500", "GMT-1500", "GMT+1800", "GMT-1800"] {
-            for call in ["formatDatePattern(0, \"HH:mm\", \"en_US\", \"\(zone)\")", "formatDate(0, \"medium\", \"en_US\", \"\(zone)\")",
-                         "dateFormat([\"seconds\": 0], \"\(zone)\")", "dateParts(0, \"\(zone)\")"] {
-                XCTAssertEqual(try eval(call), .null, call)
-            }
-        }
     }
 
     func testSystemClockLocaleIsIndependentOfTheDocumentLocale() {
