@@ -481,7 +481,7 @@ fn mac_field(live: &mut super::LivePage) -> Option<(Rows, Option<FieldWindow>)> 
     let line = if wraps && !label.centers_lines { Frame { height: 0., ..area } } else { area };
     let mut rows = measured_rows(&snap, &live.metrics, instance, line, shown, Some(typed))?;
     rows.area = Frame { width: area.width + 1., ..area };
-    let window = if wraps && is_in_label && !label.hint {
+    let window = if (wraps || snap.layout.token_state(instance).is_some()) && is_in_label && !label.hint {
         shown_window(live, focused, &mut rows, area, label.centers_lines, &label.text, start..end)
     } else { None };
     Some((rows, window))
