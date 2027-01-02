@@ -141,3 +141,24 @@ fn a_point_beside_a_mixed_line_finds_the_letter_at_that_edge() {
         assert_eq!(nearest(used.x - 90.), 0);
     }
 }
+
+#[test]
+fn hello_has_height_a_selection_and_a_caret_at_each_end() {
+    let mut layout = laid(&Sample::plain("Hello", 16.), 300., 0.);
+    assert_eq!(layout.text().len(), 5);
+    assert!(layout.used().unwrap().height > 0.);
+    assert!(layout.stem(0).x < layout.stem(5).x);
+    assert!(!layout.segments(&(0..5)).is_empty());
+    assert_eq!(layout.pick(Point { x: -50., y: 5. }).nearest, 0);
+}
+
+#[test]
+fn a_tap_beyond_the_short_last_line_finds_its_end() {
+    let text = "For decades they were just math. Now we photograph them.";
+    let mut layout = laid(&Sample::plain(text, 16.), 300., 0.);
+    let middle = |caret: Frame| caret.y + caret.height / 2.;
+    let end = layout.text().len();
+    let y = middle(layout.stem(end));
+    assert!(y > middle(layout.stem(0)));
+    assert_eq!(layout.pick(Point { x: 5000., y }).nearest, end);
+}
