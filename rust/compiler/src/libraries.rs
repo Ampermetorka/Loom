@@ -363,4 +363,25 @@ mod tests {
         assert_eq!(of_the_library.functions[0].sensitive.as_deref(), Some("money"));
         assert_eq!(of_the_library.functions[1].sensitive.as_deref(), Some("signIn"));
     }
+
+    #[test]
+    fn manifest_inherits_and_validates_library_sensitivity() {
+        let text = r#"{"name":"shop","summary":"Shop.","sensitive":"signIn","functions":[{"name":"shop.pay","parameters":["amount"],"optional":0,"kind":"action","access":"user","summary":"Pays.","sensitive":"money"},{"name":"shop.view","parameters":[],"optional":0,"kind":"pure","access":"public","summary":"Views."},{"name":"shop.reset","parameters":[],"optional":0,"kind":"action","access":"app","summary":"Resets.","sensitive":null}]}"#;
+        let from_manifest = Library::from_manifest(text.as_bytes()).unwrap();
+        assert_eq!(from_manifest.functions[0].sensitive.as_deref(), Some("money"));
+        assert_eq!(from_manifest.functions[1].sensitive.as_deref(), Some("signIn"));
+        assert_eq!(from_manifest.functions[2].sensitive.as_deref(), Some("signIn"));
+        assert_eq!(
+            Library::from_manifest(text.replace(r#""sensitive":"signIn""#, r#""sensitive":"cash""#).as_bytes()).unwrap_err(),
+            "invalid library sensitivity cash"
+        );
+        assert_eq!(
+            Library::from_manifest(text.replace(r#""sensitive":"signIn""#, r#""sensitive":7"#).as_bytes()).unwrap_err(),
+            "Expected a string"
+        );
+        let null_root = Library::from_manifest(text.replace(r#""sensitive":"signIn""#, r#""sensitive":null"#).as_bytes()).unwrap();
+        assert_eq!(null_root.functions[0].sensitive.as_deref(), Some("money"));
+        assert_eq!(null_root.functions[1].sensitive, None);
+        assert_eq!(null_root.functions[2].sensitive, None);
+    }
 }
