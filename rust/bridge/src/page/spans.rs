@@ -378,4 +378,28 @@ mod tests {
         let items: Vec<_> = (0..=max_runs).map(|_| Record(&fields)).collect();
         assert!(simple(&items, "").is_none());
     }
+
+    #[test]
+    fn direct_and_inline_quotes_normalize_the_same_header_icon_and_space() {
+        let title = "a👨‍👦".repeat(140);
+        let fields = [
+            ("id", Text("x")), ("space", Input::Int(81)), ("icon", Text("")),
+            ("header", Text(&title)), ("link", Text("copy:0")), ("collapsible", Bool(true)),
+        ];
+        let check = |values: Values<'_>, quote| {
+            let header = values.lookup(quote, "header").unwrap();
+            assert_eq!(values.text(header).unwrap(), "a👨‍👦".repeat(128));
+            assert_eq!(values.lookup(quote, "space").unwrap(), Value::Double(40.));
+            assert_eq!(values.lookup(quote, "icon").unwrap(), Value::Null);
+            let mut writer = Writer(Vec::new());
+            writer.value(values, quote, 0)?;
+            Some(writer.0)
+        };
+        let direct = loom_runtime::span_storage::normalized_quote(Record(&fields), check).unwrap();
+        let span = [("text", Text("x")), ("quote", Record(&fields))];
+        let inline = composed(List(&[Record(&span)]), "", Null, "", |values, spans| {
+            check(values, values.lookup(spans.runs[0].attributes, "quote").unwrap())
+        }).unwrap();
+        assert_eq!(direct, inline);
+    }
 }
