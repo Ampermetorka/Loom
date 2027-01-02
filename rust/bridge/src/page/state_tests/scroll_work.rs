@@ -483,12 +483,9 @@ fn a_notch_of_the_wheel_moves_a_direct_page_by_the_steps_of_the_mac() {
     assert_eq!(steps, [[12., 0.], [8., 0.], [0., 24.], [0., 24.]]);
 }
 
-fn swipe(page: &PointerPage, at: [f64; 2], start: f64, finish: bool) {
+fn swipe(page: &PointerPage, at: [f64; 2], start: f64) {
     motion_tests::hosted(page.0);
     for (time, dx, phase) in [(0., 0., 1), (0.016, -60., 4), (0.032, -60., 4), (0.048, -60., 4), (0.6, 0., 8)] {
-        if phase == 8 && !finish {
-            break;
-        }
         let now = start + time;
         page.send_at(3, at, &[num(dx), int(0), int(phase), int(0), vec![2], int(0), vec![2], num(dx), int(0), int(1), num(now)], now);
         let surface = list(&[int(400), int(330), num(now), int(1), int(1), int(FLAGS), int(0), int(0)]);
@@ -517,7 +514,7 @@ fn direct_pager_respects_overlays_and_their_bounds() {
         (r#"Rect().frame(height: 400).fillWidth().onTap {}.swallowsScroll().id("cover")"#, below, None),
     ] {
         let page = PointerPage::at_size(&pages.replace("OVERLAY", overlay), 0, [400, 330], 1., FLAGS);
-        swipe(&page, point, 2., true);
+        swipe(&page, point, 2.);
         assert_eq!(ask(page.0, &[text("read"), int(0)]).unwrap(), int(0), "{overlay}");
         {
             let handle = crate::find::<PageHandle>(page.0).unwrap();
@@ -530,7 +527,7 @@ fn direct_pager_respects_overlays_and_their_bounds() {
             assert!(!snap.display.layers.iter().any(|layer| layer.element == second));
         }
         if let Some(point) = next {
-            swipe(&page, point, 12., true);
+            swipe(&page, point, 12.);
             assert_eq!(ask(page.0, &[text("read"), int(0)]).unwrap(), int(1), "{overlay}");
         }
     }
@@ -546,7 +543,7 @@ fn direct_pager_respects_overlays_and_their_bounds() {
         "#.to_owned(),
     ] {
         let page = PointerPage::at_size(&source, 0, [400, 330], 1., FLAGS);
-        swipe(&page, strip, 2., true);
+        swipe(&page, strip, 2.);
         assert_eq!(ask(page.0, &[text("read"), int(0)]).unwrap(), int(1), "{source}");
     }
 }
