@@ -5260,6 +5260,7 @@ impl<'doc> Page<'doc> {
             surface.now,
             |instance| view.drawn_frame(instance),
         );
+        state.drops.remember(self.revision, point, contents);
         Ok(())
     }
 
@@ -5268,13 +5269,11 @@ impl<'doc> Page<'doc> {
         surface: Surface,
         host: &mut (impl TextHost + AccessHost),
     ) -> Result<()> {
-        if !self
-            .interaction
-            .as_ref()
-            .is_some_and(|state| state.drops.is_due(surface.now))
-        {
-            return Ok(());
+        let Some(state) = &mut self.interaction else { return Ok(()) };
+        if let Some((point, contents)) = state.drops.take_moved(self.revision) {
+            return self.safely(|page| page.drag_over_live(point, &contents, surface, host));
         }
+        if !state.drops.is_due(surface.now) { return Ok(()) }
         self.safely(|page| {
             let Some(pending) = page
                 .interaction

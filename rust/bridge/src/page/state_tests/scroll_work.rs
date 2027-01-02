@@ -361,6 +361,40 @@ fn the_row_that_comes_under_a_resting_pointer_is_hovered_on_a_direct_page() {
 }
 
 #[test]
+fn a_file_held_over_reordered_chats_lights_the_new_recipient_before_landing() {
+    let source = r#"
+        state rows = range(0, 40)
+        state recipient = ""
+        state log = ""
+        ScrollView { List(spacing: 0) {
+            for i in rows key i {
+                Text("chat \(i)").frame(width: 300, height: 40).dropKinds("files")
+                    .onDropHover { log += (hovering ? "+" : "-") + str(i) }
+                    .onDrop { recipient = str(i) }
+            }
+        } }.fillWidth().fillHeight()
+    "#;
+    for phase in ["land", "leave"] {
+        let mut view = View::open(source, 930);
+        let drag = |id, phase| {
+            ask(id, &[text("drop"), text(phase), num(100.), num(300.), int(1), list(&[text("/a.txt")]), text(""), text("")]).unwrap();
+        };
+        drag(view.page.0, "over");
+        view.rest();
+        assert_eq!(view.told(), "+7");
+        let mut rows: Vec<_> = (0..40).map(Input::Int).collect();
+        rows.swap(7, 8);
+        view.set(0, Input::List(&rows));
+        assert_eq!(view.told(), "+7-7+8");
+        drag(view.page.0, phase);
+        assert_eq!(view.hovered()[0], if phase == "land" { "8" } else { "" });
+        rows.swap(7, 8);
+        view.set(0, Input::List(&rows));
+        assert_eq!(view.told(), "+7-7+8-8");
+    }
+}
+
+#[test]
 fn a_row_that_replaces_a_removed_one_is_hovered_on_a_direct_page() {
     let mut view = View::open(HOVERED, 920);
     view.hover(300.);
