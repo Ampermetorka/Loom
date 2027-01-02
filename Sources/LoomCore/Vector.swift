@@ -21,12 +21,14 @@ public final class LoomVector: Hashable {
     public let digest: UInt64
     public let size: CGSize
     public let solidColor: UInt32?
+    package let fit: CGAffineTransform
     private let bytes: [UInt8]
 
     private init(_ read: LoomVectorRead, bytes: [UInt8]) {
         (digest, self.bytes) = (read.digest, bytes)
         size = CGSize(width: CGFloat(read.width), height: CGFloat(read.height))
         solidColor = read.solid_color == 0 ? nil : read.solid_color
+        fit = CGAffineTransform(a: read.scale.0, b: 0, c: 0, d: read.scale.1, tx: read.origin.0, ty: read.origin.1)
     }
 
     public static func == (a: LoomVector, b: LoomVector) -> Bool { a === b || (a.digest == b.digest && a.bytes == b.bytes) }
