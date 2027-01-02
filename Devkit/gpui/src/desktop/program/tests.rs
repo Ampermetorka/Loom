@@ -1216,6 +1216,10 @@ const HOLDS_TWO: &str = r#"
     }.frame(width: 200, height: 120, alignment: .top)
 "#;
 
+mod field_menu;
+mod page_clock;
+mod row_wheel;
+
 fn put_inside(page: &Page, slot: &str, source: &str, heard: &Heard, name: &'static str) -> Page {
     let bytes = loom_compiler::compile(source, &Options {
         trust: loom_compiler::Trust::App, prelude: None, libraries: &Libraries::standard(), resolver: None, source_id: None, lints: false, pixels: false,

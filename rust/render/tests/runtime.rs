@@ -15422,6 +15422,27 @@ fn a_field_whose_frame_the_app_draws_has_no_plate_and_its_text_starts_at_the_edg
 }
 
 #[test]
+fn a_disabled_field_draws_its_text_at_half_strength_and_its_hint_as_it_is() {
+    use loom_runtime::{controls::field_label::FieldLabel, layout::tree::Kind, page::{Page, Surface}};
+    let drawn = |text: &str, modifiers: &str, dark: bool| {
+        let bytes = compiled(&format!("state text = \"{text}\"\nTextField(\"Name\", text: $text){modifiers}.frame(width: 200)"));
+        let surface = Surface { viewport: Size { width: 200., height: 80. }, dark, grid: loom_runtime::display::Grid { factor: 1., backing: 1. }, ..Surface::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        let view = page.snapshot().unwrap();
+        let field = view.session.instances().iter().position(|i| Kind::from_code(i.kind) == Some(Kind::TextField)).unwrap() as u32;
+        let layer = view.display.layers.iter().find(|layer| layer.instance == field).unwrap();
+        FieldLabel::read(view.layout, view.session, layer).unwrap().unwrap().color
+    };
+    for dark in [false, true] {
+        for modifiers in ["", ".secure()", ".lineLimit(3)", ".font(size: 17)"] {
+            let [red, green, blue, alpha] = drawn("Hello", modifiers, dark);
+            assert_eq!(drawn("Hello", &format!("{modifiers}.disabled(true)"), dark), [red, green, blue, alpha * 0.5], "{dark} {modifiers}");
+        }
+        assert_eq!(drawn("", ".disabled(true)", dark), drawn("", "", dark), "{dark}");
+    }
+}
+
+#[test]
 fn content_larger_than_the_window_is_cut_at_its_edge_and_comes_back_when_it_grows() {
     use loom_runtime::page::{Page, Surface};
     let bytes = compiled(r#"HStack(spacing: 0) {
