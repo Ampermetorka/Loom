@@ -50,7 +50,11 @@ extension TextSystem: LoomRustMeasurer {
                     return .list([.bool(action.range == nil), .string(action.id), action.payload, .string(action.cursor), .list(frames)])
                 }
                 let geometry: Value = actions.isEmpty ? .null : .list([.double(o.x), .double(o.y), .list(actions)])
-                return LoomRustPacket(.list([.bool(hidden), box.link(at: p).map(Value.string) ?? .null, geometry])).bytes
+                let link = box.linkHit(at: p).map { hit -> Value in
+                    guard let header = hit.header else { return .string(hit.target) }
+                    return .list([.string(hit.target), .string(header), LoomTextMeasure.rectValue(hit.frame.offsetBy(dx: o.x, dy: o.y))])
+                }
+                return LoomRustPacket(.list([.bool(hidden), link ?? .null, geometry])).bytes
             }
             if let area {
                 let offset = TextLayer.origin(box, bounds: area, inset: Insets(), align: style.pageTextFlow.align)

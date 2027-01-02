@@ -652,7 +652,8 @@ impl LivePage {
         let way = way(&snap, hit.instance).map(|(_, way)| way);
         if way == Some(Way::Never) && !look || property(&snap, hit.instance, PropKey::SecretText).is_some() { return None }
         let is_selectable = way.is_some();
-        let target = match self.metrics.text_hit(&spot, snap.session)?.press {
+        let found = self.metrics.text_hit(&spot, snap.session)?;
+        let target = match found.press {
             Some(super::TextPress::Link(target)) => Some(target),
             Some(_) => return None,
             None => None,
@@ -667,11 +668,13 @@ impl LivePage {
         let line = place.line(p)?;
         let is_inside = hit_line(line, p, top, height);
         let at = place.offset(line, p.x, true);
-        let link = target.as_ref().and_then(|_| own.or_else(|| place.link_range(&snap, at)));
+        let link = target.as_ref().filter(|_| found.header.is_none()).and_then(|_| own.or_else(|| place.link_range(&snap, at)));
         if look {
             let mut w = Writer(Vec::new());
             w.string(target.as_deref()?)?;
-            if let Some([x, y, width, height]) = link.as_ref().and_then(|link| line.part(&place.glyphs, link, p.x)) {
+            if let Some((_, frame)) = found.header {
+                w.floats(&[frame.x + point.x - p.x, frame.y + point.y - p.y, frame.width, frame.height])?;
+            } else if let Some([x, y, width, height]) = link.as_ref().and_then(|link| line.part(&place.glyphs, link, p.x)) {
                 w.floats(&[x + point.x - p.x, y + point.y - p.y, width, height])?;
             }
             return Some(w.0);
@@ -695,9 +698,10 @@ impl LivePage {
         if !is_anywhere && target.is_none() && held.is_none() { return None }
         let [chosen, linked] = [&word, &link].map(|range| range.as_ref().and_then(units));
         fn list<'a>(range: &'a Option<[Input<'static>; 2]>) -> Input<'a> { range.as_ref().map_or(Input::Null, |range| Input::List(range)) }
-        let parts = [list(&linked), Input::Null];
+        let header = found.header.as_ref().map(|(title, _)| title.as_str());
+        let parts = [list(&linked), header.map_or(Input::Null, Input::Text)];
         let reply = if let Some(held) = &held {
-            super::text_menu::held(held, &self.selected_string()?, link.clone().and_then(|link| text.get(link)), selection_only)?
+            super::text_menu::held(held, &self.selected_string()?, header.or_else(|| link.clone().and_then(|link| text.get(link))), selection_only)?
         } else {
             super::text_menu::menu_without(&[
                 Input::Text(&text), Input::Bool(is_anywhere), Input::Null, if target.is_some() { Input::List(&parts) } else { Input::Null }, list(&chosen),
