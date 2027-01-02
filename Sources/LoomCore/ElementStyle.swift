@@ -239,13 +239,3 @@ public struct ElementStyle {
     public var disabled: Bool { element.storedStyle.disabled }
     package var hasMarkup: Bool { !markdown.isEmpty || !spans.isNull }
 }
-
-package struct PointerCensus: OptionSet {
-    package let rawValue: UInt8
-    package init(rawValue: UInt8) { self.rawValue = rawValue }
-    package static let hoverColor = PointerCensus(rawValue: 1)
-    package static let cursor = PointerCensus(rawValue: 2)
-    package static let markupText = PointerCensus(rawValue: 4)
-    package static let selectableText = PointerCensus(rawValue: 8)
-    package static let textActions = PointerCensus(rawValue: 16)
-}

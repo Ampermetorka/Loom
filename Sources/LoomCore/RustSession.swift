@@ -6,29 +6,22 @@ import LoomBridge
 package let loomRustControls = true
 
 package struct LoomPageScope {
-    package let generation, revision, presented: UInt64
-    package let identity: UInt64?
-    package let index: Int?
+    package let generation, revision: UInt64
 
-    fileprivate init(_ bytes: [UInt8], element: Bool) throws {
+    fileprivate init(_ bytes: [UInt8]) throws {
         var reader = LoomRustReader(bytes)
         guard let page = reader.integer(8), let current = reader.integer(8), let shown = reader.integer(8), page != 0, shown <= current else { throw LoomBridgeError.failed }
-        (generation, revision, presented) = (page, current, shown)
-        (identity, index) = element ? (reader.integer(8), reader.count()) : (nil, nil)
-        guard reader.isAtEnd, !element || identity != nil && index != nil else { throw LoomBridgeError.failed }
+        (generation, revision) = (page, current)
+        guard reader.isAtEnd else { throw LoomBridgeError.failed }
     }
 
     fileprivate var version: [Value] { [.int(Int(truncatingIfNeeded: generation)), .int(Int(truncatingIfNeeded: revision))] }
 }
 
 package extension LoomBridgeObject {
-    func scope(presented: Bool = false) throws -> LoomPageScope { try LoomPageScope(observation(presented ? [.string("scope"), .bool(true)] : [.string("scope")]), element: false) }
-    func resolve(_ scope: LoomPageScope, name: String? = nil) throws -> LoomPageScope {
-        let parent = scope.identity.map { Value.int(Int(truncatingIfNeeded: $0)) } ?? .null
-        return try LoomPageScope(observation([.string("scope")] + scope.version + [parent, name.map(Value.string) ?? .null]), element: true)
-    }
+    func scope(presented: Bool = false) throws -> LoomPageScope { try LoomPageScope(observation(presented ? [.string("scope"), .bool(true)] : [.string("scope")])) }
     func present(_ scope: LoomPageScope, success: Bool) throws -> LoomPageScope {
-        try LoomPageScope(use { Self.advance($0, [.string("present")] + scope.version + [.bool(success)]) }.bytes(), element: false)
+        try LoomPageScope(use { Self.advance($0, [.string("present")] + scope.version + [.bool(success)]) }.bytes())
     }
 
     private static func advance(_ id: UInt64, _ command: [Value]) -> LoomBridgeAnswer {
@@ -242,7 +235,6 @@ public final class LoomRustSession {
     public private(set) var changeCount = 0
     package private(set) var hierarchyGeneration = 0
     package private(set) var scrollTargetGeneration = 0
-    package private(set) var pointerCensus: PointerCensus = []
     package var traceInput: ((String, String, [Value]) -> Void)?
     private var openingSlots: [Value]
     private var suppliedSlots: Set<String> = []
@@ -840,7 +832,6 @@ public final class LoomRustSession {
     private var needsTree = false
     package private(set) var usesPlatformNodes = false
     package private(set) var hasDeferredRust = false
-    package var hasPendingTreeChanges: Bool { pending.needsLayout || !pending.changed.isEmpty }
 
     package func deferFlushForRust() {
         _ = takeAnimation()
@@ -1075,7 +1066,6 @@ public final class LoomRustSession {
             item.parent = nil
         }
         if hosting {
-            pointerCensus = PointerCensus(rawValue: pointers)
             if hasBusy { busyGeneration &+= 1 }
             if structural {
                 hierarchyGeneration &+= 1

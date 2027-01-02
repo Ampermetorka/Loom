@@ -44,7 +44,6 @@ final class ScrollState {
     var pageInstance: UInt64?
     var hostedPage: UInt64?
     var rowMoves: [RowMoves]?
-    var pinsHeaders = false
     var pageHeader: (index: Int, dy: CGFloat)?
     weak var headerPage: LoomRustSession?
     weak var headerScroll: Element?
@@ -52,7 +51,6 @@ final class ScrollState {
     var renderedRange: Range<Int> = 0..<0
     var scrollOffset: CGPoint = CGPoint.zero
     var lazyRows: [Element?]? = nil
-    var realizedLo: Int = .max, realizedHi: Int = -1, realizedKnown = false
     var rowOffsets: [CGFloat] = []
     var rowHeights: [CGFloat] = []
     var offsetsValid: Bool = false
@@ -113,7 +111,6 @@ public final class Element {
     public var sticksToBottom: Bool { get { anchorsBottom && (scroll?.sticksToBottom ?? true) } set { if anchorsBottom { scrollState.sticksToBottom = newValue } } }
     public var maxScrollOffset: CGFloat { max(0, contentSize.height - frame.height) }
     public var scrollsContent: Bool { kind == .scroll ? contentSize.height > frame.height : kind == .hscroll && !(style.pager && style.disabled) && contentSize.width > frame.width }
-    public var pageDistance: CGFloat { max(1, frame.height - contentInsetTop - contentInsetBottom - 24) }
     public var elasticOffsets: Bool { get { scroll?.elastic ?? false } set { if newValue || scroll != nil { scrollState.elastic = newValue } } }
     public var contentLead: CGFloat { get { scroll?.contentLead ?? 0 } set { if newValue != 0 || scroll != nil { scrollState.contentLead = newValue } } }
 
@@ -143,39 +140,12 @@ public final class Element {
     public var scrollOffset: CGPoint { get { scroll?.scrollOffset ?? CGPoint.zero } set { scrollState.scrollOffset = newValue } }
 
     public var lazyRows: [Element?]? {
-        get { scroll?.lazyRows ?? nil }
-        _modify {
-            let s = scrollState
-            var rows: [Element?]? = nil
-            swap(&rows, &s.lazyRows)
-            defer {
-                swap(&rows, &s.lazyRows)
-                s.realizedKnown = false
-            }
-            yield &rows
-        }
-        set {
-            scrollState.lazyRows = newValue
-            scrollState.realizedKnown = false
-        }
+        get { scroll?.lazyRows }
+        _modify { yield &scrollState.lazyRows }
+        set { scrollState.lazyRows = newValue }
     }
 
     package func isLazyRowRealized(_ index: Int) -> Bool { scroll?.lazyRows?[index] != nil }
-
-    public var realizedSpan: ClosedRange<Int>? {
-        guard let s = scroll, s.lazyRows != nil else { return nil }
-        if !s.realizedKnown { spanRealizedRows() }
-        return s.realizedLo <= s.realizedHi ? s.realizedLo...s.realizedHi : nil
-    }
-
-    package func spanRealizedRows() {
-        let s = scrollState
-        var lo = Int.max, hi = -1
-        for row in children {
-            if let i = row.locals.last?.asInt { (lo, hi) = (min(lo, i), max(hi, i)) }
-        }
-        (s.realizedLo, s.realizedHi, s.realizedKnown) = (lo, hi, true)
-    }
 
     public var rowOffsets: [CGFloat] {
         get { scroll?.rowOffsets ?? [] }

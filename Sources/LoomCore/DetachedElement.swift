@@ -84,11 +84,6 @@ extension Element {
         dirty = [.layout, .paint]
     }
 
-    package func setMediaOpacity(_ value: CGFloat) {
-        updateStyle { $0.opacity = value }
-        styleStamp &+= 1
-    }
-
     package func place(_ size: CGSize) {
         frame = CGRect(origin: .zero, size: size)
         (needsLayout, subtreeNeedsLayout) = (false, false)
@@ -142,7 +137,6 @@ extension Element {
                       let sticky: [Int32] = reader.items(minimum: 4, { $0.count().flatMap(Int32.init(exactly:)) }) else { return false }
                 stickyNodes = sticky
                 lazyState.pageInstance = id
-                lazyState.pinsHeaders = pins != 0
                 if pins != 0 {
                     lazyState.headerPage = runtime.pageSession
                     lazyState.headerScroll = sequence(first: self, next: { $0.layoutParent }).first(where: { $0.kind.isScroll })
@@ -174,11 +168,6 @@ extension Element {
         guard let rendered else { return }
         self.rendered = rendered
         (needsLayout, subtreeNeedsLayout, awaitsMeasure) = (!measured, false, !measured)
-    }
-
-    package func lendSlot() -> () -> Void {
-        let (style, above) = (storedStyle, parent)
-        return { [unowned self] in (storedStyle, parent) = (style, above); invalidateLayout() }
     }
 
     package var styleCopy: Style { storedStyle }
