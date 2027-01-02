@@ -881,39 +881,9 @@ extern "C" fn loom_ca_route(slot: &std::cell::Cell<u64>, page: u64, index: u32, 
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_ca_anchor(handle: u64, page: u64, node: u32, ordinal: u32) -> u64 {
-    guard(0, || crate::mac_display::anchor(handle, page, node, ordinal).unwrap_or(0))
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn loom_page_motion(id: u64) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || crate::page::motion(id))
 }
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_ca_slide(
-    handle: u64,
-    page: u64,
-    moves: *const crate::mac_display::SlideMove,
-    count: usize,
-    slid: u32,
-    shown: f64,
-    scale: f64,
-    now: f64,
-    context: usize,
-    sink: Option<crate::mac_display::Sink>,
-) -> crate::mac_display::SlideTurn {
-    guard(crate::mac_display::SlideTurn::RENDER, || {
-        let render = crate::mac_display::SlideTurn::RENDER;
-        if count > 16384 { return render; }
-        let work = |moves: Option<&[crate::mac_display::SlideMove]>| {
-            moves.zip(sink).map_or(render, |(moves, sink)| crate::mac_display::turn(handle, page, moves, (slid, shown), scale, now, context, sink))
-        };
-        if count == 0 { work(Some(&[])) } else { lend(moves, count, work) }
-    })
-}
-
-impl Number for crate::mac_display::SlideMove {}
 
 #[unsafe(no_mangle)]
 extern "C" fn loom_ca_inside(handle: u64, page: u64, node: u32, ordinal: u32, context: usize, sink: Option<crate::mac_display::Sink>) -> bool {

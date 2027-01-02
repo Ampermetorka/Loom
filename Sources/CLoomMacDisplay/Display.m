@@ -8,10 +8,8 @@ typedef bool (*Sink)(uintptr_t,uint32_t,uint64_t,uint64_t,uint32_t,const LayerSt
 extern bool loom_ca_scene_asset(uint64_t,size_t,size_t,const uint8_t *,size_t) __attribute__((weak_import));
 
 extern uint32_t loom_ca_present(uint64_t *,uint64_t,double,bool,uintptr_t,Sink,double) __attribute__((weak_import));
-extern LoomMacSlideTurn loom_ca_slide(uint64_t,uint64_t,const LoomMacSlideMove *,size_t,uint32_t,double,double,double,uintptr_t,Sink) __attribute__((weak_import));
 extern bool loom_ca_inside(uint64_t,uint64_t,uint32_t,uint32_t,uintptr_t,Sink) __attribute__((weak_import));
 extern bool loom_ca_route(uint64_t *,uint64_t,uint32_t,uint32_t,uint32_t) __attribute__((weak_import));
-extern uint64_t loom_ca_anchor(uint64_t,uint64_t,uint32_t,uint32_t) __attribute__((weak_import));
 extern bool loom_bridge_free(uint64_t) __attribute__((weak_import));
 
 typedef struct { size_t count; double place[4]; bool stretches; } PictureFit;
@@ -2016,11 +2014,6 @@ static void finishPooledLayers(LoomMacDisplay *display) {
     return [_pinned objectForKey:@((uint64_t)node << 32 | ordinal)];
 }
 
-- (CALayer *)anchorOnPage:(uint64_t)page node:(uint32_t)node ordinal:(uint32_t)ordinal {
-    if (!_handle || !loom_ca_anchor) return nil;
-    return getLayer(_layers, loom_ca_anchor(_handle,page,node,ordinal));
-}
-
 - (void)routePage:(uint64_t)page index:(NSUInteger)index node:(uint32_t)node ordinal:(uint32_t)ordinal {
     if (!loom_bridge_free || !loom_ca_route) return;
     loom_ca_route(&_handle,page,(uint32_t)index,node,ordinal);
@@ -3559,11 +3552,6 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
     NSArray<CALayer *> *found = _found ?: @[];
     _found = nil;
     return found;
-}
-
-- (LoomMacSlideTurn)slidePage:(uint64_t)page moves:(const LoomMacSlideMove *)moves count:(NSUInteger)count slid:(uint32_t)slid shown:(double)shown scale:(CGFloat)scale now:(double)now {
-    if (!NSThread.isMainThread || !_handle || !loom_ca_slide) return (LoomMacSlideTurn){ .scroll = UINT32_MAX, .render = true };
-    return loom_ca_slide(_handle,page,moves,count,slid,shown,scale,now,(uintptr_t)(__bridge void *)self,apply);
 }
 
 - (BOOL)advanceTo:(CFTimeInterval)time {

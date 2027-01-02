@@ -2484,6 +2484,7 @@ fn wheel_blocked(id: u64, x: f64, y: f64, paging: bool, slide: Slide) -> Option<
     Some(bytes.first() == Some(&1))
 }
 
+#[cfg(test)]
 pub(crate) fn slide_due(id: u64, now: f64) -> Option<(bool, u64)> {
     let handle = find::<PageHandle>(id)?;
     let guard = handle.try_lock().ok()?;

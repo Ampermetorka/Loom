@@ -39,9 +39,6 @@ void LoomMacPlayMorph(CALayer *container, const LoomTextMorphLayer *layers, Loom
                       CGImageRef _Nullable oldLetters, CGImageRef _Nullable newLetters, CGImageRef _Nullable oldText, CGImageRef _Nullable newText,
                       NSArray *fills, LoomMacMorphCurve curve);
 
-typedef struct { double distance, bounce; uint32_t scroll; bool missing, vertical; } LoomMacSlideMove;
-typedef struct { double distance; uint64_t revision; uint32_t scroll; bool slid, render, due; } LoomMacSlideTurn;
-
 @interface LoomMacDisplay : NSObject
 @property (nonatomic, copy, nullable) void (^wantsFrames)(BOOL);
 - (BOOL)advanceTo:(CFTimeInterval)time;
@@ -70,7 +67,6 @@ typedef struct { double distance; uint64_t revision; uint32_t scroll; bool slid,
 - (void)placePin:(nullable CALayer *)layer at:(CGFloat)y fixed:(BOOL)fixed;
 - (void)scrollPins:(CGFloat)offset;
 - (nullable CALayer *)pinnedLayerOfNode:(uint32_t)node ordinal:(uint32_t)ordinal NS_SWIFT_NAME(pinnedLayer(node:ordinal:));
-- (nullable CALayer *)anchorOnPage:(uint64_t)page node:(uint32_t)node ordinal:(uint32_t)ordinal NS_SWIFT_NAME(anchor(page:node:ordinal:));
 - (void)routePage:(uint64_t)page index:(NSUInteger)index node:(uint32_t)node ordinal:(uint32_t)ordinal NS_SWIFT_NAME(route(page:index:node:ordinal:));
 @property (nonatomic) BOOL requiresResolvedPictures;
 @property (nonatomic) BOOL providesTextFields;
@@ -83,7 +79,6 @@ typedef struct { double distance; uint64_t revision; uint32_t scroll; bool slid,
 @property (nonatomic, copy, nullable) BOOL (^protectLayer)(CALayer *layer, BOOL active);
 @property (nonatomic, copy, nullable) void (^detachInline)(id slot);
 - (NSArray<CALayer *> *)layersInsidePage:(uint64_t)page node:(uint32_t)node ordinal:(uint32_t)ordinal NS_SWIFT_NAME(layers(page:node:ordinal:));
-- (LoomMacSlideTurn)slidePage:(uint64_t)page moves:(const LoomMacSlideMove *)moves count:(NSUInteger)count slid:(uint32_t)slid shown:(double)shown scale:(CGFloat)scale now:(double)now NS_SWIFT_NAME(slide(page:moves:count:slid:shown:scale:now:));
 - (LoomMacDisplayResult)presentPage:(uint64_t)page scale:(CGFloat)scale NS_SWIFT_NAME(present(page:scale:));
 @end
 

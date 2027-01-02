@@ -242,11 +242,13 @@ mod anchor_tests {
     }
 }
 
+#[cfg(test)]
 #[derive(Default, Copy, Clone)]
 pub struct Slide {
     pub distance: f64,
     pub action: u8,
 }
+#[cfg(test)]
 impl Slide {
     pub fn step(
         distance: f64,
@@ -280,6 +282,7 @@ impl Slide {
         }
     }
 }
+#[cfg(test)]
 pub fn align_bounce(distance: f64, scale: f64) -> f64 {
     if scale > 0. && scale.is_finite() {
         (distance * scale).round() / scale

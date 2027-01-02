@@ -30,9 +30,9 @@ mod slide;
 mod tree;
 mod vectors;
 use loom_render::recovery::Scope;
-pub(crate) use slide::{SlideMove, SlideTurn, inside, turn};
+pub(crate) use slide::inside;
 #[cfg(test)]
-pub(crate) use slide::slide;
+pub(crate) use slide::{SlideMove, SlideTurn, slide, turn};
 use places::Change;
 use tree::{Place, Tree};
 use crate::{LoomBridgeAnswer, find, keep, with_page_snapshot};
@@ -3808,6 +3808,7 @@ fn picker_paint(scene: &Scene, at: usize) -> Option<(Step, Option<Shell>)> {
     }
 }
 
+#[cfg(test)]
 fn named(page: u64, node: u32, ordinal: u32) -> Option<u64> {
     with_named(page, node, ordinal, |s, at| s.session.instances()[at].identity.0)
 }
@@ -3823,6 +3824,7 @@ fn with_named<T>(
     })?
 }
 
+#[cfg(test)]
 pub(crate) fn anchor(handle: u64, page: u64, node: u32, ordinal: u32) -> Option<u64> {
     if node == u32::MAX {
         return last_layer(handle, page, ordinal);
@@ -3846,6 +3848,7 @@ pub(crate) fn frame_on_page(tree: &loom_runtime::layout::tree::Tree, element: u3
     frame
 }
 
+#[cfg(test)]
 fn last_layer(handle: u64, page: u64, scroll: u32) -> Option<u64> {
     let state = find::<Mutex<Presenter>>(handle)?;
     let state = state.try_lock().ok()?;
