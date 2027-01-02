@@ -2998,6 +2998,65 @@ fn desktop_nested_screens_receive_the_explicit_prelude() {
 }
 
 #[test]
+fn desktop_segments_fit_long_titles_and_respect_explicit_widths() {
+    let dir = document_cases(&[
+        (
+            "page.loom",
+            r#"state t = 0
+VStack(alignment: .leading, spacing: 8) {
+    Segments(titles: ["All", "Missed", "Channels"], selected: t).id("long")
+    Segments(titles: ["A", "B"], selected: t).id("short")
+    Segments(titles: ["All", "Missed", "Channels"], selected: t).fillWidth().id("fill")
+    Segments(titles: ["All", "Missed", "Channels"], selected: t).frame(width: 150).id("fixed")
+    Segments(titles: ["Themes & Wallpapers", "Zones & Account", "Localization"], selected: t, compact: true).id("wide")
+}"#,
+        ),
+        (
+            "page.test.loom",
+            r#"test "widths" {
+    expect(element("long").frame.width > 210 && element("long").frame.width < 400)
+    expect(element("short").frame.width == 142)
+    expect(element("fill").frame.width == 400)
+    expect(element("fixed").frame.width == 150)
+    expect(element("wide").frame.width == 400)
+}"#,
+        ),
+    ]);
+    let report = runner::run(&dir, &Environment::default(), None, None).unwrap();
+    assert_eq!(report.summary(), "1 passed, 0 failed");
+}
+
+#[test]
+fn desktop_lookup_skips_unchosen_alternatives() {
+    let dir = document_cases(&[
+        (
+            "page.loom",
+            r#"state picked = ""
+ViewThatFits {
+    HStack(spacing: 0) {
+        Button("Wide") { picked = "wide" }.frame(width: 300, height: 40).id("tile")
+        Rect().frame(width: 300, height: 40).id("only-wide")
+    }
+    VStack(spacing: 0) {
+        Button("Narrow") { picked = "narrow" }.frame(width: 200, height: 40).id("tile")
+    }
+}"#,
+        ),
+        (
+            "page.test.loom",
+            r#"test "the narrow alternative is the only one" {
+    expect(!element("only-wide").exists)
+    expect(element("tile").frame.width == 200)
+    tap("tile")
+    expect(state("picked") == "narrow")
+}"#,
+        ),
+    ]);
+    let report = runner::run(&dir, &Environment::default(), None, None).unwrap();
+    assert_eq!(report.summary(), "1 passed, 0 failed");
+}
+
+#[test]
 fn desktop_menus_and_segments_receive_input() {
     let dir = document_cases(&[
         (
