@@ -23,8 +23,7 @@ public final class LoomNativeSlotRegistry {
 
         func takesUpdate(_ theme: LoomTheme) -> Bool {
             let stamp = LoomHostedStamp(style: element.styleStamp, theme: theme.identity, size: frame.size)
-            let refresh = LoomHostedRefresh(isStale: updated?.stamp != stamp, resizeOnly: false)
-            guard refresh.updates(place: element.kind == .media ? frame : nil, last: updated?.frame) else { return false }
+            guard element.kind != .media || updated?.stamp != stamp || updated?.frame != frame else { return false }
             updated = (stamp, frame)
             return true
         }

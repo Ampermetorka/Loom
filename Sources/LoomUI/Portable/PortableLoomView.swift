@@ -1194,14 +1194,15 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     private var nativeExits: [ObjectIdentifier: LoomNativeMotion] = [:]
 
     private func playSlots(_ live: [Element], in slots: LoomNativeSlotRegistry) {
-        let entrance = LoomHostedEntrance(isCommitted: isUpdating, isSuppressed: false, isQuiet: quietSlots, holdsStill: holdsSlots)
-        (quietSlots, slots.animates) = (false, isUpdating && !holdsSlots)
+        slots.animates = isUpdating && !holdsSlots
+        let plays = slots.animates && !quietSlots
+        quietSlots = false
         guard runtime.hasTransitions else { return mountSlots(live, in: slots) }
-        let changes = !mounted.elementsEqual(live, by: ===)
+        let changes = plays && !mounted.elementsEqual(live, by: ===)
         let entered = changes ? elements(of: live, missingIn: mounted) : []
         let shared = Set(entered.isEmpty ? [] : mounted.compactMap { slots.host(of: $0).map { ObjectIdentifier($0) } })
         let leaving = (changes ? elements(of: mounted, missingIn: live) : []).filter {
-            nativeExits[ObjectIdentifier($0)] != nil && entrance.leaves(isShown: isShown && nativeView(for: $0)?.superview === self)
+            nativeExits[ObjectIdentifier($0)] != nil && isShown && nativeView(for: $0)?.superview === self
         }
         if !leaving.isEmpty { mounted = elements(of: mounted, missingIn: leaving) }
         mountSlots(live, in: slots)
@@ -1214,7 +1215,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         }
         for element in entered {
             guard let control = slots.control(of: element), let view = nativeView(for: element), let motion = nativeMotion(of: element, control),
-                  entrance.plays(created: true, wasAdopted: slots.wasAdopted(element), isShown: isShown, wasLive: false, isShared: shared.contains(ObjectIdentifier(view))) else { continue }
+                  !slots.wasAdopted(element), isShown, !shared.contains(ObjectIdentifier(view)) else { continue }
             motion.appear(control)
         }
         nativeExits = live.reduce(into: [:]) { exits, element in
@@ -1242,14 +1243,23 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         let parent: LoomHostView = presentation(of: element)?.host ?? self, isStill = !isUpdating || !isShown || holdsSlots || control.view.superview !== parent
         let curve = isStill ? nil : surface.session.moveCurve?.bounded(LoomLimits.of(trust).duration)
         let motion = isStill || !runtime.hasTransitions ? nil : nativeMotion(of: element, control)
-        let move = LoomHostedMove.next(moved: true, created: created, takesCurve: control is LoomNativeMotionControl && !isScrolled(element), holdsStill: isStill,
-                                       animation: curve?.duration ?? 0, flushCurve: curve, transitionCurve: motion?.move, transitionDuration: motion?.glide?.duration)
-        control.view.glide(move.followPause != nil) {
-            switch move {
-            case .stay, .place: control.mountHost.frame = frame
-            case let .follow(curve): LoomNativeMotion.move(control, to: frame, curve: curve)
-            case .transition: LoomNativeMotion.move(control.view, to: frame, curve: motion?.glide)
-            case let .ease(duration): LoomNativeMotion.move(control.view, to: frame, curve: LoomCurve(kind: .timing("easeOut"), duration: duration, delay: 0))
+        let follows = control is LoomNativeMotionControl && !isScrolled(element)
+        let duration = curve?.duration ?? 0
+        let move: LoomCurve?
+        if created || isStill {
+            move = nil
+        } else if duration > 0 {
+            move = curve
+        } else {
+            move = follows ? motion?.move : duration == 0 ? motion?.glide : nil
+        }
+        control.view.glide(move != nil) {
+            if follows || (!created && duration > 0) {
+                LoomNativeMotion.move(control, to: frame, curve: move)
+            } else if let move {
+                LoomNativeMotion.move(control.view, to: frame, curve: move)
+            } else {
+                control.mountHost.frame = frame
             }
             if control.view.travel != nil { clipSlot(element) }
         }
