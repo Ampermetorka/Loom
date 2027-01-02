@@ -1002,3 +1002,44 @@ ScrollView {
         }
     }
 }
+
+#[test]
+fn prepending_older_history_keeps_the_first_visible_message_and_bottom_distance() {
+    let source = format!(r#"{}.id("history")"#, include_str!("../../../../Tests/Fixtures/history-scroll-owner.loom").trim_end());
+    let mut view = View::new(&source, &[], Opening { trust: model::Trust::Untrusted, size: [300., 400.], ..CHAT });
+    let node = view.session().instances()[view.lists()[0]].node.0;
+    let publish = |view: &mut View, start| {
+        let height = |key: i64| (40 + (key * 37) % 90) as f64;
+        view.heights = vec![(node, (start..=200).map(height).collect())];
+        view.change("rows", list((start..=200).map(|key| record([("k", key.into()), ("h", height(key).into())]))));
+    };
+    let first = |view: &View| view.tops().into_iter().min_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
+    publish(&mut view, 101);
+    view.scroll_to(view.furthest(view.named("history")) - 1500.);
+    let before = first(&view);
+    publish(&mut view, 1);
+    let after = first(&view);
+    assert_eq!(after.0, before.0);
+    assert!((after.1 - before.1).abs() <= 0.01);
+    let scroll = view.named("history");
+    assert!((view.furthest(scroll) - view.offset(scroll)[1] - 1500.).abs() <= 0.01);
+}
+
+#[test]
+fn a_programmatic_scroll_does_not_dispatch_live_scroll() {
+    let source = r#"state phases = []
+state inputs = []
+on liveScroll(phase, y, id, t) { phases = phases + [[phase, y, id, t > 0]] }
+on windowInput(kind, dx, dy, phase, precise, over, momentum) { inputs = inputs + [[kind, dy, phase, precise, over]] }
+ScrollView {
+    VStack(spacing: 0) {
+        for i in range(60) { Text("Row \(i)").frame(height: 40).fillWidth() }
+    }
+}.id("feed")"#;
+    let mut view = View::new(source, &[], Opening { size: [300., 400.], ..CHAT });
+    let instance = view.page.named_instance("feed").unwrap();
+    let scroll = loom_runtime::page::Scroll { instance, distance: 120. };
+    view.page.step(&[], &[scroll], view.surface, &mut view.letters).unwrap();
+    assert_eq!(view.offset(view.named("feed"))[1], 120.);
+    assert_eq!(view.value("phases"), Value::list(vec![]));
+}
