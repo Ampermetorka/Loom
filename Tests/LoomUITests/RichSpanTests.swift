@@ -56,21 +56,6 @@ final class RichSpanTests: XCTestCase {
         }
     }
 
-    func testRichMarkdownParsesCodeStrikeItalicBoldAndLinks() {
-        let r = LoomRichMarkdown.parse("Use `a*b` and ~~old~~ *new* **bold** [x](y) \\*not\\* * lone")
-        XCTAssertEqual(r.string, "Use a*b and old new bold x *not* * lone")
-        let code = r.runs.first { $0.code }
-        XCTAssertEqual(code?.range, NSRange(location: 4, length: 3))
-        XCTAssertEqual(code?.mono, true)
-        XCTAssertEqual(code?.background, LoomRichMarkdown.codeFill)
-        XCTAssertEqual(r.runs.first { $0.strike }?.range, NSRange(location: 12, length: 3))
-        XCTAssertEqual(r.runs.first { $0.italic }?.range, NSRange(location: 16, length: 3))
-        XCTAssertEqual(r.runs.first { $0.weight == "bold" }?.range, NSRange(location: 20, length: 4))
-        XCTAssertEqual(r.links.map { $0.target }, ["y"])
-        XCTAssertEqual(r.links.first?.range, NSRange(location: 25, length: 1))
-        XCTAssertEqual(LoomRichMarkdown.parse("a ** b ~~ c ` d").string, "a ** b ~~ c ` d")
-    }
-
     func testBackgroundLineCullingMatchesIndividualFullScans() throws {
         let (view, window) = try render(#"VStack { Text("alpha\nbeta\ngamma\ndelta").font(size: 14) }"#)
         defer { window.contentView = nil }

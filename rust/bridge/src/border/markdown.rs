@@ -14,6 +14,7 @@ const BOLD: u16 = 1 << 14;
 const ITALIC: u16 = 1;
 const STRIKE: u16 = 1 << 5;
 const SPOILER: u16 = 1 << 8;
+const MONO: u16 = 1 << 1;
 const CODE: u16 = 1 << 7;
 
 struct Reader<'a>(&'a [u8]);
@@ -278,6 +279,7 @@ fn rich_markdown_parses_code_strike_italic_bold_and_links() {
     let (string, runs) = rich(source);
     assert_eq!(string, "Use a*b and old new bold x *not* * lone");
     assert_eq!(styled(&runs, CODE), Some([4, 3]));
+    assert_eq!(styled(&runs, MONO), Some([4, 3]));
     assert_eq!(styled(&runs, STRIKE), Some([12, 3]));
     assert_eq!(styled(&runs, ITALIC), Some([16, 3]));
     assert_eq!(styled(&runs, BOLD), Some([20, 4]));
