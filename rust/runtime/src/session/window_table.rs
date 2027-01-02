@@ -113,14 +113,13 @@ impl<T: Copy> WindowTable<T> {
         {
             let added = (*b - *a) as usize;
             let head = self.start;
-            if self.start < added {
-                let spare = self.storage.capacity() - self.storage.len();
-                let room = spare.min(self.len() / 2);
+            if head < added {
+                let room = (self.storage.capacity() - self.storage.len()).min(self.len() / 2);
                 if room < added * 2 {
                     return false;
                 }
-                let room = room.min((spare - added).max(added * 2));
-                let split = self.storage.len() - room;
+                let end = self.storage.len();
+                let split = end - room;
                 self.storage.extend_from_within(split..);
                 self.storage.copy_within(head + prefix..split, head + prefix + room);
                 self.start += room;

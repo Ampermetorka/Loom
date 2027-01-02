@@ -989,19 +989,15 @@ fn making_front_room_keeps_the_prefix_and_suffix_after_a_slide() {
 }
 
 #[test]
-fn prepending_keeps_tail_space_for_a_larger_row() {
+fn prepending_moves_an_overlapping_prefix_from_the_live_offset() {
     let mut table = WindowTable::default();
-    table.reserve(128);
+    table.reserve(160);
     let values: Vec<u32> = (0..100).collect();
     table.extend_from_slice(&values);
-    let capacity = table.capacity_bytes();
-    assert!(table.slide(9, &[(92, 100), (9, 92)], 100));
-    let front = table.as_ptr();
-    table.extend_from_within(12..28);
-    assert_eq!(table.as_ptr(), front);
-    let first = [&values[..9], &values[92..], &values[9..92]].concat();
-    assert_eq!(&*table, [&first[..], &first[12..28]].concat());
-    assert_eq!(table.capacity_bytes(), capacity);
+    assert!(table.slide(0, &[(4, 100)], 96));
+    assert!(table.slide(40, &[(86, 96), (40, 80), (81, 86)], 95));
+    let expected = [&values[4..44], &values[90..], &values[44..84], &values[85..90]].concat();
+    assert_eq!(&*table, expected);
 }
 
 #[test]
