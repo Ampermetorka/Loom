@@ -69,21 +69,6 @@ func texts(_ e: Element) -> [String] {
 
 func texts(_ runtime: LoomRustSession) -> [String] { texts(runtime.root) }
 
-func open(_ row: String, state: String = "") throws -> (runtime: LoomRustSession, list: Element) {
-    let source = """
-    state items = []
-    \(state)
-    ScrollView {
-        List {
-            for it in items key it.id { \(row) }
-        }
-    }
-    """
-    let items = (0..<8).map { Value.record(["id": .int($0), "title": .string("t\($0)")]) }
-    let runtime = LoomRustSession(document: try LoomCompiler.compile(source), initialState: ["items": .list(items)], trust: .app)
-    return (runtime, try XCTUnwrap(runtime.lazyForEaches.first))
-}
-
 func settle(_ e: Element) {
     e.dirty = []
     for c in e.children { settle(c) }
