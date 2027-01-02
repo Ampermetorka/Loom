@@ -2595,6 +2595,10 @@ pub(crate) mod tests {
         let mut scrolls = Vec::new();
         while !data.is_empty() {
             let instance = count(&mut data);
+            if [u32::MAX - 7, u32::MAX - 8].contains(&(instance as u32)) {
+                assert!(!scrolls.is_empty());
+                continue;
+            }
             let _node = count(&mut data);
             if instance == u32::MAX as usize {
                 assert!(!scrolls.is_empty());
