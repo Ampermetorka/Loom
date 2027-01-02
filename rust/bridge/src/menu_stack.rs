@@ -736,6 +736,28 @@ mod tests {
     }
 
     #[test]
+    fn typing_a_topic_name_one_key_at_a_time_picks_the_same_topic_as_one_text_event() {
+        let choose = |topic: &str, keys: &[&str]| {
+            let rows = [row("QA", "", ENABLED, 1), row(topic, "", ENABLED, 2)];
+            let stack = open(&rows, &format!("QAQA{topic}{topic}"));
+            for key in keys {
+                press(stack, "", key, false);
+            }
+            let picked = press(stack, "return", "", false).row;
+            assert!(crate::free(stack));
+            picked
+        };
+        for mark in ["&", "/", "_", "+", "-"] {
+            let topic = format!("Q{mark}A");
+            assert_eq!(choose(&topic, &[&topic]), 1);
+            assert_eq!(choose(&topic, &["Q", mark, "A"]), 1, "{topic}");
+            assert_eq!(choose(&topic, &["Q", mark, mark, "A"]), 1);
+            assert_eq!(choose(&topic, &[mark, "Q", "A"]), 0);
+        }
+        assert_eq!(choose("Quiz", &["Q", "&", "A"]), 0);
+    }
+
+    #[test]
     fn the_rows_that_are_lit_are_read_from_the_stack() {
         let stack = two();
         press(stack, "down", "", false);

@@ -334,7 +334,8 @@ impl MenuKeyboard {
             return Ok(MenuAction::Shortcut(shortcut));
         }
         if key.flags & COMMAND == 0 {
-            let punctuation = matches!(key.characters, "-" | "." | "'" | "’") && !self.query.is_empty();
+            let punctuation = !self.query.is_empty()
+                && (key.characters == "’" || matches!(key.characters.as_bytes(), [c] if c.is_ascii_punctuation()));
             let typed = if punctuation {
                 key.characters
             } else if key.name == "space" && !self.query.is_empty() {
