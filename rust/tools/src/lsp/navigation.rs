@@ -345,13 +345,16 @@ impl<'a> Navigation<'a> {
         } else {
             (r, None)
         };
-        let shadowed = r.annotation == Some(Annotation::Decode)
+        let shadowed = r.annotation.is_some_and(|a| a != Annotation::Declared)
             && self.open_modules(doc).any(|m| {
                 m.open
                     .names()
                     .named("jsonDecode")
                     .any(|d| d.depth == 0 && d.kind == Kind::Function)
             });
+        if shadowed && r.annotation == Some(Annotation::DecodeInput) {
+            return None;
+        }
         let type_annotation = r.annotation.is_some() && !shadowed;
         let local = names.binding(r, type_annotation).and_then(|d| {
             if d.range == r.range || names.imports.is_empty() {
@@ -369,10 +372,7 @@ impl<'a> Navigation<'a> {
             let Some(alias) = alias else { return ordinary };
             if r.qualification != Qualification::Call
                 && let Some(value) = ordinary
-                && matches!(
-                    value.kind,
-                    Kind::State | Kind::Constant | Kind::Parameter | Kind::Local
-                )
+                && value.kind.is_value()
                 && !(r.qualification == Qualification::ViewOrType
                     && !shadowed
                     && self.is_view_or_type(doc, r))

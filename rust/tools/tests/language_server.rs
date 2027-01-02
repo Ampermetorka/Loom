@@ -1136,7 +1136,8 @@ state enabled = true
 parts.Tile
 state data = "{}"
 Text(jsonDecode(data, parts.Note))
-Text(jsonDecode(data, ((parts.Note))))"#,
+Text(jsonDecode(data, ((parts.Note))))
+Text(data.jsonDecode(as: ((parts).Note)))"#,
     );
     assert!(c.issues()[&main].is_empty());
     assert_eq!(
@@ -1147,7 +1148,8 @@ Text(jsonDecode(data, ((parts.Note))))"#,
             [5, 0, 5, 5],
             [7, 0, 7, 5],
             [9, 22, 9, 27],
-            [10, 24, 10, 29]
+            [10, 24, 10, 29],
+            [11, 27, 11, 32]
         ]
     );
     for (row, col, line) in [
@@ -1157,6 +1159,7 @@ Text(jsonDecode(data, ((parts.Note))))"#,
         (7, 7, 1),
         (9, 29, 0),
         (10, 31, 0),
+        (11, 35, 0),
     ] {
         let reply = c.ask("textDocument/definition", &at(&main, row, col));
         let target = reply.field("result");
@@ -1349,6 +1352,138 @@ func f(Item) = jsonDecode("x", Item)"#,
     assert_eq!(
         local_references(&mut c, page, 1, 7, false),
         [[5, 9, 5, 13], [6, 42, 6, 46]]
+    );
+}
+
+#[test]
+fn json_decode_uses_only_its_own_type_argument() {
+    let mut c = Client::new();
+    let page = "untitled:arguments";
+    c.open(
+        page,
+        r#"type Item { count: int }
+state Item = "value"
+state data = "{}"
+func pair(a, b) = b
+Text(pair(jsonDecode(), Item))
+Text(jsonDecode(data, as: ((Item)),))
+Text(data.jsonDecode(Item))
+Text((data).jsonDecode(as: Item))
+Text("{}".jsonDecode(Item))"#,
+    );
+    assert!(c.issues()[page].is_empty());
+    assert_eq!(
+        local_references(&mut c, page, 1, 7, false),
+        [[4, 24, 4, 28]]
+    );
+    assert_eq!(
+        local_references(&mut c, page, 0, 7, false),
+        [
+            [5, 28, 5, 32],
+            [6, 21, 6, 25],
+            [7, 27, 7, 31],
+            [8, 21, 8, 25]
+        ]
+    );
+}
+
+#[test]
+fn json_decode_finds_the_type_before_the_closing_parenthesis_is_typed() {
+    let mut c = Client::new();
+    let page = "untitled:unfinished";
+    c.open(
+        page,
+        r#"type Item { count: int }
+state Item = "value"
+Text(jsonDecode("{}", Item"#,
+    );
+    let reply = c.ask("textDocument/definition", &at(page, 2, 23));
+    assert_eq!(span(reply.field("result").field("range")), [0, 5, 0, 9]);
+}
+
+#[test]
+fn a_json_decode_case_takes_a_value() {
+    let root = Folder::new(&[
+        ("kinds.loom", "enum Act { jsonDecode(string) }"),
+        ("parts.loom", "enum Act { jsonDecode(string) }"),
+    ]);
+    let page = root.uri("page.loom");
+    let mut c = Client::new();
+    c.open(
+        &page,
+        r#"import "./kinds.loom"
+type Item { count: int }
+state Item = "value"
+Text(jsonEncode(.jsonDecode(Item)))
+Text(str(Act.jsonDecode(Item)))
+Text(str((Act).jsonDecode(Item)))
+func build() { return (Act).jsonDecode(Item) }
+import parts from "./parts.loom"
+Text(str((parts).Act.jsonDecode(Item)))"#,
+    );
+    assert!(c.issues()[&page].is_empty());
+    assert_eq!(
+        local_references(&mut c, &page, 2, 7, false),
+        [
+            [3, 28, 3, 32],
+            [4, 24, 4, 28],
+            [5, 26, 5, 30],
+            [6, 39, 6, 43],
+            [8, 32, 8, 36]
+        ]
+    );
+}
+
+#[test]
+fn an_imported_json_decode_keeps_its_argument_labels() {
+    let source = "func jsonDecode(a, b) = b";
+    let root = Folder::new(&[("named.loom", source)]);
+    let page = root.uri("page.loom");
+    let module = root.uri("named.loom");
+    let mut c = Client::new();
+    c.open(&module, source);
+    c.open(
+        &page,
+        r#"import "./named.loom"
+state Item = "value"
+state data = "{}"
+Text(jsonDecode(a: data, b: Item))
+Text(data.jsonDecode(b: Item))"#,
+    );
+    assert!(c.issues()[&page].is_empty());
+    for place in [at(&module, 0, 19), at(&page, 3, 25), at(&page, 4, 21)] {
+        let reply = c.ask("textDocument/references", &place);
+        let found = reply.field("result").as_list().unwrap();
+        assert_eq!(found.len(), 4);
+        for (reference, (uri, range)) in found.iter().zip([
+            (&module, [0, 19, 0, 20]),
+            (&module, [0, 24, 0, 25]),
+            (&page, [3, 25, 3, 26]),
+            (&page, [4, 21, 4, 22]),
+        ]) {
+            assert_eq!(reference.string("uri"), Some(uri.as_str()));
+            assert_eq!(span(reference.field("range")), range);
+        }
+    }
+}
+
+#[test]
+fn an_imported_json_decode_can_take_an_event_input() {
+    let root = Folder::new(&[("named.loom", "func jsonDecode(a, b) = b")]);
+    let page = root.uri("page.loom");
+    let mut c = Client::new();
+    c.open(
+        &page,
+        r#"import "./named.loom"
+state hovering = false
+Text("X").onHover { emit("q", jsonDecode("x", hovering)) }
+Text("Y").onHover { emit("q", jsonDecode("y", (hovering))) }
+Text(str(hovering))"#,
+    );
+    assert!(c.issues()[&page].is_empty());
+    assert_eq!(
+        local_references(&mut c, &page, 1, 7, false),
+        [[4, 9, 4, 17]]
     );
 }
 

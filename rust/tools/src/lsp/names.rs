@@ -36,6 +36,9 @@ impl Kind {
             Self::Import => 2,
         }
     }
+    pub(super) fn is_value(self) -> bool {
+        matches!(self, Self::State | Self::Constant | Self::Parameter | Self::Local)
+    }
     fn keyword(word: &str) -> Option<Self> {
         Some(match word {
             "component" => Self::Component,
@@ -79,6 +82,8 @@ pub(super) enum Qualification {
 pub(super) enum Annotation {
     Declared,
     Decode,
+    DecodeOwner,
+    DecodeInput,
 }
 pub struct Reference {
     pub name: String,
@@ -618,11 +623,88 @@ impl Scan {
         }
         last + 1 + usize::from(self.symbol(last + 1) == Some("?"))
     }
+    fn decode_method(&self, i: usize, aliases: &HashSet<String>) -> bool {
+        let Some(mut at) = i.checked_sub(2) else {
+            return false;
+        };
+        if self.word(at).is_some_and(|w| aliases.contains(canonical(w).as_ref())) {
+            return false;
+        }
+        loop {
+            if self.symbol(at) == Some(")") {
+                let Some(open) = self.partners[at] else {
+                    return false;
+                };
+                if self.word(open.wrapping_sub(1)).is_some() && !self.starts_expression(open) {
+                    return true;
+                }
+                at -= 1;
+            } else if at >= 2 && self.symbol(at - 1) == Some(".") {
+                at -= 2;
+            } else {
+                break;
+            }
+        }
+        match self.pieces[at].kind {
+            TokenKind::Ident(_) => self
+                .names
+                .call_at(self.pieces[at].range.start)
+                .and_then(|r| self.names.resolve(r))
+                .is_some_and(|d| d.kind.is_value()),
+            TokenKind::String(_) | TokenKind::Symbol("]") => true,
+            _ => false,
+        }
+    }
+    fn decode_type(&mut self, open: usize, method: bool) {
+        let close = self.close(open);
+        let mut start = open + 1;
+        if !method {
+            let comma = self.ends[start];
+            if comma >= close || self.symbol(comma) != Some(",") {
+                return;
+            }
+            start = comma + 1;
+        }
+        if self.word(start).is_some() && self.symbol(start + 1) == Some(":") {
+            start += 2;
+        }
+        let mut end = close - usize::from(self.symbol(close - 1) == Some(","));
+        let mut member = None;
+        while start < end {
+            if self.symbol(start) == Some("(") && self.partners[start] == Some(end - 1) {
+                start += 1;
+                end -= 1;
+            } else if member.is_none()
+                && end >= start + 3
+                && self.symbol(end - 2) == Some(".")
+                && self.word(end - 1).is_some()
+            {
+                member = Some(end - 1);
+                end -= 2;
+            } else {
+                break;
+            }
+        }
+        if start + 1 == end && self.word(start).is_some() {
+            if let Some(field) = member {
+                self.type_annotations.insert(field, Annotation::Declared);
+                self.type_annotations.insert(start, Annotation::DecodeOwner);
+            } else {
+                self.type_annotations.insert(start, Annotation::Decode);
+            }
+        }
+    }
     fn scoped(&mut self, indices: Vec<usize>, kind: Kind, start: usize, last: usize) {
         let scope = self.scope(start, last);
         for i in indices {
             self.declare(i, kind, self.pieces[i].range.clone(), Some(scope.clone()))
         }
+    }
+    fn starts_expression(&self, i: usize) -> bool {
+        matches!(
+            self.word(i.wrapping_sub(1)),
+            Some("return" | "if" | "in" | "key" | "id" | "await")
+        ) && self.symbol(i.wrapping_sub(2)) != Some(".")
     }
     fn qualification(&self, i: usize, type_annotation: bool) -> Qualification {
         match self.symbol(i + 1) {
@@ -635,12 +717,7 @@ impl Scan {
         }
         let view = match self.symbol(i.wrapping_sub(1)) {
             Some("{" | "}" | ")" | "]") => true,
-            None if i > 0 => {
-                !matches!(
-                    self.word(i - 1),
-                    Some("return" | "if" | "in" | "key" | "id" | "await")
-                ) || self.symbol(i.wrapping_sub(2)) == Some(".")
-            }
+            None if i > 0 => !self.starts_expression(i),
             _ => false,
         };
         if type_annotation || view {
@@ -937,12 +1014,14 @@ impl Scan {
             let range = self.pieces[i].range.clone();
             let prev = self.symbol(i.wrapping_sub(1));
             let in_fields = self.fields.get(field).is_some_and(|r| r.contains(&i));
-            let annotation = if in_fields {
+            let mut annotation = if in_fields {
                 Some(Annotation::Declared)
             } else {
                 self.type_annotations.get(&i).copied()
             };
             let type_annotation = annotation.is_some();
+            let decode = word == "jsonDecode" && self.symbol(i + 1) == Some("(");
+            let method = decode && prev == Some(".") && self.decode_method(i, &aliases);
             let mut owner = None;
             if !self.declared.contains(&range.start) {
                 if self.grammar.contains(&i) {
@@ -980,7 +1059,7 @@ impl Scan {
                     }
                     continue;
                 }
-                if matches!(prev, Some("." | "?.")) {
+                if !method && matches!(prev, Some("." | "?.")) {
                     if prev != Some(".")
                         || matches!(self.symbol(i.wrapping_sub(3)), Some("." | "?."))
                     {
@@ -989,29 +1068,39 @@ impl Scan {
                     let Some(base) = self.names.references.last() else {
                         continue;
                     };
-                    if i < 2 || base.range != self.pieces[i - 2].range {
+                    if (i < 2 || base.range != self.pieces[i - 2].range)
+                        && !(annotation == Some(Annotation::Declared)
+                            && base.qualification == Qualification::ViewOrType
+                            && base.annotation.is_some())
+                    {
                         continue;
                     }
                     owner = Some(base.name.clone())
                 }
             }
-            let mut qualification = self.qualification(i, type_annotation);
-            let next = self.symbol(i + 1);
+            let (mut qualification, next) = if annotation == Some(Annotation::DecodeOwner) {
+                (Qualification::ViewOrType, Some("."))
+            } else {
+                (self.qualification(i, type_annotation), self.symbol(i + 1))
+            };
             if let Some((span, inputs, drag)) = events.peek()
                 && span.contains(&i)
                 && (inputs.contains(&word) || *drag && word == "action")
                 && owner.is_none()
-                && !type_annotation
+                && annotation != Some(Annotation::Declared)
                 && next != Some("(")
                 && !(qualification == Qualification::Call && aliases.contains(word))
                 && !self
                     .names
                     .local_in(word, self.pieces[span.start].range.start, range.start)
             {
-                if !self.writes(i) && prev != Some("$") {
+                if type_annotation {
+                    annotation = Some(Annotation::DecodeInput);
+                } else if self.writes(i) || prev == Some("$") {
+                    qualification = Qualification::EventTarget;
+                } else {
                     continue;
                 }
-                qualification = Qualification::EventTarget;
             }
             let reference = Reference {
                 name: word.into(),
@@ -1021,20 +1110,8 @@ impl Scan {
                 next,
                 annotation,
             };
-            if word == "jsonDecode"
-                && next == Some("(")
-                && reference.owner.is_none()
-                && let Some(&comma) = self.ends.get(i + 2)
-                && self.symbol(comma) == Some(",")
-                && self.names.resolve(&reference).is_none()
-            {
-                let mut start = comma + 1;
-                while self.symbol(start) == Some("(") {
-                    start += 1;
-                }
-                if self.word(start).is_some() && self.type_annotation(start) > start {
-                    self.type_annotations.insert(start, Annotation::Decode);
-                }
+            if decode && reference.owner.is_none() && self.names.resolve(&reference).is_none() {
+                self.decode_type(i + 1, method);
             }
             self.names.references.push(reference);
         }
