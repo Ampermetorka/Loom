@@ -93,70 +93,6 @@ mod tests {
     }
 }
 
-use loom_runtime::controls::wheel::{Phase as RoutePhase, ScrollOutcome, ScrollRoute};
-
-#[repr(C)]
-#[derive(Default)]
-pub struct WheelRoute {
-    target: u8,
-    momentum: u8,
-    delivery: u8,
-    phase: u8,
-    inertia: u8,
-    resolved: bool,
-    claims: bool,
-    needs_hit: bool,
-}
-
-pub fn route(
-    phase: u64,
-    momentum: u64,
-    target: bool,
-    resolved: bool,
-    coasting: bool,
-    claims: bool,
-    hit: i8,
-) -> WheelRoute {
-    let mut state =
-        ScrollRoute::from_bindings(target.then_some(1), resolved, coasting.then_some(2), claims);
-    let phase = RoutePhase::from_flags(phase);
-    let momentum = RoutePhase::from_flags(momentum);
-    if hit < 0 && state.needs_hit(phase, momentum) {
-        return WheelRoute {
-            needs_hit: true,
-            ..Default::default()
-        };
-    }
-    let outcome = state.route(phase, momentum, || (hit > 0).then_some(3));
-    let (target, resolved, coasting, claims) = state.bindings();
-    let code = |phase| match phase {
-        RoutePhase::None => 0,
-        RoutePhase::Began => 1,
-        RoutePhase::Ended => 3,
-        RoutePhase::Cancelled => 4,
-        _ => 2,
-    };
-    let (delivery, phase, inertia) = match outcome {
-        ScrollOutcome::Pass => (0, 0, 0),
-        ScrollOutcome::Swallow => (4, 0, 0),
-        ScrollOutcome::Deliver {
-            instance,
-            phase,
-            momentum,
-        } => (instance as u8, code(phase), code(momentum)),
-    };
-    WheelRoute {
-        target: target.unwrap_or_default() as u8,
-        momentum: coasting.unwrap_or_default() as u8,
-        delivery,
-        phase,
-        inertia,
-        resolved,
-        claims,
-        needs_hit: false,
-    }
-}
-
 #[cfg(test)]
 #[repr(C)]
 #[derive(Default)]
@@ -214,22 +150,6 @@ pub fn pin_target(
 #[cfg(test)]
 mod wheel_route_tests {
     use super::*;
-    #[test]
-    fn resolution_is_lazy_and_lost_momentum_is_swallowed() {
-        assert!(!route(32, 0, false, false, false, false, -1).needs_hit);
-        assert!(route(1, 0, false, false, false, false, -1).needs_hit);
-        let begin = route(1, 0, false, false, false, false, 1);
-        assert!(begin.resolved);
-        assert_eq!((begin.delivery, begin.target, begin.phase), (3, 3, 1));
-        let end = route(8, 0, true, true, false, false, -1);
-        assert_eq!((end.delivery, end.momentum, end.phase), (1, 1, 3));
-        assert!(!end.resolved && end.claims);
-        assert_eq!(route(0, 4, false, false, true, true, -1).delivery, 2);
-        let gone = route(0, 8, false, false, false, true, -1);
-        assert_eq!(gone.delivery, 4);
-        assert!(!gone.claims);
-    }
-
     #[test]
     fn row_pins_follow_the_visible_edge_and_keep_overscroll() {
         assert!(pin(false, false, false, true, 199.5, 200., 40., 0., 0., 0., 0.).edge);

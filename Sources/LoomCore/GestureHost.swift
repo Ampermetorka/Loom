@@ -23,7 +23,6 @@ package struct LoomGestureState {
     package weak var magnifyTarget: Element?, rotateTarget: Element?
     package var magnifyResolved = false, rotateResolved = false
     package var pinchMonitor: LoomEventMonitor?
-    package var scroll = LoomScrollRoute()
     package var scrollPoint: CGPoint = .zero
     var pinchPoint: CGPoint = .zero
 
@@ -48,7 +47,6 @@ package protocol LoomInputPage: AnyObject {
     func target(of input: LoomPageInput, at p: CGPoint) -> Element?
     func pager(at point: CGPoint) -> Element?
     func keepPage(_ index: Int, in pager: Element)
-    func lends(_ e: Element) -> Bool
 }
 
 package protocol LoomGestureHost: AnyObject {
@@ -78,7 +76,6 @@ package protocol LoomGestureHost: AnyObject {
 
 package extension LoomGestureHost {
     var inputPage: LoomInputPage? { nil }
-    var hearsScrolls: Bool { runtime.scrollHandlers || inputPage != nil }
     var hearsPinches: Bool { runtime.pinchHandlers || inputPage != nil }
     var heldModifiers: LoomModifierFlags { [] }
     var isInWindow: Bool { false }

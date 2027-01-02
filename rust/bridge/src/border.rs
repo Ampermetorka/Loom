@@ -1930,6 +1930,9 @@ mod tests {
 
     #[test]
     fn short_inputs_reject_null_and_oversized_buffers() {
+        assert!(lend_optional(null::<f64>(), 2, |input| input.is_none()));
+        assert!(lend_optional(null::<u8>(), 4, |input| input.is_none()));
+        assert!(lend_optional(null::<u8>(), 0, |input| input == Some(&[][..])));
         assert!(lend_short(null(), 1, |input| input.is_none()));
         assert!(lend_short(null(), LONGEST_INPUT + 1, |input| input.is_none()));
         let data = [0u8; 1];
@@ -4075,7 +4078,6 @@ control_calls! {
 }
 
 control_calls! {
-    fn loom_route_wheel(p:u64,m:u64,t:bool,r:bool,coasting:bool,c:bool,hit:i8) -> scroll::WheelRoute = scroll::WheelRoute::default(), scroll::route(p,m,t,r,coasting,c,hit);
 }
 
 control_calls! {

@@ -271,6 +271,75 @@ fn zoom() -> Stage {
 }
 
 #[test]
+fn wheel_target_keeps_local_coordinates_phases_and_modifiers_through_momentum() {
+    let mut stage = direct(r#"ZStack(alignment: .topLeading) {
+        Rect().frame(width: 80, height: 60).margin(leading: 100, top: 50)
+            .onScroll { emit("at", x, y, dy, t, phase, momentumPhase, momentum, precise, contains(modifiers, "shift")) }
+    }.frame(width: 200, height: 200)"#);
+    let inside = [130., 70.];
+    let outside = [350., 250.];
+    for (index, (phase, momentum, expected)) in [
+        (1, 0, "at 30 20 1 10 began  false true true"),
+        (4, 0, "at 250 200 2 11 changed  false true false"),
+        (8, 0, "at 250 200 3 12 ended  false true false"),
+        (0, 1, "at 250 200 4 13  began true true false"),
+        (0, 4, "at 250 200 5 14  changed true true false"),
+        (0, 8, "at 250 200 6 15  ended true true false"),
+    ].into_iter().enumerate() {
+        stage.time = 10. + index as f64;
+        let at = if index == 0 { inside } else { outside };
+        let modifiers = if index == 0 { SHIFT } else { 0 };
+        let row = [Double(0.), Double(1. + index as f64), Int(phase), Int(momentum), Bool(true), Int(modifiers), Bool(false)];
+        assert_eq!(stage.told_by(3, at, &row), (true, vec![expected.into()]));
+    }
+    assert_eq!(stage.told_by(3, inside, &[Double(0.), Double(7.), Int(0), Int(4), Bool(true), Int(0), Bool(false)]), (false, vec![]));
+}
+
+#[test]
+fn wheel_target_is_hit_for_each_notch_but_only_once_per_gesture() {
+    let stage = direct(r#"VStack(spacing: 0) {
+        Rect().frame(width: 200, height: 100).onScroll { emit("wheel", dy, precise, contains(modifiers, "shift")) }
+        Rect().frame(width: 200, height: 100)
+    }"#);
+    let notch = [Double(0.), Double(3.), Int(0), Int(0), Bool(false), Int(SHIFT), Bool(false)];
+    assert_eq!(stage.told_by(3, [100., 50.], &notch), (true, vec!["wheel 3 false true".into()]));
+    assert_eq!(stage.told_by(3, [100., 150.], &notch), (false, vec![]));
+    assert_eq!(stage.roll([0, 0], 3., 0), (true, vec!["wheel 3 true false".into()]));
+    assert_eq!(stage.told_by(3, [100., 150.], &[Double(0.), Double(1.), Int(1), Int(0), Bool(true), Int(0), Bool(false)]), (false, vec![]));
+    for phase in [[4, 0], [8, 0], [0, 1]] {
+        assert_eq!(stage.roll(phase, 1., 0), (false, vec![]));
+    }
+}
+
+#[test]
+fn wheel_target_is_cancelled_once_and_stops_when_disabled() {
+    let stage = direct(r#"state locked = false
+        Rect().frame(width: 200, height: 200).busy(locked).disabled(locked).onScroll { emit("wheel", phase) }"#);
+    assert_eq!(stage.roll([1, 0], 1., 0), (true, vec!["wheel began".into()]));
+    assert_eq!(stage.roll([16, 0], 0., 0), (true, vec!["wheel cancelled".into()]));
+    assert_eq!(stage.roll([16, 0], 0., 0), (false, vec![]));
+    assert_eq!(stage.roll([0, 1], 1., 0), (false, vec![]));
+    assert_eq!(stage.roll([1, 0], 1., 0), (true, vec!["wheel began".into()]));
+    assert_eq!(stage.events(MIDDLE, &[&[Int(27)], &[Int(27)]]).1, ["wheel cancelled"]);
+    assert_eq!(stage.roll([0, 1], 1., 0), (false, vec![]));
+    assert_eq!(stage.roll([1, 0], 1., 0), (true, vec!["wheel began".into()]));
+    stage.set("locked", Bool(true));
+    assert_eq!(stage.roll([4, 0], 2., 0).1, [""; 0]);
+}
+
+#[test]
+fn wheel_target_yields_to_a_scrolling_control_but_not_a_tap() {
+    let stage = direct(r#"ZStack(alignment: .topLeading) {
+        Rect().frame(width: 200, height: 200).onScroll { emit("wheel") }.yieldsToControls(true)
+        Rect().frame(width: 80, height: 60).onTap { }
+        ScrollView { Rect().frame(width: 80, height: 400) }.frame(width: 80, height: 100).margin(leading: 100).id("list")
+    }.frame(width: 200, height: 200)"#);
+    assert_eq!(stage.wheel([30., 20.], 0., -10.), ["wheel"]);
+    assert!(stage.wheel([130., 40.], 0., -10.).is_empty());
+    assert_eq!(stage.offset("list"), 10.);
+}
+
+#[test]
 fn a_wheel_that_a_handler_leaves_scrolls_the_list_around_it() {
     let stage = zoom();
     assert_eq!(stage.roll([0, 0], -20., COMMAND), (true, vec!["wheel -20 ".into()]));

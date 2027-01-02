@@ -167,40 +167,16 @@ package extension LoomGestureHost {
         e.rightToLeft && !isMirrored(e) ? e.frame.width - x : x
     }
 
-    func gestureScroll(at p: CGPoint, phase: LoomEventPhase, momentum: LoomEventPhase, dx: CGFloat, dy: CGFloat, timestamp: TimeInterval, precise: Bool = true, modifiers: LoomModifierFlags = [], inverted: Bool = false, handler: Element? = nil) -> Bool {
-        guard hearsScrolls else { return false }
-        gestures.scrollPoint = p
-        switch gestures.scroll.route(phase: phase, momentum: momentum, find: { handler ?? self.scrollHandler(at: p) }) {
-        case .passes: return false
-        case .swallowed: return true
-        case let .delivers(delivery): return deliverScroll(to: delivery.element, at: p, dx: dx, dy: dy, timestamp: timestamp, precise: precise, phase: delivery.phase, momentum: delivery.momentum, modifiers: modifiers, inverted: inverted)
-        }
-    }
-
     func scrollHandler(at p: CGPoint) -> Element? {
         if let inputPage { return inputPage.target(of: .scroll, at: p) }
         guard let e = hit(runtime.root, p, { $0.style.onScroll != nil && !$0.style.disabled })?.0, !yields(e, at: p, scrollOnly: true) else { return nil }
         return e
     }
 
-    func cancelScrollGestures() {
+    func cancelPinches() {
         _ = gestureMagnify(at: gestures.pinchPoint, phase: .cancelled, magnification: 0)
         _ = gestureRotate(at: gestures.pinchPoint, phase: .cancelled, degrees: 0)
-        let target = gestures.scroll.cancel()
         (gestures.magnifyTarget, gestures.rotateTarget) = (nil, nil)
         (gestures.magnifyResolved, gestures.rotateResolved) = (false, false)
-        guard let e = target else { return }
-        _ = deliverScroll(to: e, at: gestures.scrollPoint, dx: 0, dy: 0, timestamp: ProcessInfo.processInfo.systemUptime, precise: true, phase: "cancelled", modifiers: [])
-    }
-
-    func deliverScroll(to e: Element, at p: CGPoint, dx: CGFloat, dy: CGFloat, timestamp: TimeInterval, precise: Bool, phase: String = "", momentum: String = "", modifiers: LoomModifierFlags, inverted: Bool = false) -> Bool {
-        guard LoomFocusTraversal.isVisible(e, in: runtime) || inputPage?.lends(e) == true, !e.style.disabled,
-              let action = e.style.onScroll, let raw = pointInElement(p, of: e) else { return false }
-        let local = CGPoint(x: logicalX(raw.x, in: e), y: raw.y)
-        tracksPointer = true
-        runtime.perform(action: action, on: e, arguments: LoomScrollRoute.arguments(for: e, dx: Double(dx), dy: Double(dy), at: local, phase: phase, momentum: momentum, time: timestamp, precise: precise, modifiers: modifiers.names, inverted: inverted))
-        updateNow()
-        tracksPointer = false
-        return true
     }
 }
