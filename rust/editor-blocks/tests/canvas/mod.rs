@@ -1,5 +1,6 @@
 use super::*;
 
+mod formatting;
 mod selection;
 mod tables;
 
