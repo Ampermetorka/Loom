@@ -4469,8 +4469,13 @@ fn flight_projects_the_field_and_an_album_into_each_receivers_own_space() {
         let id = Input::Int(i64::from_le_bytes(row[..8].try_into().unwrap()));
         let route = super::queries::query(page, &[Input::Text("flightRoute"), id, Input::Text("mount")]).unwrap();
         assert_eq!(f64::from_le_bytes(route[8..16].try_into().unwrap()), i as f64 * 100.);
-        let key = [&u32::MAX.to_le_bytes()[..], &int(i + 1)].concat();
-        assert!(route[40..].windows(key.len()).any(|step| step == key), "row {} mount {route:?}", i + 1);
+        assert_eq!(&route[32..], &row[..8]);
+        crate::with_page_snapshot(page, |s| {
+            let items = s.session.instances();
+            let item = items.iter().find(|item| item.identity.0.to_le_bytes() == row[..8]).unwrap();
+            let key = std::iter::successors(Some(item), |item| item.parent.map(|p| &items[p as usize])).find_map(|item| item.row_key);
+            assert_eq!(key, Some(super::Value::Int(i as i64 + 1)));
+        }).unwrap();
     }
     crate::with_page_snapshot(page, |s| {
         let values = s.session.values();
