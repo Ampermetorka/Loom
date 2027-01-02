@@ -7740,3 +7740,79 @@ fn a_part_that_lifts_out_of_its_block_leaves_from_where_the_path_put_it() {
     }
     assert_eq!(places, [Frame { x: 30., y: 100., width: 40., height: 40. }; 3]);
 }
+
+#[test]
+fn placed_tree_picture_checks_the_whole_page_on_each_preparation() {
+    let page = motion_tests::test_page(r#"state locked = false
+        ZStack { Rect().fill(.accent).frame(width: 8, height: 4).preventsCapture(locked) }.frame(width: 12, height: 10)"#);
+    let surface = list(&[80, 40, 0, 1, 2, 0, 0, 0].map(int));
+    for native in [1, 2] {
+        let place = |locked| {
+            ask(page, &[text("placedTree"), surface.clone(), list(&[list(&[int(0), vec![locked]])]), vec![native]])
+        };
+        let visible = place(1).unwrap();
+        assert!(place(2).is_none());
+        assert_eq!(place(1).unwrap(), visible);
+    }
+    assert!(crate::free(page));
+}
+
+#[test]
+fn placed_tree_picture_uses_the_anchor_and_untransformed_named_geometry() {
+    let page = motion_tests::test_page(r#"Rect().fill(.accent).frame(width: 40, height: 20).id("box").rotation(90)"#);
+    let surface = list(&[40, 20, 0, 1, 2, 0, 0, 0].map(int));
+    let answer = ask(page, &[text("placedTree"), surface, list(&[]), vec![2]]).unwrap();
+    let geometry = super::queries::query(page, &[Input::Text("frame"), Input::Text("box"), Input::Text("corners")]).unwrap();
+    let numbers = |bytes: &[u8]| bytes.chunks_exact(8).map(|v| f64::from_le_bytes(v.try_into().unwrap())).collect::<Vec<_>>();
+    assert_eq!(numbers(&geometry), [0., 0., 40., 20., 0., 0., 0., 0.]);
+    assert_eq!(answer[16], 1);
+    for (actual, expected) in numbers(&answer[17..65]).iter().zip([0., 1., -1., 0., 30., -10.]) {
+        assert!((actual - expected).abs() < 1e-9);
+    }
+    assert_eq!(answer[65], 17);
+    assert_eq!(answer.last(), Some(&2));
+    assert!(crate::free(page));
+}
+
+#[test]
+fn placed_tree_picture_orders_clips_masks_and_shadows() {
+    let page = motion_tests::test_page(r#"ZStack {
+        ZStack { Rect().fill(.accent) }.clip()
+    }.mask { Circle().fill(.white) }.frame(width: 30, height: 20)"#);
+    let place = |id| ask(id, &[text("placedTree"), list(&[30, 20, 0, 1, 2, 0, 0, 0].map(int)), list(&[]), vec![2]]).unwrap();
+    let answer = place(page);
+    assert_eq!(answer[16], 12);
+    assert_eq!(answer[49], 18);
+    assert_eq!(answer[83], 17);
+    assert_eq!(answer.last(), Some(&22));
+    assert!(crate::free(page));
+
+    let page = motion_tests::test_page(r#"Rect().fill(.accent).frame(width: 30, height: 20).shadow(6)"#);
+    let answer = place(page);
+    assert_eq!(answer[16], 4);
+    let number = |i: usize| f64::from_le_bytes(answer[i..i + 8].try_into().unwrap());
+    assert_eq!([number(57), number(65), number(73), number(81)], [0., 2., 12., 0.18]);
+    assert_eq!(answer[91], 17);
+    assert!(crate::free(page));
+}
+
+#[test]
+fn placed_tree_portable_picture_bounds_track_hidden_offset_and_rotated_content() {
+    let page = motion_tests::test_page(r#"state shown = false
+        ZStack(alignment: .topLeading) {
+            if shown { Rect().frame(width: 2, height: 8).offset(x: 9, y: 5) }
+        }.fillWidth().fillHeight()"#);
+    let surface = list(&[60, 40, 0, 1, 2, 0, 0, 0].map(int));
+    let place = |id, changes| ask(id, &[text("placedTree"), surface.clone(), changes, vec![1]]).unwrap();
+    assert_eq!(place(page, list(&[]))[16], 0);
+    let shown = place(page, list(&[list(&[int(0), vec![2]])]));
+    assert_eq!(shown[16], 1);
+    let frame = shown[17..49].chunks_exact(8).map(|n| f64::from_le_bytes(n.try_into().unwrap())).collect::<Vec<_>>();
+    assert_eq!(frame, [8., 4., 4., 10.]);
+    assert_eq!(place(page, list(&[list(&[int(0), vec![1]])]))[16], 0);
+    assert!(crate::free(page));
+
+    let turned = motion_tests::test_page("Rect().frame(width: 20, height: 4).rotation(45)");
+    assert_eq!(place(turned, list(&[]))[16], 2);
+    assert!(crate::free(turned));
+}

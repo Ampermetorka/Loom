@@ -5,7 +5,21 @@ import LoomUI
 import Metal
 import XCTest
 
-final class LoomContextInkTests: XCTestCase {
+final class DocumentDrawingTests: XCTestCase {
+    func testProtectedChildInvalidatesThePreviousPicture() throws {
+        let document = try LoomCompiler.compile("""
+        state locked = false
+        ZStack { Rect().fill(.accent).id("child").preventsCapture(locked) }.frame(width: 40, height: 20)
+        """)
+        let page = LoomPictureDrawing.Page(document: document)
+        for locked in [false, true, false] {
+            page.prepare(state: ["locked": .bool(locked)], size: CGSize(width: 40, height: 20), theme: .light)
+            XCTAssertEqual(page.renderedImage(scale: 2) == nil, locked)
+            XCTAssertEqual(page.attachmentImage() == nil, locked)
+            XCTAssertEqual(page.geometry(of: "child") == nil, locked)
+        }
+    }
+
     func testArtworkImageUsesOnlyTheNamedSubtree() throws {
         let view = try openPage("""
         ZStack(alignment: .topLeading) {
@@ -31,7 +45,7 @@ final class LoomContextInkTests: XCTestCase {
         let document = try LoomCompiler.compile("""
         Text("Expires in 0:55").font(size: 12).kerning(-0.24).lineLimit(1)
         """)
-        let ink = LoomContextInk(document: document)
+        let ink = LoomPictureDrawing.Page(document: document)
         ink.prepare(state: [:], size: CGSize(width: CGFloat.infinity, height: CGFloat.infinity), theme: .light)
         let text = NSAttributedString(string: "Expires in 0:55", attributes: [.font: NSFont.systemFont(ofSize: 12), .kern: -0.24])
         XCTAssertEqual(ink.size, try XCTUnwrap(TextSystem.shapeAttributedText(text, maxWidth: 1000, alignment: .center, mode: .singleLine)).size)
@@ -44,7 +58,7 @@ final class LoomContextInkTests: XCTestCase {
             Text("").color("label").frame(width: 60, height: 20).id("caption").offset(x: 6, y: 10)
         }.frame(width: 72, height: 40)
         """)
-        let ink = LoomContextInk(document: document)
+        let ink = LoomPictureDrawing.Page(document: document)
         var theme = LoomTheme.light
         theme.colors["label"] = NSColor.white.cgColor
         let label = NSMutableAttributedString(string: "Go 🪁", attributes: [.font: NSFont.boldSystemFont(ofSize: 12)])
@@ -74,7 +88,7 @@ final class LoomContextInkTests: XCTestCase {
             Text(label).font(size: 11, weight: "bold", design: "rounded").lineLimit(1).textAlign(.center)
         }.padding(h: 3, v: 2).background(.accent).cornerRadius(4)
         """)
-        let ink = LoomContextInk(document: document)
+        let ink = LoomPictureDrawing.Page(document: document)
         for label in ["NEW", "NOUVEAU", "НОВОЕ"] {
             ink.prepare(state: ["label": .string(label)], size: CGSize(width: CGFloat.infinity, height: CGFloat.infinity), theme: .light)
             let font = LoomTheme.light.font(FontSpec(size: 11, weight: "bold", design: 2))
@@ -99,7 +113,7 @@ final class LoomContextInkTests: XCTestCase {
         """)
         var theme = LoomTheme.light
         theme.colors["testInk"] = NSColor.white.cgColor
-        let ink = LoomContextInk(document: document)
+        let ink = LoomPictureDrawing.Page(document: document)
         let bounds = CGRect(x: 0, y: 0, width: 72, height: 40)
         ink.prepare(state: [:], size: bounds.size, theme: theme)
         for scale: CGFloat in [1, 2] {
@@ -130,7 +144,7 @@ final class LoomContextInkTests: XCTestCase {
             }.frame(width: 20, height: 10).offset(x: 4, y: 2).scale(x: -1, y: 1)
         }.frame(width: 28, height: 14)
         """)
-        let ink = LoomContextInk(document: document)
+        let ink = LoomPictureDrawing.Page(document: document)
         ink.prepare(state: [:], size: CGSize(width: CGFloat.infinity, height: CGFloat.infinity), theme: .light)
         let body = try XCTUnwrap(ink.geometry(of: "body"))
         XCTAssertEqual(body.frame, CGRect(x: 6, y: 2, width: 8, height: 8))
@@ -151,7 +165,7 @@ final class LoomContextInkTests: XCTestCase {
             Rect().frame(width: 2, height: 2).offset(x: 11, y: 7).fill("#ffffff")
         }.frame(width: 24, height: 16)
         """)
-        let ink = LoomContextInk(document: document)
+        let ink = LoomPictureDrawing.Page(document: document)
         ink.prepare(state: [:], size: CGSize(width: 24, height: 16), theme: .light)
         let image = NSBitmapImageRep(cgImage: try XCTUnwrap(ink.renderedImage(scale: 1)))
         for x in [8, 16] { XCTAssertEqual(image.colorAt(x: x, y: 8)?.alphaComponent, 0) }
@@ -173,7 +187,7 @@ final class LoomContextInkTests: XCTestCase {
             }
         }.frame(width: 24, height: 16)
         """)
-        let ink = LoomContextInk(document: document)
+        let ink = LoomPictureDrawing.Page(document: document)
         let size = CGSize(width: 24, height: 16)
         for scale in [1, 2] {
             func frame(_ base: Bool, _ erase: Bool, over previous: CGImage? = nil) throws -> CGImage {
@@ -198,7 +212,7 @@ final class LoomContextInkTests: XCTestCase {
                         ("M20 2 L38 38 L2 38 Z", "", ##".fill("#000000")"##)]
         let picture = try pixelImage(width: 5, height: 5) { CGColor(red: CGFloat($0) / 4, green: CGFloat($1) / 4, blue: 0.5, alpha: 1) }
         func bytes(_ body: String) throws -> [UInt8] {
-            let ink = LoomContextInk(document: try LoomCompiler.compile("ZStack(alignment: .topLeading) { \(body) }.frame(width: 40, height: 40)"))
+            let ink = LoomPictureDrawing.Page(document: try LoomCompiler.compile("ZStack(alignment: .topLeading) { \(body) }.frame(width: 40, height: 40)"))
             ink.prepare(state: [:], size: CGSize(width: 40, height: 40), theme: .light, images: ["photo": picture])
             return [UInt8](try XCTUnwrap(XCTUnwrap(ink.renderedImage(scale: 2)).dataProvider?.data) as Data)
         }
@@ -227,7 +241,7 @@ final class LoomContextInkTests: XCTestCase {
             }
         }.frame(width: 24, height: 16)
         """)
-        let ink = LoomContextInk(document: document)
+        let ink = LoomPictureDrawing.Page(document: document)
         func frame(_ base: Bool, _ mark: Bool, over previous: CGImage? = nil) throws -> CGImage {
             ink.prepare(state: ["base": .bool(base), "mark": .bool(mark)], size: CGSize(width: 24, height: 16), theme: .light)
             return try XCTUnwrap(ink.renderedImage(scale: 2, over: previous))
@@ -255,7 +269,7 @@ final class LoomContextInkTests: XCTestCase {
         var theme = LoomTheme.light
         theme.colors["testAccent"] = accent.cgColor
         theme.colors["testBody"] = accent.withAlphaComponent(1).cgColor
-        let ink = LoomContextInk(document: document)
+        let ink = LoomPictureDrawing.Page(document: document)
         ink.prepare(state: [:], size: CGSize(width: 72, height: 40), theme: theme)
 
         try assertDrawing(ink) { context in
@@ -280,7 +294,7 @@ final class LoomContextInkTests: XCTestCase {
         """)
         var theme = LoomTheme.light
         theme.colors["testAccent"] = accent.cgColor
-        let ink = LoomContextInk(document: document)
+        let ink = LoomPictureDrawing.Page(document: document)
         ink.prepare(state: [:], size: CGSize(width: 72, height: 40), theme: theme)
 
         try assertDrawing(ink) { _ in
@@ -363,7 +377,7 @@ final class LoomContextInkTests: XCTestCase {
         var theme = LoomTheme.light
         theme.colors["testAccent"] = accent.cgColor
         let font = theme.font(FontSpec(style: "body"))
-        let ink = LoomContextInk(document: document)
+        let ink = LoomPictureDrawing.Page(document: document)
         ink.prepare(state: [:], size: CGSize(width: 72, height: 40), theme: theme)
         let expected = try pixels(scale: 2) { _ in
             NSAttributedString(string: "Hi", attributes: [.font: font, .foregroundColor: accent]).draw(at: CGPoint(x: 4, y: 6))
@@ -383,12 +397,12 @@ final class LoomContextInkTests: XCTestCase {
             "Text(\"underlined\").underline()",
             "VStack { Text(\"two short words\").font(size: 11).frame(width: 60) }",
         ] {
-            let ink = LoomContextInk(document: try LoomCompiler.compile(source))
+            let ink = LoomPictureDrawing.Page(document: try LoomCompiler.compile(source))
             ink.prepare(state: [:], size: CGSize(width: 72, height: 200), theme: .light)
             XCTAssertNil(ink.renderedImage(scale: 1), source)
         }
         for source in ["Text(\"[1]\").markdown()", "Text(\"a * b\").markdown(\"rich\")", "Text(\"plain\").frame(width: 60)"] {
-            let ink = LoomContextInk(document: try LoomCompiler.compile(source))
+            let ink = LoomPictureDrawing.Page(document: try LoomCompiler.compile(source))
             ink.prepare(state: [:], size: CGSize(width: 72, height: 200), theme: .light)
             XCTAssertNotNil(ink.renderedImage(scale: 1), source)
         }
@@ -406,7 +420,7 @@ final class LoomContextInkTests: XCTestCase {
         """)
         var theme = LoomTheme.light
         theme.colors["testAccent"] = accent.cgColor
-        let ink = LoomContextInk(document: document)
+        let ink = LoomPictureDrawing.Page(document: document)
         ink.prepare(state: [:], size: CGSize(width: 72, height: 40), theme: theme)
 
         for scale: CGFloat in [1, 2] {
@@ -441,7 +455,7 @@ final class LoomContextInkTests: XCTestCase {
         Path("M7 8L11 8L11 5").contentMode("original").border("#ff0000", width: 2)
             .lineCap("round").frame(width: 72, height: 40)
         """)
-        let ink = LoomContextInk(document: document)
+        let ink = LoomPictureDrawing.Page(document: document)
         ink.prepare(state: [:], size: CGSize(width: 72, height: 40), theme: .light)
         try assertDrawing(ink) { context in
             context.setStrokeColor(NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1).cgColor)
@@ -466,7 +480,7 @@ final class LoomContextInkTests: XCTestCase {
         """)
         var theme = LoomTheme.light
         theme.colors["accentInk"] = accent.cgColor
-        let ink = LoomContextInk(document: document)
+        let ink = LoomPictureDrawing.Page(document: document)
         ink.prepare(state: [:], size: CGSize(width: 72, height: 40), theme: theme, fonts: ["resolved": font])
         try assertDrawing(ink) { context in
             context.setStrokeColor(accent.cgColor)
@@ -496,7 +510,7 @@ final class LoomContextInkTests: XCTestCase {
         """)
         var theme = LoomTheme.light
         theme.colors["accentInk"] = accent.cgColor
-        let ink = LoomContextInk(document: document)
+        let ink = LoomPictureDrawing.Page(document: document)
         ink.prepare(state: [:], size: CGSize(width: 72, height: 40), theme: theme)
         let mark = NSAttributedString(string: "\u{201C}", attributes: [.font: font, .foregroundColor: accent])
         let size = mark.size()
@@ -518,7 +532,7 @@ final class LoomContextInkTests: XCTestCase {
             Circle().frame(width: 20, height: 20).offset(x: 40, y: 80).gradient(colors: ["#00ff00", "#000000"], type: "radial")
         }.fillWidth().fillHeight()
         """)
-        let ink = LoomContextInk(document: document)
+        let ink = LoomPictureDrawing.Page(document: document)
         let size = CGSize(width: 100, height: 100)
         ink.prepare(state: [:], size: size, theme: .light)
         var image = try loomPixels(size) { XCTAssertTrue(ink.draw(in: $0, dirtyRect: CGRect(origin: .zero, size: size))) }
@@ -539,7 +553,7 @@ final class LoomContextInkTests: XCTestCase {
         let document = try LoomCompiler.compile("""
         Rect().frame(width: 100, height: 50).gradient(colors: ["#ffffff", "#000000"], type: "radial", start: [0, 0], end: [1, 1])
         """)
-        let ink = LoomContextInk(document: document)
+        let ink = LoomPictureDrawing.Page(document: document)
         let size = CGSize(width: 100, height: 50)
         ink.prepare(state: [:], size: size, theme: .light)
         let image = try loomPixels(size) { XCTAssertTrue(ink.draw(in: $0, dirtyRect: CGRect(origin: .zero, size: size))) }
@@ -559,7 +573,7 @@ final class LoomContextInkTests: XCTestCase {
             Rect().frame(width: 20, height: 20).offset(x: 50, y: 50).background("#00ff00").mask(path: "M0 0 L10 0 L10 20 L0 20 Z")
         }.fillWidth().fillHeight()
         """)
-        let ink = LoomContextInk(document: document)
+        let ink = LoomPictureDrawing.Page(document: document)
         let size = CGSize(width: 100, height: 80)
         ink.prepare(state: [:], size: size, theme: .light)
         let image = try loomPixels(size) { XCTAssertTrue(ink.draw(in: $0, dirtyRect: CGRect(origin: .zero, size: size))) }
@@ -585,7 +599,7 @@ final class LoomContextInkTests: XCTestCase {
         """)
         let size = CGSize(width: 200, height: 30)
         func render(_ document: Document) throws -> CGImage {
-            let ink = LoomContextInk(document: document)
+            let ink = LoomPictureDrawing.Page(document: document)
             ink.prepare(state: [:], size: size, theme: .light, fonts: ["resolved": font])
             return try loomPixels(size) { XCTAssertTrue(ink.draw(in: $0, dirtyRect: CGRect(origin: .zero, size: size))) }
         }
@@ -608,11 +622,11 @@ final class LoomContextInkTests: XCTestCase {
     }
 
     func testFrameInputsStayLocalEvenWhenTheSameNameIsReused() throws {
-        let source = LoomContextInk(document: try LoomCompiler.compile("""
+        let source = LoomPictureDrawing.Page(document: try LoomCompiler.compile("""
         state ink = "#ff0000"
         Rect().fill(ink).frame(width: 10, height: 8)
         """))
-        let target = LoomContextInk(document: try LoomCompiler.compile("""
+        let target = LoomPictureDrawing.Page(document: try LoomCompiler.compile("""
         Image("frame").contentMode(.fit).frame(width: 20, height: 20)
         """))
         let size = CGSize(width: 20, height: 20)
@@ -645,7 +659,7 @@ final class LoomContextInkTests: XCTestCase {
             Image("inkProbe").offset(x: 40)
         }.fillWidth().fillHeight()
         """)
-        let ink = LoomContextInk(document: document)
+        let ink = LoomPictureDrawing.Page(document: document)
         let size = CGSize(width: 60, height: 20)
         ink.prepare(state: [:], size: size, theme: theme)
         let image = try loomPixels(size) { XCTAssertTrue(ink.draw(in: $0, dirtyRect: CGRect(origin: .zero, size: size))) }
@@ -696,7 +710,7 @@ final class LoomContextInkTests: XCTestCase {
         var theme = LoomTheme.light
         theme.colors["testAccent"] = accent.cgColor
         let font = theme.font(FontSpec(style: "body"))
-        let ink = LoomContextInk(document: document)
+        let ink = LoomPictureDrawing.Page(document: document)
         ink.prepare(state: [:], size: CGSize(width: 72, height: 40), theme: theme, fonts: ["body": font])
         let dirty = CGRect(x: 0, y: 0, width: 72, height: 40)
         let expected = try pixels(scale: 2) { context in
@@ -742,7 +756,7 @@ final class LoomContextInkTests: XCTestCase {
         theme.colors["testAccent"] = accent.cgColor
         let bounds = CGRect(x: 0, y: 0, width: 72, height: 40)
         let view = openPage(document: document, theme: theme, frame: bounds, trust: .app, usesContextInk: true)
-        let ink = LoomContextInk(document: document)
+        let ink = LoomPictureDrawing.Page(document: document)
         ink.prepare(state: [:], size: bounds.size, theme: theme)
         let expected = try pixels(scale: 2) { _ in view.draw(bounds) }
         let actual = try pixels(scale: 2) { context in XCTAssertTrue(ink.draw(in: context, dirtyRect: bounds)) }
@@ -765,7 +779,7 @@ final class LoomContextInkTests: XCTestCase {
                                                   space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
             return try XCTUnwrap(context.makeImage())
         }
-        let ink = LoomContextInk(document: try LoomCompiler.compile("Image(\"frame\")"))
+        let ink = LoomPictureDrawing.Page(document: try LoomCompiler.compile("Image(\"frame\")"))
         let unbounded = CGSize(width: CGFloat.infinity, height: CGFloat.infinity)
         ink.prepare(state: [:], size: unbounded, theme: .light, images: ["frame": try frame(20)])
         let small = ink.size
@@ -823,7 +837,7 @@ final class LoomContextInkTests: XCTestCase {
             Rect().frame(width: 80, height: 80).background("#ffffff").shadow(radius: 12, y: 0, opacity: 0.5)
         }.frame(width: 160, height: 160).background("#ffffff")
         """)
-        let ink = LoomContextInk(document: document)
+        let ink = LoomPictureDrawing.Page(document: document)
         let bounds = CGRect(x: 0, y: 0, width: 160, height: 160)
         ink.prepare(state: [:], size: bounds.size, theme: .light)
         let actual = NSBitmapImageRep(cgImage: try XCTUnwrap(ink.renderedImage(scale: 1, colorSpace: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)))))
@@ -849,13 +863,13 @@ final class LoomContextInkTests: XCTestCase {
         }
     }
 
-    private func shadowInk(_ source: String) throws -> LoomContextInk {
+    private func shadowInk(_ source: String) throws -> LoomPictureDrawing.Page {
         let document = try LoomCompiler.compile("""
         ZStack(alignment: .topLeading) {
             \(source).offset(x: 20, y: 10)
         }.frame(width: 72, height: 40)
         """)
-        let ink = LoomContextInk(document: document)
+        let ink = LoomPictureDrawing.Page(document: document)
         ink.prepare(state: [:], size: CGSize(width: 72, height: 40), theme: .light)
         return ink
     }

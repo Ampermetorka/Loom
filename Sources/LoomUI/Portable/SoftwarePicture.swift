@@ -68,7 +68,7 @@ struct LoomPixelProgram {
         return false
     }
 
-    mutating func add(_ step: LoomPictureDrawing.Step, _ transform: CGAffineTransform, base: CGAffineTransform, width: Int, height: Int, grid: (LoomPixelImage) -> LoomPixelGrid?) {
+    mutating func add(_ step: LoomPictureDrawing.Step, _ transform: CGAffineTransform, base: CGAffineTransform, width: Int, height: Int, grid: (LoomPixelImage) -> LoomPixelGrid?) -> Bool {
         if step.masks != masks {
             masks = step.masks
             let start = numbers.count
@@ -76,7 +76,7 @@ struct LoomPixelProgram {
             isHidden = !masks.allSatisfy { add($0, $0.transform.concatenating(base), width: width, height: height, grid: grid) }
             if isHidden { numbers.removeSubrange(start...) }
         }
-        guard !isHidden else { return }
+        guard !isHidden else { return true }
         let start = numbers.count
         add(0, CGFloat(Self.blends.firstIndex(of: step.blend) ?? 0), step.opacity)
         switch step.content {
@@ -106,7 +106,11 @@ struct LoomPixelProgram {
             add(CGFloat(locations?.count ?? 0))
             locations?.forEach { add($0) }
         case .line: numbers.removeSubrange(start...)
+        #if !LOOM_PORTABLE
+        default: return false
+        #endif
         }
+        return true
     }
 
     private mutating func add(_ mask: LoomPictureDrawing.Mask, _ transform: CGAffineTransform, width: Int, height: Int, grid: (LoomPixelImage) -> LoomPixelGrid?) -> Bool {
@@ -205,7 +209,7 @@ struct LoomSoftwarePicture {
                 guard program.draw(into: &pixels) else { return nil }
                 program = start()
             }
-            program.add(step, transform, base: base, width: width, height: height, grid: grid)
+            guard program.add(step, transform, base: base, width: width, height: height, grid: grid) else { return nil }
         }
         guard program.draw(into: &pixels) else { return nil }
         if let corners, corners.hasCorners {

@@ -3617,6 +3617,10 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             live.scrolls.rows.retain(|&id, _| snapshot.session.lazy_rows(id).is_some());
             if host { page.tell_offsets(told); }
         }
+        [Input::Text("frame"), Input::Text(name), Input::Text("corners")] => {
+            let at = page.named_instance(name)?;
+            super::picture::geometry(&page.snapshot().ok()?, at, &mut w)?;
+        }
         [Input::Text("frame"), way @ Input::List(_)] => {
             let id = row_ways::rows(page, &[way])?.pop()??;
             let at = page.snapshot().ok()?.layout.mounted_instance(id)?;

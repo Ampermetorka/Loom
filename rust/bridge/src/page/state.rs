@@ -899,7 +899,7 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                     for row in gone { w.put(&row.to_le_bytes())?; }
                     return Some(w.0);
                 }
-                [Input::Text("placedTree"), settings, Input::List(changes)] => {
+                [Input::Text("placedTree"), settings, Input::List(changes), ref mode @ ..] => {
                     let mut surface = surface(settings)?;
                     let events = changes.iter().map(|&entry| {
                         let &[slot, value] = list(entry)? else { return None };
@@ -912,7 +912,11 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                     perform(live, surface, &[], &[], Output::Advance)?;
                     let snapshot = live.page.snapshot().ok()?;
                     let mut w = frame::Writer(Vec::new());
-                    super::queries::write_row_tree(snapshot.session, snapshot.layout, 0, &mut w)?;
+                    match mode {
+                        [] => super::queries::write_row_tree(snapshot.session, snapshot.layout, 0, &mut w)?,
+                        [Input::Bool(native)] => picture::write(&snapshot, *native, &mut w)?,
+                        _ => return None,
+                    }
                     return Some(w.0);
                 }
                 [Input::Text("place"), settings, Input::List(options), Input::List(previous), Input::List(kept), Input::Bool(later), step, margin] => {

@@ -118,7 +118,7 @@ final class LoomBitmapContext: LoomDrawingContext {
         emit(21); Self.int(idx, into: &ops); Self.rect(CGRect(x: box.minX, y: page.height - box.maxY, width: box.width, height: box.height), into: &ops); ops.append(1); Self.affine(flip, into: &ops)
     }
 
-    func draw(_ ink: LoomContextInk, dirtyRect: CGRect) -> Bool {
+    func draw(_ ink: LoomPictureDrawing.Page, dirtyRect: CGRect) -> Bool {
         let state = queryState(), device = state.device, scale = abs(device.a * device.d - device.b * device.c).squareRoot()
         guard let picture = ink.picture(in: dirtyRect.intersection(state.clipBox), scale: scale), let idx = addImage(picture.image) else { return false }
         let upright = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: picture.frame.minY + picture.frame.maxY)

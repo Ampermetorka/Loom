@@ -65,7 +65,7 @@ final class EffectsTests: XCTestCase {
             Path("M0 10 A10 10 0 0 1 20 10 S30 20 40 10 T60 10 Z").fill("#3366cc").frame(width: 60, height: 20)
         }.fillWidth().fillHeight()
         """)
-        let ink = LoomContextInk(document: document)
+        let ink = LoomPictureDrawing.Page(document: document)
         ink.prepare(state: [:], size: CGSize(width: 60, height: 20), theme: .light)
         let context = try XCTUnwrap(CGContext(data: nil, width: 60, height: 20, bitsPerComponent: 8, bytesPerRow: 240,
                                               space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))

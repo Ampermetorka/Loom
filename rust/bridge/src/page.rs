@@ -16,6 +16,7 @@ mod flight_deck;
 mod formats;
 pub use effects::{effect_seen, picture_shown};
 mod frame;
+mod picture;
 pub(crate) mod fonts;
 pub(crate) mod keyframes;
 pub(crate) mod flights;
