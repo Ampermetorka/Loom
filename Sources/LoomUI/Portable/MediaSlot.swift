@@ -102,13 +102,6 @@ public extension LoomSlotControl {
     }
 }
 
-open class LoomSlotArtwork: LoomHostedArtwork {
-    public final override func arrange(_ element: Element, size: CGSize, scale: CGFloat, theme: LoomTheme) {
-        arrangeSlot(element, size: size, scale: scale, theme: theme)
-    }
-    open func arrangeSlot(_ slot: any LoomMediaSlot, size: CGSize, scale: CGFloat, theme: LoomTheme) {}
-}
-
 open class LoomSlotView: LoomHostedControl {
     public final override func update(_ element: Element, theme: LoomTheme, animated: Bool) {
         updateSlot(element, theme: theme, animated: animated)

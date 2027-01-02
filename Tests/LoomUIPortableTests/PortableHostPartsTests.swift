@@ -16,7 +16,7 @@ final class PortableHostPartsTests: HeldMotionTestCase {
 
     private final class Artwork: LoomHostedArtwork {
         var ink: LoomColor?
-        override func arrange(_ element: Element, size: CGSize, scale: CGFloat, theme: LoomTheme) { ink = theme.colorOrNil(.token("ink")) }
+        override func arrange(_ element: any LoomMediaSlot, size: CGSize, scale: CGFloat, theme: LoomTheme) { ink = theme.colorOrNil(.token("ink")) }
     }
 
     private final class Plugin: LoomViewPlugin {

@@ -12,12 +12,12 @@ final class PortableHostedLayerTests: HeldMotionTestCase {
         var events: [String] = []
         override func hostChanged() { events.append(attachedHost == nil ? "detach" : "attach") }
         override func playbackChanged() { events.append(isPlayable ? "play" : "pause") }
-        override func arrange(_ element: Element, size: CGSize, scale: CGFloat, theme: LoomTheme) { spaces.append(colorSpace) }
+        override func arrange(_ element: any LoomMediaSlot, size: CGSize, scale: CGFloat, theme: LoomTheme) { spaces.append(colorSpace) }
     }
 
     private final class Picture: LoomHostedArtwork {
         var scales: [CGFloat] = []
-        override func arrange(_ element: Element, size: CGSize, scale: CGFloat, theme: LoomTheme) { scales.append(scale) }
+        override func arrange(_ element: any LoomMediaSlot, size: CGSize, scale: CGFloat, theme: LoomTheme) { scales.append(scale) }
     }
 
     private final class Probe: LoomHostView {

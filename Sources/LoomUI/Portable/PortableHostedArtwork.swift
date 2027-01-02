@@ -18,7 +18,7 @@ open class LoomHostedArtwork: LoomInlineMedia, LoomLayerProvider {
         (nativeContent, self.playsMedia, playbackVisibleAncestorID) = (layer, playsMedia, visibleAncestor)
     }
 
-    open func arrange(_ element: Element, size: CGSize, scale: CGFloat, theme: LoomTheme) {}
+    open func arrange(_ element: any LoomMediaSlot, size: CGSize, scale: CGFloat, theme: LoomTheme) {}
     open func hostChanged() {}
     open func playbackChanged() {}
 

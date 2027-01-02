@@ -9,7 +9,7 @@ import XCTest
 final class PortableLayerTests: HeldMotionTestCase {
     private final class Sticker: LoomHostedArtwork {
         var events: [String] = []
-        override func arrange(_ element: Element, size: CGSize, scale: CGFloat, theme: LoomTheme) { events.append("arrange \(Int(size.width))") }
+        override func arrange(_ element: any LoomMediaSlot, size: CGSize, scale: CGFloat, theme: LoomTheme) { events.append("arrange \(Int(size.width))") }
         override func hostChanged() { events.append(attachedHost == nil ? "left" : "joined") }
         override func playbackChanged() { events.append(isPlayable ? "plays" : "stops") }
     }
