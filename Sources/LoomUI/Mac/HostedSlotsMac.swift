@@ -142,8 +142,7 @@ extension LoomPageLayers {
 }
 
 extension HostedClipPlan {
-    static func clip(_ control: LoomNativeControl, at frame: CGRect, ancestors first: Element?, isFlipped: Bool, plane: CALayer? = nil, cuts: [Shape] = [],
-                           rectOf: (Element) -> CGRect?) -> [ObjectIdentifier] {
+    static func clip(_ control: LoomNativeControl, at frame: CGRect, ancestors first: Element?, isFlipped: Bool) -> [ObjectIdentifier] {
         let view = control.view
         var plan = Self(frame: frame, flipsY: view.isFlipped != isFlipped, overflows: control.drawsOutsideFrame)
         let viewports = control.clipsToScrollViewport
@@ -155,9 +154,9 @@ extension HostedClipPlan {
             guard let clip = clip(of: candidate, viewports: viewports) else { continue }
             var corners = clip == .viewport ? nil : LoomCornerRadii(candidate.style.corners, fallback: candidate.style.cornerRadius)
             let maximum = clip == .viewport ? 0 : corners.map { max($0.topLeading, $0.topTrailing, $0.bottomLeading, $0.bottomTrailing) } ?? candidate.style.cornerRadius
-            guard let rect = rectOf(candidate) else { continue }
+            let rect = candidate.frame
             if case let .record(spec) = candidate.style.mask, let data = spec["path"]?.asString,
-               let path = (candidate.renderObject as? CALayer).map({ ($0.mask as? LoomPathMask).flatMap { $0.lineWidth == 0 ? $0.path : nil } }) ?? LoomPathData.path(data) {
+               let path = LoomPathData.path(data) {
                 let place = plan.place(rect)
                 var transform = CGAffineTransform(a: 1, b: 0, c: 0, d: place.scaleY, tx: place.origin.x, ty: place.origin.y)
                 if let localPath = path.copy(using: &transform) {
@@ -177,16 +176,8 @@ extension HostedClipPlan {
             paths.append(corners?.path(local) ?? CGPath(roundedRect: local, cornerWidth: radius, cornerHeight: radius, transform: nil))
             owners.append(ObjectIdentifier(candidate))
         }
-        for cut in cuts {
-            guard let local = plan.addBounds(cut.rect, radius: cut.radius, uniform: true, continuous: false) else { continue }
-            paths.append(CGPath(roundedRect: local, cornerWidth: cut.radius, cornerHeight: cut.radius, transform: nil))
-        }
         let maskName = LoomNativeFollow.clipMaskName
-        if let plane {
-            let radius = plan.frameRadius
-            LoomLayerTransaction.still { (plane.cornerRadius, plane.masksToBounds) = (radius ?? 0, radius != nil) }
-        }
-        let host = plane ?? view.layer
+        let host = view.layer
         if let layer = host, layer.masksToBounds, plan.isDrawn(byCornerRadius: layer.cornerRadius) { paths = [] }
         guard !paths.isEmpty else {
             if host?.mask?.name == maskName { host?.mask = nil }
@@ -242,19 +233,7 @@ extension LoomSlotTrack {
     static let trackKeys = ["transform", "position", "bounds", "path", "opacity"].map(trackKey)
     private static func trackKey(_ path: String) -> String { path == "opacity" ? LoomNativeFollow.keyPrefix + "slot.opacity" : "loom.slot." + path }
 
-    private func drawnStart(_ place: CALayer?, near time: Double) -> Double? {
-        var found: Double?, next = place
-        while let layer = next {
-            for case let play as CAKeyframeAnimation in (layer.animationKeys() ?? []).compactMap(layer.animation) {
-                let start = layer.convertTime(play.beginTime, to: nil)
-                if abs(start - time) < abs((found ?? time + 0.1) - time) { found = start }
-            }
-            next = layer.superlayer
-        }
-        return found
-    }
-
-    func play(on layer: CALayer, mask: CALayer?, anchor: CGPoint, isFlipped: Bool, flips: Bool, height: CGFloat, place: CALayer?, frameTime: Double, stepped: Double) {
+    func play(on layer: CALayer, mask: CALayer?, anchor: CGPoint, isFlipped: Bool, flips: Bool, height: CGFloat, frameTime: Double) {
         let (host, name) = [6: (layer, "transform"), 7: (mask, "position"), 9: (layer, "opacity")][kind] ?? (mask, "path")
         if host?.animation(forKey: Self.trackKey(name)) != nil { return }
         var played: [(CALayer?, String, [Any])] = []
@@ -276,7 +255,7 @@ extension LoomSlotTrack {
             })]
         }
         let (began, media) = (CACurrentMediaTime() + span[0] - (span[4] == 0 ? frameTime : Date().timeIntervalSince1970), span[4])
-        let start = media > 0 ? media : media < 0 ? began : drawnStart(place, near: began) ?? (span[0] >= stepped ? 0 : began)
+        let start = media > 0 ? media : (media < 0 || span[0] < frameTime ? began : 0)
         for case let (target?, path, samples) in played {
             let animation = CAKeyframeAnimation(path, values: samples, times: times.map(NSNumber.init(value:)), seconds: span[1])
             animation.autoreverses = span[2] != 0

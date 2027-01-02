@@ -1452,7 +1452,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     }
 
     private func releaseSlots() {
-        playTracks([:], in: &slotTracks, frameTime: 0, stepped: 0)
+        playTracks([:], in: &slotTracks, frameTime: 0)
         for element in slots.mounts.values.map(\.element) + artworks.values { releaseSlot(element) }
         (slots, artworks, placed) = (LoomPageSlots(), [:], [:])
     }
@@ -1516,7 +1516,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
                 if last != frame || moves { framed.slotChanged(place) }
             } else {
                 if child.frame != place { move(control, of: element, to: place, isStill: last == nil || moves || isField) }
-                clips = HostedClipPlan.clip(control, at: frame, ancestors: element.parent, isFlipped: isFlipped) { $0.frame }
+                clips = HostedClipPlan.clip(control, at: frame, ancestors: element.parent, isFlipped: isFlipped)
             }
             let level = mount.flags & 8 != 0 ? 2 : mount.isRaised && (display.raisesInScrolls || mount.scrolls.last?.1.isEmpty == true) ? 1 : 0
             let depth = level == 0 ? min(layer.zPosition, 0) : CGFloat(level * 2)
@@ -1537,11 +1537,11 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
                 if isPrivate != LoomCaptureMask.blocks(layer) { if isPrivate { LoomCaptureMask.protect(layer) } else { layer.mask = nil } }
                 if isPrivate { layer.mask?.frame = layer.bounds }
             }
-            if mount.pose != nil || !tracks.isEmpty { playing[ObjectIdentifier(child)] = (control, nil, mount.pose, tracks, nativeAnchor(of: control)) }
+            if mount.pose != nil || !tracks.isEmpty { playing[ObjectIdentifier(child)] = (control, mount.pose, tracks, nativeAnchor(of: control)) }
             return (level, clips)
         }) else { return false }
         let now = Date().timeIntervalSince1970
-        playTracks(playing, in: &slotTracks, frameTime: now, stepped: now)
+        playTracks(playing, in: &slotTracks, frameTime: now)
         for home in inside.isEmpty ? [self] : [self, presented?.host ?? self] {
             if let ordered = HostedPaintOrder.restacked(home.subviews, hosted: inside.isEmpty ? hosted : hosted.filter { $0.view.superview === home }) { home.subviews = ordered }
         }
