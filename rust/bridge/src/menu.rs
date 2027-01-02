@@ -113,7 +113,7 @@ pub fn route(code: u32, c: Context, mut interacted: bool) -> Route {
         MenuRoute::Key {
             swallow_if_unhandled,
         } => (2, swallow_if_unhandled),
-        MenuRoute::OutsideDrag => (3, false),
+        MenuRoute::OutsideDrag => (3, true),
         MenuRoute::Close { swallow } => (4, swallow),
         MenuRoute::CloseAsync => (5, false),
         MenuRoute::CloseUnanimated { swallow } => (6, swallow),
@@ -179,6 +179,18 @@ pub fn place(
     );
     request.content = MenuSize { width: size.x, height: size.y };
     loom_motion::menu::Placed { scrolls, ..request.placed() }
+}
+
+#[cfg(test)]
+#[test]
+fn outside_press_is_consumed_before_following_the_drag() {
+    for code in 0..=2 {
+        let context = Context { consume_outside: true, ..Context::default() };
+        let pressed = route(code, context, false);
+        assert_eq!((pressed.action, pressed.swallow), (3, true));
+        let inside = route(code, Context::inside(0., 0.), false);
+        assert_eq!((inside.action, inside.swallow), (0, false));
+    }
 }
 
 #[cfg(test)]

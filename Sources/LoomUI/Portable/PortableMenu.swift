@@ -353,8 +353,8 @@ package final class LoomMenuMonitor: LoomEventMonitor {
         let kinds: [LoomEventKind: [LoomEventKind]] = [.primaryDown: [.primaryDown, .primaryDragged, .primaryUp], .secondaryDown: [.secondaryDown, .secondaryDragged, .secondaryUp],
                                                       .otherDown: [.otherDown, .otherDragged, .otherUp]]
         guard let own = kinds[event.eventKind] else { return }
-        press = LoomPortableInput.shared.monitor(Set(kinds.values.joined())) { next in
-            let decision = decide(own.contains(next.eventKind), [.primaryDragged, .secondaryDragged, .otherDragged].contains(next.eventKind),
+        press = LoomPortableInput.shared.monitor(Set(own)) { next in
+            let decision = decide(true, [.primaryDragged, .secondaryDragged, .otherDragged].contains(next.eventKind),
                                   [.primaryUp, .secondaryUp, .otherUp].contains(next.eventKind))
             if decision.ends { press = nil }
             return decision.swallows

@@ -169,6 +169,16 @@ public final class LoomMenuPresenter {
 
     public static func closeAll() { for presenter in shown { presenter.close() } }
 
+    public static func consumeOutsidePress(_ event: LoomInputEvent) {
+        LoomMenuMonitor.followPress(event) { same, drag, up in
+            var asked = LoomMenuEvent()
+            asked.kind = LoomMenuEventOutside
+            asked.outside = LoomMenuOutside(sameButton: same, drag: drag, up: up)
+            let step = loom_menu_stack(0, asked, nil, 0, nil, 0, nil, 0, nil, 0)
+            return (step.swallow, step.cleared)
+        }
+    }
+
     #if DEBUG
     public var liveDocument: AnyObject?
 
@@ -389,28 +399,20 @@ public final class LoomMenuPresenter {
             let (taken, step) = keyDown(event, seen: LoomMenuSeen(code: kind.code, context: context, interacted: interacted))
             return !step.routed ? routedEvent : taken || step.swallow ? nil : event
         }
-        switch LoomMenuEventPolicy.route(kind, stack: stack?.id ?? 0, context: context, interacted: &interacted, wake: wake, consumeKeepOpen: { Self.keepOpen.consume(for: self) }) {
-        case (LoomMenuRouteSwallow, _): return nil
-        case (LoomMenuRoutePick, _):
+        let route = LoomMenuEventPolicy.route(kind, stack: stack?.id ?? 0, context: context, interacted: &interacted, wake: wake, consumeKeepOpen: { Self.keepOpen.consume(for: self) })
+        switch route.action {
+        case LoomMenuRoutePick:
             releaseOpeningPress(openingRow(at: pointer, event: LoomMenuEventHit))
-            return nil
-        case (LoomMenuRouteOutsideDrag, _):
-            LoomMenuMonitor.followPress(event) {
-                return LoomMenuEventPolicy.outsideClickMonitor(sameButton: $0, isDrag: $1, isUp: $2)
-            }
-            closeAll(); return nil
-        case (LoomMenuRouteClose, let swallow):
+        case LoomMenuRouteClose, LoomMenuRouteOutsideDrag:
+            if route.action == LoomMenuRouteOutsideDrag { Self.consumeOutsidePress(event) }
             closeAll()
-            return swallow ? nil : routedEvent
-        case (LoomMenuRouteCloseAsync, _):
+        case LoomMenuRouteCloseAsync:
             DispatchQueue.main.async { [weak self] in self?.closeAll() }
-            return routedEvent
-        case (LoomMenuRouteCloseUnanimated, let swallow):
+        case LoomMenuRouteCloseUnanimated:
             close(animated: false)
-            return swallow ? nil : routedEvent
-        case (LoomMenuRouteCheckHover, let swallow): return swallow ? nil : routedEvent
-        default: return routedEvent
+        default: break
         }
+        return route.swallow ? nil : routedEvent
     }
 
     private var active: Level? { levels.last }

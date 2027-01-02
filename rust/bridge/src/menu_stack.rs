@@ -43,6 +43,7 @@ pub const STATE: isize = 11;
 pub const HIT: isize = 12;
 pub const PRESS: isize = 13;
 pub const DRAG: isize = 14;
+pub const OUTSIDE: isize = 15;
 
 /// What a key or a deadline asks for, in the order of `loom_menu.h`.
 pub const PASS: u8 = 0;
@@ -56,6 +57,14 @@ pub const SELECTED: u8 = 7;
 pub const PICK: u8 = 8;
 pub const EQUIVALENT: u8 = 9;
 
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Outside {
+    pub same_button: bool,
+    pub drag: bool,
+    pub up: bool,
+}
+
 /// One thing that happened to an open menu; a kind reads only its own part.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -66,6 +75,7 @@ pub struct Event {
     pub reveals: bool,
     pub mouse: bool,
     pub covered: bool,
+    pub outside: Outside,
     pub opening: Opening,
     pub pointer: PointerEvent,
     pub exit: Exit,
@@ -99,6 +109,11 @@ pub fn event(
         CHILD => child(id, level, row, event.child),
         LOADED => loaded(id, level, row, event.arrival),
         ROUTE => route(id, event.seen),
+        OUTSIDE => {
+            let Outside { same_button, drag, up } = event.outside;
+            let (swallow, cleared) = loom_runtime::controls::menu_events::outside_monitor(same_button, drag, up);
+            Step { swallow, cleared, ..Step::NONE }
+        }
         HIT | PRESS | DRAG => on(id, |stack| {
             let p = event.pointer;
             let hit = if p.page == 0 { menu::HitRow::EMPTY } else {
@@ -726,6 +741,20 @@ mod tests {
         assert_eq!((first.action, again.action, again.selects), (1, 1, false));
         assert_eq!(press(stack, "return", "", false).row, 0);
         assert!(crate::free(stack));
+    }
+
+    #[test]
+    fn outside_press_continues_after_the_menu_is_gone() {
+        for (same_button, drag, up, expected) in [
+            (false, false, true, (false, false)),
+            (true, true, false, (true, false)),
+            (true, false, true, (true, true)),
+            (true, false, false, (false, true)),
+        ] {
+            let outside = Outside { same_button, drag, up };
+            let step = send(0, Event { outside, ..of(OUTSIDE) }, &[], "");
+            assert_eq!((step.swallow, step.cleared), expected);
+        }
     }
 
     #[test]

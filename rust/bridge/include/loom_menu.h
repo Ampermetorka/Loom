@@ -35,10 +35,11 @@ typedef struct { double time; uint32_t modifiers; uint16_t code; bool rtl, repea
 typedef struct { uint64_t request; intptr_t under; bool nonempty, sameSource, hasSource; } LoomMenuArrival;
 typedef struct { bool empty, canLoad, keyboard; } LoomMenuChild;
 typedef struct { uint32_t code; LoomMenuContext context; bool interacted; } LoomMenuSeen;
-typedef struct { intptr_t kind; size_t level; intptr_t row; bool reveals, mouse, covered; LoomMenuOpening opening; LoomMenuPointerEvent pointer; LoomMenuExit exit; LoomMenuStroke stroke; LoomMenuArrival arrival; LoomMenuChild child; LoomMenuSeen seen; } LoomMenuEvent;
+typedef struct { bool sameButton, drag, up; } LoomMenuOutside;
+typedef struct { intptr_t kind; size_t level; intptr_t row; bool reveals, mouse, covered; LoomMenuOutside outside; LoomMenuOpening opening; LoomMenuPointerEvent pointer; LoomMenuExit exit; LoomMenuStroke stroke; LoomMenuArrival arrival; LoomMenuChild child; LoomMenuSeen seen; } LoomMenuEvent;
 // What becomes of an event of the window system.
 enum { LoomMenuRoutePass, LoomMenuRouteSwallow, LoomMenuRouteKey, LoomMenuRouteOutsideDrag, LoomMenuRouteClose, LoomMenuRouteCloseAsync, LoomMenuRouteCloseUnanimated, LoomMenuRouteCheckHover, LoomMenuRoutePick };
 // What happened to an open menu; a kind reads only its own fields.
-enum { LoomMenuEventRows, LoomMenuEventSelect, LoomMenuEventPointer, LoomMenuEventExited, LoomMenuEventDue, LoomMenuEventActivate, LoomMenuEventShortcut, LoomMenuEventKey, LoomMenuEventChild, LoomMenuEventLoaded, LoomMenuEventRoute, LoomMenuEventState, LoomMenuEventHit, LoomMenuEventPress, LoomMenuEventDrag };
+enum { LoomMenuEventRows, LoomMenuEventSelect, LoomMenuEventPointer, LoomMenuEventExited, LoomMenuEventDue, LoomMenuEventActivate, LoomMenuEventShortcut, LoomMenuEventKey, LoomMenuEventChild, LoomMenuEventLoaded, LoomMenuEventRoute, LoomMenuEventState, LoomMenuEventHit, LoomMenuEventPress, LoomMenuEventDrag, LoomMenuEventOutside };
 LoomMenuStep loom_menu_stack(uint64_t stack, LoomMenuEvent event, const LoomMenuRowText *_Nullable rows, size_t count, const LoomMenuPointerSpot *_Nullable spots, size_t looked, const uint8_t *_Nullable text, size_t size, size_t *_Nullable path, size_t room);
 #endif
