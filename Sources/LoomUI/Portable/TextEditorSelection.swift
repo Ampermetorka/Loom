@@ -12,11 +12,9 @@ extension LoomTextEditor {
 
     private func isUpstream(at index: Int) -> Bool { positions.pose.isUpstream && head == index }
 
-    var pose: LoomEditorPose { positions.pose }
-
     func movement(for name: String) -> LoomEditorPose? {
         let height = view.map { $0.bounds.intersection($0.visibleRect).height } ?? viewport?.height ?? 0
-        return lines.target(name, from: pose, height: height)
+        return lines.target(name, from: positions.pose, height: height)
     }
 
     func move(to pose: LoomEditorPose) {

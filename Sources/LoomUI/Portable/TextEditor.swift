@@ -288,7 +288,7 @@ public class LoomTextEditor: NSObject {
     func validation(_ name: String) -> (allowed: Bool?, toggle: Bool?) {
         if let key = Self.checkingSetting(name) { return (true, self[keyPath: key]) }
         let query = LoomEditorQuery(request: .command, editable: isEditable, secure: isSecret, rich: allowsRichPaste, length: length, owner: 0)
-        switch loom_editor_target(0, name, name.utf8.count, pose, false, 0, false, false, -1, 0, query).permission {
+        switch loom_editor_target(0, name, name.utf8.count, positions.pose, false, 0, false, false, -1, 0, query).permission {
         case .deny: return (false, nil)
         case .allow: return (true, nil)
         case .paste: return (canPaste, nil)
@@ -301,7 +301,7 @@ public class LoomTextEditor: NSObject {
 
     func performAction(_ name: String, sender: Any?) -> Bool {
         let query = LoomEditorQuery(request: .command, editable: isEditable, secure: isSecret, rich: allowsRichPaste, length: length, owner: 0)
-        let action = loom_editor_target(0, name, name.utf8.count, pose, false, 0, false, false, -1, 0, query).command
+        let action = loom_editor_target(0, name, name.utf8.count, positions.pose, false, 0, false, false, -1, 0, query).command
         switch action {
         case .consume: return true
         case .move:
@@ -342,7 +342,7 @@ public class LoomTextEditor: NSObject {
         var range = selection
         if range.length == 0 {
             guard !selectionOnly else { return wasMarked }
-            guard let erased = lines.target(name, from: pose), erased.head > erased.anchor else { return true }
+            guard let erased = lines.target(name, from: positions.pose), erased.head > erased.anchor else { return true }
             range = NSRange(erased.anchor..<erased.head)
         }
         let before = editState, empty = NSAttributedString(string: "")

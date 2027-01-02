@@ -169,3 +169,21 @@ fn dead_key_commit_and_dictation_replacement_keep_utf16_positions() {
     assert!(spoken.disjoint);
     assert_eq!(spoken.selection, Span::new(7, 0));
 }
+
+#[test]
+fn preedit_preserves_the_column_and_dragging_back_preserves_the_wrap_side() {
+    let state = EditorPositions {
+        pose: Pose { anchor: 0, head: 0, has_goal: true, x: 181., ..Default::default() },
+        marked: Span::new(NOT_FOUND, 0),
+        ..Default::default()
+    };
+    let next = loom_editor_follow(state, MARK, state.marked, Span::new(1, 0), 1, 27, -1, false);
+    assert!(next.pose.has_goal);
+    assert_eq!(next.pose.x, 181.);
+    assert_eq!(next.pose.head, 1);
+    let mut pointer = text_drop::Pointer::default();
+    let mut hit = text_drop::Hit { index: 3, upstream: true, ..Default::default() };
+    pointer.down(&hit, 1, false, 0, 0..0);
+    hit.upstream = false;
+    assert_eq!(pointer.drag(&hit, false, 0.), text_drop::Effect::Select { anchor: 3, head: 3, upstream: true });
+}

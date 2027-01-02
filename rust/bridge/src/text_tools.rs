@@ -120,8 +120,16 @@ impl EditorPositions {
                         self.disjoint = true;
                     }
                     self.marked = Span::new(target.location, count.max(0));
-                    let relative = if operation == COMMIT { Span::new(count, 0) } else { clause.clamp(count) };
-                    self.select(Span::new(target.location.saturating_add(relative.location), relative.length), false);
+                    if operation == COMMIT {
+                        self.select(Span::new(self.marked.end(), 0), false);
+                    } else {
+                        let relative = clause.clamp(count);
+                        let start = target.location.saturating_add(relative.location);
+                        let end = start.saturating_add(relative.length) as usize;
+                        self.pose.upstream &= self.pose.head == end;
+                        self.pose.anchor = start as usize;
+                        self.pose.head = end;
+                    }
                 }
             }
             UNMARK => {

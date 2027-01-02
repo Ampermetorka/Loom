@@ -205,6 +205,7 @@ pub enum Effect {
 pub struct Pointer {
     unit: Unit,
     origin: Option<Range<usize>>,
+    upstream: bool,
     pending: Option<Pending>,
     dragged: Option<Range<usize>>,
     pub drop_caret: Option<usize>,
@@ -259,6 +260,7 @@ impl Pointer {
                 origin = anchor..anchor
             }
         }
+        self.upstream = matches!(self.unit, Unit::Character) && !shift && hit.upstream;
         let effect = Effect::Select {
             anchor: origin.start,
             head: if matches!(self.unit, Unit::Character) {
@@ -266,7 +268,7 @@ impl Pointer {
             } else {
                 origin.end
             },
-            upstream: matches!(self.unit, Unit::Character) && !shift && hit.upstream,
+            upstream: self.upstream,
         };
         self.origin = Some(origin);
         effect
@@ -300,7 +302,7 @@ impl Pointer {
         Effect::Select {
             anchor,
             head,
-            upstream: false,
+            upstream: self.upstream && head == origin.start,
         }
     }
     pub fn up(&mut self) -> Effect {
