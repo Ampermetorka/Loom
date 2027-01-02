@@ -1220,6 +1220,7 @@ const HOLDS_TWO: &str = r#"
 mod field_menu;
 mod inner_menus;
 mod page_clock;
+mod page_rules;
 mod row_wheel;
 
 fn put_inside(page: &Page, slot: &str, source: &str, heard: &Heard, name: &'static str) -> Page {

@@ -100,3 +100,22 @@ fn no_timer_of_an_inner_page_fires_after_its_window_closes() {
     super::super::frame(SIZE[0], SIZE[1], 1., 2.);
     assert_eq!(*heard.borrow(), [""; 0]);
 }
+
+#[test]
+fn a_document_given_to_an_inner_page_again_starts_without_its_old_timers() {
+    let _guard = exclusive();
+    let heard = Heard::default();
+    let (_shown, page) = started(r#"Media("child").frame(width: 100, height: 50)"#, &heard);
+    let source = r#"on run { every(0.1) { emit("a") } } Rect().fillWidth().fillHeight()"#;
+    let first = put_inside(&page, "child", source, &heard, "first");
+    drawn(&page, 0.);
+    assert!(first.handle("run", &[]));
+    drawn(&page, 0.01);
+    drawn(&page, 0.12);
+    assert_eq!(*heard.borrow(), ["first a"]);
+    let _second = put_inside(&page, "child", source, &heard, "second");
+    drawn(&page, 0.13);
+    drawn(&page, 0.5);
+    drawn(&page, 0.9);
+    assert_eq!(*heard.borrow(), ["first a"]);
+}

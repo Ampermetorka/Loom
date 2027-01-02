@@ -3375,7 +3375,7 @@ impl<'doc> Page<'doc> {
         let interaction = self.interaction.as_mut().ok_or(Error::PageFault)?;
         let scene = interaction.view.scene().ok_or(Error::PageFault)?;
         let Some(pressed) = interaction.controls.window_press() else { return Ok(None) };
-        Ok(interaction.controls.hit(&scene, point, |id, _| id == pressed).map(|hit| hit.point))
+        Ok(interaction.controls.hit(&scene, point, |id, target| id == pressed && !target.control.disabled).map(|hit| hit.point))
     }
 
     pub fn holding_text(&self) -> bool {

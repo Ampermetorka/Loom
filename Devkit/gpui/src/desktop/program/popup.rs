@@ -432,6 +432,9 @@ impl Page {
         }
         let pressed = self.popup(|popup| {
             popup.pointer = (kind != 3).then_some(at);
+            if kind == 4 {
+                (popup.opening, popup.is_released) = (None, true);
+            }
             popup.pressed
         });
         let under = self.level_at(at);
