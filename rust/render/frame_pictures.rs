@@ -221,6 +221,8 @@ fn answered(watching: &[(u64, u64)], delivered: bool) {
     if watching.is_empty() { return; }
     if crate::desktop::window::received_frames(watching, delivered, false) { return; }
     ARRIVED.set(ARRIVED.get().wrapping_add(1));
+    #[cfg(feature = "redraw_log")]
+    crate::desktop::redraw_log::ask("frame_fallback", watching[0].0, 114);
     if delivered {
         crate::desktop::window::redraw_from_host(114);
     } else {

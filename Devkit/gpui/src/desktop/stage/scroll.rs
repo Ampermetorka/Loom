@@ -16,6 +16,16 @@ impl List {
         viewport.is_contained_within(outer)
             .then(|| Self { items: first + self.items.start..first + self.items.end, viewport, scroll: self.scroll })
     }
+
+    #[cfg(feature = "redraw_log")]
+    pub(super) fn contains(&self, index: usize) -> bool {
+        self.items.contains(&index)
+    }
+
+    #[cfg(feature = "redraw_log")]
+    pub(super) fn scroll_y(&self) -> f64 {
+        self.scroll[1]
+    }
 }
 
 #[derive(Clone)]

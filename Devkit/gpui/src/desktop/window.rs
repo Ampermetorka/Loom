@@ -2,6 +2,8 @@ pub(super) mod contact;
 mod wheel;
 
 use super::{access, audio, carry, door::{Door, Doors}, drag_out, drops, field, frame, frame_log::{self, Why}, glass, glide::{Momentum, TrackpadFling}, held_keys, media, panes, place, shield, stage, stay, surface, text, wheel_press, wm};
+#[cfg(feature = "redraw_log")]
+use super::redraw_log::{self, StageKind, Way};
 #[cfg(target_os = "linux")]
 use super::webkit;
 use gpui::{
@@ -359,6 +361,12 @@ fn stage_frame(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prepar
 }
 
 fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prepared: Option<f64>, retry: bool) -> Option<(stage::Scene, Option<PublicFrame>)> {
+    #[cfg(feature = "redraw_log")]
+    if !retry {
+        redraw_log::begin_frame(prepared.unwrap_or_else(|| frame_time(cx)));
+    }
+    #[cfg(feature = "redraw_log")]
+    let _span_frame = redraw_log::span(StageKind::Frame);
     frame_log::count(frame_log::Work::Staged);
     STAGING.set(false);
     BATCHED.set(false);
@@ -422,6 +430,8 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
                 if let Some((handle, placing)) = refill {
                     frame_log::count(frame_log::Work::Placed);
                     if show_rust_page(handle, |page| page.place(handle, surface, placing)).success {
+                        #[cfg(feature = "redraw_log")]
+                        redraw_log::set_way(Way::Refill);
                         if media::frame_pictures::is_asking() { loom_host_signal(); }
                         return;
                     }
@@ -433,6 +443,8 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
             #[cfg(feature = "desktop")]
             RUST_PAGE.with_borrow_mut(|page| page.frame());
             WAKE_AT.set(WAKE_AT.get().map(|(due, _)| (due, true)));
+            #[cfg(feature = "redraw_log")]
+            redraw_log::set_way(Way::WholePage);
             frame_log::swift(retry);
             collecting_rows(rows, || (hooks.frame)(w, h, window.scale_factor(), time));
         });
@@ -457,6 +469,10 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
     SHOWN.with_borrow(|shown| scene.catch_up(shown.as_ref().filter(|shown| shown.window == window.window_handle()).map(|shown| &shown.scene)));
     if drawn && !retry && !SHOWN.with_borrow(|s| scene.hand_over(s.as_ref().filter(|s| s.window == window.window_handle()).map(|s| &s.scene), window.scale_factor())) {
         return stage_attempt(bounds, window, cx, Some(staged_at()), true);
+    }
+    #[cfg(feature = "redraw_log")]
+    if drawn {
+        redraw_log::set_placed(scene.len() as u32, scene.fingerprints());
     }
     if drawn && !scene.handing_over()
         && (held && !contact::resume(&mut scene) || !contact::flight::attach(&mut scene, staged_at(), airborne)) {
@@ -704,7 +720,11 @@ pub(super) fn can_play_image(id: u32) -> bool {
 
 #[cfg(feature = "desktop")]
 fn release_pictures() {
-    if RUST_PAGE.with(|page| page.try_borrow().is_ok_and(|page| page.holds())) { redraw_alone(); }
+    if RUST_PAGE.with(|page| page.try_borrow().is_ok_and(|page| page.holds())) {
+        #[cfg(feature = "redraw_log")]
+        redraw_log::ask("release_pictures", 0, 0);
+        redraw_alone();
+    }
 }
 
 #[cfg(feature = "desktop")]
@@ -722,8 +742,20 @@ fn show_rust_page(
     page.confirm_shield(protected_surface());
     RUST_PAGE.with_borrow_mut(|nested| page.swap_inline(nested));
     let shown = draw(&mut page).map_err(|error| page.failed(handle, error)).ok().map(|is_seen| {
-        let pace = if !is_seen { None } else if page.plays() { Some(1. / 60.) } else {
-            page.release().filter(|_| !contact::moving()).into_iter().chain(page.next_frame()).reduce(f64::min).map(|wait| wait + EARLY)
+        let pace = if !is_seen { None } else if page.plays() {
+            #[cfg(feature = "redraw_log")]
+            redraw_log::ask("pace_play", handle, 84);
+            Some(1. / 60.)
+        } else {
+            let release = page.release().filter(|_| !contact::moving());
+            let next = page.next_frame();
+            #[cfg(feature = "redraw_log")]
+            if release.is_some_and(|rel| next.is_none_or(|nxt| rel <= nxt)) {
+                redraw_log::ask("pace_release", handle, 84);
+            } else if next.is_some() {
+                redraw_log::ask("pace_next", handle, 84);
+            }
+            release.into_iter().chain(next).reduce(f64::min).map(|wait| wait + EARLY)
         };
         (page.is_guarded(), pace, if is_seen { page.wait(handle, STAGED_AT.get()) } else { f64::INFINITY })
     });
@@ -739,7 +771,15 @@ fn show_rust_page(
     if wait.is_finite() { frame_log::source(85); }
     if pace.is_none() && wait <= SOON && contact::defer_until_refill() { return placement; }
     let mut pace = pace.unwrap_or(f64::INFINITY);
-    if wait > 0. && wait <= SOON { pace = pace.min(wait + EARLY) } else { loom_host_wake(wait) }
+    if wait > 0. && wait <= SOON {
+        #[cfg(feature = "redraw_log")]
+        redraw_log::ask("pace_wait", handle, 85);
+        pace = pace.min(wait + EARLY);
+    } else {
+        #[cfg(feature = "redraw_log")]
+        if wait.is_finite() { redraw_log::ask("wake_page", handle, 85); }
+        loom_host_wake(wait);
+    }
     if pace.is_finite() { loom_host_pace(pace) }
     #[cfg(feature = "capture")]
     PAGE_PACE.set(pace);
@@ -1086,6 +1126,8 @@ fn show_due(window: &mut Window, cx: &mut App) {
     let frame = PACED.get().into_iter().chain(LINKED.get()).reduce(f64::min);
     if frame.is_some_and(|due| due <= time) {
         if surface::request_redraw() {
+            #[cfg(feature = "redraw_log")]
+            redraw_log::ask("due_advance", 0, 0);
             advance(window, cx);
         }
         return;
@@ -1095,6 +1137,8 @@ fn show_due(window: &mut Window, cx: &mut App) {
     match after_frame(time, tracks_frame, look, next_turn) {
         AfterFrame::Turn => {
             if surface::request_redraw() {
+                #[cfg(feature = "redraw_log")]
+                redraw_log::ask("turn", 0, 0);
                 turn_scene(window, cx);
                 if tracks_frame {
                     follow(window, cx);
@@ -1201,6 +1245,8 @@ fn restage_at(window: &mut Window, cx: &mut App, prepared: Option<f64>) {
         SHOWN.set(Some(Shown { scene, source, steps, paint: PaintState::Current, ..shown }));
         surface::unchanged();
         frame_log::shown(None);
+        #[cfg(feature = "redraw_log")]
+        redraw_log::finish_frame(staged_at(), 0, false);
         settle(window, cx);
     } else if scene.keeps_overlays() || shown.scene.keeps_overlays() {
         scene.resume_overlays(&shown.scene);
@@ -1349,6 +1395,15 @@ fn turn_scene(window: &mut Window, cx: &mut App) {
     frame_log::asked(Why::Turn);
     let time = frame_time(cx);
     let refill = prepared.is_some();
+    #[cfg(feature = "redraw_log")]
+    {
+        if !refill {
+            let source = if contact::flight::FLIGHT.get().is_some() { "flight" } else { "scene_turn" };
+            redraw_log::ask(source, 0, 0);
+        }
+        redraw_log::begin_frame(time);
+        if !refill { redraw_log::set_way(Way::RustOnly); }
+    }
     let Some(shown) = prepared.or_else(|| SHOWN.with_borrow(Option::clone))
         .filter(|s| s.window == window.window_handle() && s.scale == window.scale_factor() && s.viewport == page_size(window) && !access::is_behind(window))
         .filter(|s| s.paint == PaintState::Text || s.scene.turns_by(time))
@@ -1364,6 +1419,8 @@ fn turn_scene(window: &mut Window, cx: &mut App) {
     }
     let Some(scene) = stage::turn_parts(&shown.scene, time, cx, window) else {
         frame_log::count(frame_log::Work::Missed);
+        #[cfg(feature = "redraw_log")]
+        redraw_log::ask("turn_miss", 0, 0);
         return restage(window, cx);
     };
     if !refill && shown.paint == PaintState::Current && scene.repeats_picture(&shown.scene, window) {
@@ -1372,6 +1429,10 @@ fn turn_scene(window: &mut Window, cx: &mut App) {
         SHOWN.set(Some(next));
         surface::unchanged();
         frame_log::shown(None);
+        #[cfg(feature = "redraw_log")]
+        redraw_log::set_way(Way::None);
+        #[cfg(feature = "redraw_log")]
+        redraw_log::finish_frame(time, 0, false);
         settle(window, cx);
         return contact::prepare(window, cx);
     }
@@ -1897,14 +1958,21 @@ impl Page {
         surface::painted(shown.scene.len());
         frame::fill_below(shown.bounds, window);
         let before = stage::painted_items();
+        #[cfg(feature = "redraw_log")]
+        let _span_draw = redraw_log::span(StageKind::Draw);
         shown.steps.as_ref().unwrap().paint(&shown.scene, None, window, cx);
+        #[cfg(feature = "redraw_log")]
+        drop(_span_draw);
         SHOWN.set(Some(shown));
         Self::finish(before, false, window, cx);
         true
     }
 
     fn finish(before: usize, install: bool, window: &mut Window, cx: &mut App) {
-        frame_log::shown(Some(stage::painted_items() - before));
+        let painted = stage::painted_items() - before;
+        frame_log::shown(Some(painted));
+        #[cfg(feature = "redraw_log")]
+        redraw_log::finish_frame(now(), painted as u32, true);
         if protected_surface() && let Some(page) = SHOWN.with_borrow(|s| {
             s.as_ref().filter(|s| s.window == window.window_handle() && s.view == window.current_view())?.private_page
         }) {
@@ -1949,6 +2017,8 @@ impl Render for Page {
                 let next = NEXT.take().filter(|n| window.is_visible() && matches(n));
                 let staged = next.or_else(|| {
                     frame_log::asked(Why::Window);
+                    #[cfg(feature = "redraw_log")]
+                    redraw_log::ask("window_render", 0, 0);
                     stage::expect_single_frame();
                     text::private::forget_freed();
                     text::private::LIVE.set(None);
@@ -1991,6 +2061,8 @@ impl Render for Page {
                     return;
                 }
                 let before = stage::painted_items();
+                #[cfg(feature = "redraw_log")]
+                let _span_draw = redraw_log::span(StageKind::Draw);
                 match stills {
                     Some((stills, steps)) => {
                         if scene.has_strip() && !steps.is_whole() && !stage::SHOWS_DAMAGE.get() {
@@ -2006,6 +2078,8 @@ impl Render for Page {
                     }
                     None => scene.paint(window, cx),
                 }
+                #[cfg(feature = "redraw_log")]
+                drop(_span_draw);
                 Self::finish(before, true, window, cx);
             },
         )
@@ -3366,11 +3440,15 @@ pub fn retain_probe_text() -> u32 {
 
 pub fn redraw_alone() {
     frame_log::count(frame_log::Work::Window);
+    #[cfg(feature = "redraw_log")]
+    redraw_log::ask("redraw_alone", 0, 0);
     PENDING.with_borrow_mut(|p| p.redraw_alone = true);
 }
 
 pub(super) fn requested(reason: u32, local: bool) -> bool {
     frame_log::source(reason);
+    #[cfg(feature = "redraw_log")]
+    redraw_log::ask_reason(reason, 0);
     let reason = match reason { 282..=319 => 73, other => other };
     let (drawing, placing) = PENDING.with_borrow(|p| (p.drawing, p.placing_rows));
     if drawing { frame_log::count(frame_log::Work::DuringFrame); }
@@ -3403,6 +3481,8 @@ pub fn redraw_from_host(reason: u32) {
 
 pub(super) fn redraw_for(reason: u32) {
     frame_log::source(reason);
+    #[cfg(feature = "redraw_log")]
+    redraw_log::ask_reason(reason, 0);
     loom_host_redraw();
 }
 
@@ -3504,7 +3584,11 @@ pub fn loom_host_attention() {
 
 #[ffi_export(rename = "loom_host_wake")]
 pub fn wake_from_host(seconds: f64, reason: u32) {
-    if seconds.is_finite() { frame_log::source(reason); }
+    if seconds.is_finite() {
+        frame_log::source(reason);
+        #[cfg(feature = "redraw_log")]
+        redraw_log::ask_reason(reason, 0);
+    }
     if reason == 103 && seconds <= SOON && contact::defer_until_refill() { return; }
     loom_host_wake(seconds);
 }

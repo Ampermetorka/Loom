@@ -256,6 +256,8 @@ impl Clip {
         let count = (0..count).take_while(|number| !pictures.frames.contains_key(&(first + number * step))).count();
         *request += 1;
         pictures.asked = Some(Batch { request: *request, first, count, step });
+        #[cfg(feature = "redraw_log")]
+        crate::redraw_events::on_frame_ask(first);
         asks.push_back(FrameAsk::Frames { request: *request, frame: frame.clone(), first, count, step });
     }
 }
@@ -329,7 +331,8 @@ impl<P> FrameStore<P> {
             let holds = self.is_reduced && source.repeats() && resting.is_none();
             let every = stride(info.rate, &source);
             let clip = Clip { first, last: range.1, end: end_frame(&source, range), step: every, passes: source.passes(), retained: false };
-            let waits = !self.clocks.contains_key(&id) && !pictures.frames.contains_key(&first);
+            let is_new_clock = !self.clocks.contains_key(&id);
+            let waits = is_new_clock && !pictures.frames.contains_key(&first);
             let mut kept = None;
             let (wanted, plays) = if waits {
                 let stands = resting.is_some() || ["paused", "manual"].iter().any(|flag| source.has(flag));
@@ -347,6 +350,10 @@ impl<P> FrameStore<P> {
                 (if pictures.frames.contains_key(&stands) { stands } else { held }, false)
             } else {
                 let clock = self.clocks.entry(id.clone()).or_default();
+                #[cfg(feature = "redraw_log")]
+                if is_new_clock {
+                    crate::redraw_events::on_clock_create(owner, element.1, &frame.key, matches!(id, ClockId::Shared(..)));
+                }
                 if clock.key != frame.key {
                     clock.key.clone_from(&frame.key);
                 }
@@ -409,6 +416,10 @@ impl<P> FrameStore<P> {
             ((same_clip || source.has("keep") && !is_gone) && cached.frames.contains_key(&at)).then_some((old, at))
         });
         shown.index = picture.as_ref().map(|picture| picture.1);
+        #[cfg(feature = "redraw_log")]
+        if let (Some(at), Some(count), SourceState::Ready(info, _)) = (shown.index, total, &opened.state) {
+            crate::redraw_events::on_show_frame(owner, element.1, &frame.key, at, count, source.repeats(), now, info.rate);
+        }
         if let Some((old, _)) = &picture {
             shown.tintable = self.pictures.get(old).is_some_and(|pictures| pictures.tintable);
         }
@@ -540,6 +551,10 @@ impl<P> FrameStore<P> {
                     .and_then(|key| sources.get(key))
                     .is_some_and(|source| now - source.used <= KEEP_SECONDS),
             };
+            #[cfg(feature = "redraw_log")]
+            if !keeps && let ClockId::Own(page, _) = id {
+                crate::redraw_events::on_clock_drop(*page, &clock.key);
+            }
             if keeps && room_for_replays && matches!(id, ClockId::Own(..)) && clock.clip.is_some_and(|clip| clip.retained) {
                 retained_keys.insert(clock.key.clone());
             }
@@ -712,6 +727,8 @@ impl<P> FrameStore<P> {
                     && pictures.frames.values().next().is_some_and(|(first, _)| same(first, &made));
             }
             self.bytes += kept;
+            #[cfg(feature = "redraw_log")]
+            crate::redraw_events::on_deliver(&frame.key, frame.width, frame.height, index);
             if let Some((_, old)) = pictures.frames.insert(index, (made, kept)) {
                 self.bytes -= old;
             }
@@ -822,6 +839,8 @@ impl<P> FrameStore<P> {
                 self.request += 1;
                 let request = self.request;
                 pictures.asked = Some(Batch { request, first, count, step });
+                #[cfg(feature = "redraw_log")]
+                crate::redraw_events::on_frame_ask(first);
                 self.asks.push_back(FrameAsk::Frames { request, frame: frame.clone(), first, count, step });
             }
         }
@@ -931,6 +950,8 @@ impl<P> FrameStore<P> {
             return Some((self.picture(&item.frame, index)?, wait, false));
         }
         let request = self.request;
+        #[cfg(feature = "redraw_log")]
+        let rate = self.info(&item.frame.key).map_or(60, |i| i.rate);
         let item = self.elements.get_mut(&(owner, element))?;
         let pictures = self.pictures.get_mut(&item.frame)?;
         let clip = self.clocks.get(&item.clock).and_then(|clock| clock.clip);
@@ -945,6 +966,8 @@ impl<P> FrameStore<P> {
         if let Some(index) = arrived.or_else(|| pictures.late(&clip?, item.index, index, matches!(item.clock, ClockId::Shared(..)))) {
             item.index = Some(index);
             if let Some((frame, last)) = &mut item.picture && *frame == item.frame { *last = index; }
+            #[cfg(feature = "redraw_log")]
+            crate::redraw_events::on_show_frame(owner, element, &item.frame.key, index, pictures.total, matches!(item.clock, ClockId::Shared(..)), now, rate);
         }
         let picture = pictures.frames.get(&item.index?)?;
         Some((&picture.0, wait, self.request != request))

@@ -6,6 +6,8 @@ pub use desktop_measure::DesktopMeasurer;
 #[path = "desktop_queries.rs"]
 mod desktop_queries;
 pub(crate) use desktop_queries::answer_pages;
+#[cfg(test)]
+pub(crate) use desktop_queries::answer as answer_text_query;
 #[path = "desktop_quotes.rs"]
 mod desktop_quotes;
 #[path = "desktop_counter.rs"]
@@ -781,6 +783,8 @@ impl NativePage {
         strict: bool,
         hosts: Option<TextureHosts<'_>>,
     ) -> Result<(), (String, Error)> {
+        #[cfg(feature = "redraw_log")]
+        let _span_prepare = crate::desktop::redraw_log::span(crate::desktop::redraw_log::StageKind::Prepare);
         let empty_secret_host = !self.redacting && (strict || snapshot.layout.fields.empty_secret_host);
         if self.empty_secret_host != empty_secret_host || self.pictures.proof_appearance.is_some() != strict {
             let stands_in = self.pictures.stands_in.take();
@@ -857,9 +861,13 @@ impl NativePage {
                 (Some(scene), Some((turn, revision, before))) if before == env && keeps_rows(revision) => scene.kept_since(turn),
                 _ => &[],
             };
+            #[cfg(feature = "redraw_log")]
+            let _span_images = crate::desktop::redraw_log::span(crate::desktop::redraw_log::StageKind::Images);
             self.pictures
                 .prepare_scrolled(&mut self.resources.images, snapshot, kept)
                 .map_err(|e| ("picture placement".into(), e))?;
+            #[cfg(feature = "redraw_log")]
+            drop(_span_images);
             self.blocks.clear();
             let page_text = desktop_text_cache::PageText::of(snapshot.session);
             page_text.begin();
@@ -886,6 +894,8 @@ impl NativePage {
             }
             let mut resource = None;
 
+            #[cfg(feature = "redraw_log")]
+            let _span_text = crate::desktop::redraw_log::span(crate::desktop::redraw_log::StageKind::Text);
             let mut caches = (&mut self.text_cache, &mut self.labels, &mut self.host_images);
             let prepared = self.resources
                 .text

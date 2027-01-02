@@ -142,6 +142,12 @@ pub(in crate::desktop) fn drag_sheet(event: &gpui::TouchDragEvent, window: &mut 
         shown.scene = scene;
     }
     frame_log::asked(Why::Scroll);
+    #[cfg(feature = "redraw_log")]
+    {
+        super::redraw_log::ask("scroll_drag", 0, 0);
+        super::redraw_log::begin_frame(time);
+        super::redraw_log::set_way(super::redraw_log::Way::RustOnly);
+    }
     cx.notify(shown.view);
     NEXT.set(Some(shown));
     window.prevent_default();
@@ -255,6 +261,8 @@ pub(super) fn prepare(window: &mut Window, cx: &App) {
                 super::loom_host_drawing();
                 frame_log::asked(Why::Scroll);
                 frame_log::count(frame_log::Work::Refill);
+                #[cfg(feature = "redraw_log")]
+                super::redraw_log::ask("refill", 0, 0);
                 super::restage_at(window, cx, Some(time));
             };
             if let Some((distance, ahead)) = travel {
@@ -307,6 +315,12 @@ pub(super) fn shift(at: Point<Pixels>, dx: f32, dy: f32, source: Source, window:
         send_at_rest(window, cx);
     }
     frame_log::asked(Why::Scroll);
+    #[cfg(feature = "redraw_log")]
+    {
+        super::redraw_log::ask("scroll_drag", 0, 0);
+        super::redraw_log::begin_frame(time);
+        super::redraw_log::set_way(super::redraw_log::Way::RustOnly);
+    }
     cx.notify(shown.view);
     HELD.set(Some(Change { at, dy: previous.map_or(dy, |p| p.dy + dy), source, pending: previous.is_some_and(|p| p.pending), last: cx.background_executor().now() }));
     super::gather_queued();

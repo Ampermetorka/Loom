@@ -5536,6 +5536,8 @@ fn a_reason_stays_with_its_window_and_ends_with_the_log() {
 mod fill_tests;
 mod inline_tests;
 mod navigation_tests;
+#[cfg(feature = "redraw_log")]
+mod chatlist_scroll_tests;
 
 #[test]
 fn icons_paths_and_groups_move_with_a_transparent_strip() {

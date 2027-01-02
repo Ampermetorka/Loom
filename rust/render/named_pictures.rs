@@ -1010,6 +1010,11 @@ impl NamedPictures {
                 image = proof_pictures::theme_picture(name).unwrap_or_default();
             }
         }
+        #[cfg(feature = "redraw_log")]
+        {
+            let h = crate::desktop::redraw_log::hash_bytes(0xcbf2_9ce4_8422_2325u64, name.as_bytes());
+            crate::desktop::redraw_log::picture_resolved(name, h, image.id);
+        }
         Some(image)
     }
 
@@ -1114,6 +1119,16 @@ impl NamedPictures {
         });
         let missing = absent.as_ref().map(|asked| asked.answer).unwrap_or_default();
         let mut image = host.as_ref().map(|host| host.answer).unwrap_or_default();
+        #[cfg(feature = "redraw_log")]
+        {
+            let mut h = 0xcbf2_9ce4_8422_2325u64;
+            h = crate::desktop::redraw_log::hash_bytes(h, request.name.as_bytes());
+            h = crate::desktop::redraw_log::hash_bytes(h, request.mode.as_bytes());
+            h = crate::desktop::redraw_log::hash_bytes(h, &(width.round() as i32).to_le_bytes());
+            h = crate::desktop::redraw_log::hash_bytes(h, &(height.round() as i32).to_le_bytes());
+            h = crate::desktop::redraw_log::hash_bytes(h, &current.to_le_bytes());
+            crate::desktop::redraw_log::picture_resolved(request.name.as_ref(), h, image.id);
+        }
         self.owned.extend(ticket(image));
         if request.first.is_none() {
             self.firsts.forget(request.identity);
