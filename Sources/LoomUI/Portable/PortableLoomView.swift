@@ -557,7 +557,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var keepsLayoutOnResize = false
     public var externalGlassPress: ((Element, LoomTransform3D?, LoomGlassPressMotion) -> Bool)?
     var outsideGlassTouch: LoomGlassPull?
-    var presentationUpdate: LoomPresentationUpdate<LoomTheme>?
+    var presentationUpdate: (theme: LoomTheme?, renders: Bool)?
     private(set) var committed = false
     public private(set) var isUpdating = false
     @_spi(LoomDiagnostics) public var hostedPageRevision: Int? { nil }
@@ -645,7 +645,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     }
 
     var observesVisibleRect: Bool { onVisibleRectChange != nil || hostedLayers != nil }
-    func observeVisibleRectAncestor(_ view: LoomHostView, report: @escaping () -> Void) {}
     func visibleRectDidChange() { if hostedLayers != nil { refreshInlinePlayback() } }
 
     public override func viewDidHide() {
@@ -677,10 +676,10 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     private var themeScaleChanged: Bool { !themeListeners.isEmpty && observedThemeScale != themeScale }
 
     public var theme: LoomTheme {
-        get { presentationUpdate?.request?.theme ?? context.theme }
+        get { presentationUpdate?.theme ?? context.theme }
         set {
             if presentationUpdate != nil {
-                presentationUpdate?.add(newValue, rebuilds: false)
+                presentationUpdate?.theme = newValue
                 return
             }
             let previous = context.theme
@@ -711,7 +710,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         notifyThemeListeners()
     }
 
-    func applyPlaybackActive(_ active: Bool) { refreshInlinePlayback() }
 
     public override func mouseDragged(with event: LoomInputEvent) {
         if onHostPrimaryPointer?(event, convert(event.locationInWindow, from: nil)) != true { super.mouseDragged(with: event) }
@@ -733,12 +731,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         if !surface.rotate(event, at: convert(event.locationInWindow, from: nil)) { super.rotate(with: event) }
     }
 
-    func finishPresentationUpdate(_ pending: LoomPresentationUpdate<LoomTheme>) {
-        let before = renderPasses
-        if let request = pending.request { theme = request.theme }
-        if pending.renders, renderPasses == before { updateNow() }
-    }
-
     public override var shownColor: LoomColor {
         let own = (backing as? LoomViewLayer)?.shownBackground ?? backgroundColor
         return own.alpha > 0 ? own : documentColor
@@ -753,7 +745,10 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var hasPendingUpdate: Bool { awaitsLayout || runtime.hasPendingLazyRowRemovals }
 
     public func updateNow() {
-        if presentationUpdate?.render(force: false) != nil { return }
+        if presentationUpdate != nil {
+            presentationUpdate?.renders = true
+            return
+        }
         guard !isUpdating, surface.measuresText else { return }
         isUpdating = true
         needsLayout = false
@@ -832,7 +827,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         laysOutHost = false
     }
 
-    func forceUpdate() { updateNow() }
 
     func performQuietAppears(_ body: () -> Void) {
         surface.skipNextAppearances()
@@ -845,7 +839,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         updateNow(quietAppears: committed && duration > 0)
     }
 
-    func setAnchoredOffset(_ scroll: Element, _ y: CGFloat) { scroll.settleScroll(at: y) }
 
     func preparePreservedScrollOffset(_ scroll: Element) {
         releaseHeldPositionForNavigation(scroll)
@@ -873,14 +866,10 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         if Self.waiting.count == 1 { DispatchQueue.main.async { Self.updateWaiting() } }
     }
 
-    func performHandling<R>(_ body: () -> R) -> R { body() }
-    func publishTargetRuntime() -> LoomRustSession { runtime }
-    func completedLibraries(_ libraries: LoomLibraries) -> LoomLibraries { surface.completed(libraries) }
-    func didBindLazyRowResources() {}
 
     private func adoptContext(_ next: LoomUIContext) {
         context = next
-        if presentationUpdate?.request != nil { presentationUpdate?.add(next.theme, rebuilds: false) }
+        if presentationUpdate?.theme != nil { presentationUpdate?.theme = next.theme }
         adoptContextTextActions()
     }
 
@@ -1086,8 +1075,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         if (slots != nil) != hasControls { makeSlots() }
     }
 
-    func replaceChildDocument(for element: Element) { slots?.unmount(element) }
-    func redrawAll() { updateNow() }
 
     func childDocumentControl(of element: Element) -> LoomChildDocumentControl? { slots?.control(of: element) as? LoomChildDocumentControl }
 
@@ -1155,10 +1142,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
 
     var focused: Element? { surface.focused }
     var focusHandle: Value? { .null }
-    var skipsTextInputLookup: Bool { false }
-    func flushForTextInputLookup() { updateIfPending() }
-    func directTextInputResponder(for element: Element) -> LoomFocusTarget? { slots?.focusTarget(of: pageSlot(element) ?? element) }
-    func fallbackTextInputResponder(for element: Element) -> LoomFocusTarget? { inputTarget(of: element) }
 
     func regain(_ element: Element) { released[ObjectIdentifier(element)] = nil }
 

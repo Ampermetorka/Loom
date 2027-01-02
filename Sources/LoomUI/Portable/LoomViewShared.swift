@@ -47,7 +47,7 @@ public extension LoomView {
 
     @discardableResult
     func handle(_ name: String, _ arguments: [Value] = [], directInput: Bool = false) -> Bool {
-        let handled = performHandling { runtime.handle(name, arguments, directInput: directInput) }
+        let handled = runtime.handle(name, arguments, directInput: directInput)
         if handled, !committed || presentationUpdate != nil || runtime.awaitsFlush || hasPendingUpdate || heldRows.needsPlacement { updateNow() }
         return handled
     }
@@ -56,12 +56,12 @@ public extension LoomView {
         if Thread.isMainThread {
             runtime.set(name, value)
         } else {
-            publishTargetRuntime().publish(name, value)
+            runtime.publish(name, value)
         }
     }
 
     func install(libraries: LoomLibraries) {
-        runtime.libraries = completedLibraries(libraries)
+        runtime.libraries = surface.completed(libraries)
         updateNow()
     }
 
@@ -86,11 +86,13 @@ public extension LoomView {
             changes()
             return
         }
-        presentationUpdate = LoomPresentationUpdate()
+        presentationUpdate = (nil, false)
         changes()
         guard let pending = presentationUpdate else { return }
         presentationUpdate = nil
-        finishPresentationUpdate(pending)
+        let before = renderPasses
+        if let theme = pending.theme { self.theme = theme }
+        if pending.renders, renderPasses == before { updateNow() }
     }
 
     func updateNow(quietAppears: Bool) {
@@ -115,16 +117,16 @@ public extension LoomView {
         } else {
             runtime.suspendSources()
         }
-        applyPlaybackActive(active)
+        refreshInlinePlayback()
     }
 
     func setScrollInsets(top: CGFloat, bottom: CGFloat) {
-        scrollInsets = (top, bottom); if committed, applyScrollInsets() { forceUpdate() }
+        scrollInsets = (top, bottom); if committed, applyScrollInsets() { updateNow() }
     }
 
     func invalidateMedia(_ matching: (String) -> Bool) {
         invalidateMediaSizes(childSlots.compactMap { matching($0.style.image) ? .string($0.style.image) : nil })
-        if committed { forceUpdate() }
+        if committed { updateNow() }
     }
 
     @discardableResult
@@ -132,7 +134,6 @@ public extension LoomView {
                               retire: @escaping (LoomLazyRowLifetime) -> Void) -> Bool {
         guard !isRetiringRuntime, trust == .app, let list = target ?? (pageLists.count == 1 ? pageLists.first : nil),
               runtime.bindLazyRowResources(to: list, prepare: prepare, retire: retire) else { return false }
-        didBindLazyRowResources()
         return true
     }
 
@@ -148,16 +149,15 @@ public extension LoomView {
     }
 
     func textInputResponder(id: String) -> LoomPlatformResponder? {
-        guard !skipsTextInputLookup else { return nil }
-        flushForTextInputLookup()
+        updateIfPending()
         guard let element = element(id: id) else { return nil }
-        if let responder = directTextInputResponder(for: element) { return responder }
-        return LoomInputLookup.input(at: element).flatMap(fallbackTextInputResponder)
+        if let responder = slots?.focusTarget(of: pageSlot(element) ?? element) { return responder }
+        return LoomInputLookup.input(at: element).map(inputTarget(of:))
     }
 
     func firstTextInputResponder() -> LoomPlatformResponder? {
-        guard !skipsTextInputLookup, hasTextInput, let focusHandle, let next = nextTab(.string("editor"), focusHandle) else { return nil }
-        return fallbackTextInputResponder(for: next.element)
+        guard hasTextInput, let focusHandle, let next = nextTab(.string("editor"), focusHandle) else { return nil }
+        return inputTarget(of: next.element)
     }
 
     func setInteractionHidden(_ hidden: Bool, id: String) {
@@ -219,15 +219,12 @@ public extension LoomView {
 
     @discardableResult
     func scroll(id: String, toOffset y: CGFloat, animated: Bool, duration: Double = 0.35, timing: LoomTiming? = nil, completion: ((Bool) -> Void)? = nil) -> Bool {
-        prepareScrollLookup()
+        updateIfPending()
         guard let scroll = scrollElement(id: id) else { return false }
         self.scroll(scroll, toOffset: y, animated: animated, duration: duration, timing: timing, completion: completion)
         return true
     }
 }
-#endif
-
-#if LOOM_PORTABLE
 extension LoomView {
     static let focusedFieldSlot = FocusPlan.focusedFieldSlot
 
@@ -265,17 +262,15 @@ extension LoomView {
         guard !changes.isEmpty else { return }
         invalidateMediaSizes(changes.keys.map(Value.string))
         pendingChildViews = .init()
-        for element in childSlots where changes[element.style.image] != nil { replaceChildDocument(for: element) }
-        if committed { redrawAll() }
+        for element in childSlots where changes[element.style.image] != nil { slots?.unmount(element) }
+        if committed { updateNow() }
     }
 
-    #if LOOM_PORTABLE
     func observeVisibleRect() {
         guard visibleRects.restart(attached: window != nil, hasCallback: observesVisibleRect) else { return }
         let report: () -> Void = { [weak self] in self?.reportVisibleRect() }
         for view in sequence(first: self as LoomPlatformView, next: \.superview) {
             visibleRects.observers.append(NotificationCenter.default.observe(LoomPlatformView.frameDidChangeNotification, of: view, report))
-            observeVisibleRectAncestor(view, report: report)
         }
         reportVisibleRect()
     }
@@ -286,7 +281,6 @@ extension LoomView {
         onVisibleRectChange?(rect)
         visibleRectDidChange()
     }
-    #endif
 
     var interactionRoot: Element { runtime.root }
     var interactionBounds: CGRect { bounds }

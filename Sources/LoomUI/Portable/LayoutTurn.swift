@@ -43,7 +43,7 @@ extension LoomView {
     }
 
     func applyLayoutDirection() {
-        if turnLayout(rightToLeft: isRightToLeftLayout), committed { forceUpdate() }
+        if turnLayout(rightToLeft: isRightToLeftLayout), committed { updateNow() }
     }
 
     func turnLayout(rightToLeft: Bool) -> Bool {

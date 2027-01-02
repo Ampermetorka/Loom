@@ -425,7 +425,7 @@ public final class LoomApplicationPage: PageEvents {
             if requests != nil {
                 let libraries = base.libraries
                 try base.bind(page, document: view.runtime.document, trust: view.runtime.trust)
-                if libraries !== base.libraries { view.runtime.adopt(libraries: view.completedLibraries(base.libraries)) }
+                if libraries !== base.libraries { view.runtime.adopt(libraries: view.surface.completed(base.libraries)) }
             }
         }
         perform { page = try Page(id, destination, [:], .init(), self) }

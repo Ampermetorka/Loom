@@ -265,7 +265,7 @@ public extension LoomView {
         if LoomView.anchorLog { NSLog("loom.anchor hold %@ offset %.1f", position.map { "\($0)" } ?? "release", (scroll ?? firstScroll())?.scrollOffset.y ?? -1) }
         #endif
         if let scroll { heldRows.set(position?.row, in: scroll) } else { heldRows.first = position?.row }
-        if updateImmediately, position != nil, committed { forceUpdate() }
+        if updateImmediately, position != nil, committed { updateNow() }
     }
     @discardableResult
     func setScrollPosition(_ position: LoomScrollPosition?, inScrollWithID id: String, updateImmediately: Bool = true) -> Bool {
@@ -290,7 +290,7 @@ extension LoomView {
     }
     func land(_ position: LoomScrollPosition, in scroll: Element) -> CGFloat {
         if let rowPage { rowPage.holdPosition(position, scroll, true, true) }
-        else { anchorNextUpdate(position, in: scroll); forceUpdate() }
+        else { anchorNextUpdate(position, in: scroll); updateNow() }
         return scroll.scrollPosition
     }
     private func visitHeldRows(_ visit: (Element, LoomHeldRow, ObjectIdentifier?) -> Void) {
@@ -313,7 +313,7 @@ extension LoomView {
             if row.index != place.index { heldRows[id]?.index = place.index }
             guard let target = place.target else { return }
             if let entry = scrollReplies.entry(scroll) { runtime.scrollInstall(entry.ticket, before: scroll.scrollOffset.y, placed: target, limit: scroll.maxScrollOffset, scale: 1, now: runtime.pageTime) }
-            setAnchoredOffset(scroll, target)
+            scroll.settleScroll(at: target)
             moved = true
         }
         return moved

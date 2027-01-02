@@ -37,7 +37,7 @@ struct LoomScrollIndex {
 #if LOOM_PORTABLE
 extension LoomView {
     public func firstScroll() -> Element? {
-        prepareScrollLookup(); return scrollIndex.first(in: runtime)
+        updateIfPending(); return scrollIndex.first(in: runtime)
     }
 
     public func heightOutside(_ scroll: any LoomScrollMetrics) -> CGFloat {
