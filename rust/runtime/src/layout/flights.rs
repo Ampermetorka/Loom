@@ -106,6 +106,10 @@ pub(crate) fn is_named(session: &Session<'_>, at: usize, id: &str) -> Result<boo
 }
 
 impl PageLayout {
+    pub(crate) fn holds_rows(&self) -> bool {
+        !self.flights.anchors.is_empty()
+    }
+
     pub fn holds_row(&self, scroll: u32) -> bool {
         let id = self.identity(scroll);
         self.flights.anchors.iter().any(|a| a.scroll == id)
@@ -148,7 +152,7 @@ impl PageLayout {
             let key = value.value(&session.document().constants, &mut storage)?;
             Some(HeldRow {scroll: id, key, storage, offset, place: None, once})
         } else { None };
-        self.flights.anchors.retain(|a| a.scroll != id);
+        self.release_row(scroll);
         if let Some(anchor) = next {
             self.cancel_scroll(scroll);
             self.flights.anchors.push(anchor);
@@ -215,7 +219,7 @@ impl PageLayout {
 
     pub fn glide(&mut self, scroll: u32, request: ScrollRequest) {
         let id = self.identity(scroll);
-        self.cancel_scroll(scroll);
+        self.stop_and_release(scroll);
         self.flights.pending.push(Pending { request, keyed: Some(id), previous_row: None, flash: false });
     }
 
@@ -240,7 +244,7 @@ impl PageLayout {
         let (from, end) = (position(tree, scroll), furthest(tree, scroll));
         let to = clamped(self.scroll_goal(scroll).unwrap_or(from) + step, end);
         if !glides {
-            self.cancel_scroll(scroll);
+            self.stop_and_release(scroll);
             return self.scroll_by(scroll, to - from);
         }
         let aim = if step == -f64::MAX {
@@ -253,6 +257,16 @@ impl PageLayout {
         let id = self.id(session, scroll);
         self.glide(scroll, ScrollRequest { id, aim, animated: true, duration: None });
         false
+    }
+
+    pub(crate) fn release_row(&mut self, scroll: u32) {
+        let id = self.identity(scroll);
+        self.flights.anchors.retain(|a| a.scroll != id);
+    }
+
+    pub(crate) fn stop_and_release(&mut self, scroll: u32) {
+        self.release_row(scroll);
+        self.cancel_scroll(scroll);
     }
 
     pub fn cancel_scroll(&mut self, scroll: u32) {

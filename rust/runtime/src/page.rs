@@ -1595,6 +1595,13 @@ impl<'doc> Page<'doc> {
         Ok(())
     }
 
+    pub fn release_row(&mut self, name: &str) {
+        if self.layout.holds_rows()
+            && let Some(scroll) = self.scroll_instance(Some(name)).and_then(|instance| self.layout.element(instance as usize)) {
+            self.layout.release_row(scroll);
+        }
+    }
+
     pub fn host_load_more(&mut self) -> Result<Vec<String>> {
         self.layout.track_more_requests(&self.session)?;
         Ok(self.layout.take_more_requests())
@@ -1720,7 +1727,7 @@ impl<'doc> Page<'doc> {
             self.layout.catch_keyed(scroll);
         } else {
             self.navigation.cancel(id);
-            self.layout.cancel_scroll(scroll);
+            self.layout.stop_and_release(scroll);
             if let Some(interaction) = &mut self.interaction { interaction.controls.stop_fling(id); }
         }
         Some(())
@@ -1806,11 +1813,13 @@ impl<'doc> Page<'doc> {
         };
         let answer = self.navigation.request(order, row);
         if !answer.ignore
-            && !answer.join
             && let Some(scroll) = self.layout.live(InstanceId(order.owner))
         {
-            self.layout.cancel_scroll(scroll);
-            if let Some(interaction) = &mut self.interaction { interaction.controls.stop_fling(InstanceId(order.owner)); }
+            self.layout.release_row(scroll);
+            if !answer.join {
+                self.layout.cancel_scroll(scroll);
+                if let Some(interaction) = &mut self.interaction { interaction.controls.stop_fling(InstanceId(order.owner)); }
+            }
         }
         answer
     }
@@ -6465,7 +6474,7 @@ impl<'doc> Page<'doc> {
                             .element(instance as usize)
                             .ok_or(Error::InvalidReference)?;
                         self.navigation.cancel(self.layout.identity(e));
-                        self.layout.cancel_scroll(e);
+                        self.layout.stop_and_release(e);
                         self.slides.stop(self.layout.identity(e));
                         changed = true;
                     }

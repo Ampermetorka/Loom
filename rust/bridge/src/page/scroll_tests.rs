@@ -1,6 +1,7 @@
 use super::{motion_tests::test_document, pointer_tests::{Host, Pointer, at}};
 use loom_runtime::{
-    controls::{Point, batch::{Input as Touch, PagerInput}, wheel::Phase},
+    controls::{Point, actions::Tap, batch::{Input as Touch, PagerInput, TimedInput}, wheel::Phase},
+    identity::InstanceId,
     layout::{box_model::Size, page::PageLayout, request::{Aim, ScrollRequest}, style::flag, tree::{Kind, Tree}},
     model::{Frame, SlotId, Trust},
     page::Scroll,
@@ -91,6 +92,11 @@ impl Pointer {
         let layout = self.page.snapshot().unwrap().layout;
         let (_, index, y) = layout.held_row_in_view(layout.element(scroll as usize).unwrap(), 0.).unwrap();
         (index, y)
+    }
+
+    fn identity(&self, name: &str) -> InstanceId {
+        let (layout, scroll) = (self.page.snapshot().unwrap().layout, self.named(name));
+        layout.identity(layout.element(scroll as usize).unwrap())
     }
 
     fn hold_at(&mut self, scroll: u32, key: i64, offset: f64) {
@@ -254,6 +260,157 @@ fn a_hold_on_one_scroll_view_leaves_the_other_free() {
     assert_eq!(holds(&view), [false, false]);
     view.hold_at(view.page.scroll_instance(None).unwrap(), 1, 50.);
     assert_eq!(holds(&view), [true, false]);
+}
+
+fn column() -> Pointer {
+    let mut view = Pointer::sized(r#"
+        state rows = []
+        ScrollView { List(spacing: 0) { for r in rows key r { Rect().frame(width: 200, height: 40).id("r" + str(r)) } }.padding(top: 10) }.fillWidth().fillHeight().id("list")
+    "#, 200., 200.);
+    view.write_rows(&[("rows", 1..31)]);
+    view.move_to("list", 210.);
+    view
+}
+
+#[test]
+fn a_held_row_stays_in_place_when_rows_above_it_go_and_rows_come_in_below() {
+    let mut view = column();
+    assert_eq!(view.drawn("r7").y, 40.);
+    view.hold_at(view.named("list"), 7, 60.);
+    for rows in [5..31, 5..61] {
+        view.write_rows(&[("rows", rows)]);
+        assert_eq!((view.offset("list").y, view.drawn("r7").y), (30., 60.));
+    }
+}
+
+#[test]
+fn a_held_row_that_cannot_reach_its_place_is_held_where_it_came_to_rest() {
+    for (key, end) in [(29, 1010.), (2, 0.)] {
+        let mut view = column();
+        view.hold_at(view.named("list"), key, 90.);
+        view.step(&[], &[]);
+        assert_eq!(view.offset("list").y, end);
+        if key == 2 {
+            assert_eq!(view.drawn("r2").y, 50.);
+            view.write_rows(&[("rows", -9..31)]);
+            assert_eq!((view.offset("list").y, view.drawn("r2").y), (400., 50.));
+        }
+    }
+}
+
+#[test]
+fn a_hold_on_a_row_that_is_not_there_moves_nothing() {
+    let mut view = column();
+    view.hold_at(view.named("list"), 31, 0.);
+    view.step(&[], &[]);
+    assert_eq!(view.offset("list").y, 210.);
+}
+
+#[test]
+fn a_held_row_is_looked_for_in_every_list_of_its_scroll_view_and_in_no_other() {
+    let source = r#"
+        HStack(alignment: .top, spacing: 0) {
+            ScrollView { List(spacing: 0) { for r in range(20) key r { Rect().frame(width: 60, height: 40) } } }.frame(width: 60, height: 200).id("other")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Rect().frame(width: 60, height: 30)
+                    List(spacing: 0) { for r in range(5) key r { Rect().frame(width: 60, height: 20) } }.padding(top: 8)
+                    ScrollView(.horizontal) { HList(spacing: 0) { for r in range(20, 25) key r { Rect().frame(width: 60, height: 20) } } }.frame(width: 60, height: 20)
+                    HList(spacing: 0) { for r in range(50, 52) key r { Rect().frame(width: 30, height: 20) } }.frame(width: 60, height: 20)
+                    ScrollView(.horizontal) { List(spacing: 0) { for r in range(30, 35) key r { Rect().frame(width: 60, height: 20) } } }.frame(width: 60, height: 100)
+                    List(spacing: 0) { for r in range(10, 20) key r { Rect().frame(width: 60, height: 40) } }.padding(top: 3)
+                }.padding(top: 7)
+            }.frame(width: 60, height: 200).id("own")
+            List(spacing: 0) { for r in range(40, 43) key r { Rect().frame(width: 60, height: 20) } }.frame(width: 60)
+        }
+    "#;
+    for (name, key, offset) in [("own", 3, 105.), ("other", 3, 120.), ("own", 12, 368.), ("own", 22, 9.), ("own", 41, 9.), ("own", 51, 9.)] {
+        let mut view = Pointer::sized(source, 200., 200.);
+        view.move_to(name, 9.);
+        view.hold_at(view.named(name), key, 0.);
+        view.step(&[], &[]);
+        assert_eq!(view.offset(name).y, offset, "{name} {key}");
+    }
+}
+
+fn growing() -> Pointer {
+    Pointer::sized(r#"
+        state first = 0
+        ScrollView { List(spacing: 0) { for row in range(first, 40) key row { Rect().frame(width: 50, height: 20) } } }.frame(height: 100).id("list")
+    "#, 100., 100.)
+}
+
+#[test]
+fn a_row_held_once_is_let_go_after_one_update() {
+    let mut view = growing();
+    let list = view.named("list");
+    view.page.hold_row(Some(list), Some(Input::Int(0)), 0., true).unwrap();
+    for (first, offset) in [(-3, 60.), (-6, 0.)] {
+        view.write(&[("first", Input::Int(first))]);
+        assert_eq!(view.offset("list").y, offset);
+        view.move_to("list", 0.);
+    }
+}
+
+fn jump_to_200(view: &mut Pointer, list: InstanceId) {
+    let curve = [0., 0., 1., 1.].map(Input::Double);
+    let jump = [Input::Double(200.), Input::Double(0.4), Input::Double(1.), Input::List(&curve), Input::Null];
+    assert_eq!(super::navigation::fly(1, &mut view.page, list, &jump), Some(vec![1]));
+}
+
+#[test]
+fn a_scroll_by_the_user_or_the_app_lets_the_held_row_go() {
+    type Way = fn(&mut Pointer, InstanceId);
+    let ways: [(&str, Way, [f64; 2]); 8] = [
+        ("nothing", |_, _| (), [80., 140.]),
+        ("wheel", |view, _| view.roll(at(10., 50.)), [280., 340.]),
+        ("wheel with new rows", |view, _| {
+            let rows = Event::Set(SlotId(view.slot("first") as u32), Input::Int(-3));
+            let event = Touch::Wheel { point: at(10., 50.), dx: 0., dy: -120., phase: Phase::Began, momentum: Phase::None, precise: true, modifiers: 0, inverted: false };
+            let time = view.surface.now;
+            view.page.step_inputs(&[rows], &[TimedInput { time, event }], view.surface, &mut Host, |_, _, _| Tap::default()).unwrap();
+        }, [260., 260.]),
+        ("step", |view, list| view.page.scroll_by_key(list, 120., false).unwrap(), [200., 260.]),
+        ("glide", |view, list| view.page.scroll_by_key(list, 120., true).unwrap(), [200., 260.]),
+        ("jump", jump_to_200, [200., 260.]),
+        ("the same jump twice", |view, list| {
+            jump_to_200(view, list);
+            view.hold_at(view.named("list"), 4, 0.);
+            jump_to_200(view, list);
+        }, [200., 260.]),
+        ("stop", |view, list| {
+            view.page.interrupt_scroll(list, false).unwrap();
+            view.move_to("list", 95.);
+        }, [95., 155.]),
+    ];
+    for (way, scroll, places) in ways {
+        let mut view = growing();
+        let list = view.named("list");
+        view.hold_at(list, 4, 0.);
+        view.step(&[], &[]);
+        assert_eq!(view.offset("list").y, 80., "{way}");
+        let id = view.identity("list");
+        scroll(&mut view, id);
+        for _ in 0..3 {
+            view.surface.now += 1.;
+            view.step(&[], &[]);
+        }
+        let moved = view.offset("list").y;
+        view.write(&[("first", Input::Int(-3))]);
+        assert_eq!([moved, view.offset("list").y], places, "{way}");
+    }
+}
+
+#[test]
+fn a_scroll_lets_go_only_of_the_row_its_own_list_holds() {
+    for (name, places) in [("a", [480., 400.]), ("b", [400., 480.])] {
+        let mut view = two_lists();
+        view.hold_at(view.named("a"), 1, 50.);
+        view.hold_at(view.named("b"), 101, 0.);
+        view.page.scroll_by_key(view.identity(name), 80., false).unwrap();
+        view.write_rows(&[("rowsA", -9..31), ("rowsB", 91..131)]);
+        assert_eq!(["a", "b"].map(|name| view.offset(name).y), places, "{name}");
+    }
 }
 
 #[test]

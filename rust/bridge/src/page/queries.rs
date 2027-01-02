@@ -3053,6 +3053,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             } else { (number(value)?, None) };
             let request = crate::scroll::request(name, kind, anchor, amount, animated, number(duration)?)?;
             if queues {
+                if matches!(request.aim, loom_runtime::layout::request::Aim::Offset(_)) { page.release_row(name); }
                 page.request_scroll_after(request, previous);
             } else {
                 let preview = page.scroll_moved_by(&request)?;
@@ -6851,6 +6852,33 @@ fn holding_a_key_keeps_the_same_row_in_the_window_across_insertions() {
     let target = rows.chunks_exact(49).find(|entry| i64::from_le_bytes(entry[9..17].try_into().unwrap()) == 30).unwrap();
     assert_eq!(f64::from_le_bytes(target[25..33].try_into().unwrap()), 4.);
     assert!(crate::free(id));
+}
+
+#[test]
+fn a_host_that_scrolls_a_list_to_an_offset_lets_its_held_row_go() {
+    use super::{Event, SlotId, Output};
+    for (target, places) in [(200., [200., 260.]), (0., [0., 0.])] {
+        let id = super::motion_tests::test_page(r#"state rows = []
+            ScrollView { List(spacing: 0) { for i in rows key i { Rect().frame(height: 20) } } }.id("list")"#);
+        let handle = find::<PageHandle>(id).unwrap();
+        let show = |items: std::ops::Range<i64>| {
+            let mut guard = handle.lock().unwrap();
+            let live = guard.as_mut().unwrap();
+            let values: Vec<_> = items.map(Input::Int).collect();
+            let surface = super::Surface { viewport: super::Size { width: 200., height: 100. }, ..live.surface };
+            super::perform(live, surface, &[Event::Set(SlotId(0), Input::List(&values))], &[], Output::Advance).unwrap();
+            let list = live.page.named_instance("list").unwrap();
+            let layout = live.page.snapshot().unwrap().layout;
+            (list, layout.layout.tree.offset(layout.element(list as usize).unwrap()).y)
+        };
+        let (list, _) = show(0..60);
+        super::state_tests::hold(id, Input::Int(list.into()), Some((4, 0., false)));
+        assert_eq!(show(0..60).1, 80.);
+        let scroll = [Input::Text("scrollEnqueue"), Input::Text("list"), Input::Int(2), Input::Text(""), Input::Double(target), Input::Bool(false), Input::Double(f64::NAN), Input::Bool(true)];
+        assert!(query(id, &scroll).is_some());
+        assert_eq!([show(0..60).1, show(-3..60).1], places);
+        assert!(crate::free(id));
+    }
 }
 
 #[test]
