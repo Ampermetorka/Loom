@@ -615,7 +615,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         let runtime = runtime
         let teardown = {
             runtime.delegate = nil
-            _ = runtime.endLazyRowResources { _ in }
+            runtime.endLazyRowResources()
         }
         if Thread.isMainThread { teardown() } else { DispatchQueue.main.async(execute: teardown) }
     }
@@ -626,16 +626,14 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     private func retireRemovedRows() -> Bool {
         let runtime = runtime
         guard runtime.hasPendingLazyRowRemovals else { return true }
-        var removed: [Element] = []
-        runtime.mergeLazyRowRemovals(into: &removed)
-        rowRetirement.retire(removed, from: runtime)
+        rowRetirement.retire(from: runtime)
         resumeRetiredRowUpdate()
         return self.runtime === runtime
     }
 
     private func retireRows(of retired: LoomRustSession) {
         isRetiringRuntime = true
-        _ = retired.endLazyRowResources { _ in }
+        retired.endLazyRowResources()
         isRetiringRuntime = false
     }
 
