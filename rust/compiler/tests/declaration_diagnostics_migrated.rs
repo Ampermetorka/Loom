@@ -156,6 +156,8 @@ fn a_rejected_name_is_reported_at_the_name() {
         ("enum Tab { all }\nenum Tab { all }\nText(\"\")", 2, 6, "duplicate type Tab"),
         ("component Row(title, title) { Text(title) }\nText(\"\")", 1, 22, "duplicate parameter title"),
         ("func sum(a, a) = a\nText(\"\")", 1, 13, "duplicate parameter a"),
+        ("on save(item, item) { }\nText(\"\")", 1, 15, "duplicate parameter item"),
+        ("exclusive on refresh(a, b, a) { }\nText(\"\")", 1, 28, "duplicate parameter a"),
         ("func same<T, T>(a: T) -> T = a\nText(\"\")", 1, 14, "invalid type parameter T"),
         ("on openingMeta { }\nText(\"\")", 1, 4, "on openingMeta is written by the compiler"),
         ("state shape = .box(size: 1, size: 2)\nText(\"\")", 1, 29, "duplicate argument size"),
