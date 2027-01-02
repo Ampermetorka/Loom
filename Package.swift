@@ -96,7 +96,7 @@ package.targets = [
                         "LiveResizeTests.swift", "NativeFollowTests.swift", "NativeScrollFollowTests.swift", "OffMainLayoutTests.swift",
                         "PagerTests.swift", "RendererTests.swift", "RippleTests.swift",
                         "RustFirstBounceTests.swift", "RustPageChangeTests.swift", "ScrollPathTests.swift", "ScrollTargetsTests.swift",
-                        "SearchTests.swift", "ShapingBatchTests.swift", "SharedTextBoxTests.swift", "SharedTypesetterTests.swift",
+                        "ShapingBatchTests.swift", "SharedTextBoxTests.swift", "SharedTypesetterTests.swift",
                         "SpoilerTests.swift", "SurfaceTests.swift", "ToggleLensTests.swift", "TokenFieldTests.swift", "WindowTransitionTests.swift"
                     ]),
 ]

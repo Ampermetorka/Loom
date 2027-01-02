@@ -5725,7 +5725,7 @@ impl<'doc> Page<'doc> {
     pub fn paste_target(&self) -> Result<Option<(&str, bool)>> {
         let Some(at) = self.focus() else { return Ok(None) };
         let node = self.session.instances().get(at as usize).ok_or(Error::InvalidReference)?;
-        if !matches!(Kind::from_code(node.kind), Some(Kind::TextField | Kind::SearchField)) {
+        if !matches!(Kind::from_code(node.kind), Some(Kind::TextField | Kind::SearchField | Kind::TokenField)) {
             return Ok(None);
         }
         let Some(id) = crate::controls::focus::field_id(&self.session, at)? else { return Ok(None) };
