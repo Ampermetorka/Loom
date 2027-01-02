@@ -89,8 +89,8 @@ package.targets = [
                     exclude: [
                         "AccessibilityGroupRefreshTests.swift", "AnimateNextFlushTests.swift", "AnimatedScrollUpdateTests.swift", "AppKitTrackpadPipelineTests.swift",
                         "ChatBubbleSliceMaskTests.swift", "ChatHistoryArrivalSlideTests.swift", "ChatSelectionRenderTests.swift", "CoreTextBackendTests.swift",
-                        "DirectPageAddonLimitsTests.swift", "FlightTests.swift", "HostTextActionTests.swift", "HostTextRichTests.swift", "HostTextTests.swift",
-                        "HostedAccessibilityChildrenTests.swift", "HostedPlaybackTests.swift", "HostedRowMotionTests.swift", "InlineEmojiTests.swift", "InteractionTests.swift",
+                        "FlightTests.swift", "HostTextActionTests.swift", "HostTextRichTests.swift", "HostTextTests.swift",
+                        "HostedPlaybackTests.swift", "HostedRowMotionTests.swift", "InlineEmojiTests.swift", "InteractionTests.swift",
                         "InterfaceScaleTests.swift", "KeyRoutingTests.swift", "LayerScrollTests.swift", "LazyRowResourceTests.swift", "ListMoveAnimationTests.swift",
                         "ListStabilityDebugTests.swift", "ListStabilityFuzzTests.swift", "ListStabilityHarness.swift", "ListStabilityRegressionTests.swift",
                         "LiveResizeTests.swift", "NativeFollowTests.swift", "NativeScrollFollowTests.swift", "NavigationResumeTests.swift", "OffMainLayoutTests.swift",
