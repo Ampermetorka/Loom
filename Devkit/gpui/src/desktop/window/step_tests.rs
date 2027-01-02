@@ -6682,7 +6682,7 @@ fn an_elastic_edge_bounce_runs_in_rust_and_drops_redundant_hosted_wake() {
         let view = loom_bridge::View {
             size: [120., 90.], scale: 1., now, is_dark: false, is_right_to_left: false, is_fixture: false,
             is_capturing: false, is_active: true, is_key: true, reduces_transparency: false, blurs: false,
-            is_spoken: false, reduces_motion: false,
+            is_spoken: false, reduces_motion: false, forbids_selection: false,
         };
         assert!(view.with(|settings| {
             loom_bridge::input_page(id, &[

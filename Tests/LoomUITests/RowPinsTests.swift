@@ -171,7 +171,7 @@ final class RowPinsTests: LoomUITestCase {
             XCTAssertEqual((slide?.fromValue as? NSValue)?.pointValue.y, 25)
         }
         let added = try XCTUnwrap(list.realizedRowElement(key: 40, forMotion: true))
-        let shown = try XCTUnwrap(page.layers(of: [added])(added).drawn)
+        let shown = try XCTUnwrap(page.layers(of: added)?.drawn)
         XCTAssertFalse(shown.isEmpty)
         XCTAssertTrue(shown.allSatisfy { $0.animation(forKey: LoomRowMotion.fadeKey) != nil })
         XCTAssertEqual(top(header), 25)
