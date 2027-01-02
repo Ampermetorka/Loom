@@ -242,19 +242,36 @@ struct PlanOutput {
     alpha: f32,
     fades_incoming: bool,
     parks_first: bool,
+    covers: bool,
 }
 
 fn plan(stack: u64, screen: u64, input: ChangeInput) -> PlanOutput {
+    let stage = StageGeometry::from(input.stage);
+    let section = given(input.section);
+    let shift = given(input.shift);
+    if stack == 0 {
+        let swipe = SwipeBackPlan::new(stage, input.incoming.into(), input.outgoing.into(), shift);
+        let duration = section.unwrap_or_else(|| stage.scaled(input.base));
+        return PlanOutput {
+            incoming_to: swipe.active_rest_x,
+            outgoing_to: swipe.previous_rest_x(),
+            duration,
+            fade_duration: duration / 2.,
+            alpha: 1.,
+            covers: swipe.covers_previous,
+            ..Default::default()
+        };
+    }
     let finger = given(input.finger);
     let plan = Plan::new(
-        input.stage.into(),
+        stage,
         Change {
             push: input.push,
             interactive: finger.is_some(),
             attached: input.attached,
             base: input.base,
-            section: given(input.section),
-            shift: given(input.shift),
+            section,
+            shift,
             from: input.from,
             finger,
         },
@@ -274,6 +291,7 @@ fn plan(stack: u64, screen: u64, input: ChangeInput) -> PlanOutput {
         alpha: plan.alpha,
         fades_incoming: plan.fades_incoming,
         parks_first: plan.parks_first,
+        covers: false,
     }
 }
 
@@ -422,6 +440,26 @@ mod tests {
         check(Command::Keep(0), &[], &[1]);
         check(Command::Push(2, 1, Push { primary: true, ..Push::default() }), &[1, 2], &[]);
         assert!(crate::free(stack));
+    }
+
+    #[test]
+    fn cancelling_a_swipe_settles_both_pages_without_starting_a_turn() {
+        let settle = |keep, section, shift| loom_stack_plan(0, 0, ChangeInput {
+            stage: StageInput { width: 800., exit_x: 800., leading: 240., trailing: 0., depth: 3. },
+            incoming: PageInput { keep, inset: 4., full: false },
+            outgoing: PageInput { keep: 0., inset: 2., full: false },
+            base: 0.4, section, shift, from: 0., finger: f64::NAN, push: false, attached: true,
+        });
+        let normal = settle(0., f64::NAN, f64::NAN);
+        assert_eq!((normal.turn, normal.incoming_to, normal.outgoing_to), (0, 4., -185.));
+        assert_eq!((normal.duration, normal.fade_duration, normal.alpha), (0.52, 0.26, 1.));
+        assert!(normal.covers);
+        let section = settle(800., 0.25, 60.);
+        assert_eq!((section.duration, section.fade_duration, section.outgoing_to), (0.25, 0.125, -58.));
+        assert!(section.covers);
+        let pinned = settle(200., 0., 60.);
+        assert_eq!((pinned.duration, pinned.incoming_to, pinned.outgoing_to), (0., 204., 2.));
+        assert!(!pinned.covers);
     }
 
     #[test]
