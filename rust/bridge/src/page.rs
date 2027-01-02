@@ -255,6 +255,15 @@ impl LivePage {
         (moving || animating || self.media.playback.held(), due.min(rest))
     }
 
+    fn with_pins_wait(&self, (moving, due): (bool, f64), turns: bool) -> (bool, f64) {
+        let (animating, rest) = self.pins.as_deref().map_or((false, f64::INFINITY), pins::Pins::schedule);
+        if turns {
+            (moving || animating, due.min(rest).min(self.media.playback.release_at()))
+        } else {
+            (moving || animating || self.media.playback.held(), due.min(rest))
+        }
+    }
+
     #[inline(never)]
     fn boxed(mut page: Box<Page<'static>>, surface: Surface, metrics: Measurements, library: std::sync::Arc<library::Library>) -> Box<Self> {
         let code = code::editor(page.session());
@@ -2973,8 +2982,21 @@ pub fn page_wait(id: u64, host_time: f64, turns: bool) -> Option<f64> {
     if live.page.effect_needs_turn(crate::reels::effect_needs_turn) {
         return Some(0.);
     }
-    let (moving, due) = live.with_pins(live.page.schedule_without(turns));
-    Some(if moving || crate::split::moves(live.split) { 0. } else { (due + clock - host_time).max(0.) })
+    let (moving, due) = live.with_pins_wait(live.page.schedule_without(turns), turns);
+    let nav = live.screen_stack.as_ref().is_some_and(|nav| nav.turning());
+    Some(if moving || nav || crate::split::moves(live.split) { 0. } else { (due + clock - host_time).max(0.) })
+}
+
+pub fn settling_edge(id: u64) -> Option<(f64, f64, loom_motion::GlidePlan, f64, bool)> {
+    let handle = find::<PageHandle>(id)?;
+    let guard = handle.try_lock().ok()?;
+    let live = guard.as_ref()?;
+    let (offset, limit, plan, now, sole) = live.page.settling_edge()?;
+    let animating = live.pins.as_deref().is_some_and(|pins| pins.schedule().0)
+        || live.screen_stack.as_ref().is_some_and(|nav| nav.turning())
+        || crate::split::moves(live.split)
+        || live.page.effect_needs_turn(crate::reels::effect_needs_turn);
+    Some((offset, limit, plan, now, sole && !animating))
 }
 
 #[cfg(test)]

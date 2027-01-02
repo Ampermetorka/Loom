@@ -177,6 +177,8 @@ impl PlaybackPace {
 
     pub fn release(&self) -> Option<f64> { self.held.then(|| (self.release - self.now).max(0.)) }
 
+    pub fn release_at(&self) -> f64 { if self.held { self.release } else { f64::INFINITY } }
+
     pub(super) fn moved(&mut self, layout: &PageLayout) -> bool {
         if self.scrolls.is_empty() { return false }
         let shown = layout.scroll_elements().iter().map(|&at| layout.layout.tree.offset(at)).map(|p| p.x + p.y).sum();
@@ -1568,6 +1570,20 @@ fn playback_first_picture_after_controls() {
     assert_eq!(super::page_wait(page.id, 1.15, false), Some(0.));
     assert!(playback_pass(&mut page, 1.211, 0.).is_empty());
     assert!(super::page_wait(page.id, 1.211, false).unwrap() > 0.);
+}
+
+#[test]
+fn playback_turning_page_wait_uses_release_time() {
+    let mut page = super::stage::Stage::open(r#"state name = "control"
+        ScrollView { VStack(spacing: 0) { Media(name).frame(width: 100, height: 600) } }.scrollIndicators(false)"#);
+    playback_pass(&mut page, 1., 0.);
+    playback_pass(&mut page, 1.04, 100.);
+    page.set("name", Input::Text("frames:first:loop"));
+    assert_eq!(playback_pass(&mut page, 1.06, 40.), [0]);
+    assert_eq!(playback_pass(&mut page, 1.15, 0.), [0]);
+    assert_eq!(super::page_wait(page.id, 1.15, false), Some(0.));
+    let turning = super::page_wait(page.id, 1.15, true).unwrap();
+    assert!(turning > 0.05 && turning < 0.07, "{turning}");
 }
 
 #[test]

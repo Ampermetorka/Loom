@@ -1997,6 +1997,7 @@ impl<'doc> Page<'doc> {
             self.tips().and_then(|tips| tips.next_due()),
             self.layout.row_drag.as_ref().and_then(|drag| drag.due()),
             self.interaction.as_ref().and_then(|i| i.controls.step_wake(self.surface.now)).map(|wait| self.surface.now + wait),
+            self.interaction.as_ref().and_then(|i| i.controls.edge_due()),
             self.interaction.as_ref().and_then(|i| i.controls.bar_page_due()),
             self.interaction.as_ref().and_then(|i| i.typing.as_ref()?.drag.scrolls_at()),
             self.interaction.as_ref().and_then(|i| i.drops.due()),
@@ -2007,6 +2008,49 @@ impl<'doc> Page<'doc> {
         .into_iter()
         .flatten()
         .reduce(f64::min)
+    }
+
+    pub fn settling_edge(&self) -> Option<(f64, f64, loom_motion::GlidePlan, f64, bool)> {
+        let interaction = self.interaction.as_ref()?;
+        let (instance, plan) = interaction.controls.settling_bounce()?;
+        if !(plan.finish() > self.surface.now) {
+            return None;
+        }
+        let target = interaction.view.targets().get(instance as usize)?;
+        if target.on_scroll.is_some() || target.scroll_policy.pager {
+            return None;
+        }
+        let e = self.layout.element(instance as usize)?;
+        let tree = &self.layout.layout.tree;
+        if tree.n(e).kind != crate::layout::tree::Kind::Scroll || tree.is_pager(e) {
+            return None;
+        }
+        let offset = tree.offset(e).y;
+        let limit = tree.max_offset(e);
+        if !(plan.rest() <= 0.5 || (plan.rest() - limit).abs() <= 0.5) {
+            return None;
+        }
+        let scene = self.display.drawing();
+        let wake = scene.and_then(|s| s.wake);
+        let other_immediate = self.layout.charts.waits()
+            || self.effects.moves(self.surface.renders_frames)
+            || self.layout.content_moving()
+            || self.slides.moving()
+            || self.layout.is_moving()
+            || self.navigation.is_moving()
+            || self.layout.awaits_rows()
+            || self.layout.needs_flight_frames()
+            || scene.and_then(|s| s.next_wake()).is_none() && self.layout.needs_entrance_frames()
+            || self.layout.asks_for_more()
+            || self.layout.answers.is_due
+            || self.layout.signs.is_due()
+            || self.layout.row_drag.as_ref().is_some_and(|drag| drag.moves(self.surface.now))
+            || interaction.controls.non_edge_steps_move(self.surface.now)
+            || interaction.edit_menus.moves()
+            || self.session.scene_moving()
+            || scene.is_some_and(|s| s.host_physics_moving())
+            || wake.is_some_and(|delay| delay <= 0.);
+        Some((offset, limit, plan, self.surface.now, !other_immediate))
     }
 
     fn schedule(&self, turns: bool) -> (bool, bool, f64) {

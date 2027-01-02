@@ -54,6 +54,8 @@ struct Pending {
     paste: bool,
     paste_selection: bool,
     wake: Option<f64>,
+    hosted_wake: Option<f64>,
+    rust_placed: bool,
     pace: Option<f64>,
     pace_wait: bool,
     link: Option<f64>,
@@ -429,7 +431,11 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
         DUE.set(None);
         access::begin(window, time);
         frame::begin(window);
-        PENDING.with_borrow_mut(|p| p.drawing = true);
+        PENDING.with_borrow_mut(|p| {
+            p.drawing = true;
+            p.hosted_wake = None;
+            p.rust_placed = false;
+        });
         hooks(|hooks| {
             #[cfg(feature = "desktop")]
             let pure_scroll = scroll_only && !PENDING.with_borrow(|p| p.feedback || p.updates && !p.scroll_only);
@@ -460,7 +466,14 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
             frame_log::swift(retry);
             collecting_rows(rows, || (hooks.frame)(w, h, window.scale_factor(), time));
         });
-        PENDING.with_borrow_mut(|p| p.drawing = false);
+        let fallback_wake = PENDING.with_borrow_mut(|p| {
+            p.drawing = false;
+            let wake = p.hosted_wake.take();
+            (!std::mem::take(&mut p.rust_placed)).then_some(wake).flatten()
+        });
+        if let Some(wait) = fallback_wake {
+            loom_host_wake(wait);
+        }
         media::read_asked();
         if !retry { stage::sweep(cx, window); }
     }
@@ -489,6 +502,20 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
     if drawn && !scene.handing_over()
         && (held && !contact::resume(&mut scene) || !contact::flight::attach(&mut scene, staged_at(), airborne)) {
         return stage_attempt(bounds, window, cx, Some(staged_at()), true);
+    }
+    #[cfg(feature = "desktop")]
+    if drawn && !scene.handing_over()
+        && let Some((bounced, sole)) = contact::flight::attach_bounce(&mut scene, staged_at())
+        && sole
+        && scene.page_handles().into_iter().filter(|&id| id != bounced).all(|id| {
+            loom_bridge::page_wait(id, staged_at(), true).is_none_or(|wait| wait > SOON)
+        })
+    {
+        PENDING.with_borrow_mut(|p| {
+            if p.wake.is_some_and(|wait| wait <= SOON) {
+                p.wake = None;
+            }
+        });
     }
     if is_first && drawn { scene.keep_overlays(window.scale_factor(), false); }
     drawn.then_some((scene, source))
@@ -779,6 +806,7 @@ fn show_rust_page(
         return LoomHostPagePlacement { success: false, guarded: true, played: false, menu: false };
     };
     let placement = LoomHostPagePlacement { success: true, guarded, played: false, menu: loom_bridge::shows_edit_menu(handle) };
+    PENDING.with_borrow_mut(|p| p.rust_placed = true);
     note_rust_page_shield(guarded);
     if pace.is_some() { frame_log::source(84); }
     if wait.is_finite() { frame_log::source(85); }
@@ -3087,7 +3115,9 @@ pub(super) fn run(title: String, [width, height]: [f32; 2], place_file: Option<(
                             }
                             if signalled {
                                 frame_log::count(frame_log::Work::Signal);
-                                settle(window, cx);
+                                if !(NEXT.with_borrow(Option::is_some) && window.is_visible() && contact::flight::FLIGHT.get().is_none()) {
+                                    settle(window, cx);
+                                }
                             } else if surface::request_redraw() {
                                 frame_log::count(frame_log::Work::Picture);
                                 frame_log::asked(Why::Picture);
@@ -3623,6 +3653,10 @@ pub fn wake_from_host(seconds: f64, reason: u32) {
     }
     if reason == 102 && seconds <= SOON && contact::gather_without_cancel() { return; }
     if reason == 103 && seconds <= SOON && contact::defer_until_refill() { return; }
+    if reason == 103 && seconds.is_finite() && PENDING.with_borrow(|p| p.drawing) {
+        PENDING.with_borrow_mut(|p| p.hosted_wake = Some(p.hosted_wake.map_or(seconds, |w| w.min(seconds)).max(0.)));
+        return;
+    }
     loom_host_wake(seconds);
 }
 

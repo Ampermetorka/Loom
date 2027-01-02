@@ -40,6 +40,13 @@ pub(super) struct Strip {
 }
 
 impl super::Stage {
+    pub(super) fn begin_strip_edge(&mut self, top: f64, bottom: f64, at_start: bool, at_end: bool) -> Option<Strip> {
+        let viewport = *self.clips.last()?;
+        let top = if at_start { top.min(f64::from(f32::from(viewport.top()))) } else { top };
+        let bottom = if at_end { bottom.max(f64::from(f32::from(viewport.bottom()))) } else { bottom };
+        self.begin_strip(top, bottom)
+    }
+
     pub(super) fn begin_strip(&mut self, top: f64, bottom: f64) -> Option<Strip> {
         let viewport = *self.clips.last()?;
         let above = f64::from(f32::from(viewport.top())) - top;
@@ -304,6 +311,36 @@ impl Scene {
     pub(in crate::desktop) fn indicator_offset(&self) -> Option<f64> {
         if let Some(scroll) = &self.scroll { return Some(scroll.sample.position); }
         self.indicator()?.scroll_offset()
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(in crate::desktop) fn page_handles(&self) -> Vec<u64> {
+        let Some(frame) = &self.frame else { return Vec::new() };
+        let mut handles = Vec::new();
+        for page in &frame.pages {
+            if !handles.contains(&page.handle) { handles.push(page.handle); }
+            for &(_, _, child, _) in &page.children {
+                if !handles.contains(&child) { handles.push(child); }
+            }
+        }
+        handles
+    }
+
+    pub(in crate::desktop) fn bounce_strip(&self, generation: u64, offset: f64, limit: f64, motion: Motion) -> Option<(Point<Pixels>, ScrollBand)> {
+        let frame = self.frame.as_ref()?;
+        let list = frame.lists.iter().rev().find(|list| {
+            (list.scroll[0] - offset).abs() <= 1. && (list.scroll[1] - limit).abs() <= 1.
+        })?;
+        let at = list.viewport.center();
+        let origin = list.scroll[0];
+        let end = self.indicator().filter(|bar| bar.items.start == list.items.end)
+            .map_or(list.items.end, |bar| bar.items.start);
+        let mut band = self.rows(at, generation, end, origin, |_| Some(motion))?;
+        let span = f64::from(f32::from(band.viewport.size.height)).max(1.);
+        let start = if *band.prepared.start() <= 0.5 { -span } else { *band.prepared.start() };
+        let finish = if *band.prepared.end() >= limit - 0.5 { limit + span } else { *band.prepared.end() };
+        band.prepared = start..=finish;
+        band.prepared.contains(&band.motion.target()).then_some((at, band))
     }
 
     pub(in crate::desktop) fn strip(&self, at: Point<Pixels>, generation: u64, launch: impl FnOnce(f64) -> Option<Motion>) -> Option<ScrollBand> {
@@ -659,8 +696,11 @@ impl Scene {
                 }
                 let band = &scroll.band;
                 let mut extent = viewport;
-                let above = px((band.origin - *band.prepared.start()).ceil() as f32 + 1.);
-                let below = px((*band.prepared.end() - band.origin).ceil() as f32 + 1.);
+                let (above, below) = if let Some(strip) = strip {
+                    (px(strip.above.ceil() as f32 + 1.), px(strip.below.ceil() as f32 + 1.))
+                } else {
+                    (px((band.origin - *band.prepared.start()).ceil() as f32 + 1.), px((*band.prepared.end() - band.origin).ceil() as f32 + 1.))
+                };
                 extent.origin.y -= above;
                 extent.size.height += above + below;
                 if window.paint_scroll_band(viewport, extent, by.y, |window| {
