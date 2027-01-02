@@ -144,6 +144,10 @@ impl Hands {
     pub(super) fn editor(&self) -> Option<Editor> {
         self.editor.get()
     }
+
+    fn look_anew(&self) {
+        self.looked.set(Some([u64::MAX; 2]));
+    }
 }
 
 pub(super) fn flags(modifiers: u32) -> i64 {
@@ -385,7 +389,7 @@ impl Page {
         self.check_hold();
         let stamp = self.read(|page| [page.session.revision(), page.session.evaluations()]);
         let is_stirred = hands.looked.replace(stamp).is_some_and(|looked| Some(looked) != stamp) || is_turning || self.deadline() <= self.0.view.get().now;
-        if let Some(at) = hands.pointer.get() {
+        if let Some(at) = hands.pointer.get().filter(|_| !self.0.holder.borrow().presses_inner()) {
             let [x, y] = point(at);
             let look = self.ask(&[Input::Text("pointer"), x, y, Input::Bool(false)]).unwrap_or_default();
             let is_due = if hands.is_pressed.get() { HOVERED_VIEW_LEFT } else { HOVER_CHANGED };
@@ -482,7 +486,8 @@ impl Page {
             page.move_clock(now);
             gave_own |= offer.page == self.0.id;
             let places = loom_bridge::scroll_places(page.0.id, offer.at);
-            if give(&page, [offer.at.x, offer.at.y]) | (loom_bridge::scroll_places(page.0.id, offer.at) != places) {
+            let is_swept_over = roll == Roll::Notch && offer.page != self.0.id && self.0.hands.is_swept.get() && page.0.hands.sweeps.get();
+            if give(&page, [offer.at.x, offer.at.y]) | (loom_bridge::scroll_places(page.0.id, offer.at) != places) || is_swept_over {
                 self.0.holder.borrow_mut().took(offer.page);
                 is_consumed = true;
                 if roll != Roll::Lift {
@@ -490,7 +495,7 @@ impl Page {
                 }
             }
         }
-        if self.0.hands.pointer.get().is_some() || self.0.holder.borrow().under().is_some() {
+        if matches!(roll, Roll::Notch | Roll::Finger) || self.0.hands.pointer.get().is_some() || self.0.holder.borrow().under().is_some() {
             let steps = self.0.holder.borrow_mut().rolled(gave_own, |slot, at| self.held_at(slot, at));
             self.give_steps(steps, 0, modifiers);
         }
@@ -593,6 +598,7 @@ impl Page {
 
     fn held_pointer(&self, pointer: Pointer, at: [f64; 2], clicks: u32, modifiers: u32) -> bool {
         let [x, y] = at;
+        let hands = &self.0.hands;
         let steps = self.0.holder.borrow_mut().pointer(pointer, Point { x, y }, |slot, at| self.held_at(slot, at));
         let keys_to = self.0.holder.borrow().keys_to();
         if let Some(took) = keys_to {
@@ -606,6 +612,9 @@ impl Page {
             }
         }
         let is_used = self.give_steps(steps, clicks, modifiers);
+        if pointer == Pointer::Release {
+            hands.look_anew();
+        }
         if matches!(pointer, Pointer::Press | Pointer::RightPress) {
             self.with(|page| page.dismiss_tooltips());
         }
@@ -665,6 +674,9 @@ impl Page {
                 }
             };
             let Some(at) = at else { continue };
+            if !is_own && kind == 1 && page.0.hands.pointer.get().is_none() {
+                page.pointer(0, at, 0, 0, modifiers);
+            }
             if is_own {
                 page.own_pointer(kind, at, button, clicks, modifiers);
             } else {
@@ -739,6 +751,7 @@ impl Page {
             (2, 0) if hands.is_pressed.replace(false) => {
                 let released = [Input::Int(control::RELEASE), x, y, Input::Null, Input::Bool(false), Input::Int(clicks.into())];
                 self.give(at, flags(modifiers), None, &[Input::List(&released), Input::List(&drag(control::DRAG_END, at, modifiers))]);
+                hands.look_anew();
                 self.publish();
                 self.offer_selection(hands.before_press.take(), clicks > 1 || is_shifted);
             }

@@ -1195,6 +1195,7 @@ fn a_page_gives_its_pointer_to_the_inner_page_under_it() {
 
 mod gestures;
 mod hosted_page;
+mod inner_hover;
 mod wheel_in_rows;
 
 const TYPES: &str = r#"

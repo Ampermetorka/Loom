@@ -193,3 +193,60 @@ fn a_silent_window_ends_the_scroll_of_the_page_inside_when_the_pointer_moves() {
     ]);
     assert_eq!(heard, ["child window scroll began false", "child window scroll ended false", "child window scroll began false"]);
 }
+
+const PAGER: &str = "state shown = 0\nPager(selection: $shown) { Rect(); Rect() }.fillWidth().fillHeight()";
+
+fn swipe(page: &Page, x: f32, y: f32, dx: f32, touch_phase: TouchPhase) {
+    page.input(PlatformInput::Scroll(ScrollEvent { position: at(x, y), delta: ScrollDelta::Pixels(at(dx, 0.)), touch_phase, ..Default::default() }));
+}
+
+fn notch(page: &Page, y: f64, dy: f64) {
+    page.scroll([100., y], [0., dy], false, 0);
+}
+
+#[test]
+fn a_notch_during_a_page_swipe_in_a_row_does_not_rise() {
+    rows(PAGER, &[
+        &|page, _| swipe(page, 100., 100., 0., TouchPhase::Started),
+        &|page, _| swipe(page, 100., 100., -30., TouchPhase::Moved),
+        &|page, _| notch(page, 100., -20.),
+        &|page, _| assert_eq!(place(page, 100., 100.)[1], 0.),
+    ]);
+}
+
+#[test]
+fn a_pager_in_a_row_keeps_its_gesture_until_the_fingers_lift() {
+    rows(PAGER, &[
+        &|page, _| swipe(page, 100., 100., 0., TouchPhase::Started),
+        &|page, _| swipe(page, 100., 100., -30., TouchPhase::Moved),
+        &|page, _| scroll(page, 100., 100., 0., -20.),
+        &|page, _| {
+            assert_eq!(place(page, 100., 100.)[1], 0.);
+            lift(page, 100., 100.);
+        },
+        &|_, _| (),
+        &|_, _| (),
+        &|page, _| scroll(page, 100., 100., 0., -20.),
+        &|page, _| assert_eq!(place(page, 100., 100.)[1], 20.),
+    ]);
+}
+
+#[test]
+fn a_pager_settles_when_the_fingers_lift() {
+    let source = "state page = 0\nPager(selection: $page) { Rect(); Rect(); Rect() }.frame(width: 200, height: 200).onChange { emit(\"page\", newValue) }";
+    for (dx, expected) in [(-30., &["page 1"][..]), (-3., &[][..]), (30., &[][..])] {
+        let (events, _) = film(source, [200., 200.], |index, page| {
+            page.wait(if index < 7 { 0.01 } else { 1. });
+            match index {
+                1 => swipe(page, 100., 100., 0., TouchPhase::Started),
+                2..5 => swipe(page, 100., 100., dx / 3., TouchPhase::Moved),
+                5 => lift(page, 100., 100.),
+                6 => _ = page.glide([100., 100.], [f64::from(dx), 0.]),
+                0 | 7..10 => {}
+                _ => return false,
+            }
+            true
+        });
+        assert_eq!(words(events), expected, "{dx}");
+    }
+}

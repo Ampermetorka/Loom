@@ -13,7 +13,7 @@ mod steps;
 pub(super) mod tests;
 
 use super::{text::private, field, media::named_pictures::set_own, pinch, stage, window};
-use loom_bridge::{CallKind, Held, Holder, Opening, PageCall, Point, Slot, View, commands::{self, typing}, Sign, Theme};
+use loom_bridge::{CallKind, Held, Holder, Opening, PageCall, Point, Pointer, Slot, Step, View, commands::{self, typing}, Sign, Theme};
 pub use super::place::LoomWindowPlace as Place;
 pub use loom_bridge::{open_sounds, Environment, FunctionKind, Input, NamedBinding, Snapshot, Trust};
 pub use loom_render::text::{NamedPicture, PictureSource, TextStyles};
@@ -351,6 +351,11 @@ impl Page {
         Some(Held { passes_through, ..held })
     }
 
+    fn rests_at(&self, step: &Step) -> bool {
+        let at = step.at.map(|at| [at.x, at.y]);
+        self.held(step.page).is_some_and(|page| page.0.hands.pointer.get() == at)
+    }
+
     fn takes_within(&self, at: Point) -> bool {
         !self.0.inner.borrow().is_empty() && self.0.holder.borrow().takes(at, |slot, at| self.held_at(slot, at))
     }
@@ -419,7 +424,11 @@ impl Page {
             let name = if self.0.is_inner { format!("\u{1f}{}:{}", self.0.id, slot.name) } else { slot.name.clone() };
             shown.push((name, page));
         }
-        let steps = self.0.holder.borrow_mut().settle(|slot, at| self.held_at(slot, at));
+        let under = self.0.holder.borrow().under();
+        let mut steps = self.0.holder.borrow_mut().settle(|slot, at| self.held_at(slot, at));
+        let stays = under == self.0.holder.borrow().under();
+        let is_covered = self.has_popup() || self.shows_menu();
+        steps.retain(|step| step.pointer != Pointer::Move { held: false } || !is_covered && !(stays && self.rests_at(step)));
         self.give_steps(steps, 0, 0);
         let mut told = Vec::new();
         self.leave_lost_drag(&mut told);
