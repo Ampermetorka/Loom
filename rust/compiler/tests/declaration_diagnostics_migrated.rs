@@ -266,3 +266,19 @@ fn one_name_for_the_item_and_index_of_a_loop_is_a_warning_at_the_second_name() {
         assert!(warnings(&source).is_empty(), "{source}");
     }
 }
+
+#[test]
+fn a_ternary_with_nil_or_optional_list_coalesces_into_a_typed_list() {
+    let source = |expr: &str| {
+        format!(
+            "state flag: bool = true\nstate maybe: [int]? = nil\nstate items: [int] = []\nButton(\"x\") {{\n    items = {expr}\n}}"
+        )
+    };
+    compiled(&source("(flag ? [1, 2] : nil) ?? [3]")).unwrap();
+    compiled(&source("(flag ? nil : [1, 2]) ?? [3]")).unwrap();
+    compiled(&source("(flag ? maybe : [1, 2]) ?? [3]")).unwrap();
+    compiled(&source("(flag ? (flag ? [1] : nil) : nil) ?? [2]")).unwrap();
+    assert_eq!(diagnostic(&source("(flag ? [\"bad\"] : nil) ?? [3]")).message, "expected int, got string");
+    assert_eq!(diagnostic(&source("(flag ? [1, 2] : \"bad\") ?? [3]")).message, "expected [int], got string");
+    assert_eq!(diagnostic(&source("(flag ? [1, 2] : nil) ?? [\"bad\"]")).message, "expected int, got string");
+}
