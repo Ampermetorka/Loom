@@ -192,9 +192,7 @@ public final class LoomMenuPresenter {
     }
 
     public func show(event: LoomInputEvent, from view: LoomHost) {
-        #if LOOM_PORTABLE
         LoomPlatformView.releaseActivePointerLock()
-        #endif
         guard !entries.isEmpty, let window = event.eventWindow ?? view.owningWindow, let screen = window.menuScreen ?? .main else { return }
         LoomMenuWindow.finishDismissals(over: window)
         if appearMode == .click, let press = LoomOpeningPress.current(in: window, event: event) {
