@@ -1685,7 +1685,7 @@ final class RustPageChangeTests: XCTestCase {
     }
 
     func testRenderedRowFramesFollowTheRustViewport() throws {
-        let source = #"ScrollView { List(spacing: 0) { for i in range(100) key i { Rect().fillWidth().frame(height: 30).id("r\(i)") }.rowHeight(30) } }"#
+        let source = #"ScrollView { List(spacing: 0) { for i in range(100) key i { Rect().fillWidth().frame(height: 30).id("r\(i)") }.rowHeight(30) } }.id("rows")"#
         let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 200, height: 120))
         let scroll = try XCTUnwrap(view.firstScroll())
         for (theme, index) in [(LoomTheme.light, 0), (.dark, 12)] {
@@ -1694,7 +1694,7 @@ final class RustPageChangeTests: XCTestCase {
             scrollAndFlush(view, scroll, to: CGFloat(index * 30))
         let layout = try XCTUnwrap(view.rowLayout(in: scroll.style.id))
             XCTAssertEqual(layout.count, 100)
-            XCTAssertEqual(layout.index(of: .int(index)), index)
+            XCTAssertEqual(layout.displayedKeys.first { $0.value == .int(index) }?.key, index)
             XCTAssertEqual(layout.rowOffsets[index], CGFloat(index * 30))
             let row = try XCTUnwrap(view.renderedRows().first { $0.key == .int(index) })
             XCTAssertEqual(row.rect, view.pageRect(id: "r\(index)"))

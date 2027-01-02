@@ -227,32 +227,14 @@ public struct LoomRenderedRow {
 }
 
 public struct LoomListLayout {
-    #if LOOM_PORTABLE
-    fileprivate let view: LoomView?, list: Element?, pins: LoomPinRows?
-    #else
-    fileprivate let list: Element?, pins: LoomPinRows?
-    #endif
-    public var originY: CGFloat { pins?.origin ?? list?.listPlace?.top ?? 0 }
-    public var rowOffsets: [CGFloat] { pins?.offsets ?? list?.rowOffsets ?? [] }
-    public var rowHeightList: [CGFloat] { pins?.heights ?? list?.rowHeightList ?? [] }
-    public var count: Int? { pins?.offsets.count ?? list?.lazyRows?.count }
-    public func index(of key: Value, hint: Int? = nil) -> Int? {
-        if let pins { return pins.index(of: key) }
-        #if LOOM_PORTABLE
-        return list.flatMap { view?.rowIndex(of: key, in: $0, hint: hint) }
-        #else
-        return nil
-        #endif
-    }
-    public var displayedKeys: [Int: Value] { pins?.displayed ?? [:] }
+    public let originY: CGFloat
+    public let rowOffsets, rowHeightList: [CGFloat]
+    public let displayedKeys: [Int: Value]
+    public var count: Int? { rowOffsets.count }
 }
 
 #if LOOM_PORTABLE
 public extension LoomView {
-    func listLayout(in scroll: any LoomScrollMetrics) -> LoomListLayout? {
-        let list = pageLists.first { $0.listPlace?.scroll === scroll }
-        return list.map { LoomListLayout(view: self, list: $0, pins: nil) }
-    }
     internal var presentedPage: LoomBridgeObject? { (runtime.pageSession ?? layoutEngine.hostedSession)?.handle }
 }
 #endif
@@ -365,16 +347,19 @@ public extension LoomPageView {
     }
 
     func rowLayout(in scope: String) -> LoomListLayout? {
-        #if LOOM_PORTABLE
-        if let view = self as? LoomView { return view.scrollElement(id: scope).flatMap(view.listLayout) }
-        #endif
-        guard let page = runtime.handle, var scroll = page.observe([.string("scrollInstance"), .string(scope)]), let instance = scroll.count(),
-              let rows = LoomPinRows(page.observe([.string("pinRows"), .int(instance), .string("mounted")])) else { return nil }
-        #if LOOM_PORTABLE
-        return LoomListLayout(view: nil, list: nil, pins: rows)
-        #else
-        return LoomListLayout(list: nil, pins: rows)
-        #endif
+        guard var reply = presentedPage?.observe([.string("pinRows"), .string(scope), .string("mounted")]),
+              let origin = reply.double(), let count = reply.count() else { return nil }
+        var offsets: [CGFloat] = [], heights: [CGFloat] = [], displayed: [Int: Value] = [:]
+        for _ in 0..<count {
+            guard let offset = reply.double(), let height = reply.double() else { return nil }
+            offsets.append(offset)
+            heights.append(height)
+        }
+        while !reply.isAtEnd {
+            guard let index = reply.count(), index < count, let key = reply.value() else { return nil }
+            displayed[index] = key
+        }
+        return LoomListLayout(originY: origin, rowOffsets: offsets, rowHeightList: heights, displayedKeys: displayed)
     }
 
     func renderedRows(presentation _: Bool = false) -> [LoomRenderedRow] { rows(nil, []) }

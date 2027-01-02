@@ -88,38 +88,6 @@ package struct LoomRustPlace {
     }
 }
 
-public struct LoomPinRows: Equatable {
-    public let offsets, heights: [CGFloat]
-    public let origin: CGFloat
-    @usableFromInline var indices: [Value: Int]
-
-    public init(offsets: [CGFloat], heights: [CGFloat], origin: CGFloat, indices: [Value: Int]) {
-        (self.offsets, self.heights, self.origin, self.indices) = (offsets, heights, origin, indices)
-    }
-
-    package private(set) var displayed: [Int: Value] = [:]
-    package init?(_ reply: LoomRustReader?) {
-        guard var reader = reply, let shown = reader.counts(),
-              let origin = reader.double(), let count = reader.count() else { return nil }
-        var offsets: [CGFloat] = [], heights: [CGFloat] = []
-        for _ in 0..<count {
-            guard let offset = reader.double(), let height = reader.double() else { return nil }
-            offsets.append(offset); heights.append(height)
-        }
-        let visible = Set(shown)
-        self.init(offsets: offsets, heights: heights, origin: origin, indices: [:])
-        for index in 0..<count {
-            guard let key = reader.value() else { return nil }
-            if indices[key] == nil { indices[key] = index }
-            if visible.contains(index) { displayed[index] = key }
-        }
-    }
-
-    @inlinable public func index(of key: Value) -> Int? {
-        indices[key].flatMap { offsets.indices.contains($0) && $0 < heights.count ? $0 : nil }
-    }
-}
-
 extension Element {
     public var firstScrollDescendant: Element? {
         if kind == .scroll { return self }

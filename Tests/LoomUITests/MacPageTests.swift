@@ -3700,7 +3700,7 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertEqual(layout.rowOffsets, (0..<20).map { CGFloat($0 * 40) })
         XCTAssertEqual(layout.rowHeightList, Array(repeating: 40, count: 20))
         XCTAssertEqual(layout.originY, 0)
-        XCTAssertEqual(layout.index(of: .string("r7")), 7)
+        XCTAssertEqual(layout.displayedKeys.first { $0.value == .string("r7") }?.key, 7)
         XCTAssertNil(view.rowLayout(in: "missing"))
         let first = try XCTUnwrap(view.visibleRows(within: "rows").first)
         XCTAssertEqual(first.key, .string("r4"))

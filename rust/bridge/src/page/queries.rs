@@ -3264,24 +3264,28 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 w.floats(&[from, to, curve.duration, mass, stiffness, damping])?;
             }
         }
-        [Input::Text("pinRows"), Input::Int(instance), Input::Text("mounted")] => {
+        [Input::Text("pinRows"), Input::Text(name), Input::Text("mounted")] => {
+            let instance = page.scroll_instance(Some(name))?;
             let snapshot = page.snapshot().ok()?;
-            let scroll = snapshot.layout.element(usize::try_from(instance).ok()?)?;
+            let scroll = snapshot.layout.element(instance as usize)?;
             let (list, origin, rows) = snapshot.layout.pin_rows(scroll)?;
-            let (_, window) = snapshot.session.lazy_rows(list)?;
-            let retained = snapshot.session.retained_rows(list)?;
-            w.count(window.len() + retained.len())?;
-            for index in window.chain(retained.iter().copied()) { w.u32(index)?; }
+            let session = snapshot.session;
+            let (count, window) = session.lazy_rows(list)?;
+            let retained = session.retained_rows(list)?;
+            if count as usize != rows.offsets.len() { return None }
             w.floats(&[origin])?;
-            w.count(rows.offsets.len())?;
-            let end = rows.offsets.len().try_into().ok()?;
+            w.u32(count)?;
             let estimate = rows.resolved_estimate();
             for (&offset, &height) in rows.offsets.iter().zip(&rows.heights) {
                 w.floats(&[offset, loom_runtime::layout::rows::known(height, estimate)])?;
             }
-            page.with_session(|session| session.with_row_keys(list, 0..end, |values, keys| {
-                keys.iter().try_for_each(|&key| w.value(values, key, 0))
-            })).ok()??;
+            let items = session.instances();
+            for item in items {
+                let (Some(key), Some(index), Some(parent)) = (item.row_key, item.row_index, item.parent) else { continue };
+                if items.get(parent as usize)?.identity != list || !(window.contains(&index) || retained.contains(&index)) { continue }
+                w.u32(index)?;
+                w.value(session.values(), key, 0)?;
+            }
         }
         [Input::Text("paintRows"), node] => {
             let snapshot = page.snapshot().ok()?;
@@ -6394,6 +6398,19 @@ fn scoped_rows_follow_the_presented_list_and_refuse_recycled_handles() {
     let before = window();
     assert_eq!(before.2.len(), 2);
     assert!(super::page_presented(id, before.0));
+    let mounted = |scope| query(id, &[Input::Text("pinRows"), Input::Text(scope), Input::Text("mounted")]);
+    assert!(mounted("missing").is_none());
+    let packet = mounted("right").unwrap();
+    assert_eq!(&packet[8..12], &100u32.to_le_bytes());
+    let entries = &packet[12 + 100 * 16..];
+    let mounted_window = before.2[1].1.clone();
+    assert!(mounted_window.len() < 100);
+    assert_eq!(entries.len(), mounted_window.len() * 13);
+    for (entry, index) in entries.chunks_exact(13).zip(mounted_window) {
+        assert_eq!(&entry[..4], &index.to_le_bytes());
+        assert_eq!(entry[4], 3);
+        assert_eq!(&entry[5..], &i64::from(index).to_le_bytes());
+    }
     let list = |n: usize| [Input::Int(id as i64), Input::Int(before.0 as i64), Input::Int(before.2[n].0 as i64)];
     let (left, right) = (list(0), list(1));
     let handle = find::<PageHandle>(id).unwrap();
