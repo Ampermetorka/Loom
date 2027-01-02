@@ -369,6 +369,51 @@ fn geometry_picks_the_columns_of_the_first_render_and_follows_a_resize() {
 }
 
 #[test]
+fn day_and_night_keep_cell_sizes_in_the_scrolled_emoji_picker() {
+    let source = r#"
+    state items = []
+    ScrollView {
+        LazyGrid(columns: 4, spacing: 4, cellHeight: 44) {
+            for it in items key it.id {
+                if it.header { Text(it.title).font(size: 12).fillWidth().background(.background).section().sticky().id("h\(it.id)") }
+                else if it.animated { Media("emoji:\(it.hue)").frame(width: 34, height: 34).id("c\(it.id)") }
+                else { Text(it.title).font(size: 22).fillWidth().fillHeight().id("c\(it.id)") }
+            }
+        }.padding(h: 8)
+    }.grow().id("scroll")
+    "#;
+    let mut view = Pointer::load(test_document(source), Trust::Untrusted, 360., 480.);
+    let titles: Vec<_> = (0..120).map(|i| if i % 20 == 0 { format!("S{}", i / 20) } else { format!("c{i}") }).collect();
+    let rows: Vec<_> = titles.iter().enumerate().map(|(i, title)| [
+        ("id", Input::Int(i as i64)), ("header", Input::Bool(i % 20 == 0)), ("title", Input::Text(title)),
+        ("animated", Input::Bool(false)), ("hue", Input::Int(i as i64)),
+    ]).collect();
+    let items: Vec<_> = rows.iter().map(|row| Input::Record(row)).collect();
+    view.write(&[("items", Input::List(&items))]);
+    let cells = |view: &Pointer| (0..120).filter_map(|i| {
+        let (tree, element) = view.view(view.page.named_instance(&format!("c{i}"))?);
+        Some(tree.n(element).frame)
+    }).collect::<Vec<_>>();
+
+    view.move_to("scroll", 64.);
+    assert_eq!(view.offset("scroll").y, 64.);
+    let day = cells(&view);
+    assert!(day.len() >= 4 && day.iter().all(|cell| cell.width > 0. && cell.height > 0.));
+    view.surface.dark = true;
+    view.step(&[], &[]);
+    view.move_to("scroll", 68.);
+    assert!(view.page.snapshot().unwrap().layout.theme.dark);
+    assert_eq!(view.offset("scroll").y, 68.);
+    let night = cells(&view);
+    assert_eq!(day.len(), night.len());
+    for (a, b) in day.iter().zip(night) {
+        for (day, night) in [(a.x, b.x), (a.width, b.width), (a.height, b.height)] {
+            assert!((day - night).abs() <= 0.5, "{a:?} vs {b:?}");
+        }
+    }
+}
+
+#[test]
 fn geometry_reports_the_frame_and_how_far_a_scroll_view_has_moved() {
     let mut view = Pointer::sized(r#"
         state size = nil
@@ -653,6 +698,37 @@ fn far_rows_are_let_go_except_the_nearest_ones_with_a_scrolled_strip() {
             view.move_to("s", 3820.);
             assert_eq!((view.offset("r-250").x, view.offset("r-1199").x), (40., 0.));
         }
+    }
+}
+
+fn first_scroll(view: &Pointer) -> u32 {
+    view.page.session().instances().iter().position(|item| item.kind == Kind::Scroll as u8).unwrap() as u32
+}
+
+#[test]
+fn the_first_row_disappears_when_scrolled_out_of_the_live_window() {
+    let source = r#"state inside = false
+ScrollView { List { for i in range(200) key i { Text("item").frame(height: 44).onAppear { if i == 0 { inside = true } }.onDisappear { if i == 0 { inside = false } } } } }"#;
+    let mut view = Pointer::sized(source, 200., 120.);
+    let slot = view.slot("inside");
+    assert_eq!(view.page.session().state()[slot], loom_runtime::model::Value::Bool(true));
+    view.step(&[], &[Scroll { instance: first_scroll(&view), distance: 1800. }]);
+    assert_eq!(view.page.session().state()[slot], loom_runtime::model::Value::Bool(false));
+}
+
+#[test]
+fn scrolling_a_lazy_list_replaces_the_tooltip_regions_in_the_viewport() {
+    let source = r#"ScrollView { List { for i in range(200) key i { Text("row").frame(height: 40).tooltip("row \(i)") }.rowHeight(40) } }"#;
+    let mut view = Pointer::sized(source, 200., 120.);
+    let scroll = first_scroll(&view);
+    let clip = Frame { x: 0., y: 0., width: 200., height: 120. };
+    for first in [0, 1, 50] {
+        let (tree, element) = view.view(scroll);
+        let distance = f64::from(first * 40) - tree.offset(element).y;
+        view.step(&[], &[Scroll { instance: scroll, distance }]);
+        let regions = view.page.tooltip_regions(clip).unwrap();
+        assert_eq!(regions.iter().map(|r| (r.text.clone(), r.rect.y)).collect::<Vec<_>>(),
+            [0, 1, 2].map(|i| (format!("row {}", first + i), f64::from(i * 40))));
     }
 }
 
