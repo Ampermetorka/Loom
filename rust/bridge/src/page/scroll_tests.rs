@@ -935,6 +935,30 @@ fn a_revealed_row_starts_the_gap_under_the_top_inset() {
 }
 
 #[test]
+fn a_centered_tab_stays_in_view_when_the_strip_narrows_during_reveal() {
+    for start in [200., 540.] {
+        let mut view = Pointer::sized(r#"
+            state selected = "t0"
+            ScrollView(.horizontal, reveal: selected, justify: .center) {
+                for i in range(10) { Rect().frame(width: 80, height: 36).id("t\(i)") }
+            }.fillWidth().frame(height: 36).id("tabs")
+        "#, start, 36.);
+        view.write(&[("selected", Input::Text("t9"))]);
+        view.surface.now += 0.04;
+        view.step(&[], &[]);
+        let moving = view.offset("tabs").x;
+        assert!(moving > 0. && moving < 800. - start);
+        view.resize(200., 36.);
+        view.resize(200., 36.);
+        view.surface.now += 1.;
+        view.step(&[], &[]);
+        assert_eq!(view.offset("tabs").x, 600.);
+        view.resize(540., 36.);
+        assert_eq!(view.offset("tabs").x, 260.);
+    }
+}
+
+#[test]
 fn a_manual_step_on_the_folder_strip_starts_where_the_tabs_are_drawn() {
     for animated in [true, false] {
         let mut view = Pointer::sized(r#"
