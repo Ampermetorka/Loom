@@ -332,6 +332,19 @@ fn read_bytes_reply(request: &loom_compiler::Value) -> Vec<u8> {
     }
 }
 
+#[test]
+fn string_search_clamps_signed_host_limits() {
+    use loom_compiler::{Record, Value};
+    let mut request = Record::empty();
+    request.set("query", Value::string("cHaT"));
+    request.set("strings", Value::Record(Record::from_pairs([("CHAT".into(), Value::string("root"))])));
+    for limit in [i64::MIN, -1, 0, i64::MAX] {
+        request.set("limit", Value::Int(limit));
+        let found = matches(&Value::Record(request.clone())).unwrap();
+        assert_eq!(found, if limit <= 0 { "[]" } else { r#"[["CHAT","root"]]"# });
+    }
+}
+
 #[cfg(test)]
 mod read_bytes_tests {
     use super::*;
