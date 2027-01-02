@@ -1611,3 +1611,31 @@ fn scroll_to_an_unchosen_alternative_builds_only_one_row() {
     handle(&mut page, "show", &[]);
     assert_eq!(built_rows(&page), created + 1);
 }
+
+#[test]
+fn a_fast_lift_and_a_still_lift_return_from_the_edge_differently() {
+    let release = |speed: f64| {
+        let mut stage = Stage::ready(r#"ScrollView { Rect().frame(width: 200, height: 1000) }.id("list").frame(width: 200, height: 200)"#);
+        let (mut time, point) = (0., [100., 50.]);
+        for _ in 0..6 {
+            time += 0.01;
+            stage.time = time;
+            stage.wheel(point, 0., 50.);
+            time += 0.01;
+            stage.draw(time, &[]);
+        }
+        stage.events([0.; 2], &[&[Input::Int(22), Input::Double(0.), Input::Double(speed)]]);
+        stage.touch(3, point, &[Input::Double(0.), Input::Double(0.), Input::Int(8), Input::Int(0), Input::Bool(true), Input::Int(0), Input::Bool(true)]);
+        time += 0.04;
+        stage.draw(time, &[]);
+        let position = stage.offset("list");
+        for _ in 0..15 {
+            time += 0.1;
+            stage.draw(time, &[]);
+        }
+        assert_eq!(stage.offset("list"), 0., "speed {speed}");
+        position
+    };
+    let (fast, still) = (release(-2500.), release(0.));
+    assert!(fast < still, "{fast} is not further than {still}");
+}
