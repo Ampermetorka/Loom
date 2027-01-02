@@ -213,6 +213,23 @@ final class RowMotionTests: XCTestCase {
         XCTAssertIdentical(mask.animation(forKey: LoomRowMotion.clipKey), clip)
     }
 
+    func testScrolledListInsertsMovesAndRemovesKeyedRows() throws {
+        let prefix = Array(5 ... 14), suffix = Array(15 ... 22)
+        let view = try makeList(prefix + [1, 2, 3] + suffix)
+        view.scroll(try XCTUnwrap(view.firstScroll()), toOffset: 360)
+        view.updateNow()
+        let motion = LoomRowMotion(policy: try policy())
+        motion.scheduleRestore = { _, work in work() }
+        motion.begin(view: view, removing: [2], rows: { self.rows(view) })
+        view.runtime.set("rows", .list((prefix + [0, 3, 1] + suffix).map(Value.int)))
+        view.updateNow()
+        motion.end(LoomRowMotionPlan(slides: true, fadeIn: [0], fadeOut: [2]), view: view, rows: { self.rows(view) })
+        XCTAssertEqual(try XCTUnwrap(view.pageScroll).scrollOffset.y, 360)
+        XCTAssertNotNil(try layer("r0", in: view).animation(forKey: "opacity"))
+        XCTAssertNotNil(try layer("r3", in: view).animation(forKey: LoomRowMotion.positionKey))
+        XCTAssertNotNil(view.layer?.sublayers?.last?.animation(forKey: "opacity"))
+    }
+
     func testARemovedRowFadesOutAsAGhost() throws {
         let view = try makeList([1, 2, 3])
         let root = try XCTUnwrap(view.layer)

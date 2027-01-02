@@ -3467,6 +3467,9 @@ mod prelude;
 #[cfg(test)]
 mod sections;
 use crate::clock::ParsedCurve;
+use loom_motion::layer_motion::rows::{RowPart, RowTrack};
+
+numbers!(RowTrack RowPart);
 
 control_calls! {
     fn loom_dust_words(state:dust_native::Update,words:*const DustWord,count:usize,rects:*const ControlRect,length:usize,rate:f64,clock:dust_native::Clock,out:*mut DustWord,capacity:usize) -> dust_native::Update = dust_native::Update { changed: false, ..state }, {
@@ -3477,8 +3480,23 @@ control_calls! {
             state.replace(prior, rects.iter().map(|r| [r.x,r.y,r.width,r.height]), rate, clock, out)
         })))
     };
-    fn loom_layer_tracks(input:*const u8,count:usize,surface:loom_runtime::display::layer_tracks::LayerSurface,out:*mut u8,capacity:usize) -> LoomBridgeAnswer = FAILED_ANSWER, {
-        short_answer(lend(input, count, |input| crate::page::keyframes::tracks(input?, surface)), out, capacity)
+    fn loom_layer_tracks(input:*const u8,count:usize,surface:loom_runtime::display::layer_tracks::LayerSurface,out:*mut u8,capacity:usize,
+                         row:*mut RowTrack,entries:*const isize,clipping:*const u8,parts:*mut RowPart,length:usize) -> LoomBridgeAnswer = FAILED_ANSWER, {
+        if row.is_null() {
+            short_answer(lend(input, count, |input| crate::page::keyframes::tracks(input?, surface)), out, capacity)
+        } else if overlaps(row, 1, parts, length) || overlaps(entries, 128, row, 1) || overlaps(clipping, 32, row, 1)
+            || overlaps(entries, 128, parts, length) || overlaps(clipping, 32, parts, length) {
+            REFUSED_ANSWER
+        } else {
+            lend_written(row, 1, |row| lend(entries, 128, |entries| lend(clipping, 32, |clipping| {
+                lend_written(parts, length, |parts| {
+                    let (Some([row]), Some(entries), Some(clipping)) = (row, entries, clipping) else { return REFUSED_ANSWER };
+                    let Some(parts) = parts.or_else(|| (length == 0).then_some(&mut [][..])) else { return REFUSED_ANSWER };
+                    row.plan(entries.try_into().unwrap(), clipping.try_into().unwrap(), parts);
+                    LoomBridgeAnswer::empty(DONE)
+                })
+            })))
+        }
     };
     fn loom_host_keyframes(input:*const u8,count:usize,out:*mut u8,capacity:usize) -> LoomBridgeAnswer = FAILED_ANSWER, {
         short_answer(lend(input, count, |input| crate::page::keyframes::frames(input?)), out, capacity)

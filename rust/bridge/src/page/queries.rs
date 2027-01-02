@@ -3126,6 +3126,21 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             if !f.x.is_finite() { return None }
             w.floats(&[f.x, f.y, f.width, f.height])?;
         }
+        [Input::Text("scrollView"), Input::Null, Input::Text("rowMotion")] => {
+            let at = page.scroll_instance(None)?;
+            let snapshot = page.snapshot().ok()?;
+            let tree = &snapshot.layout.layout.tree;
+            let e = snapshot.layout.element(at as usize)?;
+            if !tree.anchors_bottom(e) { return Some(w.0) }
+            let scroll = tree.scroll(e)?;
+            let origin = scroll.inset_top + scroll.lead - tree.offset(e).y;
+            let id = snapshot.session.instances().get(at as usize)?.identity;
+            let frame = page.scroll_frame(at, None).ok()??;
+            if !frame.x.is_finite() { return None }
+            w.u64(id.0)?;
+            w.u32(at)?;
+            w.floats(&[frame.x, frame.y, frame.width, frame.height, origin])?;
+        }
         [Input::Text("scrollView"), name] => {
             let at = match name {
                 Input::Null => page.scroll_instance(None)?,
