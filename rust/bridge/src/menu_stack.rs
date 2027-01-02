@@ -4,7 +4,7 @@ use crate::{FAILED_ANSWER, LoomBridgeAnswer, keep, with};
 use loom_runtime::controls::{
     Point,
     input_keys,
-    menu::{MenuKey, UnicodeMenuText},
+    menu::{Equivalent, MenuKey, UnicodeMenuText},
     menu_stack::{Change, Due, KeyAction, Loaded, MenuStack, Pointer, Row, Spot},
     submenu::{Activation, Focus, Rows},
 };
@@ -236,13 +236,19 @@ pub struct Opening {
 }
 
 fn rows(id: u64, level: usize, opening: Opening, rows: &[RowText], mut text: &str) -> Step {
+    let mut parent_shortcuts = 0;
     let rows = rows
         .iter()
         .map(|r| {
+            let title = texts(&mut text, r.title)?;
+            let equivalent = texts(&mut text, r.equivalent)?;
+            if id == 0 && !equivalent.is_empty() {
+                parent_shortcuts |= Equivalent::named(equivalent) as u8;
+            }
             Some(Row {
-                title: texts(&mut text, r.title)?.to_owned(),
+                title: title.to_owned(),
                 searchable: String::new(),
-                equivalent: texts(&mut text, r.equivalent)?.to_owned(),
+                equivalent: equivalent.to_owned(),
                 id: r.id,
                 source: r.source,
                 flags: r.flags,
@@ -262,6 +268,9 @@ fn rows(id: u64, level: usize, opening: Opening, rows: &[RowText], mut text: &st
     };
     let id = kept.as_ref().map_or(id, |answer| answer.id);
     let mut step = on(id, |stack| {
+        if kept.is_some() {
+            stack.parent_shortcuts = parent_shortcuts;
+        }
         let change = stack.rows(
             level,
             rows,
@@ -490,13 +499,17 @@ pub struct Stroke {
     pub code: u16,
     pub rtl: bool,
     pub repeated: bool,
-    pub shortcut: bool,
+    pub priority: bool,
     pub down: bool,
 }
 
 fn key(id: u64, stroke: Stroke, text: &str) -> Step {
     let name = input_keys::navigation(stroke.code).unwrap_or_default();
+    let equivalent = Equivalent::pressed(stroke.code, text, stroke.modifiers);
     on(id, |stack| {
+        if stroke.priority && !stack.takes_priority(stroke.code, stroke.modifiers, equivalent) {
+            return Step::NONE;
+        }
         let change = stack.key(
             &UnicodeMenuText,
             MenuKey {
@@ -505,7 +518,7 @@ fn key(id: u64, stroke: Stroke, text: &str) -> Step {
                 flags: stroke.modifiers,
                 repeat: stroke.repeated,
                 return_flags: stroke.down.then_some(stroke.modifiers),
-                shortcut: stroke.shortcut.then_some(text),
+                shortcut: (equivalent != Equivalent::None).then(|| equivalent.label()),
             },
             stroke.rtl,
             stroke.time,
@@ -515,12 +528,16 @@ fn key(id: u64, stroke: Stroke, text: &str) -> Step {
             KeyAction::Consume | KeyAction::Back | KeyAction::Search => (TAKEN, -1),
             KeyAction::Close => (CLOSE, -1),
             KeyAction::Activate(row) => (PICK, row as isize),
-            KeyAction::Shortcut => return shortcut(stack, stack.count() - 1, text),
+            KeyAction::Shortcut => return Step {
+                routed: stroke.priority,
+                ..shortcut(stack, stack.count() - 1, equivalent.label())
+            },
             KeyAction::Select => (SELECTED, -1),
         };
         Step {
             action,
             row,
+            routed: stroke.priority,
             ..Step::changed(stack, change.change)
         }
     })
@@ -812,11 +829,56 @@ mod tests {
     }
 
     #[test]
+    fn command_shortcuts_need_only_command_and_fall_back_to_key_position() {
+        use loom_runtime::controls::keyboard::{COMMAND, CONTROL, OPTION, SHIFT};
+        let caps_lock = 1 << 16;
+        for (code, typed, label) in [(1, "s", "⌘S"), (8, "c", "⌘C"), (14, "e", "⌘E"), (15, "r", "⌘R")] {
+            let key = |text, flags| Equivalent::pressed(code, text, flags).label();
+            assert_eq!(key(typed, COMMAND), label);
+            assert_eq!(key("с", COMMAND | caps_lock), label);
+            assert_eq!(key("\r", COMMAND | caps_lock), label);
+            assert_eq!(key(typed, 0), "");
+            for extra in [SHIFT, CONTROL, OPTION] {
+                assert_eq!(key(typed, COMMAND | extra), "");
+                assert_eq!(key("\r", COMMAND | extra), "");
+            }
+        }
+        assert_eq!(Equivalent::pressed(1, "C", COMMAND), Equivalent::CmdC);
+        assert_eq!(Equivalent::pressed(8, "cc", COMMAND), Equivalent::None);
+        assert_eq!(Equivalent::pressed(8, "/", COMMAND), Equivalent::None);
+    }
+
+    #[test]
+    fn the_parent_yields_only_escape_tab_and_the_opening_menu_shortcuts() {
+        use loom_runtime::controls::keyboard::{COMMAND, CONTROL, SHIFT};
+        let stack = open(&[row("Reply", "⌘R", ENABLED, 1)], "Reply⌘R");
+        let priority = |code, modifiers, text| {
+            let stroke = Stroke { code, modifiers, priority: true, down: true, ..Stroke::default() };
+            send(stack, Event { stroke, ..of(KEY) }, &[], text)
+        };
+        assert!(!priority(48, CONTROL, "\t").routed);
+        assert!(priority(48, 0, "\t").routed);
+        assert!(priority(48, SHIFT, "\t").routed);
+        assert!(!priority(125, COMMAND, "").routed);
+        assert!(!priority(8, COMMAND, "c").routed);
+        assert!(!priority(15, COMMAND | SHIFT, "R").routed);
+        let reply = priority(15, COMMAND, "r");
+        assert_eq!((reply.routed, reply.action, reply.selected), (true, EQUIVALENT, 0));
+        send(stack, of(ROWS), &[row("Copy", "⌘C", ENABLED, 1)], "Copy⌘C");
+        assert!(!priority(8, COMMAND, "c").routed);
+        assert!(priority(15, COMMAND, "r").routed);
+        let escape = priority(53, 0, "");
+        assert_eq!((escape.routed, escape.action), (true, CLOSE));
+        assert!(crate::free(stack));
+        assert!(!priority(53, 0, "").routed);
+    }
+
+    #[test]
     fn the_shortcut_lights_the_last_enabled_match_and_starts_one_deadline() {
         let rows = [row("A", "⌘C", ENABLED, 1), row("B", "⌘C", ENABLED, 2), row("C", "⌘C", 0, 3)];
         let stack = open(&rows, "A⌘CB⌘CC⌘C");
-        let event = Event { stroke: Stroke { shortcut: true, ..Stroke::default() }, ..of(KEY) };
-        let first = send(stack, event, &[], "⌘C");
+        let event = Event { stroke: Stroke { code: 8, modifiers: loom_runtime::controls::keyboard::COMMAND, ..Stroke::default() }, ..of(KEY) };
+        let first = send(stack, event, &[], "c");
         assert_eq!((first.action, first.selected, first.opens), (EQUIVALENT, 1, true));
         let second = send(stack, of(SHORTCUT), &[], "⌘C");
         assert_eq!((second.row, second.opens), (1, false));

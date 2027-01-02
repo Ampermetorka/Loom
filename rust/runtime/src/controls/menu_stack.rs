@@ -1,6 +1,6 @@
 use super::{
     Point,
-    menu::{MenuAction, MenuEntry, MenuKey, MenuKeyboard, MenuText, step},
+    menu::{Equivalent, MenuAction, MenuEntry, MenuKey, MenuKeyboard, MenuText, step},
     submenu::{self, Arm, Entry, Focus, Rows, Way, WayStep},
 };
 use crate::model::Frame;
@@ -201,6 +201,7 @@ pub struct MenuStack {
     cancels: Vec<Cancel>,
     leaving: Option<f64>,
     shortcut: Option<Shortcut>,
+    pub parent_shortcuts: u8,
     opening: Option<super::opening::OpeningRow<(usize, usize)>>,
 }
 
@@ -218,6 +219,7 @@ impl MenuStack {
             cancels: Vec::new(),
             leaving: None,
             shortcut: None,
+            parent_shortcuts: 0,
             opening: None,
         }
     }
@@ -403,6 +405,11 @@ impl MenuStack {
         } else if self.leaving.is_none() {
             self.leaving = Some(now + submenu::CLOSE_DELAY);
         }
+    }
+
+    pub fn takes_priority(&self, code: u16, flags: u32, equivalent: Equivalent) -> bool {
+        code == 53 || (code == 48 && flags & super::keyboard::CONTROL == 0)
+            || self.parent_shortcuts & equivalent as u8 != 0
     }
 
     pub fn equivalent(&self, level: usize, key: &str) -> Option<usize> {

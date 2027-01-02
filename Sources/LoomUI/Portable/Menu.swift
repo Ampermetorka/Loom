@@ -438,15 +438,15 @@ public final class LoomMenuPresenter {
     }
 
     @discardableResult
-    public func handleKeyDown(_ event: LoomInputEvent) -> Bool { keyDown(event).taken }
+    public func handleKeyDown(_ event: LoomInputEvent, priority: Bool = false) -> Bool { keyDown(event, priority: priority).taken }
 
-    private func keyDown(_ event: LoomInputEvent, seen: LoomMenuSeen? = nil) -> (taken: Bool, step: LoomMenuStep) {
+    private func keyDown(_ event: LoomInputEvent, seen: LoomMenuSeen? = nil, priority: Bool = false) -> (taken: Bool, step: LoomMenuStep) {
         guard let level = active else { return (false, LoomMenuStep()) }
-        let shortcut = LoomMenuNavigation.keyEquivalent(for: event)
-        let step = send(LoomMenuEventKey, text: Array((shortcut ?? event.characters ?? "").utf8)) {
-            $0.stroke = LoomMenuStroke(event, shortcut: shortcut != nil)
+        let step = send(LoomMenuEventKey, text: Array((event.characters ?? "").utf8)) {
+            $0.stroke = LoomMenuStroke(event, priority: priority)
             $0.seen = seen ?? LoomMenuSeen()
         }.step
+        if priority && !step.routed { return (false, step) }
         apply(step)
         let immediate = step.action == LoomMenuAnswerSelected && step.reveals && mountingLevels == 0
             && level.entries.indices.contains(step.selected) && level.entries[step.selected].hasSubmenu
@@ -454,7 +454,7 @@ public final class LoomMenuPresenter {
             _ = level.content.runtime.request([.string("scrollFlight"), .int(Int(truncatingIfNeeded: id)), .bool(false)], observing: true)
         }
         if let active { display(step, on: active, animated: !immediate) }
-        return (perform(step, on: level), step)
+        return (perform(step, on: level) || priority, step)
     }
 
     public func invokeKeyEquivalent(_ key: String) {

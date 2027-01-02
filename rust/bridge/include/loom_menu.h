@@ -31,7 +31,7 @@ enum { LoomMenuAnswerPass, LoomMenuAnswerOpen, LoomMenuAnswerRest, LoomMenuAnswe
 typedef struct { uint64_t page; double x, y, screenX, screenY; LoomControlRect submenu; bool handles, rested; } LoomMenuPointerEvent;
 typedef struct { intptr_t parent; bool submenus, from; double x, y; bool keyboard; } LoomMenuOpening;
 typedef struct { bool handles, leaves, inside; } LoomMenuExit;
-typedef struct { double time; uint32_t modifiers; uint16_t code; bool rtl, repeated, shortcut, down; } LoomMenuStroke;
+typedef struct { double time; uint32_t modifiers; uint16_t code; bool rtl, repeated, priority, down; } LoomMenuStroke;
 typedef struct { uint64_t request; intptr_t under; bool nonempty, sameSource, hasSource; } LoomMenuArrival;
 typedef struct { bool empty, canLoad, keyboard; } LoomMenuChild;
 typedef struct { uint32_t code; LoomMenuContext context; bool interacted; } LoomMenuSeen;
