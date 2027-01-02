@@ -122,7 +122,7 @@ final class FontFamilyTests: DesktopStageTextTestCase {
             pictures.append(try XCTUnwrap(ink.renderedImage(scale: 1)).pixels)
             XCTAssertTrue(screen.drawsRustPage)
             XCTAssertEqual(screen.runtime.stats.fontTables, tables, "\(points) \(accent)")
-            XCTAssertEqual(ink.page.session?.stats.fontTables, tables, "\(points) \(accent)")
+            XCTAssertEqual(ink.session?.stats.fontTables, tables, "\(points) \(accent)")
         }
         XCTAssertEqual(Set(pages).count, 4)
         XCTAssertEqual(Set(pictures).count, 4)

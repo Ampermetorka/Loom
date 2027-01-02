@@ -135,7 +135,7 @@ final class DesktopStageTests: LayerWindowTestCase {
 
     private final class Film: LoomHostedArtwork {
         var placements = 0
-        override func arrange(_ element: Element, size: CGSize, scale: CGFloat, theme: LoomTheme) { placements += 1 }
+        override func arrange(_ element: LoomMediaSlot, size: CGSize, scale: CGFloat, theme: LoomTheme) { placements += 1 }
     }
 
     private func showFilm(_ next: Film? = nil) throws -> (DesktopStage, LoomView, Screen, Film) {

@@ -103,7 +103,7 @@ final class NativeControlStageTests: OpenStageTestCase {
             LoomUIContext(theme: theme, localize: { $0 }, nativeControls: [.textField], makeNativeControl: { element, _ in
                 guard element.kind == .textField else { return nil }
                 let input = Input()
-                made[element.style.id] = input
+                made[element.id] = input
                 return input
             })
         }
@@ -133,7 +133,7 @@ final class NativeControlStageTests: OpenStageTestCase {
     func testASecretFieldIsNeverAskedOfTheHostAndThePageTakesItsText() throws {
         var made: [String] = []
         let context = LoomUIContext(theme: .light, localize: { $0 }, nativeControls: [.textField], makeNativeControl: { element, _ in
-            made.append(element.style.id)
+            made.append(element.id)
             return Input()
         })
         let (view, screen) = try show("""
@@ -269,7 +269,7 @@ final class NativeControlStageTests: OpenStageTestCase {
         hold(Screen.beep, { beeps += 1 }) { Screen.beep = $0 }
         let context = LoomUIContext(theme: .light, localize: { $0 }, nativeControls: [.textField], makeNativeControl: { element, _ in
             guard element.kind == .textField else { return nil }
-            return element.style.id == "inside" ? inside : outside
+            return element.id == "inside" ? inside : outside
         })
         let (view, screen) = try show("""
         state a = ""
