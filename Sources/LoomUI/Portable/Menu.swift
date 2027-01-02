@@ -146,16 +146,10 @@ public final class LoomMenuPresenter {
     static func click(in runtime: LoomRustSession, id: String, at point: CGPoint, perform: () -> Bool) -> Bool {
         guard id.hasPrefix("menu."), let level = shown.last(where: { $0.active != nil })?.levels.first(where: { $0.content.runtime === runtime }) else { return perform() }
         if let page = level.content.presentedPage, (try? page.scope(presented: true)) == nil { level.content.updateNow() }
-        #if LOOM_PORTABLE
-        guard let view = level.content as? LoomView, let hit = view.pressedInstance(at: point), hit.target.style.id == id else { return false }
-        #else
-        guard let page = level.content.presentedPage, var tap = page.observe([.string("tap"), .double(point.x), .double(point.y)]), let identity = tap.integer(8),
-              level.content.interactiveRegion(at: point)?.id == id else { return false }
-        let hit = (page: page.id, identity: identity)
-        #endif
+        guard let hit = level.content.pressedInstance(at: point, id: id) else { return false }
         let previous = level.clickReceipt
         defer { level.clickReceipt = previous }
-        level.clickReceipt = .list([.int(Int(truncatingIfNeeded: hit.page)), .int(Int(truncatingIfNeeded: hit.identity))])
+        level.clickReceipt = hit
         return perform()
     }
 

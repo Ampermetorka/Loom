@@ -131,24 +131,6 @@ public extension LoomView {
     var showsRustRows: Bool { presentedPage != nil }
     func attachmentLayers(id: String) -> [LoomPlatformLayer] { attachmentLayer(id: id).map { [$0] } ?? [] }
     fileprivate func part(_ query: String, _ id: String) -> LoomRustReader? { presentedPage?.observe([.string(query), .string(id)]) }
-    internal func readPressHit(_ r: inout LoomRustReader) -> (UInt64, Element)? {
-        guard let identity = r.integer(8), let node = r.count(), r.double() != nil, r.double() != nil, let frame = r.rect(),
-              let element = readTarget(&r, node: node) else { return nil }
-        element.adoptSlot(frame, under: nil)
-        return (identity, element)
-    }
-    func pressHit(at point: CGPoint) -> (identity: AnyHashable, target: Element)? {
-        pressedInstance(at: point).map { ([$0.page, $0.identity], $0.target) }
-    }
-    internal func pressedInstance(at point: CGPoint) -> (page: UInt64, identity: UInt64, target: Element)? {
-        guard let page = presentedPage else { return nil }
-        guard var r = hitQuery("tap", point), let hit = readPressHit(&r), !hit.1.style.disabled else { return nil }
-        return (page.id, hit.0, hit.1)
-    }
-    func pressTarget(at point: CGPoint, includingTaps: Bool = false) -> (style: ElementStyle, layer: LoomPlatformLayer?)? {
-        let target = deepestElement(at: point) { !$0.style.disabled && ($0.style.onPress != nil || includingTaps && $0.style.onTap != nil) }
-        return target.map { ($0.style, attachmentLayer(for: $0)) }
-    }
     func placement(of item: Element) -> LoomPlacement { LoomPlacement(view: self, target: item) }
     func placement(id: String) -> LoomPlacement? { element(id: id).map(placement(of:)) }
     func placements(_ ids: Set<String>) -> [String: LoomPlacement] {
@@ -304,6 +286,12 @@ public extension LoomPageView {
     internal var rowSession: LoomRustSession? { runtime }
 
     var pageDocument: Document? { runtime.document }
+    internal func pressedInstance(at point: CGPoint, id: String? = nil) -> Value? {
+        guard let page = presentedPage,
+              var hit = page.observe([.string("tap"), .double(point.x), .double(point.y), id.map(Value.string) ?? .null]),
+              let identity = hit.integer(8), hit.isAtEnd else { return nil }
+        return .list([.int(Int(truncatingIfNeeded: page.id)), .int(Int(truncatingIfNeeded: identity))])
+    }
     internal func hitQuery(_ name: String, _ point: CGPoint) -> LoomRustReader? {
         presentedPage?.observe([.string(name), .double(point.x), .double(point.y)])
     }

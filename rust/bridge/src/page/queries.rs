@@ -2607,6 +2607,21 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         [Input::Text("takesClick"), x, y] => {
             w.byte(page.takes_click(Point { x: number(x)?, y: number(y)? }, false).ok()?.into())?;
         }
+        [Input::Text("tap"), x, y, wanted] => {
+            let hit = page.control_hit(Point { x: number(x)?, y: number(y)? }).ok()??;
+            page.anchor(hit.instance, None).ok()??;
+            let snapshot = page.snapshot().ok()?;
+            let session = snapshot.session;
+            let item = session.instances().get(hit.instance as usize)?;
+            let props = item.properties.slice(session.properties())?;
+            if let Some(disabled) = props.iter().rev().find(|p| p.key == loom_compiler::PropKey::Disabled as u16)
+                && session.values().truth(disabled.value).ok()? { return None }
+            if !matches!(wanted, Input::Null) {
+                let element = snapshot.layout.element(hit.instance as usize)?;
+                if snapshot.layout.id(session, element) != super::text(wanted)? { return None }
+            }
+            w.u64(item.identity.0)?;
+        }
         [Input::Text(kind @ ("tap" | "menu" | "menuText")), x, y] => {
             let point = Point { x: number(x)?, y: number(y)? };
             let hit = match kind {
@@ -4330,6 +4345,23 @@ fn a_step_of_a_slider_answers_its_next_value_and_nothing_at_the_end() {
     assert!(step("steps", -1).is_none());
     assert!(step("off", 1).is_none());
     assert!(crate::free(id));
+}
+
+#[test]
+fn a_tap_receipt_checks_the_enabled_target_and_returns_only_its_identity() {
+    use Input::{Int, Null, Text};
+    let page = super::motion_tests::test_page(r#"VStack(spacing: 0) {
+        Rect().frame(width: 80, height: 40).id("menu.first").onTap {}
+        Rect().frame(width: 80, height: 40).id("menu.second").onTap {}.disabled(true)
+    }"#);
+    let hit = query(page, &[Text("tap"), Int(202), Int(649)]).unwrap();
+    let receipt = |y, name| query(page, &[Text("tap"), Int(202), Int(y), name]);
+    assert_eq!(receipt(649, Text("menu.first")).unwrap(), hit[..8]);
+    assert_eq!(receipt(649, Null).unwrap(), hit[..8]);
+    assert!(receipt(649, Text("menu.second")).is_none());
+    assert!(receipt(692, Text("menu.second")).is_none());
+    assert!(receipt(692, Null).is_none());
+    assert!(crate::free(page));
 }
 
 #[test]
