@@ -1568,6 +1568,12 @@ impl Codegen<'_> {
                     props.push(Prop::new(PropKey::StripWheel, PropValue::Constant(value)));
                 }
                 (K::Media, "state") => put(self, PropKey::EmbedState)?,
+                (K::Image, "marker") if loc.offset / PRELUDE_BASE == 1 => {
+                    let Ast::Literal(Value::String(marker)) = e else {
+                        return Err(error("marker requires a string literal", Some(loc)));
+                    };
+                    props.push(Prop::new(PropKey::EmbedState, PropValue::Constant(Value::String(marker.clone()))));
+                }
                 (K::SearchField | K::TokenField | K::CodeField, "chrome") => {
                     let Ast::Literal(Value::Bool(drawn)) = e else {
                         return Err(error("chrome: takes true or false", Some(loc)));
