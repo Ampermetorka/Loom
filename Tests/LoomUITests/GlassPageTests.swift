@@ -74,12 +74,11 @@ final class GlassPageTests: LoomUITestCase {
     }
 
     func testSegmentsThatLoseTheirGlassShowThePillOfTheirValue() throws {
-        let (view, window) = try mount("""
+        let view = try hostedPage("""
         state size = "xl"
         state tab = 1
         ZStack { Segments(titles: ["One", "Two", "Three"], selected: tab, glassSize: size).id("tabs") }.frame(width: 400, height: 300)
         """)
-        defer { window.close() }
         let page = try XCTUnwrap(view.session.handle)
         func hasSizedLens() throws -> Bool {
             view.updateNow()
