@@ -567,14 +567,6 @@ public final class LoomRowMotion {
         return animation
     }
 
-    public static func glide(values: [CGFloat], keyTimes: [NSNumber], beginTime: Double, duration: Double) -> CAKeyframeAnimation {
-        let animation = verticalKeyframes(values: values.map { NSValue(point: NSMakePoint(0, $0)) }, keyTimes: keyTimes, duration: duration)
-        animation.fillMode = .both
-        animation.isRemovedOnCompletion = false
-        animation.beginTime = beginTime
-        return animation
-    }
-
     private static func innerMotion(presented: Bool, root: CALayer, shift: CGFloat = 0) -> LoomRowInnerMotion<CALayer> {
         LoomRowInnerMotion(children: { $0.sublayers ?? [] }, top: { (frame(of: $0, presented: presented, in: root)?.minY).map { $0 + shift } })
     }
@@ -641,66 +633,5 @@ public final class LoomRowMotion {
         let layers = target.layers + target.natives
         guard layers.contains(where: { !$0.isHidden }) else { return nil }
         return host.rowImage(of: layers, in: target.frame, relativeTo: root)
-    }
-}
-
-public final class LoomGlideFollower {
-    public enum Outcome {
-        case installed
-        case shifted
-        case kept
-        case stopped
-    }
-
-    private struct Installed {
-        weak var layer: CALayer?
-        let trail: LoomGlideTrail
-    }
-
-    public let key: String
-    private let shiftKey: String
-    private var installed: [ObjectIdentifier: Installed] = [:]
-
-    public init(key: String) {
-        self.key = key
-        shiftKey = key + ".shift"
-    }
-
-    public var isEmpty: Bool { installed.isEmpty }
-
-    @discardableResult
-    public func follow(_ layer: CALayer, times: [CFTimeInterval], values: [CGFloat], base: CGFloat, content: CALayer) -> Outcome {
-        let id = ObjectIdentifier(layer)
-        let current = installed[id].flatMap { $0.layer === layer && layer.animation(forKey: key) != nil ? $0.trail : nil }
-        switch LoomGlideTrail.step(from: current, times: times, values: values, base: base, begin: { layer.convertTime($0, from: content) }) {
-        case .stop:
-            stop(layer)
-            return .stopped
-        case .keep:
-            if layer.animation(forKey: shiftKey) != nil { layer.removeAnimation(forKey: shiftKey) }
-            return .kept
-        case let .shift(shift, trail):
-            let offset = CGPoint(x: 0, y: shift)
-            let animation = LoomRowMotion.positionAnimation(from: offset, to: offset)
-            animation.isAdditive = true
-            animation.fillMode = .both
-            animation.isRemovedOnCompletion = false
-            animation.beginTime = trail.begin
-            animation.duration = trail.span
-            layer.add(animation, forKey: shiftKey)
-            return .shifted
-        case let .install(trail):
-            layer.removeAnimation(forKey: shiftKey)
-            if installed.count > 64 { installed = installed.filter { $0.value.layer != nil } }
-            installed[id] = Installed(layer: layer, trail: trail)
-            layer.add(LoomRowMotion.glide(values: values, keyTimes: trail.keyTimes.map { NSNumber(value: $0) }, beginTime: trail.begin, duration: trail.span), forKey: key)
-            return .installed
-        }
-    }
-
-    public func stop(_ layer: CALayer) {
-        guard !installed.isEmpty, installed.removeValue(forKey: ObjectIdentifier(layer)) != nil else { return }
-        layer.removeAnimation(forKey: key)
-        layer.removeAnimation(forKey: shiftKey)
     }
 }
