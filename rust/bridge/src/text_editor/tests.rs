@@ -280,6 +280,20 @@ fn a_broken_packet_changes_nothing() {
 }
 
 #[test]
+fn portable_word_deletion_stops_at_a_break_and_textkit_supplies_its_own_edges() {
+    let id = opened("one\r\ntwo", 200.);
+    let ask = |at, name, words| {
+        let pose = Pose { anchor: at, head: at, ..Default::default() };
+        target(id, name, pose, None, false, true, words).map(|p| p.anchor..p.head)
+    };
+    assert_eq!(ask(5, "deleteWordBackward:", PLAIN), Some(3..5));
+    assert_eq!(ask(3, "deleteWordForward:", PLAIN), Some(3..5));
+    assert_eq!(ask(5, "deleteWordBackward:", Words::Edges(0..8)), Some(0..5));
+    assert_eq!(ask(3, "deleteWordForward:", Words::Edges(0..8)), Some(3..8));
+    assert!(free(id));
+}
+
+#[test]
 fn a_key_moves_the_caret_or_names_what_it_erases() {
     let id = opened("ab cd\nef", 200.);
     let ask = |name: &str, anchor, head, height| {

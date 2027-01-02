@@ -806,7 +806,7 @@ pub fn target(
             goal: pose.has_goal.then_some(Point { x: pose.x, y: pose.y }),
         };
         editor.editing.windows = windows;
-        editor.editing.mac = mac;
+        editor.editing.mac = mac && matches!(words, Words::Edges(_));
         if let Some(height) = height {
             let next = editor.moved(&selection, name, height, &words)?;
             let goal = next.goal.unwrap_or_default();

@@ -400,11 +400,11 @@ class TextEditorLines {
         return loom_editor_hit(session, TextEditorPacket.finite(point.x), TextEditorPacket.finite(point.y), .init()).hit
     }
 
-    func words(around index: Int) -> (cuts: [Int], edges: NSRange?) { ([], nil) }
+    func wordEdges(around index: Int) -> NSRange? { nil }
 
     func target(_ name: String, from pose: LoomEditorPose, height: CGFloat? = nil) -> LoomEditorPose? {
         settle()
-        let edges = name.contains("Word") ? words(around: pose.head).edges : nil
+        let edges = name.contains("Word") ? wordEdges(around: pose.head) : nil
         let next = loom_editor_target(session, name, name.utf8.count, pose, height != nil, TextEditorPacket.finite(height ?? 0),
                                       system == .windows, system == .mac, edges?.location ?? -1, edges?.length ?? 0, .init()).pose
         return next.anchor == NSNotFound ? nil : next
