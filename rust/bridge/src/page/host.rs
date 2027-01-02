@@ -931,8 +931,7 @@ impl HandedMotion {
         w.fields(usize::from(enters) + usize::from(level.is_some()) + usize::from(self.exit.is_some()) + usize::from(self.grows_from_pivot) + curves.iter().filter(|c| c.1.is_some()).count())?;
         if enters {
             w.string("enter")?;
-            w.count(self.enter.len())?;
-            for track in &self.enter { track.write(w)?; }
+            Handed::hosted(&self.enter, false, w)?;
         }
         if let Some(level) = level { w.number("level", level)?; }
         if let Some(exit) = self.exit { w.string("exit")?; for number in exit { w.u64(number)?; } }
