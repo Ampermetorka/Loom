@@ -4878,7 +4878,7 @@ private final class Frames: LoomFrameSource {
     func close(_ key: String) {}
 }
 
-private final class HostField: LoomNativeTextInput {
+final class HostField: LoomNativeTextInput {
     let field = NSTextView()
     let changed: (LoomApp.Value) -> Void
     var onSubmit: ((String) -> Void)?
