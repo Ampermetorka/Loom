@@ -1868,6 +1868,40 @@ ZStack(alignment: .topLeading) {{
 
     #[cfg(feature = "capture")]
     #[test]
+    fn a_still_ascii_scene_repeats_real_glyphs_and_returns_to_plain_pixels() {
+        let _guard = exclusive();
+        text::install(text::tests::bundled());
+        let mut shot = PanelShot::open(r##"
+            state effect = true
+            on clear() { effect = false }
+            ZStack(alignment: .topLeading) {
+                Scene3D(camera: .ortho(size: 4, position: [0, 0, 10], target: [0, 0, 0]), paused: true) {
+                    Mesh(.box).size([12, 12, 1]).material(.unlit("#ff0000"))
+                }.ascii(effect, cell: [12, 16], ramp: "#", edges: false, crisp: true).frame(width: 117, height: 79)
+            }.fillWidth().fillHeight()
+        "##);
+        let (width, height, image) = shot.scene();
+        assert_eq!((width, height, image.len()), (117, 79, 117 * 79 * 4));
+        assert!(!shot.moving());
+        let mut coverage = std::collections::BTreeSet::new();
+        for row in image.as_chunks::<4>().0.chunks_exact(width).take(16) {
+            for (pixel, next) in row[..12].iter().zip(&row[12..]) {
+                assert_eq!(pixel[0], next[0]);
+                assert_eq!(pixel[3], 255);
+                coverage.insert(pixel[0]);
+            }
+        }
+        assert!(coverage.len() > 2);
+        shot.send("clear", 0.05);
+        shot.draw(0.05);
+        let plain = shot.scene().2;
+        assert!(plain != image);
+        assert_eq!(&plain[..4], &[255, 0, 0, 255]);
+        assert!(!shot.moving());
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
     fn a_hidden_scene_gives_back_the_panel_pictures_and_draws_them_again() {
         let _guard = exclusive();
         let source = format!(

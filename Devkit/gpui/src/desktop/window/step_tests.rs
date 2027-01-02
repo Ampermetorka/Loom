@@ -6412,6 +6412,18 @@ const WAVES: [&str; 6] = [
 ];
 
 #[test]
+fn a_voice_blob_stands_still_only_when_the_document_reduces_motion() {
+    let _guard = exclusive();
+    let document = "VoiceBlob(level: 0.5, animated: true).frame(width: 100, height: 100).opacity(env.reduceMotion ? 1 : 0.9)";
+    let page = Page { document, open: open_words, ..PAGE };
+    let still = Page { open: |d, s, flags| open_words(d, s, flags | 4), ..page };
+    for (page, reduced) in [(page, false), (still, true)] {
+        let [first, second] = [11., 12.].map(|time| page_without_turns(page, 1., time));
+        assert_eq!(first == second, reduced);
+    }
+}
+
+#[test]
 fn the_waves_of_a_voice_move_without_the_page_and_match_full_frames() {
     let _guard = exclusive();
     let steps = [2, 3, 8, 14, 20, 60, 61, 62, 200];
