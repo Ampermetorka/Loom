@@ -407,3 +407,67 @@ fn table_paste_leaves_the_caret_at_the_tail_or_table_boundary() {
         assert_state(&view, expected, last);
     }
 }
+
+#[test]
+fn table_fragments_preserve_flags_when_cut_to_size_or_pasted() {
+    let mut block = roster().document().blocks[1].clone();
+    let Kind::Table(grid) = &mut block.kind else { panic!() };
+    grid.rows.push(row(2, &[("e", "Lin"), ("f", "Ops")]));
+    grid.compact = true;
+    grid.bordered = false;
+    let mut view = surrounded(block);
+    select(&mut view, "cp", 0);
+    view.execute(Command::DeleteRows);
+    let grid = only_table(&view);
+    assert_eq!((grid.rows.len(), grid.compact, grid.bordered), (2, true, false));
+    for (columns, index, rows, width) in [(false, 1, 1, 2), (true, 0, 2, 1)] {
+        view.execute(Command::SelectTable { table: BlockId("t".into()), columns, first: index, last: index });
+        let clip = view.copy(ClipMedia::Withheld).unwrap();
+        let [Block { kind: Kind::Table(part), .. }] = &clip.blocks[..] else { panic!() };
+        assert_eq!(
+            (part.rows.len(), part.column_widths.len(), part.compact, part.bordered),
+            (rows, width, true, false)
+        );
+    }
+    let paste = |block| Command::Paste { blocks: vec![block], present_media: vec![] };
+    select(&mut view, "ep", 0);
+    view.execute(paste(grid_block("f", 120., vec![row(0, &[("fa", "P"), ("fb", "Q")])])));
+    let grid = only_table(&view);
+    assert_eq!((grid.rows.len(), grid.compact, grid.bordered), (3, true, false));
+
+    let mut view = roster();
+    let mut header = row(0, &[("ca", "H")]);
+    header.cells[0].header = true;
+    select(&mut view, "ap", 0);
+    view.execute(paste(grid_block("f", 120., vec![header, row(1, &[("cb", "B")])])));
+    assert_eq!(only_table(&view).column_widths.len(), 3);
+
+    let mut view = roster();
+    let mut fragment = grid_block("f", 120., vec![row(0, &[("fc", "X")])]);
+    let Kind::Table(grid) = &mut fragment.kind else { panic!() };
+    grid.rows[0].cells[0].header = true;
+    grid.compact = true;
+    grid.bordered = false;
+    select(&mut view, "top", 3);
+    view.execute(paste(fragment));
+    let tables: Vec<_> = view.document().blocks.iter().filter(|b| matches!(b.kind, Kind::Table(_))).collect();
+    assert_eq!(tables.len(), 2);
+    let pasted = tables.iter().find(|b| b.id.0 != "t").unwrap();
+    let Kind::Table(grid) = &pasted.kind else { panic!() };
+    assert!(grid.compact && !grid.bordered);
+}
+
+#[test]
+fn table_disappears_when_backspace_removes_all_rows_or_columns() {
+    for (drop_column, columns, last) in [(false, true, 1), (false, false, 1), (true, true, 0)] {
+        let mut view = roster();
+        if drop_column {
+            select(&mut view, "cp", 0);
+            view.execute(Command::DeleteColumns);
+        }
+        select(&mut view, if drop_column { "bp" } else { "ap" }, 0);
+        view.execute(Command::SelectTable { table: BlockId("t".into()), columns, first: 0, last });
+        view.execute(Command::DeleteBackward);
+        assert_eq!(shape(&view.document().blocks), "'Top' 'Bot'");
+    }
+}
