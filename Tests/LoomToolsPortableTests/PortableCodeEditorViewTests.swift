@@ -41,7 +41,10 @@ final class PortableCodeEditorViewTests: XCTestCase {
     }
 
     func testTheDocumentCompiles() throws {
-        XCTAssertNoThrow(try LoomCompiler.compile(CodeEditorDocument.source))
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let source = try String(contentsOf: root.appendingPathComponent("rust/compiler/plans/CodeEditor.loom"), encoding: .utf8)
+        let compiled = try LoomCompiler.compile(source, sourceID: "CodeEditor")
+        XCTAssertEqual(compiled.encoded(), LoomPlans.codeEditor.encoded())
     }
 
     func testTypingChangesTheTextAndReportsIt() {
