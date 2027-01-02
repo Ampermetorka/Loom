@@ -274,7 +274,10 @@ fn game(page: &Page) -> Verdict {
         };
         let art = sheet.get("pixels").and_then(|art| page.record(art));
         let side = |name| art.and_then(|art| art.get(name)).and_then(|value| page.int(value));
-        let fits = matches!((side("w"), side("h")), (Some(w), Some(h)) if w.saturating_mul(h) <= SPRITE_PIXELS);
+        let fits = matches!(
+            (side("w"), side("h")),
+            (Some(w), Some(h)) if w > 0 && h > 0 && w.saturating_mul(h) <= SPRITE_PIXELS
+        );
         if !fits {
             return refused(format!(
                 "Add-on sprites draw pixels art declared in the document, at most {SPRITE_PIXELS} pixels per sheet; image atlases aren't available"
