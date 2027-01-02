@@ -591,6 +591,11 @@ impl Page {
         if is_forbidden {
             self.0.hands.copied.take();
             loom_bridge::with_page(self.0.id, |page| page.close_edit_menu());
+            if self.0.is_inner && let Some(host) = running() && host.0.hands.copied.borrow().as_ref().is_some_and(|copied| copied.0 == self.0.id) {
+                host.0.hands.copied.take();
+                loom_bridge::with_page(host.0.id, |page| page.close_edit_menu());
+                host.changed();
+            }
         }
         self.render();
         self.changed();

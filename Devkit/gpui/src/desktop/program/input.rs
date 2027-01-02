@@ -68,7 +68,7 @@ impl Reader<'_> {
         Some([f64::from_le_bytes(self.take()?), f64::from_le_bytes(self.take()?)])
     }
 
-    fn frame(&mut self) -> Option<[f64; 4]> {
+    pub(super) fn frame(&mut self) -> Option<[f64; 4]> {
         let mut side = || self.take().map(f64::from_le_bytes);
         Some([side()?, side()?, side()?, side()?])
     }
@@ -121,7 +121,7 @@ pub(super) struct Hands {
     pub(super) selected: Cell<[u32; 2]>,
     pub(super) caret: Cell<[f64; 4]>,
     pub(super) dropped: RefCell<super::drops::Dropped>,
-    pub(super) copied: RefCell<Option<(Vec<u64>, String)>>,
+    pub(super) copied: RefCell<Option<(u64, Vec<u64>, String)>>,
     before_press: RefCell<Option<String>>,
     session: Cell<u32>,
     pub(super) types: Cell<bool>,
@@ -579,6 +579,9 @@ impl Page {
         self.overhear_pointer(kind, at, button, clicks, modifiers);
         if self.is_alone() {
             return self.own_pointer(kind, at, button, clicks, modifiers);
+        }
+        if cfg!(target_os = "linux") && (kind, button) == (1, 2) {
+            return self.paste_selection_within(at);
         }
         let holds_right = self.0.holder.borrow().holds_right();
         let pointer = match (kind, button) {

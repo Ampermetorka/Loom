@@ -1,4 +1,5 @@
 use super::{Page, Typing, field, window};
+use std::rc::Rc;
 use loom_bridge::{ElementKind, Input, Point, commands::typing, with_page};
 
 const TAKES_TEXT: [ElementKind; 5] =
@@ -29,7 +30,25 @@ impl Page {
         }
     }
 
-    pub(super) fn paste_selection_at(&self, at: [f64; 2]) {
+    pub(super) fn paste_selection_within(&self, at: [f64; 2]) {
+        let Some((page, spot)) = self.pasting_at(at) else { return };
+        if !Rc::ptr_eq(&page.0, &self.0) {
+            self.tree().iter().filter(|other| !page.tree().iter().any(|held| held.0.id == other.0.id)).for_each(Self::rest_own);
+            if !self.0.is_inner && let Some(typist) = self.hand_keys().0 {
+                typist.publish();
+            }
+        }
+        page.paste_selection_at(spot);
+    }
+
+    fn pasting_at(&self, at: [f64; 2]) -> Option<(Self, [f64; 2])> {
+        let Some((page, spot)) = self.inner_under(at) else { return self.pasted_field(at).map(|_| (self.clone(), at)) };
+        let found = page.pasting_at(spot)?;
+        self.0.holder.borrow_mut().type_in(page.0.id, |slot| self.held_in(slot));
+        Some(found)
+    }
+
+    fn pasted_field(&self, at: [f64; 2]) -> Option<u64> {
         let [x, y] = at;
         let scale = self.0.view.get().scale;
         let field = with_page(self.0.id, |page| {
@@ -39,7 +58,11 @@ impl Page {
             }
             TAKES_TEXT.iter().find_map(|&kind| page.field_at(kind as u8, spot).ok()?)
         });
-        let Some(field) = field.flatten() else { return };
+        field.flatten()
+    }
+
+    pub(super) fn paste_selection_at(&self, at: [f64; 2]) {
+        let Some(field) = self.pasted_field(at) else { return };
         self.edit(&[Input::Int(typing::UNMARK)]);
         self.focus(Input::Null, at, 0, false);
         if self.0.hands.editor().is_some_and(|editor| editor.field == field as i64) {
