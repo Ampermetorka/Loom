@@ -95,7 +95,7 @@ package.targets = [
                         "ListStabilityDebugTests.swift", "ListStabilityFuzzTests.swift", "ListStabilityHarness.swift", "ListStabilityRegressionTests.swift",
                         "LiveResizeTests.swift", "NativeFollowTests.swift", "NativeScrollFollowTests.swift", "OffMainLayoutTests.swift",
                         "PagerTests.swift", "PassThroughTests.swift", "RendererTests.swift", "RippleTests.swift",
-                        "RustFirstBounceTests.swift", "RustPageChangeTests.swift", "SceneProjectionTests.swift", "ScrollPathTests.swift", "ScrollTargetsTests.swift",
+                        "RustFirstBounceTests.swift", "RustPageChangeTests.swift", "ScrollPathTests.swift", "ScrollTargetsTests.swift",
                         "SearchTests.swift", "ShapingBatchTests.swift", "SharedTextBoxTests.swift", "SharedTypesetterTests.swift",
                         "SpoilerTests.swift", "SurfaceTests.swift", "ToggleLensTests.swift", "TokenFieldTests.swift", "WindowTransitionTests.swift"
                     ]),
