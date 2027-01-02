@@ -133,7 +133,7 @@ fn check_ops(
             ActionOp::AwaitGroup { branches, .. } => branches
                 .iter()
                 .find_map(|branch| check(branch.function, FunctionKind::Async)),
-            ActionOp::Animate { ops, .. } => check_ops(ops, check),
+            ActionOp::Animate { ops, .. } | ActionOp::Timer { ops, .. } => check_ops(ops, check),
             ActionOp::IfElse {
                 then, otherwise, ..
             } => check_ops(then, check).or_else(|| check_ops(otherwise, check)),
