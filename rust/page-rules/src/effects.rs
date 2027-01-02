@@ -299,11 +299,13 @@ fn physics(page: &Page) -> Verdict {
     Ok(())
 }
 
-fn drawn<'a>(page: &'a Page<'a>, value: PropertyValue) -> Vec<Value> {
+fn drawn<'a>(page: &'a Page<'a>, value: PropertyValue) -> Option<Vec<(&'a str, Option<Value>)>> {
     match value {
-        PropertyValue::Constant(value) => vec![value],
-        PropertyValue::Expression(expr) => page.pushed(expr).collect(),
-        _ => Vec::new(),
+        PropertyValue::Constant(value) => {
+            Some(page.record(value)?.iter().map(|(key, value)| (key, Some(value))).collect())
+        }
+        PropertyValue::Expression(expr) => expression_fields(page, expr),
+        _ => None,
     }
 }
 
@@ -317,43 +319,24 @@ fn game(page: &Page) -> Verdict {
             "Sprite runs on a continuous game clock; put it in a Physics(continuous: true) container (pages, tabs and emptyChat panes)",
         ));
     }
-    for (index, prop) in games {
-        let refused = |reason: String| Err(Refusal::at(Place::Node(index), reason));
-        let mut sheet = None;
-        for value in drawn(page, prop) {
-            let Some(record) = page.record(value) else { continue };
-            if record.has("layers")
-                || record.has("tilesets")
-                || record.get("kind").and_then(|kind| page.text(kind)) == Some("tilemap")
-            {
-                return refused(
-                    "Tilemap is one of the unsupported views in add-ons; draw the ground with views and static bodies"
-                        .into(),
-                );
-            }
-            if record.has("clips") && record.has("fw") {
-                sheet = Some(record);
-            }
-            if let Some(inner) = record.get("sheet").and_then(|inner| page.record(inner)) {
-                sheet = Some(inner);
-            }
-        }
-        let Some(sheet) = sheet else {
-            return refused("Add-on sprites name a spritesheet declaration: Sprite(\"hero\")".into());
-        };
-        let art = sheet.get("pixels").and_then(|art| page.record(art));
-        let side = |name| art.and_then(|art| art.get(name)).and_then(|value| page.int(value));
+    let tilemap_reason =
+        "Tilemap is one of the unsupported views in add-ons; draw the ground with views and static bodies";
+    let no_sheet_reason = "Add-on sprites name a spritesheet declaration: Sprite(\"hero\")";
+    let pixels_reason = format!(
+        "Add-on sprites draw pixels art declared in the document, at most {SPRITE_PIXELS} pixels per sheet; image atlases aren't available"
+    );
+    let frames_reason = format!("Add-on sprite sheets play at most {SPRITE_FRAMES} frames over all their clips");
+    let check_sheet = |pixels: Option<Fields<'_>>, clips: Option<&[Value]>, refused: &dyn Fn(String) -> Verdict| {
+        let side = |name| pixels.and_then(|art| art.get(name)).and_then(|value| page.int(value));
         let fits = matches!(
             (side("w"), side("h")),
             (Some(w), Some(h)) if w > 0 && h > 0 && w.saturating_mul(h) <= SPRITE_PIXELS
         );
         if !fits {
-            return refused(format!(
-                "Add-on sprites draw pixels art declared in the document, at most {SPRITE_PIXELS} pixels per sheet; image atlases aren't available"
-            ));
+            return refused(pixels_reason.clone());
         }
-        let clips = sheet.get("clips").and_then(|clips| page.list(clips)).unwrap_or_default();
         let frames: usize = clips
+            .unwrap_or_default()
             .iter()
             .filter_map(|&clip| {
                 let clip = page.list(clip)?;
@@ -361,7 +344,68 @@ fn game(page: &Page) -> Verdict {
             })
             .sum();
         if frames > SPRITE_FRAMES {
-            return refused(format!("Add-on sprite sheets play at most {SPRITE_FRAMES} frames over all their clips"));
+            return refused(frames_reason.clone());
+        }
+        Ok(())
+    };
+    let is_tilemap_record = |record: Fields<'_>| {
+        record.has("layers")
+            || record.has("tilesets")
+            || record.get("kind").and_then(|kind| page.text(kind)) == Some("tilemap")
+    };
+    for (index, prop) in games {
+        let refused = |reason: String| Err(Refusal::at(Place::Node(index), reason));
+        let Some(fields) = drawn(page, prop) else {
+            return refused(no_sheet_reason.into());
+        };
+        if fields.iter().any(|(key, value)| {
+            loom_strings::equal(key, "layers")
+                || loom_strings::equal(key, "tilesets")
+                || loom_strings::equal(key, "map")
+                || (loom_strings::equal(key, "kind") && value.and_then(|v| page.text(v)) == Some("tilemap"))
+        }) {
+            return refused(tilemap_reason.into());
+        }
+        let sheets: Vec<_> = fields.iter().filter(|(key, _)| loom_strings::equal(key, "sheet")).collect();
+        if !sheets.is_empty() {
+            for &(_, value) in &sheets {
+                let Some(sheet) = value.and_then(|value| page.record(value)) else {
+                    return refused(no_sheet_reason.into());
+                };
+                if is_tilemap_record(sheet) {
+                    return refused(tilemap_reason.into());
+                }
+                let pixels = sheet.get("pixels").and_then(|art| page.record(art));
+                let clips = sheet.get("clips").and_then(|clips| page.list(clips));
+                check_sheet(pixels, clips, &refused)?;
+            }
+            continue;
+        }
+        let has_key = |name| fields.iter().any(|(key, _)| loom_strings::equal(key, name));
+        if !has_key("clips") || !has_key("fw") {
+            return refused(no_sheet_reason.into());
+        }
+        let pixels = fields
+            .iter()
+            .filter(|(key, _)| loom_strings::equal(key, "pixels"))
+            .map(|(_, value)| value.and_then(|value| page.record(value)))
+            .collect::<Vec<_>>();
+        if pixels.is_empty() {
+            return refused(pixels_reason.clone());
+        }
+        let clip_fields = fields
+            .iter()
+            .filter(|(key, _)| loom_strings::equal(key, "clips"))
+            .map(|(_, value)| *value)
+            .collect::<Vec<_>>();
+        for pixel in pixels {
+            if clip_fields.iter().any(Option::is_none) {
+                return refused(frames_reason.clone());
+            }
+            for &clip_value in &clip_fields {
+                let clips = clip_value.and_then(|value| page.list(value));
+                check_sheet(pixel, clips, &refused)?;
+            }
         }
     }
     Ok(())

@@ -547,3 +547,197 @@ fn sprite_pixel_dimensions_must_be_positive() {
         );
     }
 }
+
+#[test]
+fn sprite_expressions_validate_actual_fields() {
+    let expr = |code: Vec<Instr>| {
+        let mut document = page(vec![
+            physics(&[("continuous", Value::Bool(true))]),
+            Node::new(NodeKind::Rect, vec![Prop::new(PropKey::Game, PropValue::Expr(0))], vec![]),
+        ]);
+        document.state = vec![loom_compiler::StateSlot { name: "flag".into(), initial: Value::Bool(false) }];
+        document.exprs = vec![Expr::new(code)];
+        document
+    };
+    let sheet = |w: i64, h: i64, frames: usize| {
+        record(&[
+            ("fw", Value::Int(w)),
+            ("pixels", record(&[("w", Value::Int(w)), ("h", Value::Int(h))])),
+            ("clips", list(vec![list(vec![Value::string("a"), list(vec![Value::Int(0); frames])])])),
+        ])
+    };
+    let tiny = sheet(16, 16, 1);
+    let huge = sheet(257, 256, 1);
+    let many_frames = sheet(16, 16, 65);
+    let atlas = record(&[("fw", Value::Int(16)), ("clips", list(vec![])), ("pixels", Value::Int(1))]);
+
+    starts(
+        "plugin",
+        &expr(vec![
+            Instr::Push(Value::string("sprite")),
+            Instr::Push(huge.clone()),
+            Instr::Push(tiny.clone()),
+            Instr::MakeRecord(["kind".into(), "sheet".into(), "extra".into()].into()),
+        ]),
+        "Add-on sprites draw pixels art declared in the document, at most 65536 pixels",
+    );
+    starts(
+        "plugin",
+        &expr(vec![
+            Instr::Push(Value::string("sprite")),
+            Instr::Push(many_frames),
+            Instr::Push(tiny.clone()),
+            Instr::MakeRecord(["kind".into(), "sheet".into(), "extra".into()].into()),
+        ]),
+        "Add-on sprite sheets play at most 64 frames",
+    );
+    starts(
+        "plugin",
+        &expr(vec![
+            Instr::Push(Value::string("sprite")),
+            Instr::Push(atlas),
+            Instr::Push(tiny.clone()),
+            Instr::MakeRecord(["kind".into(), "sheet".into(), "extra".into()].into()),
+        ]),
+        "Add-on sprites draw pixels art",
+    );
+    starts(
+        "plugin",
+        &expr(vec![
+            Instr::Push(Value::string("sprite")),
+            Instr::Push(huge.clone()),
+            Instr::Slot(0),
+            Instr::JumpIfFalse(6),
+            Instr::Push(tiny.clone()),
+            Instr::Jump(7),
+            Instr::Push(Value::Int(0)),
+            Instr::MakeRecord(["kind".into(), "sheet".into(), "clip".into()].into()),
+        ]),
+        "Add-on sprites draw pixels art declared in the document, at most 65536 pixels",
+    );
+    starts(
+        "plugin",
+        &expr(vec![
+            Instr::Push(Value::string("sprite")),
+            Instr::Slot(0),
+            Instr::Push(tiny.clone()),
+            Instr::MakeRecord(["kind".into(), "sheet".into(), "extra".into()].into()),
+        ]),
+        "Add-on sprites name a spritesheet declaration",
+    );
+    starts(
+        "plugin",
+        &expr(vec![
+            Instr::Push(Value::string("sprite")),
+            Instr::Push(huge.clone()),
+            Instr::Push(tiny.clone()),
+            Instr::MakeRecord(["kind".into(), "sheet".into(), "sheet".into()].into()),
+        ]),
+        "Add-on sprites draw pixels art declared in the document, at most 65536 pixels",
+    );
+    starts(
+        "plugin",
+        &expr(vec![
+            Instr::Push(Value::string("sprite")),
+            Instr::Push(Value::Int(257)),
+            Instr::Push(Value::Int(256)),
+            Instr::MakeRecord(["w".into(), "h".into()].into()),
+            Instr::MakeRecord(["pixels".into()].into()),
+            Instr::Push(tiny.clone()),
+            Instr::MakeRecord(["kind".into(), "sheet".into(), "extra".into()].into()),
+        ]),
+        "Add-on sprites name a spritesheet declaration",
+    );
+    starts(
+        "plugin",
+        &expr(vec![
+            Instr::Push(Value::string("tilemap")),
+            Instr::Push(tiny.clone()),
+            Instr::MakeRecord(["kind".into(), "sheet".into()].into()),
+        ]),
+        "Tilemap is one of the unsupported views",
+    );
+    for key in ["layers", "tilesets", "map"] {
+        starts(
+            "plugin",
+            &expr(vec![
+                Instr::Push(Value::Null),
+                Instr::Push(tiny.clone()),
+                Instr::MakeRecord([key.into(), "sheet".into()].into()),
+            ]),
+            "Tilemap is one of the unsupported views",
+        );
+    }
+    starts(
+        "plugin",
+        &expr(vec![
+            Instr::Slot(0),
+            Instr::Push(Value::Int(1)),
+            Instr::Push(record(&[("w", Value::Int(16)), ("h", Value::Int(16))])),
+            Instr::MakeRecord(["clips".into(), "fw".into(), "pixels".into()].into()),
+        ]),
+        "Add-on sprite sheets play at most 64 frames",
+    );
+    starts(
+        "plugin",
+        &expr(vec![
+            Instr::Push(list(vec![])),
+            Instr::Push(Value::Int(1)),
+            Instr::Push(record(&[("w", Value::Int(257)), ("h", Value::Int(256))])),
+            Instr::MakeRecord(["clips".into(), "fw".into(), "pixels".into()].into()),
+        ]),
+        "Add-on sprites draw pixels art declared in the document, at most 65536 pixels",
+    );
+    starts(
+        "plugin",
+        &expr(vec![
+            Instr::Push(Value::string("sprite")),
+            Instr::Push(Value::string("tilemap")),
+            Instr::Push(tiny.clone()),
+            Instr::MakeRecord(["kind".into(), "kind".into(), "sheet".into()].into()),
+        ]),
+        "Tilemap is one of the unsupported views",
+    );
+    starts(
+        "plugin",
+        &expr(vec![
+            Instr::Push(Value::string("tilemap")),
+            Instr::Push(Value::string("sprite")),
+            Instr::Push(tiny.clone()),
+            Instr::MakeRecord(["kind".into(), "kind".into(), "sheet".into()].into()),
+        ]),
+        "Tilemap is one of the unsupported views",
+    );
+
+    passes(
+        "plugin",
+        &expr(vec![
+            Instr::Push(Value::string("sprite")),
+            Instr::Slot(0),
+            Instr::JumpIfFalse(5),
+            Instr::Push(Value::string("run")),
+            Instr::Jump(6),
+            Instr::Push(Value::string("idle")),
+            Instr::Push(tiny.clone()),
+            Instr::MakeRecord(["kind".into(), "clip".into(), "sheet".into()].into()),
+        ]),
+    );
+    passes(
+        "plugin",
+        &expr(vec![
+            Instr::Push(Value::string("sprite")),
+            Instr::Push(tiny),
+            Instr::Slot(0),
+            Instr::MakeRecord(["kind".into(), "sheet".into(), "clip".into()].into()),
+        ]),
+    );
+    passes(
+        "plugin",
+        &expr(vec![
+            Instr::Push(list(vec![])),
+            Instr::Push(Value::Int(1)),
+            Instr::Push(record(&[("w", Value::Int(256)), ("h", Value::Int(256))])),
+            Instr::MakeRecord(["clips".into(), "fw".into(), "pixels".into()].into()),
+        ]),
+    );
+}
