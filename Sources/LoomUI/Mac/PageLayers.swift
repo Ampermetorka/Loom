@@ -174,7 +174,7 @@ final class PaintedText {
     }
 }
 
-private final class ArrivingPicture {
+final class ArrivingPicture {
     private enum State { case pending, ready, absent, failed }
     private var state = State.pending
     let key: LoomSourceImageKey, request = LoomImageRequestSlot<CGImage?>()
