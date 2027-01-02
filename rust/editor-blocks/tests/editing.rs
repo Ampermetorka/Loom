@@ -826,6 +826,84 @@ fn deleting_rows_shrinks_and_moves_cells_that_span_them() {
 }
 
 #[test]
+fn tab_and_shift_tab_cross_rows_shortened_by_spans() {
+    let mut tall = editor(vec![row_spanning(2), paragraph("after", "end")], 0, 0);
+    tall.execute(Command::Move { movement: Movement::DocumentStart, extending: false });
+    for mark in ["1", "2", "3", "4", "5", "6"] {
+        tall.execute(Command::InsertText(mark.into()));
+        tall.execute(Command::Tab { backwards: false });
+    }
+    assert_eq!(shape(&tall.document().blocks), "table('1tall'|'2top'|'3mid'|'4left'|'5right') '6end'");
+
+    let mut back = editor(vec![row_spanning(2)], 0, 0);
+    back.execute(Command::Move { movement: Movement::DocumentEnd, extending: false });
+    for mark in ["1", "2", "3", "4", "5"] {
+        back.execute(Command::InsertText(mark.into()));
+        back.execute(Command::Tab { backwards: true });
+    }
+    assert_eq!(shape(&back.document().blocks), "table('5tall'|'4top'|'3mid'|'2left'|'right1')");
+
+    let mut two = row_spanning(2);
+    let Kind::Table(table) = &mut two.kind else { unreachable!() };
+    table.rows.pop();
+    let mut leaving = editor(vec![two, paragraph("after", "end")], 0, 0);
+    leaving.execute(Command::Move { movement: Movement::DocumentStart, extending: false });
+    for _ in 0..3 {
+        leaving.execute(Command::Tab { backwards: false });
+    }
+    leaving.execute(Command::InsertText("x".into()));
+    assert_eq!(shape(&leaving.document().blocks), "table('tall'|'top'|'mid') 'xend'");
+
+    let mut wide = editor(vec![spanning(), paragraph("after", "end")], 0, 0);
+    wide.execute(Command::Move { movement: Movement::DocumentStart, extending: false });
+    for mark in ["1", "2", "3", "4"] {
+        wide.execute(Command::InsertText(mark.into()));
+        wide.execute(Command::Tab { backwards: false });
+    }
+    assert_eq!(shape(&wide.document().blocks), "table('1over'|'2one'|'3two') '4end'");
+
+    let mut wide_back = editor(vec![spanning()], 0, 0);
+    wide_back.execute(Command::Move { movement: Movement::DocumentEnd, extending: false });
+    for mark in ["1", "2", "3"] {
+        wide_back.execute(Command::InsertText(mark.into()));
+        wide_back.execute(Command::Tab { backwards: true });
+    }
+    assert_eq!(shape(&wide_back.document().blocks), "table('3over'|'2one'|'two1')");
+
+    let mut covered = row_spanning(2);
+    let Kind::Table(table) = &mut covered.kind else { unreachable!() };
+    table.rows[0].cells[1].row_span = 2;
+    table.rows[1].cells.clear();
+    let mut skip = editor(vec![covered.clone(), paragraph("after", "end")], 0, 0);
+    skip.execute(Command::Move { movement: Movement::DocumentStart, extending: false });
+    for mark in ["1", "2", "3", "4", "5"] {
+        skip.execute(Command::InsertText(mark.into()));
+        skip.execute(Command::Tab { backwards: false });
+    }
+    assert_eq!(shape(&skip.document().blocks), "table('1tall'|'2top'|'3left'|'4right') '5end'");
+
+    let mut skip_back = editor(vec![covered], 0, 0);
+    skip_back.execute(Command::Move { movement: Movement::DocumentEnd, extending: false });
+    for mark in ["1", "2", "3", "4"] {
+        skip_back.execute(Command::InsertText(mark.into()));
+        skip_back.execute(Command::Tab { backwards: true });
+    }
+    assert_eq!(shape(&skip_back.document().blocks), "table('4tall'|'3top'|'2left'|'right1')");
+
+    let mut trailing = row_spanning(2);
+    let Kind::Table(table) = &mut trailing.kind else { unreachable!() };
+    table.rows[0].cells[1].row_span = 2;
+    table.rows[1].cells.clear();
+    table.rows.pop();
+    let mut exit_covered = editor(vec![trailing, paragraph("after", "end")], 0, 0);
+    exit_covered.execute(Command::Move { movement: Movement::DocumentStart, extending: false });
+    exit_covered.execute(Command::Tab { backwards: false });
+    exit_covered.execute(Command::Tab { backwards: false });
+    exit_covered.execute(Command::InsertText("x".into()));
+    assert_eq!(shape(&exit_covered.document().blocks), "table('tall'|'top') 'xend'");
+}
+
+#[test]
 fn a_colour_goes_to_the_selected_column_and_typing_drops_the_selection() {
     let mut editor = editor(vec![table(["a", "b"])], 0, 0);
     select_columns(&mut editor, 1, 1);
