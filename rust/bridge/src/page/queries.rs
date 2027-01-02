@@ -3729,9 +3729,6 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let snapshot = page.snapshot().ok()?;
             write_row_tree(snapshot.session, snapshot.layout, 0, &mut w)?;
         }
-        [Input::Text("awaitsRows"), Input::Int(id)] => {
-            w.byte(page.snapshot().ok()?.layout.awaits_rows_in(loom_runtime::identity::InstanceId(id as u64)).into())?;
-        }
         [Input::Text("finishResize")] => w.byte(page.finish_host_resize().into())?,
         [Input::Text("staleText"), Input::List(ordinals)] => {
             let (refresh, seen, arrived) = live.library.new_letters()?;
