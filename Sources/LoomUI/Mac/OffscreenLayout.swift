@@ -10,7 +10,7 @@ extension TextSystem: LoomRustMeasurer {
             var fallback = request, style = Style()
             guard let leaf = request.readLeaf(into: &style) else { return nil }
             if kind == 10, leaf.kind == .textField {
-                let field = Element.hostedTarget(nil, node: 0, props: [], locals: [], style: style, font: leaf.font, foreground: leaf.foreground)
+                let field = Element.hostedTarget(nil, node: 0, locals: [], style: style, font: leaf.font, foreground: leaf.foreground)
                 return fieldBaseline(field, height: extent).map { LoomRustPacket.size(CGSize(width: 0, height: $0)) }
             }
             let width = kind == 10 ? Double.infinity : extent

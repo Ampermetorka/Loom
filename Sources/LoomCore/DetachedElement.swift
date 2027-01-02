@@ -35,17 +35,10 @@ extension Element {
         }
     }
 
-    package static func hostedTarget(_ previous: Element?, node: Int32, props: [Prop], locals: [Value], style: Style, font: FontSpec, foreground: ColorRef?, kind: NodeKind = .textField) -> Element {
+    package static func hostedTarget(_ previous: Element?, node: Int32, locals: [Value], style: Style, font: FontSpec, foreground: ColorRef?, kind: NodeKind = .textField) -> Element {
         let field = previous ?? Element(node: node, kind: kind, locals: locals)
         field.updateStyle { s in
             s = style; s.font = font; s.foreground = foreground
-            for prop in props {
-                switch (prop.key, prop.value) {
-                case let (.binding, .binding(slot)): s.binding = slot
-                case let (key, .action(action)): s.action(key, action)
-                default: break
-                }
-            }
         }
         if previous != nil { field.locals = locals }
         field.styleStamp &+= 1
@@ -216,11 +209,11 @@ extension Style {
 
 extension LoomRustReader {
     package mutating func target(_ document: Document, _ node: Int, _ previous: Element?, _ inspecting: Bool, locals given: [Value]? = nil, recycling: ((Int, NodeKind) -> Element?)? = nil) -> Element? {
-        var style = Style(), wires: [Prop] = []
+        var style = Style()
         guard let locals = given ?? values(),
-              let leaf = readLeaf(into: &style, keepsRounding: true, inspecting: inspecting, vectors: document.vectors, wire: { wires.append($0) }) else { return nil }
+              let leaf = readLeaf(into: &style, keepsRounding: true, inspecting: inspecting, connecting: true) else { return nil }
         let old = previous.flatMap { $0.node == node && $0.kind == leaf.kind ? $0 : nil } ?? recycling?(node, leaf.kind)
-        return Element.hostedTarget(old, node: Int32(node), props: wires, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: leaf.kind)
+        return Element.hostedTarget(old, node: Int32(node), locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: leaf.kind)
     }
 
     package mutating func readTree(_ document: Document, reusing prior: [Element?] = [], includesFrames: Bool = true, keepingChildren: Bool = false, recycling: ((Int, NodeKind) -> Element?)? = nil, visit: ((Element) -> Void)? = nil, pose: ((Element) -> Void)? = nil) -> Element? {
@@ -257,13 +250,16 @@ extension LoomRustReader {
         return elements.first
     }
 
-    package mutating func readLeaf(into style: inout Style, keepsRounding: Bool = false, inspecting: Bool = false, vectors: [LoomVector] = [], wire: ((Prop) -> Void)? = nil) -> (kind: NodeKind, font: FontSpec, foreground: ColorRef?)? {
+    package mutating func readLeaf(into style: inout Style, keepsRounding: Bool = false, inspecting: Bool = false, connecting: Bool = false) -> (kind: NodeKind, font: FontSpec, foreground: ColorRef?)? {
         guard let kind = byte().flatMap(NodeKind.init(rawValue:)), let own = count() else { return nil }
         for _ in 0 ..< own {
             guard let code = integer(2) else { return nil }
             if code >= 0x4000 {
-                guard let slot = value()?.asInt, let key = PropKey(rawValue: UInt16(code & 0x3fff)) else { return nil }
-                wire?(Prop(key: key, value: code >= 0x8000 ? .action(Int32(slot)) : .binding(Int32(slot))))
+                guard let slot = value()?.asInt.flatMap(Int32.init(exactly:)), let key = PropKey(rawValue: UInt16(code & 0x3fff)) else { return nil }
+                if connecting {
+                    if code >= 0x8000 { style.action(key, slot) }
+                    else if key == .binding { style.binding = slot }
+                }
                 continue
             }
             guard let key = PropKey(rawValue: UInt16(code)), inspecting || kind == .searchField || kind == .textField || !Element.isBoxKey(key) || (keepsRounding && key == .cornerRadius) || (kind == .media && (key == .mask || key == .scaleX || key == .scaleY)) || (kind == .radialProgress && key == .background) else {
@@ -272,7 +268,7 @@ extension LoomRustReader {
             }
             guard let v = value() else { return nil }
             if key == .binding { style.apply(.value, v); if kind == .text || kind == .textField || kind.isFieldInput { style.apply(.text, v) } }
-            else { style.apply(key, v, vectors: vectors) }
+            else { style.apply(key, v) }
         }
         var font = style.font, foreground = style.foreground
         while !isAtEnd {
