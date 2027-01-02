@@ -440,7 +440,14 @@ fn emitters(page: &Page) -> Verdict {
     for (index, node) in page.nodes() {
         let Some(emitter) = particles::emitter(page, index, node, &words)? else { continue };
         found.push(emitter.index);
-        burst += load(page, emitter.fields, None).map_err(|reason| Refusal::at(Place::Node(index), reason))?;
+        let mut last = None;
+        for fields in emitter.fields {
+            last = Some(load(page, Some(fields), None).map_err(|reason| Refusal::at(Place::Node(index), reason))?);
+        }
+        burst += match last {
+            Some(value) => value,
+            None => load(page, None, None).map_err(|reason| Refusal::at(Place::Node(index), reason))?,
+        };
     }
     if found.is_empty() {
         return Ok(());

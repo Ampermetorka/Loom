@@ -830,3 +830,157 @@ fn non_literal_and_duplicate_physics_properties_are_validated() {
         ]),
     );
 }
+
+#[test]
+fn duplicate_particle_and_image_properties_are_validated() {
+    let with_particles = |props: Vec<Prop>| {
+        let mut document = one(Node::new(NodeKind::Particles, props, vec![]));
+        document.state = vec![loom_compiler::StateSlot {
+            name: "cfg".into(),
+            initial: record(&[("birthRate", Value::Int(500))]),
+        }];
+        document.actions = vec![loom_compiler::Action { ops: vec![], overlap: Default::default() }];
+        document
+    };
+    let constant = |fields: &[(&str, Value)]| Prop::new(PropKey::Particles, PropValue::Constant(record(fields)));
+
+    starts(
+        "plugin",
+        &with_particles(vec![
+            constant(&[("birthRate", Value::Int(1)), ("duration", Value::Double(0.1))]),
+            constant(&[("engine", Value::string("spritekit"))]),
+        ]),
+        "Add-on particles don't support engine",
+    );
+    starts(
+        "plugin",
+        &with_particles(vec![
+            constant(&[("birthRate", Value::Int(1)), ("duration", Value::Double(0.1))]),
+            Prop::new(PropKey::Particles, PropValue::Binding(0)),
+        ]),
+        "Add-on particles take literal",
+    );
+    starts(
+        "plugin",
+        &with_particles(vec![
+            constant(&[("birthRate", Value::Int(1)), ("duration", Value::Double(0.1))]),
+            Prop::new(PropKey::Particles, PropValue::Action(0)),
+        ]),
+        "Add-on particles take literal",
+    );
+    starts(
+        "plugin",
+        &with_particles(vec![
+            constant(&[("birthRate", Value::Int(1)), ("duration", Value::Double(0.1))]),
+            Prop::new(PropKey::Particles, PropValue::Constant(Value::Null)),
+        ]),
+        "Add-on particles take literal",
+    );
+    starts(
+        "plugin",
+        &with_particles(vec![
+            constant(&[("birthRate", Value::Int(1)), ("duration", Value::Double(0.1))]),
+            constant(&[("birthRate", Value::Int(1)), ("duration", Value::Int(2))]),
+        ]),
+        "Add-on particle option duration must be a number of at most 0.5",
+    );
+    starts(
+        "plugin",
+        &with_particles(vec![
+            constant(&[("birthRate", Value::Int(1)), ("duration", Value::Double(0.1))]),
+            constant(&[("birthRate", Value::Int(1200)), ("duration", Value::Double(0.5))]),
+        ]),
+        "Add-on particles would emit about 600 in one burst",
+    );
+    starts(
+        "plugin",
+        &page(vec![
+            Node::new(
+                NodeKind::Particles,
+                vec![
+                    constant(&[("birthRate", Value::Int(1)), ("duration", Value::Double(0.1))]),
+                    constant(&[("birthRate", Value::Int(600)), ("duration", Value::Double(0.5))]),
+                ],
+                vec![],
+            ),
+            particles(&[("birthRate", Value::Int(600)), ("duration", Value::Double(0.5))]),
+        ]),
+        "Add-on particles would emit about 600 in one burst",
+    );
+    passes(
+        "plugin",
+        &with_particles(vec![
+            constant(&[("birthRate", Value::Int(1200)), ("duration", Value::Double(0.5))]),
+            constant(&[("birthRate", Value::Int(1)), ("duration", Value::Double(0.1))]),
+        ]),
+    );
+    passes(
+        "plugin",
+        &page(vec![
+            Node::new(
+                NodeKind::Particles,
+                vec![
+                    constant(&[("birthRate", Value::Int(1)), ("duration", Value::Double(0.1))]),
+                    constant(&[("birthRate", Value::Int(1)), ("duration", Value::Double(0.1))]),
+                ],
+                vec![],
+            );
+            4
+        ]),
+    );
+    starts(
+        "plugin",
+        &with_particles(vec![
+            Prop::new(PropKey::Image, PropValue::Constant(Value::string("star"))),
+            Prop::new(PropKey::Image, PropValue::Constant(Value::string("nope"))),
+        ]),
+        "Add-on particles draw a soft dot",
+    );
+    starts(
+        "plugin",
+        &with_particles(vec![
+            Prop::new(PropKey::Image, PropValue::Constant(Value::string("star"))),
+            Prop::new(PropKey::Image, PropValue::Binding(0)),
+        ]),
+        "Add-on particles draw a soft dot",
+    );
+    starts(
+        "plugin",
+        &with_particles(vec![
+            Prop::new(PropKey::Image, PropValue::Constant(Value::string("nope"))),
+            Prop::new(PropKey::Image, PropValue::Action(0)),
+        ]),
+        "Add-on particles draw a soft dot",
+    );
+    passes(
+        "plugin",
+        &with_particles(vec![
+            Prop::new(PropKey::Image, PropValue::Constant(Value::string("nope"))),
+            Prop::new(PropKey::Image, PropValue::Constant(Value::string("star"))),
+        ]),
+    );
+    passes(
+        "plugin",
+        &with_particles(vec![
+            Prop::new(PropKey::Image, PropValue::Constant(Value::string("star"))),
+            Prop::new(PropKey::Image, PropValue::Action(0)),
+        ]),
+    );
+    let libraries = loom_compiler::libraries::Libraries::standard();
+    let options = loom_compiler::Options {
+        trust: loom_compiler::Trust::Untrusted,
+        libraries: &libraries,
+        prelude: None,
+        resolver: None,
+        source_id: None,
+        lints: false,
+        pixels: false,
+    };
+    let compiled = loom_compiler::compile(
+        "Particles(\"star\", birthRate: 1, duration: 0.1).particles(birthRate: 1200, duration: 0.5)",
+        &options,
+    )
+    .unwrap()
+    .document;
+    starts("plugin", &compiled, "Add-on particles would emit about 600 in one burst");
+}
