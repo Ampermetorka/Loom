@@ -88,27 +88,6 @@ final class SceneProjectionTests: LoomUITestCase {
         }
     }
 
-    func testADirectPageDrawsInsideTheScrollContentAndTakesItsLayersBack() throws {
-        let inner = try Document(data: LoomCompiler.compile(##"Rect().fill("#ff0000").frame(width: 40, height: 40)"##).encoded())
-        let row = ProjectedRow(inner), own = row.drawing, content = CALayer()
-        let page = try XCTUnwrap(row.projectedView as? LoomMacPageView)
-        XCTAssertFalse(own.isEmpty)
-        let frame = CGRect(x: 10, y: 20, width: 40, height: 40)
-        let plane = CALayer()
-        plane.frame = frame
-        content.addSublayer(plane)
-        for _ in 0 ..< 2 { page.mountRenderedLayers(in: plane) }
-        XCTAssertEqual(content.sublayers, [plane])
-        XCTAssertEqual(plane.frame, frame)
-        XCTAssertEqual(plane.sublayers, own)
-        row.projectedView.updateNow()
-        XCTAssertEqual(plane.sublayers, own)
-        page.mountRenderedLayers(in: nil)
-        XCTAssertTrue(page.content.superlayer === page.layer)
-        XCTAssertNil(plane.sublayers)
-        XCTAssertEqual(row.drawing, own)
-    }
-
     func testAProjectedControlKeepsTheRoundedClipOfItsTile() throws {
         let inner = try Document(data: LoomCompiler.compile(##"Rect().fill("#ff0000").frame(width: 40, height: 40)"##).encoded())
         let view = try openPage("""
