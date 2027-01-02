@@ -209,7 +209,7 @@ pub(crate) fn request(kind: u64, input: &[u8]) -> crate::LoomBridgeAnswer {
             return live::input(input);
         }
         if kind == 2 {
-            return manifest::standard();
+            return if input.is_empty() { manifest::standard() } else { manifest::invocation(input) };
         }
         let result = if kind == 3 {
             fixtures::plan(input)?

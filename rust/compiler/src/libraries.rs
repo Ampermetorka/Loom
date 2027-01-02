@@ -2,7 +2,7 @@ pub mod manifest;
 use std::collections::{BTreeMap, HashMap};
 use std::ops::RangeInclusive;
 
-use crate::PropKey;
+use crate::{PropKey, Trust};
 use crate::{Record, Value, json};
 
 use crate::features::{self, Kind};
@@ -162,7 +162,64 @@ pub struct Libraries {
     async_functions: HashMap<String, Function>,
 }
 
-const SENSITIVE: [&str; 8] =
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sensitivity {
+    SignIn,
+    Security,
+    Sessions,
+    Account,
+    Secrets,
+    Money,
+    Developer,
+    Connection,
+}
+
+impl Sensitivity {
+    pub fn named(name: &str) -> Option<Self> {
+        Some(match name {
+            "signIn" => Self::SignIn,
+            "security" => Self::Security,
+            "sessions" => Self::Sessions,
+            "account" => Self::Account,
+            "secrets" => Self::Secrets,
+            "money" => Self::Money,
+            "developer" => Self::Developer,
+            "connection" => Self::Connection,
+            _ => return None,
+        })
+    }
+
+    pub fn reason(self) -> &'static str {
+        match self {
+            Self::SignIn => "signs in or out",
+            Self::Security => {
+                "changes the passcode, two-step verification or other sign-in protection"
+            }
+            Self::Sessions => "ends sessions or signs other devices out",
+            Self::Account => "deletes or resets the account",
+            Self::Secrets => "reveals secret keys or sign-in data",
+            Self::Money => "moves money (payments, Stars, TON or gifts)",
+            Self::Developer => {
+                "changes developer settings, opens developer tools, crashes the app or resets its data"
+            }
+            Self::Connection => "changes how the app connects (proxy servers)",
+        }
+    }
+
+    pub fn refusal(self, name: &str) -> String {
+        format!("{name} {}, so a screen change can't use it", self.reason())
+    }
+}
+
+pub fn refusal(name: &str, access: Trust, trust: Trust, sensitive: Option<Sensitivity>) -> Option<String> {
+    if access > trust {
+        let required = if access == Trust::Untrusted { "public" } else { access.name() };
+        return Some(format!("{name} needs {required} access; this screen is {}", trust.name()));
+    }
+    sensitive.map(|kind| kind.refusal(name))
+}
+
+pub const SENSITIVE: [&str; 8] =
     ["signIn", "security", "sessions", "account", "secrets", "money", "developer", "connection"];
 
 pub const STANDARD: &str = include_str!("../libraries.jsonl");
