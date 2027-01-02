@@ -94,14 +94,8 @@ final class VariableBlurTests: XCTestCase {
 }
 
 final class GlassAncestorPressTests: XCTestCase {
-    private func root(_ source: String) throws -> Element {
-        try LoomTestPage(document: Document(data: LoomCompiler.compile(source).encoded()), trust: .app).root
-    }
-
-    private func find(_ root: Element, _ id: String) -> Element? { root.descendant(id: id) }
-
     func testFlaggedChildGlassTakesTheHitAreaPress() throws {
-        let root = try root("""
+        let root = try XCTUnwrap(LoomTestPage(document: document("""
         ZStack {
             ZStack {
                 ZStack {}.frame(width: 40, height: 40).glass(radius: 999, interactive: true, ancestorPress: true).id("glass")
@@ -110,12 +104,12 @@ final class GlassAncestorPressTests: XCTestCase {
                 ZStack {}.frame(width: 40, height: 40).glass(radius: 999, interactive: true).id("plain")
             }.frame(width: 64, height: 64).onTap { emit("tap") }.id("row")
         }
-        """)
-        let hit = try XCTUnwrap(find(root, "hit"))
-        XCTAssertTrue(LoomGlassTouchPlan.target(hit) === find(root, "glass"))
-        let row = try XCTUnwrap(find(root, "row"))
+        """), trust: .app).root)
+        let hit = try XCTUnwrap(root.descendant(id: "hit"))
+        let glass = try XCTUnwrap(root.descendant(id: "glass"))
+        XCTAssertTrue(LoomGlassTouchPlan.target(hit) === glass)
+        let row = try XCTUnwrap(root.descendant(id: "row"))
         XCTAssertNil(LoomGlassTouchPlan.target(row))
-        let glass = try XCTUnwrap(find(root, "glass"))
         XCTAssertTrue(LoomGlassTouchPlan.target(glass) === glass)
     }
 }
