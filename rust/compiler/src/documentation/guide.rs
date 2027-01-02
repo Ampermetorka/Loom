@@ -277,6 +277,21 @@ mod tests {
     }
 
     #[test]
+    fn hosting_topics_require_exact_names_and_the_state_clock_uses_seconds() {
+        let guide = Guide::new(Host::default(), &[], None);
+        let topics = guide.topics();
+        for name in ["hosting", "hosting-windows", "state"] {
+            assert!(topics.contains(&name));
+        }
+        assert_ne!(guide.page("hosting").unwrap(), guide.page("hosting-windows").unwrap());
+        assert!(!topics.contains(&"../Docs/hosting"));
+        assert_eq!(guide.page("../Docs/hosting"), None);
+        let state = guide.page("state").unwrap();
+        assert!(state.contains(r#"Text(formatDate(now, "time"))"#));
+        assert!(!state.contains("formatDate(now / 1000"));
+    }
+
+    #[test]
     fn tabs_and_line_endings_part_the_words_of_a_question() {
         let guide = Guide::new(Host::default(), &[], None);
         for command in ["search", "grep"] {
