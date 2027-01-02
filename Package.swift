@@ -90,7 +90,7 @@ package.targets = [
                         "AccessibilityGroupRefreshTests.swift", "AnimateNextFlushTests.swift", "AnimatedScrollUpdateTests.swift", "AppKitTrackpadPipelineTests.swift",
                         "ChatBubbleSliceMaskTests.swift", "ChatHistoryArrivalSlideTests.swift", "ChatSelectionRenderTests.swift", "CoreTextBackendTests.swift",
                         "FlightTests.swift", "HostTextActionTests.swift", "HostTextTests.swift",
-                        "HostedPlaybackTests.swift", "HostedRowMotionTests.swift", "InlineEmojiTests.swift", "InteractionTests.swift",
+                        "HostedPlaybackTests.swift", "HostedRowMotionTests.swift", "InteractionTests.swift",
                         "InterfaceScaleTests.swift", "KeyRoutingTests.swift", "LazyRowResourceTests.swift", "ListMoveAnimationTests.swift",
                         "ListStabilityDebugTests.swift", "ListStabilityFuzzTests.swift", "ListStabilityHarness.swift", "ListStabilityRegressionTests.swift",
                         "LiveResizeTests.swift", "NativeFollowTests.swift", "NativeScrollFollowTests.swift", "OffMainLayoutTests.swift",

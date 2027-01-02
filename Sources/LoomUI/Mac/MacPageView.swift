@@ -197,8 +197,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         }
         (display.lowerRoot.zPosition, display.upperRoot.zPosition) = (LoomRaisedPlane.belowZ, 1)
         renderer.hostView = self
-        finishShaders = display.bindShaders(passthrough: true)
-        display.bindCaptureMasks()
+        finishShaders = display.bindPageLayers(passthrough: true)
         display.afterPresent = { [weak self] in
             if let self, !slots.mounts.isEmpty {
                 if updateSlots().map({ !$0 || self.mountSlots() }) != true { needsLayout = true }

@@ -203,11 +203,11 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
     }
 }
 
-private extension LoomMacDisplay {
-    func bindPageLayers() -> () -> Void {
+extension LoomMacDisplay {
+    func bindPageLayers(passthrough: Bool = false) -> () -> Void {
         bindCaptureMasks()
         detachInline = { ($0 as? LoomInlineEmoji)?.removeAll() }
-        return bindShaders()
+        return bindShaders(passthrough: passthrough)
     }
 }
 
