@@ -65,17 +65,29 @@ fn a_read_only_editor_offers_only_a_copy() {
 #[test]
 fn dragged_text_follows_edits_around_it_and_is_lost_when_edited() {
     let start = |location, length, delta| {
+        use crate::text_editor::{edit, open};
+        use text_drop::{Effect, Hit};
+        let id = open(0, &[]).id;
+        edit(id, |editor| {
+            let hit = Hit { index: 5, in_selection: true, ..Default::default() };
+            editor.pointer.down(&hit, 1, false, 4, 4..7);
+        });
         let state = EditorPositions {
             dragged: Span::new(4, 3),
-            pending: Span::new(4, 3),
-            press: 5,
+            tracking: id,
             replacement: Span::new(location, length),
             ..Default::default()
         };
         let next = loom_editor_follow(state, STORAGE, state.replacement, Span::default(), delta, 10, -1, false);
-        assert_eq!(next.dragged, next.pending);
-        if next.dragged.location == NOT_FOUND { return -1 }
-        assert_eq!(next.press, next.pending.location + 1);
+        assert_eq!(next.dragged.location != NOT_FOUND, next.tracking == id);
+        let released = edit(id, |editor| Some(editor.pointer.up())).unwrap();
+        assert!(crate::border::loom_bridge_free(id));
+        if next.dragged.location == NOT_FOUND {
+            assert_eq!(released, Effect::None);
+            return -1;
+        }
+        let at = next.dragged.location as usize + 1;
+        assert_eq!(released, Effect::Select { anchor: at, head: at, upstream: false });
         next.dragged.location
     };
     assert_eq!(start(0, 2, 2), 6);

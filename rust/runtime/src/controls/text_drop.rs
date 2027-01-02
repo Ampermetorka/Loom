@@ -212,6 +212,22 @@ pub struct Pointer {
 }
 
 impl Pointer {
+    pub fn clicks(&self) -> usize {
+        match self.unit {
+            Unit::Character => 1,
+            Unit::Word => 2,
+            Unit::Paragraph => 3,
+        }
+    }
+
+    pub fn origin(&self) -> Option<Range<usize>> {
+        self.origin.clone()
+    }
+
+    pub fn pending(&self) -> bool {
+        self.pending.is_some()
+    }
+
     pub fn down(
         &mut self,
         hit: &Hit,

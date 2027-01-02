@@ -526,6 +526,7 @@ pub fn open(previous: u64, input: &[u8]) -> LoomBridgeAnswer {
             editor.marks = std::mem::take(&mut old.marks);
             editor.checking = std::mem::take(&mut old.checking);
             editor.corrections = std::mem::take(&mut old.corrections);
+            editor.pointer = std::mem::take(&mut old.pointer);
             editor.wheel = std::mem::take(&mut old.wheel);
             editor.underlines = old.underlines.clone();
             editor.inks = old.inks.clone();
@@ -818,8 +819,93 @@ pub fn target(
     })
 }
 
-pub fn hit(id: u64, x: f64, y: f64) -> Hit {
-    edit(id, |editor| editor.layout.pick(Point { x, y }))
+#[repr(C)]
+#[derive(Default)]
+pub struct Touch {
+    pub phase: u32,
+    pub clicks: usize,
+    pub shift: bool,
+    pub inside: bool,
+    pub anchor: usize,
+    pub head: usize,
+    pub given: Hit,
+}
+
+#[repr(C)]
+#[derive(Default)]
+pub struct Pointed {
+    pub hit: Hit,
+    pub pose: Pose,
+    pub selection: Span,
+    pub start: usize,
+    pub length: usize,
+    pub pending: bool,
+    pub drag: bool,
+}
+
+pub fn hit(id: u64, x: f64, y: f64, touch: Touch) -> Pointed {
+    use loom_runtime::controls::text_drop::{Effect, Hit as PointerHit};
+    const PICK: u32 = 0;
+    const DOWN: u32 = 1;
+    const DRAG: u32 = 2;
+    const UP: u32 = 3;
+    const CHARACTER: u32 = 4;
+    edit(id, |editor| {
+        let length = editor.layout.text().len();
+        let mut result = Pointed::default();
+        if touch.phase == PICK {
+            result.hit = editor.layout.pick(Point { x, y });
+            return result;
+        }
+        let hit = touch.given;
+        if touch.phase == CHARACTER {
+            if length != 0 {
+                let range = loom_text_tools::composed_sequence(editor.layout.text().units(), hit.index.min(length - 1));
+                result.start = range.start;
+                result.length = range.len();
+            }
+            return result;
+        }
+        let mut point = PointerHit {
+            index: hit.index, upstream: hit.upstream, in_selection: touch.inside,
+            point: Point { x, y }, ..Default::default()
+        };
+        let clicks = if touch.phase == DOWN { touch.clicks } else { editor.pointer.clicks() };
+        if touch.phase != UP && clicks == 2 && length > 0 {
+            let at = hit.character.min(length - 1);
+            let selection = Selection { anchor: at, head: at, ..Default::default() };
+            let words = Words::Dictionary(crate::page::interaction::field_rules(None).words);
+            point.word = editor.moved(&selection, "selectWord:", 0., &words).map_or(at..at, |next| next.anchor..next.head);
+        } else if touch.phase != UP && clicks >= 3 {
+            point.paragraph = editor.layout.paragraph_at(hit.index.min(length));
+        }
+        let selected = touch.anchor.min(touch.head)..touch.anchor.max(touch.head);
+        let origin = if touch.phase == DRAG { editor.pointer.origin().unwrap_or(selected) } else { selected };
+        result.start = origin.start;
+        result.length = origin.len();
+        let effect = match touch.phase {
+            DOWN => editor.pointer.down(&point, clicks, touch.shift, touch.anchor, origin),
+            DRAG => editor.pointer.drag(&point, false, 0.),
+            UP => editor.pointer.up(),
+            _ => return result,
+        };
+        result.pending = editor.pointer.pending();
+        match effect {
+            Effect::Select { anchor, head, upstream } => {
+                let (anchor, head) = (anchor.min(length), head.min(length));
+                result.selection = Span::new(anchor.min(head) as isize, anchor.abs_diff(head) as isize);
+                result.pose = Pose { anchor, head, upstream, ..Default::default() };
+            }
+            Effect::StartDrag(range) => {
+                editor.pointer.finish(false, length);
+                result.drag = true;
+                result.start = range.start;
+                result.length = range.len();
+            }
+            Effect::None => {}
+        }
+        result
+    })
 }
 
 pub fn frames(id: u64, input: &[u8]) -> LoomBridgeAnswer {

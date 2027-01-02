@@ -402,7 +402,7 @@ class TextEditorLines {
 
     func hit(_ point: CGPoint) -> LoomEditorHit {
         settle()
-        return loom_editor_hit(session, TextEditorPacket.finite(point.x), TextEditorPacket.finite(point.y))
+        return loom_editor_hit(session, TextEditorPacket.finite(point.x), TextEditorPacket.finite(point.y), .init()).hit
     }
 
     func words(around index: Int) -> (cuts: [Int], edges: NSRange?) { ([], nil) }

@@ -133,17 +133,14 @@ extension LoomTextEditor {
     private func followEdit(_ range: NSRange, delta: Int) {
         let none = NSRange(location: NSNotFound, length: 0)
         positions.caret = dropCaretIndex ?? -1
-        positions.press = pendingDrag?.index ?? 0
+        positions.tracking = pendingDrag == nil ? 0 : lines.session
         positions.dragged = (draggedRange ?? none).checking
-        positions.pending = (pendingDrag?.range ?? none).checking
         let next = loom_editor_follow(positions, .storage, range.checking, .init(), delta, length, composition?.text.length ?? -1, ownedStorageEdits == 0)
         if draggedRange != nil {
             draggedRange = next.dragged.location == NSNotFound ? nil : NSRange(next.dragged)
             if draggedRange == nil { endDrag() }
         }
-        if let pending = pendingDrag {
-            pendingDrag = next.pending.location == NSNotFound ? nil : (pending.event, NSRange(next.pending), next.press)
-        }
+        if next.tracking == 0 { pendingDrag = nil }
         guard ownedStorageEdits == 0 else { return }
         breakUndoCoalescing()
         history.removeActions(of: self)

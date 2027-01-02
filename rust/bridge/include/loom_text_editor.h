@@ -2,6 +2,7 @@
 #define LOOM_TEXT_EDITOR_H
 
 #include "loom_bridge.h"
+#include "loom_text_checking.h"
 
 LoomBridgeAnswer loom_editor_open(uint64_t id, const uint8_t *_Nonnull input, size_t count);
 LoomBridgeAnswer loom_editor_lay(uint64_t id, const uint8_t *_Nonnull input, size_t count);
@@ -33,7 +34,24 @@ typedef struct {
 LoomEditorTarget loom_editor_target(uint64_t id, const char *_Nonnull name, size_t length, LoomEditorPose pose,
     bool moving, double height, bool windows, bool mac, intptr_t wordStart, size_t wordLength, LoomEditorQuery query);
 typedef struct { size_t index, character, letter, nearest; bool isUpstream; } LoomEditorHit;
-LoomEditorHit loom_editor_hit(uint64_t id, double x, double y);
+typedef enum __attribute__((enum_extensibility(open))) {
+    LoomEditorPhasePick, LoomEditorPhaseDown, LoomEditorPhaseDrag, LoomEditorPhaseUp, LoomEditorPhaseCharacter
+} LoomEditorPhase;
+typedef struct {
+    LoomEditorPhase phase;
+    size_t clicks;
+    bool shift, inside;
+    size_t anchor, head;
+    LoomEditorHit given;
+} LoomEditorTouch;
+typedef struct {
+    LoomEditorHit hit;
+    LoomEditorPose pose;
+    LoomCheckingRange selection;
+    size_t start, length;
+    bool pending, drag;
+} LoomEditorPointed;
+LoomEditorPointed loom_editor_hit(uint64_t id, double x, double y, LoomEditorTouch touch);
 LoomBridgeAnswer loom_editor_frames(uint64_t id, const uint8_t *_Nonnull input, size_t count);
 
 #endif

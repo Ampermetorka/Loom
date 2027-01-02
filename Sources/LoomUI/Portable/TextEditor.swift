@@ -4,7 +4,6 @@ import LoomCore
 import LoomGeometry
 
 public class LoomTextEditor: NSObject {
-    enum Granularity { case character, word, paragraph }
 
     struct Composition {
         var text: NSAttributedString
@@ -82,8 +81,6 @@ public class LoomTextEditor: NSObject {
             publishPaint()
         }
     }
-    var dragOrigin: NSRange?
-    var dragGranularity = Granularity.character
     var label: String?
     var groupsEdits = false
     var paintIsCurrent = false
@@ -91,7 +88,7 @@ public class LoomTextEditor: NSObject {
     var paintedArea = CGRect.null
     var invalidatedArea: CGRect?
     var dropCaretIndex: Int?
-    var pendingDrag: (event: LoomInputEvent, range: NSRange, index: Int)?
+    var pendingDrag: LoomInputEvent?
     var draggedRange: NSRange?
     var ownedStorageEdits = 0
     var characterRevision = 0

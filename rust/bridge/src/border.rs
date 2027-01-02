@@ -4076,7 +4076,7 @@ control_calls! {
             crate::text_editor::target(id, name, pose, moving.then_some(height), windows, mac, words)
                 .map(|pose| crate::text_editor::Target { pose, ..Default::default() })
         }).unwrap_or_default();
-    fn loom_editor_hit(id:u64,x:f64,y:f64) -> loom_render::text::editor::Hit = Default::default(), crate::text_editor::hit(id,x,y);
+    fn loom_editor_hit(id:u64,x:f64,y:f64,touch:crate::text_editor::Touch) -> crate::text_editor::Pointed = Default::default(), crate::text_editor::hit(id,x,y,touch);
     fn loom_editor_wheel(id:u64,event:scroll::EditorViewport) -> scroll::EditorScroll = Default::default(),
         crate::text_editor::edit(id, |editor| editor.wheel.update(event));
 }

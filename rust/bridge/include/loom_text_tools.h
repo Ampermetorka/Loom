@@ -14,16 +14,17 @@ size_t loom_text_link_batch(const uint8_t *_Nullable text, size_t length, uint32
 
 typedef struct { bool copy, move, generic; } LoomDropOffer;
 typedef enum __attribute__((enum_extensibility(open))) {
-    LoomEditorOpStorage, LoomEditorOpSelect, LoomEditorOpFilter, LoomEditorOpExtend,
-    LoomEditorOpMark, LoomEditorOpCommit, LoomEditorOpUnmark, LoomEditorOpCancel,
+    LoomEditorOpStorage, LoomEditorOpSelect, LoomEditorOpFilter,
+    LoomEditorOpMark = 4, LoomEditorOpCommit, LoomEditorOpUnmark, LoomEditorOpCancel,
     LoomEditorOpTyping, LoomEditorOpDeleting, LoomEditorOpOther, LoomEditorOpBreak,
     LoomEditorOpClamp, LoomEditorOpInsert, LoomEditorOpMove
 } LoomEditorOp;
 typedef struct { size_t end; bool typing, deleting; } LoomEditRun;
 typedef struct {
     LoomEditorPose pose;
-    intptr_t caret, press;
-    LoomCheckingRange marked, saved, dragged, pending, replacement;
+    intptr_t caret;
+    uint64_t tracking;
+    LoomCheckingRange marked, saved, dragged, replacement;
     LoomCheckingRange selection, changed;
     LoomEditRun run;
     bool disjoint, begin, finish;

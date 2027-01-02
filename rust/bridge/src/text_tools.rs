@@ -28,7 +28,6 @@ pub mod editor_op {
     pub const STORAGE: EditorOp = EditorOp(0);
     pub const SELECT: EditorOp = EditorOp(1);
     pub const FILTER: EditorOp = EditorOp(2);
-    pub const EXTEND: EditorOp = EditorOp(3);
     pub const MARK: EditorOp = EditorOp(4);
     pub const COMMIT: EditorOp = EditorOp(5);
     pub const UNMARK: EditorOp = EditorOp(6);
@@ -47,11 +46,10 @@ pub mod editor_op {
 pub struct EditorPositions {
     pub pose: Pose,
     pub caret: isize,
-    pub press: isize,
+    pub tracking: u64,
     pub marked: Span,
     pub saved: Span,
     pub dragged: Span,
-    pub pending: Span,
     pub replacement: Span,
     pub selection: Span,
     pub changed: Span,
@@ -105,12 +103,6 @@ impl EditorPositions {
                 if filtered != selected {
                     self.select(filtered, self.pose.head < self.pose.anchor);
                 }
-            }
-            EXTEND => {
-                let origin = clause.clamp(length);
-                let start = origin.location.min(target.location);
-                let end = origin.end().max(target.end());
-                self.select(Span::new(start, end - start), target.location < origin.location);
             }
             MARK | COMMIT => {
                 self.replacement = target;
@@ -176,10 +168,13 @@ impl EditorPositions {
             moved.map_or(Span::new(NOT_FOUND, 0), |start| Span::new(start, span.length))
         };
         self.dragged = shift(self.dragged);
-        let pressed = self.pending.location;
-        self.pending = shift(self.pending);
-        if self.pending.location != NOT_FOUND {
-            self.press = self.press.saturating_add(self.pending.location.saturating_sub(pressed));
+        if self.tracking != 0 {
+            let remains = crate::text_editor::edit(self.tracking, |editor| {
+                let old = edit.location as usize..edit.end().saturating_sub(delta) as usize;
+                editor.pointer.edited(old, edit.length as usize);
+                editor.pointer.pending()
+            });
+            if !remains { self.tracking = 0 }
         }
         if !external { return self }
 

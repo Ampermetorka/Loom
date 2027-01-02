@@ -355,12 +355,26 @@ fn a_double_click_takes_a_word_of_its_paragraph() {
 }
 
 #[test]
+fn hosted_pointer_selects_paragraphs_and_accessibility_reads_a_whole_emoji() {
+    let id = opened("a👩‍👩‍👧‍👦b\nאב", 200.);
+    let given = Hit { index: 2, character: 2, ..Default::default() };
+    let at = hit(id, 0., 0., Touch { phase: 4, given, ..Default::default() });
+    assert_eq!((at.start, at.length), (1, 11));
+    let down = hit(id, 0., 0., Touch { phase: 1, clicks: 3, given, ..Default::default() });
+    assert_eq!((down.pose.anchor, down.pose.head), (0, 14));
+    let given = Hit { index: 15, character: 15, ..Default::default() };
+    let drag = hit(id, 1., 20., Touch { phase: 2, given, ..Default::default() });
+    assert_eq!((drag.pose.anchor, drag.pose.head), (0, 16));
+    assert!(free(id));
+}
+
+#[test]
 fn a_point_and_a_range_have_places() {
     let id = opened("abcdefgh\nab", 40.);
-    assert_eq!(hit(0, 27., 25.), Hit::default());
-    assert_eq!(hit(id, f64::NAN, 25.), Hit::default());
-    assert_eq!(hit(id, 27., f64::INFINITY), Hit::default());
-    assert_eq!(hit(id, 27., 25.), Hit { index: 7, character: 6, letter: 6, nearest: 7, upstream: false });
+    assert_eq!(hit(0, 27., 25., Touch::default()).hit, Hit::default());
+    assert_eq!(hit(id, f64::NAN, 25., Touch::default()).hit, Hit::default());
+    assert_eq!(hit(id, 27., f64::INFINITY, Touch::default()).hit, Hit::default());
+    assert_eq!(hit(id, 27., 25., Touch::default()).hit, Hit { index: 7, character: 6, letter: 6, nearest: 7, upstream: false });
     let bytes = read(frames(id, &Packet::default().counts(&[2, 10]).flags(&[false]).0.0));
     let mut answer = Input(&bytes);
     let caret = answer.frame().unwrap();
@@ -413,7 +427,7 @@ fn lines_given_by_the_mac_are_used_as_they_are() {
     };
     assert_eq!([caret(1), caret(2), caret(3)], [(12., 0., 21.), (33., 0., 21.), (20., 0., 21.)]);
     assert_eq!(caret(4), (0., 21., 17.));
-    assert_eq!(hit(id, 22., 3.).index, 3);
+    assert_eq!(hit(id, 22., 3., Touch::default()).hit.index, 3);
 }
 
 #[test]

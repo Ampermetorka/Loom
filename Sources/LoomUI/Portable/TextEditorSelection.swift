@@ -26,10 +26,6 @@ extension LoomTextEditor {
         finishSelection(from: current, user: true)
     }
 
-    func moveHead(to index: Int, extending: Bool, upstream: Bool = false) {
-        move(to: .init(anchor: extending ? anchor : index, head: index, isUpstream: upstream, hasGoal: false, x: 0, y: 0))
-    }
-
     func setSelection(_ range: NSRange, user: Bool) {
         let current = selection
         positions = loom_editor_follow(positions, .select, range.checking, .init(), 0, length, -1, false)
@@ -49,12 +45,6 @@ extension LoomTextEditor {
         guard let selectionFilter, composition == nil else { return }
         let filtered = selectionFilter(selection, current)
         positions = loom_editor_follow(positions, .filter, filtered.checking, .init(), 0, length, -1, false)
-    }
-
-    func paragraphRange(at index: Int) -> NSRange {
-        let text = characters
-        guard text.length > 0 else { return NSRange(location: 0, length: 0) }
-        return text.paragraphRange(for: NSRange(location: min(index, text.length), length: 0))
     }
 
     func wordRange(at index: Int) -> NSRange {
@@ -89,8 +79,11 @@ extension LoomTextEditor {
     }
 
     public func accessibilityRange(at point: CGPoint) -> NSRange {
-        guard length > 0 else { return NSRange(location: 0, length: 0) }
-        return characters.rangeOfComposedCharacterSequence(at: min(index(at: point), length - 1))
+        var touch = LoomEditorTouch()
+        touch.phase = .character
+        touch.given = hit(point)
+        let result = loom_editor_hit(lines.session, point.x, point.y, touch)
+        return NSRange(location: result.start, length: result.length)
     }
 
     public func accessibilityRect(for range: NSRange) -> CGRect {
