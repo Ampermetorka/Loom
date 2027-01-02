@@ -3152,6 +3152,46 @@ fn page_pointer_color_picker_tracks_the_part_and_reports_changes() {
 }
 
 #[test]
+fn page_pointer_color_picker_keeps_the_bound_hue_across_black_and_a_render() {
+    let page = PointerPage::at_size(r##"
+        state color = "#2481cc"
+        state seen = []
+        VStack(spacing: 0, alignment: .leading) { ColorPicker(color: color).frame(width: 350, height: 122).id("p").onChange { color = newValue; seen = seen + [newValue] } }
+    "##, 0, [350, 122], 1., 0);
+    let release = [vec![0], vec![1]];
+    let dim = [42. + 266. * 0.75, 97.];
+    page.send(0, dim, &[int(1)]);
+    page.send(1, dim, &release);
+    let seen = || ask(page.0, &[text("read"), int(1)]).unwrap();
+    assert_eq!(seen(), list(&[text("#0b2840"), text("#0b2840")]));
+
+    page.send(0, [100., 97.], &[int(1)]);
+    page.send(6, [500., 97.], &[int(3)]);
+    page.send(1, [500., 97.], &release);
+    assert_eq!(ask(page.0, &[text("read"), int(0)]).unwrap(), text("#000000"));
+    ask(page.0, &[text("render"), list(&[350, 122, 2, 1, 1, 0, 0, 0].map(int)), list(&[])]).unwrap();
+    page.send(0, [42., 97.], &[int(1)]);
+    page.send(1, [42., 97.], &release);
+    assert_eq!(seen(), list(&["#0b2840", "#0b2840", "#237ec7", "#000000", "#000000", "#2da1ff", "#2da1ff"].map(text)));
+}
+
+#[test]
+fn page_pointer_color_picker_takes_a_press_over_a_later_tappable_sibling() {
+    let page = PointerPage::at_size(r##"
+        state color = "#2481cc"
+        state taps = 0
+        ZStack(alignment: .topLeading) {
+            ColorPicker(color: color).frame(width: 350, height: 122).id("p").onChange { color = newValue }
+            Rect().frame(width: 60, height: 60).background("#ff0000").onTap { taps = taps + 1 }
+        }
+    "##, 0, [350, 122], 1., 0);
+    page.send(0, [30., 30.], &[int(1)]);
+    page.send(1, [30., 30.], &[vec![0], vec![1]]);
+    assert_eq!(ask(page.0, &[text("read"), int(1)]).unwrap(), int(0));
+    assert_eq!(ask(page.0, &[text("read"), int(0)]).unwrap(), text("#cc8d4b"));
+}
+
+#[test]
 fn page_pointer_color_picker_with_padding_takes_the_color_under_the_pointer() {
     let seen = |picker: &str, x: f64| {
         let page = PointerPage::open(&format!(r##"

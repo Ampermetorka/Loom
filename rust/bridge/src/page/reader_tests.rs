@@ -907,6 +907,24 @@ fn controls_with_the_same_name_are_read_with_the_text_before_them() {
 }
 
 #[test]
+fn hiding_the_heading_updates_only_the_button_it_named() {
+    let mut page = Reader::with(r#"
+        state hasHeading = true
+        VStack {
+            Text("FILES").hidden(!hasHeading)
+            Button { Text("Open") }
+            Button { Text("Open") }
+            Text("Preview").hidden(!hasHeading)
+            Button { Text("Close") }
+        }
+    "#, [160., 180.], SPOKEN);
+    let buttons = |page: &Reader| page.rows().into_iter().filter(|row| row.role == Button as u32).map(|row| row.label).collect::<Vec<_>>();
+    assert_eq!(buttons(&page), ["Files, Open", "Open", "Close"]);
+    page.set("hasHeading", Bool(false));
+    assert_eq!(buttons(&page), ["Open", "Open", "Close"]);
+}
+
+#[test]
 fn a_tappable_image_stays_reachable_in_a_container_with_a_label() {
     let page = Reader::open(r#"
         VStack {
