@@ -128,6 +128,7 @@ thread_local! {
     pub(super) static SYSTEM_LAYERS: Cell<bool> = const { Cell::new(false) };
     static STAGING: Cell<bool> = const { Cell::new(false) };
     static BATCHED: Cell<bool> = const { Cell::new(false) };
+    static STAGED_SCROLL_ONLY: Cell<bool> = const { Cell::new(false) };
     static WAKE_AT: Cell<Option<(Instant, bool)>> = const { Cell::new(None) };
     pub(super) static STAGED_AT: Cell<f64> = const { Cell::new(0.) };
     static REFRESH: Cell<f64> = const { Cell::new(0.) };
@@ -208,6 +209,7 @@ pub struct Kept {
     system_layers: bool,
     staging: bool,
     batched: bool,
+    staged_scroll_only: bool,
     wake_at: Option<(Instant, bool)>,
     staged_at: f64,
     refresh: f64,
@@ -332,6 +334,7 @@ pub fn swap(kept: &mut Kept) {
     kept.active = ACTIVE.replace(kept.active);
     kept.staging = STAGING.replace(kept.staging);
     kept.batched = BATCHED.replace(kept.batched);
+    kept.staged_scroll_only = STAGED_SCROLL_ONLY.replace(kept.staged_scroll_only);
     kept.wake_at = WAKE_AT.replace(kept.wake_at);
     kept.staged_at = STAGED_AT.replace(kept.staged_at);
     kept.refresh = REFRESH.replace(kept.refresh);
@@ -375,6 +378,7 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
     frame_log::count(frame_log::Work::Staged);
     STAGING.set(false);
     BATCHED.set(false);
+    let scroll_only = STAGED_SCROLL_ONLY.replace(false);
     let had_redraw = PENDING.with_borrow(|p| p.redraw);
     let rows = prepared.is_some() || contact::moving();
     let retaining = rows && prepared.is_none() && !access::is_active() && !field::moved();
@@ -428,7 +432,9 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
         PENDING.with_borrow_mut(|p| p.drawing = true);
         hooks(|hooks| {
             #[cfg(feature = "desktop")]
-            if (prepared.is_some() || pace.is_some() && !pace_wait) && !retry && !had_redraw && !access::is_active()
+            let pure_scroll = scroll_only && !PENDING.with_borrow(|p| p.feedback || p.updates && !p.scroll_only);
+            #[cfg(feature = "desktop")]
+            if (prepared.is_some() || pure_scroll || pace.is_some() && !pace_wait) && !retry && !had_redraw && !access::is_active()
                 && !pace_wait && link.is_none_or(|due| due > time && LINK_TASK.with_borrow(|task| task.as_ref().is_some_and(|t| !t.is_ready())))
                 && !PENDING.with_borrow(|p| p.redraw || p.redraw_alone) {
                 let surface = stage::runtime_render::Surface { width: w, height: h, scale: window.scale_factor(), effects: glass::loom_glass_supported() };
@@ -1075,10 +1081,15 @@ fn gather_queued() {
     if pending {
         if scroll_only { contact::gather_without_cancel(); } else { contact::defer_until_refill(); }
     }
-    if BATCHED.get() && STAGING.get() && contact::defer_until_refill() {
-        BATCHED.set(false);
-        STAGING.set(false);
-        if contact::flight::FLIGHT.get().is_some() { FOLLOWING.set(true); }
+    let staged_scroll = STAGED_SCROLL_ONLY.get();
+    if BATCHED.get() && STAGING.get() {
+        let gathered = if staged_scroll { contact::gather_without_cancel() } else { contact::defer_until_refill() };
+        if gathered {
+            BATCHED.set(false);
+            STAGING.set(false);
+            STAGED_SCROLL_ONLY.set(false);
+            if contact::flight::FLIGHT.get().is_some() { FOLLOWING.set(true); }
+        }
     }
 }
 
@@ -1517,6 +1528,7 @@ pub fn forget() {
     SYSTEM_LAYERS.set(false);
     STAGING.set(false);
     BATCHED.set(false);
+    STAGED_SCROLL_ONLY.set(false);
     REFRESH.set(0.);
     TURN_AT.set(None);
     PACED.set(None);
@@ -1756,10 +1768,13 @@ pub fn settle(window: &mut Window, cx: &mut App) {
     }
     let urgent = pending.redraw || pending.redraw_alone;
     if (urgent || pending.feedback || pending.updates) && surface::request_redraw() {
+        let scroll_only = !urgent && !pending.feedback && pending.updates && pending.scroll_only
+            && (!STAGING.get() || STAGED_SCROLL_ONLY.get());
         let batch = !urgent && (!STAGING.get() || BATCHED.get());
         frame_log::asked(Why::Redraw);
         request_frame(window, cx);
         BATCHED.set(batch && STAGING.get());
+        STAGED_SCROLL_ONLY.set(scroll_only && STAGING.get());
     }
     let access = access::next_update(now());
     if access.is_some() { frame_log::count(frame_log::Work::Access); }
@@ -3477,12 +3492,13 @@ pub(super) fn requested(reason: u32, local: bool) -> bool {
         PENDING.with_borrow_mut(|p| p.feedback = true);
         return true;
     }
-    if contact::batchable(reason) || reason == 51 && contact::flight::releasing()
+    if contact::batchable(reason) || matches!(reason, 51 | 272) && (!placing || contact::flight::releasing())
         || matches!(reason, 58 | 114) && SHOWN.with_borrow(|shown| shown.as_ref()
             .is_some_and(|s| s.scene.sliding_pages() || s.scene.finger_sample().is_some()))
     {
+        let scroll = matches!(reason, 51 | 272);
         PENDING.with_borrow_mut(|p| {
-            if !p.updates { p.scroll_only = reason == 51; } else if reason != 51 { p.scroll_only = false; }
+            if !p.updates { p.scroll_only = scroll; } else if !scroll { p.scroll_only = false; }
             p.updates = true;
         });
         return true;

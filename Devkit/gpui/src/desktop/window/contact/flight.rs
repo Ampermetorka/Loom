@@ -170,6 +170,10 @@ pub(in super::super) fn attach(scene: &mut stage::Scene, time: f64, covered: boo
         if covered { return false; }
         end(flight);
     } else {
+        if flight.pictures {
+            flight.pictures = false;
+            FLIGHT.set(Some(flight));
+        }
         scene.refilled();
     }
     true
@@ -190,7 +194,14 @@ pub(super) fn gather() -> bool {
 }
 
 fn report(flight: Flight) {
-    if flight.pending || flight.pictures { super::super::redraw_alone(); }
+    if flight.pending {
+        super::super::redraw_alone();
+    } else if flight.pictures {
+        super::super::PENDING.with_borrow_mut(|p| {
+            if !p.updates { p.scroll_only = true; }
+            p.updates = true;
+        });
+    }
     #[cfg(feature = "desktop")]
     super::super::release_pictures();
     super::frame_log::rested();
@@ -233,10 +244,10 @@ pub(super) fn defer_placement(time: f64, distance: f64) -> bool {
 pub(in super::super) fn restage(time: f64) {
     if let Some(flight) = FLIGHT.get() {
         let sample = flight.motion.sample(time);
-        let pending = super::super::PENDING.with_borrow(|p| (p.redraw, p.redraw_alone));
+        let pending = super::super::PENDING.with_borrow(|p| (p.redraw, p.redraw_alone, p.updates, p.scroll_only));
         if pending.0 || pending.1 { super::frame_log::source(116); }
         super::super::collecting_rows(true, || update(Flight { pending: false, ..flight }, sample.position, sample.finished.then(|| flight.motion.impact())));
-        super::super::PENDING.with_borrow_mut(|p| (p.redraw, p.redraw_alone) = pending);
+        super::super::PENDING.with_borrow_mut(|p| (p.redraw, p.redraw_alone, p.updates, p.scroll_only) = pending);
     }
 }
 

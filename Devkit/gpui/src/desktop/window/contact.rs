@@ -94,7 +94,12 @@ pub(super) fn gather_without_cancel() -> bool {
 
 pub(in crate::desktop) fn gather(reason: u32) -> bool {
     const SCROLL_REPORT: u32 = 51;
-    if matches!(reason, SCROLL_REPORT | ASYNC_PICTURE | 67 | 129..=133 | 139 | 140) && gather_without_cancel() { return true; }
+    const WINDOW_INPUT: u32 = 272;
+    if matches!(reason, SCROLL_REPORT | WINDOW_INPUT | 67 | 129..=133 | 139 | 140) && moving() {
+        frame_log::count(frame_log::Work::Gathered);
+        return true;
+    }
+    if reason == ASYNC_PICTURE && gather_without_cancel() { return true; }
     batchable(reason) && defer_until_refill()
 }
 
@@ -113,7 +118,14 @@ pub(super) fn defer_until_refill() -> bool {
 
 pub(super) fn flush() {
     let Some(Change { at, dy, source, pending, pictures, .. }) = HELD.take() else { return };
-    if pending || pictures { super::PENDING.with_borrow_mut(|p| p.updates = true); }
+    if pending {
+        super::PENDING.with_borrow_mut(|p| { p.updates = true; p.scroll_only = false; });
+    } else if pictures {
+        super::PENDING.with_borrow_mut(|p| {
+            if !p.updates { p.scroll_only = true; }
+            p.updates = true;
+        });
+    }
     if dy == 0. { return; }
     if matches!(source, Source::Glide | Source::Fling) {
         step(at.x.into(), at.y.into(), 0., dy);
@@ -273,7 +285,7 @@ pub(super) fn prepare(window: &mut Window, cx: &App) {
             }
             if let Some(change) = held {
                 HELD.set(Some(Change { dy: 0., pending: false, pictures: false, ..change }));
-                if change.pending || change.pictures { super::PENDING.with_borrow_mut(|p| p.updates = true); }
+                if change.pending { super::PENDING.with_borrow_mut(|p| { p.updates = true; p.scroll_only = false; }); }
                 if change.dy != 0. {
                     if matches!(change.source, Source::Glide | Source::Fling) {
                         step(change.at.x.into(), change.at.y.into(), 0., change.dy);
@@ -1525,13 +1537,14 @@ fn rust_only_pace_and_clips_do_not_cancel_held_scroll_or_call_swift() {
         };
         HELD.set(Some(change));
         assert!(gather(51));
-        assert!(gather(59));
         assert!(gather(132));
         assert!(gather(67));
         assert!(gather(140));
         let after = HELD.get().unwrap();
         assert!(!after.pending);
-        assert!(after.pictures);
+        assert!(!after.pictures);
+        assert!(gather(59));
+        assert!(HELD.get().unwrap().pictures);
         assert!(gather_without_cancel());
         assert!(!HELD.get().unwrap().pending);
         assert!(gather(71));
@@ -1542,6 +1555,48 @@ fn rust_only_pace_and_clips_do_not_cancel_held_scroll_or_call_swift() {
         super::pace_window(0.05, true);
         assert!(PENDING.with_borrow(|p| p.pace_wait));
         let _ = window;
+    }).unwrap();
+    forget();
+}
+
+#[cfg(all(test, feature = "capture"))]
+#[test]
+fn scroll_report_and_window_input_keep_scroll_only_and_suppress_noise_during_scroll() {
+    use super::{PENDING, capture_context, forget, screen};
+    use gpui::{AnyWindowHandle, AppContext, point, px, size};
+    forget();
+    let mut cx = capture_context();
+    let handle: AnyWindowHandle = cx.open_headless_window(size(px(360.), px(800.)), screen).unwrap().into();
+    cx.update_window(handle, |_, _, cx| {
+        assert!(super::requested(51, true));
+        assert!(PENDING.with_borrow(|p| p.updates && p.scroll_only && !p.redraw && !p.redraw_alone));
+        assert!(super::requested(272, true));
+        assert!(PENDING.with_borrow(|p| p.updates && p.scroll_only && !p.redraw && !p.redraw_alone));
+        assert!(super::requested(71, true));
+        assert!(PENDING.with_borrow(|p| p.updates && !p.scroll_only));
+        PENDING.take();
+        let change = Change {
+            at: point(px(80.), px(80.)),
+            dy: 5.,
+            source: Source::Drag,
+            pending: false,
+            pictures: false,
+            last: cx.background_executor().now(),
+        };
+        HELD.set(Some(change));
+        assert!(gather(51));
+        assert!(gather(272));
+        assert!(gather(132));
+        assert!(gather(67));
+        assert!(gather(140));
+        let after = HELD.get().unwrap();
+        assert!(!after.pending && !after.pictures);
+        assert!(gather(59));
+        let after = HELD.get().unwrap();
+        assert!(!after.pending && after.pictures);
+        HELD.set(Some(Change { dy: 0., ..after }));
+        flush();
+        assert!(PENDING.with_borrow(|p| p.updates && p.scroll_only && !p.redraw && !p.redraw_alone));
     }).unwrap();
     forget();
 }
