@@ -36,21 +36,16 @@ extension CALayer: LoomPausableLayer {
     var holdsAnimations: Bool { speed == 0 }
     var animationNames: [String] { animationKeys() ?? [] }
 
-    func pausableAnimation(named name: String) -> LoomPausableAnimation? {
-        animation(forKey: name).map {
-            LoomPausableAnimation(repeatCount: $0.repeatCount, repeatDuration: $0.repeatDuration, isRemovedOnCompletion: $0.isRemovedOnCompletion)
-        }
+    func repeatsForever(_ name: String) -> Bool {
+        guard let animation = animation(forKey: name) else { return false }
+        return LoomInactivePausePolicy.repeatsForever(repeatCount: animation.repeatCount, repeatDuration: animation.repeatDuration)
     }
-
-    func removeAnimation(named name: String) { removeAnimation(forKey: name) }
 
     func forEachPausableChild(_ body: (LoomPausableLayer) -> Void) {
         sublayers?.forEach(body)
         if let mask { body(mask) }
     }
 }
-
-extension LoomLayer: LoomPauseMarkedLayer {}
 
 final class LoomLayer: CALayer {
     private(set) var modelShadowOpacity: Float = 0
@@ -68,7 +63,6 @@ final class LoomLayer: CALayer {
         set { ownerLink = newValue?.link }
     }
     final var surface: LoomSurface?
-    final var inactivePauseMark: UInt32 = 0
     var hosted: LoomHostedLayer?
     var hostedKey: String?
     var hostedPlaying = false
