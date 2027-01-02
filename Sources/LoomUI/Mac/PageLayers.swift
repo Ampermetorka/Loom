@@ -187,7 +187,7 @@ final class ArrivingPicture {
             guard next !== self.shown else { return }
             LoomLayerTransaction.still { layer.contents = next; self.shown = next }
             if layer.superlayer != nil { LoomFrameCommit.shaderContentsChanged?() }
-            if animated { let fade = CABasicAnimation(keyPath: "contents"); fade.duration = LoomSourceImageState<CGImage>.arrivalFade; layer.add(fade, forKey: "contents") }
+            if animated { let fade = CABasicAnimation(keyPath: "contents"); fade.duration = LoomImageLoad.arrivalFade; layer.add(fade, forKey: "contents") }
         }
     }
     deinit { request.cancel() }

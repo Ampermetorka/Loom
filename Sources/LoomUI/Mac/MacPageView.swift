@@ -349,7 +349,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
                     layer.contents = tint.flatMap { tint in shade.flatMap { ImageLayer.tinted($0, tint, grey: picture.greyTint) } } ?? shade
                     if animated, image != nil, self?.reducedMotion == false {
                         let fade = CABasicAnimation(keyPath: "contents")
-                        fade.duration = LoomSourceImageState<CGImage>.arrivalFade
+                        fade.duration = LoomImageLoad.arrivalFade
                         layer.add(fade, forKey: "contents")
                     }
                 }
