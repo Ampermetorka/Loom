@@ -23,7 +23,6 @@ extension NSView: LoomFocusHost {}
 extension NSWindow: LoomHostWindow {
     public var focusTarget: LoomFocusTarget? { firstResponder }
 }
-extension NSView: LoomFollowingView {}
 package extension LoomHostWindow {
     var focusedHost: LoomFocusHost? {
         if let editor = focusTarget as? NSTextView, editor.isFieldEditor { return editor.delegate as? NSView }

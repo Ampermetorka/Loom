@@ -121,7 +121,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     package var placed: [UInt64: (stamp: LoomHostedStamp, style: Style?, frame: CGRect, clips: [ObjectIdentifier])] = [:]
     private var slotTracks: [ObjectIdentifier: LoomSlotPlay] = [:]
     package var reusableMedia: [String: [LoomNativeControl]] = [:]
-    private let followedOpacity = LoomFollowedOpacity(), followedTargets = LoomFollowTargets()
+    private let followedOpacity = LoomNativeFollow()
     private let mediaPlaces = NSMapTable<NSNumber, CALayer>.strongToWeakObjects()
     private let panes = NSMapTable<NSNumber, LoomLayer>.strongToWeakObjects()
     package var overlayEffects: LoomOverlayEffectFactory?
@@ -1332,7 +1332,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         element.renderObject = nil
         playing.remove(ObjectIdentifier(control))
         (control as? LoomNativePlaybackControl)?.setPlayable(false)
-        control.view.layer.map { followedTargets.release($0) }
+        control.view.layer.map { followedOpacity.release($0) }
         motion.leave(control.view) { [weak self] view in
             self?.slots.mounts.values.contains { ($0.element.renderObject as? LoomNativeControl)?.view === view } == true
         }
@@ -1359,7 +1359,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     private func undress(_ view: LoomPlatformView) {
         followedOpacity.reset(view)
         guard let layer = view.layer else { return }
-        followedTargets.release(layer)
+        followedOpacity.release(layer)
         LoomLayerTransaction.still {
             layer.zPosition = min(layer.zPosition, 0)
             if layer.mask?.name == LoomNativeFollow.clipMaskName { layer.mask = nil }
@@ -1461,7 +1461,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
     private func followFades() {
         for (id, mount) in slots.mounts where !mount.tracks.contains(where: { $0.kind == 9 }) {
             guard let control = mount.element.renderObject as? LoomNativeControl, control.followsAncestorOpacity else { continue }
-            followedTargets.followFade(of: mediaPlaces.object(forKey: NSNumber(value: id)), below: planes, on: control.view, followedOpacity)
+            followedOpacity.followFade(of: mediaPlaces.object(forKey: NSNumber(value: id)), below: planes, on: control.view)
         }
     }
 

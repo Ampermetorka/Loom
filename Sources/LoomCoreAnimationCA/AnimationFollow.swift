@@ -1,29 +1,15 @@
 import Foundation
 import LoomCore
 import LoomCoreAnimation
-import LoomGeometry
 
-package final class LoomFollowTargets {
+package final class LoomNativeFollow {
+    private let values = NSMapTable<AnyObject, NSNumber>(keyOptions: .weakMemory, valueOptions: .strongMemory)
     private let tracked = NSHashTable<CALayer>.weakObjects()
 
     package init() {}
 
-    package func contains(_ layer: CALayer) -> Bool { tracked.contains(layer) }
-
-    package func apply(_ animation: CAAnimation?, key: String, to layer: CALayer) {
-        guard let animation else {
-            release(layer)
-            return
-        }
-        tracked.add(layer)
-        for old in layer.animationKeys() ?? [] where old.hasPrefix(LoomNativeFollow.keyPrefix) && old != key {
-            layer.removeAnimation(forKey: old)
-        }
-        if layer.animation(forKey: key) == nil { layer.add(animation, forKey: key) }
-    }
-
-    package func followFade(of place: CALayer?, below roots: [CALayer?], on view: LoomFollowingView, _ opacity: LoomFollowedOpacity) {
-        guard let target = view.layer else { return }
+    package func followFade(of place: CALayer?, below roots: [CALayer?], on view: LoomHost) {
+        guard let target = view.hostLayer else { return }
         var parent = place?.superlayer, levels = LoomFollowedLevels(), fade: (CALayer, CAAnimation)?
         while let layer = parent, !roots.contains(where: { $0 === layer }) {
             let track = layer.animation(forKey: "opacity").flatMap { $0.repeatCount <= 1 ? $0 : nil }
@@ -31,63 +17,48 @@ package final class LoomFollowTargets {
             parent = layer.superlayer
         }
         guard let (source, track) = fade else { return release(target) }
-        opacity.apply(levels.rest, to: view)
-        let animation = LoomNativeFollow.opacityMirror(track, from: source, to: target, factor: levels.still)
-        apply(animation, key: LoomNativeFollow.keyPrefix + "opacity.\(levels.still)", to: target)
+        apply(levels.rest, to: view)
+        guard let animation = Self.opacityMirror(track, from: source, to: target, factor: levels.still) else { return release(target) }
+        let key = Self.keyPrefix + "opacity.\(levels.still)"
+        tracked.add(target)
+        for old in target.animationKeys() ?? [] where old.hasPrefix(Self.keyPrefix) && old != key {
+            target.removeAnimation(forKey: old)
+        }
+        if target.animation(forKey: key) == nil { target.add(animation, forKey: key) }
     }
 
     package func release(_ layer: CALayer) {
         guard tracked.contains(layer) else { return }
         tracked.remove(layer)
-        for key in layer.animationKeys() ?? [] where key.hasPrefix(LoomNativeFollow.keyPrefix) {
+        for key in layer.animationKeys() ?? [] where key.hasPrefix(Self.keyPrefix) {
             layer.removeAnimation(forKey: key)
         }
     }
-}
 
-package protocol LoomFollowingView: AnyObject {
-    var layer: CALayer? { get }
-}
-
-package final class LoomFollowedOpacity {
-    private let values = NSMapTable<AnyObject, NSNumber>(keyOptions: .weakMemory, valueOptions: .strongMemory)
-
-    package init() {}
-
-    package func apply(_ value: Float, to view: LoomFollowingView) {
-        guard let layer = view.layer else { return }
+    package func apply(_ value: Float, to view: LoomHost) {
+        guard let layer = view.hostLayer else { return }
         var previous = values.object(forKey: view)?.floatValue
-        Self.apply(value, to: layer, previous: &previous)
+        if let next = LoomOpacityFollow.next(value, shown: layer.opacity, held: &previous) {
+            LoomLayerTransaction.begin(animated: false)
+            layer.opacity = next
+            LoomLayerTransaction.commit()
+        }
         if let previous { values.setObject(NSNumber(value: previous), forKey: view) } else { values.removeObject(forKey: view) }
     }
 
-    package func reset(_ view: LoomFollowingView) {
+    package func reset(_ view: LoomHost) {
         guard values.object(forKey: view) != nil else { return }
         apply(1, to: view)
-        forget(view)
+        values.removeObject(forKey: view)
     }
 
-    package func forget(_ view: LoomFollowingView) { values.removeObject(forKey: view) }
-
-    package static func apply(_ value: Float, to layer: CALayer, previous: inout Float?) {
-        guard let next = LoomOpacityFollow.next(value, shown: layer.opacity, held: &previous) else { return }
-        LoomLayerTransaction.begin(animated: false)
-        layer.opacity = next
-        LoomLayerTransaction.commit()
-    }
-}
-
-package enum LoomNativeFollow {
     package static let keyPrefix = "loom.follow."
-    static let lateAge: CFTimeInterval = 0.02
-
-    package static func now() -> CFTimeInterval { CACurrentMediaTime() }
-
     package static let clipMaskName = "loom.clip"
+    private static let lateAge: CFTimeInterval = 0.02
 
-    package static func opacityMirror(_ animation: CAAnimation, from source: CALayer, to target: CALayer, factor: Float) -> CAAnimation? {
+    private static func opacityMirror(_ animation: CAAnimation, from source: CALayer, to target: CALayer, factor: Float) -> CAAnimation? {
         guard source.superlayer != nil else { return nil }
-        let start = now()
+        let start = CACurrentMediaTime()
         if let group = animation as? CAAnimationGroup {
             for child in (group.animations ?? []).reversed() {
                 guard let converted = opacity(child, source: source, factor: factor),
@@ -105,7 +76,7 @@ package enum LoomNativeFollow {
         converted.delegate = nil
         if original.beginTime != 0 {
             converted.beginTime = target.convertTime(source.convertTime(original.beginTime, to: nil), from: nil)
-        } else if now() - stamp > lateAge {
+        } else if CACurrentMediaTime() - stamp > lateAge {
             converted.beginTime = target.convertTime(stamp, from: nil)
         }
         return converted
