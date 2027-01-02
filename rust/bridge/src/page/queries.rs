@@ -6965,8 +6965,9 @@ fn mounted_row_span_follows_rendered_rows_after_two_hundred_scrolls() {
     }).collect();
     let items: Vec<_> = rows.iter().map(|row| Record(row)).collect();
     stage.draw(0., &[("items", List(&items))]);
+    let owner = Int(stage.identity("feed") as i64);
     for step in 1..=200 {
-        stage.scroll("feed", stage.offset("feed") + 37.);
+        query(stage.id, &[Text("scrollFlight"), owner, Double(37.), Input::Bool(false)]).unwrap();
         stage.draw(step as f64 / 120., &[]);
     }
     assert_eq!(stage.offset("feed"), 7400.);

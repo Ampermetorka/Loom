@@ -842,12 +842,16 @@ ScrollView {
     #[test]
     fn the_presented_scroll_reports_an_immediate_move() {
         use crate::page::{motion_tests::compiled, queries::query};
-        use Input::{Double, Int, List, Null, Text};
+        use Input::{Bool, Double, Int, Null, Text};
         let mut stage = Stage::open_document(FIELD_AND_ROWS, compiled(FIELD_AND_ROWS), 0);
         stage.size = [300., 400.];
         stage.draw(0., &[]);
-        let instance = stage.page(|live| live.page.scroll_instance(None).unwrap());
-        moved(&mut stage, 1., &[List(&[Int(instance.into()), Double(120.)])]);
+        let owner = stage.page(|live| {
+            let instance = live.page.scroll_instance(None).unwrap();
+            live.page.session().instances()[instance as usize].identity.0
+        });
+        query(stage.id, &[Text("scrollFlight"), Int(owner as i64), Double(120.), Bool(false)]).unwrap();
+        frame(&mut stage, 1.);
         let scroll = query(stage.id, &[Text("scrollView"), Null]).unwrap();
         assert!((Reply(&scroll[16..]).number() - 120.).abs() <= 0.5);
     }
