@@ -6,6 +6,7 @@ use loom_render::text::editor::{
     Room, Rules, Selection, Settings, Style, Typing, Underline, Words,
 };
 use loom_runtime::{controls::{Point, text_checking::{self, Span}}, model::Frame};
+use loom_runtime::controls::editor_menu;
 use loom_runtime::controls::numbers::{Attribute, EmptyTexts, Look, Run};
 use loom_spelling::{Speller, Turn};
 use std::{
@@ -716,6 +717,36 @@ pub fn lay(id: u64, input: &[u8]) -> LoomBridgeAnswer {
         Some(())
     })
 }
+
+#[repr(C)]
+pub struct Query {
+    pub command: bool,
+    editable: bool,
+    secure: bool,
+    rich: bool,
+    length: usize,
+}
+
+#[repr(C)]
+#[derive(Default)]
+pub struct Target {
+    pub pose: Pose,
+    pub permission: editor_menu::Permission,
+    pub command: editor_menu::Command,
+}
+
+impl Query {
+    pub fn decide(self, name: &str, pose: Pose) -> Target {
+        let command = editor_menu::command(name, self.secure, self.rich);
+        let permission = if command == editor_menu::Command::Consume {
+            editor_menu::Permission::Deny
+        } else {
+            editor_menu::decide(name, self.editable, self.length, pose.anchor != pose.head).permission
+        };
+        Target { pose, permission, command }
+    }
+}
+
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]

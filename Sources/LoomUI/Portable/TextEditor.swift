@@ -27,6 +27,7 @@ public class LoomTextEditor: NSObject {
     public var typingAttributes: [NSAttributedString.Key: Any] { didSet { typeLines() } }
     public var defaultAttributes: [NSAttributedString.Key: Any] { didSet { typeLines() } }
     public var textInset = CGSize.zero { didSet { layout() } }
+    package internal(set) var isSecret = false
     public var isEditable = true { didSet { restartBlink(); refresh() } }
     public var allowsRichPaste = false
     public var caretWidth: CGFloat = 1 { didSet { typeLines(); refresh() } }
@@ -267,12 +268,13 @@ public class LoomTextEditor: NSObject {
     }
 
     public func substring(in proposedRange: NSRange) -> (text: NSAttributedString, range: NSRange)? {
-        guard proposedRange.location != NSNotFound, proposedRange.location <= length else { return nil }
+        guard !isSecret, proposedRange.location != NSNotFound, proposedRange.location <= length else { return nil }
         let range = clamp(proposedRange)
         return (lines.text.attributedSubstring(from: range), range)
     }
 
     public var accessibility: LoomEditorAccessibility {
+        if isSecret { return LoomEditorAccessibility(label: label, placeholder: nil, value: "", selection: NSRange(), selectedText: "", lines: []) }
         let range = selection, turned = lines.rows.flatMap(\.turned), lines = accessibilityLines()
         return LoomEditorAccessibility(label: label, placeholder: nil, value: string, selection: range, selectedText: characters.substring(with: range), lines: lines,
                                        caret: head, caretIsUpstream: caretIsUpstream, rightToLeft: turned)
@@ -288,60 +290,43 @@ public class LoomTextEditor: NSObject {
 
     func validation(_ name: String) -> (allowed: Bool?, toggle: Bool?) {
         if let key = Self.checkingSetting(name) { return (true, self[keyPath: key]) }
-        let allowed: Bool?
-        switch name {
-        case "checkSpelling:", "showGuessPanel:", "selectAll:", "startSpeaking:": allowed = length > 0
-        case "ignoreSpelling:", "learnSpelling:", "changeSpelling:": allowed = isEditable
-        case "copy:": allowed = anchor != head
-        case "cut:", "delete:": allowed = isEditable && anchor != head
-        case "paste:", "pasteAsPlainText:": allowed = isEditable && canPaste
-        case "undo:": allowed = isEditable && history.canUndo
-        case "redo:": allowed = isEditable && history.canRedo
-        case "stopSpeaking:": allowed = isSpeaking
-        case "toggleBoldface:", "toggleItalics:", "toggleUnderline:": allowed = false
-        case "uppercaseWord:", "lowercaseWord:", "capitalizeWord:", "replaceQuotesInSelection:", "replaceDashesInSelection:", "replaceTextInSelection:": allowed = isEditable && length > 0
-        case "orderFrontSubstitutionsPanel:", "lookUpInDictionary:": allowed = true
-        default: allowed = nil
+        let query = LoomEditorQuery(command: true, editable: isEditable, secure: isSecret, rich: allowsRichPaste, length: length)
+        switch loom_editor_target(0, name, name.utf8.count, pose, false, 0, false, false, -1, 0, query).permission {
+        case .deny: return (false, nil)
+        case .allow: return (true, nil)
+        case .paste: return (canPaste, nil)
+        case .undo: return (history.canUndo, nil)
+        case .redo: return (history.canRedo, nil)
+        case .speaking: return (isSpeaking, nil)
+        default: return (nil, nil)
         }
-        return (allowed, nil)
     }
 
     func performAction(_ name: String, sender: Any?) -> Bool {
-        if name.hasPrefix("move") || name.hasPrefix("page"), let pose = movement(for: name) {
-            guard composition != nil else {
-                move(to: pose)
-                return true
-            }
+        let query = LoomEditorQuery(command: true, editable: isEditable, secure: isSecret, rich: allowsRichPaste, length: length)
+        let action = loom_editor_target(0, name, name.utf8.count, pose, false, 0, false, false, -1, 0, query).command
+        switch action {
+        case .consume: return true
+        case .move:
             unmark()
             if let pose = movement(for: name) { move(to: pose) }
-            return true
-        }
-        switch name {
-        case "selectAll:":
-            select(NSRange(location: 0, length: length))
-        case "copy:": return copySelection()
-        case "paste:", "pasteAsPlainText:":
-            return paste(rich: name == "paste:" && allowsRichPaste)
-        case "undo:", "redo:":
+        case .selectAll: select(NSRange(location: 0, length: length))
+        case .copy: return copySelection()
+        case .paste, .pasteRich: return paste(rich: action == .pasteRich)
+        case .undo, .redo:
             guard isEditable else { return false }
             unmark()
             breakUndoCoalescing()
-            let undoes = name == "undo:"
-            guard undoes ? history.canUndo : history.canRedo else { return false }
-            if undoes { history.undo() } else { history.redo() }
-        case "insertNewline:", "insertLineBreak:", "insertParagraphSeparator:", "insertNewlineIgnoringFieldEditor:":
-            insert("\n", replacing: NSRange(location: NSNotFound, length: 0))
-        case "insertTab:", "insertTabIgnoringFieldEditor:":
-            insert("\t", replacing: NSRange(location: NSNotFound, length: 0))
-        case "cut:", "delete:", "deleteBackward:", "deleteBackwardByDecomposingPreviousCharacter:", "deleteForward:",
-             "deleteWordBackward:", "deleteWordForward:", "deleteToBeginningOfLine:", "deleteToEndOfLine:",
-             "deleteToBeginningOfParagraph:", "deleteToEndOfParagraph:":
-            return delete(name)
-        default:
-            return performTextAction(name) ?? performHostAction(name, sender: sender)
+            guard action == .undo ? history.canUndo : history.canRedo else { return false }
+            if action == .undo { history.undo() } else { history.redo() }
+        case .newline, .tab:
+            insert(action == .newline ? "\n" : "\t", replacing: NSRange(location: NSNotFound, length: 0))
+        case .cut, .delete, .erase: return delete(name, action)
+        default: return performTextAction(name) ?? performHostAction(name, sender: sender)
         }
         return true
     }
+
 
     func updateTypingAttributes() {
         guard length > 0 else {
@@ -353,8 +338,8 @@ public class LoomTextEditor: NSObject {
         typingAttributes = attributes
     }
 
-    private func delete(_ name: String) -> Bool {
-        let selectionOnly = name == "cut:" || name == "delete:", wasMarked = composition != nil
+    private func delete(_ name: String, _ action: LoomEditorCommand) -> Bool {
+        let selectionOnly = action != .erase, wasMarked = composition != nil
         guard isEditable else { return !selectionOnly }
         guard commitMarkedText(forDeletion: true) else { return true }
         var range = selection
@@ -365,7 +350,7 @@ public class LoomTextEditor: NSObject {
         }
         let before = editState, empty = NSAttributedString(string: "")
         guard shouldChangeText?(range, empty) != false, isEditable, editState == before else { return true }
-        if name == "cut:", !copySelection() { return false }
+        if action == .cut, !copySelection() { return false }
         _ = edit(selectionOnly ? .other : .deleting, replacing: range, with: empty, checks: false)
         return true
     }

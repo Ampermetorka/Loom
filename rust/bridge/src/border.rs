@@ -4058,8 +4058,9 @@ control_calls! {
 
 control_calls! {
     fn loom_editor_target(id:u64,name:*const c_char,length:usize,pose:crate::text_editor::Pose,moving:bool,height:f64,
-        windows:bool,mac:bool,start:isize,span:usize) -> crate::text_editor::Pose = Default::default(),
+        windows:bool,mac:bool,start:isize,span:usize,query:crate::text_editor::Query) -> crate::text_editor::Target = Default::default(),
         shown_string(name.cast(), length, |name| {
+            if query.command { return Some(query.decide(name, pose)); }
             let words = if start < 0 {
                 loom_render::text::editor::Words::Dictionary(crate::page::interaction::field_rules(None).words)
             } else {
@@ -4067,6 +4068,7 @@ control_calls! {
                 loom_render::text::editor::Words::Edges(start..start.checked_add(span)?)
             };
             crate::text_editor::target(id, name, pose, moving.then_some(height), windows, mac, words)
+                .map(|pose| crate::text_editor::Target { pose, ..Default::default() })
         }).unwrap_or_default();
     fn loom_editor_hit(id:u64,x:f64,y:f64) -> loom_render::text::editor::Hit = Default::default(), crate::text_editor::hit(id,x,y);
     fn loom_editor_wheel(id:u64,event:scroll::EditorViewport) -> scroll::EditorScroll = Default::default(),

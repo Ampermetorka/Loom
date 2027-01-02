@@ -141,6 +141,7 @@ extension LoomTextEditor {
     func menu(at point: CGPoint?, guesses: (NSRange) -> [String], lookUpTitle: (String) -> String) -> TextEditorMenu {
         let text = characters
         var menu = TextEditorMenu()
+        guard !isSecret else { return menu }
         menu.noGuesses = textCheckingMenuTitles.noGuesses
         menu.ignoreSpelling = textCheckingMenuTitles.ignoreSpelling
         menu.learnSpelling = textCheckingMenuTitles.learnSpelling
