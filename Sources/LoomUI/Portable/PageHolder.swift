@@ -158,7 +158,7 @@ package extension LoomMacPageView {
         if reducedMotion { flags |= 4 }
         if hostsFields { flags |= 128 }
         if window?.isKeyWindow == false { flags |= 1 << 26 }
-        var values: [LoomApp.Value] = [.double(bounds.width), .double(bounds.height), .double(Date().timeIntervalSince1970), .int(1),
+        var values: [LoomApp.Value] = [.double(bounds.width), .double(bounds.height), .double(session.windowClock?.now() ?? Date().timeIntervalSince1970), .int(1),
                                        .double(text.scale), .int(flags), .double(1), .int((text.theme.identity &+ resources) & Int.max)]
         values += [insets.map { .double($0.top) } ?? .null, insets.map { .double($0.bottom) } ?? .null, .list([]),
                    .list([.double(showsFields ? -2 : fieldInset), .bool(showsFields)])]

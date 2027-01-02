@@ -100,7 +100,7 @@ static CGImageRef bgraImage(NSData *data, size_t width, size_t height) {
 static CALayer *imageLayer(CGImageRef image, PictureFit fit, CGFloat assetScale) {
     CALayer *layer = CALayer.layer;
     layer.contents = (__bridge id)image;
-    if (fit.stretches) layer.contentsScale = assetScale;
+    if (fit.stretches) { layer.contentsScale = assetScale; layer.anchorPoint = CGPointZero; }
     layer.contentsGravity = fit.stretches ? kCAGravityResize : kCAGravityResizeAspect;
     layer.contentsCenter = CGRectMake(fit.place[0],fit.place[1],fit.place[2],fit.place[3]);
     return layer;
@@ -448,6 +448,7 @@ static inline void dlSetBorderRgba(LoomDisplayLayer *dl, double width, BOOL hasC
 
 static inline void dlClearMask(LoomDisplayLayer *dl) {
     if (dl->_dirty & LoomDirtyMask) {
+        if (dl.isGeometryFlipped) dl.geometryFlipped = NO;
         retireObject(dl.mask);
         dl.mask = nil;
         dl->_dirty &= ~LoomDirtyMask;
@@ -472,7 +473,7 @@ static inline void dlClearContents(LoomDisplayLayer *dl) {
 static void resetDisplayLayer(LoomDisplayLayer *dl) {
     uint32_t d = dl->_dirty;
     if (d & LoomDirtySublayers) dl.sublayers = nil;
-    if (d & LoomDirtyMask) { retireObject(dl.mask); dl.mask = nil; }
+    dlClearMask(dl);
     if (d & LoomDirtyOpacity) { dl->_mOpacity = 1.0f; dl.opacity = 1.0f; }
     if (d & LoomDirtyBg) { dl->_mHasBg = NO; dl.backgroundColor = NULL; }
     if (d & LoomDirtyBorder) {
@@ -3351,6 +3352,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
         }
         case 18: {
             CALayer *mask = getLayer(display->_prepared, identifier);
+            layer.geometryFlipped = (s->flags & 1) && [mask.contentsGravity isEqual:kCAGravityResize] && mask.contents != nil;
             mask.frame = bounds;
             if (dl) {
                 if (dl->_dirty & LoomDirtyMask) retireObject(dl.mask);

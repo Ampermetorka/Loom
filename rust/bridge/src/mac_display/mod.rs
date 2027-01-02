@@ -2859,6 +2859,7 @@ impl Presenter {
                                 name,
                                 slice,
                                 asset_scale,
+                                flip_owner,
                                 ..
                             }) = scene.masks.get(operand as usize)
                             {
@@ -2868,6 +2869,7 @@ impl Presenter {
                                 slice.hash(&mut hasher);
                                 node.look = hasher.finish();
                                 style.kind = 18;
+                                style.flags = u32::from(*flip_owner);
                                 style.rect(bounds);
                                 style.args[0] = f64::from(cmd.element);
                                 style.args[1] = asset_scale.unwrap_or(1.);
