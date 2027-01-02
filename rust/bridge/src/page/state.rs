@@ -904,6 +904,26 @@ pub(super) fn command(id: u64, handle: &PageHandle, asked: program::Asked<'_>) -
                 [Input::Text("projectChanges"), rows, Input::Int(id)] => {
                     live.page.project_changes(projected_rows(rows)?, Some(loom_runtime::identity::InstanceId(id as u64))).ok()?;
                 }
+                [Input::Text("projectChanges"), Input::Int(id), row, target] => {
+                    let id = loom_runtime::identity::InstanceId(id as u64);
+                    let node = session.list_node(id)?;
+                    let (count, window) = session.lazy_rows(id)?;
+                    let rows = match (optional_integer::<u32>(row)?, optional_integer::<u32>(target)?) {
+                        (None, None) => HostRows { node, range: 0..count, retained: Vec::new() },
+                        (Some(index), target) if index < count && target.is_none_or(|to| to < count) => {
+                            let retained = session.retained_rows(id)?;
+                            let mut indices = Vec::with_capacity(window.len() + retained.len() + 2);
+                            indices.extend(window.chain(retained.iter().copied()).filter(|&i| i != index && Some(i) != target));
+                            if let Some(to) = target {
+                                indices.push(index);
+                                if to != index { indices.push(to); }
+                            }
+                            HostRows::sparse(node, indices)?
+                        }
+                        _ => return None,
+                    };
+                    live.page.project_changes(vec![rows], Some(id)).ok()?;
+                }
                 [Input::Text("leaseLists"), Input::List(nodes)] => {
                     let nodes = nodes.iter().copied().map(integer).collect::<Option<Vec<u32>>>()?;
                     live.page.with_session(|s| s.lease_lists(nodes)).ok()?;

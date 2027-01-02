@@ -863,11 +863,9 @@ public final class LoomRustSession {
         return nil
     }
 
-    func show(_ list: Element, _ indices: [Int]? = nil) {
-        guard !isPreparingLazyRowResource else { return }
-        let node = Value.int(Int(list.node))
-        let rows: Value = indices.map { .list([node, .list($0.map(Value.int))]) } ?? .list([node, .int(0), .int(list.rowCount)])
-        if let id = list.scrollInstance, accept([.string("projectChanges"), .list([rows]), .int(Int(truncatingIfNeeded: id))]) != nil {
+    func show(_ list: Element, row: Int? = nil, including index: Int? = nil) {
+        guard !isPreparingLazyRowResource, let id = list.scrollInstance else { return }
+        if accept([.string("projectChanges"), .int(Int(truncatingIfNeeded: id)), row.map(Value.int) ?? .null, index.map(Value.int) ?? .null]) != nil {
             projectsChanges = hasWatches
             readElements(projectingRows: true)
             retirePageRows(afterProjection: true)
@@ -880,17 +878,14 @@ public final class LoomRustSession {
         if let row = list.lazyRows?[i] { return row }
         let moved = pending.lazyRowMoves.first { $0.list === list && $0.oldIndex == i }
         let index = moved.flatMap { lazyIndex(of: $0.key, in: list) } ?? i
-        var indices = list.children.compactMap { $0.locals.last?.asInt }
-        if !indices.contains(index) { indices.append(index) }
-        if index != i { indices.append(i) }
-        show(list, indices.sorted())
+        show(list, row: i, including: index)
         guard let rows = list.lazyRows, rows.indices.contains(index) else { return nil }
         return rows[index]
     }
 
     public func unrealize(_ list: Element, row i: Int) {
         guard i >= 0, i < list.rowCount, list.lazyRows?[i] != nil else { return }
-        show(list, list.children.compactMap { $0.locals.last?.asInt }.filter { $0 != i })
+        show(list, row: i)
     }
 
     public func moveRow(_ list: Element, from: Int, to: Int, tellsPage: Bool = true) -> Bool {
