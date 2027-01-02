@@ -361,7 +361,7 @@ impl<'a> Navigation<'a> {
                 return Some(d);
             }
             let ordinary = if d.kind == Kind::Import {
-                names.exported(&r.name)
+                names.exported(r)
             } else {
                 Some(d)
             };

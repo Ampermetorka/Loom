@@ -1295,6 +1295,123 @@ fn named_types_can_come_from_an_import_despite_a_local_parameter() {
 }
 
 #[test]
+fn enum_members_belong_to_the_enum_and_calls_to_the_function() {
+    let mut c = Client::new();
+    let page = "untitled:enumeration";
+    c.open(
+        page,
+        r#"func Step(x) = x
+enum Step { idle, busy(string) }
+state step: Step = Step.busy("now")
+state next = Step.idle
+func show(Step) = Step.idle
+Text(Step(str(step)))"#,
+    );
+    assert!(c.issues()[page].is_empty());
+    let reply = c.ask("textDocument/definition", &at(page, 2, 20));
+    assert_eq!(span(reply.field("result").field("range")), [1, 5, 1, 9]);
+    assert_eq!(
+        local_references(&mut c, page, 1, 6, false),
+        [[2, 12, 2, 16], [2, 19, 2, 23], [3, 13, 3, 17]]
+    );
+    assert_eq!(
+        local_references(&mut c, page, 4, 11, false),
+        [[4, 18, 4, 22]]
+    );
+    assert_eq!(local_references(&mut c, page, 0, 6, false), [[5, 5, 5, 9]]);
+}
+
+#[test]
+fn enum_members_use_the_type_in_open_and_qualified_imports() {
+    let model = "func Step(x) = x\nenum Step { idle, busy(string) }";
+    let root = Folder::new(&[("model.loom", model)]);
+    let page = root.uri("page.loom");
+    for prefix in ["", "model."] {
+        let import = if prefix.is_empty() { "" } else { "model from " };
+        let mut c = Client::new();
+        c.open(
+            &page,
+            &format!(
+                "import {import}\"./model.loom\"\nstate step = {prefix}Step.busy(\"now\")\nText({prefix}Step(str(step)))\nstate next = ({prefix}Step).idle"
+            ),
+        );
+        assert!(c.issues()[&page].is_empty());
+        for (row, col, target) in [(1, 14, 1), (2, 6, 0), (3, 15, 1)] {
+            let at = at(&page, row, col + prefix.len() as i64);
+            let reply = c.ask("textDocument/definition", &at);
+            let found = reply.field("result");
+            assert_eq!(found.string("uri"), Some(root.uri("model.loom").as_str()));
+            assert_eq!(span(found.field("range")), [target, 5, target, 9]);
+        }
+    }
+}
+
+#[test]
+fn an_open_enum_can_share_its_name_with_a_page_function() {
+    let root = Folder::new(&[("model.loom", "enum Step { idle, busy(string) }")]);
+    let page = root.uri("page.loom");
+    let mut c = Client::new();
+    c.open(
+        &page,
+        r#"import "./model.loom"
+func Step(x) = x
+state step = Step.busy("now")
+Text(Step(str(step)))"#,
+    );
+    assert!(c.issues()[&page].is_empty());
+    let reply = c.ask("textDocument/definition", &at(&page, 2, 14));
+    let found = reply.field("result");
+    assert_eq!(found.string("uri"), Some(root.uri("model.loom").as_str()));
+    assert_eq!(span(found.field("range")), [0, 5, 0, 9]);
+    assert_eq!(local_references(&mut c, &page, 1, 6, false), [[3, 5, 3, 9]]);
+}
+
+#[test]
+fn grouped_enum_members_and_modifiers_on_a_view_without_parentheses() {
+    let mut c = Client::new();
+    let page = "untitled:grouped";
+    c.open(
+        page,
+        r#"func Step(x) = x
+enum Step { idle, busy(string) }
+state first = (Step).idle
+state second = ((Step)).idle
+state third = Step?.idle
+component Badge() { Text("Hi") }
+Badge.padding(4)"#,
+    );
+    assert!(c.issues()[page].is_empty());
+    assert_eq!(local_references(&mut c, page, 5, 11, false), [[6, 0, 6, 5]]);
+    assert_eq!(
+        local_references(&mut c, page, 1, 6, false),
+        [[2, 15, 2, 19], [3, 17, 3, 21], [4, 14, 4, 18]]
+    );
+}
+
+#[test]
+fn a_page_enum_leaves_plain_calls_to_an_imported_function() {
+    let root = Folder::new(&[("model.loom", "func Step(x) = x")]);
+    let page = root.uri("page.loom");
+    let mut c = Client::new();
+    c.open(
+        &page,
+        r#"import "./model.loom"
+enum Step { idle, busy(string) }
+state step = Step.busy("now")
+Text(Step(str(step)))"#,
+    );
+    assert!(c.issues()[&page].is_empty());
+    let reply = c.ask("textDocument/definition", &at(&page, 3, 6));
+    let found = reply.field("result");
+    assert_eq!(found.string("uri"), Some(root.uri("model.loom").as_str()));
+    assert_eq!(span(found.field("range")), [0, 5, 0, 9]);
+    assert_eq!(
+        local_references(&mut c, &page, 1, 6, false),
+        [[2, 13, 2, 17]]
+    );
+}
+
+#[test]
 fn record_keys_are_not_value_references_but_dictionary_key_types_are() {
     let mut c = Client::new();
     let page = "untitled:keys";

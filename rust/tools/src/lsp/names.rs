@@ -93,6 +93,14 @@ pub struct Reference {
     next: Option<&'static str>,
     pub(super) annotation: Option<Annotation>,
 }
+impl Reference {
+    fn accepts(&self, kind: Kind) -> bool {
+        !matches!(
+            (self.next, kind),
+            (Some("." | "?."), Kind::Function) | (Some("("), Kind::Enum)
+        )
+    }
+}
 #[derive(Default)]
 pub struct Names {
     pub declarations: Vec<Declaration>,
@@ -706,6 +714,25 @@ impl Scan {
             Some("return" | "if" | "in" | "key" | "id" | "await")
         ) && self.symbol(i.wrapping_sub(2)) != Some(".")
     }
+    fn after_name(&self, i: usize, qualified: bool) -> Option<&'static str> {
+        let next = self.symbol(i + 1);
+        if next != Some(")") {
+            return next;
+        }
+        let mut start = if qualified { i.saturating_sub(2) } else { i };
+        let mut end = i + 1;
+        while let Some(open) = start.checked_sub(1)
+            && self.symbol(open) == Some("(")
+            && self.partners[open] == Some(end)
+            && (self.word(open.wrapping_sub(1)).is_none() || self.starts_expression(open))
+        {
+            start = open;
+            end += 1;
+        }
+        self.symbol(end)
+            .filter(|s| matches!(*s, "." | "?."))
+            .or(next)
+    }
     fn qualification(&self, i: usize, type_annotation: bool) -> Qualification {
         match self.symbol(i + 1) {
             Some(".") if self.word(i + 2).is_some() => {}
@@ -1081,7 +1108,10 @@ impl Scan {
             let (mut qualification, next) = if annotation == Some(Annotation::DecodeOwner) {
                 (Qualification::ViewOrType, Some("."))
             } else {
-                (self.qualification(i, type_annotation), self.symbol(i + 1))
+                (
+                    self.qualification(i, type_annotation),
+                    self.after_name(i, owner.is_some()),
+                )
             };
             if let Some((span, inputs, drag)) = events.peek()
                 && span.contains(&i)
@@ -1168,9 +1198,10 @@ impl Names {
             .flat_map(|b| b.ordered(&b.scoped))
             .map(|i| &self.declarations[i])
     }
-    pub fn exported(&self, name: &str) -> Option<&Declaration> {
-        self.named(name)
-            .find(|d| d.depth == 0 && !matches!(d.kind, Kind::Handler | Kind::Import))
+    pub(super) fn exported(&self, r: &Reference) -> Option<&Declaration> {
+        self.named(&r.name).find(|d| {
+            d.depth == 0 && !matches!(d.kind, Kind::Handler | Kind::Import) && r.accepts(d.kind)
+        })
     }
     pub(super) fn exported_for(
         &self,
@@ -1190,7 +1221,7 @@ impl Names {
                     matches!(d.kind, Kind::State | Kind::Constant)
                 }
             })
-            .or_else(|| self.exported(&r.name))
+            .or_else(|| self.exported(r))
     }
     fn local_in(&self, word: &str, start: usize, at: usize) -> bool {
         let Some(bindings) = self.indices.get(word) else {
@@ -1255,6 +1286,7 @@ impl Names {
                 return Some(d);
             }
             if !fits(d)
+                || !r.accepts(d.kind)
                 || !d.scope.contains(&r.range.start)
                 || d.depth != 0 && d.range.start > r.range.start
                 || d.kind == Kind::Local
