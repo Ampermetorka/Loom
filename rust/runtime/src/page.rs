@@ -2061,7 +2061,6 @@ impl<'doc> Page<'doc> {
             || interaction.controls.non_edge_steps_move(self.surface.now)
             || interaction.edit_menus.moves()
             || self.session.scene_moving()
-            || scene.is_some_and(|s| s.host_physics_moving())
             || wake.is_some_and(|delay| delay <= 0.);
         Some((offset, limit, plan, self.surface.now, !other_immediate))
     }
@@ -2088,7 +2087,6 @@ impl<'doc> Page<'doc> {
                 .as_ref()
                 .is_some_and(|i| i.controls.steps_move(self.surface.now) || i.edit_menus.moves())
             || self.session.scene_moving()
-            || scene.is_some_and(|s| s.host_physics_moving())
             || wake.is_some_and(|delay| delay <= 0.);
         let due = [
             if self.host_timers { None } else { self.session.next_deadline() },

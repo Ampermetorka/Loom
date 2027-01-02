@@ -2010,11 +2010,6 @@ impl<'a> Session<'a> {
         self.hosts.scene().ok()??.sound_position(identity)
     }
 
-    pub fn scene_fixed(&self, now: f64) -> Option<f64> {
-        if !now.is_finite() || self.has_handler("fixedTick") { return None; }
-        self.hosts.scene().ok()??.host_fixed(now)
-    }
-
     pub(crate) fn mounted_scenes(&self) -> Vec<(u64, std::sync::Arc<dyn crate::host::SceneHost>)> {
         self.hosts.mounted_scenes()
     }
@@ -2025,16 +2020,6 @@ impl<'a> Session<'a> {
 
     pub fn scene_pointer(&self, point: [f64; 2], phase: u32) -> Option<(String, [f64; 3])> {
         self.hosts.scene().ok()??.pointer(point, phase)
-    }
-
-    pub fn scene_clock(&self, take_tick: bool) -> Option<f64> {
-        let scene = self.hosts.scene().ok()??;
-        if take_tick {
-            if self.has_handler("tick") { return None; }
-            scene.take_host_tick()
-        } else {
-            Some(scene.time())
-        }
     }
 
     pub fn has_visible_scene(&self) -> bool {
