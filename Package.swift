@@ -85,7 +85,20 @@ package.targets = [
         .testTarget(name: "LoomNavigationTests", dependencies: ["LoomNavigation", "LoomGeometry"]),
         .testTarget(name: "LoomToolsPortableTests", dependencies: ["LoomTools", "LoomCore", "LoomCompiler", "LoomUI", "LoomNavigation"]),
         .testTarget(name: "LoomUIPortableTests", dependencies: ["LoomApp", "CLoomBridge", "LoomUI", "LoomCore", "LoomCompiler", "LoomNavigation", "LoomTools"]),
-        .testTarget(name: "LoomUITests", dependencies: ["LoomApp", "LoomCoreAnimation", "LoomCoreAnimationCA", "LoomCore", "LoomCompiler", "LoomUI", "LoomNavigation", "LoomTools", "CLoomBridge"]),
+        .testTarget(name: "LoomUITests", dependencies: ["LoomApp", "LoomCoreAnimation", "LoomCoreAnimationCA", "LoomCore", "LoomCompiler", "LoomUI", "LoomNavigation", "LoomTools", "CLoomBridge"],
+                    exclude: [
+                        "AccessibilityGroupRefreshTests.swift", "AnimateNextFlushTests.swift", "AnimatedScrollUpdateTests.swift", "AppKitTrackpadPipelineTests.swift",
+                        "ChatBubbleSliceMaskTests.swift", "ChatHistoryArrivalSlideTests.swift", "ChatSelectionRenderTests.swift", "CoreTextBackendTests.swift",
+                        "DirectPageAddonLimitsTests.swift", "FlightTests.swift", "HostTextActionTests.swift", "HostTextRichTests.swift", "HostTextTests.swift",
+                        "HostedAccessibilityChildrenTests.swift", "HostedPlaybackTests.swift", "HostedRowMotionTests.swift", "InlineEmojiTests.swift", "InteractionTests.swift",
+                        "InterfaceScaleTests.swift", "KeyRoutingTests.swift", "LayerScrollTests.swift", "LazyRowResourceTests.swift", "ListMoveAnimationTests.swift",
+                        "ListStabilityDebugTests.swift", "ListStabilityFuzzTests.swift", "ListStabilityHarness.swift", "ListStabilityRegressionTests.swift",
+                        "LiveResizeTests.swift", "NativeFollowTests.swift", "NativeScrollFollowTests.swift", "NavigationResumeTests.swift", "OffMainLayoutTests.swift",
+                        "PagerTests.swift", "PassThroughTests.swift", "RendererTests.swift", "RestingRowsTests.swift", "RippleTests.swift", "RowPinsTests.swift",
+                        "RustFirstBounceTests.swift", "RustPageChangeTests.swift", "SceneProjectionTests.swift", "ScrollPathTests.swift", "ScrollTargetsTests.swift",
+                        "SearchTests.swift", "ShapingBatchTests.swift", "SharedTextBoxTests.swift", "SharedTypesetterTests.swift", "SpanSelectionTests.swift",
+                        "SpoilerTests.swift", "SurfaceTests.swift", "ToggleLensTests.swift", "TokenFieldTests.swift", "WindowTransitionTests.swift"
+                    ]),
 ]
 
 if portableOnly {

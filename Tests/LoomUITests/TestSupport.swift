@@ -120,6 +120,26 @@ class VisibleWindowTestCase: OneWindowTestCase {
 }
 
 class PagerSwipeTestCase: VisibleWindowTestCase {
+    static let source = """
+    state page = 0
+    state pos = 0.0
+    state anim = false
+    state positions = []
+    VStack(spacing: 0) {
+        Segments(titles: ["One", "Two", "Three"], selected: page, position: pos, compact: true).frame(width: 300, height: 30).id("tabs")
+        Pager(selection: $page) {
+            ScrollView { VStack(spacing: 0) { for i in range(30) { Text("a\\(i)").frame(height: 40) } } }.id("p0")
+            ScrollView { VStack(spacing: 0) { for i in range(30) { Text("b\\(i)").frame(height: 40) } } }.id("p1")
+            ScrollView { VStack(spacing: 0) { for i in range(30) { Text("c\\(i)").frame(height: 40) } } }.id("p2")
+        }.onPage {
+            pos = position
+            anim = animated
+            positions.append(position)
+        }.fillWidth().fillHeight().id("pager")
+    }
+    on key(name) { if name == "tab" { page = (page + 1) % 3 } }
+    """
+
     func make(_ source: String, native: Bool = true, media: LoomNativeControlFactory? = nil, shown: Bool = false, rtl: Bool = false) throws -> LoomMacPageView {
         let view = openPage(document: try LoomCompiler.compile(source), frame: NSRect(x: 0, y: 0, width: 400, height: 330), media: media)
         if rtl { view.userInterfaceLayoutDirection = .rightToLeft }

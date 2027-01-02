@@ -33,7 +33,7 @@ final class EngineLeakTests: XCTestCase {
         weak var weakPage: Element?
         try autoreleasepool {
             let window = makeWindow(frame: NSRect(x: 0, y: 0, width: 400, height: 330))
-            let view = openPage(document: try LoomCompiler.compile(PagerTests.source), context: LoomUIContext(theme: .light, localize: { $0 }), frame: NSRect(x: 0, y: 0, width: 400, height: 330))
+            let view = openPage(document: try LoomCompiler.compile(PagerSwipeTestCase.source), context: LoomUIContext(theme: .light, localize: { $0 }), frame: NSRect(x: 0, y: 0, width: 400, height: 330))
             window.contentView = view
             view.updateNow()
             if let p0 = view.element(id: "p0") { view.scroll(p0, toOffset: 100, animated: false) }

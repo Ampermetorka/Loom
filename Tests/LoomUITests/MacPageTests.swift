@@ -36,6 +36,17 @@ private final class HostWheel: NSEvent {
     override var locationInWindow: NSPoint { NSPoint(x: 50, y: 50) }
 }
 
+@available(macOS 26.0, *)
+extension LoomHostedControl: LoomHostedGlassGroup {
+    private var container: NSGlassEffectContainerView { view as! NSGlassEffectContainerView }
+    public func add(_ glass: LoomHostedGlass) { container.contentView?.addSubview(glass.view) }
+    public func remove(_ glass: LoomHostedGlass) { glass.view.removeFromSuperview() }
+    public func setOrder(_ glasses: [LoomHostedGlass]) -> Bool { container.contentView?.subviews = glasses.map(\.view); return true }
+    public func place(_ glass: LoomHostedGlass, frame: CGRect, transition: LoomGlassTransition?) -> [CALayer] { glass.view.frame = frame; return [glass.view.layer].compactMap { $0 } }
+    public func press(_ glass: LoomHostedGlass, transform: CATransform3D, spring: LoomSpring?) { glass.view.layer?.transform = transform }
+    public func layout(size: CGSize) { view.frame.size = size; container.contentView?.frame = view.bounds }
+}
+
 final class MacPageTests: XCTestCase, PageEvents {
     var readyCount = 0
     var tickets: [Ticket] = [], closesOnMedia = false

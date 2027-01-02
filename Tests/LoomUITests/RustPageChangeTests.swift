@@ -8,17 +8,6 @@ import LoomBridge
 import XCTest
 import LoomCoreAnimationCA
 
-@available(macOS 26, *)
-extension LoomHostedControl: LoomHostedGlassGroup {
-    private var container: NSGlassEffectContainerView { view as! NSGlassEffectContainerView }
-    public func add(_ glass: LoomHostedGlass) { container.contentView?.addSubview(glass.view) }
-    public func remove(_ glass: LoomHostedGlass) { glass.view.removeFromSuperview() }
-    public func setOrder(_ glasses: [LoomHostedGlass]) -> Bool { container.contentView?.subviews = glasses.map(\.view); return true }
-    public func place(_ glass: LoomHostedGlass, frame: CGRect, transition: LoomGlassTransition?) -> [CALayer] { glass.view.frame = frame; return [glass.view.layer].compactMap { $0 } }
-    public func press(_ glass: LoomHostedGlass, transform: CATransform3D, spring: LoomSpring?) { glass.view.layer?.transform = transform }
-    public func layout(size: CGSize) { view.frame.size = size; container.contentView?.frame = view.bounds }
-}
-
 private final class SearchInput: EmptyControl {
     var text = "", writes: [String] = []
     let changed: (Value) -> Void

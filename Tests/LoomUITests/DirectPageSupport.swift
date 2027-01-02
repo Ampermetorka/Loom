@@ -205,3 +205,23 @@ func texts(_ view: LoomMacPageView) -> [String] { view.elements(where: { $0.kind
 func text(_ view: LoomMacPageView) -> Element? { view.elements(where: { $0.kind == .text }, limit: 1).first }
 
 func fill(_ view: LoomMacPageView, _ id: String) throws -> CGColor? { try XCTUnwrap(view.attachmentLayer(id: id)).backgroundColor }
+
+final class TestPlayer: LoomHostedLayer {
+    let layer = CALayer()
+    let key: String
+    let playbackVisibleAncestorID: String?
+    var playable: [Bool] = []
+    static var live = 0
+
+    init(key: String, playbackVisibleAncestorID: String? = nil) {
+        self.key = key
+        self.playbackVisibleAncestorID = playbackVisibleAncestorID
+        TestPlayer.live += 1
+    }
+
+    deinit { TestPlayer.live -= 1 }
+
+    func update(_ element: Element, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme) {}
+    var playsMedia: Bool { true }
+    func setPlayable(_ playable: Bool) { self.playable.append(playable) }
+}
