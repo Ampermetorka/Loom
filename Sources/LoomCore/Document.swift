@@ -687,6 +687,7 @@ struct LoomPageNames {
     var images: [String] = [], screens: [String] = [], ids: [String] = [], roles: [String] = []
     var events: [(String, Int)] = []
     var calls: [(function: Int, text: String?)] = [], sourceCalls: [(function: Int, text: String?)] = []
+    var fields: [String] = [], soleEvents: [String?] = []
 }
 
 struct LoomNodeFactsBox: Hashable {
@@ -809,9 +810,17 @@ public struct Document: Hashable {
 
     public var actionCount: Int { nodeFacts.actions }
 
+    public var expressionCount: Int { nodeFacts.expressions }
+
     public var hostCalls: [(function: Int, text: String?)] { names.calls }
 
     public var sourceCalls: [(function: Int, text: String?)] { names.sourceCalls }
+
+    public var fieldNames: [String] { names.fields }
+
+    public func soleEvent(ofAction action: Int32) -> String? {
+        names.soleEvents.indices.contains(Int(action)) ? names.soleEvents[Int(action)] : nil
+    }
 
     public func has(_ kind: NodeKind) -> Bool { nodeFacts.kinds & 1 << kind.rawValue != 0 }
 
