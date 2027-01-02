@@ -551,6 +551,20 @@ mod tests {
     }
 
     #[test]
+    fn touching_a_list_stops_its_jump_before_the_first_wheel_delta() {
+        use Input::{Bool, Double, Int};
+        for phase in [1, 32] {
+            let (mut stage, order) = list();
+            let number = fly(&stage, order, None, 1.);
+            frame(&mut stage, 1.5);
+            input(&stage, &[Int(3), Double(200.), Double(200.), Double(0.), Double(0.), Int(phase), Int(0), Bool(true), Int(0), Bool(true)]);
+            assert_eq!(frame(&mut stage, 1.6), [(number, false)]);
+            near(stage.offset("list"), 200.);
+            assert!(crate::free(stage.id));
+        }
+    }
+
+    #[test]
     fn the_smallest_wheel_step_or_a_move_by_the_app_stops_a_jump_where_it_is_shown() {
         for step in [-0.2, 0.2, -30.] {
             let (mut stage, order) = list();

@@ -2759,20 +2759,24 @@ impl<'doc> Page<'doc> {
         {
             return Err(Error::InvalidReference);
         }
-        if self.layout.has_keyed_flight() {
+        if self.layout.has_keyed_flight() || self.navigation.is_moving() {
             for input in inputs {
                 use crate::controls::batch::Input;
+                use crate::controls::wheel::Phase;
                 if let Input::Wheel {
                     point,
                     dx,
                     dy,
-                    momentum: crate::controls::wheel::Phase::None,
+                    phase, momentum: Phase::None,
                     ..
                 } = input.event
-                    && dy.abs() > dx.abs()
+                    && (dy.abs() > dx.abs() || dx == 0. && dy == 0. && matches!(phase, Phase::MayBegin | Phase::Began))
                     && let Some(instance) = self.wheel_hit(Some(point), false, false, None)?
                     && let Some(e) = self.layout.element(instance as usize)
                 {
+                    if matches!(phase, Phase::MayBegin | Phase::Began) {
+                        self.navigation.cancel(self.layout.identity(e));
+                    }
                     self.layout.catch_keyed(e);
                 }
                 if let Input::Press { point } | Input::ClickPress { point, .. } = input.event {
