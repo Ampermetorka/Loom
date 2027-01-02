@@ -51,8 +51,8 @@ final class ValueAndGameValuesTests: XCTestCase {
         let prop = try XCTUnwrap(LoomCompiler.compile(source).nodes.flatMap(\.props).first { $0.key == .game })
         guard case let .constant(.record(game)) = prop.value else { return XCTFail("expected tilemap") }
         let map = try LoomRecordFields(game["map"])
-        XCTAssertEqual(try map.integer("w"), 2)
-        XCTAssertEqual(try map.integer("h"), 2)
+        XCTAssertEqual(try LoomRecordFields.integer(map.value("w")), 2)
+        XCTAssertEqual(try LoomRecordFields.integer(map.value("h")), 2)
         let sets = try map.list("tilesets") { try LoomRecordFields($0) }
         XCTAssertEqual(sets.count, 1)
         let tiles = try XCTUnwrap(sets.first).list("tiles") { try XCTUnwrap($0.asList) }

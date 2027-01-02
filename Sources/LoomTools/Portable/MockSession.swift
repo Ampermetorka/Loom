@@ -7,7 +7,7 @@ public final class LoomMockSession {
     @_spi(LoomDesktop) public var delivery: ((Double, @escaping () -> Void) -> () -> Void)?
     @_spi(LoomDesktop) public var missing: ((String) -> Void)?
 
-    @_spi(LoomDesktop) public typealias Call = (name: String, arguments: [Value], answer: Value?, kind: String)
+    typealias Call = (name: String, arguments: [Value])
 
     private final class Subscription {
         var cancelled = false
@@ -42,30 +42,30 @@ public final class LoomMockSession {
                 switch kind {
                 case .pure where scripted != nil || missing:
                     libraries.implement(name) { [weak self] arguments in
-                        self?.response(name, kind, arguments, scripted)?.value ?? .null
+                        self?.response(name, arguments, scripted)?.value ?? .null
                     }
                 case .pure where recordCalls:
                     libraries.implement(name) { [weak self] arguments in
                         let result = registry.callPure(name, arguments)
-                        self?.record(name, kind, arguments, answer: result)
+                        self?.record(name, arguments)
                         return result
                     }
                 case .action where scripted != nil || missing:
                     libraries.implementAction(name) { [weak self] arguments, call in
-                        guard let self, let response = self.response(name, kind, arguments, scripted) else { return }
+                        guard let self, let response = self.response(name, arguments, scripted) else { return }
                         response.messages(arguments, issue: { self.errors.append("\(name): \($0)") }) { delay, event, payload in
                             self.schedule(delay) { call.send(event, payload.asList ?? []) }
                         }
                     }
                 case .action where recordCalls:
                     libraries.implementAction(name) { [weak self] arguments, call in
-                        self?.record(name, kind, arguments)
+                        self?.record(name, arguments)
                         registry.callAction(name, arguments, call)
                     }
                 case .source where scripted != nil || missing || (delivery == nil && (name.hasPrefix("time.") || name == "motion.reduced")):
                     libraries.implementSource(name) { [weak self] arguments, _, emit in
                         let subscription = Subscription()
-                        guard let self, let response = self.response(name, kind, arguments, scripted) else { return {} }
+                        guard let self, let response = self.response(name, arguments, scripted) else { return {} }
                         if let value = response.value { emit(value) }
                         response.messages(nil, issue: { self.errors.append("\(name): \($0)") }) { delay, _, value in
                             subscription.cancel.append(self.schedule(delay) { [weak subscription] in if subscription?.cancelled == false { emit(value) } })
@@ -78,8 +78,8 @@ public final class LoomMockSession {
                 case .async where delivery == nil && scripted == nil && name == "time.sleep":
                     libraries.implementAsync(name) { [weak self] arguments, call in
                         guard let self else { return }
-                        self.record(name, kind, arguments)
-                        call.onCancel { [weak self] in self?.record("await.cancel", kind, [.string(name)] + arguments) }
+                        self.record(name, arguments)
+                        call.onCancel { [weak self] in self?.record("await.cancel", [.string(name)] + arguments) }
                         let reply = try? LoomToolRequest.run("mock", ["action": "sleep", "ms": Value.double(arguments.first?.asDouble ?? 0).json])
                         let milliseconds = reply.flatMap { Double(String(decoding: $0, as: UTF8.self)) } ?? 0
                         guard milliseconds > 0 else { return call.reply(.bool(true)) }
@@ -88,8 +88,8 @@ public final class LoomMockSession {
                 case .async where scripted != nil || missing:
                     libraries.implementAsync(name) { [weak self] arguments, call in
                         guard let self else { return }
-                        let response = self.response(name, kind, arguments, scripted)
-                        call.onCancel { [weak self] in self?.record("await.cancel", kind, [.string(name)] + arguments) }
+                        let response = self.response(name, arguments, scripted)
+                        call.onCancel { [weak self] in self?.record("await.cancel", [.string(name)] + arguments) }
                         if let response, response.delay == nil { self.errors.append("\(name): delayMs is out of range") }
                         self.schedule(response?.delay ?? 0) {
                             if let failure = response?.failure { call.fail(failure) } else { call.reply(response?.value ?? .null) }
@@ -144,19 +144,19 @@ public final class LoomMockSession {
         }
     }
 
-    private func record(_ name: String, _ kind: LoomFunction.Kind, _ arguments: [Value], answer: Value? = nil) {
-        if recordCalls { calls.append((name, arguments, answer, kind.name)) }
+    private func record(_ name: String, _ arguments: [Value]) {
+        if recordCalls { calls.append((name, arguments)) }
     }
 
-    private func response(_ name: String, _ kind: LoomFunction.Kind, _ arguments: [Value], _ script: Script?) -> Response? {
+    private func response(_ name: String, _ arguments: [Value], _ script: Script?) -> Response? {
         guard let script else {
             missing?(name)
-            record(name, kind, arguments)
+            record(name, arguments)
             return nil
         }
         let result = script.outcome(key: name, repeatLast: delivery != nil, arguments: arguments)
         if let exhausted = result?["exhausted"]?.asString { errors.append(exhausted) }
-        record(name, kind, arguments, answer: result?["answer"])
+        record(name, arguments)
         guard let result, result["matched"] == .bool(true) else { return nil }
         return Response(record: result)
     }
