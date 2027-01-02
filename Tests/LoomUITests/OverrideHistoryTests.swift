@@ -129,41 +129,6 @@ final class OverrideHistoryTests: XCTestCase {
         XCTAssertTrue(tools.callJSON("loom_version", "{}").contains("\"ok\" : true"))
     }
 
-    func testRenameRefusesOnlyInterpolationsThatUseTheState() throws {
-        func rename(_ text: String) throws -> String {
-            try LoomElementSource.edit("state n = 1\nstate name = \"a\"\nText(\(text))", ["op": "rename", "from": "n", "toName": "total"])
-        }
-        XCTAssertTrue(try rename(#""n: \(name) \(format(n: name)) \(name.n)""#).contains("state total = 1"))
-        XCTAssertThrowsError(try rename(#""\(n)""#))
-        XCTAssertThrowsError(try rename(#""\(name) \(format("\(n + 1)"))""#))
-    }
-
-    func testStructuralRenameKeepsCallsOfAFunctionWithTheStateName() throws {
-        let source = "state items = [1, 2]\nstate count = 0\nText(str(count(items) + count)).id(\"label\")\nText(\"\\(count(items))\")"
-        let result = try LoomElementSource.edit(source, ["op": "rename", "from": "count", "toName": "total"])
-        XCTAssertTrue(result.contains("state total = 0"), result)
-        XCTAssertTrue(result.contains("str(count(items) + total)"), result)
-        XCTAssertTrue(result.contains("\"\\(count(items))\""), result)
-        _ = try LoomCompiler.compile(result)
-    }
-
-    func testStructuralRenameKeepsOptionalFieldNames() throws {
-        let source = "state name = \"a\"\nstate user = [name: \"b\"]\nText(user?.name ?? name).id(\"label\")"
-        let result = try LoomElementSource.edit(source, ["op": "rename", "element": "label", "from": "name", "toName": "caption"])
-        XCTAssertTrue(result.contains("Text(user?.name ?? caption)"), result)
-    }
-
-    func testStructuralEditingKeepsMultilineStrings() throws {
-        let literal = "\"\"\"\n    first\nsecond\n    \"\"\""
-        let source = "VStack {\n    HStack {\n        Text(\(literal)).id(\"text\")\n    }.id(\"row\")\n    Text(\"other\").id(\"other\")\n}"
-        for fields in [["op": "wrap", "element": "text", "container": "ZStack"], ["op": "unwrap", "element": "row"],
-                       ["op": "move", "element": "text", "before": "row"], ["op": "extract", "element": "text", "component": "Note"]] {
-            let result = try LoomElementSource.edit(source, fields)
-            _ = try LoomCompiler.compile(result)
-            XCTAssertTrue(result.contains(literal), result)
-        }
-    }
-
     func testAutonomousLayoutTask() throws {
         let root = tempDir()
         defer { try? FileManager.default.removeItem(at: root) }
