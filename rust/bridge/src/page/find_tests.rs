@@ -808,6 +808,28 @@ fn matches_ignore_case_and_do_not_overlap() {
 }
 
 #[test]
+fn article_search_counts_case_variants_in_unmounted_rows() {
+    let source = r#"
+ScrollView { List(spacing: 0) { for i in range(0, 40) key i {
+    Text("ϑ θ ϖ π ſ ᾀ ı ẞ").frame(height: 32)
+} } }
+"#;
+    let opened = bridge::open_hosted(Some(&test_document(source)), 2, Some(&host::tests::opening()), host::Asker::new(1, host::tests::native));
+    let page = TestPage(opened.id);
+    for (query, count) in [("i", 0), ("ss", 40), ("θ", 80), ("ϑ", 80), ("Π", 80), ("s", 40), ("ἈΙ", 40), ("θ", 80)] {
+        page.ask("findText", &[word(query), List(Vec::new()), Bool(false)]).unwrap();
+        loop {
+            let mut answer = page.ask("findNext", &[Int(4)]).unwrap();
+            let status = answer.bytes(1)[0];
+            if status != 0 {
+                assert_eq!((status, answer.count()), (1, count), "{query}");
+                break;
+            }
+        }
+    }
+}
+
+#[test]
 fn literal_matches_keep_utf16_offsets_and_do_not_join_texts() {
     let (one, two) = ("A😀café .*[x] 😀", "CAFÉ");
     let page = TestPage::new(&format!(r#"VStack(alignment: .leading) {{
