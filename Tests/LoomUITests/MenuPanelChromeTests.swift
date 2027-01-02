@@ -4,6 +4,10 @@ import XCTest
 @testable import LoomCore
 @testable import LoomUI
 
+extension RetinaTestWindow: LoomMenuPanel.Viewport {
+    var menuVisibleFrame: CGRect { CGRect(x: 0, y: 0, width: 1280, height: 900) }
+}
+
 final class MenuPanelChromeTests: XCTestCase {
     private let fill = CGColor(gray: 1, alpha: 1)
 
@@ -281,7 +285,7 @@ final class MenuPanelChromeTests: XCTestCase {
 
     @MainActor func testTopPanelExtraStripIsNotTopPanelEventAndClearsKeepOpen() async throws {
         let doc = try LoomCompiler.compile("state items = []\nText(\"Row\")")
-        let window = makeWindow(frame: NSRect(x: 200, y: 200, width: 500, height: 400), style: [.titled])
+        let window = RetinaTestWindow(frame: NSRect(x: 200, y: 200, width: 500, height: 400), style: [.titled])
         let anchor = NSView(frame: NSRect(x: 0, y: 0, width: 500, height: 400))
         window.contentView = anchor
         window.orderFront(nil)

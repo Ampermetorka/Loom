@@ -303,7 +303,7 @@ public final class LoomMenuPresenter {
             if step.dismiss == index { return }
             level.entries = entries
             if index + 1 < levels.count { levels[index + 1].parentRow = row(step.childParent) }
-            apply(step, to: level, dismissing: false)
+            display(step, on: level)
             level.content.runtime.set("items", .list(entries.map { $0.data }))
             resize(level, at: index)
             if let row = row(step.present) { presentSubmenu(from: level, row: row) }
@@ -424,14 +424,9 @@ public final class LoomMenuPresenter {
 
     private func keyDown(_ event: LoomInputEvent, seen: LoomMenuSeen? = nil) -> (taken: Bool, step: LoomMenuStep) {
         guard let level = active else { return (false, LoomMenuStep()) }
-        let press = LoomMenuKeyPress(event)
-        var text: [UInt8] = []
-        func add(_ s: String) -> UInt32 { text.append(contentsOf: s.utf8); return UInt32(clamping: s.utf8.count) }
-        let stroke = LoomMenuStroke(time: ProcessInfo.processInfo.systemUptime, name: add(press.key ?? ""), characters: add(press.characters),
-                                    prefix: add(press.returnKey?.prefix ?? ""), rtl: LoomPlatformView.interfaceRightToLeft, withCommand: press.command,
-                                    repeated: press.isRepeat, shortcut: press.shortcut != nil, enter: press.returnKey != nil)
-        let step = send(LoomMenuEventKey, text: text) {
-            $0.stroke = stroke
+        let shortcut = LoomMenuNavigation.keyEquivalent(for: event)
+        let step = send(LoomMenuEventKey, text: Array((shortcut ?? event.characters ?? "").utf8)) {
+            $0.stroke = LoomMenuStroke(event, shortcut: shortcut != nil)
             $0.seen = seen ?? LoomMenuSeen()
         }.step
         apply(step)
@@ -440,17 +435,14 @@ public final class LoomMenuPresenter {
         if immediate, let id = level.content.firstScrollIdentity {
             _ = level.content.runtime.request([.string("scrollFlight"), .int(Int(truncatingIfNeeded: id)), .bool(false)], observing: true)
         }
-        apply(step, to: active, dismissing: false, animated: !immediate)
-        return (perform(step, on: level, key: press.shortcut ?? ""), step)
+        if let active { display(step, on: active, animated: !immediate) }
+        return (perform(step, on: level), step)
     }
 
     public func invokeKeyEquivalent(_ key: String) {
-        guard let level = active, let row = LoomMenuNavigation.keyEquivalent(level.entries, key: key) else { return }
-        select(level, row)
-        let location = level.content.popoverLocation("menu.\(row)")
-        let step = send(LoomMenuEventShortcut, levels.count - 1, row).step
-        if step.opens { level.location = location }
-        apply(step)
+        guard let level = active else { return }
+        let step = send(LoomMenuEventShortcut, levels.count - 1, text: Array(key.utf8)).step
+        apply(step, to: level)
     }
 
     func select(_ level: Level, _ row: Int?, reveals: Bool = true, animated: Bool = true) {
@@ -480,7 +472,7 @@ public final class LoomMenuPresenter {
             let id = identities[entry.id] ?? UInt64(identities.count)
             identities[entry.id] = id
             return LoomMenuRowText(id: id, source: entry.source.map { UInt64(UInt(bitPattern: ObjectIdentifier($0))) } ?? 0,
-                                   title: add(entry.title), searchable: add(entry.titleWithoutEmoji), equivalent: add(entry.key), flags: entry.menuFlags)
+                                   title: add(entry.title), equivalent: add(entry.key), flags: entry.menuFlags)
         }
         let step = send(LoomMenuEventRows, level, rows: rows, text: text) {
             $0.opening = LoomMenuOpening(parent: parentRow ?? -1, submenus: style.keyboardSubmenus, from: mouse != nil,
@@ -490,11 +482,14 @@ public final class LoomMenuPresenter {
         return step
     }
 
-    private func apply(_ step: LoomMenuStep, to level: Level? = nil, dismissing: Bool = true, animated: Bool = true) {
+    private func apply(_ step: LoomMenuStep, to level: Level? = nil, animated: Bool = true) {
         if stack != nil { entriesRevision = step.revision }
         wake(after: step.wake)
-        if dismissing, let from = row(step.dismiss), from < levels.count { dismiss(from: from, clearing: step.cleared) }
-        guard let level else { return }
+        if let from = row(step.dismiss), from < levels.count { dismiss(from: from, clearing: step.cleared) }
+        if let level { display(step, on: level, animated: animated) }
+    }
+
+    private func display(_ step: LoomMenuStep, on level: Level, animated: Bool = true) {
         if step.hovers {
             level.content.runtime.set("hovered", .int(step.hovered))
         }
@@ -502,6 +497,9 @@ public final class LoomMenuPresenter {
             level.content.runtime.set("selected", .int(step.selected))
             if step.reveals, let row = row(step.selected) { level.content.reveal(id: "menu.\(row)", animated: animated, flash: false) }
             speak()
+        }
+        if step.action == LoomMenuAnswerEquivalent, step.opens {
+            level.location = level.content.popoverLocation("menu.\(step.row)")
         }
     }
 
@@ -553,11 +551,10 @@ public final class LoomMenuPresenter {
     }
 
     @discardableResult
-    private func perform(_ step: LoomMenuStep, on level: Level?, key: String = "", path: [Int] = []) -> Bool {
+    private func perform(_ step: LoomMenuStep, on level: Level?, path: [Int] = []) -> Bool {
         switch (Int(step.action), isClosed ? nil : level) {
         case (LoomMenuAnswerPass, _): return false
         case (LoomMenuAnswerClose, _): closeAll()
-        case (LoomMenuAnswerEquivalent, _): invokeKeyEquivalent(key)
         case (LoomMenuAnswerOpen, let level?): presentSubmenu(from: level, row: step.row)
         case (LoomMenuAnswerRest, let level?): pointerMoved(in: level, rested: true)
         case (LoomMenuAnswerHover, let level?) where level.entries.indices.contains(step.row):
