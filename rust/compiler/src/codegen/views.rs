@@ -12,7 +12,8 @@ use super::{
 use super::lint::nearest_name;
 use crate::features::Kind;
 use crate::syntax::{
-    Arg, ArgValue, Component, Expr as Ast, Location, LoomType, Modifier, PureBinding, Stmt, TypeShape, View,
+    Arg, ArgValue, Component, Expr as Ast, Location, LoomType, Modifier, PureBinding, Stmt, TimerBinding, TypeShape,
+    View,
 };
 
 const SPAN_MODIFIERS: [&str; 20] = [
@@ -277,11 +278,14 @@ fn collect_free(names: &[&str], stmts: &[Stmt], bound: &HashSet<String>, found: 
                 }
             }
             Stmt::Animate(_, body) => collect_free(names, body, &bound, found),
-            Stmt::Timer { key, delay, body, .. } => {
+            Stmt::Timer { key, delay, binding, body, .. } => {
                 if let Some(k) = key {
                     collect_free_expr(names, k, &bound, found);
                 }
                 collect_free_expr(names, delay, &bound, found);
+                if let TimerBinding::Local { name, .. } = binding {
+                    bound.insert(name.clone());
+                }
                 collect_free(names, body, &bound, found);
             }
             Stmt::IfElse(c, a, b) => {
