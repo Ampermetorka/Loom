@@ -857,14 +857,23 @@ impl NativePage {
             };
             let scene = snapshot.display.drawing().filter(|_| self.public.is_none());
             let keeps_rows = |revision| snapshot.session.row_resources_follow(revision);
-            let kept = match (scene, prepared_before) {
-                (Some(scene), Some((turn, revision, before))) if before == env && keeps_rows(revision) => scene.kept_since(turn),
-                _ => &[],
+            let same_turn;
+            let (kept, kept_images) = match (scene, prepared_before) {
+                (Some(scene), Some((turn, revision, before))) if before == env && keeps_rows(revision) => {
+                    if turn == scene.turn() && !scene.commands.is_empty() {
+                        same_turn = [loom_render::runtime::KeptRange { first: 0, before: 0, count: scene.commands.len() as u32 }];
+                        (&[][..], &same_turn[..])
+                    } else {
+                        let kept = scene.kept_since(turn);
+                        (kept, kept)
+                    }
+                }
+                _ => (&[][..], &[][..]),
             };
             #[cfg(feature = "redraw_log")]
             let _span_images = crate::desktop::redraw_log::span(crate::desktop::redraw_log::StageKind::Images);
             self.pictures
-                .prepare_scrolled(&mut self.resources.images, snapshot, kept)
+                .prepare_scrolled(&mut self.resources.images, snapshot, kept_images)
                 .map_err(|e| ("picture placement".into(), e))?;
             #[cfg(feature = "redraw_log")]
             drop(_span_images);
