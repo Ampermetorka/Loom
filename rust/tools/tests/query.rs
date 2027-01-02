@@ -26,6 +26,9 @@ fn rows() -> Vec<Value> {
 #[test]
 fn selectors_read_geometry_ancestry_style_and_state() {
     let rows = rows();
+    let page = Value::Record(find(&rows[..4], "kind=text", 2000).unwrap());
+    let ids: Vec<_> = page.field("matches").as_list().unwrap().iter().map(|row| row.string("id")).collect();
+    assert_eq!(ids, [Some("title"), Some("label")]);
     for (selector, expected) in [
         ("kind=text and width>0", &["title", "label"][..]),
         ("kind=text and truncated", &["title"]),
@@ -122,6 +125,7 @@ fn matches_over_the_token_limit_are_only_counted() {
     assert_eq!(answer.integer("count"), Some(400));
     assert_eq!(answer.field("more"), &Value::Bool(true));
     assert_eq!(shown, 13);
+    assert!(json::printed(answer.field("matches")).len() <= 256 * 3);
 }
 
 #[test]
