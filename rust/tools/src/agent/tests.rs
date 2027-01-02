@@ -2739,39 +2739,62 @@ fn render_validates_host_themes_and_rejects_unknown_names() {
 #[test]
 fn render_records_app_actions_and_captures_state_events_and_notes() {
     let repo = Repo::new("render-app-actions");
-    let source = "import shop\nimport events\nstate opened = 0\nVStack {\n    Button(\"Open\") { shop.buy(\"tea\"); shop.buy(\"tea\"); events.send(\"tapped\", 1); emit(\"tapped\", 7); opened = 1 }.id(\"go\")\n}\n";
-    let args = crate::protocol::encode(&object([
-        ("source", Value::string(source)),
-        ("width", Value::Int(120)),
-        ("height", Value::Int(60)),
-        (
-            "actions",
-            Value::list(vec![object([("tap", Value::string("go"))])]),
-        ),
-    ]));
-    let result = repo.render_hosted(&args);
-    assert_eq!(result.field("ok"), &Value::Bool(true), "{result:?}");
-    assert!(!result.contains("errors"), "{result:?}");
-    assert_eq!(
-        result.field("skippedActions"),
-        &list(["shop.buy"].into_iter()),
-        "{result:?}"
-    );
-    assert_eq!(result.field("state").integer("opened"), Some(1), "{result:?}");
-    let notes = result.field("notes").as_list().unwrap();
-    assert!(
-        notes
-            .iter()
-            .filter_map(Value::as_str)
-            .any(|note| note == "previews don't run app actions; skipped: shop.buy"),
-        "{notes:?}"
-    );
-    let events = result.field("events").as_list().unwrap();
-    assert_eq!(events.len(), 1, "{events:?}");
-    assert_eq!(events[0].string("event"), Some("tapped"));
-    assert_eq!(events[0].field("args"), &Value::list(vec![Value::Int(7)]));
-    assert!(result.integer("layers").unwrap_or(0) > 0, "{result:?}");
-    assert!(!result.field("tree").as_list().unwrap().is_empty());
+    fs::write(
+        repo.0.join("navigate.json"),
+        r#"{"name":"navigate","summary":"Navigation","functions":[{"name":"navigate.link","parameters":["url"],"kind":"action","access":"user","optional":0,"summary":"Opens the link."}]}"#,
+    ).unwrap();
+    let profile = repo.0.join("profile.json");
+    let original = fs::read_to_string(&profile).unwrap();
+    fs::write(profile, original.replace(r#""shop.json""#, r#""shop.json","navigate.json""#)).unwrap();
+    for (module, action, value, extra, arguments) in [
+        ("shop", "shop.buy", "tea", ", 7", vec![Value::Int(7)]),
+        ("navigate", "navigate.link", "file:///Applications/Test.app", "", vec![]),
+    ] {
+        let source = format!(r#"import {module}
+import events
+state opened = 0
+VStack {{
+    Button("Open") {{
+        {action}("{value}")
+        {action}("{value}")
+        events.send("tapped", 1)
+        emit("tapped"{extra})
+        opened = 1
+    }}.id("go")
+}}"#);
+        let args = crate::protocol::encode(&object([
+            ("source", Value::string(&source)),
+            ("width", Value::Int(120)),
+            ("height", Value::Int(60)),
+            (
+                "actions",
+                Value::list(vec![object([("tap", Value::string("go"))])]),
+            ),
+        ]));
+        let result = repo.render_hosted(&args);
+        assert_eq!(result.field("ok"), &Value::Bool(true), "{result:?}");
+        assert!(!result.contains("errors"), "{result:?}");
+        assert_eq!(
+            result.field("skippedActions"),
+            &list([action].into_iter()),
+            "{result:?}"
+        );
+        assert_eq!(result.field("state").integer("opened"), Some(1), "{result:?}");
+        let notes = result.field("notes").as_list().unwrap();
+        assert!(
+            notes
+                .iter()
+                .filter_map(Value::as_str)
+                .any(|note| note == format!("previews don't run app actions; skipped: {action}")),
+            "{notes:?}"
+        );
+        let events = result.field("events").as_list().unwrap();
+        assert_eq!(events.len(), 1, "{events:?}");
+        assert_eq!(events[0].string("event"), Some("tapped"));
+        assert_eq!(events[0].field("args"), &Value::list(arguments));
+        assert!(result.integer("layers").unwrap_or(0) > 0, "{result:?}");
+        assert!(!result.field("tree").as_list().unwrap().is_empty());
+    }
 }
 
 #[test]

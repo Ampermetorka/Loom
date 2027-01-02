@@ -229,7 +229,7 @@ public final class LoomRustSession {
     public private(set) var diagnostics = LoomDiagnostics.current
     #endif
     public private(set) var hasPagers = false, declinesFocus = false, hasLoadMore = false, hasGeometryBindings = false
-    public private(set) var hasSwallowsScroll = false, hasDragThresholds = false, hasBusy = false
+    public private(set) var hasDragThresholds = false, hasBusy = false
     package private(set) var hasTransitions = false
     public private(set) var busyGeneration = 0
     public private(set) var changeCount = 0
@@ -1280,7 +1280,6 @@ public final class LoomRustSession {
         func has(_ bit: Int) -> Bool { facts & UInt32(bit) != 0 }
         (hasWatches, hasPagers, declinesFocus) = (has(LOOM_FACT_WATCHES_CHANGES), has(LOOM_FACT_PAGES), has(LOOM_FACT_DECLINES_FOCUS))
         (hasLoadMore, hasGeometryBindings) = (has(LOOM_FACT_LOADS_MORE), has(LOOM_FACT_BINDS_GEOMETRY))
-        hasSwallowsScroll = has(LOOM_FACT_SWALLOWS_SCROLL)
         (hasDragThresholds, hasBusy) = (has(LOOM_FACT_HAS_DRAG_THRESHOLDS), has(LOOM_FACT_BUSY))
         hasTransitions = has(LOOM_FACT_HAS_TRANSITIONS)
         guard opening != .borrowed else { return }

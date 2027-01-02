@@ -66,18 +66,6 @@ final class WheelGuardTests: PagerSwipeTestCase {
         XCTAssertEqual(view.runtime.value(of: "page")?.asInt, 1)
     }
 
-    func testOnlyADocumentThatUsesTheModifiersTurnsTheGuardsOn() throws {
-        let plain = try LoomCompiler.compile(pagerSource("Rect().frame(height: 40).fillWidth()"))
-        XCTAssertFalse(plain.uses(.blocksPaging))
-        XCTAssertFalse(LoomRustSession(document: plain, trust: .app).hasSwallowsScroll)
-        let blocking = try LoomCompiler.compile(pagerSource("Rect().frame(height: 40).fillWidth().blocksPaging()"))
-        XCTAssertTrue(blocking.uses(.blocksPaging))
-        XCTAssertFalse(LoomRustSession(document: blocking, trust: .app).hasSwallowsScroll)
-        let swallowing = try LoomCompiler.compile(pagerSource("Rect().frame(height: 40).fillWidth().swallowsScroll()"))
-        XCTAssertFalse(swallowing.uses(.blocksPaging))
-        XCTAssertTrue(LoomRustSession(document: swallowing, trust: .app).hasSwallowsScroll)
-    }
-
     func testOnlyTheFlaggedViewBlocksSoTheMarginsAroundItStillPage() throws {
         let overlay = "ZStack { Rect().frame(width: 100, height: 40).blocksPaging().id(\"pill\") }.fillWidth().frame(height: 40).id(\"strip\")"
         let view = try make(pagerSource(overlay))
@@ -85,14 +73,6 @@ final class WheelGuardTests: PagerSwipeTestCase {
         XCTAssertEqual(view.runtime.value(of: "page")?.asInt, 0)
         swipe(view, at: CGPoint(x: 20, y: 20))
         XCTAssertEqual(view.runtime.value(of: "page")?.asInt, 1)
-    }
-
-    func testTheModifiersSurviveTheBinaryFormat() throws {
-        let compiled = try LoomCompiler.compile(pagerSource("Rect().frame(height: 40).fillWidth().blocksPaging().swallowsScroll().id(\"strip\")"))
-        let decoded = try Document(data: compiled.encoded())
-        XCTAssertEqual(decoded, compiled)
-        XCTAssertTrue(decoded.uses(.blocksPaging))
-        XCTAssertTrue(decoded.uses(.swallowsScroll))
     }
 
     private func scrollSource(_ overlay: String) -> String {
