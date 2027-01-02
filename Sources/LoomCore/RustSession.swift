@@ -619,7 +619,7 @@ public final class LoomRustSession {
     }
     public var willChange: ((Element) -> Void)?
     private var pendingAnimation: Double = 0
-    private var pendingAnimationCurve: LoomCurve?
+    private(set) var pendingAnimationCurve: LoomCurve?
     let maximumElements: Int
     var permitsPageSession: Bool { trust == .app || exceeded == nil }
     private func resetSlotLimits() {
@@ -805,7 +805,7 @@ public final class LoomRustSession {
     package var awaitsFlush: Bool { trust < .app || pendingAnimation > 0 || hasPendingChanges }
     public var hasPendingChanges: Bool { stateChanged || pending.needsLayout || !pending.changed.isEmpty }
     package func takeRustCurve() -> LoomCurve? { defer { rustCurve = nil }; return rustCurve }
-    private var askedCurve: LoomCurve? {
+    var askedCurve: LoomCurve? {
         guard pendingAnimation > 0 else { return nil }
         var curve = LoomUpdateChange.curve(pendingAnimationCurve, duration: pendingAnimation)
         curve.duration = pendingAnimation
