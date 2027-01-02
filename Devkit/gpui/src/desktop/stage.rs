@@ -19,11 +19,11 @@ mod system_layers;
 pub use scroll::ScrollBand;
 pub(super) mod soft;
 
-pub use {cycle::Steps, damage::SHOWS_DAMAGE};
+pub use {cycle::Steps, damage::SHOWS_DAMAGE, soft::{loom_snapshot_begin, loom_snapshot_end}};
 #[cfg(all(feature = "capture", feature = "desktop"))]
 pub(crate) use part::{blink_count, blink_tick, scene_count, scene_tick};
 #[cfg(all(test, feature = "capture"))]
-pub use {cycle::path_cycle_at, part::{loom_part_begin, loom_part_end}, layer::{loom_fade_begin, loom_fade_end, loom_mix_end, loom_round_begin, loom_round_end}, soft::{loom_blur_begin, loom_blur_end, loom_snapshot_begin, loom_snapshot_end}};
+pub use {cycle::path_cycle_at, part::{loom_part_begin, loom_part_end}, layer::{loom_fade_begin, loom_fade_end, loom_mix_end, loom_round_begin, loom_round_end}, soft::{loom_blur_begin, loom_blur_end}};
 
 use super::{
     backdrop::Backdrop,
