@@ -3976,6 +3976,119 @@ fn a_held_loop_asks_for_one_page_when_its_hold_ends() {
 }
 
 #[test]
+fn a_status_in_a_scrolled_list_keeps_playing_across_row_and_page_scrolls() {
+    let _guard = exclusive();
+    let list = r##"ScrollView { List(spacing: 0) { for i in range(200) key i {
+        HStack {
+            if i == 0 || i == 40 {
+                Media("frames:status1:once:count=2:end=first:tint:keep:rate=30").frame(width: 16, height: 16).id("chat-status-" + str(i) + ".frames")
+            }
+        }.frame(width: 120, height: 20).background("#101010")
+    } } }.frame(width: 120, height: 90)"##;
+    let pages = [r#"Media("list").frame(width: 200, height: 100)"#, list].map(|source| {
+        use loom_compiler::{Options, Trust, libraries::Libraries};
+        let options = Options { trust: Trust::App, prelude: None, libraries: &Libraries::standard(), resolver: None, source_id: None, lints: false, pixels: false };
+        let document = loom_compiler::compile(source, &options).unwrap().document.encoded().unwrap();
+        let config = super::tests::page_config(1., 0, &[]);
+        let page = loom_bridge::loom_page_open(document.as_ptr(), document.len(), 2, config.as_ptr(), config.len());
+        assert_eq!(page.state, 0);
+        never_key(page.id, true);
+        page.id
+    });
+    HOSTED.set(pages);
+    let opens = Cell::new(0u32);
+    let ask0 = Cell::new(0u32);
+    let answer_numbered = |stand: &mut Stand| {
+        let mut delivered = false;
+        loop {
+            let mut key = [0u8; 32];
+            let ask = media::frame_pictures::loom_frames_take_ask(key.as_mut_slice().into());
+            match ask.kind {
+                1 => {
+                    opens.set(opens.get() + 1);
+                    media::frame_pictures::loom_frames_opened(key[..ask.key_length as usize].into(), 16, 16, 90, 60, false);
+                    delivered = true;
+                }
+                2 => {
+                    if ask.first == 0 { ask0.set(ask0.get() + 1); }
+                    let mut pixels = Vec::new();
+                    for at in 0..ask.count {
+                        let index = (ask.first + at * ask.step) as u8;
+                        let bgra = [50, 200, index + 10, 255];
+                        pixels.extend(bgra.repeat(ask.width as usize * ask.height as usize));
+                    }
+                    assert!(media::frame_pictures::loom_frames_deliver(ask, ask.width * 4, pixels.as_slice().into()));
+                    delivered = true;
+                }
+                0 => break,
+                _ => {}
+            }
+        }
+        if delivered {
+            stand.cx.update_window(stand.window, |_, window, cx| settle(window, cx)).unwrap();
+        }
+    };
+    let read_frame = |stand: &mut Stand| -> Option<u8> {
+        stand.pixels().chunks_exact(4).find_map(|p| {
+            if p[1] == 200 && p[0] == 50 && p[2] >= 10 { Some(p[2] - 10) }
+            else if p[1] == 200 && p[2] == 50 && p[0] >= 10 { Some(p[0] - 10) }
+            else { None }
+        })
+    };
+    let mut stand = Stand::of(draw_hosted, 1.);
+    TEST_TIME.set(Some(10.0));
+    for _ in 0..20 {
+        stand.repaint();
+        answer_numbered(&mut stand);
+    }
+    let mut time = 10.0;
+    let mut step_to = |stand: &mut Stand, target: f64| {
+        while time < target - 1e-6 {
+            time = (time + 1. / 60.).min(target);
+            play_tick(stand, time);
+            answer_numbered(stand);
+        }
+    };
+    let mut last = read_frame(&mut stand).expect("initial frame");
+    let before_play_pages = stand.painted().0;
+    step_to(&mut stand, 10.35);
+    assert_eq!(stand.painted().0, before_play_pages, "playing status should not rebuild the page");
+    let f1 = read_frame(&mut stand).expect("after play");
+    assert!(f1 > last && f1 >= 16, "expected advance, got {last} -> {f1}");
+    last = f1;
+    SCROLL.set(20);
+    stand.repaint();
+    answer_numbered(&mut stand);
+    step_to(&mut stand, 10.55);
+    SCROLL.set(-20);
+    stand.repaint();
+    answer_numbered(&mut stand);
+    let f2 = read_frame(&mut stand).expect("after one-row scroll");
+    assert!(f2 >= last && f2 < 90, "went back on one-row scroll: {last} -> {f2}");
+    last = f2;
+    SCROLL.set(800);
+    for _ in 0..4 {
+        stand.repaint();
+        answer_numbered(&mut stand);
+    }
+    step_to(&mut stand, 10.95);
+    SCROLL.set(-800);
+    for _ in 0..4 {
+        stand.repaint();
+        answer_numbered(&mut stand);
+    }
+    let f3 = read_frame(&mut stand).expect("after page scroll");
+    assert!(f3 > last && f3 < 90, "restarted after page scroll: {last} -> {f3}");
+    assert_eq!(opens.get(), 1, "expected shared single open for both rows");
+    assert_eq!(ask0.get(), 1, "expected frame 0 decoded only once");
+    drop(stand);
+    for page in HOSTED.take() {
+        never_key(page, false);
+        assert!(loom_bridge::loom_bridge_free(page));
+    }
+}
+
+#[test]
 fn stationary_strips_pause_offscreen_arcs_particles_dust_and_bars_until_they_return() {
     use loom_render::presentation::Motion;
     let _guard = exclusive();

@@ -166,6 +166,53 @@ fn emits_media(snapshot: &Snapshot<'_, '_>, index: usize) -> bool {
         .is_some_and(|props| props.iter().any(|p| p.key == 36 && p.action.is_some()))
 }
 
+fn stable_player_id(snapshot: &Snapshot<'_, '_>, index: usize, element: u32, fallback: u64) -> u64 {
+    let instances = snapshot.session.instances();
+    let Some(instance) = instances.get(index) else { return fallback };
+    let id = snapshot.layout.id(snapshot.session, element);
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    let mut mix = |bytes: &[u8]| {
+        for &byte in bytes {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    let mut keyed = false;
+    let mut current = Some(index);
+    while let Some(at) = current {
+        let Some(item) = instances.get(at) else { break };
+        if let Some(key) = item.row_key {
+            keyed = true;
+            match key {
+                loom_render::Value::Null => mix(&[0]),
+                loom_render::Value::Bool(v) => mix(&[1, u8::from(v)]),
+                loom_render::Value::Int(v) => { mix(&[2]); mix(&v.to_le_bytes()); }
+                loom_render::Value::Double(v) => { mix(&[3]); mix(&v.to_bits().to_le_bytes()); }
+                loom_render::Value::String(_) => {
+                    mix(&[4]);
+                    if let Ok(text) = snapshot.session.values().text(key) {
+                        mix(text.as_bytes());
+                    }
+                }
+                _ => return fallback,
+            }
+            mix(&[0xff]);
+        }
+        current = item.parent.map(|p| p as usize);
+    }
+    if !keyed && id.is_empty() {
+        return fallback;
+    }
+    if !id.is_empty() {
+        mix(&[1]);
+        mix(id.as_bytes());
+    } else {
+        mix(&[2]);
+        mix(&instance.node.0.to_le_bytes());
+    }
+    hash | (1u64 << 63)
+}
+
 impl NativePage {
     fn new_slots(&self, handle: u64, bound: impl Fn(&str) -> Option<u64>) -> Option<Vec<crate::desktop::media::named_pictures::Asked>> {
         use loom_render::Kind;
@@ -324,15 +371,16 @@ impl NativePage {
             };
             let emits = emits_media(snapshot, index);
             let keyed = slot.source.starts_with("frames:");
+            let player = if keyed { stable_player_id(snapshot, index, layer.element, element) } else { element };
             let admit = |pace: &mut loom_bridge::PlaybackPace| media.opacity > 0.
-                && pace.visible_playback(snapshot, element, layer.element, media.clip, media.transform.bounds(frame), &slot.source) == Some(true);
+                && pace.visible_playback(snapshot, player, layer.element, media.clip, media.transform.bounds(frame), &slot.source) == Some(true);
             let image = if keyed {
                 let in_view = admit(&mut players.playback);
                 let size = media_pixels(requested, scale);
-                let image = players.frame_picture(element, layer.instance, &slot.source, size, emits, in_view);
+                let image = players.frame_picture(player, layer.instance, &slot.source, size, emits, in_view);
                 if image.id == 0 && !media.held {
                     let is_painted = style.tint.shown().is_some() && !loom_render::motion::MediaSource::read(&slot.source).is_some_and(|source| source.has("tint"));
-                    players.reserve_frame(element, &slot.source, size, scale, packed(snapshot.layout.theme.token("text"), 1.), emits || is_painted, in_view)
+                    players.reserve_frame(player, &slot.source, size, scale, packed(snapshot.layout.theme.token("text"), 1.), emits || is_painted, in_view)
                 } else { image }
             } else {
                 pictures.slot(&slot.source, mode, requested.width, requested.height, scale, snapshot.seconds, current)
