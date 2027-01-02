@@ -36,6 +36,18 @@ const HOVER_CHANGED: u8 = 1;
 const HOVERED_VIEW_LEFT: u8 = 4;
 const KEEPS_CURSOR: u8 = 2;
 
+fn offered_text(reply: &[u8]) -> Option<String> {
+    let mut reader = Reader(reply.strip_prefix(b"LPU1")?);
+    reader.byte()?;
+    for _ in 0..reader.count()? {
+        reader.take::<5>()?;
+    }
+    if reader.byte()? != 3 {
+        return None;
+    }
+    reader.text()
+}
+
 pub(super) struct Reader<'a>(pub(super) &'a [u8]);
 
 impl Reader<'_> {
@@ -203,7 +215,11 @@ impl Page {
         self.collect();
         self.open_link();
         self.changed();
-        reply.filter(|reply| reply.len() > 4)
+        let reply = reply.filter(|reply| reply.len() > 4);
+        if editor.is_none() && let Some(text) = reply.as_deref().and_then(offered_text) && let Some(text) = field::sanitized_c_box(&text) {
+            super::super::drag_out::loom_host_drag_text(text.as_ref());
+        }
+        reply
     }
 
     pub(super) fn open_link(&self) {
@@ -661,7 +677,15 @@ impl Page {
             return is_used;
         }
         self.0.holder.borrow_mut().pass_right();
-        self.press_menu(at, modifiers)
+        self.press_own_menu(at, modifiers)
+    }
+
+    fn press_own_menu(&self, at: [f64; 2], modifiers: u32) -> bool {
+        let is_used = self.press_menu(at, modifiers);
+        if is_used {
+            self.tree().into_iter().filter(|page| page.0.id != self.0.id).for_each(|page| page.end_typing());
+        }
+        is_used
     }
 
     fn right_press(&self, at: [f64; 2], clicks: u32, modifiers: u32) -> bool {
@@ -685,11 +709,12 @@ impl Page {
                 Pointer::Press => (1, 0),
                 Pointer::Release => (2, 0),
                 Pointer::RightPress => {
-                    if !is_own {
+                    let Some(at) = at else { continue };
+                    if is_own {
+                        is_used |= page.press_own_menu(at, modifiers);
+                    } else if page.right_press(at, clicks, modifiers) {
                         self.end_typing();
-                    }
-                    if let Some(at) = at {
-                        is_used |= if is_own { page.press_menu(at, modifiers) } else { page.right_press(at, clicks, modifiers) };
+                        is_used = true;
                     }
                     continue;
                 }
@@ -1048,7 +1073,9 @@ impl Page {
         let range = place(edit.range);
         let range = range.as_ref().map_or(&[][..], |range| range);
         if self.0.hands.editor.get().is_none() {
-            if edit.kind == 0 || edit.kind == REPEATED_TEXT {
+            let mut typed = edit.text.chars();
+            let is_letter = typed.next().is_some_and(char::is_alphanumeric) && typed.next().is_none();
+            if is_letter && (edit.kind == 0 || edit.kind == REPEATED_TEXT) {
                 let repeats = if edit.kind == 0 { 0 } else { HELD };
                 self.play_key(&edit.text.to_lowercase(), repeats);
             }

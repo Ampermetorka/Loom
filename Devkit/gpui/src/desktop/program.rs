@@ -794,6 +794,9 @@ impl Page {
         let Some(background) = self.background() else { return };
         let background = loom_render::runtime::packed(background, 1.);
         let now = self.0.view.get().now;
+        if super::drag_out::holds_text() && !self.tree().iter().any(|page| page.with(|page| page.offered_drag().is_some()) == Some(true)) {
+            super::drag_out::loom_host_drag_text(c"".into());
+        }
         window::loom_host_page_begin_at(now, false, false, 0, true, false);
         let menu = self.menu_under();
         let hands = &menu.as_ref().or(pointed.last()).unwrap_or(self).0.hands;
