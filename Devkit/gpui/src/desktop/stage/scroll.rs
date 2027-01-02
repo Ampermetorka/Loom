@@ -163,15 +163,27 @@ pub struct ScrollBand {
 
 #[derive(Clone)]
 pub(super) struct Scroll {
-    pub layer: Option<Rc<gpui::SystemLayer>>,
-    pub band: Arc<ScrollBand>,
+    content: Rc<ScrollContent>,
     pub sample: Sample,
-    pub panels: std::rc::Rc<[Panel]>,
-    pub(super) thumb: Option<Arc<TimedQuad>>,
-    tail: usize,
     held: Option<(f64, f64)>,
     is_refilled: bool,
+}
+
+pub(super) struct ScrollContent {
+    pub layer: Option<Rc<gpui::SystemLayer>>,
+    pub band: ScrollBand,
+    pub panels: Box<[Panel]>,
+    pub(super) thumb: Option<Arc<TimedQuad>>,
+    tail: usize,
     is_list: bool,
+}
+
+impl std::ops::Deref for Scroll {
+    type Target = ScrollContent;
+
+    fn deref(&self) -> &Self::Target {
+        &self.content
+    }
 }
 
 impl super::Item {
@@ -206,7 +218,7 @@ impl Scroll {
     }
 
     pub(super) fn repeats_at(&self, time: f64, previous: &Self, before: f64, window: &Window) -> bool {
-        if !Arc::ptr_eq(&self.band, &previous.band) { return false; }
+        if !Rc::ptr_eq(&self.content, &previous.content) { return false; }
         let scale = window.scale_factor();
         if self.translation(scale) != previous.translation(scale) { return false; }
         if self.tail > self.band.items.end + usize::from(self.thumb.is_some()) && self.sample.position != previous.sample.position { return false; }
@@ -241,7 +253,7 @@ impl Scene {
     }
 
     pub(in crate::desktop) fn shares_strip(&self, other: &Self) -> bool {
-        self.scroll.as_ref().zip(other.scroll.as_ref()).is_some_and(|(a, b)| Arc::ptr_eq(&a.band, &b.band))
+        self.scroll.as_ref().zip(other.scroll.as_ref()).is_some_and(|(a, b)| Rc::ptr_eq(&a.content, &b.content))
             && self.shares_items(other)
             && self.parts.len() == other.parts.len()
             && self.parts.iter().zip(other.parts.iter()).all(|(a, b)| a.items == b.items && a.shown.is_some() == b.shown.is_some())
@@ -495,7 +507,8 @@ impl Scene {
         let is_list = thumb.is_some()
             || self.frame.as_ref().is_some_and(|frame| frame.lists.iter().any(|list| list.items.end == band.items.end));
         let is_refilled = self.scroll.as_ref().is_some_and(|old| old.is_refilled);
-        self.scroll = Some(Scroll { band: Arc::new(band), sample, thumb, panels, tail, held: None, is_refilled, is_list, layer });
+        let content = Rc::new(ScrollContent { band, thumb, panels, tail, is_list, layer });
+        self.scroll = Some(Scroll { content, sample, held: None, is_refilled });
         Some(())
     }
 
@@ -509,7 +522,7 @@ impl Scene {
 
     pub(super) fn scroll_alike(&self, other: &Self) -> bool {
         match (&self.scroll, &other.scroll) {
-            (Some(a), Some(b)) => Arc::ptr_eq(&a.band, &b.band) && a.sample == b.sample && (a.thumb.is_none() || self.time == other.time),
+            (Some(a), Some(b)) => Rc::ptr_eq(&a.content, &b.content) && a.sample == b.sample && (a.thumb.is_none() || self.time == other.time),
             (None, None) => true,
             _ => false,
         }
@@ -710,4 +723,31 @@ impl Scene {
         }
         PAINTED.set(PAINTED.get() + painted);
     }
+}
+
+#[test]
+fn a_held_strip_shares_its_content_but_not_its_position() {
+    use super::{begin, end, loom_quad, rect};
+
+    let _guard = crate::desktop::media::tests::exclusive();
+    let viewport = rect(0., 0., 100., 60.);
+    begin(viewport, 1.);
+    loom_quad(0., 10., 40., 20., 0., 0., 0., 0., 0xff0000ff, 0., 0);
+    let mut scene = end();
+    let time = scene.time;
+    let motion = Motion::hold(time, 0.).unwrap();
+    let band = || ScrollBand { generation: 1, items: 0..1, viewport, prepared: 0. ..=20., origin: 0., motion };
+    scene.hold(band(), time).unwrap();
+    let mut next = scene.clone();
+    assert!(scene.scroll_alike(&next));
+    next.shift_by(point(px(5.), px(5.)), time + 0.1, -10.).unwrap();
+    next.refilled();
+    assert!(scene.shares_strip(&next));
+    assert!(!scene.scroll_alike(&next));
+    assert_eq!(scene.indicator_offset(), Some(0.));
+    assert_eq!(next.indicator_offset(), Some(10.));
+    assert!(!scene.scroll.as_ref().unwrap().is_refilled);
+    next.release(band()).unwrap();
+    assert_eq!(next.indicator_offset(), Some(0.));
+    assert!(!scene.shares_strip(&next));
 }
