@@ -446,7 +446,7 @@ final class LoomShaderSurfacePool {
     static let shared = LoomShaderSurfacePool()
     static let byteLimit = 8 << 20
     static let lifetime: TimeInterval = 1
-    private var idle: [(surface: IOSurface, texture: MTLTexture, space: CGColorSpace, since: TimeInterval)] = []
+    private(set) var idle: [(surface: IOSurface, texture: MTLTexture, space: CGColorSpace, since: TimeInterval)] = []
     private var bytes = 0
     private var draining = false
     private(set) var reuses = 0
@@ -592,7 +592,7 @@ final class LoomShaderState {
     private var drawSpace: CGColorSpace = LoomRasterSpace.sRGB
     let stillLayer = LoomShaderStillLayer()
     let frameLayer = LoomShaderStillLayer()
-    private let frames = LoomShaderFrames()
+    let frames = LoomShaderFrames()
     private var retrying = false
     private(set) var skippedFrames = 0
     private(set) var shown = 0
@@ -616,7 +616,7 @@ final class LoomShaderState {
     var nextTick: Double = 0
     var software = false
     private let softwareWork = LoomSoftwarePassWork()
-    private var texture: MTLTexture?
+    private(set) var texture: MTLTexture?
     private var signature: Int?
     private var drawnSize = CGSize.zero
     private var drawnScale: CGFloat = 0
