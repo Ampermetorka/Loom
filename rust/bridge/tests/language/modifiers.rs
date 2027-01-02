@@ -189,3 +189,8 @@ fn list_modifiers_reject_unknown_labels_and_wrong_targets() {
         assert!(!refusal(source).is_empty(), "{source}");
     }
 }
+
+#[test]
+fn keyframes_reject_a_bezier_with_only_two_coordinates() {
+    assert!(!refusal("Rect().keyframes(x: [0, 1], curve: cubicBezier(1, 2))").is_empty());
+}
