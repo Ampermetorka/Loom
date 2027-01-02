@@ -1927,13 +1927,13 @@ impl<'a> Edits<'a> {
     pub fn of(&self, item: &Item) -> (Range<usize>, String) {
         self.word
             .as_ref()
-            .and_then(|word| word.replacement(item, self.prefix.start))
+            .and_then(|word| word.replacement(item, self.prefix.end))
             .unwrap_or_else(|| (self.prefix.clone(), item.insert.clone()))
     }
 }
 
 impl Word<'_> {
-    fn replacement(&self, item: &Item, from: usize) -> Option<(Range<usize>, String)> {
+    fn replacement(&self, item: &Item, cursor: usize) -> Option<(Range<usize>, String)> {
         let (label, insert) = (item.label.as_str(), item.insert.as_str());
         let next = self.next.as_deref();
         let short = || Some((self.name.clone(), label.to_owned()));
@@ -1976,8 +1976,8 @@ impl Word<'_> {
         let is_member = next == Some(".") && self.next_start == self.name.end;
         (item.retriggers
             && rest == Some(".")
-            && equal(&self.identifier, label)
-            && is_member)
-            .then(|| (from..self.name.end + 1, insert.to_owned()))
+            && is_member
+            && (cursor == self.name.end || equal(&self.identifier, label)))
+        .then(|| (self.name.start..self.name.end + 1, insert.to_owned()))
     }
 }
