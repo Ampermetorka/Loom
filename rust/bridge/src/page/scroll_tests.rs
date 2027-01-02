@@ -414,6 +414,50 @@ fn day_and_night_keep_cell_sizes_in_the_scrolled_emoji_picker() {
 }
 
 #[test]
+fn returning_to_the_previous_frame_waits_for_layout_to_settle() {
+    let mut view = super::stage::Stage::open(r#"
+        state box = ["width": 0]
+        state fixed = 0
+        state widths = []
+        VStack {
+            Rect().frame(width: fixed > 0 ? fixed : (box.width == 50 ? 80 : 50), height: 10)
+                .id("rect").geometry($box).onChange { widths.append(newValue.width) }
+        }
+    "#);
+    view.size = [100., 60.];
+    for (fixed, widths, placed, published) in [(0, "[50, 80]", 50., 80), (80, "[50, 80]", 80., 80), (50, "[50, 80, 50]", 50., 50)] {
+        view.set("fixed", Input::Int(fixed));
+        view.place();
+        assert_eq!(view.value("widths"), widths);
+        assert_geometry_width(&view, placed, published);
+    }
+}
+
+#[test]
+fn geometry_feedback_stops_after_four_changes_per_layout() {
+    let mut view = super::stage::Stage::open(r#"
+        state box = null
+        state width = 50
+        VStack { Rect().frame(width: width, height: 10).id("rect").geometry($box).onChange { width += 1 } }
+    "#);
+    view.size = [100., 60.];
+    for width in [54, 58] {
+        view.place();
+        assert_eq!(view.value("width"), width.to_string());
+        assert_geometry_width(&view, width as f64, width - 1);
+    }
+}
+
+fn assert_geometry_width(view: &super::stage::Stage, placed: f64, published: i64) {
+    let rect = view.instance("rect");
+    view.page(|live| {
+        assert_eq!(live.page.inspected_frame(rect).unwrap().width, placed);
+        let session = live.page.session();
+        assert_eq!(session.values().lookup(session.state()[0], "width").unwrap(), loom_runtime::model::Value::Int(published));
+    });
+}
+
+#[test]
 fn geometry_reports_the_frame_and_how_far_a_scroll_view_has_moved() {
     let mut view = Pointer::sized(r#"
         state size = nil
