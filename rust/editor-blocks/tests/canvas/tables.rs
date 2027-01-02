@@ -268,3 +268,154 @@ fn inserting_a_table_splits_or_replaces_text_and_rejects_a_cell_or_media_gap() {
     view.execute(insert);
     assert_eq!(view.document(), &before);
 }
+
+fn clipboard_grid(rows: &[&[&[&str]]]) -> Block {
+    let rows = rows
+        .iter()
+        .enumerate()
+        .map(|(r, cells)| {
+            let cells = cells
+                .iter()
+                .enumerate()
+                .map(|(c, paragraphs)| {
+                    let id = format!("r{r}c{c}");
+                    let mut cell = cell_block(&id, "", 1, 1);
+                    cell.blocks =
+                        paragraphs.iter().enumerate().map(|(p, text)| paragraph(&format!("{id}p{p}"), text)).collect();
+                    cell
+                })
+                .collect();
+            Row { id: BlockId(format!("r{r}")), height: None, cells }
+        })
+        .collect();
+    grid_block("table", 120., rows)
+}
+
+fn digits() -> Block {
+    clipboard_grid(&[&[&["111"], &["333"]], &[&["222"], &["444"]]])
+}
+
+#[test]
+fn table_copy_respects_partial_cells_boundaries_and_utf16() {
+    let mut view = editor(vec![digits()], 0, 0);
+    for (anchor, head, expected) in [
+        (4, 30, "111\t333\n222\t444"),
+        (30, 4, "111\t333\n222\t444"),
+        (5, 29, "11\t333\n222\t44"),
+        (5, 13, "11\t33"),
+        (12, 22, "33\n22"),
+        (4, 11, "111"),
+        (7, 14, "333"),
+    ] {
+        view.execute(Command::Select { anchor, head });
+        let clip = view.copy(ClipMedia::Withheld).unwrap();
+        assert_eq!(clip.text, expected);
+        assert_eq!(view.document().blocks, [digits()]);
+        assert_eq!(clip.blocks, [digits()]);
+    }
+    select(&mut view, "r0c0p0", 0);
+    assert!(view.copy(ClipMedia::Withheld).is_none());
+    let mut view = editor(vec![clipboard_grid(&[&[&["A𝄞B\r\nC\tD"], &["other"]]])], 5, 12);
+    assert_eq!(view.copy(ClipMedia::Withheld).unwrap().text, "𝄞B\r\nC\t");
+}
+
+#[test]
+fn table_copy_keeps_empty_cells_paragraphs_and_structural_separators() {
+    let copy = |view: &mut Editor| view.copy(ClipMedia::Withheld).unwrap().text;
+    let range = |columns, first, last| Command::SelectTable { table: BlockId("table".into()), columns, first, last };
+    let grid = clipboard_grid(&[&[&[""], &["A"], &[]], &[&[], &[""], &[]], &[&["B"], &[], &[""]]]);
+    let mut view = editor(vec![grid], 0, 0);
+    view.execute(Command::SelectAll);
+    assert_eq!(copy(&mut view), "\tA\t\n\t\t\nB\t\t");
+    let mut view = editor(vec![clipboard_grid(&[&[&[""], &["A"], &[""]]])], 4, 13);
+    assert_eq!(copy(&mut view), "\tA\t");
+
+    let mut empty = editor(vec![clipboard_grid(&[&[&[""], &[""]], &[&[""], &[""]]])], 0, 0);
+    empty.execute(Command::SelectAll);
+    assert_eq!(copy(&mut empty), "\t\n\t");
+    select(&mut empty, "r0c0p0", 0);
+    empty.execute(range(false, 0, 1));
+    assert_eq!(copy(&mut empty), "\t\n\t");
+
+    let multi = clipboard_grid(&[&[&["first", "", "last"], &[""]], &[&["next"], &["right"]]]);
+    let mut view = editor(vec![multi], 4, 4);
+    view.execute(range(false, 0, 0));
+    assert_eq!(copy(&mut view), "first\n\nlast\t");
+    view.execute(range(true, 0, 0));
+    assert_eq!(copy(&mut view), "first\n\nlast\nnext");
+    view.execute(Command::Select { anchor: 6, head: at(&view, "r0c0p2", 2) });
+    assert_eq!(copy(&mut view), "rst\n\nla");
+
+    let mut view = editor(vec![digits()], 4, 4);
+    for (selection, expected) in [
+        (range(false, 1, 1), "222\t444"),
+        (range(true, 1, 1), "333\n444"),
+        (range(false, 0, 1), "111\t333\n222\t444"),
+        (range(true, 0, 1), "111\t333\n222\t444"),
+    ] {
+        view.execute(selection);
+        assert_eq!(copy(&mut view), expected);
+    }
+}
+
+#[test]
+fn table_copy_preserves_nesting_formatted_cells_and_authors() {
+    let outer = |children| block("outer", Kind::Quote { children, collapsed: false });
+    let around = |body| vec![paragraph("before", "before"), body, paragraph("after", "after")];
+    let mut view = editor(around(outer(vec![digits()])), 14, 38);
+    let clip = view.copy(ClipMedia::Withheld).unwrap();
+    assert_eq!(clip.text, "11\t333\n222\t44");
+    let Kind::Quote { children, .. } = &clip.blocks[0].kind else { panic!() };
+    let Kind::Table(grid) = &children[0].kind else { panic!() };
+    assert_eq!((grid.rows.len(), grid.column_widths.len()), (2, 2));
+    let mut view = editor(around(digits()), 0, 0);
+    view.execute(Command::SelectAll);
+    assert_eq!(view.copy(ClipMedia::Withheld).unwrap().text, "before\n111\t333\n222\t444\nafter");
+
+    let runs = vec![Run { text: "a".into(), number: 0 }, Run { text: "BC".into(), number: 2 }];
+    let mut cell = cell_block("c", "", 1, 1);
+    cell.blocks = vec![block("p", Kind::Paragraph(Paragraph { runs, ..Paragraph::default() }))];
+    let grid = grid_block("t", 120., vec![Row { id: BlockId("r".into()), cells: vec![cell], height: None }]);
+    let mut view = editor(vec![grid.clone()], 5, 6);
+    let clip = view.copy(ClipMedia::Withheld).unwrap();
+    assert_eq!(clip.text, "B");
+    assert_eq!(clip.blocks, [grid]);
+
+    let quote = block("q", Kind::PullQuote { runs: run("Quote"), author: run("Ada") });
+    let other = block("after", Kind::PullQuote { runs: run("Other"), author: run("Grace") });
+    let mut view = editor(vec![outer(vec![quote.clone(), digits()]), other], 0, 0);
+    view.execute(Command::SelectAll);
+    assert_eq!(view.copy(ClipMedia::Withheld).unwrap().text, "Quote\nAda\n111\t333\n222\t444\nOther\nGrace");
+
+    let mut view = editor(vec![digits(), quote], 0, 0);
+    let author = view.document().position(&BlockId("q".into()), Field::Author, 2).unwrap();
+    for (anchor, head) in [(21, author), (author, 21)] {
+        view.execute(Command::Select { anchor, head });
+        assert_eq!(view.copy(ClipMedia::Withheld).unwrap().text, "22\t444\nQuote\nAd");
+    }
+}
+
+#[test]
+fn table_paste_leaves_the_caret_at_the_tail_or_table_boundary() {
+    for (heading, caret, expected) in [
+        (false, 1, "table(''|''|''|'') 'ab'"),
+        (false, 3, "'ab' table(''|''|''|'') ''"),
+        (true, 1, "'Title' table(''|''|''|'') 'ab'"),
+        (true, 3, "'abTitle' table(''|''|''|'')"),
+    ] {
+        let mut view = editor(vec![paragraph("p", "ab")], caret, caret);
+        let mut blocks = Vec::new();
+        if heading {
+            let title = Paragraph { style: Style::Heading1, runs: run("Title"), ..Paragraph::default() };
+            blocks.push(block("h", Kind::Paragraph(title)));
+        }
+        let mut first = row(0, &[("a", ""), ("b", "")]);
+        for cell in &mut first.cells {
+            cell.header = true;
+        }
+        blocks.push(grid_block("t", 100., vec![first, row(1, &[("c", ""), ("d", "")])]));
+        view.execute(Command::Paste { blocks, present_media: vec![] });
+        let (last, _) = view.document().node_starts().last().unwrap();
+        assert_state(&view, expected, last);
+    }
+}
