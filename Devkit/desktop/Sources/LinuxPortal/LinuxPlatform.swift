@@ -74,16 +74,14 @@ public final class LinuxPlatform: HostServices {
         screens = monitors ?? base.screens
         input = HostInput(base: base.input, idle: idle, languages: keyboard ?? { nil }, shortcuts: shortcuts)
         mediaControls = media ?? base.mediaControls
-        screenSharing = base.screenSharing ?? HostScreenShare(environment: environment, portal: screenCast, makeSurface: { LinuxPlatform.makeSharePreview() })
+        screenSharing = base.screenSharing ?? HostScreenShare(environment: environment, portal: screenCast, makeSurface: { nil })
         fallbackSearchIndex = (base as? LinuxPlatform)?.fallbackSearchIndex ?? base.searchIndex
         self.accessibility = accessibility ?? base.accessibility
-        self.sounds = sounds.map { LinuxFeedback(cursorHost: $0, soundHost: $0) } ?? base.sounds
+        self.sounds = sounds.map { LinuxFeedback(applyCursor: { _ in }, setCursorVisible: { _ in }, soundHost: $0, hapticsHost: nil, localSoundsOnly: true, maxSoundDataBytes: LinuxFeedback.defaultMaxSoundDataBytes) } ?? base.sounds
         self.secrets = secrets.map { SecretServiceSecrets(bus: $0) } ?? base.secrets
         host = HostApplication(base: base.application, status: statusItem, appearance: appearance, control: control)
         linux = LinuxApplication(host: host, displayAwake: portal.map { _ in PortalDisplayAwake(bus: awake) })
     }
-
-    public static var makeSharePreview: () -> PlatformShareSurface? = { nil }
 
     public static func run(_ loop: @escaping () -> Bool) -> Bool {
         guard let platform = Platform.current as? LinuxPlatform else { return loop() }
@@ -145,10 +143,6 @@ public final class LinuxPlatform: HostServices {
         return changed
     }
 
-    static func capturePermissions(portal: HostPortalBus?, base: PlatformCapturePermissions) -> PlatformCapturePermissions {
-        HostCapturePermissions(bus: portal, base: base)
-    }
-
     @discardableResult public static func install(app: String? = nil, icon: String? = nil, searchProvider: (busName: String, objectPath: String)? = nil) -> Bool {
         if let picture = icon.flatMap({ HostFiles.picture(at: $0, pixels: 256) }) {
             HostWindowIcon.fallback = HostProgramIcon(picture.image)
@@ -168,7 +162,7 @@ public final class LinuxPlatform: HostServices {
         let id = HostFiles.text(loom_host_identify())
         let platform = LinuxPlatform(portal: portal, notifications: notifications, monitors: monitors, idle: systemIdleTime(), media: media, statusItem: status, sounds: HostSounds(), secrets: secrets, keyboard: keyboard, previewer: previewer, pasteboard: pasteboard, fprint: fprint, session: .shared, web: HostWebViews.installed(app: app, before: id), shortcuts: globalShortcuts(),
                                      accessibility: .shared, screenCast: portal, appearance: .shared,
-                                     permissions: capturePermissions(portal: portal, base: Platform.current.capturePermissions))
+                                     permissions: HostCapturePermissions(bus: portal, base: Platform.current.capturePermissions))
         platform.search = HostSearchBus.install(searchProvider)
         Platform.install(platform)
         return portal != nil || notifications != nil || monitors != nil || media != nil || status != nil || secrets != nil || keyboard != nil || previewer != nil || pasteboard != nil || fprint != nil
