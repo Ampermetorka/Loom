@@ -237,3 +237,15 @@ fn closures_cannot_escape_into_state_events_or_host_calls() {
         assert!(check(source, Trust::User).is_err(), "{source}");
     }
 }
+
+#[test]
+fn a_user_document_can_play_and_fly_standard_overlay_effects() {
+    check(r#"import effects
+        state origin = [0, 0, 10, 10]
+        on go() {
+            effects.fly("sticker:1", origin, "status", ["then": "landed", "duration": 0.2])
+            effects.play("effect:1", "status", ["size": 80, "anchor": "trailing", "inset": 14])
+        }
+        on landed() {}
+        Text("x").id("status")"#, Trust::User).unwrap();
+}
