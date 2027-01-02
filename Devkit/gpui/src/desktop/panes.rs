@@ -3558,6 +3558,49 @@ mod tests {
     }
 
     #[test]
+    fn a_pressed_wheel_scrolls_nothing_when_the_app_takes_the_press() {
+        two(|cx, _, _| {
+            let page = page_of(7, "ScrollView { Rect().frame(width: 200, height: 400) }.frame(width: 200, height: 100)");
+            VIEWS.set(vec![(7, Vec::new())]);
+            open_pages(cx, &[(7, page)]);
+            let window = handle(7).unwrap();
+            draw(cx, window);
+            let mut pressed = |answer: u8| {
+                OFFERS.set(Some(vec![answer]));
+                VisualTestContext::from_window(window, cx).simulate_mouse_down(point(px(100.), px(50.)), MouseButton::Middle, Default::default());
+                cx.run_until_parked();
+                let mut scrolls = false;
+                perform(cx, window, || scrolls = super::super::wheel_press::scrolls_at(100., 50.));
+                VisualTestContext::from_window(window, cx).simulate_mouse_up(point(px(100.), px(50.)), MouseButton::Middle, Default::default());
+                cx.run_until_parked();
+                scrolls
+            };
+            assert_eq!([pressed(0), pressed(1), pressed(0)], [true, false, true]);
+            VIEWS.take();
+            OFFERS.take();
+            assert!(loom_bridge::loom_bridge_free(page));
+        });
+    }
+
+    #[test]
+    fn a_pressed_wheel_scrolls_nothing_under_a_locked_pointer() {
+        const GAME: &str = "ScrollView { Rect().frame(width: 200, height: 400).onLook { emit(\"look\", dx, dy, locked) } }.frame(width: 200, height: 100)";
+        two(|cx, _, _| {
+            let (pages, window) = lock_over(cx, GAME, false);
+            let mut answers = Vec::new();
+            let mut ask = |cx: &mut TestAppContext| perform(cx, window, || answers.push(super::super::wheel_press::scrolls_at(100., 50.)));
+            ask(cx);
+            click_at(cx, window, 50.);
+            assert!(trial::IS_LOCKED.get());
+            ask(cx);
+            press_key(cx, window, "escape");
+            ask(cx);
+            assert_eq!(answers, [true, false, true]);
+            close_all(cx, window, &pages);
+        });
+    }
+
+    #[test]
     fn a_page_lets_go_of_the_pointer_that_its_host_takes() {
         two(|cx, _, _| {
             let page = page_of(7, "Rect().frame(width: 200, height: 100).onHover { emit(\"hover\", \"over \\(hovering)\") }");
