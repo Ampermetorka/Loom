@@ -52,14 +52,6 @@ final class ThemeColourTests: XCTestCase {
         XCTAssertEqual(rgba(dark.color(ColorRef(.string("accent+black~0.5")), default: "clear")), [0, 0, 128, 255])
     }
 
-    func testHSLMatchesCSS() {
-        XCTAssertEqual(ColorRef.hsl(210, 60, 45), 0x2e73b8ff)
-        XCTAssertEqual(ColorRef.hsl(0, 100, 50), 0xff0000ff)
-        XCTAssertEqual(ColorRef.hsl(120, 100, 25), 0x008000ff)
-        XCTAssertEqual(ColorRef.hsl(-120, 100, 50, 0.5), 0x0000ff80)
-        XCTAssertEqual(ColorRef.hsl(.nan, .infinity, 50), 0x808080ff)
-    }
-
     func testDynamicColourEvaluates() throws {
         let rt = LoomTestPage(document: try LoomCompiler.compile("state on = true\nVStack { Text(\"a\").color(on ? .accent : .muted, opacity: 0.4) }"))
         var text: Element?

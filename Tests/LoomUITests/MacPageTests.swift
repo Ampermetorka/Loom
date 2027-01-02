@@ -157,21 +157,14 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     func testAHostReadsTheStyleOfANamedElementOnADirectPage() throws {
-        let document = try LoomCompiler.compile("""
+        let source = """
             state size = 15
             VStack {
                 Text(spans: [["text": "Slide to confirm"]]).font(size: size, weight: .bold).foreground(.red).id("label")
             }
-            """)
+            """
         var inks: [String] = []
-        for original in [true, false] {
-            let app = LoomApplicationPage(id: "style", document: document, context: context(.light, original ? nil : "style"), initialState: [:],
-                                          frame: CGRect(x: 0, y: 0, width: 220, height: 60), trust: .app)
-            let host = try XCTUnwrap(app.platformView), window = self.window(host.frame, host)
-            defer { app.page?.close(); window.close() }
-            XCTAssertTrue(app.platformView is LoomMacPageView)
-            app.startSources()
-            host.updateNow()
+        try onBothPages(source, CGSize(width: 220, height: 60), id: "style") { app, host, _ in
             for size in [15, 18] as [CGFloat] {
                 app.set(["size": .double(Double(size))])
                 host.updateNow()
@@ -1337,7 +1330,7 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     func testBothPagesGiveThePictureOfOneElementWithoutWhatLiesBehindIt() throws {
-        let document = try LoomCompiler.compile("""
+        let source = """
             ZStack {
                 Rect().fill("#ff0000").frame(width: 80, height: 30)
                 ZStack {
@@ -1346,16 +1339,9 @@ final class MacPageTests: XCTestCase, PageEvents {
                 Text("Words").font(size: 13).id("words")
                 ZStack { Text(spans: [["text": "Words"]]).font(size: 13).id("wave") }.mask("shimmer").offset(y: 20)
             }.fillWidth().fillHeight()
-            """)
+            """
         var pictures: [[NSBitmapImageRep]] = []
-        for original in [true, false] {
-            let app = LoomApplicationPage(id: "artwork", document: document, context: context(.light, original ? nil : "artwork"), initialState: [:],
-                                          frame: CGRect(x: 0, y: 0, width: 100, height: 60), trust: .app)
-            let host = try XCTUnwrap(app.platformView), window = self.window(host.frame, host)
-            defer { app.page?.close(); window.close() }
-            XCTAssertTrue(app.platformView is LoomMacPageView)
-            app.startSources()
-            host.updateNow()
+        try onBothPages(source, CGSize(width: 100, height: 60), id: "artwork") { _, host, original in
             pictures.append(try ["ink", "words", "wave"].map { NSBitmapImageRep(cgImage: try XCTUnwrap(host.artworkImage(source: $0, scale: 2), "\($0) \(original)")) })
             XCTAssertNil(host.artworkImage(source: "none", scale: 2))
         }
@@ -2075,10 +2061,6 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     func testAReleasedNativeIsNotMadeAgain() throws {
-        final class Box: LoomNativeControl {
-            let view = NSView()
-            func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
-        }
         let document = try LoomCompiler.compile("""
             state width = 80
             on grow { width = 60 }
@@ -2087,7 +2069,7 @@ final class MacPageTests: XCTestCase, PageEvents {
         for choice in ["default", "released"] {
             var made = 0
             let app = LoomApplicationPage(id: "released", document: document, context: context(.light, choice), initialState: [:], frame: CGRect(x: 0, y: 0, width: 80, height: 40),
-                                          media: { _, _ in made += 1; return Box() }, trust: .app)
+                                          media: { _, _ in made += 1; return PageSlot() }, trust: .app)
             let host = try XCTUnwrap(app.platformView)
             XCTAssertTrue(app.platformView is LoomMacPageView)
             let window = self.window(host.frame, host)
@@ -2103,11 +2085,11 @@ final class MacPageTests: XCTestCase, PageEvents {
         }
     }
 
-    private func onBothPages(_ source: String, _ size: CGSize = CGSize(width: 200, height: 200), media: LoomNativeControlFactory? = nil,
+    private func onBothPages(_ source: String, _ size: CGSize = CGSize(width: 200, height: 200), id: String = "names", media: LoomNativeControlFactory? = nil,
                              _ body: (LoomApplicationPage, any LoomPageView, String) throws -> Void) throws {
         let document = try LoomCompiler.compile(source)
-        for choice in ["default", "names"] {
-            let app = LoomApplicationPage(id: "names", document: document, context: context(.light, choice), initialState: [:],
+        for choice in ["default", id] {
+            let app = LoomApplicationPage(id: id, document: document, context: context(.light, choice), initialState: [:],
                                           frame: CGRect(origin: .zero, size: size), media: media, trust: .app)
             let host = try XCTUnwrap(app.platformView), window = self.window(host.frame, host)
             defer { app.page?.close(); window.close() }
@@ -2590,13 +2572,10 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     func testAHostChoosesThePointerOverItsOwnEdges() throws {
-        let document = try LoomCompiler.compile("state name = \"\"\nHStack(spacing: 0) { Rect().fill(.accent).frame(width: 80, height: 40); Text(\"[Terms of Service](https://telegram.org/tos)\").markdown().frame(width: 120); TextField(\"Name\", text: $name).frame(width: 80, height: 40) }")
-        for choice in ["default", "edges"] {
-            let app = LoomApplicationPage(id: "edges", document: document, context: context(.light, choice), initialState: [:], frame: CGRect(x: 0, y: 0, width: 280, height: 40), trust: .app)
-            let host = try XCTUnwrap(app.platformView), window = self.window(host.frame, host)
-            defer { app.page?.close(); window.close(); NSCursor.arrow.set() }
-            app.startSources()
-            host.updateNow()
+        let source = "state name = \"\"\nHStack(spacing: 0) { Rect().fill(.accent).frame(width: 80, height: 40); Text(\"[Terms of Service](https://telegram.org/tos)\").markdown().frame(width: 120); TextField(\"Name\", text: $name).frame(width: 80, height: 40) }"
+        try onBothPages(source, CGSize(width: 280, height: 40), id: "edges") { _, host, choice in
+            let window = try XCTUnwrap(host.window)
+            defer { NSCursor.arrow.set() }
             host.pointerCursor = { $0.x < 10 ? .resizeLeftRight : nil }
             func move(_ kind: NSEvent.EventType, _ x: CGFloat) throws -> NSCursor {
                 if kind == .mouseExited {
@@ -3162,7 +3141,7 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     func testScrollRequestsOfTheDocumentMoveBothPages() throws {
-        let document = try LoomCompiler.compile("""
+        let source = """
             import scroll
             state rows = range(100)
             on add() { rows = range(120); scroll.to("list", "bottom", false) }
@@ -3171,17 +3150,9 @@ final class MacPageTests: XCTestCase, PageEvents {
             on by(delta) { scroll.by("list", delta, false) }
             on reveal(id) { scroll.reveal("r-" + str(id), 5, false) }
             ScrollView { List(spacing: 0) { for row in rows key row { Rect().frame(height: 20).fillWidth().id("r-" + str(row)) }.rowHeight(20) } }.id("list").fillWidth().fillHeight()
-            """)
+            """
         var places: [[CGFloat]] = []
-        for original in [true, false] {
-            let app = LoomApplicationPage(id: "requests", document: document, context: context(.light, original ? nil : "requests"), initialState: [:],
-                                          frame: CGRect(x: 0, y: 0, width: 200, height: 200), trust: .app)
-            let host = try XCTUnwrap(app.platformView)
-            XCTAssertTrue(app.platformView is LoomMacPageView)
-            let window = self.window(host.frame, host)
-            defer { app.page?.close(); window.close() }
-            app.startSources()
-            host.updateNow()
+        try onBothPages(source, id: "requests") { app, host, _ in
             let asked: [(String, [LoomApp.Value])] = [("offset", [.int(300)]), ("by", [.int(40)]), ("row", [.int(50), "top"]), ("row", [.int(90), "center"]),
                                                        ("reveal", [.int(20)]), ("row", [.string("none"), "top"]), ("add", [])]
             places.append(try asked.map { name, args in
@@ -3200,7 +3171,7 @@ final class MacPageTests: XCTestCase, PageEvents {
             let view: NSView = NSButton(title: "Hosted", target: nil, action: nil)
             func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
         }
-        let document = try LoomCompiler.compile("""
+        let source = """
             state tab = 0
             state done = ""
             VStack(spacing: 0) {
@@ -3211,17 +3182,10 @@ final class MacPageTests: XCTestCase, PageEvents {
                 Media("hosted").frame(width: 180, height: 30)
                 Text(done).frame(width: 180, height: 30)
             }
-            """)
+            """
         var told: [[String]] = []
-        for original in [true, false] {
-            let app = LoomApplicationPage(id: "told", document: document, context: context(.light, original ? nil : "told"), initialState: [:],
-                                          frame: CGRect(x: 0, y: 0, width: 260, height: 160), media: { _, _ in Box() }, trust: .app)
-            let host = try XCTUnwrap(app.platformView)
-            XCTAssertTrue(app.platformView is LoomMacPageView)
-            let window = self.window(host.frame, host)
-            defer { app.page?.close(); window.close() }
-            app.startSources()
-            host.updateNow()
+        try onBothPages(source, CGSize(width: 260, height: 160), id: "told", media: { _, _ in Box() }) { app, host, _ in
+            let window = try XCTUnwrap(host.window)
             func all(_ parts: [Any]?) -> [any NSAccessibilityProtocol] {
                 NSAccessibility.unignoredChildren(from: parts ?? []).compactMap { $0 as? any NSAccessibilityProtocol }.flatMap { [$0] + ($0 is LoomAccessibilityElement ? all($0.accessibilityChildren()) : []) }
             }
@@ -3342,25 +3306,16 @@ final class MacPageTests: XCTestCase, PageEvents {
     }
 
     func testBothPagesAnswerSwipeAndHitQueries() throws {
-        let document = try LoomCompiler.compile("""
+        let source = """
             state page = 1
             VStack(spacing: 0) {
                 Pager(selection: $page) { Rect().fill(.accent) Rect().fill(.separator) }.frame(width: 100, height: 40)
                 ScrollView(.horizontal) { Rect().fill(.accent).frame(width: 300, height: 40) }.frame(width: 100, height: 40)
                 Rect().fill(.accent).frame(width: 100, height: 40).id("tile").onDrag { page = 1 }
             }
-            """)
+            """
         var answers: [[String]] = []
-        for choice in ["default", "swipes"] {
-            var context = LoomUIContext(theme: .light, localize: { $0 })
-            context.platform.directPage = choice == "default" ? nil : choice
-            let app = LoomApplicationPage(id: "swipes", document: document, context: context, initialState: [:], frame: CGRect(x: 0, y: 0, width: 100, height: 120), trust: .app)
-            let host = try XCTUnwrap(app.platformView)
-            XCTAssertTrue(app.platformView is LoomMacPageView)
-            let window = self.window(host.frame, host)
-            defer { app.page?.close(); window.close() }
-            app.startSources()
-            host.updateNow()
+        try onBothPages(source, CGSize(width: 100, height: 120), id: "swipes") { app, host, _ in
             var answer = ["\(host.pagerBlocksSwipeBack)"]
             for y in [20.0, 60, 100] {
                 let point = CGPoint(x: 50, y: y)
@@ -3586,6 +3541,19 @@ final class MacPageTests: XCTestCase, PageEvents {
         XCTAssertFalse(child.isDescendant(of: host))
     }
 
+    @available(macOS 26, *)
+    private func glassPage(_ id: String, _ document: Document) -> LoomApplicationPage {
+        var context = context(.light, nil)
+        context.makeGlass = { _ in LoomHostedControl(NSGlassEffectView()) }
+        context.makeGlassGroup = { spacing in
+            let group = NSGlassEffectContainerView()
+            (group.wantsLayer, group.spacing, group.contentView) = (true, spacing, LoomGlassHostView(frame: .zero))
+            return LoomHostedControl(group)
+        }
+        return LoomApplicationPage(id: id, document: document, context: context, initialState: [:],
+                                   frame: CGRect(x: 0, y: 0, width: 200, height: 80), trust: .app)
+    }
+
     func testDirectPagePressesAndReleasesTheGlassThatNamesTheControl() throws {
         guard #available(macOS 26, *) else { throw XCTSkip("needs Liquid Glass") }
         let document = try LoomCompiler.compile("""
@@ -3598,15 +3566,7 @@ final class MacPageTests: XCTestCase, PageEvents {
             ZStack { Rect().fill(.accent).frame(width: 20, height: 20).id("icon") }.frame(width: 40, height: 40).onTap { presses += 1 }.id("voice")
         }.fillWidth().fillHeight()
         """)
-        var context = context(.light, nil)
-        context.makeGlass = { _ in LoomHostedControl(NSGlassEffectView()) }
-        context.makeGlassGroup = { spacing in
-            let group = NSGlassEffectContainerView()
-            (group.wantsLayer, group.spacing, group.contentView) = (true, spacing, LoomGlassHostView(frame: .zero))
-            return LoomHostedControl(group)
-        }
-        let app = LoomApplicationPage(id: "press", document: document, context: context, initialState: [:],
-                                      frame: CGRect(x: 0, y: 0, width: 200, height: 80), trust: .app)
+        let app = glassPage("press", document)
         let host = try XCTUnwrap(app.platformView as? LoomMacPageView)
         let window = self.window(host.frame, host)
         defer { app.page?.close(); window.close() }
@@ -3640,15 +3600,7 @@ final class MacPageTests: XCTestCase, PageEvents {
             ZStack {}.frame(width: wide ? 160 : 100, height: 40).glass(radius: 20).animation(duration: 0.2, curve: "easeOut").id("pane")
         }.frame(width: 200, height: 80).glassGroup(spacing: 8)
         """)
-        var context = context(.light, nil)
-        context.makeGlass = { _ in LoomHostedControl(NSGlassEffectView()) }
-        context.makeGlassGroup = { spacing in
-            let group = NSGlassEffectContainerView()
-            (group.wantsLayer, group.spacing, group.contentView) = (true, spacing, LoomGlassHostView(frame: .zero))
-            return LoomHostedControl(group)
-        }
-        let app = LoomApplicationPage(id: "move", document: document, context: context, initialState: [:],
-                                      frame: CGRect(x: 0, y: 0, width: 200, height: 80), trust: .app)
+        let app = glassPage("move", document)
         let host = try XCTUnwrap(app.platformView as? LoomMacPageView), window = self.window(host.frame, host)
         defer { app.page?.close(); window.close() }
         app.startSources()
@@ -3672,15 +3624,7 @@ final class MacPageTests: XCTestCase, PageEvents {
             ZStack {}.fillWidth().frame(height: 40).glass(radius: 20).id("pane")
         }.fillWidth().fillHeight().glassGroup(spacing: 8)
         """)
-        var context = context(.light, nil)
-        context.makeGlass = { _ in LoomHostedControl(NSGlassEffectView()) }
-        context.makeGlassGroup = { spacing in
-            let group = NSGlassEffectContainerView()
-            (group.wantsLayer, group.spacing, group.contentView) = (true, spacing, LoomGlassHostView(frame: .zero))
-            return LoomHostedControl(group)
-        }
-        let app = LoomApplicationPage(id: "grow", document: document, context: context, initialState: [:],
-                                      frame: CGRect(x: 0, y: 0, width: 200, height: 80), trust: .app)
+        let app = glassPage("grow", document)
         let host = try XCTUnwrap(app.platformView as? LoomMacPageView), window = self.window(host.frame, host)
         defer { app.page?.close(); window.close() }
         app.startSources()
