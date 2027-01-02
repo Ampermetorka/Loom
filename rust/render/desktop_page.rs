@@ -49,6 +49,24 @@ use loom_render::{Frame, clip::RoundedRect, geometry::Edges,
 mod desktop_scenes;
 pub use desktop_scenes::{OwnModels, set_own_models};
 pub use desktop_text::page_styles;
+use crate::desktop::media::named_pictures::{self, AssetVersion, Relation, Resolve};
+use desktop_scenes::ModelSource;
+use desktop_text::{ImagesAsk, MediaSource};
+use safer_ffi::prelude::ffi_export;
+
+#[ffi_export]
+pub fn loom_host_page_media_source(
+    text: Option<ImagesAsk>, versions: Option<AssetVersion>, relation: Option<Relation>,
+    inline: Option<MediaSource>, source: Option<Resolve>, models: Option<ModelSource>,
+) {
+    desktop_text::loom_host_page_text_images_source(text);
+    named_pictures::loom_host_page_image_versions(versions);
+    named_pictures::loom_host_page_image_relation(relation);
+    desktop_text::loom_host_page_inline_media(inline);
+    named_pictures::MEDIA.set(source);
+    desktop_scenes::MODEL_SOURCE.set(models);
+}
+
 #[path = "desktop_tokens.rs"]
 mod desktop_tokens;
 #[path = "desktop_steps.rs"]

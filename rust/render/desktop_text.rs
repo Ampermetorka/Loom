@@ -571,7 +571,7 @@ pub(super) fn kerning(request: &TextRequest<'_>) -> f32 {
         .clamp(-100., 100.) as f32
 }
 
-type MediaSource = extern "C" fn(u64, u32, u32, u32, char_p::Raw, f64, f64, f64, f64, bool);
+pub(super) type MediaSource = extern "C" fn(u64, u32, u32, u32, char_p::Raw, f64, f64, f64, f64, bool);
 type MediaFrame = (u32, Frame, u32);
 
 thread_local! {
@@ -579,7 +579,6 @@ thread_local! {
     static ANSWERS: std::cell::RefCell<Vec<Option<MediaFrame>>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-#[ffi_export]
 pub fn loom_host_page_inline_media(source: Option<MediaSource>) {
     MEDIA.set(source);
     crate::desktop::media::named_pictures::loom_host_page_registered_image_changed();
@@ -760,13 +759,12 @@ pub struct PageTextImage {
     pub covered: bool,
 }
 
-type ImagesAsk = extern "C" fn(char_p::Raw, u64, PageTextImageRequest);
+pub(super) type ImagesAsk = extern "C" fn(char_p::Raw, u64, PageTextImageRequest);
 thread_local! {
     static IMAGES: std::cell::Cell<Option<ImagesAsk>> = const { std::cell::Cell::new(None) };
     static HELD: std::cell::RefCell<Option<HostImages>> = const { std::cell::RefCell::new(None) };
 }
 
-#[ffi_export]
 pub fn loom_host_page_text_images_source(source: Option<ImagesAsk>) {
     super::answer_pages();
     IMAGES.set(source);

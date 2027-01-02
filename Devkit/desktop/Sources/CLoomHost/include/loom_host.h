@@ -354,7 +354,6 @@ typedef struct { double x, y, width, height, scale, r, g, b, a; } LoomPageTextIm
 typedef struct { double x, y, width, height; uint32_t handle; bool in_line, covered; } LoomPageTextImage;
 typedef struct { const LoomPageTextImage *_Nonnull data; size_t length; } LoomPageTextImages;
 typedef void (*LoomPageTextImagesAsk)(const char *_Nonnull host, uint64_t generation, LoomPageTextImageRequest request);
-void loom_host_page_text_images_source(LoomPageTextImagesAsk _Nullable source);
 void loom_host_page_text_images(double width, double height, uint32_t tint, const char *_Nonnull names, LoomPageTextImages places);
 static inline void loom_host_page_text_images_set(double width, double height, uint32_t tint,
                                                   const char *_Nonnull names, const LoomPageTextImage *_Nullable places, size_t count) {
@@ -362,20 +361,17 @@ static inline void loom_host_page_text_images_set(double width, double height, u
     loom_host_page_text_images(width, height, tint, names, (LoomPageTextImages){places && count ? places : &empty, places ? count : 0});
 }
 typedef void (*LoomInlineMediaSource)(uint64_t owner, uint32_t tint, uint32_t index, uint32_t count, const char *_Nonnull name, double x, double y, double width, double height, bool covered);
-void loom_host_page_inline_media(LoomInlineMediaSource _Nullable source);
 bool loom_host_page_inline_reply(uint32_t index, uint32_t handle, double x, double y, double width, double height);
 uint64_t loom_host_page_image_child(void);
 typedef uint8_t (*LoomImageRelation)(const char *_Nonnull oldName, const char *_Nonnull newName);
-void loom_host_page_image_relation(LoomImageRelation _Nullable relation);
 void loom_host_page_image_source(LoomPageImageSource _Nullable source);
 typedef void (*LoomPageModelSource)(const char *_Nonnull name, uint64_t ticket);
-void loom_host_page_model_source(LoomPageModelSource _Nullable source);
 bool loom_ca_scene_asset(uint64_t id, size_t width, size_t height, const uint8_t *_Nonnull data, size_t count);
 typedef struct { uint64_t version; uint32_t handle; } LoomRegisteredAsset;
 typedef LoomRegisteredAsset (*LoomPageImageVersion)(const char *_Nonnull name);
-void loom_host_page_image_versions(LoomPageImageVersion _Nullable source);
 void loom_host_page_registered_image_changed(void);
-void loom_host_page_media_source(LoomPageImageSource _Nullable source);
+void loom_host_page_media_source(LoomPageTextImagesAsk _Nullable text, LoomPageImageVersion _Nullable versions, LoomImageRelation _Nullable relation,
+                                 LoomInlineMediaSource _Nullable inlineMedia, LoomPageImageSource _Nullable source, LoomPageModelSource _Nullable models);
 void loom_host_stage_frame(float width, float height, float scale, double time, void (*_Nonnull frame)(float width, float height, float scale, double time));
 typedef struct { uint32_t rows, count, id, tint, stamp; } LoomKeptPicture;
 LoomKeptPicture loom_host_page_kept_picture(uint64_t handle, uint32_t index);

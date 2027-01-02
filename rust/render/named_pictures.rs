@@ -126,11 +126,10 @@ impl HostPicture {
 #[path = "hosted_frames.rs"]
 mod hosted_frames;
 
-type Relation = extern "C" fn(char_p::Raw, char_p::Raw) -> u8;
+pub(crate) type Relation = extern "C" fn(char_p::Raw, char_p::Raw) -> u8;
 type SameContent = Rc<dyn Fn(&str, &str) -> Option<bool>>;
 thread_local! { static RELATION: RefCell<Option<SameContent>> = const { RefCell::new(None) }; }
 
-#[ffi_export]
 pub fn loom_host_page_image_relation(ask: Option<Relation>) {
     RELATION.set(ask.map(|ask| Rc::new(move |old: &str, new: &str| {
         let old = char_p::Box::try_from(old.to_owned()).ok()?;
@@ -169,7 +168,7 @@ struct HostedFade {
     time: f64,
 }
 
-type Resolve = extern "C" fn(char_p::Raw, char_p::Raw, f64, f64, f64, u32, u64) -> HostPicture;
+pub(crate) type Resolve = extern "C" fn(char_p::Raw, char_p::Raw, f64, f64, f64, u32, u64) -> HostPicture;
 thread_local! { static RESOLVE: Cell<Option<Resolve>> = const { Cell::new(None) }; }
 
 #[derive_ReprC]
@@ -177,13 +176,12 @@ thread_local! { static RESOLVE: Cell<Option<Resolve>> = const { Cell::new(None) 
 #[derive(Clone, Copy, Default, PartialEq)]
 pub struct RegisteredAsset { pub version: u64, pub handle: u32 }
 
-type AssetVersion = extern "C" fn(char_p::Raw) -> RegisteredAsset;
+pub(crate) type AssetVersion = extern "C" fn(char_p::Raw) -> RegisteredAsset;
 thread_local! {
     static ASSET_VERSION: Cell<Option<AssetVersion>> = const { Cell::new(None) };
     static ASSET_EPOCH: Cell<u64> = const { Cell::new(0) };
 }
 
-#[ffi_export]
 pub fn loom_host_page_image_versions(source: Option<AssetVersion>) {
     ASSET_VERSION.set(source);
     loom_host_page_registered_image_changed();
@@ -269,13 +267,7 @@ pub fn loom_host_page_image_source(source: Option<Resolve>) {
     loom_host_page_registered_image_changed();
 }
 
-thread_local! { static MEDIA: Cell<Option<Resolve>> = const { Cell::new(None) }; }
-
-#[ffi_export]
-pub fn loom_host_page_media_source(source: Option<Resolve>) {
-    MEDIA.set(source);
-    loom_host_page_registered_image_changed();
-}
+thread_local! { pub(in crate::desktop) static MEDIA: Cell<Option<Resolve>> = const { Cell::new(None) }; }
 
 fn slot_picture(
     hosted: &mut hosted_pictures::HostedPictures,
