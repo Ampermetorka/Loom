@@ -12,6 +12,7 @@ use std::{collections::BTreeMap, ops::Range, sync::{Arc, Mutex, Weak}};
 
 const ROW_PIN: u16 = 292;
 const PARKED: f64 = -100_000.;
+pub const HOP_CURVE: [f64; 4] = [0.5, 1. + 0.4 / 3., 1., 1.];
 const HOP_DURATION: f64 = 0.35;
 
 type Key = Vec<u8>;
@@ -305,6 +306,7 @@ pub struct Motion {
     residual: f64,
     pub hop: Option<(f64, f64)>,
     pub release: Vec<(f64, f64)>,
+    pub begin_offset: f64,
     pub glide: Vec<(f64, f64)>,
 }
 
@@ -312,7 +314,7 @@ impl Motion {
     fn play(&mut self, id: InstanceId, moves: &mut Map<InstanceId, Vec<Move>>, follow: &Follow, surface: Surface) -> f64 {
         if let Some((hop, duration)) = self.hop.take() {
             moves.entry(id).or_default().push(Move { start: surface.now, duration,
-                timing: TimingCurve::new([0.5, 1. + 0.4 / 3., 1., 1.]), frames: vec![(0., hop), (1., 0.)] });
+                timing: TimingCurve::new(HOP_CURVE), frames: vec![(0., hop), (1., 0.)] });
         }
         if !self.release.is_empty() && let Some(release) = &follow.release {
             moves.entry(id).or_default().push(Move { start: release.start, duration: release.duration,
@@ -371,8 +373,6 @@ pub struct RowPins {
     pub tracks: NativeTracks,
     pub previous_tracks: Option<NativeTracks>,
     pub moved: bool,
-    pub regroup: bool,
-    pub native_offset: f64,
 }
 
 fn relative(bounds: PinBounds, offset: f64) -> PinBounds {
@@ -393,8 +393,13 @@ impl RowPins {
     fn position(&mut self, page: &mut Page<'_>, spans: &[(InstanceId, f64, PinSpan, Option<(PinBounds, f64)>)], offset: f64) -> Result<()> {
         let previous = page.track_pins(spans, offset, self.scale)?;
         let plan = page.pin_scroll().ok_or(Error::InvalidReference)?;
-        self.regroup |= previous.as_ref().is_none_or(|old| old.local != plan.local || old.tracks != plan.tracks);
-        self.moved |= self.regroup || previous.as_ref().is_none_or(|old| old.offset != plan.offset);
+        let regroup = previous.as_ref().is_none_or(|old| old.local != plan.local || old.tracks != plan.tracks);
+        self.moved |= regroup || previous.as_ref().is_none_or(|old| old.offset != plan.offset);
+        if regroup && !self.tracks.layers.is_empty() {
+            for (id, _, _) in plan.updates(previous.as_deref()) {
+                self.motions.entry(id).or_default();
+            }
+        }
         Ok(())
     }
 
@@ -444,7 +449,6 @@ impl RowPins {
         let mut notices = Vec::new();
         self.previous_tracks = None;
         self.moved = false;
-        self.regroup = false;
         if self.source != follow.source {
             if self.rest.is_some() { notices.push(Notice::Scrolling(false)); }
             *self = Self { source: follow.source, held: std::mem::take(&mut self.held),
@@ -523,7 +527,6 @@ impl RowPins {
         let previous = page.pin_scroll().map(|p| p.offset);
         if let Some(list) = &self.list && self.slides && scale == self.scale && self.revision == page.session.revision() && page.slide_pins(list.offset) {
             self.moved |= previous != page.pin_scroll().map(|p| p.offset);
-            self.native_offset = list.offset;
             return Ok(Vec::new());
         }
         self.revision = page.session.revision();
@@ -543,7 +546,6 @@ impl RowPins {
                 if native && !self.tracks.layers.iter().map(|t| (t.0, t.1)).eq(entries.iter().map(|e| (e.at, e.id))) {
                     let layers = entries.iter().zip(&spans).map(|(e, &(_, shift, _, _))| (e.at, e.id, shift)).collect();
                     self.bind(NativeTracks { layers, scale, ..NativeTracks::default() });
-                    self.native_offset = 0.;
                 }
                 self.position(page, &spans, 0.)?;
                 return Ok(Vec::new());
@@ -604,7 +606,7 @@ impl RowPins {
                     motion.release = old.release(entry, resting, top);
                     if native && release.start < surface.now {
                         let elapsed = (surface.now - release.start) / release.duration;
-                        for (time, _) in &mut motion.release { *time -= elapsed; }
+                        motion.begin_offset = -elapsed * release.duration;
                     }
                 }
                 let keeps_glide = || {
@@ -636,7 +638,6 @@ impl RowPins {
             self.slides = !self.departing && !follow.holding && self.moves.is_empty() && follow.path.is_empty();
             if native {
                 self.bind(tracks);
-                self.native_offset = offset;
             }
             self.position(page, &spans, offset)?;
         } else {
@@ -650,7 +651,6 @@ impl RowPins {
             if native {
                 let layers = entries.iter().zip(&spans).map(|(e, &(_, shift, _, _))| (e.at, e.id, shift)).collect();
                 self.bind(NativeTracks { layers, scale, ..NativeTracks::default() });
-                self.native_offset = 0.;
             }
             self.position(page, &spans, 0.)?;
         }
