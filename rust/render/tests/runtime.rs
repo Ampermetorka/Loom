@@ -14061,6 +14061,42 @@ fn only_a_ripple_that_can_be_seen_draws_and_asks_for_frames() {
 }
 
 #[test]
+fn button_ripple_uses_the_explicit_or_default_ink_only_when_eligible() {
+    use loom_runtime::{
+        controls::{Point, actions::Tap, batch::{Input, TimedInput}},
+        display::Step,
+        page::{ButtonFeedback, Page, Surface},
+    };
+    for (body, enabled, ink) in [
+        (r#"Button("Go") { }.ripple(.accent)"#, false, Some("accent")),
+        (r#"Button("Go") { }"#, false, None),
+        (r#"Button("Go") { }"#, true, Some("track")),
+        (r#"Button("Go") { }.ripple(.accent).disabled(true)"#, true, None),
+        ("Toggle($on).ripple(.accent)", true, None),
+    ] {
+        let bytes = compiled(&format!("state on = false\n{body}.frame(width: 100, height: 40)"));
+        let surface = Surface {
+            viewport: Size { width: 100., height: 40. },
+            button_feedback: ButtonFeedback { enabled, ..Default::default() },
+            ..Surface::default()
+        };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        let point = Point { x: 20., y: 10. };
+        let down = TimedInput { time: 0., event: Input::ClickPress { point, clicks: 1 } };
+        page.step_inputs(&[], &[down], surface, &mut Room, |_, _, _| Tap::default()).unwrap();
+        page.step(&[], &[], Surface { now: 0.1, ..surface }, &mut Room).unwrap();
+        let snap = page.snapshot().unwrap();
+        let waves: Vec<_> = snap.display.drawing().unwrap().commands.iter().filter_map(|cmd| {
+            let Step::Fill { shell, color } = cmd.step else { return None };
+            let frame = shell.frame;
+            let center = [frame.x + frame.width / 2., frame.y + frame.height / 2.];
+            (center == [point.x, point.y] && frame.width == frame.height).then_some(color)
+        }).collect();
+        assert_eq!(waves, ink.map(|name| snap.layout.theme.token(name)).as_slice(), "{body}, {enabled}");
+    }
+}
+
+#[test]
 fn ripple_ends_on_drag_out_without_restarting_on_return_and_skips_disabled_and_toggle() {
     use loom_runtime::{
         controls::{
