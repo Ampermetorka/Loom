@@ -168,7 +168,20 @@ impl PageLayout {
     pub(super) fn pin_holds(&self, rows: u32, seen: &Window, pinned: &mut Vec<u32>) -> Option<[f64; 2]> {
         let tree = &self.layout.tree;
         let facts = &self.facts.get(&self.identity(rows))?.facts;
+        let list = tree.host(rows)?;
+        if facts.sticky.is_empty() || seen.scroll.is_none() || seen.across || !seen.length.is_finite() {
+            return None;
+        }
         let state = tree.rows(rows);
+        let settled = state.valid
+            && state.offsets.len() == state.count()
+            && state.heights.len() == state.count();
+        let padding = tree.style(list).padding;
+        let room = tree.n(list).frame.height - padding.top - padding.bottom;
+        let end = if facts.fixed { state.total.max(room) } else { state.total };
+        if !settled || seen.top >= end {
+            return None;
+        }
         let headers = Headers {
             layout: self,
             rows,
@@ -181,19 +194,6 @@ impl PageLayout {
         let next = next_start.map_or(f64::INFINITY, |start| start - top);
         let Some(position) = next_pos.checked_sub(1) else { return Some([f64::NEG_INFINITY, next]) };
         let row = facts.sticky[position];
-        let list = tree.host(rows)?;
-        if facts.sticky.is_empty() || seen.scroll.is_none() || seen.across || !seen.length.is_finite() {
-            return None;
-        }
-        let settled = state.valid
-            && state.offsets.len() == state.count()
-            && state.heights.len() == state.count();
-        let padding = tree.style(list).padding;
-        let room = tree.n(list).frame.height - padding.top - padding.bottom;
-        let end = if facts.fixed { state.total.max(room) } else { state.total };
-        if !settled || seen.top >= end {
-            return None;
-        }
         let span = measured.unwrap_or_else(|| headers.span(row));
         let origin = *state.offsets.get(row)?;
         let free = top - span.lead;
@@ -437,5 +437,94 @@ impl PageLayout {
             },
             dy,
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::binary::DecodeProfile;
+    use crate::document::decode;
+    use crate::layout::box_model::Size;
+    use crate::layout::engine::TextAnswer;
+    use crate::layout::page::{TextHost, TextItem};
+    use crate::model::Trust;
+    use crate::session::Session;
+
+    struct Blank;
+
+    impl TextHost for Blank {
+        fn text(&mut self, _: TextItem<'_>, _: f64) -> TextAnswer {
+            TextAnswer { size: Size::default(), reusable: true }
+        }
+
+        fn image(&mut self, _: &str) -> Size {
+            Size::default()
+        }
+    }
+
+    fn sticky_page() -> (PageLayout, u32, Window) {
+        let hex = "4c4f4f4d0a00040008696e66696e697479037265640463656c6c00000000020102000702000003000605120c07020000030a060500081100050b0003280d00050111000502c600028800020013000001001700031d0005030a0003500b0003500013000001020f00012601010201031000022700060a03000302030403060308030a030c030e0310031228010001040d00032200030401000300c500035001050c00000106070000070000";
+        let bytes: Vec<u8> = (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect();
+        let mut session = Session::open(decode(&bytes, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+        let mut page = PageLayout::default();
+        let viewport = Size { width: 100.0, height: 80.0 };
+        page.show(&mut session, &mut Blank, viewport).unwrap();
+        let rows = page.lists.iter().copied().find(|&r| page.has_headers(r)).unwrap();
+        let seen = page.window(rows, viewport).unwrap();
+        (page, rows, seen)
+    }
+
+    #[test]
+    fn pin_holds_rejects_unsettled_or_invalid_windows_before_measuring_headers() {
+        let (mut page, rows, seen) = sticky_page();
+        let viewport = Size { width: 100.0, height: 80.0 };
+        let make = |page: &PageLayout, top, length, scroll, across| {
+            let mut window = page.window(rows, viewport).unwrap();
+            window.top = top;
+            window.length = length;
+            window.scroll = scroll;
+            window.across = across;
+            window
+        };
+        let (length, scroll) = (seen.length, seen.scroll);
+        let mut pinned = Vec::new();
+        let sticky = page.facts.get(&page.identity(rows)).unwrap().facts.sticky.clone();
+        assert!(sticky.len() >= 2);
+        {
+            let state = page.layout.tree.rows_mut(rows);
+            state.offsets[sticky[0]] = 50.0;
+            state.offsets[sticky[1]] = 120.0;
+            state.valid = false;
+        }
+        assert_eq!(page.pin_holds(rows, &make(&page, 0.0, length, scroll, false), &mut pinned), None);
+
+        page.layout.tree.rows_mut(rows).valid = true;
+        assert_eq!(page.pin_holds(rows, &make(&page, 0.0, length, scroll, true), &mut pinned), None);
+        assert_eq!(page.pin_holds(rows, &make(&page, 0.0, length, None, false), &mut pinned), None);
+        assert_eq!(page.pin_holds(rows, &make(&page, 0.0, f64::INFINITY, scroll, false), &mut pinned), None);
+        let total = page.layout.tree.rows(rows).total;
+        assert_eq!(page.pin_holds(rows, &make(&page, total + 10.0, length, scroll, false), &mut pinned), None);
+        assert_eq!(page.pin_holds(rows, &make(&page, 0.0, length, scroll, false), &mut pinned), Some([f64::NEG_INFINITY, 50.0]));
+    }
+
+    #[test]
+    fn pin_holds_does_not_index_missing_heights_when_unsettled() {
+        let (mut page, rows, mut window) = sticky_page();
+        let mut pinned = Vec::new();
+        let sticky = page.facts.get(&page.identity(rows)).unwrap().facts.sticky.clone();
+        assert!(sticky.len() >= 2);
+        {
+            let state = page.layout.tree.rows_mut(rows);
+            state.offsets[sticky[0]] = 50.0;
+            state.offsets[sticky[1]] = 120.0;
+            state.heights.clear();
+            state.valid = false;
+        }
+        window.top = 130.0;
+        assert_eq!(page.pin_holds(rows, &window, &mut pinned), None);
     }
 }
