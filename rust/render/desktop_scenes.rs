@@ -1750,6 +1750,23 @@ ZStack(alignment: .topLeading) {{
     }
 
     #[cfg(feature = "capture")]
+    #[test]
+    fn particle_glyphs_and_rain_draw_in_the_scene_buffer() {
+        let _guard = exclusive();
+        text::tests::install_bundled();
+        let ink = |shot: &PanelShot| shot.scene().2.chunks_exact(4).filter(|pixel| pixel[0] > 40).count();
+        let [dot, star, full, circle] = [".", "*", "#", "●"].map(|glyph| {
+            let particles = format!(r#"Particles3D(count: 1, area: 0.1, life: 60, size: 3, lit: false, glyphs: "{glyph}")"#);
+            ink(&PanelShot::open(&in_scene(&particles)))
+        });
+        assert!(dot > 50 && star > dot * 2 && full > star && circle > dot, "{dot} {star} {full} {circle}");
+        let rain = in_scene("Light(.ambient, intensity: 1); weather.Rain(intensity: 0.5)");
+        let shot = PanelShot::open(&format!("import weather from \"loom:weather\"\n{rain}"));
+        assert!(ink(&shot) > 100);
+        assert!(shot.bytes() > 200 * 200 * 4);
+    }
+
+    #[cfg(feature = "capture")]
     fn in_panel(views: &str, look: &str) -> String {
         format!("Panel3D(.texture, width: 2) {{ {views} }}.frame(width: 100, height: 100){look}")
     }
