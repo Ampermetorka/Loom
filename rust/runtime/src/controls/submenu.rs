@@ -116,7 +116,9 @@ pub fn update(
     let next_child = child.and_then(moved);
     let next_selection = selected.and_then(|row| {
         let old = previous.get(row)?;
-        if old.id.is_some() || old.source.is_some() || old.submenu || entries.len() == previous.len() {
+        if old.id.is_some() || old.source.is_some() || old.submenu
+            || entries.len() == previous.len() && entries[row].title == old.title
+        {
             return moved(row);
         }
         if entries.len() > previous.len() && entries[..=row] == previous[..=row] {

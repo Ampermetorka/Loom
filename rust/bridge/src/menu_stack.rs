@@ -638,6 +638,25 @@ mod tests {
     }
 
     #[test]
+    fn return_follows_a_reader_who_moves_when_another_reader_reacts() {
+        let stack = open(&[row("Seen", "", ENABLED | SUBMENU, 1)], "SeenSeen");
+        let readers = |names: [&str; 2]| {
+            let rows = names.map(|name| row(name, "", ENABLED, 0));
+            let text = names.map(|name| name.repeat(2)).concat();
+            send(stack, Event { level: 1, opening: Opening { parent: 0, ..Opening::default() }, ..of(ROWS) }, &rows, &text);
+        };
+        readers(["Alice", "Bob"]);
+        assert_eq!(press(stack, "down", "", false).selected, 0);
+        for (names, expected) in [(["Bob", "Alice"], 1), (["Bob", "Alice"], 1), (["Alice", "Bob"], 0)] {
+            readers(names);
+            assert_eq!(press(stack, "return", "", false).row, expected);
+        }
+        readers(["Bob", "Carol"]);
+        assert_eq!(press(stack, "return", "", false).action, TAKEN);
+        assert!(crate::free(stack));
+    }
+
+    #[test]
     fn a_pick_on_a_level_that_closed_is_ignored() {
         let stack = two();
         let pick = send(stack, Event { level: 1, row: 0, mouse: true, ..of(ACTIVATE) }, &[], "");
