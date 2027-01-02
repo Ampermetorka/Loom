@@ -25,11 +25,6 @@ final class LoomImageLoads {
     typealias Start = (_ key: LoomImageKey, _ deliver: @escaping Deliver) -> (() -> Void)?
     typealias Render = (_ image: LoomPixelImage, _ key: LoomImageKey) -> LoomPixelImage?
 
-    struct Stores {
-        let ready: LoomImageCache<LoomImageKey>
-        let partial: LoomImageCache<LoomImageKey>
-    }
-
     struct Loader {
         let prefix: String
         let start: Start
@@ -71,7 +66,7 @@ final class LoomImageLoads {
         }
     }
 
-    private let stores: Stores
+    private let cache: LoomImageCache<LoomImageKey>
     private let queue: OperationQueue
     private let deliveries: LoomImageDeliveries
     private let schedule: (@escaping () -> Void) -> Void
@@ -82,9 +77,9 @@ final class LoomImageLoads {
     private(set) var started = 0
     var active: Int { jobs.count }
 
-    init(stores: Stores, queue: OperationQueue, deliveries: LoomImageDeliveries,
+    init(cache: LoomImageCache<LoomImageKey>, queue: OperationQueue, deliveries: LoomImageDeliveries,
          schedule: @escaping (@escaping () -> Void) -> Void = { action in DispatchQueue.main.async { action() } }) {
-        self.stores = stores
+        self.cache = cache
         self.queue = queue
         self.deliveries = deliveries
         self.schedule = schedule
@@ -100,21 +95,18 @@ final class LoomImageLoads {
 
     private func loader(for name: String) -> Loader? { loaders.first { name.hasPrefix($0.prefix) } }
 
-    func hasReadyImage(_ key: LoomImageKey) -> Bool { (stores.ready.get(key) ?? stores.partial.get(key) ?? nil) != nil }
+    func hasReadyImage(_ key: LoomImageKey) -> Bool { cache.delivery(key) != nil }
 
     func load(_ key: LoomImageKey, update: @escaping Update) -> LoomImageRequest? {
-        if let ready = stores.ready.get(key) {
-            update(ready, false)
+        let cached = cache.delivery(key)
+        if let cached, cached.final {
+            update(cached.image, false)
             return nil
         }
         guard let loader = loader(for: key.name) else { return nil }
-        var shown = false
-        if let stage = stores.partial.get(key), let image = stage {
-            update(image, false)
-            shown = true
-        }
+        if let cached { update(cached.image, false) }
         let job = jobs[key] ?? makeJob(key, loader)
-        let subscriber = Subscriber(update: update, shown: shown)
+        let subscriber = Subscriber(update: update, shown: cached != nil)
         job.subscribers.append(subscriber)
         job.updatePriority()
         return LoomImageRequest(priority: { [weak self, weak job, weak subscriber] visible in
@@ -171,13 +163,11 @@ final class LoomImageLoads {
 
     private func finish(_ job: Job, _ image: LoomPixelImage?, final: Bool) {
         guard jobs[job.key] === job, image != nil || final else { return }
+        if final, let image { cache.set(job.key, image) }
+        else { cache.stage(job.key, image) }
         if final {
-            if image != nil { stores.ready.set(job.key, image) }
-            if stores.partial.get(job.key) != nil { stores.partial.set(job.key, nil) }
             jobs[job.key] = nil
             job.cancelLoad = nil
-        } else {
-            stores.partial.set(job.key, image)
         }
         for subscriber in job.subscribers where !subscriber.cancelled {
             subscriber.update(image, subscriber.shown)

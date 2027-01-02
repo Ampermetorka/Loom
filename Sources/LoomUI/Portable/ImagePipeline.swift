@@ -13,7 +13,6 @@ public final class LoomImagePipeline: LoomImageSource {
     private static let readyBytes = 64 << 20
     #endif
     static let cache = LoomImageCache<LoomImageKey>(byteLimit: readyBytes, countLimit: 4096)
-    static let partial = LoomImageCache<LoomImageKey>(byteLimit: readyBytes / 4, countLimit: 1024)
     private static let work: OperationQueue = {
         let q = OperationQueue()
         q.name = "loom.images"
@@ -22,9 +21,8 @@ public final class LoomImagePipeline: LoomImageSource {
         return q
     }()
     private static let deliveries = LoomImageDeliveries(commit: { LoomFrameCommit.deliver($0) })
-    private static let actions = LoomActionBatch(commit: { LoomFrameCommit.deliver($0) })
 
-    private let requests = LoomImageLoads(stores: .init(ready: LoomImagePipeline.cache, partial: LoomImagePipeline.partial),
+    private let requests = LoomImageLoads(cache: LoomImagePipeline.cache,
                                           queue: LoomImagePipeline.work, deliveries: LoomImagePipeline.deliveries)
 
     public var loads: Int { requests.started }
@@ -48,7 +46,7 @@ public final class LoomImagePipeline: LoomImageSource {
     }
 
     public static func background(_ block: @escaping () -> Void) { work.addOperation(block) }
-    public static func onMain(_ action: @escaping () -> Void) { actions.add(action) }
+    public static func onMain(_ action: @escaping () -> Void) { deliveries.add(action) }
 
     public func register(_ prefix: String, loader: @escaping Loader) {
         requests.register(.init(prefix: prefix, start: { key, deliver in loader(key.name, key.size, key.scale, deliver) },
@@ -71,11 +69,10 @@ public final class LoomImagePipeline: LoomImageSource {
         loadImage(name, size: size, scale: scale, options: LoomImageOptions(), update: update)
     }
 
-    public static var cachedBytes: Int { cache.bytes + partial.bytes }
+    public static var cachedBytes: Int { cache.bytes }
 
     public static func purge() {
         cache.removeAll()
-        partial.removeAll()
     }
 
     public func loadImage(_ name: String, size: CGSize, scale: CGFloat, options: LoomImageOptions, update: @escaping (LoomPixelImage?, Bool) -> Void) -> LoomImageRequest? {
@@ -120,13 +117,11 @@ public extension ImageDataTransformation {
         var cancelled = false
         let draw = {
             LoomImagePipeline.background {
-                lock.lock(); let stopped = cancelled; lock.unlock()
-                guard !stopped else { return }
+                guard lock.withLock({ !cancelled }) else { return }
                 var result: TransformImageResult?
                 LoomImagePipeline.redrawScope {
                     guard let picture = self.execute(arguments, self.data) else { return }
-                    lock.lock(); let stopped = cancelled; lock.unlock()
-                    guard !stopped else { return }
+                    guard lock.withLock({ !cancelled }) else { return }
                     result = TransformImageResult(picture.displayImage(content: true), picture.isHighQuality)
                 }
                 completion(result)
@@ -134,7 +129,7 @@ public extension ImageDataTransformation {
         }
         if let prepare { prepare(arguments, data, draw) } else { draw() }
         return LoomImageRequest {
-            lock.lock(); cancelled = true; lock.unlock()
+            lock.withLock { cancelled = true }
         }
     }
 }

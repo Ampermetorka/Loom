@@ -74,7 +74,7 @@ final class ImageWorkTests: XCTestCase {
     }
 
     func testActionsAddedTogetherRunInOneCommit() {
-        let batch = LoomActionBatch(schedule: { self.turns.append($0) }, commit: { self.commits += 1; $0() })
+        let batch = makeDeliveries()
         var order: [Int] = []
         for index in 0 ..< 5 { batch.add { order.append(index); if index == 0 { batch.add { order.append(9) } } } }
         XCTAssertEqual(turns.count, 1)

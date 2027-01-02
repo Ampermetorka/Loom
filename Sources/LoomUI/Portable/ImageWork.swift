@@ -6,12 +6,13 @@ final class LoomImageDeliveries {
     private struct Delivery {
         let order: Int
         let action: () -> Void
-        let isVisible: () -> Bool
+        let work: LoomImageWork
     }
 
     private let lock = NSLock()
     private let schedule: (@escaping () -> Void) -> Void
     private let commit: (@escaping () -> Void) -> Void
+    private var actions: [() -> Void] = []
     private var waiting: [ObjectIdentifier: Delivery] = [:]
     private var scheduled = false
     private var order = 0
@@ -23,9 +24,7 @@ final class LoomImageDeliveries {
     }
 
     var count: Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return waiting.count
+        lock.withLock { waiting.count }
     }
 
     func enqueue(_ work: LoomImageWork, _ action: @escaping () -> Void) {
@@ -35,7 +34,7 @@ final class LoomImageDeliveries {
         let id = ObjectIdentifier(work)
         let place = waiting[id]?.order ?? order
         if place == order { order += 1 }
-        waiting[id] = Delivery(order: place, action: action, isVisible: { work.isVisible })
+        waiting[id] = Delivery(order: place, action: action, work: work)
         if !scheduled {
             scheduled = true
             schedule { [weak self] in self?.drain() }
@@ -43,14 +42,12 @@ final class LoomImageDeliveries {
     }
 
     func remove(_ work: LoomImageWork) {
-        lock.lock()
-        waiting[ObjectIdentifier(work)] = nil
-        lock.unlock()
+        lock.withLock { waiting[ObjectIdentifier(work)] = nil }
     }
 
     private func drain() {
         lock.lock()
-        let ordered = waiting.sorted { $0.value.order < $1.value.order }.map { (id: $0.key, visible: $0.value.isVisible()) }
+        let ordered = waiting.sorted { $0.value.order < $1.value.order }.map { (id: $0.key, visible: $0.value.work.isVisible) }
         let picked = (ordered.filter(\.visible) + ordered.filter { !$0.visible }).prefix(Self.batchLimit)
         let batch = picked.compactMap { waiting.removeValue(forKey: $0.id) }
         scheduled = !waiting.isEmpty
@@ -60,29 +57,16 @@ final class LoomImageDeliveries {
             for delivery in batch { delivery.action() }
         }
     }
-}
-
-final class LoomActionBatch {
-    private let lock = NSLock()
-    private let schedule: (@escaping () -> Void) -> Void
-    private let commit: (@escaping () -> Void) -> Void
-    private var actions: [() -> Void] = []
-
-    init(schedule: @escaping (@escaping () -> Void) -> Void = { action in DispatchQueue.main.async { action() } },
-         commit: @escaping (@escaping () -> Void) -> Void) {
-        self.schedule = schedule
-        self.commit = commit
-    }
 
     func add(_ action: @escaping () -> Void) {
         lock.lock()
         actions.append(action)
         let first = actions.count == 1
         lock.unlock()
-        if first { schedule { self.drain() } }
+        if first { schedule { self.drainActions() } }
     }
 
-    private func drain() {
+    private func drainActions() {
         lock.lock()
         let batch = actions
         actions.removeAll(keepingCapacity: true)
@@ -109,15 +93,11 @@ final class LoomImageWork {
     }
 
     var isVisible: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return visible
+        lock.withLock { visible }
     }
 
     var cancelled: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return stopped
+        lock.withLock { stopped }
     }
 
     func setVisible(_ value: Bool) {
@@ -168,10 +148,7 @@ final class LoomImageWork {
         transform?()
         lock.lock()
         defer { lock.unlock() }
-        if input != nil {
-            scheduleWorker()
-        } else {
-            worker = nil
-        }
+        worker = nil
+        if input != nil { scheduleWorker() }
     }
 }

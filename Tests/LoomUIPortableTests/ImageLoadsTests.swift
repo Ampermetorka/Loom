@@ -9,15 +9,11 @@ final class ImageLoadsTests: XCTestCase {
         private var waiting: [() -> Void] = []
 
         func add(_ action: @escaping () -> Void) {
-            lock.lock()
-            waiting.append(action)
-            lock.unlock()
+            lock.withLock { waiting.append(action) }
         }
 
         var count: Int {
-            lock.lock()
-            defer { lock.unlock() }
-            return waiting.count
+            lock.withLock { waiting.count }
         }
 
         func run() {
@@ -34,8 +30,7 @@ final class ImageLoadsTests: XCTestCase {
     private final class Bench {
         let turns = Turns()
         let queue = OperationQueue()
-        let ready = LoomImageCache<LoomImageKey>(byteLimit: 1 << 20, countLimit: 64)
-        let partial = LoomImageCache<LoomImageKey>(byteLimit: 1 << 20, countLimit: 64)
+        let cache = LoomImageCache<LoomImageKey>(byteLimit: 1 << 20, countLimit: 64)
         let deliveries: LoomImageDeliveries
         var loads: LoomImageLoads!
         var commits = 0
@@ -48,7 +43,7 @@ final class ImageLoadsTests: XCTestCase {
             queue.maxConcurrentOperationCount = 1
             var committed: () -> Void = {}
             deliveries = LoomImageDeliveries(schedule: turns.add, commit: { committed(); $0() })
-            loads = LoomImageLoads(stores: .init(ready: ready, partial: partial), queue: queue, deliveries: deliveries, schedule: turns.add)
+            loads = LoomImageLoads(cache: cache, queue: queue, deliveries: deliveries, schedule: turns.add)
             committed = { [unowned self] in commits += 1 }
             loads.register(.init(prefix: "photo:", start: { [unowned self] key, deliver in
                 starts.append(key.name)
@@ -165,7 +160,7 @@ final class ImageLoadsTests: XCTestCase {
         XCTAssertNil(bench.load("photo:1") { updates.append(($0?.width, $1)) })
         XCTAssertEqual(updates.last?.0, 9)
         XCTAssertEqual(updates.last?.1, false)
-        XCTAssertEqual(bench.partial.bytes, 0)
+        XCTAssertEqual(bench.cache.previewBytes, 0)
         XCTAssertEqual(request?.setViewportPriority(false), false)
         late?.cancel()
         XCTAssertEqual(bench.stops, [])
@@ -318,12 +313,23 @@ final class ImageLoadsTests: XCTestCase {
             bench.settle()
             request?.cancel()
         }
-        XCTAssertEqual(bench.partial.count, 1)
+        XCTAssertEqual(bench.cache.previewCount, 1)
         staged?.cancel()
         var shown: Int?
         let again = bench.load("photo:0") { image, _ in shown = image?.width }
         XCTAssertEqual(shown, 5)
         again?.cancel()
+    }
+
+    func testExpiredPreviewDoesNotEvictANewerRequestForTheSameKey() {
+        let cache = LoomImageCache<Int>(byteLimit: 1024, countLimit: 8)
+        cache.stage(1, image(1))
+        cache.stage(1, nil)
+        cache.stage(1, image(2))
+        cache.stage(2, image(3))
+        XCTAssertEqual(cache.delivery(1)?.image.width, 2)
+        cache.stage(3, image(4))
+        XCTAssertNil(cache.delivery(1))
     }
 
     func testDroppingTheLoadsStopsEveryLoader() {
