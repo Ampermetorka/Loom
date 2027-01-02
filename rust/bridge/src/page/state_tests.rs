@@ -7962,3 +7962,27 @@ fn placed_tree_portable_picture_bounds_track_hidden_offset_and_rotated_content()
     assert_eq!(place(turned, list(&[]))[16], 2);
     assert!(crate::free(turned));
 }
+
+#[test]
+fn placement_remeasures_at_a_new_width_and_reuses_the_first() {
+    thread_local! { static WIDTHS: std::cell::RefCell<Vec<f64>> = const { std::cell::RefCell::new(Vec::new()) }; }
+    extern "C" fn measure(_: u64, kind: u32, request: u64, _: usize) {
+        if matches!(kind, host::TEXT | host::TEXT_SIZE) {
+            let width = host::with_fast_request(request, |b| f64::from_le_bytes(b[..8].try_into().unwrap())).unwrap();
+            WIDTHS.with_borrow_mut(|widths| widths.push(width));
+            let size = if width == 40. { [33, 68] } else { [117, 17] };
+            host::answer(request, Some(&[b"LPI1".to_vec(), list(&size.map(int))].concat()));
+        }
+    }
+    let document = motion_tests::test_document(r#"VStack { Text("some words to wrap").frame(maxWidth: .infinity) }"#);
+    let config = commands(&[list(&[]), vec![7, 0, 0, 0, 0], vec![0], vec![2], text("drawsPins")]);
+    let page = open_hosted(Some(&document), 0, Some(&config), host::Asker::new(0, measure));
+    assert_eq!(page.state, crate::DONE);
+    let options = list(&[vec![1], vec![1], vec![1], int(250), int(16384), int(64), vec![1], list(&[])]);
+    for (width, expected) in [(300, &[300.][..]), (40, &[40.][..]), (300, &[][..])] {
+        let surface = list(&[width, 800, 0, 1, 2, 8192, 0, 0].map(int));
+        ask(page.id, &[text("place"), surface, options.clone(), list(&[]), list(&[]), vec![1], int(0), vec![0]]).unwrap();
+        assert_eq!(WIDTHS.take(), expected);
+    }
+    assert!(crate::free(page.id));
+}

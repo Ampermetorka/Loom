@@ -14,6 +14,7 @@ use loom_runtime::session::{EvaluatedProperty, Event, Input, Session};
 
 enum Measure {
     Words,
+    CachedWords,
     Wrapping,
     Widening(f64),
     Fixed,
@@ -26,14 +27,14 @@ struct Host {
     breaks: Option<(InstanceId, bool)>,
 }
 
-fn words(text: &str, width: f64) -> Size {
+fn words(text: &str, width: f64, advance: f64) -> Size {
     let (mut widest, mut line, mut lines) = (0_f64, 0., 1.);
     for word in text.split(' ').filter(|word| !word.is_empty()) {
-        let w = characters(word).count() as f64 * 7.;
+        let w = characters(word).count() as f64 * advance;
         if line == 0. {
             line = w;
-        } else if line + 7. + w <= width {
-            line += 7. + w;
+        } else if line + advance + w <= width {
+            line += advance + w;
         } else {
             widest = widest.max(line);
             lines += 1.;
@@ -75,11 +76,12 @@ impl TextHost for Host {
         let count = characters(item.text).count();
         let width = count as f64 * 7.;
         let size = match self.measure {
+            Measure::CachedWords => words(item.text, limit, 6.5),
             Measure::Words => {
                 if let Some((_, broke)) = &mut self.breaks {
-                    *broke = words(item.text, f64::INFINITY).width > limit;
+                    *broke = words(item.text, f64::INFINITY, 7.).width > limit;
                 }
-                words(item.text, limit)
+                words(item.text, limit, 7.)
             }
             Measure::Wrapping if width > limit => Size {
                 width: limit - 1.,
@@ -647,4 +649,32 @@ fn widening_a_panel_restores_the_full_text_frame() {
             }
         }
     }
+}
+
+#[test]
+fn root_proposals_evict_the_least_recent_of_three_answers() {
+    let mut layout = Layout::open(
+        &compile(r#"VStack { Text("one two three four five six") }"#),
+        Trust::Untrusted,
+        Measure::CachedWords,
+        None,
+    );
+    let probe = |layout: &mut Layout, width| {
+        let size = Size { width, height: f64::INFINITY };
+        layout.page.host_element(&mut layout.host, None, size, None, false).unwrap().0
+    };
+    let [a, b, c] = [60., 90., 120.].map(|w| probe(&mut layout, w));
+    assert_ne!(a, c);
+    let measured = layout.measured();
+    assert_eq!(probe(&mut layout, 60.), a);
+    assert_eq!(probe(&mut layout, 120.), c);
+    assert_eq!(probe(&mut layout, 90.), b);
+    assert_eq!(layout.measured(), measured);
+    probe(&mut layout, 150.);
+    let fourth = layout.measured();
+    assert_eq!(probe(&mut layout, 90.), b);
+    assert_eq!(probe(&mut layout, 120.), c);
+    assert_eq!(layout.measured(), fourth);
+    assert_eq!(probe(&mut layout, 60.), a);
+    assert!(layout.measured() > fourth);
 }
