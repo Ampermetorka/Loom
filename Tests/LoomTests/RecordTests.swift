@@ -329,21 +329,6 @@ final class RecordTests: XCTestCase {
         XCTAssertFalse(LazyEdit.identical(.list(items), .list(copy)))
     }
 
-    func testFieldReadsFollowShapeChanges() throws {
-        let page = try LoomCompiler.compile("state row = nil\nVStack { let name = row.name; Text(str(name)) }")
-        let plan = try XCTUnwrap(LoomValuePlan(document: page, input: "row"))
-        func read(_ record: LoomRecord) -> Value { plan.evaluate(.record(record)) }
-        let p = LoomRecord(["name": "p", "id": 1])
-        let q = LoomRecord(["name": "q", "title": "t", "id": 2])
-        let none = LoomRecord(["id": 3])
-        for _ in 0..<3 {
-            XCTAssertEqual(read(p), "p")
-            XCTAssertEqual(read(q), "q")
-            XCTAssertEqual(read(none), .null)
-            XCTAssertEqual(read(p), "p")
-        }
-    }
-
     func testFieldReadsAreSharedAcrossThreads() {
         let site = "name"
         let shapes = [LoomRecord(["name": "p", "id": 1]), LoomRecord(["name": "q", "title": "t", "id": 2]), LoomRecord(["id": 3]), LoomRecord(["a": 0, "name": "r"])]

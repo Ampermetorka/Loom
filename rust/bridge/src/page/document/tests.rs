@@ -517,6 +517,8 @@ fn a_plan_is_the_list_of_the_only_binding_of_a_stack() {
         let bytes = compiled(source).encoded().unwrap();
         plan(&decode(&bytes, DecodeProfile::Bundled).unwrap())
     };
+    assert!(found("state row = nil\nVStack { Spacer() }").is_none());
+    assert!(found("state row = nil\nstate h = 5\nVStack { let size = row.h + h; Spacer().frame(height: size) }").is_none());
     let row = "let row = [\"n\": event]\n";
     assert!(found(&format!("state event = nil\nVStack {{\n{row}Text(\"\\(row.n)\") }}")).is_some());
     assert!(found("state event = nil\nVStack { Text(\"\\(event)\") }").is_none());
@@ -671,4 +673,54 @@ fn a_document_says_whether_an_action_of_it_waits() {
     assert!(waits(vec![], loom_compiler::Overlap::Exclusive));
     assert!(waits(vec![ActionOp::AwaitHost { function: 0, args: vec![], site: site() }], together));
     assert!(waits(vec![ActionOp::IfElse { cond: 0, then: vec![], otherwise: vec![ActionOp::AwaitGroup { race: true, branches: vec![branch(), branch()], site: site() }] }], together));
+}
+
+#[test]
+fn row_plans_read_changing_record_shapes_and_reduce_each_input() {
+    use crate::page::{expression::evaluate, frame::Writer, host::Asker, library};
+    use loom_runtime::session::Input::{self, Int, List, Null, Record, Text};
+    extern "C" fn ask(_: u64, _: u32, _: u64, _: usize) {}
+    let packet = |value: Input<'_>| {
+        let mut writer = Writer(b"LPI1".to_vec());
+        library::input(&mut writer, value).unwrap();
+        writer.0
+    };
+    for (source, shapes) in [
+        ("state row = nil\nVStack { let name = row.name; Text(str(name)) }", true),
+        (r#"
+            state metrics = nil
+            func measure(m) = ["height": reduce(m.lines, m.inset * 2, (total, line) => total + line)]
+            VStack {
+                let result = measure(metrics)
+                Spacer().frame(height: result.height)
+            }
+        "#, false),
+    ] {
+        let bytes = compiled(source).encoded().unwrap();
+        let prefix = loom_runtime::binary::BinaryPrefix::read(&bytes, DecodeProfile::Bundled.into()).unwrap();
+        let (document, places) = loom_runtime::document::decode_body(prefix, loom_runtime::document::VectorLimits::APP, false).unwrap();
+        let expression = super::host_lists::plan(&document).unwrap();
+        let program = [&bytes[..places.tables], &bytes[places.expressions]].concat();
+        let check = |row: Input<'_>, expected: Input<'_>| {
+            let input = packet(List(&[List(&[row]), List(&[])]));
+            let answer = evaluate(Some(&program), expression, false, Some(&input), Asker::new(0, ask));
+            let result = crate::find::<Vec<u8>>(answer.id).unwrap();
+            assert_eq!(result[4..], packet(expected)[4..]);
+            assert!(crate::free(answer.id));
+        };
+        if shapes {
+            let p = Record(&[("name", Text("p")), ("id", Int(1))]);
+            let q = Record(&[("name", Text("q")), ("title", Text("t")), ("id", Int(2))]);
+            for _ in 0..3 {
+                check(p, Text("p"));
+                check(q, Text("q"));
+                check(Record(&[("id", Int(3))]), Null);
+                check(p, Text("p"));
+            }
+        } else {
+            for n in [2, 7, 0, 2] {
+                check(Record(&[("lines", List(&[Int(10), Int(15)])), ("inset", Int(n))]), Record(&[("height", Int(25 + n * 2))]));
+            }
+        }
+    }
 }
