@@ -101,10 +101,6 @@ extension LoomView {
         #endif
     }
 
-    func agentProbe(element: String?, question: String?, tokens: Int) -> [Value] {
-        inspectionValues(agentTree(limit: 400, details: true, element: element, question: question, tokens: tokens))
-    }
-
     #if LOOM_PORTABLE
     func inspectionRows() -> [[String: Any]] { (self as? LoomView)?.inspectionRows() ?? [] }
     func agentTree(limit: Int, details: Bool = false, element: String? = nil, question: String? = nil, tokens: Int = 8000) -> [[String: Any]] {

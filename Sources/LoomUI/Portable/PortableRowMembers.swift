@@ -46,20 +46,6 @@ public extension LoomView {
         LoomHostMotion.requestFrame(in: window, reason: 75)
     }
 
-    func contentOffset(of id: String, in scroll: Element) -> CGFloat? {
-        updateIfPending()
-        if let row = scroll.descendant(id: id), !row.style.hidden {
-            return LoomRevealRuntimePlan.revealContentOffset(rowMinY: rect(of: row).minY, scrollMinY: rect(of: scroll).minY, scrollOffsetY: scroll.scrollOffset.y)
-        }
-        guard let row = runtime.realizeRow(withId: id, in: scroll) else { return nil }
-        let chain = Array(sequence(first: row, next: \.parent))
-        for rows in runtime.lazyForEaches {
-            guard let (owner, top) = rows.verticalListPlace, owner === scroll, let index = rows.lazyRows?.firstIndex(where: { made in chain.contains { $0 === made } }), index < rows.rowOffsets.count else { continue }
-            return top + rows.rowOffsets[index]
-        }
-        return nil
-    }
-
     func hostedGlassFrame(id: String) -> CGRect? {
         surface.wakeForReading()
         guard let element = element(id: id), !element.style.backdrop.isNull else { return nil }
