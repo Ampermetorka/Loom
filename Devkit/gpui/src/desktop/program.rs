@@ -172,6 +172,7 @@ struct Running {
     inner: RefCell<Vec<Embedded>>,
     gathered: Cell<Option<u64>>,
     has_views: Cell<bool>,
+    planes: RefCell<guest::Planes>,
     holder: RefCell<Holder>,
     described: RefCell<access::Described>,
     menu: Option<MenuPage>,
@@ -297,6 +298,7 @@ impl Page {
             inner: RefCell::default(),
             gathered: Cell::default(),
             has_views: Cell::default(),
+            planes: RefCell::default(),
             holder: RefCell::new(Holder::new(id)),
             described: RefCell::default(),
             menu,
@@ -716,11 +718,7 @@ impl Page {
         let menu = self.menu_under();
         let hands = &menu.as_ref().or(pointed.last()).unwrap_or(self).0.hands;
         stage::loom_cursor(self.cursor_kind(), hands.is_pressed.get());
-        for (name, page) in &inner {
-            if let Some(name) = field::sanitized_c_box(name) {
-                window::loom_host_page_child(name.as_ref(), page.0.id, 0, false);
-            }
-        }
+        self.name_children(&inner);
         window::loom_host_page_place(
             self.0.id, size[0], size[1], scale, 0., 0., 1., 1., false, background, c"".into(), 0., 0., 0, 0, 0,
         );
