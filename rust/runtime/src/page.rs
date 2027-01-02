@@ -1165,6 +1165,19 @@ impl<'doc> Page<'doc> {
         }
     }
 
+    pub fn release_native_cube(&mut self, owner: u64) -> bool {
+        self.layout.release_native_cube(owner)
+    }
+
+    pub fn set_host_reduced_motion(&mut self, reduced: bool) {
+        self.surface.reduces_motion = reduced;
+    }
+
+    pub fn native_cube_pose(&mut self, owner: u32, side: usize, bounds: Frame, content: Frame, now: f64) -> Option<crate::display::NativeCubePose> {
+        let container = self.layout.element(owner as usize)?;
+        self.layout.native_cube_pose(container, side, bounds, content, now, self.surface.reduces_motion)
+    }
+
     pub fn set_host_rows(&mut self, rows: Vec<HostRows>) {
         self.host_changed |= self.layout.set_host_rows(rows);
     }

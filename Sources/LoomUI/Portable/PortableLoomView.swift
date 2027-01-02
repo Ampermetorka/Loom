@@ -393,7 +393,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         weak var view: LoomHostView?
         let levels: [Double]
     }
-    var cubeProgress: [UInt64: CGFloat] = [:]
+    var cubeFrames: (page: UInt64, stop: () -> Void)?
     var cubeFollowers: [ObjectIdentifier: CubeFollower] = [:]
     var controlTimelines: [ObjectIdentifier: LoomControlTimeline] = [:]
     var controlTimelineStop: (() -> Void)?
@@ -771,6 +771,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         surface.session.hostRules = hostRules
         surface.session.moveCurve = nil
         layoutEngine.scrollInsets = scrollInsets
+        layoutEngine.placementReducesMotion = surface is LoomPlainSurface && runtime.document.uses(.cube) ? reducesControlMotion : nil
         _ = surface.session.layout(in: frame.size)
         let flushed = surface.session.lastUpdate, motion = surface.session.askedMotion
         if applyScrollInsets() { _ = surface.session.layout(in: frame.size) }
@@ -1054,7 +1055,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     private func unmount(_ element: Element, later: Bool = false) {
         let host = slots?.host(of: element)?.hostView
         host.map { round($0, 0); resetOpacity(of: $0) }
-        endCubeFollow(for: element, view: host)
+        endCubeFollow(for: element)
         slots?.unmount(element, later: later)
         controlTimelines[ObjectIdentifier(element)] = nil
         housed.remove(ObjectIdentifier(element))
@@ -1148,7 +1149,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         mounted.removeAll { $0 === element }
         host.hostView?.viewport = nil
         host.hostView?.stopFollowing()
-        endCubeFollow(for: element, view: host.hostView)
+        endCubeFollow(for: element)
         return host.hostView
     }
 
@@ -1164,12 +1165,13 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     package func mountMedia(collecting: Bool = false) {
         guard committed, surface.session.lastUpdate > 0, let page = presentedPage else { return }
         guard slots != nil || hostedLayers != nil else { return syncRaisedContent() }
+        let drawnFaces = slots != nil && runtime.document.uses(.cube)
         let moving = collecting && mountedHierarchy == hierarchy && mounted.isEmpty && !mountedLayers.isEmpty && mountedLayers.count == pageSlots.mounts.count
             && presentationRoutes.isEmpty && released.isEmpty && hostedLayers != nil && hostedLayerFilter == nil
         mountedHierarchy = hierarchy
         let requested = nativeKinds.union([.media]).map { Value.int(Int($0.rawValue)) }
         let presented = presentationRoutes.values.compactMap { $0.host?.presentedElement }
-        let change = pageSlots.update(page, requested, runtime.document, childDocuments, controls: true, tracking: moving, presented: presented, follows: { [slots] in slots?.control(of: $0)?.followsAncestorOpacity == true }, remove: { _ in })
+        let change = pageSlots.update(page, requested, runtime.document, childDocuments, controls: true, tracking: moving, presented: presented, drawnFaces: drawnFaces, follows: { [slots] in slots?.control(of: $0)?.followsAncestorOpacity == true }, remove: { _ in })
         let edits = moving && change != nil ? pageSlots.edits : nil
         if pageSlots.movesOnly, let layers = edits?.compactMap(mountedLayer), layers.count == edits?.count, layers.allSatisfy(\.isCurrent) {
             lazy var theme = documentTheme
@@ -1185,16 +1187,21 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         if let slots {
             if !released.isEmpty { live.removeAll { released[ObjectIdentifier($0)]?.element === $0 } }
             playSlots(live, in: slots)
+            if drawnFaces && (self.slots !== slots || presentedPage !== page) { return }
+            retireCubeFollows()
+            if drawnFaces && (self.slots !== slots || presentedPage !== page) { return }
             for slot in pageSlots.mounts.values {
                 guard let host = slots.host(of: slot.element)?.hostView, let control = slots.control(of: slot.element) else { continue }
                 host.comingSlide = slot.slide
-                if control.followsAncestorOpacity || runtime.document.hasScrollPaths {
+                if !followCube(slot, view: host, control: control), control.followsAncestorOpacity || runtime.document.hasScrollPaths {
                     followOpacity(host, of: slot.element, pathOnly: control.followsAncestorOpacity ? nil : slot.pathOpacity ?? 1)
                 }
+                if slot.cubePresentation != nil, (presentedPage !== page || self.slots !== slots || slots.host(of: slot.element)?.hostView !== host) { continue }
                 guard control.followsAncestorTransforms || control.followsAncestorMotion, let layer = host.layer as? LoomViewLayer else { continue }
                 layer.slotPose = host.superview === self && !slot.clips.contains { $0.kind == .detached } ? slot.pose : nil
             }
         }
+        followCubeFrames(page)
         stackHostedViews()
         syncRaisedContent()
         if hostedLayers != nil { refreshInlinePlayback() } else { syncNativePlayback() }
@@ -1289,7 +1296,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
             syncControlTimeline(animated, element, id: ObjectIdentifier(element))
         }
         slots.removeRetired()
-        followCubes()
     }
 
     func hostedView(for element: Element) -> LoomHostView? {
@@ -1327,9 +1333,9 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         view.fade(from: view.shownOpacity, to: level, presented.style.animationCurve ?? LoomCurve(kind: .timing("default"), duration: presented.style.animation, delay: 0), completion: nil)
     }
 
-    func resetOpacity(of view: LoomHostView) {
+    func resetOpacity(of view: LoomHostView, restoringAlpha: Bool = true) {
         view.stopFollowing()
-        guard followedOpacity.removeValue(forKey: ObjectIdentifier(view))?.view === view else { return }
+        guard followedOpacity.removeValue(forKey: ObjectIdentifier(view))?.view === view, restoringAlpha else { return }
         view.alphaValue = 1
     }
 
