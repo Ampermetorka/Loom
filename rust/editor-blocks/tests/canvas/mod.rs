@@ -107,3 +107,46 @@ fn list_conversion_drops_blank_lines_and_places_the_caret_after_the_last_item() 
     view.execute(Command::SetList(Some(Marker::Bullet)));
     assert_eq!(view.document().blocks, [item("a", "solo", 0)]);
 }
+
+#[test]
+fn language_edits_preserve_the_caret_in_code() {
+    for (from, to) in [(None, Some("javascript")), (Some("javascript"), None), (Some("swift"), Some("js"))] {
+        let code = block("c", Kind::Code { language: from.map(String::from), runs: run("abcdef") });
+        let next = paragraph("p", "Next");
+        let mut view = editor(vec![code, next.clone()], 0, 0);
+        let at = view.document().position(&BlockId("c".into()), Field::Text, 2).unwrap();
+        view.execute(Command::Select { anchor: at, head: at });
+        view.execute(Command::SetCodeLanguage(to.unwrap_or_default().into()));
+        view.execute(Command::InsertText("X".into()));
+        let expected = block("c", Kind::Code { language: to.map(String::from), runs: run("abXcdef") });
+        assert_eq!(view.document().blocks, [expected, next]);
+    }
+}
+
+#[test]
+fn language_edits_shift_both_ends_of_a_cross_block_selection() {
+    let code = block("c", Kind::Code { language: Some("js".into()), runs: run("a🙂bc") });
+    let blocks = vec![code, paragraph("p", "Next")];
+    for (anchor, head) in [(9, 16), (16, 9)] {
+        let mut view = editor(blocks.clone(), anchor, head);
+        view.execute(Command::SetCodeLanguage("  Swift🚀\n".into()));
+        assert_eq!(view.selection(), (anchor + 5, head + 5));
+        let copied = view.copy(ClipMedia::Withheld).unwrap();
+        assert_eq!(copied.text, "bc\nNe");
+        assert_eq!(copied.text.lines().collect::<String>(), "bcNe");
+        view.execute(Command::Undo);
+        assert_eq!(view.document().blocks, blocks);
+        assert_eq!(view.selection(), (anchor, head));
+    }
+}
+
+#[test]
+fn language_edits_snap_both_ends_to_whole_characters() {
+    let code = block("c", Kind::Code { language: Some("swift".into()), runs: run("abc") });
+    let mut view = editor(vec![code], 7, 3);
+    view.execute(Command::SetCodeLanguage("🚀".into()));
+    assert_eq!(view.selection(), (4, 2));
+    assert_eq!(view.copy(ClipMedia::Withheld).unwrap().text, "🚀");
+    view.execute(Command::SetCodeLanguage(String::new()));
+    assert_eq!(view.selection(), (2, 2));
+}
