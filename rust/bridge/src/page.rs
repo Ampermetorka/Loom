@@ -3222,11 +3222,16 @@ pub(crate) fn recited_tree(id:u64,sensitive:bool,surface:SpokenSurface,x:f64,y:f
         let mut guard=handle.try_lock().ok()?;
         let live=guard.as_mut()?;
         let texts = if shown.is_empty() { ShownTexts::new() } else { packet(shown, shown_texts)? };
-        recited_tree_live(live, sensitive, surface, x, y, focus, recited, texts)
+        recited_tree_live(live, sensitive, surface, x, y, focus, recited, texts, false)
     })
 }
 
-fn recited_tree_live(live:&mut LivePage,sensitive:bool,surface:SpokenSurface,x:f64,y:f64,focus:u64,recited:&[u32],shown:ShownTexts)->Option<Vec<u8>> {
+fn link_rows(snapshot: &loom_runtime::page::Snapshot<'_, '_>, metrics: &Measurements, instance: u32) -> Option<loom_runtime::controls::typing::Rows> {
+    let spot = snapshot.layout.text_spot(snapshot.session, instance, loom_runtime::controls::Point::default()).ok()??;
+    interaction::measured_rows(snapshot, metrics, instance, spot.inner, &spot.text, None)
+}
+
+fn recited_tree_live(live:&mut LivePage,sensitive:bool,surface:SpokenSurface,x:f64,y:f64,focus:u64,recited:&[u32],shown:ShownTexts,direct:bool)->Option<Vec<u8>> {
         let recited=recital(recited)?;
         live.page.follow_session(live.surface, &mut live.metrics).ok()?;
         live.page.snapshot().ok()?;
@@ -3249,16 +3254,16 @@ fn recited_tree_live(live:&mut LivePage,sensitive:bool,surface:SpokenSurface,x:f
         let viewport: loom_runtime::model::Frame = surface.bounds.into();
         let boxes = nodes.iter().zip(&identities).map(|(node, &identity)| {
             let placed = live.page.spoken_box(node.instance, identity, (surface.slide, surface.shown)).ok()?;
-            let shown = placed.and_then(|(full, clip)| {
-                let visible = match clip {
-                    Some(clip) => loom_runtime::controls::popover::clipped_anchor(full, clip)?,
-                    None => full,
-                };
-                loom_runtime::controls::popover::clipped_anchor(visible, viewport)
+            let visible = placed.and_then(|(full, clip)| match clip {
+                Some(clip) => loom_runtime::controls::popover::clipped_anchor(full, clip),
+                None => Some(full),
             });
+            let shown = visible.and_then(|frame| loom_runtime::controls::popover::clipped_anchor(frame, viewport));
+            let placed = placed.map(|(full, clip)| (full, clip.map(|bounds| if direct { visible.unwrap_or_default() } else { bounds })));
             Some((placed, shown))
         }).collect::<Option<Vec<_>>>()?;
         let mut hit = u32::MAX;
+        let mut hit_part = 0;
         let mut local = None;
         if x.is_finite() && y.is_finite() {
             let mut inside = Vec::with_capacity(nodes.len());
@@ -3315,7 +3320,8 @@ fn recited_tree_live(live:&mut LivePage,sensitive:bool,surface:SpokenSurface,x:f
             let (placed, shown) = boxes[row];
             let clip = placed.and_then(|(_, clip)| clip);
             let is_secret = loom_runtime::access::is_secret(snapshot.session, node.instance).unwrap_or(true);
-            out.byte(u8::from(is_link) | u8::from(lists_tabs) << 1 | u8::from(shown.is_some()) << 2 | u8::from(placed.is_some()) << 3 | u8::from(clip.is_some()) << 4 | u8::from(is_secret) << 5 | u8::from(instance.kind == loom_runtime::layout::tree::Kind::SearchField as u8) << 6)?;
+            let joins = direct && lists_tabs && node.parent.and_then(|p| nodes.get(p as usize)).is_some_and(|p| p.role == Role::TabGroup);
+            out.byte(u8::from(is_link) | u8::from(lists_tabs) << 1 | u8::from(shown.is_some()) << 2 | u8::from(placed.is_some()) << 3 | u8::from(clip.is_some()) << 4 | u8::from(is_secret) << 5 | u8::from(instance.kind == loom_runtime::layout::tree::Kind::SearchField as u8) << 6 | u8::from(joins) << 7)?;
             if let Some((frame, _)) = placed {
                 out.floats(&[frame.x, frame.y, frame.width, frame.height])?;
                 if let Some(clip) = clip {
@@ -3357,13 +3363,22 @@ fn recited_tree_live(live:&mut LivePage,sensitive:bool,surface:SpokenSurface,x:f
                     tab.frame.is_some_and(|r| x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height)
                 }));
                 use loom_runtime::access::Allowed;
+                if let Some(index) = picked { hit_part = u32::try_from(index + 1).ok()?; }
                 for (i, tab) in tabs.items.iter().enumerate() {
                     out.string(&tab.title)?;
                     out.byte(u8::from(picked == Some(i))
                         | u8::from(tab.is_selected) << 1
                         | u8::from(tabs.allowed.has(Allowed::PRESS)) << 2
-                        | u8::from(tabs.allowed.has(Allowed::MENU)) << 3)?;
-                    let f = tab.frame.unwrap_or_default();
+                        | u8::from(tabs.allowed.has(Allowed::MENU) && (!direct || tabs.allowed.has(Allowed::PRESS))) << 3)?;
+                    let mut f = tab.frame.unwrap_or_default();
+                    if direct && let Some((base, _)) = placed {
+                        if f.width > 0. && f.height > 0. {
+                            f.x += base.x;
+                            f.y += base.y;
+                        } else {
+                            f = base;
+                        }
+                    }
                     out.floats(&[f.x, f.y, f.width, f.height])?;
                 }
             } else if instance.kind == loom_runtime::layout::tree::Kind::Text as u8 && node.link.is_none()
@@ -3375,6 +3390,16 @@ fn recited_tree_live(live:&mut LivePage,sensitive:bool,surface:SpokenSurface,x:f
                         .into_iter().map(|link| (link.text, link.target, link.range)).collect::<Vec<_>>(),
                 };
                 out.count(links.len())?;
+                if direct && live.display_link && !links.is_empty() && hit as usize == row
+                    && let Some((x, y)) = local
+                    && let Some(rows) = link_rows(&snapshot, &live.metrics, node.instance)
+                    && let Some(index) = links.iter().position(|(_, _, range)| {
+                        let r = rows.frame(range.clone(), false);
+                        x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height
+                    })
+                {
+                    hit_part = u32::try_from(index + 1).ok()?;
+                }
                 for (title, target, range) in links {
                     out.string(&title)?;
                     out.string(&target)?;
@@ -3385,6 +3410,7 @@ fn recited_tree_live(live:&mut LivePage,sensitive:bool,surface:SpokenSurface,x:f
                 out.count(0)?;
             }
         }
+        if direct { out.u32(hit_part)?; }
         Some(out.0)
 }
 

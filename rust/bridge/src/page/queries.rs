@@ -403,13 +403,21 @@ fn effect_plan(plan: Plan) -> Option<Vec<u8>> {
 pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason: &mut Reason) -> Option<Vec<u8>> {
     if live.display_link {
         match request {
-            [Input::Text("linkFrame"), Input::Int(revision), instance, from, to] => {
+            [Input::Text("linkFrame"), Input::Int(revision), instance, from, to, area @ ..] => {
                 let snap = live.page.snapshot().ok()?;
                 if snap.revision != *revision as u64 { return None }
                 let instance = integer(*instance)?;
-                let spot = snap.layout.text_spot(snap.session, instance, Point::default()).ok()??;
-                let rows = super::interaction::measured_rows(&snap, &live.metrics, instance, spot.inner, &spot.text, None)?;
+                let rows = super::link_rows(&snap, &live.metrics, instance)?;
                 let part = rows.frame(integer(*from)?..integer(*to)?, false);
+                let part = match *area {
+                    [] => part,
+                    [Input::Bool(clipped), x, y, width, height] => {
+                        let viewport = Frame { x: number(x)?, y: number(y)?, width: number(width)?, height: number(height)? };
+                        let id = snap.session.instances().get(instance as usize)?.identity;
+                        live.page.spoken_frame(instance, id, (u32::MAX, 0.), viewport, clipped, Some(part)).ok()??
+                    }
+                    _ => return None,
+                };
                 let mut w = Writer(Vec::new());
                 w.floats(&[part.x, part.y, part.width, part.height])?;
                 return Some(w.0);
@@ -610,7 +618,8 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         let said = live.page.asked_speech(u32::try_from(frame).ok()?, number(time)?, is_covered).ok()?;
         return super::frame::speech(&said);
     }
-    if let [Input::Text("accessTree"), Input::Bool(sensitive), bx, by, bw, bh, shown_slide, slide, px, py, focus, Input::List(recited), shown] = *request {
+    if let [Input::Text("accessTree"), Input::Bool(sensitive), bx, by, bw, bh, shown_slide, slide, px, py, focus, Input::List(recited), shown, ref mode @ ..] = *request {
+        let direct = match mode { [] => false, [Input::Bool(true)] => true, _ => return None };
         let surface = super::SpokenSurface {
             bounds: crate::scroll::ControlRect { x: number(bx)?, y: number(by)?, width: number(bw)?, height: number(bh)? },
             shown: number(shown_slide)?,
@@ -620,7 +629,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         let focus = match focus { Input::Null => u64::MAX, Input::Int(raw) => raw as u64, _ => return None };
         let words = recited_words(recited)?;
         let texts = super::shown_texts(shown)?;
-        return super::recited_tree_live(live, sensitive, surface, coord(px)?, coord(py)?, focus, &words, texts);
+        return super::recited_tree_live(live, sensitive, surface, coord(px)?, coord(py)?, focus, &words, texts, direct);
     }
     if matches!(request.first(), Some(Input::Text("hitIDs" | "hitRows" | "hitTargets" | "hitUncovered" | "stopsBefore" | "reachesBody" | "hitDrag" | "hitStrip" | "hitPager" | "hitPress" | "hitPressOrTap" | "control" | "takesClick" | "tap" | "menu" | "menuText" | "inlineAction" | "concealed" | "fieldAt" | "fieldTakesPress" | "textDrop" | "tokenAt" | "wheelTargets" | "hostTargets" | "horizontalSwipe" | "cursor" | "pointer" | "text" | "lookTarget" | "lookState"))) {
         live.page.follow_session(live.surface, &mut live.metrics).ok()?;
@@ -8282,6 +8291,16 @@ fn access_in_and_access_tree_round_trip_through_observe() {
     assert!(plain_tree.windows(6).any(|w| w == b"Public"));
     assert!(!plain_tree.windows(7).any(|w| w == b"Private"));
     assert_eq!(u32::from_le_bytes(plain_tree[4..8].try_into().unwrap()), u32::MAX);
+
+    let direct_tree = query(id, &[
+        Input::Text("accessTree"), Input::Bool(false),
+        Input::Double(0.), Input::Double(0.), Input::Double(320.), Input::Double(480.),
+        Input::Double(0.), Input::Null, Input::Double(hit_point.0), Input::Double(hit_point.1), Input::Null,
+        Input::List(&[]), Input::List(&[]), Input::Bool(true),
+    ]).unwrap();
+    assert!(direct_tree.windows(6).any(|w| w == b"Public"));
+    assert!(!direct_tree.windows(7).any(|w| w == b"Private"));
+    assert_eq!(&direct_tree[direct_tree.len()-4..], &0u32.to_le_bytes());
 
     let hit_tree = query(id, &[
         Input::Text("accessTree"), Input::Bool(true),
