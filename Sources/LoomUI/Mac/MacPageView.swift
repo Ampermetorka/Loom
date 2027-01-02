@@ -1000,7 +1000,7 @@ package final class LoomMacPageView: LoomPageHostView, LoomRuntimeDelegate, Loom
         }
     }
 
-    private var proxies: [String: LoomInteractionView] = [:], concealed: [String: Set<CALayer>] = [:]
+    private(set) var proxies: [String: LoomInteractionView] = [:], concealed: [String: Set<CALayer>] = [:]
     package func interactionView(id: String) -> LoomPlatformView? {
         updateNow()
         guard let frame = pageRect(id: id), LoomInteractionRules.hasProxy(frame, in: bounds) else {
