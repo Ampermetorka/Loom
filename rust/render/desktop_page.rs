@@ -1892,10 +1892,6 @@ impl DesktopPages {
         self.last().is_some_and(DesktopPage::plays)
     }
 
-    pub(crate) fn holds(&self) -> bool {
-        self.last().is_some_and(DesktopPage::holds)
-    }
-
     pub(crate) fn release(&self) -> Option<f64> {
         self.last().and_then(DesktopPage::release)
     }
@@ -2587,11 +2583,6 @@ impl DesktopPage {
     pub(crate) fn plays(&self) -> bool {
         self.root.plays()
             || self.children.iter().enumerate().any(|(i, (_, _, page))| self.active_children.has(i) && page.plays())
-    }
-
-    fn holds(&self) -> bool {
-        self.root.holds()
-            || self.children.iter().enumerate().any(|(i, (_, _, page))| self.active_children.has(i) && page.holds())
     }
 
     fn release(&self) -> Option<f64> {

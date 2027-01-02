@@ -45,6 +45,7 @@ struct Pending {
     placing_rows: bool,
     feedback: bool,
     updates: bool,
+    scroll_only: bool,
     picture: bool,
     inline: bool,
     redraw: bool,
@@ -54,6 +55,7 @@ struct Pending {
     paste_selection: bool,
     wake: Option<f64>,
     pace: Option<f64>,
+    pace_wait: bool,
     link: Option<f64>,
     copy: Option<String>,
     selection: Option<String>,
@@ -131,6 +133,7 @@ thread_local! {
     static REFRESH: Cell<f64> = const { Cell::new(0.) };
     static TURN_AT: Cell<Option<f64>> = const { Cell::new(None) };
     static PACED: Cell<Option<f64>> = const { Cell::new(None) };
+    static PACED_WAIT: Cell<bool> = const { Cell::new(false) };
     static LINKED: Cell<Option<f64>> = const { Cell::new(None) };
     static FOLLOWING: Cell<bool> = const { Cell::new(false) };
     static AWAITED: Cell<Option<Instant>> = const { Cell::new(None) };
@@ -210,6 +213,7 @@ pub struct Kept {
     refresh: f64,
     turn_at: Option<f64>,
     paced: Option<f64>,
+    paced_wait: bool,
     linked: Option<f64>,
     following: bool,
     awaited: Option<Instant>,
@@ -333,6 +337,7 @@ pub fn swap(kept: &mut Kept) {
     kept.refresh = REFRESH.replace(kept.refresh);
     kept.turn_at = TURN_AT.replace(kept.turn_at);
     kept.paced = PACED.replace(kept.paced);
+    kept.paced_wait = PACED_WAIT.replace(kept.paced_wait);
     kept.linked = LINKED.replace(kept.linked);
     kept.following = FOLLOWING.replace(kept.following);
     kept.awaited = AWAITED.replace(kept.awaited);
@@ -408,6 +413,7 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
         }
         STAGED_AT.set(time);
         let pace = PACED.take();
+        let pace_wait = PACED_WAIT.replace(false);
         let link = LINKED.get();
         for (due, why) in [(pace, Why::Pace), (link, Why::Link)] {
             if due.is_some_and(|due| due <= time) {
@@ -422,8 +428,8 @@ fn stage_attempt(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App, prep
         PENDING.with_borrow_mut(|p| p.drawing = true);
         hooks(|hooks| {
             #[cfg(feature = "desktop")]
-            if prepared.is_some() && !retry && !had_redraw && !access::is_active()
-                && pace.is_none() && link.is_none_or(|due| due > time && LINK_TASK.with_borrow(|task| task.as_ref().is_some_and(|t| !t.is_ready())))
+            if (prepared.is_some() || pace.is_some() && !pace_wait) && !retry && !had_redraw && !access::is_active()
+                && !pace_wait && link.is_none_or(|due| due > time && LINK_TASK.with_borrow(|task| task.as_ref().is_some_and(|t| !t.is_ready())))
                 && !PENDING.with_borrow(|p| p.redraw || p.redraw_alone) {
                 let surface = stage::runtime_render::Surface { width: w, height: h, scale: window.scale_factor(), effects: glass::loom_glass_supported() };
                 let refill = RUST_PAGE.with_borrow_mut(|page| page.refill(surface, time));
@@ -720,10 +726,11 @@ pub(super) fn can_play_image(id: u32) -> bool {
 
 #[cfg(feature = "desktop")]
 fn release_pictures() {
-    if RUST_PAGE.with(|page| page.try_borrow().is_ok_and(|page| page.holds())) {
+    let wait = RUST_PAGE.with(|page| page.try_borrow().ok().and_then(|page| page.release()));
+    if let Some(wait) = wait {
         #[cfg(feature = "redraw_log")]
         redraw_log::ask("release_pictures", 0, 0);
-        redraw_alone();
+        pace_window(wait + EARLY, false);
     }
 }
 
@@ -771,16 +778,18 @@ fn show_rust_page(
     if wait.is_finite() { frame_log::source(85); }
     if pace.is_none() && wait <= SOON && contact::defer_until_refill() { return placement; }
     let mut pace = pace.unwrap_or(f64::INFINITY);
+    let mut pace_wait = false;
     if wait > 0. && wait <= SOON {
         #[cfg(feature = "redraw_log")]
         redraw_log::ask("pace_wait", handle, 85);
+        pace_wait = true;
         pace = pace.min(wait + EARLY);
     } else {
         #[cfg(feature = "redraw_log")]
         if wait.is_finite() { redraw_log::ask("wake_page", handle, 85); }
         loom_host_wake(wait);
     }
-    if pace.is_finite() { loom_host_pace(pace) }
+    if pace.is_finite() { pace_window(pace, pace_wait) }
     #[cfg(feature = "capture")]
     PAGE_PACE.set(pace);
     placement
@@ -1062,8 +1071,10 @@ fn request_frame(window: &mut Window, cx: &App) {
 }
 
 fn gather_queued() {
-    let pending = PENDING.with_borrow_mut(|p| std::mem::take(&mut p.updates));
-    if pending { contact::defer_until_refill(); }
+    let (pending, scroll_only) = PENDING.with_borrow_mut(|p| (std::mem::take(&mut p.updates), std::mem::take(&mut p.scroll_only)));
+    if pending {
+        if scroll_only { contact::gather_without_cancel(); } else { contact::defer_until_refill(); }
+    }
     if BATCHED.get() && STAGING.get() && contact::defer_until_refill() {
         BATCHED.set(false);
         STAGING.set(false);
@@ -1509,6 +1520,7 @@ pub fn forget() {
     REFRESH.set(0.);
     TURN_AT.set(None);
     PACED.set(None);
+    PACED_WAIT.set(false);
     LINKED.set(None);
     FOLLOWING.set(false);
     AWAITED.set(None);
@@ -1768,6 +1780,7 @@ pub fn settle(window: &mut Window, cx: &mut App) {
     }
     if paced.is_some() {
         PACED.set(paced);
+        PACED_WAIT.set(pending.pace_wait);
     }
     if paced.is_some() || next_look().is_some() {
         follow(window, cx);
@@ -3468,7 +3481,10 @@ pub(super) fn requested(reason: u32, local: bool) -> bool {
         || matches!(reason, 58 | 114) && SHOWN.with_borrow(|shown| shown.as_ref()
             .is_some_and(|s| s.scene.sliding_pages() || s.scene.finger_sample().is_some()))
     {
-        PENDING.with_borrow_mut(|p| p.updates = true);
+        PENDING.with_borrow_mut(|p| {
+            if !p.updates { p.scroll_only = reason == 51; } else if reason != 51 { p.scroll_only = false; }
+            p.updates = true;
+        });
         return true;
     }
     false
@@ -3494,7 +3510,7 @@ pub fn loom_host_redraw() {
 #[ffi_export]
 pub fn loom_host_drawing() {
     panes::share_requests();
-    PENDING.with_borrow_mut(|p| (p.redraw, p.redraw_alone, p.feedback, p.updates) = (false, false, false, false));
+    PENDING.with_borrow_mut(|p| (p.redraw, p.redraw_alone, p.feedback, p.updates, p.scroll_only) = (false, false, false, false, false));
 }
 
 #[ffi_export]
@@ -3589,6 +3605,7 @@ pub fn wake_from_host(seconds: f64, reason: u32) {
         #[cfg(feature = "redraw_log")]
         redraw_log::ask_reason(reason, 0);
     }
+    if reason == 102 && seconds <= SOON && contact::gather_without_cancel() { return; }
     if reason == 103 && seconds <= SOON && contact::defer_until_refill() { return; }
     loom_host_wake(seconds);
 }
@@ -3601,9 +3618,16 @@ pub fn loom_host_wake(seconds: f64) {
 }
 
 fn loom_host_pace(seconds: f64) {
+    pace_window(seconds, true);
+}
+
+fn pace_window(seconds: f64, needs_page: bool) {
     if seconds.is_finite() {
         frame_log::count(frame_log::Work::Pace);
-        PENDING.with_borrow_mut(|p| p.pace = Some(p.pace.map_or(seconds, |pace| pace.min(seconds)).max(0.)));
+        PENDING.with_borrow_mut(|p| {
+            p.pace = Some(p.pace.map_or(seconds, |pace| pace.min(seconds)).max(0.));
+            p.pace_wait |= needs_page;
+        });
     }
 }
 
