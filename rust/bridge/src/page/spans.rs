@@ -100,7 +100,7 @@ fn slot(name: &str) -> Option<usize> {
 
 fn simple(items: &[Input<'_>], mode: &str) -> Option<Vec<u8>> {
     use loom_runtime::span_storage::{
-        inline_color, inline_marked, inline_style, rich_markdown, span_limits,
+        inline_color, inline_marked, rich_markdown, span_limits,
     };
     let (max_runs, max_bytes) = span_limits();
     if items.len() > max_runs {
@@ -142,13 +142,11 @@ fn simple(items: &[Input<'_>], mode: &str) -> Option<Vec<u8>> {
             if length == 0 {
                 return Some(());
             }
-            let (bold, italic, strike, spoiler, code) = inline_style(style);
+            let inline = u32::from(crate::markdown::run_flags(style));
+            let code = inline & (1 << 7) != 0;
+            let bold = inline & (1 << 14) != 0;
             let flags = bits
-                | u32::from(italic)
-                | u32::from(strike) << 5
-                | u32::from(spoiler) << 8
-                | u32::from(code) << 1
-                | u32::from(code) << 7
+                | (inline & 0xfff)
                 | u32::from(code) << 19
                 | u32::from(bold) << 12
                 | u32::from(link.is_some()) << 13

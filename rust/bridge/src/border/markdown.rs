@@ -6,15 +6,15 @@ type Link = (Range, String);
 #[derive(Clone, Debug, PartialEq)]
 struct Run {
     range: Range,
-    style: u8,
+    style: u16,
     link: Option<String>,
 }
 
-const BOLD: u8 = 1;
-const ITALIC: u8 = 2;
-const STRIKE: u8 = 4;
-const SPOILER: u8 = 8;
-const CODE: u8 = 16;
+const BOLD: u16 = 1 << 14;
+const ITALIC: u16 = 1;
+const STRIKE: u16 = 1 << 5;
+const SPOILER: u16 = 1 << 8;
+const CODE: u16 = 1 << 7;
 
 struct Reader<'a>(&'a [u8]);
 
@@ -102,7 +102,7 @@ fn rich(text: &str) -> (String, Vec<Run>) {
     let runs = (0..reader.number())
         .map(|_| {
             let range = reader.range();
-            let style = reader.byte();
+            let style = u16::from_le_bytes([reader.byte(), reader.byte()]);
             let link = reader.number();
             Run {
                 range,
@@ -143,7 +143,7 @@ fn ranges(links: &[Link]) -> Vec<Range> {
     links.iter().map(|link| link.0).collect()
 }
 
-fn styled(runs: &[Run], style: u8) -> Option<Range> {
+fn styled(runs: &[Run], style: u16) -> Option<Range> {
     runs.iter()
         .find(|run| run.style & style != 0)
         .map(|run| run.range)
