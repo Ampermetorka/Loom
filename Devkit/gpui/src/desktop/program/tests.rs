@@ -109,6 +109,21 @@ pub(super) fn film(source: &str, size: [f32; 2], step: impl FnMut(u32, &Page) ->
     film_with(source, size, None, step)
 }
 
+pub(super) fn watched(source: &str, size: [f32; 2], mut step: impl FnMut(u32, &Page, &Heard) -> bool) -> Vec<String> {
+    let _guard = exclusive();
+    let options = Options { trust: loom_compiler::Trust::App, prelude: None, libraries: &Libraries::standard(), resolver: None, source_id: None, lints: false, pixels: false };
+    let bytes = loom_compiler::compile(source, &options).unwrap().document.encoded().unwrap();
+    let document = Document {
+        bytes: &bytes, trust: Trust::App, is_dark: false, is_right_to_left: false, background: None, glass: None,
+        state: &[], functions: &[], environment: Environment::new(&[], &[]).unwrap(), pictures: Rc::new(|_| None),
+        models: Vec::new(), sounds: None, fonts: None, menu: None, is_fixture: false, checks_words: false,
+    };
+    let heard = Heard::default();
+    let told = heard.clone();
+    picture(document, size, 1., Told(heard.clone()), |index, page| step(index, page, &told)).unwrap();
+    heard.take()
+}
+
 fn film_with(source: &str, size: [f32; 2], menu: Option<MenuPage>, step: impl FnMut(u32, &Page) -> bool) -> (Vec<String>, image::RgbaImage) {
     let _guard = exclusive();
     let mut libraries = Libraries::standard();
@@ -921,12 +936,26 @@ fn a_command_of_the_edit_menu_runs_once_and_the_menu_keeps_no_input_after_it() {
     assert_eq!(heard, [r#"typed Text("h")"#, r#"typed Text("hi")"#, r#"typed Text("hihi")"#, r#"typed Text("x")"#, "tapped", r#"typed Text("y")"#]);
 }
 
+mod copy_menu;
+mod file_drag;
+mod finger;
+mod held_keys;
+mod live_scroll;
+mod pinch;
+mod press;
+mod return_key;
+mod secret_dots;
+mod timers;
+
+#[cfg(feature = "desktop-tools")]
+mod document_menu;
+
 #[cfg(feature = "desktop-tools")]
 mod hovered_submenu {
     use super::*;
     use loom_tools::{json, runner::{menus::{self, Menu}, values::with_inputs}};
 
-    struct Real(Menu);
+    pub(super) struct Real(pub(super) Menu);
 
     impl MenuRows for Real {
         fn rows(&self, level: u64) -> Vec<MenuRow> {
@@ -948,7 +977,7 @@ mod hovered_submenu {
 
     type Rect = [f64; 4];
 
-    fn part(page: &Page, level: usize, row: usize) -> Option<Rect> {
+    pub(super) fn part(page: &Page, level: usize, row: usize) -> Option<Rect> {
         let (page, [left, top]) = page.levels().get(level)?.clone();
         let frame = page.element_frame(&format!("menu.{row}"))?;
         Some([left + frame.x, top + frame.y, frame.width, frame.height])

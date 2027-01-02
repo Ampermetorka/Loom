@@ -411,6 +411,34 @@ mod tests {
     }
 
     #[test]
+    fn no_tap_follows_a_file_drag() {
+        thread_local! {
+            static MOUSE: RefCell<Vec<u32>> = RefCell::default();
+        }
+        extern "C" fn frame(_: f32, _: f32, _: f32, _: f64) {}
+        extern "C" fn mouse(kind: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {
+            MOUSE.with_borrow_mut(|mouse| mouse.push(kind));
+        }
+        extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool, _: u32) {}
+        extern "C" fn key(_: u32, _: u32, _: u32) {}
+        with_window(|cx| {
+            window::install_hooks(frame, mouse, scroll, key);
+            for (is_dragged, ends) in [(true, [4].as_slice()), (false, [2].as_slice())] {
+                press(cx);
+                if is_dragged {
+                    assert!(ask("/tmp/a.png"));
+                }
+                MOUSE.take();
+                cx.simulate_mouse_move(point(px(130.), px(100.)), HELD, Modifiers::default());
+                assert_eq!(drags(cx), is_dragged);
+                cx.simulate_mouse_up(point(px(130.), px(100.)), MouseButton::Left, Modifiers::default());
+                let heard = MOUSE.take();
+                assert_eq!(heard.into_iter().filter(|kind| matches!(kind, 2 | 4)).collect::<Vec<_>>(), ends, "{is_dragged}");
+            }
+        });
+    }
+
+    #[test]
     fn escape_cancels_a_file_drag_before_it_leaves_the_window() {
         with_window(|cx| {
             press(cx);
