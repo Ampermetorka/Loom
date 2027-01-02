@@ -1273,6 +1273,32 @@ fn focus_does_not_expose_a_sensitive_button() {
 }
 
 #[test]
+fn a_reader_can_tell_the_two_ends_of_a_time_range_apart() {
+    let mut page = Reader::open(r#"
+        state both = true
+        state start = ["hours": 9, "minutes": 5]
+        state end = ["hours": 9, "minutes": 5]
+        HStack {
+            TimePicker(time: start).frame(width: 115, height: 30).accessibility("From").onChange { start = newValue }
+            if both {
+                TimePicker(time: end).frame(width: 115, height: 30).accessibility("To").onChange { end = newValue }
+            }
+        }
+    "#);
+    let fields = |page: &Reader| page.rows().into_iter().filter(|row| row.role == Slider as u32).map(|row| row.label).collect::<Vec<_>>();
+    for _ in 0..2 {
+        assert_eq!(fields(&page), ["From, Hours", "From, Minutes", "To, Hours", "To, Minutes"]);
+        assert!(page.act("To, Minutes", MORE));
+    }
+    assert_eq!(page.row("To, Minutes").value, "7");
+    assert_eq!(page.row("From, Minutes").value, "5");
+    page.set("both", Bool(false));
+    assert_eq!(fields(&page), ["Hours", "Minutes"]);
+    page.set("both", Bool(true));
+    assert_eq!(page.row("To, Minutes").value, "7");
+}
+
+#[test]
 fn a_reader_focuses_either_part_of_a_time_picker() {
     let mut page = Reader::with(r#"TimePicker(time: ["hours": 9, "minutes": 5]).frame(width: 200, height: 40)"#, [200., 60.], SPOKEN);
     for part in [2, 1, 2] {
