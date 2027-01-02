@@ -329,8 +329,13 @@ fn drawn<'a>(page: &'a Page<'a>, value: PropertyValue) -> Option<Vec<(&'a str, O
 }
 
 fn game(page: &Page) -> Verdict {
-    let games: Vec<_> =
-        page.nodes().filter_map(|(index, node)| page.prop(node, PropKey::Game).map(|value| (index, value))).collect();
+    let games: Vec<_> = page
+        .nodes()
+        .flat_map(|(index, node)| {
+            page.props(node)
+                .filter_map(move |(key, value)| (key == PropKey::Game as u16).then_some((index, value)))
+        })
+        .collect();
     let Some(&(first, _)) = games.first() else { return Ok(()) };
     if !containers(page).any(|(_, node)| is_continuous(page, node)) {
         return Err(Refusal::at(

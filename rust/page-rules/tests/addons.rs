@@ -984,3 +984,75 @@ fn duplicate_particle_and_image_properties_are_validated() {
     .document;
     starts("plugin", &compiled, "Add-on particles would emit about 600 in one burst");
 }
+
+#[test]
+fn duplicate_game_properties_are_validated() {
+    let with_games = |props: Vec<Prop>| {
+        let mut document = page(vec![
+            physics(&[("continuous", Value::Bool(true))]),
+            Node::new(NodeKind::Rect, props, vec![]),
+        ]);
+        document.state = vec![loom_compiler::StateSlot {
+            name: "cfg".into(),
+            initial: record(&[("kind", Value::string("sprite"))]),
+        }];
+        document.actions = vec![loom_compiler::Action { ops: vec![], overlap: Default::default() }];
+        document
+    };
+    let constant = |value: Value| Prop::new(PropKey::Game, PropValue::Constant(value));
+    let valid = constant(record(&[("sheet", art(16, 16, 1))]));
+
+    for tilemap in [
+        record(&[("layers", Value::Null)]),
+        record(&[("tilesets", Value::Null)]),
+        record(&[("map", Value::Null)]),
+        record(&[("kind", Value::string("tilemap"))]),
+    ] {
+        starts(
+            "plugin",
+            &with_games(vec![valid.clone(), constant(tilemap)]),
+            "Tilemap is one of the unsupported views",
+        );
+    }
+    starts(
+        "plugin",
+        &with_games(vec![valid.clone(), constant(record(&[("sheet", art(257, 256, 1))]))]),
+        "Add-on sprites draw pixels art declared in the document, at most 65536 pixels",
+    );
+    starts(
+        "plugin",
+        &with_games(vec![valid.clone(), constant(record(&[("sheet", art(1, 1, 65))]))]),
+        "Add-on sprite sheets play at most 64 frames",
+    );
+    starts(
+        "plugin",
+        &with_games(vec![valid.clone(), constant(record(&[("sheet", record(&[("pixels", Value::Int(1))]))]))]),
+        "Add-on sprites draw pixels art",
+    );
+    starts(
+        "plugin",
+        &with_games(vec![valid.clone(), Prop::new(PropKey::Game, PropValue::Binding(0))]),
+        "Add-on sprites name a spritesheet declaration",
+    );
+    starts(
+        "plugin",
+        &with_games(vec![valid.clone(), Prop::new(PropKey::Game, PropValue::Action(0))]),
+        "Add-on sprites name a spritesheet declaration",
+    );
+    starts(
+        "plugin",
+        &with_games(vec![valid.clone(), constant(Value::Null)]),
+        "Add-on sprites name a spritesheet declaration",
+    );
+    let mut expr_doc = with_games(vec![valid.clone(), Prop::new(PropKey::Game, PropValue::Expr(0))]);
+    expr_doc.exprs = vec![Expr::new(vec![
+        Instr::Push(art(257, 256, 1)),
+        Instr::MakeRecord(["sheet".into()].into()),
+    ])];
+    starts(
+        "plugin",
+        &expr_doc,
+        "Add-on sprites draw pixels art declared in the document, at most 65536 pixels",
+    );
+    passes("plugin", &with_games(vec![valid.clone(), valid]));
+}
