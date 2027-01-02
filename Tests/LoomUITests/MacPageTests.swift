@@ -204,12 +204,13 @@ final class MacPageTests: XCTestCase, PageEvents {
         for first in [frame, .zero] {
             let app = LoomApplicationPage(id: "late", document: document, context: context(theme, "late"), initialState: [:], frame: first, trust: .app)
             defer { app.page?.close() }
+            if !first.isEmpty { pictures.append(try pixels(app)) }
             app.startSources()
             app.update(context: context(theme, "late"), themeOnly: true)
             app.platformView.frame = frame
             pictures.append(try pixels(app))
         }
-        XCTAssertEqual(pictures[0], pictures[1])
+        XCTAssertEqual(Set(pictures).count, 1)
     }
 
     func testAnInsetFromAnUpdateIsShownAndTheFirstRowsOpenWithoutAMove() throws {
