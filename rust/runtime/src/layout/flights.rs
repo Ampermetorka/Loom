@@ -293,11 +293,14 @@ impl PageLayout {
 
     pub(crate) fn has_keyed_flight(&self) -> bool {
         self.flights.moving.iter().any(|motion| motion.keyed)
+            || self.flights.pending.iter().any(|pending| pending.keyed.is_some())
     }
 
     pub fn catch_keyed(&mut self, scroll: u32) {
         let id = self.identity(scroll);
-        if self.flights.moving.iter().any(|m| m.scroll == id && m.keyed) {
+        if self.flights.moving.iter().any(|m| m.scroll == id && m.keyed)
+            || self.flights.pending.iter().any(|pending| pending.keyed == Some(id))
+        {
             self.cancel_scroll(scroll);
         }
     }

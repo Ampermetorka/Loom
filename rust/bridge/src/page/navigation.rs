@@ -551,6 +551,23 @@ mod tests {
     }
 
     #[test]
+    fn touching_a_list_catches_a_glide_even_before_its_first_frame() {
+        use Input::{Bool, Double, Int, Text};
+        for phase in [None, Some(1), Some(32)] {
+            let (mut stage, order) = list();
+            let request = [Text("scrollFlight"), Int(order.owner as i64), Double(200.), Bool(true)];
+            crate::page::queries::query(stage.id, &request).unwrap();
+            assert_eq!(goal(&stage), Some(300.));
+            if let Some(phase) = phase {
+                input(&stage, &[Int(3), Double(200.), Double(200.), Double(0.), Double(0.), Int(phase), Int(0), Bool(true), Int(0), Bool(true)]);
+            }
+            frame(&mut stage, 2.);
+            frame(&mut stage, 3.);
+            near(stage.offset("list"), if phase.is_some() { 100. } else { 300. });
+        }
+    }
+
+    #[test]
     fn touching_a_list_stops_its_jump_before_the_first_wheel_delta() {
         use Input::{Bool, Double, Int};
         for phase in [1, 32] {
