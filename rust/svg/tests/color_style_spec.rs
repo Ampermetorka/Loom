@@ -30,6 +30,34 @@ fn rgb_rejects_hexadecimal_numeric_components() {
 }
 
 #[test]
+fn hsl_hue_rejects_hexadecimal_and_trailing_decimal_point() {
+    for value in [
+        "hsl(0x78, 100%, 50%)",
+        "hsl(0x78 100% 50%)",
+        "hsl(0x1p6deg 100% 50%)",
+        "hsla(0x1p0turn, 100%, 50%, 1)",
+        "hsl(120., 100%, 50%)",
+        "hsl(120. 100% 50%)",
+        "hsl(120.deg 100% 50%)",
+        "hsl(1.e2 100% 50%)",
+    ] {
+        let css = format!("rect{{fill:{value}}}");
+        assert_eq!(rect(&css, "").fill, Color(0x0000_00ff), "{value}");
+    }
+    for (value, expected) in [
+        ("hsl(120, 100%, 50%)", 0x00ff_00ff),
+        ("hsl(120deg 100% 50%)", 0x00ff_00ff),
+        ("hsl(1.2e2 100% 50%)", 0x00ff_00ff),
+        ("hsl(.5turn 100% 50%)", 0x00ff_ffff),
+        ("hsl(200grad 100% 50%)", 0x00ff_ffff),
+        ("hsl(none 100% 50%)", 0xff00_00ff),
+    ] {
+        let css = format!("rect{{fill:{value}}}");
+        assert_eq!(rect(&css, "").fill, Color(expected), "{value}");
+    }
+}
+
+#[test]
 fn length_rejects_whitespace_before_unit() {
     assert_eq!(
         rect("rect{stroke:red;stroke-width:3 px}", "").stroke_width,

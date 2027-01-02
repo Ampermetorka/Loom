@@ -302,11 +302,11 @@ fn function(name: &str, body: &str) -> Option<u32> {
             ("turn", 1.0),
         ] {
             if text::ends_with(s, unit) {
-                return text::finite(&s[..s.len() - unit.len()])
+                return decimal(&s[..s.len() - unit.len()])
                     .map(|value| value % period * (360.0 / period));
             }
         }
-        text::finite(s)
+        decimal(s)
     };
     match name {
         "rgb" | "rgba" => {
