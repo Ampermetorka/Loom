@@ -239,6 +239,29 @@ fn linked_words_are_selected_together() {
 }
 
 #[test]
+fn a_word_drag_out_of_a_link_selects_the_same_words_in_both_directions() {
+    let text = "one two six";
+    for way in ["selectable()", r#"selectable("page")"#] {
+        let source = format!(r#"VStack(alignment: .leading, spacing: 0) {{ Text("one two six").{way}.frame(height: 20) Spacer() }}.fillWidth().fillHeight()"#);
+        let page = Direct::open(&source, &[plain(text)]);
+        MEASUREMENTS.with_borrow_mut(|rows| {
+            let link = list(&[int(0), int(7), wire(&Value::String("route"))]);
+            rows.iter_mut().find(|row| row.kind == 30).unwrap().answer = packed(&[vec![1], wire(&Value::String(text)), list(&[link]), list(&[])]);
+        });
+        for (start, end, expected) in [(41, 41, "one two"), (41, 9, "one two"), (73, 41, "two six"), (41, 73, "two six")] {
+            page.press([start, 10], 2, 0);
+            if start != end { page.pointer("pointer", [end, 10], 0, &[int(6), int(2)]); }
+            page.release([end, 10]);
+            assert_eq!(page.copy().as_deref(), Some(expected), "{way} {start} to {end}");
+        }
+        if way.contains("page") {
+            assert_eq!(page.keys("<"), [true]);
+            assert_eq!(page.copy().as_deref(), Some("two si"));
+        }
+    }
+}
+
+#[test]
 fn a_new_width_moves_the_highlight_and_shift_hit() {
     let page = double_click(r#"Text("more about links").selectable().fillWidth().frame(height: 80)"#, "more about links");
     letters("more about links", 8);
