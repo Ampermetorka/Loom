@@ -374,6 +374,40 @@ fn a_language_without_rules_is_refused_and_a_script_still_answers() {
 }
 
 #[test]
+fn compact_numbers_match_telegram_counters() {
+    let folder = folder("compact-counters");
+    let cases = [
+        (-1_000_000_i64, "-1M"), (-15_300, "-15.3K"), (-1234, "-1.2K"), (-999, "-999"),
+        (-12, "-12"), (0, "0"), (999, "999"), (1000, "1K"), (1049, "1K"), (1099, "1K"),
+        (1100, "1.1K"), (1234, "1.2K"), (9999, "9.9K"), (10_000, "10K"), (15_300, "15.3K"),
+        (99_999, "99.9K"), (100_000, "100K"), (999_999, "999.9K"), (1_000_000, "1M"),
+        (1_250_000, "1.2M"), (123_456_789, "123.4M"), (1_000_000_000, "1B"),
+        (4_200_000_000_000, "4.2T"), (999_999_999_999_999, "999.9T"),
+    ];
+    let numbers = cases.map(|(value, _)| value.to_string()).join(", ");
+    let page = format!(r#"state counters = []
+        on run {{ counters = map([{numbers}], n => formatCompactNumber(n)) }}
+        Text("")"#);
+    for (locale, decimal) in [("en_US", "."), ("de_DE", ",")] {
+        let expected = cases.map(|(_, text)| text.replace('.', decimal));
+        let test = format!(r#"test "counters" {{ handle("run"); expect(counters == {expected:?}) }}"#);
+        let output = shown(&folder, &page, &test, &[("LOOM_LOCALE", locale)]);
+        assert_eq!(output.trim(), "1 passed, 0 failed", "{locale}: {output}");
+    }
+    let page = r#"state values = []
+        on run { values = [formatCompactNumber(1234, "de_DE"), formatCompactNumber(1250.0),
+            formatCompactNumber(1000000000000000), formatCompactNumber(-1000000000000000),
+            formatCompactNumber(1.5), formatCompactNumber("12")] }
+        Text("")"#;
+    let test = r#"test "inputs" { handle("run"); expect(values == ["1,2K", "1.2K", nil, nil, nil, nil]) }"#;
+    let output = shown(&folder, page, test, &[("LOOM_LOCALE", "en_US")]);
+    assert_eq!(output.trim(), "1 passed, 0 failed");
+    let error = shown(&folder, "Text(str(formatCompactNumber()))", test, &[]);
+    assert!(error.contains("formatCompactNumber takes an integer"), "{error}");
+    fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
 fn compact_numbers_and_percents_follow_non_english_locales() {
     let folder = folder("locale-numbers");
     let page = r#"import format
