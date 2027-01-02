@@ -46,8 +46,9 @@ extension LoomUIContext {
               nativeControls.isEmpty, makeNativeControl == nil, measureNativeControl == nil else { return false }
         switch sandboxHost {
         case .miniApp: return !assets && pageRules == nil && theme.images == nil
-        case .studioPreview, .studioOverlay:
-            return pageRules == (sandboxHost == .studioOverlay ? "overlay" : nil) && !document.uses(.physics, .game, .scene3d)
+        case .studioPreview, .studioOverlay, .addon, .addonOverlay:
+            let overlay = sandboxHost == .studioOverlay || sandboxHost == .addonOverlay
+            return pageRules == (overlay ? "overlay" : nil) && !document.uses(.physics, .game, .scene3d)
         }
     }
 }

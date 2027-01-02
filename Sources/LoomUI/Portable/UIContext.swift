@@ -36,6 +36,8 @@ public struct LoomUIContext {
         case miniApp = "miniapp"
         case studioPreview = "studio.preview"
         case studioOverlay = "studio.preview.overlay"
+        case addon
+        case addonOverlay = "addon.overlay"
     }
     public var sandboxHost: SandboxHost?
     public var pageRules: String?

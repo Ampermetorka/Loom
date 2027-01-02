@@ -150,6 +150,50 @@ final class DirectPageAddonLimitsTests: LoomUITestCase {
         XCTAssertEqual(direct.session.document, doc)
     }
 
+    func testAddonSeparatesOverlayAndNormalPagesAndRejectsGameAssets() throws {
+        let doc = try LoomCompiler.compile("Text(\"addon\")", trust: .user)
+        let frame = CGRect(x: 0, y: 0, width: 200, height: 80)
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.sandboxHost = .addon
+        context.platform.directPage = nil
+        func page(_ id: String, _ trust: LoomTrust = .user) -> LoomApplicationPage {
+            LoomApplicationPage(id: id, document: doc, context: context, initialState: [:], frame: frame, trust: trust)
+        }
+        let addon = page("addon")
+        let host = try XCTUnwrap(addon.platformView as? LoomMacPageView)
+        XCTAssertEqual(host.session.trust, .user)
+        XCTAssertEqual(host.effectBudget, .plugin)
+        try LoomMacPageView.withSoftwareSnapshot {
+            let image = try XCTUnwrap(host.snapshotImage(scale: 2.0 / 3))
+            XCTAssertEqual(image.width, 133)
+            XCTAssertEqual(image.height, 53)
+        }
+        XCTAssertNotNil(page("addon", .untrusted).view)
+        XCTAssertNotNil(page("addon.unknown").view)
+        XCTAssertNotNil(page("game").view)
+        XCTAssertNotNil(page("studio.preview").view)
+        context.nativeControls.insert(.textField)
+        XCTAssertNotNil(page("addon").view)
+        context.nativeControls.removeAll()
+        let game = try LoomCompiler.compile("Physics { Circle().body(.dynamic) }", trust: .user)
+        var refused = false
+        addon.onFailure = { refused = $0.reason == .refused }
+        addon.reload(context: context, document: game)
+        XCTAssertTrue(refused)
+        XCTAssertEqual(host.session.document, doc)
+        context.pageRules = "overlay"
+        XCTAssertNotNil(page("addon").view)
+        context.sandboxHost = .addonOverlay
+        let overlay = page("addon.overlay")
+        XCTAssertEqual((overlay.platformView as? LoomMacPageView)?.session.trust, .user)
+        context.pageRules = nil
+        XCTAssertNotNil(page("addon.overlay").view)
+        refused = false
+        overlay.onFailure = { refused = $0.reason == .refused }
+        overlay.reload(context: context, document: try LoomCompiler.compile("Text(\"other\")", trust: .user))
+        XCTAssertTrue(refused)
+    }
+
     func testAppOnlyMeasuresUpdatesWhileObserved() throws {
         let view = try openPage("state count = 0\nText(count)", trust: .app)
         XCTAssertEqual(view.metrics.lastLayout, 0)
