@@ -63,7 +63,6 @@ impl Page<'_> {
     fn asks_for_focus(&self, field: u32) -> bool {
         let current = field_id(&self.session, field).ok().flatten();
         self.session.effects().iter().any(|effect| match (self.session.effect_function_name(effect), effect) {
-            (Some("ui.unfocus"), _) => true,
             (Some("ui.focus"), Effect::Action { args, .. }) => {
                 let values = self.session.values();
                 let wanted = args.first().and_then(|&value| match value {
