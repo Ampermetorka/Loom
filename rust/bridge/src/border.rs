@@ -3196,8 +3196,11 @@ extern "C" fn loom_picture_context_render(packet: *const u8, length: usize) -> L
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_picture_layer_open(frame: crate::picture_layer::Rect, requested: f64, fit: bool) -> crate::picture_layer::Canvas {
-    guard(None, || crate::picture_layer::open(frame, fit.then_some(requested))).unwrap_or_default()
+extern "C" fn loom_picture_layer_open(frame: crate::picture_layer::Rect, requested: f64, fit: bool, target: Option<&mut crate::picture_layer::targets::Target>) -> crate::picture_layer::Canvas {
+    guard(None, || match target {
+        Some(target) => crate::picture_layer::targets::open(target, frame, requested),
+        None => crate::picture_layer::open(frame, fit.then_some(requested)),
+    }).unwrap_or_default()
 }
 
 
